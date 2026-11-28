@@ -1192,18 +1192,19 @@
 .conversation-task-bar button { display: flex; gap: 12px; max-width: 100%; font-size: 12px; text-align: left; }
 .conversation-task-bar span { color: var(--text-3); white-space: nowrap; }
 
-/* Candidate delivery bar: unapplied worktrees sit above the Composer and are
- * visually separate from the permission queue, so the reader always knows the
- * project directory itself is still untouched. */
+/* Candidate delivery bar: matches Composer/PermissionQueue column width
+ * and viewport gutters so all conversation-docked prompts share one geometry. */
 .candidate-bar {
   flex-shrink: 0;
   display: grid;
   gap: 8px;
+  box-sizing: border-box;
   margin: 0 auto 10px;
-  width: min(920px, 100%);
-  padding: 10px 12px;
+  width: calc(100% - 64px);
+  max-width: 820px;
+  padding: 8px 10px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--surface);
   box-shadow: var(--shadow);
 }
@@ -1387,21 +1388,168 @@
   text-overflow: ellipsis;
 }
 
+/* Task confirmation queue: mirrors PermissionQueue (.queue / .queueBar / .decision)
+ * so every prompt docked above the Composer shares one compact size and gutter. */
 .conversation-questions {
+  flex-shrink: 0;
   display: grid;
+  gap: 6px;
+  box-sizing: border-box;
+  width: calc(100% - 64px);
+  max-width: 820px;
+  margin: 0 auto 10px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--warn-text) 30%, var(--border));
+  border-radius: var(--radius-md);
+  background: var(--warn-bg);
+}
+.question-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  width: min(100%, var(--conversation-width));
-  margin: 0 auto 8px;
-  max-height: 36dvh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  box-sizing: border-box;
+  width: calc(100% - 64px);
+  max-width: 820px;
+  margin: 0 auto 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--text-2);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.question-bar-reopen {
+  border: none;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+.question-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warn-text);
+}
+.question-quiet {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 500;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
 }
 .conversation-question-card {
-  padding: 12px 14px;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn-text) 32%, var(--border));
+  border-left: 3px solid var(--warn-text);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warn-bg) 45%, var(--surface));
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
 }
 .conversation-question-body {
-  margin-top: 6px;
+  max-height: 96px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.conversation-question-body .markdown p {
+  margin: 0 0 4px;
 }
 .conversation-question-body .markdown p:last-child {
   margin-bottom: 0;
+}
+.question-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.question-option {
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.question-option:hover:not(:disabled) {
+  border-color: var(--text-3);
+}
+.question-option-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.question-reply-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.question-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+}
+.question-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.question-submit {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.question-submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.question-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--danger);
+}
+.question-muted {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+@media (max-width: 700px) {
+  .candidate-bar,
+  .conversation-questions,
+  .question-bar {
+    width: calc(100% - 24px);
+  }
 }

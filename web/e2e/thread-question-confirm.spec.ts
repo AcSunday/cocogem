@@ -52,6 +52,43 @@ test("displays task confirmation questions inside the conversation and resumes o
     questionPanel.getByRole("button", { name: /确认继续：交由狸花猫修复.*建议/ }),
   ).toHaveAttribute("aria-pressed", "true");
 
+  // Layout parity: matches Composer width on both desktop and mobile and stays compact vertically.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const desktopBox = await page.evaluate(() => {
+    const composer = document.querySelector("form[data-composer]");
+    const question = document.querySelector("[data-testid='conversation-questions']");
+    if (!composer || !question) throw new Error("missing composer or question box");
+    return {
+      composerW: composer.getBoundingClientRect().width,
+      questionW: question.getBoundingClientRect().width,
+      questionH: question.getBoundingClientRect().height,
+    };
+  });
+  expect(desktopBox.questionW).toBeCloseTo(desktopBox.composerW, 1);
+  expect(desktopBox.questionH).toBeLessThan(260);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileBox = await page.evaluate(() => {
+    const composer = document.querySelector("form[data-composer]");
+    const question = document.querySelector("[data-testid='conversation-questions']");
+    if (!composer || !question) throw new Error("missing composer or question box");
+    return {
+      composerW: composer.getBoundingClientRect().width,
+      questionW: question.getBoundingClientRect().width,
+    };
+  });
+  expect(mobileBox.questionW).toBeCloseTo(mobileBox.composerW, 1);
+
+  // Collapses to a one-line bar matching Composer width and reopens cleanly.
+  await questionPanel.getByRole("button", { name: "稍后处理" }).click();
+  const collapsed = page.getByTestId("conversation-questions-collapsed");
+  await expect(collapsed).toBeVisible();
+  const collapsedW = await collapsed.evaluate((el) => el.getBoundingClientRect().width);
+  expect(collapsedW).toBeCloseTo(mobileBox.composerW, 1);
+  await collapsed.getByRole("button", { name: "重新打开" }).click();
+  await expect(questionPanel).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   // Confirm right inside the conversation; card clears and continuation run completes here.
   await questionPanel.getByRole("button", { name: "确认并继续" }).click();
   await expect(questionPanel).toHaveCount(0);
