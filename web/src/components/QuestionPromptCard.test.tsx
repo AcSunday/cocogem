@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { statusText, terminal, type Question } from "../api/client";
 import { QuestionPromptCard } from "./QuestionPromptCard";
 
 describe("QuestionPromptCard & yielded run status", () => {
   afterEach(() => {
+    cleanup();
     vi.restoreAllMocks();
   });
 
@@ -61,5 +62,27 @@ describe("QuestionPromptCard & yielded run status", () => {
     expect(url).toBe("/api/v1/tasks/task-1/questions/q-1/answers");
     expect((init?.headers as Record<string, string>)["If-Match"]).toBe("3");
     expect(JSON.parse(String(init?.body))).toMatchObject({ answer: "暂不派发" });
+  });
+
+  it("folds into a compact one-line bar on 'Decide later' and reopens cleanly", () => {
+    const question: Question = {
+      id: "q-fold",
+      task_id: "task-1",
+      task_revision: 1,
+      blocking_scope: "task",
+      body: "确认继续吗？",
+      options: ["继续", "暂停"],
+      recommended: "继续",
+      status: "open",
+      created_at: "2026-11-28T02:11:14Z",
+    };
+
+    render(<QuestionPromptCard questions={[question]} threadID="th-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "稍后处理" }));
+    expect(screen.queryByTestId("conversation-questions")).toBeNull();
+    expect(screen.getByTestId("conversation-questions-collapsed")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "重新打开" }));
+    expect(screen.getByTestId("conversation-questions")).toBeVisible();
   });
 });
