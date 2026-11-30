@@ -104,7 +104,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
     "GET",
     `/api/v1/workspaces/${workspace.id}/agents`,
   );
-  expect(members.items).toHaveLength(3);
+  expect(members.items).toHaveLength(5);
   const ids = members.items.map((member: { id: string }) => member.id);
   const target = members.items.find(
     (member: { handle: string }) => member.handle === "ragdoll",
@@ -148,7 +148,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
     defaultColor,
   );
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "成员 3", exact: true }).click();
+  await page.getByRole("button", { name: "成员 5", exact: true }).click();
   const grants = page.getByRole("dialog", { name: "工作空间成员" });
   await expect(
     grants.getByRole("button", { name: /@ragdoll/ }).locator("span").first(),
@@ -167,7 +167,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
     list.getByRole("button").filter({ hasText: "@" });
 
   const { dialog, list } = await openMembers();
-  await expect(cards(list)).toHaveCount(3);
+  await expect(cards(list)).toHaveCount(5);
   await expect(
     list.getByRole("button", { name: /@ragdoll/ }).locator("span").first(),
   ).toHaveCSS("background-color", defaultColor);

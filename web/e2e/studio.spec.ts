@@ -34,6 +34,12 @@ test("shows workspace cats in Cat Studio and enforces unique built-in cat select
     page.getByRole("button", { name: "橘猫", exact: true }),
   ).toBeVisible();
   await expect(
+    page.getByRole("button", { name: "奶牛猫", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "三花猫", exact: true }),
+  ).toBeVisible();
+  await expect(
     page.getByRole("button", { name: /布偶猫.*待机/ }),
   ).toBeVisible();
   const ragdoll = page
@@ -108,6 +114,12 @@ test("shows workspace cats in Cat Studio and enforces unique built-in cat select
   await expect(picker.getByRole("button")).toHaveCount(10);
   await expect(
     picker.getByRole("button", { name: /布偶猫.*使用/ }),
+  ).toBeDisabled();
+  await expect(
+    picker.getByRole("button", { name: /奶牛猫.*使用/ }),
+  ).toBeDisabled();
+  await expect(
+    picker.getByRole("button", { name: /三花猫.*使用/ }),
   ).toBeDisabled();
   const siamese = picker.getByRole("button", { name: "暹罗猫", exact: true });
   await expect(siamese).toBeEnabled();

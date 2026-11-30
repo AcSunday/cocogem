@@ -451,9 +451,9 @@ func (e *Engine) buildRequest(ctx context.Context, run w.Run, step w.Step, a w.A
 	}
 	request.SessionMode = attempt.SessionMode
 	request.SessionID = attempt.SessionID
-	// A reviewer's sandbox is destroyed after the review, so its native run must
-	// stay ephemeral: a dead directory must never enter the CLI's own history.
-	request.EphemeralSession = step.Role == "reviewer" || step.Role == "critic"
+	// A reviewer/QA sandbox is destroyed after verification, so its native run
+	// must stay ephemeral: a dead directory must never enter the CLI's own history.
+	request.EphemeralSession = isIndependentReview(step)
 	if !request.EphemeralSession && attempt.ExecutionSessionRef != "" && e.NativeSessionRoot != "" && slices.Contains(adapter.Capabilities, "session_resume_ack=supported") {
 		// The ledger key names the Cocogem session row that may reuse this native
 		// session across the supported CLIs (Claude, Codex, Antigravity, Pi, OpenCode). The CLI's

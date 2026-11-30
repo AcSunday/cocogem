@@ -85,7 +85,7 @@ test("browser, server and scheduler execute research, independent review and res
   const members: { items: Agent[] } = await (
     await page.request.get(`${baseURL}/api/v1/agents`)
   ).json();
-  expect(members.items).toHaveLength(3);
+  expect(members.items).toHaveLength(5);
   expect(members.items.every((member) => member.workspace_id === "")).toBe(
     true,
   );

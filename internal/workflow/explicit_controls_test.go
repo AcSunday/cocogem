@@ -354,3 +354,136 @@ func TestArchivedHistoryListAndLazyReadScope(t *testing.T) {
 	}
 	_, _ = oldUserID, recentUserID
 }
+
+func TestQARoleUsesIndependentVerifyIsolationAndVerdict(t *testing.T) {
+	t.Parallel()
+	e, run, _ := collaborationFixture(t)
+	coord := run.Agents[0]
+	author := run.Agents[1]
+	qaMember := run.Agents[2]
+
+	authorStep := w.Step{
+		ID:          w.NewID(),
+		RunID:       run.ID,
+		AgentID:     author.ID,
+		AgentName:   author.DisplayName,
+		Role:        "engineer",
+		Kind:        "handoff",
+		FromAgentID: coord.ID,
+		Status:      "running",
+	}
+	priorAuthoredStep := w.Step{
+		ID:          w.NewID(),
+		RunID:       run.ID,
+		AgentID:     author.ID,
+		AgentName:   author.DisplayName,
+		Role:        "engineer",
+		Kind:        "handoff",
+		FromAgentID: coord.ID,
+		Status:      "succeeded",
+	}
+	coordStep := w.Step{
+		ID:        w.NewID(),
+		RunID:     run.ID,
+		AgentID:   coord.ID,
+		AgentName: coord.DisplayName,
+		Role:      "coordinator",
+		Kind:      "initial",
+		Status:    "running",
+	}
+	collaborationWrite(t, e.Store, func(tx *store.Tx) error {
+		if err := tx.SaveStep(priorAuthoredStep); err != nil {
+			return err
+		}
+		if err := tx.SaveStep(authorStep); err != nil {
+			return err
+		}
+		return tx.SaveStep(coordStep)
+	})
+
+	// Independent isolation helper covers qa identically to reviewer/critic.
+	if !isIndependentReview(w.Step{Role: "qa"}) {
+		t.Fatal("expected qa role to use independent verify_dir isolation")
+	}
+
+	// Author cannot be assigned as QA on work they authored in the same run.
+	selfQA := collaborationJSON(t, handoffInput{
+		RequestID:     "relay-self-qa",
+		TargetAgentID: author.ID,
+		Task:          "请自行验收刚才改的功能",
+		Role:          "qa",
+		Mode:          "relay",
+	})
+	if _, err := e.submitHandoff(t.Context(), run, coordStep, selfQA); err == nil || !strings.Contains(err.Error(), "independent review") {
+		t.Fatalf("expected self-QA rejection, got %v", err)
+	}
+
+	// Author can relay to a separate member in role="qa".
+	relayQA := collaborationJSON(t, handoffInput{
+		RequestID:     "relay-to-qa",
+		TargetAgentID: qaMember.ID,
+		Task:          "从真实用户入口黑盒验收并核对视觉证据",
+		Role:          "qa",
+		Mode:          "relay",
+	})
+	rawResp, err := e.submitHandoff(t.Context(), run, authorStep, relayQA)
+	if err != nil {
+		t.Fatalf("submitHandoff(role=qa) failed: %v", err)
+	}
+	var accepted struct {
+		TaskID string `json:"task_id"`
+	}
+	if err := json.Unmarshal([]byte(rawResp), &accepted); err != nil || accepted.TaskID == "" {
+		t.Fatalf("unexpected handoff response: %s (%v)", rawResp, err)
+	}
+
+	// QA step gets submit_review_verdict and respects rework_rounds when relaying back.
+	qaStep := w.Step{
+		ID:          accepted.TaskID,
+		RunID:       run.ID,
+		AgentID:     qaMember.ID,
+		AgentName:   qaMember.DisplayName,
+		Role:        "qa",
+		Kind:        "relay",
+		FromStepID:  authorStep.ID,
+		FromAgentID: author.ID,
+		Status:      "running",
+	}
+	tight := w.DefaultBudgetPolicy()
+	tight.ReworkRounds = 1
+	run.CollaborationPolicy = &tight
+	collaborationWrite(t, e.Store, func(tx *store.Tx) error {
+		if err := tx.SaveRun(run); err != nil {
+			return err
+		}
+		if err := tx.SaveStep(qaStep); err != nil {
+			return err
+		}
+		return tx.SaveStep(w.Step{
+			ID:            w.NewID(),
+			RunID:         run.ID,
+			AgentID:       qaMember.ID,
+			AgentName:     qaMember.DisplayName,
+			Role:          "qa",
+			Kind:          "relay",
+			FromAgentID:   author.ID,
+			Status:        "succeeded",
+			ReviewVerdict: "changes_requested",
+		})
+	})
+
+	tools, _ := e.verdictTools(t.Context(), run, qaStep)
+	if len(tools) != 1 || tools[0].Name != "submit_review_verdict" {
+		t.Fatalf("qa verdict tools = %+v, want submit_review_verdict", tools)
+	}
+	reworkBack := collaborationJSON(t, handoffInput{
+		RequestID:     "qa-rework-2",
+		TargetAgentID: author.ID,
+		Task:          "空状态页面仍有截断，请修复",
+		Role:          "engineer",
+		Mode:          "relay",
+	})
+	if _, err := e.submitHandoff(t.Context(), run, qaStep, reworkBack); err == nil || !strings.Contains(err.Error(), "1/1") {
+		t.Fatalf("expected qa rework limit rejection (1/1), got %v", err)
+	}
+}

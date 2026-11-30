@@ -20,7 +20,7 @@ func StandardToolCatalog() []string {
 // the catalog. It never consults a legacy member array.
 func StandardRoleTools(role string) []string {
 	switch role {
-	case "coordinator", "reviewer", "final_reviewer":
+	case "coordinator", "reviewer", "final_reviewer", "qa":
 		return []string{"publish_artifact"}
 	}
 	return nil

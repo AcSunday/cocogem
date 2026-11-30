@@ -281,3 +281,12 @@ func TestWorkspaceStudioSnapshotShowsCurrentAcceptedDeliveryVersion(t *testing.T
 		})
 	}
 }
+
+func TestStudioStationMapsQARoleToReview(t *testing.T) {
+	for _, role := range []string{"qa", "QA", "黑盒验收"} {
+		state, station := studioStationForStep(role, "running")
+		if state != "reviewing" || station != "review" {
+			t.Fatalf("studioStationForStep(%q, running) = (%q, %q), want (reviewing, review)", role, state, station)
+		}
+	}
+}

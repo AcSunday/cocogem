@@ -105,7 +105,7 @@ func studioStationForStep(role, status string) (string, string) {
 	switch {
 	case strings.Contains(lower, "coord") || strings.Contains(lower, "plan") || strings.Contains(lower, "synth") || strings.Contains(lower, "summar") || strings.Contains(lower, "汇总") || strings.Contains(lower, "协调"):
 		return "planning", "whiteboard"
-	case strings.Contains(lower, "review") || strings.Contains(lower, "critic") || strings.Contains(lower, "challeng") || strings.Contains(lower, "audit") || strings.Contains(lower, "复核") || strings.Contains(lower, "质疑"):
+	case lower == "qa" || strings.Contains(lower, "review") || strings.Contains(lower, "critic") || strings.Contains(lower, "challeng") || strings.Contains(lower, "audit") || strings.Contains(lower, "复核") || strings.Contains(lower, "质疑") || strings.Contains(lower, "验收"):
 		return "reviewing", "review"
 	case strings.Contains(lower, "research") || strings.Contains(lower, "search") || strings.Contains(lower, "analy") || strings.Contains(lower, "研究") || strings.Contains(lower, "检索"):
 		return "researching", "research"

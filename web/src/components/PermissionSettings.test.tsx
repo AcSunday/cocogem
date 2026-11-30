@@ -184,8 +184,8 @@ it("saves 7-field collaboration budget with unlimited toggles and v2 policy_vers
   expect(save).toHaveBeenLastCalledWith({
     policy_version: 2,
     rework_rounds: 5,
-    max_handoffs: 50,
-    auto_continuations: 100,
+    max_handoffs: 80,
+    auto_continuations: 150,
     parallel_branches: 8,
     writer_branches: 4,
     fix_rounds: 8,

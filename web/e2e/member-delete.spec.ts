@@ -56,11 +56,11 @@ test("deletes a member only after an icon-only confirmation", async ({ page }, t
   const { items: globals } = await (
     await page.request.get(`${baseURL}/api/v1/agents`)
   ).json();
-  expect(globals).toHaveLength(2);
+  expect(globals).toHaveLength(4);
   const { items: members } = await (
     await page.request.get(
       `${baseURL}/api/v1/workspaces/${workspace.id}/agents`,
     )
   ).json();
-  expect(members).toHaveLength(2);
+  expect(members).toHaveLength(4);
 });

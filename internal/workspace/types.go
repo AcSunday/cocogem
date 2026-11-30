@@ -174,7 +174,7 @@ type RuntimePolicy struct {
 // DefaultRuntimePolicy returns the confirmed product defaults for local execution.
 func DefaultRuntimePolicy() RuntimePolicy {
 	return RuntimePolicy{
-		MaxParallelRuns:             6,
+		MaxParallelRuns:             8,
 		TransientRetryLimit:         5,
 		FirstResponseTimeoutSeconds: 600,
 		StallTimeoutSeconds:         900,

@@ -295,7 +295,7 @@ func TestHostToolBoundaryPreservesSourceCustody(t *testing.T) {
 	call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "Public research fixture", Root: dir}, nil, 200, &ws)
 	var members Page[w.Agent]
 	call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, nil, 200, &members)
-	if len(members.Items) != 3 {
+	if len(members.Items) != 5 {
 		t.Fatalf("members=%+v", members.Items)
 	}
 	ids := []string{}

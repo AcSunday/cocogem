@@ -63,10 +63,13 @@ func smoke(binary, web string) error {
 	if err := client.call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, &members); err != nil {
 		return err
 	}
-	if len(members.Items) != 3 {
+	if len(members.Items) != 5 {
 		return errors.New("default team is missing")
 	}
-	ids := []string{members.Items[0].ID, members.Items[1].ID, members.Items[2].ID}
+	ids := make([]string, 0, len(members.Items))
+	for _, member := range members.Items {
+		ids = append(ids, member.ID)
+	}
 	var thread struct {
 		ID string `json:"id"`
 	}

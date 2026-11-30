@@ -103,7 +103,7 @@ Cocogem 是面向本地单用户的多 Agent 协作项目空间。它调用本�
 
 ### 复核收敛与防乒乓
 
-独立复核（`reviewer` / `critic`）不能是作者本人，且必须引用已提交的确切上游引用。复核步骤可调用 `submit_review_verdict`：`approved` 表示问题已核实、无需返工；`changes_requested` 表示还需一轮修复。同一复核者对同一作者的点对点返工上限由有效协作预算的 `rework_rounds` 显式控制（默认 5 轮，支持设为 0 不限制），单轮交接总数由 `max_handoffs` 显式控制（默认 50 次，支持设为 0 不限制），不再硬编码步骤总数和委派嵌套深度上限；达到有限上限时，宿主记录 `collaboration_limit_reached` 事件并在会话中提示直接调整任务预算或全局协作预算。
+独立复核与验收（`reviewer` / `critic` / `qa`）不能是作者本人，且必须引用已提交的确切上游引用。复核/验收步骤可调用 `submit_review_verdict`：`approved` 表示问题已核实、无需返工；`changes_requested` 表示还需一轮修复。同一复核者对同一作者的点对点返工上限由有效协作预算的 `rework_rounds` 显式控制（默认 5 轮，支持设为 0 不限制），单轮交接总数由 `max_handoffs` 显式控制（默认 80 次，支持设为 0 不限制），不再硬编码步骤总数和委派嵌套深度上限；达到有限上限时，宿主记录 `collaboration_limit_reached` 事件并在会话中提示直接调整任务预算或全局协作预算。
 
 ### 设置
 
@@ -115,7 +115,7 @@ Cocogem 是面向本地单用户的多 Agent 协作项目空间。它调用本�
 
 | 工具 | 契约 |
 | --- | --- |
-| handoff_task | 提交当前 Run 内的任务，支持 `delegate`（默认，子任务结束后回到发送者汇总）和 `relay`（点对点接力 A2A，直接将控制权与当前步骤成果移交目标成员，如执行者完成后直接唤起复核者）两种模式，角色含 `engineer`、`researcher`、`analyst`、`reviewer`、`critic`、`coordinator`、`member` |
+| handoff_task | 提交当前 Run 内的任务，支持 `delegate`（默认，子任务结束后回到发送者汇总）和 `relay`（点对点接力 A2A，直接将控制权与当前步骤成果移交目标成员，如执行者完成后直接唤起复核者或 QA 验收）两种模式，角色含 `engineer`、`researcher`、`analyst`、`reviewer`、`critic`、`qa`、`coordinator`、`member` |
 | submit_review_verdict | 独立复核步骤提交结构化结论（`approved` 提前收敛，`changes_requested` 进入有界返工；上限动态遵循协作预算 `rework_rounds`，0 为不限制） |
 | get_task | 查询当前 Run 中任务自己的持久状态及后续回传结果 |
 | list_history / read_context | 按需列出并分页读取滑出内联历史窗口的更早会话归档消息，避免长会话失忆 |
@@ -124,7 +124,7 @@ Cocogem 是面向本地单用户的多 Agent 协作项目空间。它调用本�
 
 `handoff_task` 使用发送步骤内稳定的 `request_id` 幂等去重，同一 ID 修改内容会被拒绝。不允许虚构成员、自我委派或跨空间派发。`context_refs` 最多 12 个，必须是完整消息 ID、来源 ID 或 `产物ID@版本号`；短 ID、步骤 ID 和越权引用被拒绝，独立复核也不能引用目标成员自己的作品作为待审对象。`mode="relay"` 下由当前作者把本步成果直接接力给复核者时，平台自动传递已提交回复与捕获的 diff/test 来源，复核无异议可直接结束整轮而不强制绕回发送者。
 
-平台接收任务不等于任务完成。`delegate` 模式下当前 CLI 调用结束后运行子任务并在收敛后回传发送者；`relay` 模式下直接调度下一位接力成员。独立步骤可并行，嵌套委派会延后消费者；每轮最多 12 次交接、32 步、4 层嵌套委派。运行期间立项/编排步与已完成的中间上游步骤收纳在协作过程抽屉展示。
+平台接收任务不等于任务完成。`delegate` 模式下当前 CLI 调用结束后运行子任务并在收敛后回传发送者；`relay` 模式下直接调度下一位接力成员。独立步骤可并行，嵌套委派会延后消费者；单轮交接上限由协作预算 `max_handoffs` 显式控制（默认 80 次，支持设为 0 不限制）。运行期间立项/编排步与已完成的中间上游步骤收纳在协作过程抽屉展示。
 
 共享技能唯一源为 `internal/skills/library/`，随程序嵌入。固定 10 个内置工程技能：`task-orchestration`、`task-handoff`、`independent-review`、`synthesize-results`、`file-delivery`、`writing-plans`、`debugging`、`tdd`、`quality-gate`、`receive-review`。每条 `description` 必须包含 `Use when` / `Not for` / `Output` 且 ≤240 字符，单篇正文 ≤90 行，`library_test.go` 静态强校验，保证 bootstrap 索引稳定。跨技能方法位于 `library/_shared/references/*.md`，通过 `read_skill(skill_id="_shared")` 读取；任一技能或 `_shared` 内容变化都会改变 `SnapshotHash`。项目可在 `.agents/skills/<id>/SKILL.md` 只读提供最多 8 个项目技能：符号链接越界、敏感路径、同名内置技能均被拒绝，项目技能只读、只接受 `SKILL.md`，并纳入同一快照。
 
@@ -166,7 +166,7 @@ macOS 上的适配器按各自协议验证，具体版本与覆盖范围见验�
 
 Web 默认每个步骤使用新会话和独立配置，复用本机 CLI 现有 API Key、endpoint、provider、默认模型和允许的执行配置。平台不继承无关 hooks、插件或外部 MCP；权限 gate 是宿主生成的私有适配组件。受控执行不跨 Attempt 恢复原生会话；只有适配器证明确切 resume ACK 且模型、连接、角色、上下文及全局授权版本等指纹一致时，才复用宿主私有 session。模型错误按实际原因报告，不能用要求 CLI 登录代替配置转发诊断。
 
-Claude 在受控模式可按有效范围启用 Read、Glob、Grep、WebSearch、WebFetch，其他工具通过可发现的执行申请路径请求。项目内自主与完全访问按真实适配能力启用原生文件、命令及图片工具；Cocogem 的 handoff、资料引用和成品发布继续经 scoped MCP。明确只读任务和独立 reviewer/critic 的写执行限制不会被会话持续授权绕过。
+Claude 在受控模式可按有效范围启用 Read、Glob、Grep、WebSearch、WebFetch，其他工具通过可发现的执行申请路径请求。项目内自主与完全访问按真实适配能力启用原生文件、命令及图片工具；Cocogem 的 handoff、资料引用和成品发布继续经 scoped MCP。明确只读任务和独立 reviewer/critic/qa 的写执行限制不会被会话持续授权绕过。
 
 文件任务在持久任务工作目录处理输入副本和输出，无需切换其他模式。附件按原件接收，文本提取成功时直接可读；受支持的图片可通过 `view_image` 返回真正的 MCP image 内容；无法直接解析的文件可由已授权原生/宿主命令使用可用程序和库处理。每次最多 5 份附件、原件各不超过 8 MiB；交付文件各不超过 32 MiB。格式不决定能否上传或发布，解析失败不冒充已读。`publish_file` 捕获真实输出字节、文件名、类型和 SHA-256，并在成果中提供绑定确切版本的下载链接。项目内自主或可信完全访问的最终步骤成功时，若允许发布、未委派且尚未显式交付文件，还会尝试收集 `outputs/` 直属的本轮新增或改变的文件；受控模式需要显式调用 `publish_file`。旧轮未改变的输出不会冒充本轮成果，失败/取消不自动发布。下载不依赖临时目录继续存在。调用内的瞬态重试不会自动重放已记录的原生命令效果；重启恢复的限制见下文，外部副作用保持部分可观察。
 
@@ -236,11 +236,11 @@ Claim、MemoryRecord、ProjectRecord、DatasetManifest、Artifact 与 A2A 正文
 
 Run 可处于 queued、running、canceling、succeeded、failed、canceled、interrupted，以及新 Task 执行段使用的 yielded。yielded 保存 continuation、等待谓词和已知 effect 状态后释放执行约束，不是成功交付；唤醒创建关联 `continued_from_run_id` 的新 Run（例如问题回答或 `delegate_task` 子任务结算触发的 `delegation` 唤醒事件）。等待登记与当前事实原子核对，事件先到可补配，重复事件、旧 wait generation 和旧 lease 不能推进新任务，重启会扫描未决条件。桌面服务关闭时不执行唤醒，定时 Schedule 尚未提供。
 
-当前使用有界并发调度处理独立任务的 Run，默认服务最多同时执行 4 个，可用 `COCOGEM_MAX_PARALLEL_RUNS` 调整为 1–16；同一 Task、同一 Thread 各最多一个活跃 Run，独立任务和 Run 内独立步骤可并行。默认不设 Run 或步骤累计时长上限，不保证供应商 token、费用和存储有硬上限；可以通过环境变量启用期限。原生 CLI 默认等待首个有效响应 10 分钟：到一半先提示，到期限仍无响应则中断该步骤。取得首响应后，默认无有效进展 15 分钟时按 `COCOGEM_STALL_ACTION` 处理：`warn` 只报告，`stop` 才停止停滞步骤。0 关闭对应检测，非法或负数配置拒绝启动。
+当前使用有界并发调度处理独立任务的 Run，默认服务最多同时执行 8 个，可在「设置 → 服务 → 执行限制」或通过 `COCOGEM_MAX_PARALLEL_RUNS` 调整为 1–32；同一 Task、同一 Thread 各最多一个活跃 Run，独立任务和 Run 内独立步骤可并行。默认不设 Run 或步骤累计时长上限，不保证供应商 token、费用和存储有硬上限；可以通过设置或环境变量启用期限。原生 CLI 默认等待首个有效响应 10 分钟：到一半先提示，到期限仍无响应则中断该步骤。取得首响应后，默认无有效进展 15 分钟时按 `COCOGEM_STALL_ACTION` 处理：`warn` 只报告，`stop` 才停止停滞步骤。0 关闭对应检测，非法或负数配置拒绝启动。
 
-「设置 → 协作」统一配置未来根任务的默认预算：自动续办 20 次、并行分支 4、写分支 2、同问题修复 3 轮、连续无进展失败 2 次；工作空间不再覆盖，任务页没有预算编辑。每个根任务分别累计，其 owned descendants、修订、续办、重试和 consultation 共享所属账户。已有根账户的 policy、用量和预留不因全局修改或模式切换清零，也不因提高未来默认值自动解锁。持久 reservation、并发准入和有限修复继续生效。当前账本覆盖 Run、Run 内 Step 和 owned 子 Task；独立后台作业及逃逸后代没有可靠持久计数，不宣称完整并发、副作用审计或硬 token/美元上限。
+「设置 → 协作」统一配置未来根任务与无任务协作的默认预算：评审打回返工 5 轮、单轮交接上限 80 次、自动续办 150 次、并行分支 8、写分支 4、跨轮同问题修复 8 轮、连续无进展失败 4 次（非并发上限均支持设为 0 不限制）；已有根任务可在任务详情页或撞限提示中按需弹出预算调额窗口实时调整。每个根任务分别累计，其 owned descendants、修订、续办、重试和 consultation 共享所属账户。已有根账户的 policy、用量和预留不因全局修改或模式切换清零，也不因提高未来默认值自动解锁。持久 reservation、并发准入和有限修复继续生效。当前账本覆盖 Run、Run 内 Step 和 owned 子 Task；独立后台作业及逃逸后代没有可靠持久计数，不宣称完整并发、副作用审计或硬 token/美元上限。
 
-网络、限流和供应商暂态错误最多自动重试 3 次，即最多 4 次尝试，使用有上限的退避；认证、未知错误、用户取消、期限、结果不确定或已提交交接不能盲目重放。失败尝试和重试原因独立持久化。
+网络、限流和供应商暂态错误默认最多自动重试 5 次（可在「设置 → 服务 → 执行限制」调整为 0–20），使用有上限的退避；认证、未知错误、用户取消、期限、结果不确定或已提交交接不能盲目重放。失败尝试和重试原因独立持久化。
 
 服务停止或异常退出后，先核对旧执行租约和进程归属，只处理本平台记录且身份匹配的进程。已完成步骤不重跑；进程归属或停止状态无法核实时保留中断并要求人工处理。若进程已退出或已确认终止，但结果尚未提交，当前恢复逻辑仍可能将未完成步骤重新排队，不能保证已发生而未记录的原生副作用不会再次发生。用户取消的协作不会自动复活。
 

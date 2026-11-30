@@ -28,7 +28,7 @@ func TestDeleteGlobalAgentRemovesWorkspaceLinksAtomically(t *testing.T) {
 	}
 	var globals struct{ Items []w.Agent }
 	response = apiCall(server, http.MethodGet, "/api/v1/agents", nil, cookie, csrf, nil)
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &globals) != nil || len(globals.Items) != 3 {
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &globals) != nil || len(globals.Items) != 5 {
 		t.Fatalf("global agents: %d %s", response.Code, response.Body.String())
 	}
 	victim := globals.Items[0]
@@ -45,12 +45,12 @@ func TestDeleteGlobalAgentRemovesWorkspaceLinksAtomically(t *testing.T) {
 		t.Fatalf("delete reply: %+v %v", reply, err)
 	}
 	response = apiCall(server, http.MethodGet, "/api/v1/agents", nil, cookie, csrf, nil)
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &globals) != nil || len(globals.Items) != 2 {
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &globals) != nil || len(globals.Items) != 4 {
 		t.Fatalf("deleted profile still listed: %d %s", response.Code, response.Body.String())
 	}
 	var linked struct{ Items []w.Agent }
 	response = apiCall(server, http.MethodGet, "/api/v1/workspaces/"+workspace.ID+"/agents", nil, cookie, csrf, nil)
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &linked) != nil || len(linked.Items) != 2 {
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &linked) != nil || len(linked.Items) != 4 {
 		t.Fatalf("workspace link survived deletion: %d %s", response.Code, response.Body.String())
 	}
 	if got := apiCall(server, http.MethodDelete, path, nil, cookie, csrf, map[string]string{"If-Match": "1"}); got.Code != http.StatusNotFound {
@@ -120,12 +120,12 @@ func TestGlobalMembersCanBeReusedAndLocallyRestricted(t *testing.T) {
 	var globals, linked struct{ Items []w.Agent }
 	call("GET", "/api/v1/agents", nil, &globals, 0, 200)
 	call("GET", "/api/v1/workspaces/"+second.ID+"/agents", nil, &linked, 0, 200)
-	if len(globals.Items) != 3 || len(linked.Items) != 3 {
+	if len(globals.Items) != 5 || len(linked.Items) != 5 {
 		t.Fatalf("workspaces duplicated global members: %+v %+v", globals, linked)
 	}
-	for i, executor := range []string{"claude", "codex", "agy"} {
+	for i, executor := range []string{"claude", "codex", "agy", "claude", "agy"} {
 		if globals.Items[i].ID != linked.Items[i].ID || globals.Items[i].Executor != executor || globals.Items[i].WorkspaceID != "" || globals.Items[i].Membership != nil {
-			t.Fatalf("global binding not reused: %+v %+v", globals.Items[i], linked.Items[i])
+			t.Fatalf("global binding not reused at %d: %+v %+v", i, globals.Items[i], linked.Items[i])
 		}
 	}
 	agent := globals.Items[0]
@@ -152,7 +152,7 @@ func TestGlobalMembersCanBeReusedAndLocallyRestricted(t *testing.T) {
 	call("DELETE", memberPath, nil, nil, 1, 412)
 	call("DELETE", memberPath, nil, nil, 2, 200)
 	call("GET", "/api/v1/agents", nil, &globals, 0, 200)
-	if len(globals.Items) != 3 {
+	if len(globals.Items) != 5 {
 		t.Fatal("unlink deleted the global profile")
 	}
 	grant.Enabled = true
@@ -164,7 +164,7 @@ func TestGlobalMembersCanBeReusedAndLocallyRestricted(t *testing.T) {
 	call("PUT", "/api/v1/workspaces/"+first.ID+"/members/"+duplicate.ID, grant, nil, 0, 400)
 	call("DELETE", "/api/v1/workspaces/"+first.ID, nil, nil, 0, 200)
 	call("GET", "/api/v1/agents", nil, &globals, 0, 200)
-	if len(globals.Items) != 4 {
+	if len(globals.Items) != 6 {
 		t.Fatal("workspace deletion deleted reusable global profiles")
 	}
 }
@@ -214,7 +214,7 @@ func TestMemberProfileWithoutToolsIsUsable(t *testing.T) {
 	}
 }
 
-func TestDefaultOrangeMemberUsesAntigravityCLI(t *testing.T) {
+func TestDefaultFiveMembersUsePreferredCLIsAndKeepOrangeCoordinator(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("test"), 0600); err != nil {
 		t.Fatal(err)
@@ -228,26 +228,61 @@ func TestDefaultOrangeMemberUsesAntigravityCLI(t *testing.T) {
 		{ID: "claude", Installed: true, Supported: true},
 		{ID: "codex", Installed: true, Supported: true},
 		{ID: "agy", Installed: true, Supported: true},
+		{ID: "opencode", Installed: true, Supported: true},
 		{ID: "pi", Installed: true, Supported: true},
 	}}, db, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var globals struct{ Items []w.Agent }
-	setup := apiCall(s, http.MethodPost, "/auth/setup", PasswordInput{Password: "default-orange-test"}, nil, "", nil)
+	setup := apiCall(s, http.MethodPost, "/auth/setup", PasswordInput{Password: "default-five-test"}, nil, "", nil)
 	cookie := setup.Result().Cookies()[0]
 	var session SessionReply
 	_ = json.Unmarshal(setup.Body.Bytes(), &session)
-	apiCall(s, http.MethodPost, "/api/v1/workspaces", WorkspaceInput{Name: "橘猫默认测试"}, cookie, session.CSRFToken, nil)
+	wsResp := apiCall(s, http.MethodPost, "/api/v1/workspaces", WorkspaceInput{Name: "五猫默认测试"}, cookie, session.CSRFToken, nil)
+	var ws w.Workspace
+	if wsResp.Code != http.StatusOK || json.Unmarshal(wsResp.Body.Bytes(), &ws) != nil {
+		t.Fatalf("create workspace = %d %s", wsResp.Code, wsResp.Body.String())
+	}
 	resp := apiCall(s, http.MethodGet, "/api/v1/agents", nil, cookie, session.CSRFToken, nil)
-	if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &globals) != nil || len(globals.Items) != 3 {
+	if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &globals) != nil || len(globals.Items) != 5 {
 		t.Fatalf("global agents = %d %s", resp.Code, resp.Body.String())
 	}
-	got := map[string]string{}
+	gotExecutor := map[string]string{}
+	gotAvatar := map[string]string{}
+	var orangeID string
 	for _, a := range globals.Items {
-		got[a.Handle] = a.Executor
+		gotExecutor[a.Handle] = a.Executor
+		gotAvatar[a.Handle] = a.Avatar
+		if a.Handle == "orange" {
+			orangeID = a.ID
+		}
 	}
-	if got["ragdoll"] != "claude" || got["maine"] != "codex" || got["orange"] != "agy" {
-		t.Fatalf("default executors = %+v want ragdoll=claude maine=codex orange=agy", got)
+	wantExecutor := map[string]string{
+		"ragdoll": "claude",
+		"maine":   "codex",
+		"orange":  "agy",
+		"tuxedo":  "opencode",
+		"calico":  "agy",
+	}
+	for handle, want := range wantExecutor {
+		if gotExecutor[handle] != want {
+			t.Fatalf("default executor for %s = %q, want %q (all=%+v)", handle, gotExecutor[handle], want, gotExecutor)
+		}
+		if gotAvatar[handle] != "cat:"+handle {
+			t.Fatalf("default avatar for %s = %q, want %q", handle, gotAvatar[handle], "cat:"+handle)
+		}
+	}
+	// Default thread creation includes all 5 members and still resolves orange as coordinator.
+	thResp := apiCall(s, http.MethodPost, "/api/v1/workspaces/"+ws.ID+"/threads", w.Thread{Title: "默认五猫协作"}, cookie, session.CSRFToken, nil)
+	var th w.Thread
+	if thResp.Code != http.StatusOK || json.Unmarshal(thResp.Body.Bytes(), &th) != nil {
+		t.Fatalf("create thread = %d %s", thResp.Code, thResp.Body.String())
+	}
+	if len(th.AgentIDs) != 5 {
+		t.Fatalf("default thread members = %d, want 5", len(th.AgentIDs))
+	}
+	if th.CoordinatorID != orangeID {
+		t.Fatalf("default coordinator = %q, want orange %q", th.CoordinatorID, orangeID)
 	}
 }

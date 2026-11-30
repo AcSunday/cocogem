@@ -243,7 +243,7 @@ func runLiveLongTask(t *testing.T, cli string) {
 	call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "真实长任务验收", Root: dir}, nil, 200, &ws)
 	var members Page[w.Agent]
 	call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, nil, 200, &members)
-	if len(members.Items) != 3 {
+	if len(members.Items) != 5 {
 		t.Fatalf("members=%+v", members.Items)
 	}
 	ids := []string{}

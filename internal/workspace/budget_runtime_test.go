@@ -99,3 +99,15 @@ func TestValidateRuntimePolicyAndActionMapping(t *testing.T) {
 		t.Fatalf("ActionForTool(list_history) = %q, want read", got)
 	}
 }
+
+func TestDefaultPoliciesMatchFiveMemberTeamBaseline(t *testing.T) {
+	budget := DefaultBudgetPolicy()
+	if budget.ReworkRounds != 5 || budget.MaxHandoffs != 80 || budget.AutoContinuations != 150 ||
+		budget.ParallelBranches != 8 || budget.WriterBranches != 4 || budget.FixRounds != 8 || budget.NoProgressFailures != 4 {
+		t.Fatalf("unexpected DefaultBudgetPolicy: %+v", budget)
+	}
+	runtime := DefaultRuntimePolicy()
+	if runtime.MaxParallelRuns != 8 || runtime.TransientRetryLimit != 5 {
+		t.Fatalf("unexpected DefaultRuntimePolicy: %+v", runtime)
+	}
+}

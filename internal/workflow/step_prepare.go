@@ -40,10 +40,16 @@ type stepPreparation struct {
 	stopped   bool
 }
 
+// isIndependentReviewRole reports whether a task role represents independent
+// white-box review, critique, or black-box QA acceptance.
+func isIndependentReviewRole(role string) bool {
+	return role == "reviewer" || role == "critic" || role == "qa"
+}
+
 // isIndependentReview reports whether this step must run in its own sandbox and
 // a fresh native session, never inside the author's candidate.
 func isIndependentReview(step w.Step) bool {
-	return step.Role == "reviewer" || step.Role == "critic"
+	return isIndependentReviewRole(step.Role)
 }
 
 // prepareReviewSandbox materializes the reviewer's isolated copy of the author's

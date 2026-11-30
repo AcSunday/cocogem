@@ -89,12 +89,12 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await expect(page.getByRole("checkbox", { name: /我理解/ })).toHaveCount(0);
   await page.getByRole("button", { name: "保存工作空间" }).click();
   await expect(
-    page.getByRole("button", { name: "成员 3", exact: true }),
+    page.getByRole("button", { name: "成员 5", exact: true }),
   ).toBeEnabled();
   const workspaceID = page.url().split("/w/")[1];
   const memberInput = page.getByLabel("输入问题");
   await memberInput.fill("成员入口草稿");
-  await page.getByRole("button", { name: "成员 3", exact: true }).click();
+  await page.getByRole("button", { name: "成员 5", exact: true }).click();
   const membersDialog = page.getByRole("dialog", { name: "工作空间成员" });
   await expect(membersDialog.getByLabel("显示名")).toHaveCount(0);
   await expect(membersDialog.getByLabel("Handle")).toHaveCount(0);
@@ -151,7 +151,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await page.getByRole("button", { name: "关闭窗口" }).click();
 
   // Join, restrict, disable and remove only this workspace's relationship.
-  await page.getByRole("button", { name: "成员 3", exact: true }).click();
+  await page.getByRole("button", { name: "成员 5", exact: true }).click();
   await membersDialog
     .getByRole("button", { name: /^访客猫 \(@visitor\) · 可加入$/ })
     .click();

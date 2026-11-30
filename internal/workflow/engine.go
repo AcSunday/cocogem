@@ -19,7 +19,7 @@ import (
 // DefaultMaxParallelRuns bounds how many conversations execute at once. The
 // database keeps at most one active run per conversation, so this only controls
 // independent conversations; steps inside one plan already run in parallel.
-const DefaultMaxParallelRuns = 6
+const DefaultMaxParallelRuns = 8
 
 // maxParallelRunsCap matches workspace.ValidateRuntimePolicy's upper bound so
 // the worker completion channel never blocks when concurrency is raised live.

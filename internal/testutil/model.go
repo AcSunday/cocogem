@@ -31,6 +31,7 @@ var fixtureReplies = map[string][]string{
 	"coordinator": {"**汇总**（自动化测试样例）\n\n研究与复核的共识：多 Agent 协作在可拆分、需交叉核对的任务上更可信。\n\n保留分歧：收益是否大于协作成本尚无证据。报告已发布到“产物”面板。"},
 	"analyst":     {"**代码分析**（自动化测试样例）\n\n示例仓库把成员身份（稳定 ID 与 handle）和当前任务职责分开保存：改名不会影响历史记录，同一成员可以在不同步骤承担不同角色。"},
 	"reviewer":    {"**独立复核**（自动化测试样例）\n\n已重新读取相关行，确认“身份与职责分离”的结论成立。未执行任何代码，运行时行为没有验证。复核报告已发布。"},
+	"qa":          {"**黑盒验收**（自动化测试样例）\n\n已从入口验证主要流程与空状态边界，视觉与功能验收记录已附。"},
 	"discussant": {
 		"**观点：值得用**（自动化测试样例）\n\n协作能让不同角色各自专注，交叉核对减少单点错误。适合研究、审查这类需要多视角的问题。",
 		"**观点：要谨慎**（自动化测试样例）\n\n协作会带来上下文传递和等待成本；问题简单时，一个成员直接回答更快、更省。",
@@ -135,7 +136,7 @@ func (d Model) Complete(ctx context.Context, r model.Request, emit func(string) 
 	code := allowed("read_file") && strings.Contains(r.System, "bound project")
 	if code && !used["read_file"] {
 		input := map[string]any{"path": "README.md"}
-		if role == "reviewer" || role == "critic" {
+		if role == "reviewer" || role == "critic" || role == "qa" {
 			input["start_line"], input["end_line"] = 3, 4
 		}
 		return tool("read_file", input), nil

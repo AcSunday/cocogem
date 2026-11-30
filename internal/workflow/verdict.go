@@ -27,7 +27,7 @@ func (e *Engine) verdictTools(ctx context.Context, run w.Run, step w.Step) ([]mo
 	if run.CollaborationPolicy != nil {
 		policy = w.NormalizeBudgetPolicy(*run.CollaborationPolicy)
 	}
-	if step.Role != "reviewer" && step.Role != "critic" {
+	if !isIndependentReview(step) {
 		return nil, policy
 	}
 	if len(step.DependsOn) == 0 && step.FromStepID == "" {
@@ -79,7 +79,7 @@ func (e *Engine) verdictTools(ctx context.Context, run w.Run, step w.Step) ([]mo
 }
 
 func canSubmitReviewVerdict(step w.Step, steps []w.Step) bool {
-	if step.Role != "reviewer" && step.Role != "critic" {
+	if !isIndependentReview(step) {
 		return false
 	}
 	return slices.ContainsFunc(steps, func(s w.Step) bool { return s.ID == step.ID })
