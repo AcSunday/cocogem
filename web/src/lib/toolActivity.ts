@@ -232,14 +232,31 @@ function bounded(value: string, limit: number) {
   return clean.length > limit ? `${clean.slice(0, limit)}…` : clean;
 }
 
+const EXECUTION_WORKTREE_RE =
+  /^.*?[/\\]executions[/\\](?:(?:worktrees|verify|copies)[/\\])?[^/\\]+[/\\](.+)$/;
+
+/** Strips internal Cocogem execution worktree prefixes so file targets show repo-relative paths. */
+export function stripExecutionPrefix(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const match = EXECUTION_WORKTREE_RE.exec(trimmed);
+  return match?.[1] ? match[1] : trimmed;
+}
+
+const PATH_TARGET_KEYS = new Set(["path", "file_path", "filePath"]);
+
 /** Only known safe argument fields become the visible target. */
 export function toolTarget(input: unknown): string {
   if (!input || typeof input !== "object") return "";
   const record = input as Record<string, unknown>;
   for (const key of TARGET_KEYS) {
     const value = record[key];
-    if (typeof value === "string" && value.trim())
-      return bounded(value, TARGET_LIMIT);
+    if (typeof value === "string" && value.trim()) {
+      const normalized = PATH_TARGET_KEYS.has(key)
+        ? stripExecutionPrefix(value)
+        : value;
+      return bounded(normalized, TARGET_LIMIT);
+    }
   }
   return "";
 }
@@ -453,6 +470,7 @@ function buildActivity(
     runStatus?: string;
     evicted: boolean;
     endedAttempts: Set<string>;
+    endedSteps: Set<string>;
   },
 ): ToolActivity {
   const { start, awaiting, finish } = pairing;
@@ -489,9 +507,9 @@ function buildActivity(
     text(awaitingData.reason) ||
     text(finishData.reason) ||
     text(startData.reason);
-  const attemptOver = state.endedAttempts.has(
-    attemptKey(runID, stepID, attemptID),
-  );
+  const attemptOver =
+    state.endedAttempts.has(attemptKey(runID, stepID, attemptID)) ||
+    Boolean(stepID && state.endedSteps.has(`${runID}\u0000${stepID}`));
   const closed = attemptOver || state.runTerminal;
   // A pending request cannot outlive its attempt or run. The permission
   // service expires it; the UI must not keep offering a decision for work that
@@ -616,6 +634,7 @@ export function projectToolActivity(
   const currentAttempt = new Map<string, string>();
   const attemptAt = new Map<string, string>();
   const endedAttempts = new Set<string>();
+  const endedSteps = new Set<string>();
   for (const event of ordered) {
     const scope = `${event.run_id}\u0000${stepKey(event)}`;
     const seqKey = `${event.run_id}:${event.seq}`;
@@ -631,6 +650,9 @@ export function projectToolActivity(
         text(data(event).id) ||
         `seq:${event.seq}`;
       endedAttempts.add(attemptKey(event.run_id, step, id));
+      currentAttempt.delete(scope);
+    } else if (event.type === "step_finished" && step) {
+      endedSteps.add(`${event.run_id}\u0000${step}`);
       currentAttempt.delete(scope);
     }
     attemptAt.set(
@@ -737,6 +759,7 @@ export function projectToolActivity(
     runStatus: options.runStatus,
     evicted,
     endedAttempts,
+    endedSteps,
   };
   const items = invocations.map((pairing) => buildActivity(pairing, state));
   items.sort((left, right) => left.seq - right.seq);

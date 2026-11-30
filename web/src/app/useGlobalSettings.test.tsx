@@ -20,11 +20,26 @@ const settings = (overrides: Partial<Settings> = {}): Settings => ({
   default_coordinator_id: "coordinator",
   retention_days: 9,
   collaboration_budget: {
+    policy_version: 2,
+    rework_rounds: 5,
+    max_handoffs: 50,
     auto_continuations: 20,
     parallel_branches: 4,
     writer_branches: 2,
     fix_rounds: 3,
     no_progress_failures: 2,
+  },
+  runtime_policy: {
+    policy_version: 1,
+    max_parallel_runs: 6,
+    transient_retry_limit: 5,
+    first_response_timeout_seconds: 600,
+    stall_timeout_seconds: 900,
+    stall_action: "warn",
+    run_timeout_seconds: 0,
+    step_timeout_seconds: 0,
+    history_messages: 256,
+    history_tokens: 120000,
   },
   execution_mode: "workspace_autonomous",
   permission_epoch: 4,
@@ -55,6 +70,7 @@ function server(initial: Settings) {
     if (body.retention_days !== undefined && body.retention_days !== null)
       next.retention_days = body.retention_days;
     if (body.collaboration_budget) next.collaboration_budget = body.collaboration_budget;
+    if (body.runtime_policy) next.runtime_policy = body.runtime_policy;
     if (body.execution_mode && body.execution_mode !== current.execution_mode) {
       next.execution_mode = body.execution_mode;
       next.permission_epoch = (current.permission_epoch ?? 1) + 1;
@@ -115,6 +131,9 @@ it("saving the collaboration budget never overwrites the permission", async () =
   await act(() =>
     result.current.patch({
       collaboration_budget: {
+        policy_version: 2,
+        rework_rounds: 5,
+        max_handoffs: 50,
         auto_continuations: 11,
         parallel_branches: 3,
         writer_branches: 1,
@@ -369,6 +388,9 @@ it("still merges a narrow non-conflicting patch after a CAS conflict", async () 
   await act(() =>
     result.current.patch({
       collaboration_budget: {
+        policy_version: 2,
+        rework_rounds: 5,
+        max_handoffs: 50,
         auto_continuations: 7,
         parallel_branches: 4,
         writer_branches: 2,
@@ -380,4 +402,46 @@ it("still merges a narrow non-conflicting patch after a CAS conflict", async () 
   expect(api.calls.map((call) => call.ifMatch)).toEqual(["3", "4"]);
   expect(api.current.execution_mode).toBe("full_access");
   expect(api.current.collaboration_budget?.auto_continuations).toBe(7);
+});
+
+it("treats concurrent runtime_policy edits as a same-field conflict", async () => {
+  const api = server(settings());
+  vi.stubGlobal("fetch", api.fetch);
+  const { result } = renderHook(() => useGlobalSettings());
+  await waitFor(() => expect(result.current.settings?.revision).toBe(3));
+  api.external({
+    runtime_policy: {
+      policy_version: 1,
+      max_parallel_runs: 12,
+      transient_retry_limit: 5,
+      first_response_timeout_seconds: 600,
+      stall_timeout_seconds: 900,
+      stall_action: "warn",
+      run_timeout_seconds: 0,
+      step_timeout_seconds: 0,
+      history_messages: 256,
+      history_tokens: 120000,
+    },
+  });
+  await expect(
+    act(() =>
+      result.current.patch({
+        runtime_policy: {
+          policy_version: 1,
+          max_parallel_runs: 8,
+          transient_retry_limit: 5,
+          first_response_timeout_seconds: 600,
+          stall_timeout_seconds: 900,
+          stall_action: "warn",
+          run_timeout_seconds: 0,
+          step_timeout_seconds: 0,
+          history_messages: 256,
+          history_tokens: 120000,
+        },
+      }),
+    ),
+  ).rejects.toThrow(SettingsConflictError);
+  // Only the initial conflicting PATCH was sent; it did not overwrite the newer value.
+  expect(api.calls).toHaveLength(1);
+  expect(api.current.runtime_policy?.max_parallel_runs).toBe(12);
 });

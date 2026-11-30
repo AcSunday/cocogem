@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -57,19 +58,32 @@ func TestPlanCreatesOneIndependentStepPerRecipient(t *testing.T) {
 // TestPlanRejectsUnusableRecipientSets covers the boundary checks that replaced
 // the preset workflow roster validation.
 func TestPlanRejectsUnusableRecipientSets(t *testing.T) {
+	tooMany := make([]string, 0, w.MaxThreadMembers+1)
+	extraAgents := planAgents()
+	for i := 0; i <= w.MaxThreadMembers; i++ {
+		id := fmt.Sprintf("m-%02d", i)
+		tooMany = append(tooMany, id)
+		extraAgents = append(extraAgents, w.Agent{ID: id, DisplayName: id, Handle: id})
+	}
 	cases := map[string]w.RunInput{
 		"no recipient":    {Message: "x"},
-		"too many":        {Message: "x", Targets: []string{"coord", "one", "two", "four", "five"}},
+		"too many":        {Message: "x", Targets: tooMany},
 		"duplicate":       {Message: "x", Targets: []string{"one", "one"}},
 		"unknown member":  {Message: "x", Targets: []string{"missing"}},
 		"disabled member": {Message: "x", Targets: []string{"off"}},
 	}
 	for name, in := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := Plan("run", in, planAgents()); err == nil {
+			if _, err := Plan("run", in, extraAgents); err == nil {
 				t.Fatal("unusable plan accepted")
 			}
 		})
+	}
+	// Addressing more than four valid members is allowed up to MaxThreadMembers.
+	sixTargets := tooMany[:6]
+	steps, err := Plan("run", w.RunInput{Message: "x", Targets: sixTargets}, extraAgents)
+	if err != nil || len(steps) != 6 {
+		t.Fatalf("six valid targets = %d, %v", len(steps), err)
 	}
 }
 

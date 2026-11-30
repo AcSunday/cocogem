@@ -63,7 +63,7 @@ func (e *Engine) promoteTask(ctx context.Context, run w.Run, sender w.Step, raw 
 			return err
 		}
 		index := slices.IndexFunc(steps, func(s w.Step) bool { return s.ID == sender.ID && s.Status == "running" })
-		if index < 0 || len(steps) >= maxSteps {
+		if index < 0 {
 			return w.ErrConflict
 		}
 		origin := steps[index]
@@ -98,6 +98,17 @@ func (e *Engine) promoteTask(ctx context.Context, run w.Run, sender w.Step, raw 
 		view, err := service.CreateTaskInTx(tx, project.CreateTaskInput{WorkspaceID: th.WorkspaceID, ThreadID: th.ID, Title: in.Title, Goal: in.Goal, OwnerMemberID: current.CoordinatorID, AcceptedBy: "user", SourceMessageID: messageID, InputRefs: current.Input.SourceIDs, AllowedActions: project.TaskActions(policy.Mode, current.Input)})
 		if err != nil {
 			return err
+		}
+		if title := strings.TrimSpace(in.Title); title != "" && (th.Title == "" || th.Title == "新会话" || th.Title == "New conversation") {
+			freshThread, loadErr := tx.Thread(th.ID)
+			if loadErr != nil {
+				return loadErr
+			}
+			freshThread.Title = title
+			freshThread.Revision++
+			if err := tx.SaveThread(freshThread); err != nil {
+				return err
+			}
 		}
 		current.TaskID, current.TaskRevision, current.BudgetAccountID = view.Task.ID, view.Task.CurrentRevision, view.Budget.ID
 		current.TaskPromotionStepID, current.TaskPromotionDigest = origin.ID, project.Digest(in)

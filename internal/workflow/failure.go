@@ -34,7 +34,7 @@ func failureKind(err error) string {
 }
 
 const (
-	autoRetryLimit  = 3 // retries after the initial attempt; at most four attempts
+	autoRetryLimit  = 5 // default retries after the initial attempt; configurable via RuntimePolicy
 	autoRetryReason = "transient_retry"
 )
 
@@ -103,12 +103,12 @@ func (e *Engine) retryDelay(retry int) time.Duration {
 		retry = 0
 	}
 	for range retry {
-		if base >= 4*time.Second {
-			return 4 * time.Second
+		if base >= 15*time.Second {
+			return 15 * time.Second
 		}
 		base *= 2
 	}
-	return min(base, 4*time.Second)
+	return min(base, 15*time.Second)
 }
 
 // independentFailure returns the first wrapped non-context error, or nil when

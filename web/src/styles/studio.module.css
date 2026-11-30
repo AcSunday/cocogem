@@ -50,9 +50,10 @@
 }
 
 button.studio-select {
-  min-height: 32px;
+  height: 34px;
+  min-height: 34px;
   gap: 8px;
-  padding: 3px 9px;
+  padding: 0 10px;
   border-color: var(--border);
   background: var(--surface-2);
   font-size: 13px;
@@ -88,10 +89,11 @@ button.studio-select {
 }
 .studio-top-icon {
   flex: 0 0 auto;
-  width: 32px;
-  min-height: 32px;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
   padding: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 8px;
   color: var(--text-2);
 }
 .studio-error-banner {
@@ -108,6 +110,17 @@ button.studio-select {
 .studio-viewport {
   --crew-width: clamp(184px, 18vw, 218px);
   --studio-glass: rgb(16 19 26 / 94%);
+  /* Keep crisp dark-surface tokens inside the nocturnal Cat Lab stage even
+     when the outer workspace is in Light mode, since `:root` light-dark()
+     values would otherwise inherit dark ink onto the dark scene. */
+  --surface: #12151b;
+  --surface-2: #171c25;
+  --surface-3: #1f2633;
+  --border: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #f0f2f6;
+  --text-2: #9ba5b7;
+  --text-3: #8792a6;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--crew-width);
   grid-template-rows: minmax(0, 1fr);

@@ -926,18 +926,25 @@ func (s *Service) WaitForDecision(ctx context.Context, id string, interval time.
 // ends, so nothing stays actionable after its attempt is gone.
 func (s *Service) CancelRunPermissionRequests(ctx context.Context, runID string) error {
 	return s.store.Write(ctx, func(tx *store.Tx) error {
-		items, err := tx.RunPendingPermissionRequests(runID)
-		if err != nil {
+		return s.CancelRunPermissionRequestsInTx(tx, runID)
+	})
+}
+
+// CancelRunPermissionRequestsInTx settles a run's pending requests inside the
+// caller's write transaction so run settlement and permission cancellation
+// commit atomically.
+func (s *Service) CancelRunPermissionRequestsInTx(tx *store.Tx, runID string) error {
+	items, err := tx.RunPendingPermissionRequests(runID)
+	if err != nil {
+		return err
+	}
+	for _, request := range items {
+		request.Status, request.ResolvedAt, request.Revision = w.PermissionCanceled, s.now(), request.Revision+1
+		if err := tx.SavePermissionRequest(request); err != nil {
 			return err
 		}
-		for _, request := range items {
-			request.Status, request.ResolvedAt, request.Revision = w.PermissionCanceled, s.now(), request.Revision+1
-			if err := tx.SavePermissionRequest(request); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // RevokeThreadGrants revokes every active grant of a thread.

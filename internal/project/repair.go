@@ -31,7 +31,7 @@ func (s *Service) PrepareRepairStart(tx *store.Tx, run *w.Run) (bool, error) {
 		if account.FixRoundsByIssue == nil {
 			account.FixRoundsByIssue = map[string]int{}
 		}
-		if account.FixRoundsByIssue[run.BudgetIssueID] >= account.Policy.FixRounds {
+		if account.Policy.FixRounds > 0 && account.FixRoundsByIssue[run.BudgetIssueID] >= account.Policy.FixRounds {
 			limited = true
 			task.WaitingReason = "fix_limit"
 		} else {
@@ -131,6 +131,7 @@ func (s *Service) RecordRunProgress(tx *store.Tx, run *w.Run, status string) err
 		}
 	}
 	if status == "failed" && run.AutomaticContinuation && !run.ProgressObserved &&
+		account.Policy.NoProgressFailures > 0 &&
 		account.NoProgressByBranch[run.BudgetIssueID] >= account.Policy.NoProgressFailures &&
 		task.Status != "paused" && task.Status != "canceled" {
 		task.Status = "waiting"

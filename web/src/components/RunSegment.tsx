@@ -381,6 +381,8 @@ export function RunSegment({
   onOpenFile,
   onOpenImage,
   permissionSlot,
+  onAdjustTaskBudget,
+  onOpenCollaborationSettings,
 }: {
   run: Run;
   retries?: RetryRun[];
@@ -407,6 +409,11 @@ export function RunSegment({
   onOpenImage?: (preview: ImagePreview) => void;
   /** Approval actions for a pending tool request; decisions stay server-owned. */
   permissionSlot?: PermissionSlot;
+  onAdjustTaskBudget?: (
+    taskID: string,
+    highlight?: "rework_rounds" | "max_handoffs",
+  ) => void;
+  onOpenCollaborationSettings?: () => void;
 }) {
   useLanguage();
   const groupRuns = [run, ...retries.map((item) => item.run)];
@@ -480,9 +487,15 @@ export function RunSegment({
         if (!isProcessOnly) finalIDs.add(message.id);
       }
     } else {
+      const hasOtherReplies = visibleOwn.some(
+        (candidate) => candidate.role !== "user" && candidate.run_id !== item.id,
+      );
       for (const message of scoped) {
         const step = stepByID.get(message.step_id);
-        if (step?.role === "task_intake" && scoped.length > 1) continue;
+        const isIntake =
+          step?.role === "task_intake" ||
+          item.task_promotion_step_id === message.step_id;
+        if (isIntake && (scoped.length > 1 || hasOtherReplies)) continue;
         finalIDs.add(message.id);
       }
     }
@@ -494,6 +507,17 @@ export function RunSegment({
     (steps ?? []).map((step, position) => [step.id, position]),
   );
   let nextOrder = logicalOrder.size;
+  // Preserve chronological placement of the source run's own steps even when
+  // only the latest retry run's step list has been hydrated in the client.
+  for (const message of visibleOwn) {
+    if (
+      message.run_id === run.id &&
+      message.step_id &&
+      !logicalOrder.has(message.step_id)
+    ) {
+      logicalOrder.set(message.step_id, nextOrder++);
+    }
+  }
   for (const item of retries)
     for (const step of item.steps ?? []) {
       const replaced = step.retry_of_step_id
@@ -561,10 +585,57 @@ export function RunSegment({
   // inspected run's live window; a retried attempt never pairs with an older
   // native call id because the projection keys run + step + attempt + call id.
   // The window may carry other runs' events, so scope it to this turn first.
-  const activityGroups = projectToolActivity(
-    (events ?? []).filter((event) => groupIDs.has(event.run_id)),
-    { mode: "live", runStatus: displayRun.status },
+  const scopedEvents = (events ?? []).filter((event) =>
+    groupIDs.has(event.run_id),
   );
+  const activityGroups = projectToolActivity(scopedEvents, {
+    mode: "live",
+    runStatus: displayRun.status,
+  });
+  type LimitNotice = {
+    kind: "rework_rounds" | "max_handoffs";
+    used: number;
+    limit: number;
+    taskID: string;
+  };
+  const limitNotices = (() => {
+    const byKind = new Map<LimitNotice["kind"], LimitNotice>();
+    for (const event of scopedEvents) {
+      const data =
+        event.data && typeof event.data === "object"
+          ? (event.data as Record<string, unknown>)
+          : undefined;
+      if (!data) continue;
+      if (event.type === "collaboration_limit_reached") {
+        const kind = data.limit_kind;
+        if (kind !== "rework_rounds" && kind !== "max_handoffs") continue;
+        byKind.set(kind, {
+          kind,
+          used: typeof data.used === "number" ? data.used : 0,
+          limit: typeof data.limit === "number" ? data.limit : 0,
+          taskID:
+            (typeof data.task_id === "string" && data.task_id) ||
+            displayRun.task_id ||
+            "",
+        });
+      } else if (
+        event.type === "review_verdict_submitted" &&
+        data.rework_limit === true
+      ) {
+        const limit =
+          typeof data.rework_rounds_limit === "number"
+            ? data.rework_rounds_limit
+            : 0;
+        byKind.set("rework_rounds", {
+          kind: "rework_rounds",
+          used: limit,
+          limit,
+          taskID: displayRun.task_id || "",
+        });
+      }
+    }
+    return [...byKind.values()];
+  })();
   // The run snapshot is authoritative for historical names and aliases; the
   // current workspace roster is only a fallback for legacy records.
   const mentionMembers = displayRun.agents?.length
@@ -763,6 +834,63 @@ export function RunSegment({
         agents={mentionMembers}
         permissionSlot={permissionSlot}
       />
+      {limitNotices.length > 0 && (
+        <div className={cx("run-limit-notices")} role="status">
+          {limitNotices.map((notice) => {
+            const title =
+              notice.kind === "rework_rounds"
+                ? notice.limit > 0
+                  ? t(
+                      `已达评审返工轮数上限（${notice.used}/${notice.limit} 轮）`,
+                      `Review rework limit reached (${notice.used}/${notice.limit} rounds)`,
+                    )
+                  : t("已达评审返工轮数上限", "Review rework limit reached")
+                : notice.limit > 0
+                  ? t(
+                      `已达单轮协作交接上限（${notice.used}/${notice.limit} 次）`,
+                      `Single-run handoff limit reached (${notice.used}/${notice.limit})`,
+                    )
+                  : t("已达单轮协作交接上限", "Single-run handoff limit reached");
+            const detail =
+              notice.kind === "rework_rounds"
+                ? t(
+                    "后续打回已被宿主拦停；你可以调高返工上限或设为不限制。",
+                    "Further rework requests were capped by the host; you can raise the rework limit or set it to unlimited.",
+                  )
+                : t(
+                    "本轮成员间委派与接力已达上限；你可以调高交接上限或设为不限制。",
+                    "Delegations and relays hit this run's cap; you can raise the handoff limit or set it to unlimited.",
+                  );
+            return (
+              <div key={notice.kind} className={cx("run-limit-notice")}>
+                <div>
+                  <strong>{title}</strong>
+                  <div>{detail}</div>
+                </div>
+                {notice.taskID && onAdjustTaskBudget ? (
+                  <button
+                    type="button"
+                    className={cx("small")}
+                    onClick={() =>
+                      onAdjustTaskBudget(notice.taskID, notice.kind)
+                    }
+                  >
+                    {t("调整任务预算", "Adjust task budget")}
+                  </button>
+                ) : onOpenCollaborationSettings ? (
+                  <button
+                    type="button"
+                    className={cx("small")}
+                    onClick={onOpenCollaborationSettings}
+                  >
+                    {t("调整全局协作预算", "Adjust global budget")}
+                  </button>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      )}
       {finalCards}
       {history && (
         <EventHistory

@@ -25,5 +25,5 @@ description: "Use when handing a bounded subtask to another member. Not for work
 ## 纪律
 
 - 工具成功只表示已接收，不代表队友完成。
-- 同一个问题点最多两轮返工；能自己顺手修的不要打回。
+- 遵守当前运行配置的返工轮数上限（见 `submit_review_verdict` 工具说明与系统提示）；能自己顺手修的不要打回，达到上限后不再发起返工，如实交付现状、双方证据与分歧。
 - 不在正文里用 `@` 期待派发；只有工具调用才会真正派发。

@@ -69,9 +69,14 @@ func (t *Tx) InsertBudgetAccount(v w.BudgetAccount) error {
 	return t.exec("INSERT INTO budget_accounts(id,root_task_id,revision,body) VALUES(?,?,?,?)", v.ID, v.RootTaskID, v.Revision, body(v))
 }
 
-// BudgetAccount reads a root ledger.
+// BudgetAccount reads a root ledger and normalizes legacy v1 policy snapshots.
 func (t *Tx) BudgetAccount(id string) (w.BudgetAccount, error) {
-	return get[w.BudgetAccount](t, "SELECT body FROM budget_accounts WHERE id=?", id)
+	account, err := get[w.BudgetAccount](t, "SELECT body FROM budget_accounts WHERE id=?", id)
+	if err != nil {
+		return account, err
+	}
+	account.Policy = w.NormalizeBudgetPolicy(account.Policy)
+	return account, nil
 }
 
 // SaveBudgetAccount updates usage or policy with an explicit revision CAS.
@@ -516,9 +521,17 @@ func (t *Tx) AllTaskRevisions() ([]w.TaskRevision, error) {
 	return list[w.TaskRevision](t, "SELECT body FROM task_revisions ORDER BY task_id,revision")
 }
 
-// AllBudgetAccounts lists every root ledger in one query.
+// AllBudgetAccounts lists every root ledger in one query and normalizes legacy
+// v1 policy snapshots on read.
 func (t *Tx) AllBudgetAccounts() ([]w.BudgetAccount, error) {
-	return list[w.BudgetAccount](t, "SELECT body FROM budget_accounts ORDER BY rowid")
+	items, err := list[w.BudgetAccount](t, "SELECT body FROM budget_accounts ORDER BY rowid")
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].Policy = w.NormalizeBudgetPolicy(items[i].Policy)
+	}
+	return items, nil
 }
 
 // AllCompletions lists every acceptance judgment in one query.

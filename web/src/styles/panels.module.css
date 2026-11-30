@@ -43,6 +43,7 @@
   border-bottom: 2px solid transparent;
   border-radius: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--text-2);
   font-size: 13px;
 }
@@ -230,7 +231,7 @@ dialog {
   --dialog-max-height: min(86dvh, 860px);
   width: min(560px, calc(100vw - 24px));
   max-height: var(--dialog-max-height);
-  overflow: hidden;
+  overflow: clip;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -248,8 +249,10 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   max-height: calc(var(--dialog-max-height) - 2px);
+  overflow: clip;
 }
 .modal-body {
+  flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   overflow: auto;
@@ -258,8 +261,10 @@ dialog::backdrop {
 }
 .modal-body-flush {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  overflow: hidden;
+  min-height: 0;
+  overflow: clip;
   padding: 0;
 }
 .modal-heading {
@@ -280,7 +285,7 @@ dialog form {
   display: grid;
   gap: 14px;
 }
-dialog label {
+:where(dialog) label {
   display: grid;
   gap: 5px;
   font-size: 13px;
@@ -292,6 +297,12 @@ dialog label.check-label {
 }
 .workspace-skills {
   grid-template-columns: 1fr;
+  max-height: 240px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.workspace-skills .check-label {
+  align-items: flex-start;
 }
 .directory-location {
   display: flex;
@@ -379,11 +390,15 @@ dialog dd ul {
 .form-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 10px;
+}
+.form-actions .action-left {
+  margin-right: auto;
 }
 .form-actions .primary {
-  min-width: 120px;
+  min-width: 112px;
 }
 .danger-zone {
   margin-top: 18px;

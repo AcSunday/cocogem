@@ -6,12 +6,14 @@ import {
   type FileRef,
   type ImagePreview,
 } from "../lib/fileRefs";
+import { formatToolDuration } from "../lib/duration";
 import { t, useLanguage } from "../lib/i18n";
 import {
   activityDecisionKey,
   missingFinishLabel,
   readActivityDecision,
   saveActivityDecision,
+  stripExecutionPrefix,
   toolInputPreview,
   toolStatusLabel,
   unresolvedPermissionActivities,
@@ -172,7 +174,7 @@ function toolActivityFileRef(activity: ToolActivity): FileRef | null {
     (typeof input?.target_file === "string" && input.target_file) ||
     activity.target;
   if (!rawPath) return null;
-  const parsed = parseFileRef(rawPath);
+  const parsed = parseFileRef(stripExecutionPrefix(rawPath));
   if (!parsed) return null;
   const startLine =
     typeof input?.start_line === "number" && input.start_line > 0
@@ -277,7 +279,9 @@ function ToolStepItem({
           </span>
           <StatusText status={activity.status} />
           {activity.durationMs !== undefined && (
-            <span className={styles.duration}>{activity.durationMs} ms</span>
+            <span className={styles.duration}>
+              {formatToolDuration(activity.durationMs)}
+            </span>
           )}
           {activity.exitCode !== undefined && (
             <span className={styles.exit}>exit {activity.exitCode}</span>
@@ -339,6 +343,24 @@ function ToolStepItem({
   );
 }
 
+function renderThinkingText(raw: string): ReactNode {
+  // Separate glued Codex summary headers (e.g. `**Step A****Step B**`) and
+  // render inline `**bold**` spans as <strong> instead of raw asterisks.
+  const normalized = raw.replace(/\*\*\*\*(?=[^\s*])/g, "**\n\n**");
+  const parts = normalized.split(/(\*\*[^*\n]+\*\*)/g);
+  if (parts.length === 1) return normalized;
+  return parts.map((part, index) => {
+    if (part.length > 4 && part.startsWith("**") && part.endsWith("**")) {
+      return (
+        <strong key={index} className={styles.thinkingStrong}>
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return part;
+  });
+}
+
 function ThinkingStepItem({
   step,
 }: {
@@ -360,7 +382,9 @@ function ThinkingStepItem({
         </span>
       </div>
       {!step.placeholder && step.text && (
-        <div className={styles.thinkingBody}>{step.text}</div>
+        <div className={styles.thinkingBody}>
+          {renderThinkingText(step.text)}
+        </div>
       )}
       {step.truncated && (
         <p className={styles.hint}>
@@ -430,7 +454,7 @@ export function ToolActivityBlock({
     ? allSteps
     : allSteps.filter((step) => step.kind !== "narration");
   const duration = group.activities.reduce(
-    (sum, activity) => sum + (activity.durationMs ?? 0),
+    (sum, activity) => sum + Math.max(0, activity.durationMs ?? 0),
     0,
   );
   const running =
@@ -466,7 +490,9 @@ export function ToolActivityBlock({
           <span className={styles.summary}>{group.summary}</span>
         </button>
         {duration > 0 && (
-          <span className={styles.duration}>{duration} ms</span>
+          <span className={styles.duration}>
+            {formatToolDuration(duration)}
+          </span>
         )}
         {unknown && onHistory && (
           <button

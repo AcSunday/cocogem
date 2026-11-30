@@ -200,6 +200,9 @@ func (e *Engine) finish(parent context.Context, run w.Run, status string, cause 
 				}
 			}
 		}
+		if err := project.New(e.Store).CancelRunPermissionRequestsInTx(tx, run.ID); err != nil {
+			return err
+		}
 		if err := project.New(e.Store).RecordRunProgress(tx, &current, status); err != nil {
 			return err
 		}

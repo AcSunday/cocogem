@@ -39,6 +39,9 @@ type claudeEvent struct {
 	RequestID string          `json:"request_id"`
 	Request   json.RawMessage `json:"request"`
 	Response  json.RawMessage `json:"response"`
+	// Progress notifications emitted by Claude CLI v2.1+ during long tool calls.
+	ToolUseID string `json:"tool_use_id"`
+	ToolName  string `json:"tool_name"`
 }
 
 // claudeParser holds the state one Claude stream invocation accumulates.
@@ -269,6 +272,40 @@ func (p *claudeParser) parse(reader io.Reader) error {
 			}
 		case "user":
 			if err := p.handleUser(event); err != nil {
+				return err
+			}
+		case "tool_progress":
+			if !p.initialized {
+				return newFailure(FailureProtocol, "native CLI emitted tool progress before session initialization")
+			}
+			// Claude CLI 2.1+ emits hook progress heartbeats (PreToolUse /
+			// PostToolUse) while waiting on an interactive control_request
+			// permission callback. Allow those hook names only when the host
+			// control channel is active; real unapproved tools still fail closed.
+			isControlHook := p.control != nil && (strings.EqualFold(event.ToolName, "PreToolUse") || strings.EqualFold(event.ToolName, "PostToolUse"))
+			if !isControlHook {
+				// Only accept progress notifications for an already-announced or
+				// host-allowed tool call so unapproved executions still fail closed.
+				if event.ToolUseID != "" {
+					_, isNative := p.nativeCalls[event.ToolUseID]
+					_, isDenied := p.deniedCalls[event.ToolUseID]
+					if !isNative && !isDenied && !p.gate.allowedToolName(event.ToolName) {
+						return newFailure(FailureProtocol, "native CLI emitted tool progress for an unapproved tool (%s)", safeToken(event.ToolName))
+					}
+				} else if event.ToolName != "" && !p.gate.allowedToolName(event.ToolName) {
+					return newFailure(FailureProtocol, "native CLI emitted tool progress for an unapproved tool (%s)", safeToken(event.ToolName))
+				}
+			}
+			p.live.notice("tool_progress")
+			if err := p.gate.notice("tool_progress", "native tool execution in progress"); err != nil {
+				return err
+			}
+		case "tool_use_summary":
+			if !p.initialized {
+				return newFailure(FailureProtocol, "native CLI emitted tool summary before session initialization")
+			}
+			p.live.notice("tool_use_summary")
+			if err := p.gate.notice("tool_use_summary", "ignored non-terminal tool summary"); err != nil {
 				return err
 			}
 		default:

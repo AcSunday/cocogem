@@ -180,7 +180,7 @@ func (x *stepRuntime) executeTool(callCtx context.Context, name string, input js
 		x.mu.Unlock()
 		return "", errors.New("finish the invocation after yield_run; no further tools are admitted")
 	}
-	if x.taskPromoted && !slices.Contains([]string{"promote_to_task", "handoff_task", "read_skill", "get_task", "read_context", "list_sources"}, name) {
+	if x.taskPromoted && !slices.Contains([]string{"promote_to_task", "handoff_task", "read_skill", "get_task", "read_context", "list_history", "list_sources"}, name) {
 		x.mu.Unlock()
 		return "", errors.New("finish the intake invocation after task promotion; execution continues in a fresh step")
 	}
@@ -302,6 +302,8 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 		return x.engine.readSkill(callCtx, x.run, x.step, input)
 	case "read_context":
 		return x.engine.readContextForAttempt(callCtx, x.run, x.step, x.scope, input, x.attemptSnapshot().ID)
+	case "list_history":
+		return x.engine.listHistory(callCtx, x.run, x.step, x.scope, input)
 	case "handoff_task":
 		x.mutated.Store(true)
 		result, handoffErr := x.engine.submitHandoff(callCtx, x.run, x.step, input)
@@ -490,6 +492,16 @@ func (x *stepRuntime) observeEvent(kind string, data map[string]any) error {
 					return err
 				}
 				data["source_id"] = saved.ID
+			} else if diffSources := nativeDiffSources(x.run, data); len(diffSources) > 0 {
+				for _, source := range diffSources {
+					saved, err := x.capture(source)
+					if err != nil {
+						return err
+					}
+					if _, hasID := data["source_id"]; !hasID {
+						data["source_id"] = saved.ID
+					}
+				}
 			}
 		}
 		data = nativeEventPayload(data)

@@ -105,7 +105,7 @@ export function ProjectHome({
           </div>
           <div className={cx("project-summary-metrics")}>
             <span>
-              <strong>{open}</strong> {t("待办", "Open")}
+              <strong>{open}</strong> {t("未完成", "Open")}
             </span>
             <span className={attention ? cx("attention") : undefined}>
               <strong>{attention}</strong> {t("需要你", "Needs you")}

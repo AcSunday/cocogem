@@ -27,7 +27,7 @@ const taskView = {
     created_at: "2026-11-05T00:00:00Z", digest: "digest",
   },
   budget: {
-    id: "budget", root_task_id: "task", policy: { auto_continuations: 20, parallel_branches: 4, writer_branches: 2, fix_rounds: 3, no_progress_failures: 2 },
+    id: "budget", root_task_id: "task", policy: { policy_version: 2, rework_rounds: 5, max_handoffs: 50, auto_continuations: 100, parallel_branches: 8, writer_branches: 4, fix_rounds: 8, no_progress_failures: 4 },
     sources: { auto_continuations: "global", parallel_branches: "global", writer_branches: "global", fix_rounds: "global", no_progress_failures: "global" }, revision: 1, used_continuations: 0, reserved_runs: 0, active_branches: 0, active_writers: 0,
     fix_rounds_by_issue: {}, no_progress_by_branch: {}, updated_at: "2026-11-05T00:00:00Z",
   },

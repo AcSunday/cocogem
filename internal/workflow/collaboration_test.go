@@ -22,12 +22,14 @@ import (
 func TestCollaborationTools(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name      string
-		members   int
-		skillIDs  []string
-		wantNames []string
+		name       string
+		members    int
+		skillIDs   []string
+		hasHistory bool
+		wantNames  []string
 	}{
 		{name: "multi member collaboration", members: 3, wantNames: []string{"read_context", "list_sources", "read_skill", "handoff_task", "get_task"}},
+		{name: "multi member with history", members: 3, hasHistory: true, wantNames: []string{"read_context", "list_history", "list_sources", "read_skill", "handoff_task", "get_task"}},
 		{name: "two members", members: 2, wantNames: []string{"read_context", "list_sources", "read_skill", "handoff_task", "get_task"}},
 		{name: "single member", members: 1, wantNames: []string{"read_context", "list_sources", "read_skill"}},
 		{name: "skills disabled", members: 3, skillIDs: []string{}, wantNames: []string{"read_context", "list_sources", "handoff_task", "get_task"}},
@@ -35,7 +37,7 @@ func TestCollaborationTools(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			run := w.Run{Agents: make([]w.Agent, tt.members), Workspace: w.Workspace{SkillIDs: tt.skillIDs}}
-			defs := collaborationTools(run)
+			defs := collaborationTools(run, tt.hasHistory)
 			names := []string{}
 			for _, def := range defs {
 				names = append(names, def.Name)
@@ -45,7 +47,7 @@ func TestCollaborationTools(t *testing.T) {
 			}
 		})
 	}
-	defs := collaborationTools(w.Run{Agents: make([]w.Agent, 2)})
+	defs := collaborationTools(w.Run{Agents: make([]w.Agent, 2)}, true)
 	for _, def := range defs {
 		t.Run("schema/"+def.Name, func(t *testing.T) {
 			t.Parallel()
@@ -54,6 +56,8 @@ func TestCollaborationTools(t *testing.T) {
 			switch def.Name {
 			case "read_context":
 				valid = map[string]any{"kind": "artifact", "id": w.NewID(), "version": 1}
+			case "list_history":
+				valid = map[string]any{"limit": 10, "query": "budget"}
 			case "read_skill":
 				valid = map[string]any{"skill_id": "task-handoff"}
 			case "handoff_task":
@@ -66,7 +70,7 @@ func TestCollaborationTools(t *testing.T) {
 			if err := schema.Validate(valid); err != nil {
 				t.Fatalf("valid tool input rejected: %v", err)
 			}
-			if def.Name != "list_sources" {
+			if def.Name != "list_sources" && def.Name != "list_history" {
 				if err := schema.Validate(map[string]any{}); err == nil {
 					t.Fatal("schema allowed missing required fields")
 				}
@@ -153,7 +157,7 @@ func TestReadSkillUsesSnapshotAndRecordsReceipt(t *testing.T) {
 			if result, err := e.readSkill(t.Context(), copy, sender, json.RawMessage(`{"skill_id":"task-handoff"}`)); err == nil || result != "" {
 				t.Fatalf("disabled or stale skill returned %q, %v", result, err)
 			}
-			for _, def := range collaborationTools(copy) {
+			for _, def := range collaborationTools(copy, false) {
 				if def.Name == "read_skill" {
 					t.Fatal("read_skill advertised without readable skills")
 				}
@@ -228,7 +232,7 @@ func TestSubmitHandoffRetryPreservesReceiptAfterRevocationAndBudget(t *testing.T
 				return err
 			}
 		}
-		for i := 1; i < maxHandoffs; i++ {
+		for i := 1; i < w.DefaultBudgetPolicy().MaxHandoffs; i++ {
 			if err := tx.SaveStep(w.Step{ID: w.NewID(), RunID: run.ID, Status: "succeeded", Kind: "handoff", AgentID: in.TargetAgentID, RequestID: fmt.Sprintf("old-%d", i)}); err != nil {
 				return err
 			}
@@ -456,15 +460,15 @@ func TestIndependentReviewExcludesReferencedAuthor(t *testing.T) {
 	}
 }
 
-func TestSubmitHandoffUsesDurableSenderDepth(t *testing.T) {
+func TestSubmitHandoffAllowsDeepDelegationWhenWithinHandoffBudget(t *testing.T) {
 	t.Parallel()
 	e, run, sender := collaborationFixture(t)
 	durable := sender
-	durable.Depth = maxDepth
+	durable.Depth = 8
 	collaborationWrite(t, e.Store, func(tx *store.Tx) error { return tx.SaveStep(durable) })
-	in := handoffInput{RequestID: "depth-bypass", TargetAgentID: run.Agents[1].ID, Task: "A bounded task", Role: "member"}
-	if _, err := e.submitHandoff(t.Context(), run, sender, collaborationJSON(t, in)); err == nil {
-		t.Fatal("stale sender depth bypassed the durable collaboration budget")
+	in := handoffInput{RequestID: "deep-delegate", TargetAgentID: run.Agents[1].ID, Task: "A bounded task", Role: "member"}
+	if _, err := e.submitHandoff(t.Context(), run, sender, collaborationJSON(t, in)); err != nil {
+		t.Fatalf("deep delegation within handoff budget rejected: %v", err)
 	}
 }
 
@@ -479,7 +483,7 @@ func TestSubmitHandoffUsesDurableSenderIdentity(t *testing.T) {
 	}
 }
 
-func TestSubmitHandoffReusesContinuationAtFinalStepSlot(t *testing.T) {
+func TestSubmitHandoffReusesContinuationAcrossManySteps(t *testing.T) {
 	t.Parallel()
 	e, run, sender := collaborationFixture(t)
 	first := submitCollaboration(t, e, run, sender, handoffInput{RequestID: "first", TargetAgentID: run.Agents[1].ID, Task: "A bounded task", Role: "member"})
@@ -488,7 +492,7 @@ func TestSubmitHandoffReusesContinuationAtFinalStepSlot(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		for len(steps) < maxSteps-1 {
+		for len(steps) < 40 {
 			step := w.Step{ID: w.NewID(), RunID: run.ID, Status: "succeeded", AgentID: run.Agents[1].ID}
 			if err := tx.SaveStep(step); err != nil {
 				return err
@@ -498,32 +502,43 @@ func TestSubmitHandoffReusesContinuationAtFinalStepSlot(t *testing.T) {
 		return nil
 	})
 	second := submitCollaboration(t, e, run, sender, handoffInput{RequestID: "second", TargetAgentID: run.Agents[2].ID, Task: "Another independent bounded task", Role: "member"})
-	if first.ContinuationID != second.ContinuationID || len(collaborationSteps(t, e.Store, run.ID)) != maxSteps {
-		t.Fatal("existing continuation did not reuse the last available step slot")
+	if first.ContinuationID != second.ContinuationID || len(collaborationSteps(t, e.Store, run.ID)) != 41 {
+		t.Fatal("existing continuation was not reused beyond old 32-step limit")
 	}
 }
 
+func intPtr(v int) *int { return &v }
+
 func TestSubmitHandoffEnforcesBudgets(t *testing.T) {
 	t.Parallel()
+	defaultHandoffs := w.DefaultBudgetPolicy().MaxHandoffs
 	for _, tt := range []struct {
-		name      string
-		handoffs  int
-		stepCount int
-		depth     int
-		bad       bool
+		name        string
+		maxHandoffs *int
+		handoffs    int
+		stepCount   int
+		depth       int
+		bad         bool
 	}{
-		{name: "handoff limit", handoffs: maxHandoffs, bad: true},
-		{name: "last handoff allowed", handoffs: maxHandoffs - 1},
-		{name: "step limit", stepCount: maxSteps - 1, bad: true},
-		{name: "last step pair allowed", stepCount: maxSteps - 2},
-		{name: "depth limit", depth: maxDepth, bad: true},
-		{name: "last depth allowed", depth: maxDepth - 1},
+		{name: "default handoff limit", handoffs: defaultHandoffs, bad: true},
+		{name: "last default handoff allowed", handoffs: defaultHandoffs - 1},
+		{name: "custom handoff limit", maxHandoffs: intPtr(3), handoffs: 3, bad: true},
+		{name: "unlimited handoffs", maxHandoffs: intPtr(0), handoffs: 80, stepCount: 90, depth: 10, bad: false},
+		{name: "high step count allowed", stepCount: 60, depth: 10, bad: false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e, run, sender := collaborationFixture(t)
 			sender.Depth = tt.depth
 			collaborationWrite(t, e.Store, func(tx *store.Tx) error {
+				if tt.maxHandoffs != nil {
+					p := w.DefaultBudgetPolicy()
+					p.MaxHandoffs = *tt.maxHandoffs
+					run.CollaborationPolicy = &p
+					if err := tx.SaveRun(run); err != nil {
+						return err
+					}
+				}
 				if err := tx.SaveStep(sender); err != nil {
 					return err
 				}
@@ -845,7 +860,7 @@ func TestSubmitHandoffUnicodeLimitMatchesSchema(t *testing.T) {
 	e, run, sender := collaborationFixture(t)
 	in := handoffInput{RequestID: "unicode-task", TargetAgentID: run.Agents[1].ID, Task: strings.Repeat("猫", 2100), Role: "member"}
 	var def model.Tool
-	for _, tool := range collaborationTools(run) {
+	for _, tool := range collaborationTools(run, false) {
 		if tool.Name == "handoff_task" {
 			def = tool
 		}

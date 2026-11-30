@@ -1149,6 +1149,16 @@
                           }
                         ]
                       },
+                      "max_handoffs": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "no_progress_failures": {
                         "anyOf": [
                           {
@@ -1160,6 +1170,16 @@
                         ]
                       },
                       "parallel_branches": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "rework_rounds": {
                         "anyOf": [
                           {
                             "type": "integer"
@@ -1280,10 +1300,19 @@
               "fix_rounds": {
                 "type": "integer"
               },
+              "max_handoffs": {
+                "type": "integer"
+              },
               "no_progress_failures": {
                 "type": "integer"
               },
               "parallel_branches": {
+                "type": "integer"
+              },
+              "policy_version": {
+                "type": "integer"
+              },
+              "rework_rounds": {
                 "type": "integer"
               },
               "writer_branches": {
@@ -1291,6 +1320,8 @@
               }
             },
             "required": [
+              "rework_rounds",
+              "max_handoffs",
               "auto_continuations",
               "parallel_branches",
               "writer_branches",
@@ -1317,10 +1348,16 @@
               "fix_rounds": {
                 "type": "string"
               },
+              "max_handoffs": {
+                "type": "string"
+              },
               "no_progress_failures": {
                 "type": "string"
               },
               "parallel_branches": {
+                "type": "string"
+              },
+              "rework_rounds": {
                 "type": "string"
               },
               "writer_branches": {
@@ -1368,10 +1405,19 @@
           "fix_rounds": {
             "type": "integer"
           },
+          "max_handoffs": {
+            "type": "integer"
+          },
           "no_progress_failures": {
             "type": "integer"
           },
           "parallel_branches": {
+            "type": "integer"
+          },
+          "policy_version": {
+            "type": "integer"
+          },
+          "rework_rounds": {
             "type": "integer"
           },
           "writer_branches": {
@@ -1379,6 +1425,8 @@
           }
         },
         "required": [
+          "rework_rounds",
+          "max_handoffs",
           "auto_continuations",
           "parallel_branches",
           "writer_branches",
@@ -1410,6 +1458,16 @@
               }
             ]
           },
+          "max_handoffs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "no_progress_failures": {
             "anyOf": [
               {
@@ -1421,6 +1479,16 @@
             ]
           },
           "parallel_branches": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rework_rounds": {
             "anyOf": [
               {
                 "type": "integer"
@@ -1453,10 +1521,16 @@
           "fix_rounds": {
             "type": "string"
           },
+          "max_handoffs": {
+            "type": "string"
+          },
           "no_progress_failures": {
             "type": "string"
           },
           "parallel_branches": {
+            "type": "string"
+          },
+          "rework_rounds": {
             "type": "string"
           },
           "writer_branches": {
@@ -3406,6 +3480,52 @@
               "collaboration_message_id": {
                 "type": "string"
               },
+              "collaboration_policy": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "auto_continuations": {
+                        "type": "integer"
+                      },
+                      "fix_rounds": {
+                        "type": "integer"
+                      },
+                      "max_handoffs": {
+                        "type": "integer"
+                      },
+                      "no_progress_failures": {
+                        "type": "integer"
+                      },
+                      "parallel_branches": {
+                        "type": "integer"
+                      },
+                      "policy_version": {
+                        "type": "integer"
+                      },
+                      "rework_rounds": {
+                        "type": "integer"
+                      },
+                      "writer_branches": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "rework_rounds",
+                      "max_handoffs",
+                      "auto_continuations",
+                      "parallel_branches",
+                      "writer_branches",
+                      "fix_rounds",
+                      "no_progress_failures"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "context_manifest_id": {
                 "type": "string"
               },
@@ -3739,6 +3859,16 @@
                               }
                             ]
                           },
+                          "max_handoffs": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "no_progress_failures": {
                             "anyOf": [
                               {
@@ -3750,6 +3880,16 @@
                             ]
                           },
                           "parallel_branches": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "rework_rounds": {
                             "anyOf": [
                               {
                                 "type": "integer"
@@ -3893,10 +4033,19 @@
                       "fix_rounds": {
                         "type": "integer"
                       },
+                      "max_handoffs": {
+                        "type": "integer"
+                      },
                       "no_progress_failures": {
                         "type": "integer"
                       },
                       "parallel_branches": {
+                        "type": "integer"
+                      },
+                      "policy_version": {
+                        "type": "integer"
+                      },
+                      "rework_rounds": {
                         "type": "integer"
                       },
                       "writer_branches": {
@@ -3904,6 +4053,8 @@
                       }
                     },
                     "required": [
+                      "rework_rounds",
+                      "max_handoffs",
                       "auto_continuations",
                       "parallel_branches",
                       "writer_branches",
@@ -3930,10 +4081,16 @@
                       "fix_rounds": {
                         "type": "string"
                       },
+                      "max_handoffs": {
+                        "type": "string"
+                      },
                       "no_progress_failures": {
                         "type": "string"
                       },
                       "parallel_branches": {
+                        "type": "string"
+                      },
+                      "rework_rounds": {
                         "type": "string"
                       },
                       "writer_branches": {
@@ -6033,10 +6190,19 @@
                         "fix_rounds": {
                           "type": "integer"
                         },
+                        "max_handoffs": {
+                          "type": "integer"
+                        },
                         "no_progress_failures": {
                           "type": "integer"
                         },
                         "parallel_branches": {
+                          "type": "integer"
+                        },
+                        "policy_version": {
+                          "type": "integer"
+                        },
+                        "rework_rounds": {
                           "type": "integer"
                         },
                         "writer_branches": {
@@ -6044,6 +6210,8 @@
                         }
                       },
                       "required": [
+                        "rework_rounds",
+                        "max_handoffs",
                         "auto_continuations",
                         "parallel_branches",
                         "writer_branches",
@@ -6070,10 +6238,16 @@
                         "fix_rounds": {
                           "type": "string"
                         },
+                        "max_handoffs": {
+                          "type": "string"
+                        },
                         "no_progress_failures": {
                           "type": "string"
                         },
                         "parallel_branches": {
+                          "type": "string"
+                        },
+                        "rework_rounds": {
                           "type": "string"
                         },
                         "writer_branches": {
@@ -6558,6 +6732,16 @@
                           }
                         ]
                       },
+                      "max_handoffs": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "no_progress_failures": {
                         "anyOf": [
                           {
@@ -6569,6 +6753,16 @@
                         ]
                       },
                       "parallel_branches": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "rework_rounds": {
                         "anyOf": [
                           {
                             "type": "integer"
@@ -7713,6 +7907,52 @@
           "collaboration_message_id": {
             "type": "string"
           },
+          "collaboration_policy": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "auto_continuations": {
+                    "type": "integer"
+                  },
+                  "fix_rounds": {
+                    "type": "integer"
+                  },
+                  "max_handoffs": {
+                    "type": "integer"
+                  },
+                  "no_progress_failures": {
+                    "type": "integer"
+                  },
+                  "parallel_branches": {
+                    "type": "integer"
+                  },
+                  "policy_version": {
+                    "type": "integer"
+                  },
+                  "rework_rounds": {
+                    "type": "integer"
+                  },
+                  "writer_branches": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "rework_rounds",
+                  "max_handoffs",
+                  "auto_continuations",
+                  "parallel_branches",
+                  "writer_branches",
+                  "fix_rounds",
+                  "no_progress_failures"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "context_manifest_id": {
             "type": "string"
           },
@@ -8047,6 +8287,16 @@
                           }
                         ]
                       },
+                      "max_handoffs": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "no_progress_failures": {
                         "anyOf": [
                           {
@@ -8058,6 +8308,16 @@
                         ]
                       },
                       "parallel_branches": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "rework_rounds": {
                         "anyOf": [
                           {
                             "type": "integer"
@@ -8824,6 +9084,52 @@
               "collaboration_message_id": {
                 "type": "string"
               },
+              "collaboration_policy": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "auto_continuations": {
+                        "type": "integer"
+                      },
+                      "fix_rounds": {
+                        "type": "integer"
+                      },
+                      "max_handoffs": {
+                        "type": "integer"
+                      },
+                      "no_progress_failures": {
+                        "type": "integer"
+                      },
+                      "parallel_branches": {
+                        "type": "integer"
+                      },
+                      "policy_version": {
+                        "type": "integer"
+                      },
+                      "rework_rounds": {
+                        "type": "integer"
+                      },
+                      "writer_branches": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "rework_rounds",
+                      "max_handoffs",
+                      "auto_continuations",
+                      "parallel_branches",
+                      "writer_branches",
+                      "fix_rounds",
+                      "no_progress_failures"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "context_manifest_id": {
                 "type": "string"
               },
@@ -9157,6 +9463,16 @@
                               }
                             ]
                           },
+                          "max_handoffs": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "no_progress_failures": {
                             "anyOf": [
                               {
@@ -9168,6 +9484,16 @@
                             ]
                           },
                           "parallel_branches": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "rework_rounds": {
                             "anyOf": [
                               {
                                 "type": "integer"
@@ -9382,6 +9708,53 @@
         ],
         "type": "object"
       },
+      "RuntimePolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "first_response_timeout_seconds": {
+            "type": "integer"
+          },
+          "history_messages": {
+            "type": "integer"
+          },
+          "history_tokens": {
+            "type": "integer"
+          },
+          "max_parallel_runs": {
+            "type": "integer"
+          },
+          "policy_version": {
+            "type": "integer"
+          },
+          "run_timeout_seconds": {
+            "type": "integer"
+          },
+          "stall_action": {
+            "type": "string"
+          },
+          "stall_timeout_seconds": {
+            "type": "integer"
+          },
+          "step_timeout_seconds": {
+            "type": "integer"
+          },
+          "transient_retry_limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_parallel_runs",
+          "transient_retry_limit",
+          "first_response_timeout_seconds",
+          "stall_timeout_seconds",
+          "stall_action",
+          "run_timeout_seconds",
+          "step_timeout_seconds",
+          "history_messages",
+          "history_tokens"
+        ],
+        "type": "object"
+      },
       "SessionReply": {
         "additionalProperties": false,
         "properties": {
@@ -9406,10 +9779,19 @@
               "fix_rounds": {
                 "type": "integer"
               },
+              "max_handoffs": {
+                "type": "integer"
+              },
               "no_progress_failures": {
                 "type": "integer"
               },
               "parallel_branches": {
+                "type": "integer"
+              },
+              "policy_version": {
+                "type": "integer"
+              },
+              "rework_rounds": {
                 "type": "integer"
               },
               "writer_branches": {
@@ -9417,6 +9799,8 @@
               }
             },
             "required": [
+              "rework_rounds",
+              "max_handoffs",
               "auto_continuations",
               "parallel_branches",
               "writer_branches",
@@ -9439,6 +9823,53 @@
           },
           "revision": {
             "type": "integer"
+          },
+          "runtime_policy": {
+            "additionalProperties": false,
+            "properties": {
+              "first_response_timeout_seconds": {
+                "type": "integer"
+              },
+              "history_messages": {
+                "type": "integer"
+              },
+              "history_tokens": {
+                "type": "integer"
+              },
+              "max_parallel_runs": {
+                "type": "integer"
+              },
+              "policy_version": {
+                "type": "integer"
+              },
+              "run_timeout_seconds": {
+                "type": "integer"
+              },
+              "stall_action": {
+                "type": "string"
+              },
+              "stall_timeout_seconds": {
+                "type": "integer"
+              },
+              "step_timeout_seconds": {
+                "type": "integer"
+              },
+              "transient_retry_limit": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "max_parallel_runs",
+              "transient_retry_limit",
+              "first_response_timeout_seconds",
+              "stall_timeout_seconds",
+              "stall_action",
+              "run_timeout_seconds",
+              "step_timeout_seconds",
+              "history_messages",
+              "history_tokens"
+            ],
+            "type": "object"
           }
         },
         "required": [
@@ -9461,10 +9892,19 @@
                   "fix_rounds": {
                     "type": "integer"
                   },
+                  "max_handoffs": {
+                    "type": "integer"
+                  },
                   "no_progress_failures": {
                     "type": "integer"
                   },
                   "parallel_branches": {
+                    "type": "integer"
+                  },
+                  "policy_version": {
+                    "type": "integer"
+                  },
+                  "rework_rounds": {
                     "type": "integer"
                   },
                   "writer_branches": {
@@ -9472,6 +9912,8 @@
                   }
                 },
                 "required": [
+                  "rework_rounds",
+                  "max_handoffs",
                   "auto_continuations",
                   "parallel_branches",
                   "writer_branches",
@@ -9519,6 +9961,60 @@
             "anyOf": [
               {
                 "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runtime_policy": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "first_response_timeout_seconds": {
+                    "type": "integer"
+                  },
+                  "history_messages": {
+                    "type": "integer"
+                  },
+                  "history_tokens": {
+                    "type": "integer"
+                  },
+                  "max_parallel_runs": {
+                    "type": "integer"
+                  },
+                  "policy_version": {
+                    "type": "integer"
+                  },
+                  "run_timeout_seconds": {
+                    "type": "integer"
+                  },
+                  "stall_action": {
+                    "type": "string"
+                  },
+                  "stall_timeout_seconds": {
+                    "type": "integer"
+                  },
+                  "step_timeout_seconds": {
+                    "type": "integer"
+                  },
+                  "transient_retry_limit": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "max_parallel_runs",
+                  "transient_retry_limit",
+                  "first_response_timeout_seconds",
+                  "stall_timeout_seconds",
+                  "stall_action",
+                  "run_timeout_seconds",
+                  "step_timeout_seconds",
+                  "history_messages",
+                  "history_tokens"
+                ],
+                "type": "object"
               },
               {
                 "type": "null"
@@ -9543,10 +10039,19 @@
                   "fix_rounds": {
                     "type": "integer"
                   },
+                  "max_handoffs": {
+                    "type": "integer"
+                  },
                   "no_progress_failures": {
                     "type": "integer"
                   },
                   "parallel_branches": {
+                    "type": "integer"
+                  },
+                  "policy_version": {
+                    "type": "integer"
+                  },
+                  "rework_rounds": {
                     "type": "integer"
                   },
                   "writer_branches": {
@@ -9554,6 +10059,8 @@
                   }
                 },
                 "required": [
+                  "rework_rounds",
+                  "max_handoffs",
                   "auto_continuations",
                   "parallel_branches",
                   "writer_branches",
@@ -9591,6 +10098,60 @@
             "anyOf": [
               {
                 "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runtime_policy": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "first_response_timeout_seconds": {
+                    "type": "integer"
+                  },
+                  "history_messages": {
+                    "type": "integer"
+                  },
+                  "history_tokens": {
+                    "type": "integer"
+                  },
+                  "max_parallel_runs": {
+                    "type": "integer"
+                  },
+                  "policy_version": {
+                    "type": "integer"
+                  },
+                  "run_timeout_seconds": {
+                    "type": "integer"
+                  },
+                  "stall_action": {
+                    "type": "string"
+                  },
+                  "stall_timeout_seconds": {
+                    "type": "integer"
+                  },
+                  "step_timeout_seconds": {
+                    "type": "integer"
+                  },
+                  "transient_retry_limit": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "max_parallel_runs",
+                  "transient_retry_limit",
+                  "first_response_timeout_seconds",
+                  "stall_timeout_seconds",
+                  "stall_action",
+                  "run_timeout_seconds",
+                  "step_timeout_seconds",
+                  "history_messages",
+                  "history_tokens"
+                ],
+                "type": "object"
               },
               {
                 "type": "null"
@@ -10930,6 +11491,30 @@
       "TaskBoard": {
         "additionalProperties": false,
         "properties": {
+          "member_profiles": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "avatar": {
+                  "type": "string"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "executor": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "display_name"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
           "members": {
             "additionalProperties": {
               "type": "string"
@@ -11052,10 +11637,19 @@
                         "fix_rounds": {
                           "type": "integer"
                         },
+                        "max_handoffs": {
+                          "type": "integer"
+                        },
                         "no_progress_failures": {
                           "type": "integer"
                         },
                         "parallel_branches": {
+                          "type": "integer"
+                        },
+                        "policy_version": {
+                          "type": "integer"
+                        },
+                        "rework_rounds": {
                           "type": "integer"
                         },
                         "writer_branches": {
@@ -11063,6 +11657,8 @@
                         }
                       },
                       "required": [
+                        "rework_rounds",
+                        "max_handoffs",
                         "auto_continuations",
                         "parallel_branches",
                         "writer_branches",
@@ -11089,10 +11685,16 @@
                         "fix_rounds": {
                           "type": "string"
                         },
+                        "max_handoffs": {
+                          "type": "string"
+                        },
                         "no_progress_failures": {
                           "type": "string"
                         },
                         "parallel_branches": {
+                          "type": "string"
+                        },
+                        "rework_rounds": {
                           "type": "string"
                         },
                         "writer_branches": {
@@ -11566,6 +12168,24 @@
         ],
         "type": "object"
       },
+      "TaskBoardMember": {
+        "additionalProperties": false,
+        "properties": {
+          "avatar": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "executor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "display_name"
+        ],
+        "type": "object"
+      },
       "TaskBudgetInput": {
         "additionalProperties": false,
         "properties": {
@@ -11578,10 +12198,19 @@
               "fix_rounds": {
                 "type": "integer"
               },
+              "max_handoffs": {
+                "type": "integer"
+              },
               "no_progress_failures": {
                 "type": "integer"
               },
               "parallel_branches": {
+                "type": "integer"
+              },
+              "policy_version": {
+                "type": "integer"
+              },
+              "rework_rounds": {
                 "type": "integer"
               },
               "writer_branches": {
@@ -11589,6 +12218,8 @@
               }
             },
             "required": [
+              "rework_rounds",
+              "max_handoffs",
               "auto_continuations",
               "parallel_branches",
               "writer_branches",
@@ -12033,6 +12664,52 @@
                 "collaboration_message_id": {
                   "type": "string"
                 },
+                "collaboration_policy": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "auto_continuations": {
+                          "type": "integer"
+                        },
+                        "fix_rounds": {
+                          "type": "integer"
+                        },
+                        "max_handoffs": {
+                          "type": "integer"
+                        },
+                        "no_progress_failures": {
+                          "type": "integer"
+                        },
+                        "parallel_branches": {
+                          "type": "integer"
+                        },
+                        "policy_version": {
+                          "type": "integer"
+                        },
+                        "rework_rounds": {
+                          "type": "integer"
+                        },
+                        "writer_branches": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "rework_rounds",
+                        "max_handoffs",
+                        "auto_continuations",
+                        "parallel_branches",
+                        "writer_branches",
+                        "fix_rounds",
+                        "no_progress_failures"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "context_manifest_id": {
                   "type": "string"
                 },
@@ -12366,6 +13043,16 @@
                                 }
                               ]
                             },
+                            "max_handoffs": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "no_progress_failures": {
                               "anyOf": [
                                 {
@@ -12377,6 +13064,16 @@
                               ]
                             },
                             "parallel_branches": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "rework_rounds": {
                               "anyOf": [
                                 {
                                   "type": "integer"
@@ -12590,10 +13287,19 @@
                         "fix_rounds": {
                           "type": "integer"
                         },
+                        "max_handoffs": {
+                          "type": "integer"
+                        },
                         "no_progress_failures": {
                           "type": "integer"
                         },
                         "parallel_branches": {
+                          "type": "integer"
+                        },
+                        "policy_version": {
+                          "type": "integer"
+                        },
+                        "rework_rounds": {
                           "type": "integer"
                         },
                         "writer_branches": {
@@ -12601,6 +13307,8 @@
                         }
                       },
                       "required": [
+                        "rework_rounds",
+                        "max_handoffs",
                         "auto_continuations",
                         "parallel_branches",
                         "writer_branches",
@@ -12627,10 +13335,16 @@
                         "fix_rounds": {
                           "type": "string"
                         },
+                        "max_handoffs": {
+                          "type": "string"
+                        },
                         "no_progress_failures": {
                           "type": "string"
                         },
                         "parallel_branches": {
+                          "type": "string"
+                        },
+                        "rework_rounds": {
                           "type": "string"
                         },
                         "writer_branches": {
@@ -13425,10 +14139,19 @@
                   "fix_rounds": {
                     "type": "integer"
                   },
+                  "max_handoffs": {
+                    "type": "integer"
+                  },
                   "no_progress_failures": {
                     "type": "integer"
                   },
                   "parallel_branches": {
+                    "type": "integer"
+                  },
+                  "policy_version": {
+                    "type": "integer"
+                  },
+                  "rework_rounds": {
                     "type": "integer"
                   },
                   "writer_branches": {
@@ -13436,6 +14159,8 @@
                   }
                 },
                 "required": [
+                  "rework_rounds",
+                  "max_handoffs",
                   "auto_continuations",
                   "parallel_branches",
                   "writer_branches",
@@ -13462,10 +14187,16 @@
                   "fix_rounds": {
                     "type": "string"
                   },
+                  "max_handoffs": {
+                    "type": "string"
+                  },
                   "no_progress_failures": {
                     "type": "string"
                   },
                   "parallel_branches": {
+                    "type": "string"
+                  },
+                  "rework_rounds": {
                     "type": "string"
                   },
                   "writer_branches": {
@@ -14507,6 +15238,52 @@
                 "collaboration_message_id": {
                   "type": "string"
                 },
+                "collaboration_policy": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "auto_continuations": {
+                          "type": "integer"
+                        },
+                        "fix_rounds": {
+                          "type": "integer"
+                        },
+                        "max_handoffs": {
+                          "type": "integer"
+                        },
+                        "no_progress_failures": {
+                          "type": "integer"
+                        },
+                        "parallel_branches": {
+                          "type": "integer"
+                        },
+                        "policy_version": {
+                          "type": "integer"
+                        },
+                        "rework_rounds": {
+                          "type": "integer"
+                        },
+                        "writer_branches": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "rework_rounds",
+                        "max_handoffs",
+                        "auto_continuations",
+                        "parallel_branches",
+                        "writer_branches",
+                        "fix_rounds",
+                        "no_progress_failures"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "context_manifest_id": {
                   "type": "string"
                 },
@@ -14840,6 +15617,16 @@
                                 }
                               ]
                             },
+                            "max_handoffs": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "no_progress_failures": {
                               "anyOf": [
                                 {
@@ -14851,6 +15638,16 @@
                               ]
                             },
                             "parallel_branches": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "rework_rounds": {
                               "anyOf": [
                                 {
                                   "type": "integer"
@@ -16692,6 +17489,16 @@
                       }
                     ]
                   },
+                  "max_handoffs": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "no_progress_failures": {
                     "anyOf": [
                       {
@@ -16703,6 +17510,16 @@
                     ]
                   },
                   "parallel_branches": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rework_rounds": {
                     "anyOf": [
                       {
                         "type": "integer"

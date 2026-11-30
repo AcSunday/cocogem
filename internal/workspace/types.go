@@ -148,14 +148,101 @@ func ValidateRetentionDays(days int) error {
 	return nil
 }
 
-// Settings holds device-wide defaults: the default coordinator, retention and
-// the single global execution permission policy shared by every workspace and
-// by the Composer.
+// MaxThreadMembers is the safety cap on members assigned to a single thread.
+const MaxThreadMembers = 32
+
+// RuntimePolicyVersion marks an explicitly persisted runtime configuration.
+const RuntimePolicyVersion = 1
+
+// RuntimePolicy holds device-wide scheduler, timeout and inline-history limits.
+// PolicyVersion == 0 indicates the user has not saved runtime overrides yet, so
+// server startup/environment defaults apply. Once saved (PolicyVersion >= 1),
+// the stored record is authoritative across restarts.
+type RuntimePolicy struct {
+	PolicyVersion               int    `json:"policy_version,omitempty"`
+	MaxParallelRuns             int    `json:"max_parallel_runs"`
+	TransientRetryLimit         int    `json:"transient_retry_limit"`
+	FirstResponseTimeoutSeconds int    `json:"first_response_timeout_seconds"`
+	StallTimeoutSeconds         int    `json:"stall_timeout_seconds"`
+	StallAction                 string `json:"stall_action"`
+	RunTimeoutSeconds           int    `json:"run_timeout_seconds"`
+	StepTimeoutSeconds          int    `json:"step_timeout_seconds"`
+	HistoryMessages             int    `json:"history_messages"`
+	HistoryTokens               int    `json:"history_tokens"`
+}
+
+// DefaultRuntimePolicy returns the confirmed product defaults for local execution.
+func DefaultRuntimePolicy() RuntimePolicy {
+	return RuntimePolicy{
+		MaxParallelRuns:             6,
+		TransientRetryLimit:         5,
+		FirstResponseTimeoutSeconds: 600,
+		StallTimeoutSeconds:         900,
+		StallAction:                 "warn",
+		RunTimeoutSeconds:           0,
+		StepTimeoutSeconds:          0,
+		HistoryMessages:             256,
+		HistoryTokens:               120000,
+	}
+}
+
+// NormalizeRuntimePolicy resolves a stored runtime policy against startup
+// defaults. Only explicitly saved policies (PolicyVersion >= 1) win over
+// startup defaults.
+func NormalizeRuntimePolicy(stored, fallback RuntimePolicy) RuntimePolicy {
+	if fallback.MaxParallelRuns == 0 && fallback.StallAction == "" && fallback.HistoryMessages == 0 && fallback.HistoryTokens == 0 {
+		fallback = DefaultRuntimePolicy()
+	}
+	if stored.PolicyVersion < RuntimePolicyVersion {
+		return fallback
+	}
+	if stored.StallAction == "" {
+		stored.StallAction = fallback.StallAction
+	}
+	return stored
+}
+
+// ValidateRuntimePolicy checks explicit bounds without silently clamping values.
+func ValidateRuntimePolicy(p RuntimePolicy) error {
+	if p.MaxParallelRuns < 1 || p.MaxParallelRuns > 32 {
+		return errors.New("max_parallel_runs must be an integer from 1 to 32")
+	}
+	if p.TransientRetryLimit < 0 || p.TransientRetryLimit > 20 {
+		return errors.New("transient_retry_limit must be an integer from 0 to 20")
+	}
+	if p.FirstResponseTimeoutSeconds != 0 && (p.FirstResponseTimeoutSeconds < 10 || p.FirstResponseTimeoutSeconds > 86400) {
+		return errors.New("first_response_timeout_seconds must be 0 (disabled) or from 10 to 86400")
+	}
+	if p.StallTimeoutSeconds != 0 && (p.StallTimeoutSeconds < 30 || p.StallTimeoutSeconds > 86400) {
+		return errors.New("stall_timeout_seconds must be 0 (disabled) or from 30 to 86400")
+	}
+	if p.StallAction != "warn" && p.StallAction != "stop" {
+		return errors.New("stall_action must be warn or stop")
+	}
+	if p.RunTimeoutSeconds != 0 && (p.RunTimeoutSeconds < 60 || p.RunTimeoutSeconds > 604800) {
+		return errors.New("run_timeout_seconds must be 0 (unlimited) or from 60 to 604800")
+	}
+	if p.StepTimeoutSeconds != 0 && (p.StepTimeoutSeconds < 30 || p.StepTimeoutSeconds > 604800) {
+		return errors.New("step_timeout_seconds must be 0 (unlimited) or from 30 to 604800")
+	}
+	if p.HistoryMessages < 1 || p.HistoryMessages > 2000 {
+		return errors.New("history_messages must be an integer from 1 to 2000")
+	}
+	if p.HistoryTokens < 1024 || p.HistoryTokens > 2000000 {
+		return errors.New("history_tokens must be an integer from 1024 to 2000000")
+	}
+	return nil
+}
+
+// Settings holds device-wide defaults: the default coordinator, retention,
+// collaboration defaults, runtime limits and the single global execution
+// permission policy shared by every workspace and by the Composer.
 type Settings struct {
-	Revision             int          `json:"revision"`
-	DefaultCoordinatorID string       `json:"default_coordinator_id"`
-	RetentionDays        int          `json:"retention_days,omitempty"`
-	CollaborationBudget  BudgetPolicy `json:"collaboration_budget,omitempty"`
+	Revision             int           `json:"revision"`
+	DefaultCoordinatorID string        `json:"default_coordinator_id"`
+	RetentionDays        int           `json:"retention_days,omitempty"`
+	CollaborationBudget  BudgetPolicy  `json:"collaboration_budget,omitempty"`
+	RuntimePolicy        RuntimePolicy `json:"runtime_policy,omitempty"`
 	// ExecutionMode is the only effective permission policy.
 	ExecutionMode string `json:"execution_mode,omitempty"`
 	// PermissionEpoch advances only when an execution boundary changes. It
@@ -263,6 +350,7 @@ type Run struct {
 	SkillSnapshot            string            `json:"skill_snapshot,omitempty"`
 	Workspace                Workspace         `json:"workspace"`
 	ExecutionPolicy          *ExecutionPolicy  `json:"execution_policy,omitempty"`
+	CollaborationPolicy      *BudgetPolicy     `json:"collaboration_policy,omitempty"`
 	RequestedExecutionMode   string            `json:"requested_execution_mode,omitempty"`
 	EffectiveExecutionMode   string            `json:"effective_execution_mode,omitempty"`
 	PermissionEpoch          int               `json:"permission_epoch,omitempty"`

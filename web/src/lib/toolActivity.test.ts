@@ -922,3 +922,37 @@ it("marks truncation when a trailing empty thinking_delta carries truncated=true
     truncated: true,
   });
 });
+
+it("strips internal execution worktree prefixes from path targets", () => {
+  expect(
+    toolTarget({
+      file_path:
+        "/Users/sunday/data/executions/worktrees/abc-123/web/src/components/TaskBoardPage.tsx",
+    }),
+  ).toBe("web/src/components/TaskBoardPage.tsx");
+  expect(
+    toolTarget({
+      path: "/tmp/executions/verify/def-456/internal/workflow/step.go",
+    }),
+  ).toBe("internal/workflow/step.go");
+  expect(toolTarget({ command: "git status" })).toBe("git status");
+});
+
+it("marks unfinished tools as unknown once step_finished arrives even while the run is still active", () => {
+  const [group] = projectToolActivity(
+    [
+      event(1, "tool_started", {
+        tool_call_id: "cli:cmd1",
+        name: "Bash",
+        input: { command: "npm test" },
+      }),
+      event(2, "step_finished", { id: "step", status: "succeeded" }),
+    ],
+    { runStatus: "running" },
+  );
+  expect(group.activities).toHaveLength(1);
+  expect(group.activities[0]).toMatchObject({
+    status: "unknown",
+    unknownReason: "attempt_ended",
+  });
+});

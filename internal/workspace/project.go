@@ -22,9 +22,17 @@ func ValidExecutionMode(mode string) bool {
 	return mode == ExecutionWorkspaceAutonomous || mode == ExecutionFullAccess
 }
 
-// BudgetPolicy is resolved when a root task is created. Later setting changes
-// never rewrite this snapshot or any running Run's historical policy.
+// BudgetPolicyVersion marks policies that understand explicit 0 = unlimited
+// and carry rework_rounds / max_handoffs.
+const BudgetPolicyVersion = 2
+
+// BudgetPolicy is resolved when a root task is created. Later global setting
+// changes never rewrite an existing task's ledger; per-task adjustments update
+// the task's account and take effect live for intra-run collaboration checks.
 type BudgetPolicy struct {
+	PolicyVersion      int `json:"policy_version,omitempty"`
+	ReworkRounds       int `json:"rework_rounds"`
+	MaxHandoffs        int `json:"max_handoffs"`
 	AutoContinuations  int `json:"auto_continuations"`
 	ParallelBranches   int `json:"parallel_branches"`
 	WriterBranches     int `json:"writer_branches"`
@@ -32,26 +40,87 @@ type BudgetPolicy struct {
 	NoProgressFailures int `json:"no_progress_failures"`
 }
 
-// DefaultBudgetPolicy returns the confirmed product defaults.
+// DefaultBudgetPolicy returns the confirmed product defaults for high-automation
+// multi-agent collaboration.
 func DefaultBudgetPolicy() BudgetPolicy {
-	return BudgetPolicy{AutoContinuations: 20, ParallelBranches: 4, WriterBranches: 2, FixRounds: 3, NoProgressFailures: 2}
+	return BudgetPolicy{
+		PolicyVersion:      BudgetPolicyVersion,
+		ReworkRounds:       5,
+		MaxHandoffs:        50,
+		AutoContinuations:  100,
+		ParallelBranches:   8,
+		WriterBranches:     4,
+		FixRounds:          8,
+		NoProgressFailures: 4,
+	}
+}
+
+// NormalizeBudgetPolicy upgrades legacy stored v1/unversioned budget snapshots
+// on read without turning missing new fields into explicit unlimited (0).
+// Write paths must never call this on client input; they stamp PolicyVersion=2
+// directly so explicit 0 means unlimited.
+func NormalizeBudgetPolicy(p BudgetPolicy) BudgetPolicy {
+	if p.PolicyVersion >= BudgetPolicyVersion {
+		return p
+	}
+	defaults := DefaultBudgetPolicy()
+	if p.AutoContinuations == 0 && p.ParallelBranches == 0 && p.WriterBranches == 0 &&
+		p.FixRounds == 0 && p.NoProgressFailures == 0 && p.ReworkRounds == 0 && p.MaxHandoffs == 0 {
+		return defaults
+	}
+	if p.ReworkRounds == 0 {
+		p.ReworkRounds = defaults.ReworkRounds
+	}
+	if p.MaxHandoffs == 0 {
+		p.MaxHandoffs = defaults.MaxHandoffs
+	}
+	if p.AutoContinuations == 0 {
+		p.AutoContinuations = defaults.AutoContinuations
+	}
+	if p.ParallelBranches == 0 {
+		p.ParallelBranches = defaults.ParallelBranches
+	}
+	if p.WriterBranches == 0 {
+		p.WriterBranches = min(defaults.WriterBranches, p.ParallelBranches)
+	}
+	if p.FixRounds == 0 {
+		p.FixRounds = defaults.FixRounds
+	}
+	if p.NoProgressFailures == 0 {
+		p.NoProgressFailures = defaults.NoProgressFailures
+	}
+	p.PolicyVersion = BudgetPolicyVersion
+	return p
 }
 
 // ValidateBudgetPolicy applies technical bounds without silently truncating a
-// user's requested values. The limits protect local SQLite and scheduler state.
+// user's requested values. Zero means unlimited for non-concurrency caps.
 func ValidateBudgetPolicy(p BudgetPolicy) error {
-	values := []struct {
+	optionalUnlimited := []struct {
 		name  string
 		value int
 		max   int
 	}{
+		{"rework_rounds", p.ReworkRounds, 100},
+		{"max_handoffs", p.MaxHandoffs, 500},
 		{"auto_continuations", p.AutoContinuations, 10000},
-		{"parallel_branches", p.ParallelBranches, 64},
-		{"writer_branches", p.WriterBranches, 64},
 		{"fix_rounds", p.FixRounds, 1000},
 		{"no_progress_failures", p.NoProgressFailures, 1000},
 	}
-	for _, item := range values {
+	for _, item := range optionalUnlimited {
+		if item.value < 0 || item.value > item.max {
+			return fmt.Errorf("%s must be 0 (unlimited) or an integer from 1 to %d", item.name, item.max)
+		}
+	}
+	requiredPositive := []struct {
+		name  string
+		value int
+		max   int
+	}{
+		{"parallel_branches", p.ParallelBranches, 64},
+		{"writer_branches", p.WriterBranches, 64},
+	}
+	for _, item := range requiredPositive {
 		if item.value < 1 || item.value > item.max {
 			return fmt.Errorf("%s must be an integer from 1 to %d", item.name, item.max)
 		}
@@ -64,6 +133,8 @@ func ValidateBudgetPolicy(p BudgetPolicy) error {
 
 // BudgetPolicyOverride distinguishes inheritance from an explicit number.
 type BudgetPolicyOverride struct {
+	ReworkRounds       *int `json:"rework_rounds,omitempty"`
+	MaxHandoffs        *int `json:"max_handoffs,omitempty"`
 	AutoContinuations  *int `json:"auto_continuations,omitempty"`
 	ParallelBranches   *int `json:"parallel_branches,omitempty"`
 	WriterBranches     *int `json:"writer_branches,omitempty"`
@@ -73,8 +144,15 @@ type BudgetPolicyOverride struct {
 
 // ResolveBudget applies each present override to the supplied defaults.
 func ResolveBudget(defaults BudgetPolicy, override *BudgetPolicyOverride) (BudgetPolicy, error) {
-	resolved := defaults
+	resolved := NormalizeBudgetPolicy(defaults)
+	resolved.PolicyVersion = BudgetPolicyVersion
 	if override != nil {
+		if override.ReworkRounds != nil {
+			resolved.ReworkRounds = *override.ReworkRounds
+		}
+		if override.MaxHandoffs != nil {
+			resolved.MaxHandoffs = *override.MaxHandoffs
+		}
 		if override.AutoContinuations != nil {
 			resolved.AutoContinuations = *override.AutoContinuations
 		}
@@ -96,6 +174,8 @@ func ResolveBudget(defaults BudgetPolicy, override *BudgetPolicyOverride) (Budge
 
 // BudgetSources records where each resolved value came from.
 type BudgetSources struct {
+	ReworkRounds       string `json:"rework_rounds,omitempty"`
+	MaxHandoffs        string `json:"max_handoffs,omitempty"`
 	AutoContinuations  string `json:"auto_continuations"`
 	ParallelBranches   string `json:"parallel_branches"`
 	WriterBranches     string `json:"writer_branches"`
@@ -121,8 +201,16 @@ type BudgetAccount struct {
 }
 
 // RemainingContinuations excludes both started work and durable reservations.
+// Callers checking admission capacity must use HasContinuationCapacity so an
+// explicit unlimited policy (AutoContinuations == 0) is never treated as 0 left.
 func (a BudgetAccount) RemainingContinuations() int {
 	return a.Policy.AutoContinuations - a.UsedContinuations - a.ReservedRuns
+}
+
+// HasContinuationCapacity reports whether another automatic continuation may be
+// reserved under this account's policy.
+func (a BudgetAccount) HasContinuationCapacity() bool {
+	return a.Policy.AutoContinuations == 0 || a.RemainingContinuations() > 0
 }
 
 // AcceptanceCriterion identifies a user outcome, not a number of finished steps.

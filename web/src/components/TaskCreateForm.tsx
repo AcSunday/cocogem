@@ -16,6 +16,7 @@ export function TaskCreateForm({
   parentID,
   threadID,
   initialGoal = "",
+  onCancel,
   onCreated,
 }: {
   workspaces: Record<string, string>;
@@ -23,6 +24,7 @@ export function TaskCreateForm({
   parentID?: string;
   threadID?: string;
   initialGoal?: string;
+  onCancel?: () => void;
   onCreated: (task: ProjectTaskView, run?: Run) => void;
 }) {
   useLanguage();
@@ -184,6 +186,11 @@ export function TaskCreateForm({
         </p>
       )}
       <div className={cx("task-actions")}>
+        {onCancel && (
+          <button type="button" onClick={onCancel}>
+            {t("取消", "Cancel")}
+          </button>
+        )}
         <button type="submit" disabled={busy || !workspace || !title.trim()}>
           {saved
             ? t("查看已保存任务", "View saved task")

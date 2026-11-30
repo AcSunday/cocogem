@@ -207,12 +207,6 @@ export function AuthScreen({
             </button>
           </>
         )}
-        <p className={cx("auth-footer")}>
-          {t(
-            "本地工作空间 · 数据留在本机",
-            "Local workspace · Data stays on your machine",
-          )}
-        </p>
       </section>
     </main>
   );

@@ -1,8 +1,11 @@
 /* Settings shell: vertical tab rail on desktop, horizontal scroller on phones. */
 .settings-container {
   display: flex;
+  flex: 1 1 auto;
   height: min(72dvh, 700px);
+  max-height: 100%;
   min-height: 0;
+  overflow: hidden;
 }
 .settings-tabs {
   width: 204px;
@@ -25,6 +28,7 @@
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: transparent;
+  box-shadow: none;
   color: var(--text-2);
   font-size: 13px;
   font-weight: 500;
@@ -33,12 +37,12 @@
   color: var(--text-3);
 }
 .settings-tab:hover:not(:disabled) {
-  border-color: var(--border);
+  border-color: transparent;
   background: var(--surface-2);
   color: var(--text);
 }
 .settings-tab.active {
-  border-color: color-mix(in srgb, var(--accent) 36%, var(--border));
+  border-color: transparent;
   background: var(--accent-soft);
   color: var(--accent-text);
 }
@@ -80,17 +84,21 @@
   line-height: 1.65;
 }
 .settings-grid {
-  columns: 2;
-  column-gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
 }
 .settings-card {
   min-width: 0;
-  margin: 0 0 10px;
+  margin: 0;
   padding: 14px 16px;
-  break-inside: avoid;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+}
+.settings-card-wide {
+  grid-column: 1 / -1;
 }
 .settings-card h4 {
   margin: 0 0 6px;
@@ -122,17 +130,17 @@
 }
 .service-executors {
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
 }
 .service-executor {
   display: grid;
   gap: 3px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
-}
-.service-executor:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--surface) 75%, var(--surface-2));
+  align-content: start;
 }
 .service-executor-head {
   display: flex;
@@ -214,6 +222,8 @@
 }
 .settings-inline-form > button {
   justify-self: start;
+  height: 36px;
+  min-height: 36px;
 }
 .trash-list {
   display: grid;
@@ -403,18 +413,56 @@
 }
 
 .permission-mode input {
-  margin-top: 3px;
-  accent-color: var(--accent);
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: inline-grid;
+  place-content: center;
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+.permission-mode input::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: #ffffff;
+  transform: scale(0);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.permission-mode input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.permission-mode input:checked::before {
+  transform: scale(1);
 }
 
-.permission-mode span {
+.permission-mode > span {
   display: grid;
-  gap: 3px;
+  gap: 4px;
+  min-width: 0;
 }
 
 .permission-mode strong {
   font-size: 13px;
   font-weight: 600;
+}
+
+.permission-mode-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .permission-mode small {
@@ -442,5 +490,201 @@
 @media (max-width: 700px) {
   .permission-modes {
     grid-template-columns: 1fr;
+  }
+}
+
+.budget-groups {
+  display: grid;
+  gap: 14px;
+}
+
+.budget-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin: 0;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+}
+
+.budget-group-title {
+  margin: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.budget-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+  width: 100%;
+}
+
+.budget-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  align-content: start;
+}
+
+.budget-field input[type="number"] {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.budget-field[data-unlimited="true"] input[type="number"] {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border-strong));
+  background: color-mix(in srgb, var(--accent-soft) 32%, var(--surface-2));
+  color: var(--accent-text);
+  cursor: default;
+}
+
+.budget-field[data-unlimited="true"] input[type="number"]::placeholder {
+  color: var(--accent-text);
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.budget-field-highlight {
+  padding: 10px 12px;
+  margin: -10px -12px;
+  border: 1px solid color-mix(in srgb, var(--warn-text) 35%, var(--border));
+  border-radius: var(--radius-md);
+  background: var(--warn-bg);
+}
+
+.budget-field-head {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 24px;
+}
+
+.budget-field-head > label:first-child,
+.budget-field-head > .field-label-tip > label {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.budget-field-hint {
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.budget-modal-scroll {
+  max-height: min(54dvh, 460px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.settings-form .form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.settings-form .form-actions button {
+  white-space: nowrap;
+}
+
+.budget-reset-btn {
+  margin-right: auto;
+  color: var(--text-2);
+}
+.budget-reset-btn:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.budget-usage-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.budget-usage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.budget-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.budget-quick-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-3);
+  margin-right: 2px;
+}
+
+button.budget-quick-btn {
+  min-height: 28px;
+  padding: 3px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+button.budget-quick-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.runtime-hint {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+@media (max-width: 700px) {
+  .budget-fields-grid,
+  .service-executors {
+    grid-template-columns: 1fr;
+  }
+  .budget-reset-btn {
+    margin-right: 0;
   }
 }

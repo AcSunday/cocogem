@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -74,8 +75,8 @@ func ResolveRouting(input w.RunInput, thread w.Thread, agents []w.Agent) (Routin
 		return Routing{Decision: "assign", Targets: explicit, Explanation: "按用户明确指定的成员执行"}, nil
 	}
 	if len(input.Targets) > 0 {
-		if len(input.Targets) > maxTargets {
-			return Routing{}, errors.New("select at most four recipients")
+		if len(input.Targets) > w.MaxThreadMembers {
+			return Routing{}, fmt.Errorf("select at most %d recipients", w.MaxThreadMembers)
 		}
 		seen := map[string]bool{}
 		for _, id := range input.Targets {
@@ -109,28 +110,34 @@ func hasNamedCondition(text string, agents []w.Agent) bool {
 func hasMemberConstraint(text string, agents []w.Agent, markers []string) bool {
 	mentioned, _ := namedCandidates(text, agents)
 	clauses := strings.FieldsFunc(text, func(r rune) bool {
-		return strings.ContainsRune("\n，。；,;.!?？！", r)
+		return strings.ContainsRune("\n，。；：:,;.!?？！（）()", r)
 	})
 	for _, clause := range clauses {
 		lower := strings.ToLower(clause)
-		marked := false
+		markerEnd := -1
 		for _, marker := range markers {
-			if strings.Contains(lower, marker) {
-				marked = true
-				break
+			if idx := strings.Index(lower, marker); idx >= 0 {
+				if markerEnd == -1 || idx+len(marker) < markerEnd {
+					markerEnd = idx + len(marker)
+				}
 			}
 		}
-		if !marked {
+		if markerEnd < 0 {
 			continue
 		}
-		if names, _ := namedCandidates(clause, agents); len(names) != 0 {
+		// Only treat a negation/condition as constraining a member when the
+		// member name or pronoun appears AFTER the marker (e.g. "不要让 @maine",
+		// "如果橘猫不可用"). A leading "@布偶猫 不要改 X" addresses @布偶猫 with a
+		// negative task instruction rather than negating @布偶猫 as recipient.
+		after := clause[markerEnd:]
+		if names, _ := namedCandidates(after, agents); len(names) != 0 {
 			return true
 		}
 		if len(mentioned) == 0 {
 			continue
 		}
 		// 其他/其它 contain 他/它 but never refer to a member.
-		pronounced := strings.NewReplacer("其他", "", "其它", "").Replace(lower)
+		pronounced := strings.NewReplacer("其他", "", "其它", "").Replace(strings.ToLower(after))
 		for _, reference := range []string{"他", "她", "让其", "由其", "其参与", "其继续", "该成员", "这个成员", "上述成员", " him", " her", " them", " their"} {
 			if strings.Contains(pronounced, reference) {
 				return true

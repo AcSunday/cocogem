@@ -1443,3 +1443,112 @@ it("renders orange-cat synthesis inside a chat bubble while streaming and collap
   expect(finalOrange.querySelector('[class*="message-body"]')).not.toBeNull();
 });
 
+it("surfaces collaboration_limit_reached notices with direct task or global budget actions", async () => {
+  const onAdjustTaskBudget = vi.fn();
+  const onOpenCollaborationSettings = vi.fn();
+  const user = userEvent.setup();
+  const { rerender } = render(
+    <RunSegment
+      {...props}
+      run={{ ...baseRun, status: "running", task_id: "task-99" }}
+      steps={[step]}
+      messages={[message("reply", "已达返工上限")]}
+      events={[
+        toolEvent(1, "collaboration_limit_reached", {
+          limit_kind: "rework_rounds",
+          used: 5,
+          limit: 5,
+          task_id: "task-99",
+        }),
+      ]}
+      onAdjustTaskBudget={onAdjustTaskBudget}
+      onOpenCollaborationSettings={onOpenCollaborationSettings}
+    />,
+  );
+  expect(screen.getByText(/已达评审返工轮数上限（5\/5 轮）/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "调整任务预算" }));
+  expect(onAdjustTaskBudget).toHaveBeenCalledWith("task-99", "rework_rounds");
+
+  // Taskless run routes to global collaboration settings.
+  rerender(
+    <RunSegment
+      {...props}
+      run={{ ...baseRun, status: "running", task_id: "" }}
+      steps={[step]}
+      messages={[message("reply", "已达交接上限")]}
+      events={[
+        toolEvent(2, "collaboration_limit_reached", {
+          limit_kind: "max_handoffs",
+          used: 50,
+          limit: 50,
+          task_id: "",
+        }),
+      ]}
+      onAdjustTaskBudget={onAdjustTaskBudget}
+      onOpenCollaborationSettings={onOpenCollaborationSettings}
+    />,
+  );
+  expect(screen.getByText(/已达单轮协作交接上限（50\/50 次）/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "调整全局协作预算" }));
+  expect(onOpenCollaborationSettings).toHaveBeenCalledOnce();
+});
+
+it("keeps source run messages before retry messages even when source steps are not loaded", () => {
+  const retryStep = {
+    ...step,
+    id: "retry-step",
+    agent_name: "布偶猫",
+    status: "succeeded",
+    retry_of_step_id: "failed-step",
+  } as Step;
+  const retryRun = {
+    ...baseRun,
+    id: "retry",
+    status: "succeeded",
+    input: { ...baseRun.input, retry_of_run_id: baseRun.id },
+    retry_of_step_id: "failed-step",
+    delivery: { message_ids: ["retry-final"], artifact_refs: [] },
+  } as unknown as Run;
+  render(
+    <RunSegment
+      {...props}
+      run={{
+        ...baseRun,
+        status: "failed",
+        error: "provider failed",
+        task_promotion_step_id: "intake-step",
+      }}
+      retries={[{ run: retryRun, steps: [retryStep] }]}
+      steps={undefined}
+      messages={[
+        {
+          ...message("intake-msg", "橘猫先接单"),
+          step_id: "intake-step",
+          agent_name: "橘猫",
+          status: "completed",
+        },
+        {
+          ...message("retry-process", "布偶猫后执行"),
+          run_id: retryRun.id,
+          step_id: retryStep.id,
+          agent_name: "布偶猫",
+          status: "completed",
+        },
+        {
+          ...message("retry-final", "最终交付"),
+          run_id: retryRun.id,
+          step_id: "review-step",
+          agent_name: "缅因猫",
+          status: "completed",
+        },
+      ]}
+    />,
+  );
+  const process = screen.getByTestId("run-process");
+  const processArticles = within(process).getAllByRole("article");
+  expect(processArticles.map((node) => node.textContent ?? "")).toEqual([
+    expect.stringContaining("橘猫先接单"),
+    expect.stringContaining("布偶猫后执行"),
+  ]);
+});
+

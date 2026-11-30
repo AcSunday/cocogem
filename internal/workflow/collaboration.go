@@ -17,9 +17,21 @@ import (
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-const maxHandoffs = 12
-const maxSteps = 32
-const maxDepth = 4
+// effectiveCollaborationPolicy resolves the live intra-run collaboration limits.
+// Runs owned by a durable task read the task's current BudgetAccount so mid-run
+// budget adjustments take effect immediately; taskless conversations use their
+// run snapshot (or the product defaults for legacy runs).
+func (e *Engine) effectiveCollaborationPolicy(tx *store.Tx, run w.Run) w.BudgetPolicy {
+	if run.TaskID != "" && run.BudgetAccountID != "" {
+		if account, err := tx.BudgetAccount(run.BudgetAccountID); err == nil {
+			return w.NormalizeBudgetPolicy(account.Policy)
+		}
+	}
+	if run.CollaborationPolicy != nil {
+		return w.NormalizeBudgetPolicy(*run.CollaborationPolicy)
+	}
+	return w.DefaultBudgetPolicy()
+}
 
 type handoffInput struct {
 	RequestID     string   `json:"request_id"`
@@ -30,7 +42,7 @@ type handoffInput struct {
 	ContextRefs   []string `json:"context_refs,omitempty"`
 }
 
-func collaborationTools(run w.Run) []model.Tool {
+func collaborationTools(run w.Run, hasHistory bool) []model.Tool {
 	object := func(props map[string]any, required ...string) map[string]any {
 		if required == nil {
 			required = []string{}
@@ -41,7 +53,7 @@ func collaborationTools(run w.Run) []model.Tool {
 		return map[string]any{"type": "string", "minLength": 1, "maxLength": max}
 	}
 	out := []model.Tool{}
-	out = append(out, model.Tool{Name: "read_context", Description: "Read one exact committed input by reference, paginated to at most 8 KiB of raw UTF-8 per call. Only messages and artifact versions frozen into this attempt's handoff are readable; use the returned next_cursor for later pages. Artifacts default to field=body; field=artifact_json pages the complete canonical deliverable including findings, source IDs and limitations. It never refreshes files or web pages.", Schema: object(map[string]any{
+	out = append(out, model.Tool{Name: "read_context", Description: "Read one exact committed input by reference, paginated to at most 8 KiB of raw UTF-8 per call. Only messages and artifact versions frozen into this attempt's read scope are readable; use the returned next_cursor for later pages. Artifacts default to field=body; field=artifact_json pages the complete canonical deliverable including findings, source IDs and limitations. It never refreshes files or web pages.", Schema: object(map[string]any{
 		"kind":      map[string]any{"type": "string", "enum": []string{"message", "artifact"}},
 		"id":        text(150),
 		"version":   map[string]any{"type": "integer", "minimum": 1},
@@ -49,6 +61,13 @@ func collaborationTools(run w.Run) []model.Tool {
 		"cursor":    text(2000),
 		"max_bytes": map[string]any{"type": "integer", "minimum": 1, "maximum": 8192},
 	}, "kind", "id")})
+	if hasHistory {
+		out = append(out, model.Tool{Name: "list_history", Description: "Browse or search older committed messages and delivered artifact references from this conversation's frozen read scope (newest first or paged via next_cursor). Returns bounded metadata and short previews only; call read_context with an exact message_id or artifact id@version to inspect full content.", Schema: object(map[string]any{
+			"cursor": text(512),
+			"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
+			"query":  text(200),
+		})})
+	}
 	out = append(out, model.Tool{Name: "list_sources", Description: "List bounded metadata and server-assigned IDs for sources visible to this step, including native CLI observations captured during this attempt. Bodies are not returned; page an exact capture with read_source. Native web output is an observation, not a raw page; native search/Grep/Glob results are leads.", Schema: object(map[string]any{"cursor": text(512)})})
 	if len(enabledSkills(run)) > 0 {
 		out = append(out, model.Tool{Name: "read_skill", Description: "Read an enabled shared skill or its reference file. Read the relevant skill before collaboration; use only runtime roster IDs.", Schema: object(map[string]any{"skill_id": text(64), "resource": text(200)}, "skill_id")})
@@ -161,8 +180,14 @@ func (e *Engine) collaborationContext(ctx context.Context, run w.Run, step w.Ste
 	}
 	roster := []member{}
 	var steps []w.Step
+	policy := w.DefaultBudgetPolicy()
 	diagnostics := []runDiagnostic{}
 	err := e.Store.Read(ctx, func(tx *store.Tx) error {
+		if current, runErr := tx.Run(run.ID); runErr == nil {
+			policy = e.effectiveCollaborationPolicy(tx, current)
+		} else {
+			policy = e.effectiveCollaborationPolicy(tx, run)
+		}
 		for _, a := range run.Agents {
 			current, err := tx.WorkspaceAgent(run.WorkspaceID, a.ID)
 			memberEnabled := err == nil && !current.Disabled
@@ -218,10 +243,24 @@ func (e *Engine) collaborationContext(ctx context.Context, run w.Run, step w.Ste
 		return "", err
 	}
 	taskState := make([]map[string]any, 0, len(steps))
+	handoffsUsed := 0
 	for _, task := range steps {
+		if task.Kind == "handoff" || task.Kind == "relay" {
+			handoffsUsed++
+		}
 		taskState = append(taskState, map[string]any{"task_id": task.ID, "agent_id": task.AgentID, "role": task.Role, "kind": task.Kind, "status": task.Status, "depends_on": task.DependsOn, "from_step_id": task.FromStepID, "error": task.Error})
 	}
-	raw, err := json.Marshal(map[string]any{"coordinator_id": run.CoordinatorID, "current_step_id": step.ID, "members": roster, "tasks": taskState})
+	raw, err := json.Marshal(map[string]any{
+		"coordinator_id":  run.CoordinatorID,
+		"current_step_id": step.ID,
+		"members":         roster,
+		"tasks":           taskState,
+		"budget": map[string]any{
+			"rework_rounds_limit": policy.ReworkRounds,
+			"handoffs_used":       handoffsUsed,
+			"handoffs_limit":      policy.MaxHandoffs,
+		},
+	})
 	if err != nil {
 		return "", err
 	}
@@ -274,6 +313,7 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 		return "", errors.New("independent review cannot target the author")
 	}
 	var child, continuation w.Step
+	var limitErr error
 	err := e.Store.Write(ctx, func(tx *store.Tx) error {
 		current, err := tx.Run(run.ID)
 		if err != nil {
@@ -282,6 +322,7 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 		if current.Status != "running" {
 			return errors.New("run no longer accepts handoffs")
 		}
+		policy := e.effectiveCollaborationPolicy(tx, current)
 		steps, err := tx.Steps(run.ID)
 		if err != nil {
 			return err
@@ -294,12 +335,22 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 		if target.ID == sender.AgentID {
 			return errors.New("target must be another member of this run roster")
 		}
-		// The anti-ping-pong valve: a reviewer/critic may hand the same issue
-		// back to the same author at most twice. The next attempt must deliver
-		// the current state and the disagreement instead of another round.
+		// Anti-ping-pong valve: a reviewer/critic may hand the same issue back
+		// to the same author up to policy.ReworkRounds times (0 = unlimited).
 		if relayMode && (sender.Role == "reviewer" || sender.Role == "critic") && slices.Contains([]string{"engineer", "researcher", "analyst", "member"}, in.Role) {
-			if reviewRoundCount(steps, sender.AgentID, target.ID) >= maxReworkRounds {
-				return errors.New("two rework rounds already completed for this issue chain; deliver the current state and remaining disagreements instead of another relay rework")
+			usedRounds := reviewRoundCount(steps, sender.AgentID, target.ID)
+			if policy.ReworkRounds > 0 && usedRounds >= policy.ReworkRounds {
+				if evErr := tx.AppendEvent(run.ID, sender.ID, sender.AgentID, "collaboration_limit_reached", map[string]any{
+					"limit_kind":      "rework_rounds",
+					"used":            usedRounds,
+					"limit":           policy.ReworkRounds,
+					"task_id":         current.TaskID,
+					"target_agent_id": target.ID,
+				}); evErr != nil {
+					return evErr
+				}
+				limitErr = fmt.Errorf("rework limit reached (%d/%d rounds completed for this issue chain); deliver the current state and remaining disagreements instead of another relay rework", usedRounds, policy.ReworkRounds)
+				return nil
 			}
 		}
 		for _, s := range steps {
@@ -377,8 +428,18 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 			}
 		}
 		if relayMode {
-			if count >= maxHandoffs || len(steps)+1 > maxSteps {
-				return errors.New("collaboration task or depth budget exceeded")
+			if policy.MaxHandoffs > 0 && count >= policy.MaxHandoffs {
+				if evErr := tx.AppendEvent(run.ID, sender.ID, sender.AgentID, "collaboration_limit_reached", map[string]any{
+					"limit_kind":      "max_handoffs",
+					"used":            count,
+					"limit":           policy.MaxHandoffs,
+					"task_id":         current.TaskID,
+					"target_agent_id": target.ID,
+				}); evErr != nil {
+					return evErr
+				}
+				limitErr = fmt.Errorf("handoff budget exceeded (%d/%d)", count, policy.MaxHandoffs)
+				return nil
 			}
 			if err := validateContextRefs(tx, current, sender, in); err != nil {
 				return err
@@ -437,12 +498,18 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 			}
 			return tx.AppendEvent(run.ID, sender.ID, sender.AgentID, "task_submitted", child)
 		}
-		newSteps := 1
-		if continuation.ID == "" {
-			newSteps++
-		}
-		if count >= maxHandoffs || len(steps)+newSteps > maxSteps || sender.Depth >= maxDepth {
-			return errors.New("collaboration task or depth budget exceeded")
+		if policy.MaxHandoffs > 0 && count >= policy.MaxHandoffs {
+			if evErr := tx.AppendEvent(run.ID, sender.ID, sender.AgentID, "collaboration_limit_reached", map[string]any{
+				"limit_kind":      "max_handoffs",
+				"used":            count,
+				"limit":           policy.MaxHandoffs,
+				"task_id":         current.TaskID,
+				"target_agent_id": target.ID,
+			}); evErr != nil {
+				return evErr
+			}
+			limitErr = fmt.Errorf("handoff budget exceeded (%d/%d)", count, policy.MaxHandoffs)
+			return nil
 		}
 		if err := validateContextRefs(tx, current, sender, in); err != nil {
 			return err
@@ -494,6 +561,9 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 	})
 	if err != nil {
 		return "", err
+	}
+	if limitErr != nil {
+		return "", limitErr
 	}
 	if child.Kind == "relay" {
 		encoded, err := json.Marshal(map[string]any{"task_id": child.ID, "mode": "relay", "status": "accepted", "instruction": "Relay handoff accepted. Finish this invocation now; the target member takes over next with your committed reply and captured sources in its handoff."})
@@ -595,11 +665,15 @@ func (e *Engine) getTask(ctx context.Context, run w.Run, input json.RawMessage) 
 			return errors.New("task is outside this run")
 		}
 		task, final = steps[i], steps[i]
-		for range maxSteps {
-			next := slices.IndexFunc(steps, func(s w.Step) bool { return s.Kind == "continuation" && s.FromStepID == final.ID })
+		visited := map[string]bool{final.ID: true}
+		for {
+			next := slices.IndexFunc(steps, func(s w.Step) bool {
+				return s.Kind == "continuation" && s.FromStepID == final.ID && !visited[s.ID]
+			})
 			if next < 0 {
 				break
 			}
+			visited[steps[next].ID] = true
 			final = steps[next]
 		}
 		all, err := tx.MessagesMetadata(run.ThreadID)

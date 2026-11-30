@@ -187,12 +187,6 @@ export function WorkspaceForm({
         {!!skills.length && (
           <fieldset className={cx("workspace-skills")}>
             <legend>{t("共享协作技能", "Shared collaboration skills")}</legend>
-            <p className={cx("muted")}>
-              {t(
-                "成员按任务需要加载技能，具体分工根据当前会话成员决定。",
-                "Members load skills on demand based on the task and current conversation roster.",
-              )}
-            </p>
             {skills.map((skill) => (
               <label className={cx("check-label")} key={skill.id}>
                 <input
@@ -222,6 +216,9 @@ export function WorkspaceForm({
         </p>
       )}
       <div className={cx("form-actions workspace-save-actions")}>
+        <button type="button" onClick={close}>
+          {t("取消", "Cancel")}
+        </button>
         <button
           form="workspace-form"
           className={cx("primary")}

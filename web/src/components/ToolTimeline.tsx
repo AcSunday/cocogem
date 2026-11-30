@@ -1,4 +1,5 @@
 import type { Agent, Artifact, Event, Message, Source } from "../api/client";
+import { formatToolDuration } from "../lib/duration";
 import { t, useLanguage } from "../lib/i18n";
 import { scoped } from "../styles/classes";
 import base from "../styles/base.module.css";
@@ -121,7 +122,7 @@ function ToolRecord({
           </>
         )}
         {activity.durationMs !== undefined && (
-          <small>{activity.durationMs} ms</small>
+          <small>{formatToolDuration(activity.durationMs)}</small>
         )}
         {activity.exitCode !== undefined && (
           <small>exit {activity.exitCode}</small>

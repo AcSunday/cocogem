@@ -1,4 +1,11 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import type { TaskBoard } from "../api/client";
@@ -719,4 +726,304 @@ it("drops disappeared tasks from selection and closes stale confirmation on poll
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("ignores an older poll that answers after a newer one so a valid selection survives", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const current = {
+      tasks: [task("任务甲", "orders", "active", "running")],
+      workspaces: { orders: "订单系统" },
+      needs_attention: [],
+    } satisfies TaskBoard;
+    const stale = {
+      tasks: [],
+      workspaces: { orders: "订单系统" },
+      needs_attention: [],
+    } satisfies TaskBoard;
+    const pending: Array<{ resolve: (value: TaskBoard) => void }> = [];
+    request.mockImplementation(
+      () =>
+        new Promise<TaskBoard>((resolve) => {
+          pending.push({ resolve });
+        }),
+    );
+    const user = userEvent.setup();
+    render(<TaskBoardPage onOpenTask={() => {}} />);
+    expect(pending).toHaveLength(1);
+    await act(async () => pending[0].resolve(current));
+    await screen.findByRole("heading", { name: "任务清单" });
+
+    // The 5s poll is still in flight while the next one answers with the board
+    // the user is actually looking at.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(pending).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(pending).toHaveLength(3);
+    await act(async () => pending[2].resolve(current));
+
+    await user.click(screen.getByRole("button", { name: "选择" }));
+    await user.click(screen.getByRole("checkbox", { name: "选择任务：任务甲" }));
+    expect(screen.getByText("已选 1 项")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "永久删除所选" }));
+    expect(
+      screen.getByRole("heading", { name: "确认永久删除任务" }),
+    ).toBeVisible();
+
+    // The older request answered last. Rolling the board back to its empty
+    // snapshot would drop a selection that is still valid.
+    await act(async () => pending[1].resolve(stale));
+
+    expect(screen.getByText("已选 1 项")).toBeVisible();
+    expect(
+      screen.getByRole("checkbox", { name: "选择任务：任务甲" }),
+    ).toBeChecked();
+    expect(screen.getByRole("button", { name: "退出选择" })).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "确认永久删除任务" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "永久删除" }),
+    ).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("does not refetch the board after the page unmounts while a deletion settles", async () => {
+  const only = task("任务甲", "orders", "active", "running");
+  const board = {
+    tasks: [only],
+    workspaces: { orders: "订单系统" },
+    needs_attention: [],
+  } satisfies TaskBoard;
+  let settleDelete: (value: unknown) => void = () => {};
+  let boardReads = 0;
+  request.mockImplementation((path: string) => {
+    if (path === "/api/v1/tasks") {
+      boardReads += 1;
+      return Promise.resolve(board);
+    }
+    if (path === "/api/v1/tasks/delete") {
+      return new Promise((resolve) => {
+        settleDelete = resolve;
+      });
+    }
+    return Promise.resolve({ items: [] });
+  });
+  const user = userEvent.setup();
+  const page = render(<TaskBoardPage onOpenTask={() => {}} />);
+  await screen.findByRole("heading", { name: "任务清单" });
+  expect(boardReads).toBe(1);
+
+  await user.click(screen.getByRole("button", { name: "选择" }));
+  await user.click(screen.getByRole("checkbox", { name: "选择任务：任务甲" }));
+  await user.click(screen.getByRole("button", { name: "永久删除所选" }));
+  await user.click(
+    within(screen.getByRole("dialog", { name: "确认永久删除任务" })).getByRole(
+      "button",
+      { name: "永久删除" },
+    ),
+  );
+
+  page.unmount();
+  await act(async () => settleDelete({ deleted: ["任务甲"], count: 1 }));
+  // The post-delete refresh belongs to a page that no longer exists.
+  expect(boardReads).toBe(1);
+});
+
+it("keeps the newest board when a refresh started before the selection answers late", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const first = task("任务甲", "orders", "active", "running");
+    const second = task("任务乙", "orders", "waiting");
+    const before = {
+      tasks: [first, second],
+      workspaces: { orders: "订单系统" },
+      needs_attention: [],
+    } satisfies TaskBoard;
+    const pending: Array<{ resolve: (value: TaskBoard) => void }> = [];
+    request.mockImplementation(
+      (path: string) =>
+        new Promise<TaskBoard>((resolve) => {
+          if (path === "/api/v1/tasks") pending.push({ resolve });
+        }),
+    );
+    const user = userEvent.setup();
+    render(<TaskBoardPage onOpenTask={() => {}} />);
+    await act(async () => pending[0].resolve(before));
+    await screen.findByRole("heading", { name: "任务清单" });
+
+    // The poll in flight is the newest request when it answers; entering
+    // selection must not make the component ignore its own current refresh.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(pending).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "选择" }));
+    await user.click(screen.getByRole("checkbox", { name: "选择任务：任务甲" }));
+
+    await act(async () => pending[1].resolve(before));
+    expect(screen.getByText("已选 1 项")).toBeVisible();
+    expect(
+      screen.getByRole("checkbox", { name: "选择任务：任务甲" }),
+    ).toBeChecked();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("ignores a stale poll failure after a newer response already succeeded", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const current = {
+      tasks: [task("任务甲", "orders", "active", "running")],
+      workspaces: { orders: "订单系统" },
+      needs_attention: [],
+    } satisfies TaskBoard;
+    const pending: Array<{
+      resolve: (value: TaskBoard) => void;
+      reject: (reason: unknown) => void;
+    }> = [];
+    request.mockImplementation(
+      () =>
+        new Promise<TaskBoard>((resolve, reject) => {
+          pending.push({ resolve, reject });
+        }),
+    );
+    const user = userEvent.setup();
+    render(<TaskBoardPage onOpenTask={() => {}} />);
+    await act(async () => pending[0].resolve(current));
+    await screen.findByRole("heading", { name: "任务清单" });
+
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(pending).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(pending).toHaveLength(3);
+    await act(async () => pending[2].resolve(current));
+
+    await user.click(screen.getByRole("button", { name: "选择" }));
+    await user.click(screen.getByRole("checkbox", { name: "选择任务：任务甲" }));
+
+    // A request the board already superseded must not resurrect its failure.
+    await act(async () => pending[1].reject(new Error("连接已断开")));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("已选 1 项")).toBeVisible();
+    expect(
+      screen.getByRole("checkbox", { name: "选择任务：任务甲" }),
+    ).toBeChecked();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("renders owner cat avatar and executor badge in board card when member_profiles has a preset", async () => {
+  const review = task("头像任务", "orders", "active", "succeeded");
+  request.mockResolvedValue({
+    tasks: [review],
+    workspaces: { orders: "订单系统" },
+    members: { owner: "橘猫" },
+    member_profiles: {
+      owner: { display_name: "橘猫", avatar: "cat:orange", executor: "agy" },
+    },
+    needs_attention: [],
+  } satisfies TaskBoard);
+  const user = userEvent.setup();
+  render(<TaskBoardPage onOpenTask={() => {}} />);
+  await screen.findByRole("heading", { name: "任务清单" });
+  await user.click(screen.getByRole("button", { name: "看板" }));
+
+  const card = screen
+    .getByRole("button", { name: "打开任务：头像任务" })
+    .closest("article")!;
+  expect(card).toHaveTextContent("橘猫");
+  // The executor badge carries data-cli; a first-letter span would not have it.
+  expect(card.querySelector('[data-cli="A"]')).not.toBeNull();
+});
+
+it("renders owner avatar in list row and shows executor badge when member_profiles has executor", async () => {
+  const waiting = task("清单头像", "orders", "waiting");
+  request.mockResolvedValue({
+    tasks: [waiting],
+    workspaces: { orders: "订单系统" },
+    members: { owner: "橘猫" },
+    member_profiles: {
+      owner: { display_name: "橘猫", avatar: "cat:orange", executor: "agy" },
+    },
+    needs_attention: [],
+  } satisfies TaskBoard);
+  render(<TaskBoardPage onOpenTask={() => {}} />);
+  await screen.findByRole("heading", { name: "任务清单" });
+
+  const row = screen.getByRole("button", { name: /清单头像/ }).closest("article")!;
+  expect(row).toHaveTextContent("橘猫");
+  expect(row.querySelector('[data-cli="A"]')).not.toBeNull();
+});
+
+it("renders name-initial avatar and no executor badge when member_profiles is absent", async () => {
+  const waiting = task("无档案任务", "orders", "waiting");
+  request.mockResolvedValue({
+    tasks: [waiting],
+    workspaces: { orders: "订单系统" },
+    members: { owner: "橘猫" },
+    needs_attention: [],
+  } satisfies TaskBoard);
+  const user = userEvent.setup();
+  render(<TaskBoardPage onOpenTask={() => {}} />);
+  await screen.findByRole("heading", { name: "任务清单" });
+  await user.click(screen.getByRole("button", { name: "看板" }));
+
+  const card = screen
+    .getByRole("button", { name: "打开任务：无档案任务" })
+    .closest("article")!;
+  expect(card).toHaveTextContent("橘猫");
+  // No executor configured: no CLI badge.
+  expect(card.querySelector('[data-cli]')).toBeNull();
+  // The avatar renders a name initial, not an img.
+  expect(card.querySelector('img')).toBeNull();
+});
+
+it("renders board card owner when member only exists in member_profiles (profile-only)", async () => {
+  // This ID is absent from members but present in member_profiles — a member
+  // that was added after the legacy table was frozen, or never in members at all.
+  const profileOnly = task("仅档案任务", "orders", "waiting");
+  profileOnly.task.owner_member_id = "profile-agent";
+  request.mockResolvedValue({
+    tasks: [profileOnly],
+    workspaces: { orders: "订单系统" },
+    member_profiles: {
+      "profile-agent": { display_name: "档案成员", avatar: "cat:orange", executor: "claude" },
+    },
+    needs_attention: [],
+  } satisfies TaskBoard);
+  const user = userEvent.setup();
+  render(<TaskBoardPage onOpenTask={() => {}} />);
+  await screen.findByRole("heading", { name: "任务清单" });
+  await user.click(screen.getByRole("button", { name: "看板" }));
+
+  const card = screen
+    .getByRole("button", { name: "打开任务：仅档案任务" })
+    .closest("article")!;
+  // Must not fall through to "未分配" just because members lacks this ID.
+  expect(card).toHaveTextContent("档案成员");
+  expect(card).not.toHaveTextContent("未分配");
+  expect(card.querySelector('[data-cli="C"]')).not.toBeNull();
+});
+
+it("list row owner resolves from member_profiles when members table is absent for that ID", async () => {
+  const profileOnly = task("清单仅档案", "orders", "waiting");
+  profileOnly.task.owner_member_id = "profile-agent";
+  request.mockResolvedValue({
+    tasks: [profileOnly],
+    workspaces: { orders: "订单系统" },
+    member_profiles: {
+      "profile-agent": { display_name: "档案成员", avatar: "cat:orange" },
+    },
+    needs_attention: [],
+  } satisfies TaskBoard);
+  render(<TaskBoardPage onOpenTask={() => {}} />);
+  await screen.findByRole("heading", { name: "任务清单" });
+
+  const row = screen.getByRole("button", { name: /清单仅档案/ }).closest("article")!;
+  // Must not fall through to the "任务负责人" placeholder.
+  expect(row).toHaveTextContent("档案成员");
+  expect(row).not.toHaveTextContent("任务负责人");
 });

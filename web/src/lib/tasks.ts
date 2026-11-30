@@ -378,7 +378,12 @@ export function taskPhase(
   if (view.task.status === "paused") return "paused";
 
   const reason = view.task.waiting_reason ?? "";
-  if (reason === "budget") return "waiting_budget";
+  if (
+    reason === "budget" ||
+    reason === "fix_limit" ||
+    reason === "no_progress"
+  )
+    return "waiting_budget";
   if (reason === "uncertain_effect") return "needs_retry";
   if (reason) return "waiting_other";
 
@@ -552,20 +557,67 @@ export function taskPhaseMeta(
           label: t("恢复任务", "Resume task"),
         },
       };
-    case "waiting_budget":
+    case "waiting_budget": {
+      const reason = view.task.waiting_reason ?? "";
+      if (reason === "fix_limit") {
+        return {
+          phase,
+          group: "waiting",
+          column: "waiting",
+          label: t("等待修复额度", "Waiting for fix allowance"),
+          tone: "waiting",
+          current: t(
+            "同一问题已达自动修复轮数上限",
+            "Reached automatic fix-round limit for this issue",
+          ),
+          next: t(
+            "调高修复额度或改为不限制后继续",
+            "Raise fix allowance or set unlimited to continue",
+          ),
+          action: {
+            kind: "budget",
+            label: t("调整预算", "Adjust budget"),
+          },
+        };
+      }
+      if (reason === "no_progress") {
+        return {
+          phase,
+          group: "waiting",
+          column: "waiting",
+          label: t("等待新进展", "Waiting for progress"),
+          tone: "waiting",
+          current: t(
+            "连续失败且无新进展，已自动暂停",
+            "Paused after consecutive failures without progress",
+          ),
+          next: t(
+            "调整无进展阈值或查看原因后继续",
+            "Adjust no-progress threshold or inspect reason to continue",
+          ),
+          action: {
+            kind: "budget",
+            label: t("调整预算", "Adjust budget"),
+          },
+        };
+      }
       return {
         phase,
         group: "waiting",
         column: "waiting",
         label: t("等待预算", "Waiting for budget"),
         tone: "waiting",
-        current: t("等待预算", "Waiting for budget"),
+        current: t(
+          "自动续办或协作额度已用尽",
+          "Automatic continuation or collaboration budget reached",
+        ),
         next: t("调整预算后继续", "Adjust budget to continue"),
         action: {
           kind: "budget",
           label: t("调整预算", "Adjust budget"),
         },
       };
+    }
     case "waiting_other": {
       if (!view.task.waiting_reason && view.last_run_status === "yielded") {
         return {

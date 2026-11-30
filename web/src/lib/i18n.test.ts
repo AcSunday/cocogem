@@ -48,6 +48,7 @@ afterEach(() => {
 it("defaults to zh-CN and switches cleanly to English", () => {
   expect(getLanguage()).toBe("zh-CN");
   expect(isEnglish()).toBe(false);
+  expect(document.title).toBe("Cocogem · AI 研发室");
   expect(t("设置", "Settings")).toBe("设置");
 
   setLanguage("en");
@@ -55,6 +56,7 @@ it("defaults to zh-CN and switches cleanly to English", () => {
   expect(isEnglish()).toBe(true);
   expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe("en");
   expect(document.documentElement.lang).toBe("en");
+  expect(document.title).toBe("Cocogem · AI Studio");
   expect(t("设置", "Settings")).toBe("Settings");
 });
 
@@ -65,10 +67,14 @@ it("adapts presentation, status, execution modes, budget fields and tasks to Eng
   expect(executionModes[0].label).toBe("Sandboxed");
   expect(executionModes[1].label).toBe("Full access");
   const [firstKey, firstLabel, firstUnit, firstDesc] = budgetFields[0];
-  expect(firstKey).toBe("auto_continuations");
-  expect(firstLabel).toBe("Auto-continuations");
-  expect(firstUnit).toBe("runs");
-  expect(firstDesc).toContain("Maximum automatic follow-up runs");
+  expect(firstKey).toBe("rework_rounds");
+  expect(firstLabel).toBe("Review rework rounds");
+  expect(firstUnit).toBe("rounds");
+  expect(firstDesc).toContain("Maximum rounds a reviewer can request changes");
+  const autoField = budgetFields.find(([key]) => key === "auto_continuations");
+  expect(autoField?.[1]).toBe("Auto-continuations");
+  expect(autoField?.[2]).toBe("runs");
+  expect(autoField?.[3]).toContain("Maximum automatic follow-up runs");
 
   expect(toolLabel("read_file")).toBe("Read file");
   expect(artifactTypeLabel("research_report")).toBe("Research Report");

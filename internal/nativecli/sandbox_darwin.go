@@ -3,6 +3,7 @@
 package nativecli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -11,6 +12,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/AcSunday/cocogem/internal/tools"
 )
@@ -141,13 +144,20 @@ func (s *nativeSandbox) addReadOnlyRoot(root string) {
 // env returns the private runtime identity for a sandboxed command. The model
 // never receives the user's HOME, cache or git credentials.
 func (s *nativeSandbox) env() map[string]string {
+	modCache := filepath.Join(s.cache, "go-mod")
+	if _, hostModCache := hostGoEnv(); hostModCache != "" {
+		// Reuse the host's read-only Go module and toolchain cache so sandboxed
+		// `go build`/`go test`/`go run` commands stay fast and work offline
+		// without trying to re-download toolchains or already-cached modules.
+		modCache = hostModCache
+	}
 	env := map[string]string{
 		"HOME":                    s.home,
 		"TMPDIR":                  s.tmp + string(filepath.Separator),
 		"XDG_CACHE_HOME":          s.cache,
 		"XDG_CONFIG_HOME":         filepath.Join(s.home, ".config"),
 		"GOCACHE":                 filepath.Join(s.cache, "go-build"),
-		"GOMODCACHE":              filepath.Join(s.cache, "go-mod"),
+		"GOMODCACHE":              modCache,
 		"GOPATH":                  filepath.Join(s.home, "go"),
 		"npm_config_cache":        filepath.Join(s.cache, "npm"),
 		"PIP_CACHE_DIR":           filepath.Join(s.cache, "pip"),
@@ -177,6 +187,7 @@ func (s *nativeSandbox) env() map[string]string {
 func (s *nativeSandbox) profile(name string, approvedRead, approvedWrite []string) (string, error) {
 	readRoots := append([]string{}, systemReadRoots()...)
 	readRoots = append(readRoots, s.readRoots...)
+	readRoots = append(readRoots, s.readOnlyDirs...)
 	readRoots = append(readRoots, s.writeRoots...)
 	readRoots = append(readRoots, s.base)
 	if s.allowTmp {
@@ -211,9 +222,13 @@ func (s *nativeSandbox) profile(name string, approvedRead, approvedWrite []strin
 	rules.WriteString("(version 1)\n(deny default)\n")
 	// System services needed to start any process; deny Keychain Mach services
 	// so sandboxed commands cannot query macOS Keychain credentials via XPC.
-	rules.WriteString("(allow process*)\n(allow sysctl-read)\n(allow mach-lookup)\n(deny mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd.xpc\"))\n(allow signal (target self))\n(allow ipc-posix*)\n")
+	rules.WriteString("(allow process*)\n(allow sysctl-read)\n(allow mach-lookup)\n(deny mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd.xpc\"))\n(allow signal (target same-sandbox))\n(allow ipc-posix*)\n")
 	rules.WriteString("(allow file-read*\n  (literal \"/\")\n")
-	for _, path := range ancestors(writeRoots) {
+	ancestorTargets := append(append([]string{}, writeRoots...), s.readOnlyDirs...)
+	if _, modCache := hostGoEnv(); modCache != "" {
+		ancestorTargets = append(ancestorTargets, modCache)
+	}
+	for _, path := range ancestors(ancestorTargets) {
 		fmt.Fprintf(&rules, "  (literal %s)\n", seatbeltQuote(path))
 	}
 	for _, path := range dedupePaths(readRoots) {
@@ -369,14 +384,62 @@ func systemReadRoots() []string {
 	return roots
 }
 
+var (
+	hostGoEnvOnce     sync.Once
+	hostGoRootDir     string
+	hostGoModCacheDir string
+)
+
+// hostGoEnv resolves the host's GOROOT and GOMODCACHE once so sandboxed Go
+// commands can read custom GOPATH/GOMODCACHE locations (including cached Go
+// toolchains) without granting the rest of the user's home directory.
+func hostGoEnv() (string, string) {
+	hostGoEnvOnce.Do(func() {
+		goPath, err := exec.LookPath("go")
+		if err != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, goPath, "env", "GOROOT", "GOMODCACHE").Output()
+		if err != nil {
+			return
+		}
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		if len(lines) >= 1 {
+			if candidate := strings.TrimSpace(lines[0]); candidate != "" {
+				if info, statErr := os.Stat(candidate); statErr == nil && info.IsDir() {
+					hostGoRootDir = candidate
+				}
+			}
+		}
+		if len(lines) >= 2 {
+			if candidate := strings.TrimSpace(lines[1]); candidate != "" {
+				if info, statErr := os.Stat(candidate); statErr == nil && info.IsDir() {
+					hostGoModCacheDir = candidate
+				}
+			}
+		}
+	})
+	return hostGoRootDir, hostGoModCacheDir
+}
+
 // toolchainRoots lets commands run installed compilers and package managers
 // without granting the model the rest of the user's home directory.
 func toolchainRoots() []string {
+	var roots []string
+	if goRoot, modCache := hostGoEnv(); goRoot != "" || modCache != "" {
+		if goRoot != "" {
+			roots = append(roots, goRoot)
+		}
+		if modCache != "" {
+			roots = append(roots, modCache)
+		}
+	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
-		return nil
+		return roots
 	}
-	var roots []string
 	for _, name := range []string{
 		".nvm", ".pyenv", ".cargo/bin", ".cargo/registry", ".rustup/toolchains", ".bun", ".volta/tools", ".asdf/installs",
 		".local/bin", ".local/share/mise", ".local/share/pnpm", ".local/share/uv", ".cache/uv",

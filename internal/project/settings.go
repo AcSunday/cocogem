@@ -13,10 +13,11 @@ import (
 // collaboration defaults and saving collaboration cannot reset the permission.
 // PermissionEpoch is intentionally absent: it is server-owned.
 type SettingsPatch struct {
-	DefaultCoordinatorID *string         `json:"default_coordinator_id,omitempty"`
-	RetentionDays        *int            `json:"retention_days,omitempty"`
-	CollaborationBudget  *w.BudgetPolicy `json:"collaboration_budget,omitempty"`
-	ExecutionMode        *string         `json:"execution_mode,omitempty"`
+	DefaultCoordinatorID *string          `json:"default_coordinator_id,omitempty"`
+	RetentionDays        *int             `json:"retention_days,omitempty"`
+	CollaborationBudget  *w.BudgetPolicy  `json:"collaboration_budget,omitempty"`
+	RuntimePolicy        *w.RuntimePolicy `json:"runtime_policy,omitempty"`
+	ExecutionMode        *string          `json:"execution_mode,omitempty"`
 	// RejectEpoch marks a body that tried to set the server-owned epoch.
 	RejectEpoch bool `json:"-"`
 }
@@ -25,6 +26,7 @@ type SettingsPatch struct {
 type SettingsChange struct {
 	Settings        w.Settings
 	PermissionMoved bool
+	RuntimeMoved    bool
 }
 
 // UpdateSettings applies a field-merge patch under the settings CAS revision.
@@ -55,10 +57,23 @@ func (s *Service) UpdateSettings(ctx context.Context, expected int, patch Settin
 			next.RetentionDays = *patch.RetentionDays
 		}
 		if patch.CollaborationBudget != nil {
-			if err := w.ValidateBudgetPolicy(*patch.CollaborationBudget); err != nil {
+			budget := *patch.CollaborationBudget
+			// Write paths always interpret client input under v2 semantics so
+			// explicit 0 ("unlimited") is never overwritten as a missing v1 field.
+			budget.PolicyVersion = w.BudgetPolicyVersion
+			if err := w.ValidateBudgetPolicy(budget); err != nil {
 				return err
 			}
-			next.CollaborationBudget = *patch.CollaborationBudget
+			next.CollaborationBudget = budget
+		}
+		if patch.RuntimePolicy != nil {
+			runtime := *patch.RuntimePolicy
+			runtime.PolicyVersion = w.RuntimePolicyVersion
+			if err := w.ValidateRuntimePolicy(runtime); err != nil {
+				return err
+			}
+			next.RuntimePolicy = runtime
+			change.RuntimeMoved = true
 		}
 		next = w.NormalizeExecutionMode(next)
 		if patch.ExecutionMode != nil {
@@ -71,9 +86,7 @@ func (s *Service) UpdateSettings(ctx context.Context, expected int, patch Settin
 				change.PermissionMoved = true
 			}
 		}
-		if next.CollaborationBudget.AutoContinuations == 0 {
-			next.CollaborationBudget = w.DefaultBudgetPolicy()
-		}
+		next.CollaborationBudget = w.NormalizeBudgetPolicy(next.CollaborationBudget)
 		next.RetentionDays = w.EffectiveRetentionDays(next.RetentionDays)
 		agents, err := tx.GlobalAgents()
 		if err != nil {
@@ -95,7 +108,7 @@ func (s *Service) UpdateSettings(ctx context.Context, expected int, patch Settin
 				return err
 			}
 		}
-		change.Settings = next
+		change.Settings = s.NormalizeSettings(next)
 		return nil
 	})
 	return change, err

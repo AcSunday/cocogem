@@ -1487,8 +1487,10 @@ export interface components {
         budget_override?: {
           auto_continuations?: number | null;
           fix_rounds?: number | null;
+          max_handoffs?: number | null;
           no_progress_failures?: number | null;
           parallel_branches?: number | null;
+          rework_rounds?: number | null;
           writer_branches?: number | null;
         } | null;
         created_at: string;
@@ -1515,8 +1517,11 @@ export interface components {
       policy: {
         auto_continuations: number;
         fix_rounds: number;
+        max_handoffs: number;
         no_progress_failures: number;
         parallel_branches: number;
+        policy_version?: number;
+        rework_rounds: number;
         writer_branches: number;
       };
       reserved_runs: number;
@@ -1525,8 +1530,10 @@ export interface components {
       sources: {
         auto_continuations: string;
         fix_rounds: string;
+        max_handoffs?: string;
         no_progress_failures: string;
         parallel_branches: string;
+        rework_rounds?: string;
         writer_branches: string;
       };
       updated_at: string;
@@ -1535,22 +1542,29 @@ export interface components {
     BudgetPolicy: {
       auto_continuations: number;
       fix_rounds: number;
+      max_handoffs: number;
       no_progress_failures: number;
       parallel_branches: number;
+      policy_version?: number;
+      rework_rounds: number;
       writer_branches: number;
     };
     BudgetPolicyOverride: {
       auto_continuations?: number | null;
       fix_rounds?: number | null;
+      max_handoffs?: number | null;
       no_progress_failures?: number | null;
       parallel_branches?: number | null;
+      rework_rounds?: number | null;
       writer_branches?: number | null;
     };
     BudgetSources: {
       auto_continuations: string;
       fix_rounds: string;
+      max_handoffs?: string;
       no_progress_failures: string;
       parallel_branches: string;
+      rework_rounds?: string;
       writer_branches: string;
     };
     CandidateBranchReply: {
@@ -2002,6 +2016,16 @@ export interface components {
         budget_reserved?: boolean;
         budget_started?: boolean;
         collaboration_message_id?: string;
+        collaboration_policy?: {
+          auto_continuations: number;
+          fix_rounds: number;
+          max_handoffs: number;
+          no_progress_failures: number;
+          parallel_branches: number;
+          policy_version?: number;
+          rework_rounds: number;
+          writer_branches: number;
+        } | null;
         context_manifest_id?: string;
         continued_from_run_id?: string;
         coordinator_id?: string;
@@ -2081,8 +2105,10 @@ export interface components {
           budget_override?: {
             auto_continuations?: number | null;
             fix_rounds?: number | null;
+            max_handoffs?: number | null;
             no_progress_failures?: number | null;
             parallel_branches?: number | null;
+            rework_rounds?: number | null;
             writer_branches?: number | null;
           } | null;
           created_at: string;
@@ -2114,8 +2140,11 @@ export interface components {
           policy: {
             auto_continuations: number;
             fix_rounds: number;
+            max_handoffs: number;
             no_progress_failures: number;
             parallel_branches: number;
+            policy_version?: number;
+            rework_rounds: number;
             writer_branches: number;
           };
           reserved_runs: number;
@@ -2124,8 +2153,10 @@ export interface components {
           sources: {
             auto_continuations: string;
             fix_rounds: string;
+            max_handoffs?: string;
             no_progress_failures: string;
             parallel_branches: string;
+            rework_rounds?: string;
             writer_branches: string;
           };
           updated_at: string;
@@ -2627,8 +2658,11 @@ export interface components {
               policy: {
                 auto_continuations: number;
                 fix_rounds: number;
+                max_handoffs: number;
                 no_progress_failures: number;
                 parallel_branches: number;
+                policy_version?: number;
+                rework_rounds: number;
                 writer_branches: number;
               };
               reserved_runs: number;
@@ -2637,8 +2671,10 @@ export interface components {
               sources: {
                 auto_continuations: string;
                 fix_rounds: string;
+                max_handoffs?: string;
                 no_progress_failures: string;
                 parallel_branches: string;
+                rework_rounds?: string;
                 writer_branches: string;
               };
               updated_at: string;
@@ -2740,8 +2776,10 @@ export interface components {
         budget_override?: {
           auto_continuations?: number | null;
           fix_rounds?: number | null;
+          max_handoffs?: number | null;
           no_progress_failures?: number | null;
           parallel_branches?: number | null;
+          rework_rounds?: number | null;
           writer_branches?: number | null;
         } | null;
         created_at: string;
@@ -2993,6 +3031,16 @@ export interface components {
       budget_reserved?: boolean;
       budget_started?: boolean;
       collaboration_message_id?: string;
+      collaboration_policy?: {
+        auto_continuations: number;
+        fix_rounds: number;
+        max_handoffs: number;
+        no_progress_failures: number;
+        parallel_branches: number;
+        policy_version?: number;
+        rework_rounds: number;
+        writer_branches: number;
+      } | null;
       context_manifest_id?: string;
       continued_from_run_id?: string;
       coordinator_id?: string;
@@ -3073,8 +3121,10 @@ export interface components {
         budget_override?: {
           auto_continuations?: number | null;
           fix_rounds?: number | null;
+          max_handoffs?: number | null;
           no_progress_failures?: number | null;
           parallel_branches?: number | null;
+          rework_rounds?: number | null;
           writer_branches?: number | null;
         } | null;
         created_at: string;
@@ -3249,6 +3299,16 @@ export interface components {
         budget_reserved?: boolean;
         budget_started?: boolean;
         collaboration_message_id?: string;
+        collaboration_policy?: {
+          auto_continuations: number;
+          fix_rounds: number;
+          max_handoffs: number;
+          no_progress_failures: number;
+          parallel_branches: number;
+          policy_version?: number;
+          rework_rounds: number;
+          writer_branches: number;
+        } | null;
         context_manifest_id?: string;
         continued_from_run_id?: string;
         coordinator_id?: string;
@@ -3328,8 +3388,10 @@ export interface components {
           budget_override?: {
             auto_continuations?: number | null;
             fix_rounds?: number | null;
+            max_handoffs?: number | null;
             no_progress_failures?: number | null;
             parallel_branches?: number | null;
+            rework_rounds?: number | null;
             writer_branches?: number | null;
           } | null;
           created_at: string;
@@ -3375,6 +3437,18 @@ export interface components {
           }[]
         | null;
     };
+    RuntimePolicy: {
+      first_response_timeout_seconds: number;
+      history_messages: number;
+      history_tokens: number;
+      max_parallel_runs: number;
+      policy_version?: number;
+      run_timeout_seconds: number;
+      stall_action: string;
+      stall_timeout_seconds: number;
+      step_timeout_seconds: number;
+      transient_retry_limit: number;
+    };
     SessionReply: {
       csrf_token: string;
     };
@@ -3382,8 +3456,11 @@ export interface components {
       collaboration_budget?: {
         auto_continuations: number;
         fix_rounds: number;
+        max_handoffs: number;
         no_progress_failures: number;
         parallel_branches: number;
+        policy_version?: number;
+        rework_rounds: number;
         writer_branches: number;
       };
       default_coordinator_id: string;
@@ -3391,31 +3468,73 @@ export interface components {
       permission_epoch?: number;
       retention_days?: number;
       revision: number;
+      runtime_policy?: {
+        first_response_timeout_seconds: number;
+        history_messages: number;
+        history_tokens: number;
+        max_parallel_runs: number;
+        policy_version?: number;
+        run_timeout_seconds: number;
+        stall_action: string;
+        stall_timeout_seconds: number;
+        step_timeout_seconds: number;
+        transient_retry_limit: number;
+      };
     };
     SettingsInput: {
       collaboration_budget?: {
         auto_continuations: number;
         fix_rounds: number;
+        max_handoffs: number;
         no_progress_failures: number;
         parallel_branches: number;
+        policy_version?: number;
+        rework_rounds: number;
         writer_branches: number;
       } | null;
       default_coordinator_id?: string | null;
       execution_mode?: string | null;
       permission_epoch?: number | null;
       retention_days?: number | null;
+      runtime_policy?: {
+        first_response_timeout_seconds: number;
+        history_messages: number;
+        history_tokens: number;
+        max_parallel_runs: number;
+        policy_version?: number;
+        run_timeout_seconds: number;
+        stall_action: string;
+        stall_timeout_seconds: number;
+        step_timeout_seconds: number;
+        transient_retry_limit: number;
+      } | null;
     };
     SettingsPatch: {
       collaboration_budget?: {
         auto_continuations: number;
         fix_rounds: number;
+        max_handoffs: number;
         no_progress_failures: number;
         parallel_branches: number;
+        policy_version?: number;
+        rework_rounds: number;
         writer_branches: number;
       } | null;
       default_coordinator_id?: string | null;
       execution_mode?: string | null;
       retention_days?: number | null;
+      runtime_policy?: {
+        first_response_timeout_seconds: number;
+        history_messages: number;
+        history_tokens: number;
+        max_parallel_runs: number;
+        policy_version?: number;
+        run_timeout_seconds: number;
+        stall_action: string;
+        stall_timeout_seconds: number;
+        step_timeout_seconds: number;
+        transient_retry_limit: number;
+      } | null;
     };
     Source: {
       capture_step_id?: string;
@@ -3764,6 +3883,13 @@ export interface components {
       request_id: string;
     };
     TaskBoard: {
+      member_profiles?: {
+        [key: string]: {
+          avatar?: string;
+          display_name: string;
+          executor?: string;
+        };
+      } | null;
       members?: {
         [key: string]: string;
       } | null;
@@ -3800,8 +3926,11 @@ export interface components {
               policy: {
                 auto_continuations: number;
                 fix_rounds: number;
+                max_handoffs: number;
                 no_progress_failures: number;
                 parallel_branches: number;
+                policy_version?: number;
+                rework_rounds: number;
                 writer_branches: number;
               };
               reserved_runs: number;
@@ -3810,8 +3939,10 @@ export interface components {
               sources: {
                 auto_continuations: string;
                 fix_rounds: string;
+                max_handoffs?: string;
                 no_progress_failures: string;
                 parallel_branches: string;
+                rework_rounds?: string;
                 writer_branches: string;
               };
               updated_at: string;
@@ -3913,12 +4044,20 @@ export interface components {
         [key: string]: string;
       } | null;
     };
+    TaskBoardMember: {
+      avatar?: string;
+      display_name: string;
+      executor?: string;
+    };
     TaskBudgetInput: {
       policy: {
         auto_continuations: number;
         fix_rounds: number;
+        max_handoffs: number;
         no_progress_failures: number;
         parallel_branches: number;
+        policy_version?: number;
+        rework_rounds: number;
         writer_branches: number;
       };
     };
@@ -4023,6 +4162,16 @@ export interface components {
             budget_reserved?: boolean;
             budget_started?: boolean;
             collaboration_message_id?: string;
+            collaboration_policy?: {
+              auto_continuations: number;
+              fix_rounds: number;
+              max_handoffs: number;
+              no_progress_failures: number;
+              parallel_branches: number;
+              policy_version?: number;
+              rework_rounds: number;
+              writer_branches: number;
+            } | null;
             context_manifest_id?: string;
             continued_from_run_id?: string;
             coordinator_id?: string;
@@ -4102,8 +4251,10 @@ export interface components {
               budget_override?: {
                 auto_continuations?: number | null;
                 fix_rounds?: number | null;
+                max_handoffs?: number | null;
                 no_progress_failures?: number | null;
                 parallel_branches?: number | null;
+                rework_rounds?: number | null;
                 writer_branches?: number | null;
               } | null;
               created_at: string;
@@ -4153,8 +4304,11 @@ export interface components {
               policy: {
                 auto_continuations: number;
                 fix_rounds: number;
+                max_handoffs: number;
                 no_progress_failures: number;
                 parallel_branches: number;
+                policy_version?: number;
+                rework_rounds: number;
                 writer_branches: number;
               };
               reserved_runs: number;
@@ -4163,8 +4317,10 @@ export interface components {
               sources: {
                 auto_continuations: string;
                 fix_rounds: string;
+                max_handoffs?: string;
                 no_progress_failures: string;
                 parallel_branches: string;
+                rework_rounds?: string;
                 writer_branches: string;
               };
               updated_at: string;
@@ -4331,8 +4487,11 @@ export interface components {
         policy: {
           auto_continuations: number;
           fix_rounds: number;
+          max_handoffs: number;
           no_progress_failures: number;
           parallel_branches: number;
+          policy_version?: number;
+          rework_rounds: number;
           writer_branches: number;
         };
         reserved_runs: number;
@@ -4341,8 +4500,10 @@ export interface components {
         sources: {
           auto_continuations: string;
           fix_rounds: string;
+          max_handoffs?: string;
           no_progress_failures: string;
           parallel_branches: string;
+          rework_rounds?: string;
           writer_branches: string;
         };
         updated_at: string;
@@ -4588,6 +4749,16 @@ export interface components {
         budget_reserved?: boolean;
         budget_started?: boolean;
         collaboration_message_id?: string;
+        collaboration_policy?: {
+          auto_continuations: number;
+          fix_rounds: number;
+          max_handoffs: number;
+          no_progress_failures: number;
+          parallel_branches: number;
+          policy_version?: number;
+          rework_rounds: number;
+          writer_branches: number;
+        } | null;
         context_manifest_id?: string;
         continued_from_run_id?: string;
         coordinator_id?: string;
@@ -4667,8 +4838,10 @@ export interface components {
           budget_override?: {
             auto_continuations?: number | null;
             fix_rounds?: number | null;
+            max_handoffs?: number | null;
             no_progress_failures?: number | null;
             parallel_branches?: number | null;
+            rework_rounds?: number | null;
             writer_branches?: number | null;
           } | null;
           created_at: string;
@@ -5131,8 +5304,10 @@ export interface components {
       budget_override?: {
         auto_continuations?: number | null;
         fix_rounds?: number | null;
+        max_handoffs?: number | null;
         no_progress_failures?: number | null;
         parallel_branches?: number | null;
+        rework_rounds?: number | null;
         writer_branches?: number | null;
       } | null;
       created_at: string;

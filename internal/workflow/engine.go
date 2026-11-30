@@ -19,7 +19,11 @@ import (
 // DefaultMaxParallelRuns bounds how many conversations execute at once. The
 // database keeps at most one active run per conversation, so this only controls
 // independent conversations; steps inside one plan already run in parallel.
-const DefaultMaxParallelRuns = 4
+const DefaultMaxParallelRuns = 6
+
+// maxParallelRunsCap matches workspace.ValidateRuntimePolicy's upper bound so
+// the worker completion channel never blocks when concurrency is raised live.
+const maxParallelRunsCap = 32
 
 // Engine owns a bounded durable dispatcher and each run's cancellation context.
 type Engine struct {
@@ -53,9 +57,124 @@ type Engine struct {
 	Owner        proc.Identity
 	Errors       chan error
 
+	runtimeMu         sync.RWMutex
+	runtimeConfigured bool
+	runtime           w.RuntimePolicy
+	runtimeWake       chan struct{}
+
 	mu     sync.Mutex
 	active map[string]context.CancelFunc
 	done   chan struct{}
+}
+
+// ApplyRuntimePolicy hot-reloads global runtime settings without restarting the
+// server and wakes the scheduler immediately if concurrency increased.
+func (e *Engine) ApplyRuntimePolicy(p w.RuntimePolicy) {
+	e.runtimeMu.Lock()
+	e.runtime = p
+	e.runtimeConfigured = true
+	wake := e.runtimeWake
+	e.runtimeMu.Unlock()
+	if wake != nil {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// EffectiveLimits returns the current timeout and liveness policy safely.
+func (e *Engine) EffectiveLimits() Limits {
+	e.runtimeMu.RLock()
+	configured, p := e.runtimeConfigured, e.runtime
+	e.runtimeMu.RUnlock()
+	if configured {
+		return Limits{
+			RunTimeout:    time.Duration(p.RunTimeoutSeconds) * time.Second,
+			StepTimeout:   time.Duration(p.StepTimeoutSeconds) * time.Second,
+			FirstResponse: time.Duration(p.FirstResponseTimeoutSeconds) * time.Second,
+			Stall:         time.Duration(p.StallTimeoutSeconds) * time.Second,
+			StallAction:   p.StallAction,
+		}
+	}
+	return e.Limits
+}
+
+// EffectiveHistoryLimits returns the current fallback inline-history budget.
+func (e *Engine) EffectiveHistoryLimits() HistoryLimits {
+	e.runtimeMu.RLock()
+	configured, p := e.runtimeConfigured, e.runtime
+	e.runtimeMu.RUnlock()
+	if configured {
+		return HistoryLimits{Messages: p.HistoryMessages, Tokens: p.HistoryTokens}.normalized()
+	}
+	return e.History.normalized()
+}
+
+// MaxParallelRunsLimit returns the live cross-conversation concurrency cap.
+func (e *Engine) MaxParallelRunsLimit() int {
+	e.runtimeMu.RLock()
+	configured, p := e.runtimeConfigured, e.runtime
+	e.runtimeMu.RUnlock()
+	if configured && p.MaxParallelRuns > 0 {
+		return p.MaxParallelRuns
+	}
+	if e.MaxParallelRuns > 0 {
+		return e.MaxParallelRuns
+	}
+	return DefaultMaxParallelRuns
+}
+
+// TransientRetryLimitValue returns the live automatic transient retry count.
+func (e *Engine) TransientRetryLimitValue() int {
+	e.runtimeMu.RLock()
+	configured, p := e.runtimeConfigured, e.runtime
+	e.runtimeMu.RUnlock()
+	if configured {
+		return p.TransientRetryLimit
+	}
+	return autoRetryLimit
+}
+
+// MaxActiveRunsLimit scales the accepted queue ceiling with concurrency.
+func (e *Engine) MaxActiveRunsLimit() int {
+	return max(MaxActiveRuns, e.MaxParallelRunsLimit()*20)
+}
+
+// RuntimePolicySnapshot returns the engine's live runtime settings snapshot.
+func (e *Engine) RuntimePolicySnapshot() w.RuntimePolicy {
+	e.runtimeMu.RLock()
+	configured, p := e.runtimeConfigured, e.runtime
+	e.runtimeMu.RUnlock()
+	if configured {
+		return p
+	}
+	limits := e.Limits
+	stallAction := limits.StallAction
+	if stallAction == "" {
+		stallAction = "warn"
+	}
+	history := e.History.normalized()
+	return w.RuntimePolicy{
+		MaxParallelRuns:             e.MaxParallelRunsLimit(),
+		TransientRetryLimit:         autoRetryLimit,
+		FirstResponseTimeoutSeconds: int(limits.FirstResponse.Seconds()),
+		StallTimeoutSeconds:         int(limits.Stall.Seconds()),
+		StallAction:                 stallAction,
+		RunTimeoutSeconds:           int(limits.RunTimeout.Seconds()),
+		StepTimeoutSeconds:          int(limits.StepTimeout.Seconds()),
+		HistoryMessages:             history.Messages,
+		HistoryTokens:               history.Tokens,
+	}
+}
+
+func (e *Engine) runtimeWakeChannel() <-chan struct{} {
+	e.runtimeMu.Lock()
+	defer e.runtimeMu.Unlock()
+	if e.runtimeWake == nil {
+		e.runtimeWake = make(chan struct{}, 1)
+	}
+	return e.runtimeWake
 }
 
 // Start recovers work owned by a dead server before accepting new work.
@@ -63,6 +182,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	e.active = map[string]context.CancelFunc{}
 	e.done = make(chan struct{})
 	e.Errors = make(chan error, 1)
+	_ = e.runtimeWakeChannel()
 	if e.InstanceID == "" {
 		e.InstanceID = w.NewID()
 	}

@@ -64,6 +64,8 @@
   flex: 0 0 auto;
   color: var(--text-3);
   font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .list {
@@ -123,9 +125,13 @@
   overflow: auto;
   color: var(--text-2);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.thinkingStrong {
+  color: var(--text);
+  font-weight: 600;
 }
 .narrationBody {
   color: var(--text-2);
@@ -141,13 +147,14 @@
 }
 .toolToggle {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 4px 7px;
+  justify-content: flex-start;
+  gap: 6px;
   width: 100%;
-  min-height: 26px;
+  min-height: 28px;
   margin: 0;
-  padding: 3px 8px;
+  padding: 4px 8px;
   border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
@@ -184,14 +191,25 @@
 }
 
 .itemName {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
+  overflow: hidden;
   color: var(--text);
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.status {
+.status,
+.status-succeeded,
+.status-running,
+.status-queued,
+.status-awaiting_permission,
+.status-failed,
+.status-denied,
+.status-canceled,
+.status-unknown {
   flex: 0 0 auto;
   font-size: 11.5px;
+  white-space: nowrap;
 }
 .status-succeeded {
   color: var(--text-3);
@@ -218,14 +236,22 @@
   font-size: 12px;
 }
 .history {
-  margin-left: 6px;
-  padding: 0;
+  margin-left: 4px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 7px;
   border: 0;
-  background: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  box-shadow: none;
   color: var(--accent-text);
   font: inherit;
-  text-decoration: underline;
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
+}
+.history:hover:not(:disabled) {
+  background: var(--accent-soft);
 }
 .history:focus-visible {
   outline: 2px solid var(--focus);
@@ -272,13 +298,18 @@
 }
 .toolAction {
   flex: 0 0 auto;
-  padding: 2px 7px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
+  box-shadow: none;
   color: var(--accent-text);
   font: inherit;
-  font-size: 11px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
 }
 .toolAction:hover {

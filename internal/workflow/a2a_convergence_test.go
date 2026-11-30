@@ -593,12 +593,12 @@ func TestReworkLimitStopsTheThirdRelayRound(t *testing.T) {
 		t.Fatalf("rework-limit run failed: status=%s err=%s", got.Status, got.Error)
 	}
 	if thirdRejected == "" {
-		t.Fatal("the third relay rework round was not rejected")
+		t.Fatal("rework round past the configured limit was not rejected")
 	}
-	if !strings.Contains(thirdRejected, "two rework rounds") {
+	if !strings.Contains(thirdRejected, "rework limit reached (5/5") {
 		t.Fatalf("unexpected rejection reason: %q", thirdRejected)
 	}
-	if reviewerRounds.Load() != 2 {
+	if reviewerRounds.Load() != int32(w.DefaultBudgetPolicy().ReworkRounds) {
 		_ = db.Read(t.Context(), func(tx *store.Tx) error {
 			steps, _ := tx.Steps(run.ID)
 			for _, step := range steps {
@@ -606,6 +606,6 @@ func TestReworkLimitStopsTheThirdRelayRound(t *testing.T) {
 			}
 			return nil
 		})
-		t.Fatalf("expected exactly two reviewer rounds before the rework limit, got %d", reviewerRounds.Load())
+		t.Fatalf("expected exactly %d reviewer rounds before the rework limit, got %d", w.DefaultBudgetPolicy().ReworkRounds, reviewerRounds.Load())
 	}
 }

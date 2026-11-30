@@ -212,12 +212,13 @@ func (e *Engine) executeStepWith(ctx context.Context, run w.Run, step w.Step, hi
 	// evidence is durable. Only a transient provider/connection failure with
 	// no committed side effect, live context and untriggered checkpoint is
 	// eligible; the persisted reason keeps the budget across restarts.
+	retryLimit := e.TransientRetryLimitValue()
 	if saveErr == nil &&
 		step.Status == "failed" && attempt.Status == "failed" &&
 		ctx.Err() == nil && replaySafe &&
 		// attempt.Number is durable and includes the current attempt, so the
 		// budget survives restart and cannot be reset by relabelling reasons.
-		attempt.Number <= autoRetryLimit &&
+		retryLimit > 0 && attempt.Number <= retryLimit &&
 		(checkpoint == nil || !checkpoint.triggered()) &&
 		transientRetryable(err) {
 		delay := e.retryDelay(attempt.Number - 1)
@@ -226,7 +227,7 @@ func (e *Engine) executeStepWith(ctx context.Context, run w.Run, step w.Step, hi
 				"attempt_id":        attempt.ID,
 				"attempt_number":    attempt.Number,
 				"next_attempt":      attempt.Number + 1,
-				"max_attempts":      autoRetryLimit + 1,
+				"max_attempts":      retryLimit + 1,
 				"failure_kind":      attempt.FailureKind,
 				"reason":            autoRetryReason,
 				"backoff_millis":    delay.Milliseconds(),

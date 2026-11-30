@@ -274,7 +274,7 @@ it("edits the global profile separately from workspace permissions", async () =>
   expect(screen.queryByLabelText("web_search")).not.toBeInTheDocument();
   expect(screen.queryByText(/全局未允许/)).not.toBeInTheDocument();
   // Enable/disable is still editable.
-  expect(screen.getByLabelText("在所有工作空间停用此成员")).not.toBeChecked();
+  expect(screen.getByLabelText("在所有工作空间启用此成员")).toBeChecked();
   expect(screen.getByLabelText("在本工作空间启用")).toBeChecked();
   await user.click(screen.getByLabelText("在本工作空间启用"));
   await user.click(screen.getByRole("button", { name: "保存本空间设置" }));

@@ -112,7 +112,34 @@ func (e *Engine) recoverActive(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return e.cancelOrphanedPermissionRequests(ctx)
+}
+
+// cancelOrphanedPermissionRequests settles any pending permission requests
+// whose owning run is missing or already terminal (for example left behind by a
+// prior crash or version before run settlement canceled permissions).
+func (e *Engine) cancelOrphanedPermissionRequests(ctx context.Context) error {
+	return e.Store.Write(ctx, func(tx *store.Tx) error {
+		pending, err := tx.AllPendingPermissionRequests()
+		if err != nil {
+			return err
+		}
+		now := w.Now()
+		for _, request := range pending {
+			run, err := tx.Run(request.RunID)
+			if err == nil && !w.Terminal(run.Status) {
+				continue
+			}
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			request.Status, request.ResolvedAt, request.Revision = w.PermissionCanceled, now, request.Revision+1
+			if err := tx.SavePermissionRequest(request); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (e *Engine) recoverRun(ctx context.Context, id string) error {

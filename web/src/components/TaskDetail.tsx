@@ -34,6 +34,7 @@ import base from "../styles/base.module.css";
 import controls from "../styles/controls.module.css";
 import styles from "../styles/project.module.css";
 import { CandidateBar } from "./CandidateBar";
+import { Avatar } from "./Avatar";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
@@ -42,7 +43,9 @@ import {
   type AcceptanceCandidate,
   type AcceptanceCriterion,
 } from "./TaskAcceptanceDialog";
+import { TaskBudgetDialog } from "./TaskBudgetDialog";
 import { TaskCreateForm } from "./TaskCreateForm";
+import { normalizeBudgetPolicy } from "../app/useGlobalSettings";
 
 const cx = scoped(base, controls, styles);
 
@@ -230,6 +233,7 @@ function deliveryCount(run?: Run) {
 export function TaskDetail({
   taskID,
   agents,
+  globalAgents,
   workspaceName,
   onOpenThread,
   onOpenArtifact,
@@ -238,6 +242,8 @@ export function TaskDetail({
 }: {
   taskID: string;
   agents: Agent[];
+  /** Full /api/v1/agents roster; used as fallback when a member has left the workspace. */
+  globalAgents?: Agent[];
   workspaceName?: string;
   onOpenThread: (threadID: string) => void;
   onOpenArtifact: (artifact: Artifact) => void;
@@ -246,6 +252,8 @@ export function TaskDetail({
 }) {
   useLanguage();
   const [creatingChild, setCreatingChild] = useState(false);
+  const [editingBudget, setEditingBudget] = useState(false);
+  const [goalOpen, setGoalOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -309,6 +317,7 @@ export function TaskDetail({
 
   useEffect(() => {
     setSnapshot(undefined);
+    setGoalOpen(false);
     void load();
   }, [load]);
 
@@ -391,19 +400,34 @@ export function TaskDetail({
       deliveredMessageIDs.has(message.id) && message.status === "completed",
   );
   const member = (id: string) =>
-    agents.find((agent) => agent.id === id)?.display_name || id;
+    agents.find((agent) => agent.id === id)?.display_name ||
+    globalAgents?.find((agent) => agent.id === id)?.display_name ||
+    id;
+  const memberAgent = (id: string) =>
+    agents.find((agent) => agent.id === id) ||
+    globalAgents?.find((agent) => agent.id === id);
   const openQuestions = questions.filter(
     (question) => question.status === "open",
   );
   const focus = taskFocusMeta(view, openQuestions);
   const focusBadge = phaseStatus(focus.phase, focus.tone, focus.label);
-  const focusNext =
-    focus.phase === "waiting_budget"
-      ? t(
-          "打开会话查看原因；已有任务额度不会重置",
-          "Open conversation to inspect the reason; existing task budget is not reset",
-        )
-      : focus.next;
+  const focusNext = focus.next;
+  const budgetPolicy = normalizeBudgetPolicy(view.budget?.policy);
+  const capText = (n: number) => (n === 0 ? t("不限制", "Unlimited") : String(n));
+  const budgetItems = [
+    t(
+      `续办 ${view.budget?.used_continuations ?? 0}/${capText(budgetPolicy.auto_continuations)}`,
+      `Continuations ${view.budget?.used_continuations ?? 0}/${capText(budgetPolicy.auto_continuations)}`,
+    ),
+    t(
+      `返工 ${capText(budgetPolicy.rework_rounds)}`,
+      `Rework ${capText(budgetPolicy.rework_rounds)}`,
+    ),
+    t(
+      `交接 ${capText(budgetPolicy.max_handoffs)}`,
+      `Handoffs ${capText(budgetPolicy.max_handoffs)}`,
+    ),
+  ];
   const progress = taskAcceptance(view);
   const currentCompletion = [...completions]
     .reverse()
@@ -637,14 +661,10 @@ export function TaskDetail({
       case "paused":
         return { label: focus.action.label, run: resume };
       case "waiting_budget":
-        // The manual budget editor is gone. A real exhausted root ledger is
-        // explained in the conversation, not "unlocked" from this page.
-        return task.thread_id
-          ? {
-              label: t("打开会话", "Open conversation"),
-              run: () => onOpenThread(task.thread_id),
-            }
-          : null;
+        return {
+          label: t("调整预算并继续", "Adjust budget & continue"),
+          run: () => setEditingBudget(true),
+        };
       case "waiting_other":
         return task.thread_id
           ? {
@@ -922,8 +942,22 @@ export function TaskDetail({
                     label={latestRunBadge.label}
                     tone={latestRunBadge.tone}
                   />
-                  <span>
-                    {member(latestRun?.coordinator_id || task.owner_member_id)}
+                  <span className={cx("member-inline")}>
+                    {(() => {
+                      const coordId = latestRun?.coordinator_id || task.owner_member_id;
+                      const a = memberAgent(coordId);
+                      return (
+                        <>
+                          <Avatar
+                            name={a?.display_name ?? member(coordId)}
+                            avatar={a?.avatar}
+                            executor={a?.executor}
+                            small
+                          />
+                          <span className={cx("member-inline-name")}>{member(coordId)}</span>
+                        </>
+                      );
+                    })()}
                   </span>
                   <span>
                     {formatRelativeTime(
@@ -1004,12 +1038,20 @@ export function TaskDetail({
                 ))}
               </div>
             )}
-            <p className={cx("task-brief-goal")}>
-              {taskGoalSummary(revision.goal)}
-            </p>
-            <details className={cx("task-brief-requirements")}>
+            {!goalOpen && (
+              <p className={cx("task-brief-goal")}>
+                {taskGoalSummary(revision.goal)}
+              </p>
+            )}
+            <details
+              className={cx("task-brief-requirements")}
+              open={goalOpen}
+              onToggle={(event) => setGoalOpen(event.currentTarget.open)}
+            >
               <summary>
-                {t("展开完整要求", "Show full requirements")}
+                {goalOpen
+                  ? t("收起完整要求", "Hide full requirements")
+                  : t("展开完整要求", "Show full requirements")}
                 <Icon name="chevron" size={14} />
               </summary>
               <p className={cx("task-brief-goal-full")}>{revision.goal}</p>
@@ -1055,7 +1097,14 @@ export function TaskDetail({
                           "开始执行后，交付成果会出现在这里，之后可以验收。",
                           "Deliverables will appear here for review once execution completes.",
                         )
-                      : failureStatuses.has(latestRunStatus)
+                      : ["queued", "running", "canceling"].includes(
+                            latestRunStatus,
+                          )
+                        ? t(
+                            "正在执行中，完成后会在这里展示可验收的交付成果。",
+                            "Running now; deliverables will appear here for review once finished.",
+                          )
+                        : failureStatuses.has(latestRunStatus)
                         ? t(
                             "上次执行在完成前停止，暂无可以验收的交付。",
                             "The previous run stopped before finishing, so no deliverables are ready for review yet.",
@@ -1210,7 +1259,12 @@ export function TaskDetail({
                       "开始执行后，交付成果会出现在这里。",
                       "Deliverables will appear here once execution begins.",
                     )
-                  : failureStatuses.has(latestRunStatus)
+                  : ["queued", "running", "canceling"].includes(latestRunStatus)
+                    ? t(
+                        "正在执行中，完成后会在这里展示交付成果。",
+                        "Running now; deliverables will appear here once finished.",
+                      )
+                    : failureStatuses.has(latestRunStatus)
                     ? t(
                         "上次执行在完成前停止，暂无交付。",
                         "The previous run stopped before finishing; no deliverables yet.",
@@ -1269,7 +1323,20 @@ export function TaskDetail({
                         <strong>{taskTitle(child)}</strong>
                         <small>
                           {childMeta.label} ·{" "}
-                          {member(child.task.owner_member_id)}
+                          {(() => {
+                            const a = memberAgent(child.task.owner_member_id);
+                            return (
+                              <span className={cx("member-inline")}>
+                                <Avatar
+                                  name={a?.display_name ?? member(child.task.owner_member_id)}
+                                  avatar={a?.avatar}
+                                  executor={a?.executor}
+                                  small
+                                />
+                                <span className={cx("member-inline-name")}>{member(child.task.owner_member_id)}</span>
+                              </span>
+                            );
+                          })()}
                         </small>
                       </span>
                       <span aria-hidden="true">→</span>
@@ -1302,7 +1369,22 @@ export function TaskDetail({
             </div>
             <div>
               <dt>{t("负责人", "Owner")}</dt>
-              <dd>{member(task.owner_member_id)}</dd>
+              <dd>
+                {(() => {
+                  const a = memberAgent(task.owner_member_id);
+                  return (
+                    <span className={cx("member-inline")}>
+                      <Avatar
+                        name={a?.display_name ?? member(task.owner_member_id)}
+                        avatar={a?.avatar}
+                        executor={a?.executor}
+                        small
+                      />
+                      <span className={cx("member-inline-name")}>{member(task.owner_member_id)}</span>
+                    </span>
+                  );
+                })()}
+              </dd>
             </div>
             {workspaceName && (
               <div>
@@ -1358,6 +1440,31 @@ export function TaskDetail({
                   : t("未设置", "Not configured")}
               </dd>
             </div>
+            {view.budget && (
+              <div>
+                <dt>{t("预算", "Budget")}</dt>
+                <dd className={cx("task-budget-fact")}>
+                  <div className={cx("task-budget-pills")}>
+                    {budgetItems.map((item) => (
+                      <span key={item} className={cx("task-budget-pill")}>
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className={cx(
+                      "small",
+                      "task-brief-action",
+                      "task-brief-secondary",
+                    )}
+                    onClick={() => setEditingBudget(true)}
+                  >
+                    {t("调整预算", "Adjust budget")}
+                  </button>
+                </dd>
+              </div>
+            )}
           </dl>
         </aside>
       </div>
@@ -1400,6 +1507,7 @@ export function TaskDetail({
                 workspaceName || t("当前工作空间", "Current project"),
             }}
             parentID={task.id}
+            onCancel={() => setCreatingChild(false)}
             onCreated={(child, run) => {
               setCreatingChild(false);
               if (run) onOpenThread(run.thread_id);
@@ -1498,6 +1606,24 @@ export function TaskDetail({
                     "验收已记录，任务已完成。",
                     "Review recorded; task marked as accepted.",
                   ),
+            );
+            await load();
+          }}
+        />
+      )}
+
+      {editingBudget && view.budget && (
+        <TaskBudgetDialog
+          taskID={task.id}
+          initialBudget={view.budget}
+          waitingReason={task.waiting_reason}
+          close={() => setEditingBudget(false)}
+          onSaved={async () => {
+            setNotice(
+              t(
+                "任务预算已更新并实时生效。",
+                "Task budget updated with immediate effect.",
+              ),
             );
             await load();
           }}

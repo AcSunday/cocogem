@@ -108,6 +108,26 @@ it("reports known, partial and unknown usage without counting gaps as zero", () 
   expect(screen.getByText("用量未知")).toBeVisible();
 });
 
+it("formats long tool durations with units instead of raw milliseconds", () => {
+  const events = [
+    event(1, "tool_started", {
+      tool_call_id: "call",
+      name: "read_file",
+      input: {},
+    }),
+    event(2, "tool_finished", {
+      tool_call_id: "call",
+      name: "read_file",
+      status: "ok",
+      duration_ms: 4981,
+      output: "内容",
+    }),
+  ];
+  render(<ToolTimeline agents={[member]} events={events} />);
+  expect(screen.getByText("4.98s")).toBeVisible();
+  expect(screen.queryByText("4981 ms")).not.toBeInTheDocument();
+});
+
 it("offers history instead of claiming an unfinished tool still runs", async () => {
   const onHistory = vi.fn();
   const started = event(5, "tool_started", {

@@ -4,7 +4,7 @@ package workspace
 // still intersected with role, task and conversation-grant checks by the caller.
 func ActionForTool(name string) string {
 	switch name {
-	case "read_file", "view_image", "list_files", "search_content", "git_inspect", "preview_page", "read_source", "list_sources", "read_context", "get_task", "read_skill", "read_task":
+	case "read_file", "view_image", "list_files", "search_content", "git_inspect", "preview_page", "read_source", "list_sources", "list_history", "read_context", "get_task", "read_skill", "read_task":
 		return "read"
 	case "write_file", "patch_file":
 		return "write"

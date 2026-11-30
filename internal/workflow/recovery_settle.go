@@ -3,6 +3,7 @@ package workflow
 import (
 	"strings"
 
+	"github.com/AcSunday/cocogem/internal/project"
 	"github.com/AcSunday/cocogem/internal/store"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
@@ -43,6 +44,9 @@ func (r *recoveryTransaction) applyVerdicts() error {
 		if err := r.tx.AppendEvent(r.id, attempt.StepID, "", "attempt_finished", attempt); err != nil {
 			return err
 		}
+	}
+	if err := project.New(r.e.Store).CancelRunPermissionRequestsInTx(r.tx, r.id); err != nil {
+		return err
 	}
 	r.steps, err = r.tx.Steps(r.id)
 	return err

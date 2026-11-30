@@ -140,7 +140,7 @@ func darwinProfile(spec sandboxSpec) string {
 		out.WriteString(" (subpath " + sbplString(path) + ")")
 	}
 	out.WriteString(")\n")
-	out.WriteString("(allow process-fork)\n(allow sysctl-read)\n")
+	out.WriteString("(allow process-fork)\n(allow signal (target same-sandbox))\n(allow sysctl-read)\n")
 	// Seatbelt's mach-lookup rule does not stop launchd XPC queries from a
 	// process that was allowed to exec launchctl (real probe evidence), so the
 	// exec allowlist above is the enforced daemon boundary. Only the two names

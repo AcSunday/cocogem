@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/AcSunday/cocogem/internal/agent"
 	"github.com/AcSunday/cocogem/internal/nativecli"
@@ -21,13 +22,22 @@ import (
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-// readScope freezes exactly what an attempt may retrieve. IDs and content
-// digests are captured at dispatch; a later model call cannot add authority.
+// readScope freezes exactly what an attempt may retrieve. Hot items (current
+// upstream, explicit refs and inline recent history) carry eager digests; older
+// committed conversation history stays in a lightweight metadata-only frozen
+// archive whose digests are computed lazily on first read_context call so
+// buildReadScope never scans message_chunks under the SQLite write lock.
 type readScope struct {
-	messages  map[string]scopedMessage
-	artifacts map[string][]scopedArtifact
-	sources   map[string]scopedSource
-	history   []string
+	mu               sync.Mutex
+	messages         map[string]scopedMessage
+	artifacts        map[string][]scopedArtifact
+	sources          map[string]scopedSource
+	history          []string
+	archiveMessages  map[string]archivedMessage
+	archiveArtifacts map[string][]archivedArtifact
+	historyCatalog   []historyCatalogEntry
+	runArtifacts     map[string][]w.ArtifactRef
+	deliveryMsgIDs   map[string]bool
 }
 
 type scopedSource struct {
@@ -48,15 +58,51 @@ type scopedArtifact struct {
 	title   string
 }
 
+type archivedMessage struct {
+	contentBytes int
+	format       string
+	digest       string
+}
+
+type archivedArtifact struct {
+	version int
+	digest  string
+	typ     string
+	title   string
+}
+
+type historyCatalogEntry struct {
+	id        string
+	runID     string
+	role      string
+	agentID   string
+	agentName string
+	createdAt string
+}
+
 func (s *readScope) empty() bool {
-	return len(s.messages) == 0 && len(s.artifacts) == 0
+	return len(s.messages) == 0 && len(s.artifacts) == 0 && len(s.archiveMessages) == 0 && len(s.archiveArtifacts) == 0
+}
+
+func (s *readScope) hasHistory() bool {
+	return s != nil && len(s.historyCatalog) > 0
 }
 
 // buildReadScope records committed upstream messages/artifacts, explicit
-// references and the selected historical window. In-flight siblings, other
-// runs and other threads are absent by construction.
+// references, the selected inline window and a lightweight frozen archive of
+// earlier committed conversation history. In-flight siblings, retry ancestors,
+// promotion directives and other threads remain excluded by construction.
 func buildReadScope(tx *store.Tx, run w.Run, step w.Step, historyIDs []string, sources []w.Source) (*readScope, error) {
-	scope := &readScope{messages: map[string]scopedMessage{}, artifacts: map[string][]scopedArtifact{}, sources: map[string]scopedSource{}, history: slices.Clone(historyIDs)}
+	scope := &readScope{
+		messages:         map[string]scopedMessage{},
+		artifacts:        map[string][]scopedArtifact{},
+		sources:          map[string]scopedSource{},
+		history:          slices.Clone(historyIDs),
+		archiveMessages:  map[string]archivedMessage{},
+		archiveArtifacts: map[string][]archivedArtifact{},
+		runArtifacts:     map[string][]w.ArtifactRef{},
+		deliveryMsgIDs:   map[string]bool{},
+	}
 	messages, err := tx.MessagesMetadata(run.ThreadID)
 	if err != nil {
 		return nil, err
@@ -64,6 +110,10 @@ func buildReadScope(tx *store.Tx, run w.Run, step w.Step, historyIDs []string, s
 	selectedHistory := map[string]bool{}
 	for _, id := range historyIDs {
 		selectedHistory[id] = true
+	}
+	runs, err := tx.Runs(run.ThreadID)
+	if err != nil {
+		return nil, err
 	}
 	retryAncestors := map[string]bool{}
 	if run.RetryOfStepID != "" {
@@ -75,17 +125,22 @@ func buildReadScope(tx *store.Tx, run w.Run, step w.Step, historyIDs []string, s
 			retryAncestors[id] = true
 			id = prior.Input.RetryOfRunID
 		}
-		family, err := tx.Runs(run.ThreadID)
-		if err != nil {
-			return nil, err
-		}
 		for changed := true; changed; {
 			changed = false
-			for _, related := range family {
+			for _, related := range runs {
 				if related.ID != run.ID && !retryAncestors[related.ID] && retryAncestors[related.Input.RetryOfRunID] {
 					retryAncestors[related.ID], changed = true, true
 				}
 			}
+		}
+	}
+	promotionSteps := map[string]bool{}
+	if run.TaskPromotionStepID != "" {
+		promotionSteps[run.TaskPromotionStepID] = true
+	}
+	for _, prior := range runs {
+		if prior.TaskPromotionStepID != "" {
+			promotionSteps[prior.TaskPromotionStepID] = true
 		}
 	}
 	explicitMessage := map[string]bool{}
@@ -125,35 +180,57 @@ func buildReadScope(tx *store.Tx, run w.Run, step w.Step, historyIDs []string, s
 		if retryAncestors[message.RunID] && !explicitMessage[message.ID] {
 			allowed = false
 		}
-		if !allowed {
+		priorHistory := message.RunID != run.ID && !retryAncestors[message.RunID] && !promotionSteps[message.StepID]
+		if priorHistory {
+			scope.historyCatalog = append(scope.historyCatalog, historyCatalogEntry{
+				id:        message.ID,
+				runID:     message.RunID,
+				role:      message.Role,
+				agentID:   message.AgentID,
+				agentName: message.AgentName,
+				createdAt: message.CreatedAt,
+			})
+		}
+		if allowed {
+			digest, version, format, err := messageDigest(tx, message.ID)
+			if err != nil {
+				return nil, err
+			}
+			scope.messages[message.ID] = scopedMessage{digest: digest, version: version, format: format}
 			continue
 		}
-		digest, version, format, err := messageDigest(tx, message.ID)
-		if err != nil {
-			return nil, err
+		if priorHistory {
+			scope.archiveMessages[message.ID] = archivedMessage{
+				contentBytes: message.ContentBytes,
+				format:       message.Format(),
+			}
 		}
-		scope.messages[message.ID] = scopedMessage{digest: digest, version: version, format: format}
 	}
-	// A prior succeeded run becomes readable only when the selected history
-	// window contains one of its authoritative delivery messages. The exact
-	// delivered artifact versions then travel with that message; legacy runs
-	// without a recorded delivery are never inferred from titles or artifacts.
+	slices.Reverse(scope.historyCatalog)
+	// Hot deliveredRuns covers runs present in the inline window (for eager
+	// artifactScopeIndex). Older succeeded runs keep their formal deliveries in
+	// the lightweight frozen archive so list_history + read_context can still
+	// inspect them after they slide out of inline history.
 	deliveredRuns := map[string]w.Run{}
-	runIDs := map[string]bool{}
+	archivedDeliveredRuns := map[string]w.Run{}
+	selectedRunIDs := map[string]bool{}
 	for _, message := range messages {
 		if message.Status == "completed" && selectedHistory[message.ID] && message.RunID != run.ID {
-			runIDs[message.RunID] = true
+			selectedRunIDs[message.RunID] = true
 		}
 	}
-	if len(runIDs) > 0 {
-		runs, err := tx.Runs(run.ThreadID)
-		if err != nil {
-			return nil, err
+	for _, prior := range runs {
+		if prior.ID == run.ID || prior.Status != "succeeded" || prior.Delivery == nil || retryAncestors[prior.ID] {
+			continue
 		}
-		for _, prior := range runs {
-			if !runIDs[prior.ID] || prior.Status != "succeeded" || prior.Delivery == nil {
-				continue
-			}
+		if len(prior.Delivery.ArtifactRefs) > 0 {
+			scope.runArtifacts[prior.ID] = slices.Clone(prior.Delivery.ArtifactRefs)
+		}
+		for _, id := range prior.Delivery.MessageIDs {
+			scope.deliveryMsgIDs[id] = true
+		}
+		archivedDeliveredRuns[prior.ID] = prior
+		if selectedRunIDs[prior.ID] {
 			for _, message := range messages {
 				if message.RunID == prior.ID && selectedHistory[message.ID] && slices.Contains(prior.Delivery.MessageIDs, message.ID) {
 					deliveredRuns[prior.ID] = prior
@@ -176,17 +253,27 @@ func buildReadScope(tx *store.Tx, run w.Run, step w.Step, historyIDs []string, s
 				allowed = true
 			}
 		}
-		if !allowed {
+		if allowed {
+			exact, err := tx.Artifact(artifact.ID, artifact.Version)
+			if err != nil {
+				return nil, err
+			}
+			scope.artifacts[artifact.ID] = append(scope.artifacts[artifact.ID], scopedArtifact{version: artifact.Version, digest: artifactDigest(exact), typ: artifact.Type, title: artifact.Title})
 			continue
 		}
-		exact, err := tx.Artifact(artifact.ID, artifact.Version)
-		if err != nil {
-			return nil, err
+		if prior, ok := archivedDeliveredRuns[artifact.RunID]; ok && !promotionSteps[artifact.StepID] && w.IsDeliveredArtifact(prior, artifact) {
+			scope.archiveArtifacts[artifact.ID] = append(scope.archiveArtifacts[artifact.ID], archivedArtifact{
+				version: artifact.Version,
+				typ:     artifact.Type,
+				title:   artifact.Title,
+			})
 		}
-		scope.artifacts[artifact.ID] = append(scope.artifacts[artifact.ID], scopedArtifact{version: artifact.Version, digest: artifactDigest(exact), typ: artifact.Type, title: artifact.Title})
 	}
 	for id := range scope.artifacts {
 		slices.SortFunc(scope.artifacts[id], func(a, b scopedArtifact) int { return a.version - b.version })
+	}
+	for id := range scope.archiveArtifacts {
+		slices.SortFunc(scope.archiveArtifacts[id], func(a, b archivedArtifact) int { return a.version - b.version })
 	}
 	for _, source := range sources {
 		digest, err := sourceDigest(tx, source)
@@ -410,8 +497,16 @@ func (e *Engine) readContextForAttempt(ctx context.Context, run w.Run, step w.St
 	switch in.Kind {
 	case "message":
 		entry, ok := scope.messages[in.ID]
+		fromArchive := false
+		var archived archivedMessage
 		if !ok {
-			return "", errors.New("message is outside this attempt's committed context")
+			scope.mu.Lock()
+			archived, fromArchive = scope.archiveMessages[in.ID]
+			scope.mu.Unlock()
+			if !fromArchive {
+				return "", errors.New("message is outside this attempt's committed context")
+			}
+			entry = scopedMessage{digest: archived.digest, version: archived.contentBytes, format: archived.format}
 		}
 		var message w.Message
 		var content string
@@ -426,7 +521,32 @@ func (e *Engine) readContextForAttempt(ctx context.Context, run w.Run, step w.St
 			}
 			format := message.Format()
 			total = message.ContentBytes
-			if total != entry.version || format != entry.format {
+			if fromArchive && entry.digest == "" {
+				if entry.version > 0 && total != entry.version {
+					return errors.New("message content changed after this attempt was dispatched")
+				}
+				if format != entry.format {
+					return errors.New("message content changed after this attempt was dispatched")
+				}
+				digest, version, resolvedFormat, digestErr := messageDigest(tx, in.ID)
+				if digestErr != nil {
+					return digestErr
+				}
+				if version != total || resolvedFormat != format {
+					return errors.New("message content changed after this attempt was dispatched")
+				}
+				entry.digest = digest
+				entry.version = version
+				entry.format = resolvedFormat
+				scope.mu.Lock()
+				if cur, exists := scope.archiveMessages[in.ID]; exists {
+					cur.digest = digest
+					cur.contentBytes = version
+					cur.format = resolvedFormat
+					scope.archiveMessages[in.ID] = cur
+				}
+				scope.mu.Unlock()
+			} else if total != entry.version || format != entry.format {
 				return errors.New("message content changed after this attempt was dispatched")
 			}
 			seq, offset := 1, 0
@@ -441,7 +561,7 @@ func (e *Engine) readContextForAttempt(ctx context.Context, run w.Run, step w.St
 					return errors.New("cursor belongs to another message version")
 				}
 				seq, offset = value.Seq, value.Offset
-			} else {
+			} else if !fromArchive {
 				digest, _, _, digestErr := messageDigest(tx, in.ID)
 				if digestErr != nil {
 					return digestErr
@@ -473,23 +593,46 @@ func (e *Engine) readContextForAttempt(ctx context.Context, run w.Run, step w.St
 		return encodeWire(result)
 	case "artifact":
 		versions := scope.artifacts[in.ID]
-		if len(versions) == 0 {
+		scope.mu.Lock()
+		archVersions := slices.Clone(scope.archiveArtifacts[in.ID])
+		scope.mu.Unlock()
+		if len(versions) == 0 && len(archVersions) == 0 {
 			return "", errors.New("artifact is outside this attempt's committed context")
 		}
 		version := in.Version
 		if version <= 0 {
-			if len(versions) != 1 {
+			unique := map[int]bool{}
+			for _, v := range versions {
+				unique[v.version] = true
+			}
+			for _, v := range archVersions {
+				unique[v.version] = true
+			}
+			if len(unique) != 1 {
 				return "", errors.New("artifact version is required: multiple selected versions exist for this ID")
 			}
-			version = versions[0].version
+			for v := range unique {
+				version = v
+			}
 		}
 		var digest string
+		foundHot := false
+		foundArchive := false
 		for _, candidate := range versions {
 			if candidate.version == version {
 				digest = candidate.digest
+				foundHot = true
 			}
 		}
-		if digest == "" {
+		if !foundHot {
+			for _, candidate := range archVersions {
+				if candidate.version == version {
+					digest = candidate.digest
+					foundArchive = true
+				}
+			}
+		}
+		if !foundHot && !foundArchive {
 			return "", errors.New("artifact version is outside this attempt's committed context")
 		}
 		var artifact w.Artifact
@@ -503,7 +646,19 @@ func (e *Engine) readContextForAttempt(ctx context.Context, run w.Run, step w.St
 		if artifact.ThreadID != run.ThreadID {
 			return "", errors.New("artifact belongs to another conversation")
 		}
-		if artifactDigest(artifact) != digest {
+		computed := artifactDigest(artifact)
+		if foundArchive && digest == "" {
+			digest = computed
+			scope.mu.Lock()
+			list := scope.archiveArtifacts[in.ID]
+			for i := range list {
+				if list[i].version == version {
+					list[i].digest = computed
+				}
+			}
+			scope.archiveArtifacts[in.ID] = list
+			scope.mu.Unlock()
+		} else if computed != digest {
 			return "", errors.New("artifact content changed after this attempt was dispatched")
 		}
 		if field == "artifact_json" {
@@ -748,6 +903,180 @@ func (e *Engine) listSources(ctx context.Context, run w.Run, sources []w.Source,
 	return best, nil
 }
 
+// historyListCursor binds a list_history page to the frozen catalog and query.
+type historyListCursor struct {
+	Offset int    `json:"offset"`
+	Query  string `json:"query,omitempty"`
+	Scope  string `json:"scope"`
+}
+
+func historyCatalogScope(entries []historyCatalogEntry) string {
+	ids := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		ids = append(ids, entry.id)
+	}
+	return contentDigest(strings.Join(ids, "\n"))
+}
+
+// listHistory browses or searches older committed conversation messages and
+// their delivered artifact references within this attempt's frozen readScope.
+// Only matched entries for the requested page read message previews from SQLite.
+func (e *Engine) listHistory(ctx context.Context, run w.Run, step w.Step, scope *readScope, raw json.RawMessage) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	var in struct {
+		Cursor string `json:"cursor"`
+		Limit  int    `json:"limit"`
+		Query  string `json:"query"`
+	}
+	if err := tools.Decode(raw, &in); err != nil {
+		return "", err
+	}
+	if scope == nil {
+		return "", errors.New("list_history has no frozen input scope")
+	}
+	limit := in.Limit
+	if limit == 0 {
+		limit = 20
+	}
+	if limit < 1 || limit > 50 {
+		return "", errors.New("list_history limit must be between 1 and 50")
+	}
+	query := strings.TrimSpace(in.Query)
+	if len([]rune(query)) > 200 {
+		return "", errors.New("list_history query must be at most 200 characters")
+	}
+	var requestErr error
+	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
+		if err := e.validateMember(tx, run, step.AgentID); err != nil {
+			requestErr = err
+		}
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	if requestErr != nil {
+		return "", requestErr
+	}
+	catalog := scope.historyCatalog
+	scopeDigest := historyCatalogScope(catalog)
+	offset := 0
+	if in.Cursor != "" {
+		if len(in.Cursor) > 512 {
+			return "", errors.New("history cursor is invalid")
+		}
+		decoded, err := base64.RawURLEncoding.DecodeString(in.Cursor)
+		if err != nil {
+			return "", errors.New("history cursor is invalid")
+		}
+		var cursor historyListCursor
+		decoder := json.NewDecoder(bytes.NewReader(decoded))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&cursor) != nil || decoder.Decode(new(any)) != io.EOF {
+			return "", errors.New("history cursor is invalid")
+		}
+		if cursor.Offset < 0 || cursor.Offset > len(catalog) || cursor.Scope != scopeDigest || cursor.Query != query {
+			return "", errors.New("history cursor belongs to a different history scope or query")
+		}
+		offset = cursor.Offset
+	}
+	lowerQuery := strings.ToLower(query)
+	type projected struct {
+		nextOffset int
+		item       map[string]any
+	}
+	matches := make([]projected, 0, min(limit, len(catalog)-offset))
+	hasMore := false
+	err := e.Store.Read(ctx, func(tx *store.Tx) error {
+		for idx := offset; idx < len(catalog); idx++ {
+			entry := catalog[idx]
+			previewLimit := 800
+			if lowerQuery != "" {
+				previewLimit = 2048
+			}
+			previewMsg, readErr := tx.MessagePreview(entry.id, previewLimit)
+			if readErr != nil {
+				continue
+			}
+			artifactRefs := []string{}
+			if scope.deliveryMsgIDs[entry.id] {
+				for _, ref := range scope.runArtifacts[entry.runID] {
+					artifactRefs = append(artifactRefs, fmt.Sprintf("%s@%d", ref.ID, ref.Version))
+				}
+			}
+			if lowerQuery != "" {
+				haystack := strings.ToLower(entry.id + "\n" + entry.agentName + "\n" + entry.role + "\n" + previewMsg.Content + "\n" + strings.Join(artifactRefs, " "))
+				if !strings.Contains(haystack, lowerQuery) {
+					continue
+				}
+			}
+			if len(matches) >= limit {
+				hasMore = true
+				break
+			}
+			item := map[string]any{
+				"message_id": entry.id,
+				"run_id":     entry.runID,
+				"role":       entry.role,
+				"agent_id":   entry.agentID,
+				"agent_name": entry.agentName,
+				"created_at": entry.createdAt,
+				"preview":    boundedField(strings.Join(strings.Fields(previewMsg.Content), " "), 200),
+			}
+			if len(artifactRefs) > 0 {
+				item["artifact_refs"] = artifactRefs
+			}
+			matches = append(matches, projected{nextOffset: idx + 1, item: item})
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	page := func(count int) (string, error) {
+		items := make([]map[string]any, 0, count)
+		nextOffset := offset
+		for i := 0; i < count; i++ {
+			items = append(items, matches[i].item)
+			nextOffset = matches[i].nextOffset
+		}
+		more := hasMore || count < len(matches)
+		result := map[string]any{
+			"messages":       items,
+			"total_messages": len(catalog),
+			"has_more":       more,
+			"next_cursor":    "",
+		}
+		if more {
+			cursor, err := json.Marshal(historyListCursor{Offset: nextOffset, Query: query, Scope: scopeDigest})
+			if err != nil {
+				return "", err
+			}
+			result["next_cursor"] = base64.RawURLEncoding.EncodeToString(cursor)
+		}
+		return encodeWire(result)
+	}
+	if len(matches) == 0 {
+		return page(0)
+	}
+	low, high, best := 1, len(matches), ""
+	for low <= high {
+		middle := (low + high) / 2
+		encoded, encodeErr := page(middle)
+		if encodeErr != nil {
+			high = middle - 1
+			continue
+		}
+		best = encoded
+		low = middle + 1
+	}
+	if best == "" {
+		return "", errors.New("single history entry exceeds the 64 KiB wire budget")
+	}
+	return best, nil
+}
+
 // readSource pages the exact captured version, never the current file or web
 // page, and keeps capture metadata next to a legal JSON payload.
 func (e *Engine) readSource(ctx context.Context, run w.Run, sources []w.Source, raw json.RawMessage) (string, error) {
@@ -881,6 +1210,19 @@ func inputPlanDigest(tx *store.Tx, step w.Step, run w.Run, modelName string, con
 		for _, version := range versions {
 			value.Refs = append(value.Refs, fmt.Sprintf("artifact:%s@%d:%s", id, version.version, version.digest))
 		}
+	}
+	if len(scope.archiveMessages) > 0 || len(scope.archiveArtifacts) > 0 {
+		archiveParts := make([]string, 0, len(scope.archiveMessages)+len(scope.archiveArtifacts))
+		for id, entry := range scope.archiveMessages {
+			archiveParts = append(archiveParts, fmt.Sprintf("m:%s:%d:%s", id, entry.contentBytes, entry.format))
+		}
+		for id, versions := range scope.archiveArtifacts {
+			for _, version := range versions {
+				archiveParts = append(archiveParts, fmt.Sprintf("a:%s@%d", id, version.version))
+			}
+		}
+		sort.Strings(archiveParts)
+		value.Refs = append(value.Refs, "archive_scope:"+contentDigest(strings.Join(archiveParts, "\n")))
 	}
 	for _, source := range sources {
 		digest, err := sourceDigest(tx, source)

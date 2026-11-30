@@ -757,6 +757,12 @@ func (s *codexAppServer) handleNotification(message codexMessage) error {
 		}
 		return s.gate.emit("text", map[string]any{"text": params.Delta, "activity": strings.TrimSpace(params.Delta) != ""})
 	case "item/reasoning/summaryPartAdded":
+		var params struct {
+			ItemID string `json:"itemId"`
+		}
+		if json.Unmarshal(message.Params, &params) == nil && params.ItemID != "" && s.reasoningSeen[params.ItemID] && s.gate != nil {
+			return s.gate.emit("thinking", map[string]any{"block_id": "codex:" + params.ItemID, "text": "\n\n"})
+		}
 		return nil
 	case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
 		var params struct {
@@ -846,7 +852,13 @@ func (s *codexAppServer) handleNotification(message codexMessage) error {
 				if s.live != nil {
 					s.live.valid("tool_result")
 				}
-				return s.gate.emit("tool_finished", map[string]any{"tool_call_id": id, "name": "Edit", "status": "ok", "origin": "native"})
+				payload := map[string]any{"tool_call_id": id, "name": "Edit", "status": "ok", "origin": "native"}
+				if paths, ok := codexChangePaths(s.fileChanges[params.Item.ID]); ok && len(paths) > 0 {
+					if encoded, err := json.Marshal(map[string]any{"path": paths[0], "paths": paths}); err == nil {
+						payload["input"] = json.RawMessage(encoded)
+					}
+				}
+				return s.gate.emit("tool_finished", payload)
 			}
 		case "mcpToolCall", "webSearch":
 			if s.live != nil {
@@ -890,6 +902,30 @@ func (s *codexAppServer) handleNotification(message codexMessage) error {
 		}
 		if json.Unmarshal(message.Params, &params) != nil {
 			return newFailure(FailureProtocol, "Codex emitted an invalid turn completion")
+		}
+		// Flush any started native command items that never received a matching
+		// item/completed frame (for example when Codex's own sandbox rejected
+		// process startup) so the UI does not show them as permanently running.
+		if s.gate != nil {
+			pendingIDs := make([]string, 0, len(s.startedItem))
+			for itemID := range s.startedItem {
+				if !s.completed[itemID] {
+					pendingIDs = append(pendingIDs, itemID)
+				}
+			}
+			slices.Sort(pendingIDs)
+			for _, itemID := range pendingIDs {
+				s.completed[itemID] = true
+				if err := s.gate.emit("tool_finished", map[string]any{
+					"tool_call_id": "cli:" + itemID,
+					"name":         s.startedItem[itemID],
+					"status":       "error",
+					"output":       "",
+					"origin":       "native",
+				}); err != nil {
+					return err
+				}
+			}
 		}
 		if params.Turn.Status != "completed" {
 			s.failure = classifiedNativeFailure("", "turn_"+safeToken(params.Turn.Status), params.Turn.Error.Message)

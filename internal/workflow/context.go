@@ -15,8 +15,8 @@ import (
 // windows; a member with an explicit context_size scales the window, while the
 // server environment can raise the fallback for models with very large context.
 const (
-	defaultHistoryMessages = 128
-	defaultHistoryTokens   = 64000
+	defaultHistoryMessages = 256
+	defaultHistoryTokens   = 120000
 	// historyMessages and historyTokens remain the test-facing defaults.
 	historyMessages = defaultHistoryMessages
 	historyTokens   = defaultHistoryTokens
@@ -72,7 +72,7 @@ func (h HistoryLimits) previewBytes() int {
 // current task, role instructions, upstream handoff, source pointers and tool
 // schemas. A member without context_size follows the server fallback.
 func (e *Engine) historyLimitsFor(member w.Agent) HistoryLimits {
-	limits := e.History.normalized()
+	limits := e.EffectiveHistoryLimits()
 	if member.ContextSize > 0 {
 		limits.Tokens = member.ContextSize * 3 / 5
 		if limits.Tokens < 1 {
@@ -85,7 +85,7 @@ func (e *Engine) historyLimitsFor(member w.Agent) HistoryLimits {
 // historyPreviewBytes loads enough of each message for the largest explicit
 // member window in this run. Selection later applies each member's own limits.
 func (e *Engine) historyPreviewBytes(run w.Run) int {
-	preview := e.History.normalized().previewBytes()
+	preview := e.EffectiveHistoryLimits().previewBytes()
 	for _, member := range run.Agents {
 		if member.ContextSize <= 0 {
 			continue
@@ -130,14 +130,22 @@ func trimToTokens(value string, maxTokens int) string {
 }
 
 // recentHistory selects whole completed rounds, preferring the newest within
-// both budgets. The newest previous round may be incomplete because its run
-// failed or was interrupted: its committed messages still carry useful context,
-// while failed and in-flight bodies never enter the window. Older incomplete
-// rounds are skipped so repeated failures cannot crowd out a successful round.
+// both budgets.
 func recentHistory(messages []w.Message, excludeRunID string, maxMessages, maxTokens int) []w.Message {
+	selected, _, _ := recentHistoryWithStats(messages, excludeRunID, maxMessages, maxTokens)
+	return selected
+}
+
+// recentHistoryWithStats selects whole completed rounds within both budgets and
+// reports how many earlier committed historical messages/rounds were omitted
+// from the inline window (and remain retrievable via list_history + read_context).
+func recentHistoryWithStats(messages []w.Message, excludeRunID string, maxMessages, maxTokens int) ([]w.Message, int, int) {
 	selected := []w.Message{}
 	tokens := 0
 	latest := true
+	omittedMessages := 0
+	omittedRounds := 0
+	budgetReached := false
 	for end := len(messages); end > 0; {
 		start := end - 1
 		for start > 0 && messages[start-1].RunID == messages[end-1].RunID {
@@ -167,17 +175,32 @@ func recentHistory(messages []w.Message, excludeRunID string, maxMessages, maxTo
 		if !complete {
 			chosen = committed
 		}
+		if budgetReached {
+			omittedRounds++
+			omittedMessages += len(chosen)
+			continue
+		}
 		if len(selected)+len(chosen) > maxMessages || tokens+roundTokens > maxTokens {
+			budgetReached = true
 			if latest {
-				selected = append(boundedRoundPreview(chosen, maxMessages, maxTokens), selected...)
+				preview := boundedRoundPreview(chosen, maxMessages, maxTokens)
+				selected = append(preview, selected...)
+				if dropped := len(chosen) - len(preview); dropped > 0 {
+					omittedMessages += dropped
+					omittedRounds++
+				}
+			} else {
+				omittedRounds++
+				omittedMessages += len(chosen)
 			}
-			break
+			latest = false
+			continue
 		}
 		latest = false
 		tokens += roundTokens
 		selected = append(slices.Clone(chosen), selected...)
 	}
-	return selected
+	return selected, omittedMessages, omittedRounds
 }
 
 // boundedRoundPreview keeps the newest completed round usable under the same

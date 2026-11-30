@@ -115,7 +115,7 @@ func RunTest(ctx context.Context, root string, in RunTestInput) (TestResult, err
 	}
 	// The resolved toolchain command replaces the fixed shape above; the enum
 	// only selects the command family and never the bytes.
-	spec, err := resolveTestToolchain(ctx, toolchain, relTarget, in.Filter, temp)
+	spec, err := resolveTestToolchain(ctx, toolchain, resolvedRoot, relTarget, in.Filter, temp)
 	if err != nil {
 		return TestResult{}, err
 	}

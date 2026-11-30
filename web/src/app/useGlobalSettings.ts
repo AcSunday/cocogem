@@ -67,6 +67,14 @@ function sameFieldChanged(
       JSON.stringify(base.collaboration_budget)
   )
     return true;
+  if (
+    input.runtime_policy &&
+    base?.runtime_policy &&
+    fresh.runtime_policy &&
+    JSON.stringify(fresh.runtime_policy) !==
+      JSON.stringify(base.runtime_policy)
+  )
+    return true;
   if (input.retention_days !== undefined && base && fresh.retention_days !== base.retention_days)
     return true;
   if (
@@ -295,8 +303,8 @@ export const executionModes = [
     },
     get summary() {
       return t(
-        "工作台内零弹窗，越界才申请",
-        "Auto-run inside workspace; prompt only outside",
+        "项目内自动执行，越界或外发操作时再确认",
+        "Auto-run inside project; prompt only outside",
       );
     },
     get description() {
@@ -313,8 +321,8 @@ export const executionModes = [
     },
     get summary() {
       return t(
-        "信任本机原生能力",
-        "Trust native local CLI capabilities",
+        "使用本机 CLI 完整能力，无沙箱隔离",
+        "Full local CLI capabilities without sandbox",
       );
     },
     get description() {
@@ -337,15 +345,212 @@ export function executionModeOf(settings?: Settings): ExecutionMode {
     : "workspace_autonomous";
 }
 
+export const BUDGET_POLICY_VERSION = 2;
+export const RUNTIME_POLICY_VERSION = 1;
+
 export const defaultBudgetPolicy = {
-  auto_continuations: 20,
-  parallel_branches: 4,
-  writer_branches: 2,
-  fix_rounds: 3,
-  no_progress_failures: 2,
+  rework_rounds: 5,
+  max_handoffs: 50,
+  auto_continuations: 100,
+  parallel_branches: 8,
+  writer_branches: 4,
+  fix_rounds: 8,
+  no_progress_failures: 4,
 } as const;
 
-type BudgetFieldKey = keyof typeof defaultBudgetPolicy;
+export type BudgetFieldKey = keyof typeof defaultBudgetPolicy;
+
+export type BudgetFieldConfig = {
+  group: "single_run" | "long_task";
+  allowUnlimited: boolean;
+  min: number;
+  max: number;
+};
+
+export const budgetFieldConfigs: Record<BudgetFieldKey, BudgetFieldConfig> = {
+  rework_rounds: {
+    group: "single_run",
+    allowUnlimited: true,
+    min: 1,
+    max: 100,
+  },
+  max_handoffs: {
+    group: "single_run",
+    allowUnlimited: true,
+    min: 1,
+    max: 500,
+  },
+  auto_continuations: {
+    group: "long_task",
+    allowUnlimited: true,
+    min: 1,
+    max: 10000,
+  },
+  parallel_branches: {
+    group: "long_task",
+    allowUnlimited: false,
+    min: 1,
+    max: 64,
+  },
+  writer_branches: {
+    group: "long_task",
+    allowUnlimited: false,
+    min: 1,
+    max: 64,
+  },
+  fix_rounds: {
+    group: "long_task",
+    allowUnlimited: true,
+    min: 1,
+    max: 1000,
+  },
+  no_progress_failures: {
+    group: "long_task",
+    allowUnlimited: true,
+    min: 1,
+    max: 1000,
+  },
+};
+
+export type BudgetPolicyFormValue = {
+  policy_version?: number;
+  rework_rounds: number;
+  max_handoffs: number;
+  auto_continuations: number;
+  parallel_branches: number;
+  writer_branches: number;
+  fix_rounds: number;
+  no_progress_failures: number;
+};
+
+export function normalizeBudgetPolicy(
+  policy?: Partial<BudgetPolicyFormValue>,
+): BudgetPolicyFormValue {
+  const version = policy?.policy_version ?? 0;
+  const pick = (key: BudgetFieldKey): number => {
+    const raw = policy?.[key];
+    if (typeof raw !== "number" || Number.isNaN(raw)) {
+      return defaultBudgetPolicy[key];
+    }
+    if (raw === 0) {
+      if (version >= BUDGET_POLICY_VERSION && budgetFieldConfigs[key].allowUnlimited) {
+        return 0;
+      }
+      return defaultBudgetPolicy[key];
+    }
+    return raw;
+  };
+  return {
+    policy_version: BUDGET_POLICY_VERSION,
+    rework_rounds: pick("rework_rounds"),
+    max_handoffs: pick("max_handoffs"),
+    auto_continuations: pick("auto_continuations"),
+    parallel_branches: pick("parallel_branches"),
+    writer_branches: pick("writer_branches"),
+    fix_rounds: pick("fix_rounds"),
+    no_progress_failures: pick("no_progress_failures"),
+  };
+}
+
+export function isBudgetPolicyValid(value: BudgetPolicyFormValue): boolean {
+  if (value.writer_branches > value.parallel_branches) return false;
+  for (const key of Object.keys(budgetFieldConfigs) as BudgetFieldKey[]) {
+    const cfg = budgetFieldConfigs[key];
+    const v = value[key];
+    if (!Number.isInteger(v)) return false;
+    if (v === 0) {
+      if (!cfg.allowUnlimited) return false;
+      continue;
+    }
+    if (v < cfg.min || v > cfg.max) return false;
+  }
+  return true;
+}
+
+export const defaultRuntimePolicy = {
+  policy_version: RUNTIME_POLICY_VERSION,
+  max_parallel_runs: 6,
+  transient_retry_limit: 5,
+  first_response_timeout_seconds: 600,
+  stall_timeout_seconds: 900,
+  stall_action: "warn" as "warn" | "stop",
+  run_timeout_seconds: 0,
+  step_timeout_seconds: 0,
+  history_messages: 256,
+  history_tokens: 120000,
+};
+
+export type RuntimePolicyFormValue = {
+  policy_version?: number;
+  max_parallel_runs: number;
+  transient_retry_limit: number;
+  first_response_timeout_seconds: number;
+  stall_timeout_seconds: number;
+  stall_action: "warn" | "stop";
+  run_timeout_seconds: number;
+  step_timeout_seconds: number;
+  history_messages: number;
+  history_tokens: number;
+};
+
+export function normalizeRuntimePolicy(
+  policy?: Partial<Omit<RuntimePolicyFormValue, "stall_action"> & { stall_action?: string }>,
+): RuntimePolicyFormValue {
+  const num = (value: number | undefined, fallback: number) =>
+    typeof value === "number" && !Number.isNaN(value) ? value : fallback;
+  return {
+    policy_version: RUNTIME_POLICY_VERSION,
+    max_parallel_runs: num(
+      policy?.max_parallel_runs,
+      defaultRuntimePolicy.max_parallel_runs,
+    ),
+    transient_retry_limit: num(
+      policy?.transient_retry_limit,
+      defaultRuntimePolicy.transient_retry_limit,
+    ),
+    first_response_timeout_seconds: num(
+      policy?.first_response_timeout_seconds,
+      defaultRuntimePolicy.first_response_timeout_seconds,
+    ),
+    stall_timeout_seconds: num(
+      policy?.stall_timeout_seconds,
+      defaultRuntimePolicy.stall_timeout_seconds,
+    ),
+    stall_action: policy?.stall_action === "stop" ? "stop" : "warn",
+    run_timeout_seconds: num(
+      policy?.run_timeout_seconds,
+      defaultRuntimePolicy.run_timeout_seconds,
+    ),
+    step_timeout_seconds: num(
+      policy?.step_timeout_seconds,
+      defaultRuntimePolicy.step_timeout_seconds,
+    ),
+    history_messages: num(
+      policy?.history_messages,
+      defaultRuntimePolicy.history_messages,
+    ),
+    history_tokens: num(
+      policy?.history_tokens,
+      defaultRuntimePolicy.history_tokens,
+    ),
+  };
+}
+
+export function isRuntimePolicyValid(value: RuntimePolicyFormValue): boolean {
+  const inRange = (v: number, min: number, max: number, allowZero = false) =>
+    Number.isInteger(v) && ((allowZero && v === 0) || (v >= min && v <= max));
+  return (
+    inRange(value.max_parallel_runs, 1, 32) &&
+    inRange(value.transient_retry_limit, 0, 20) &&
+    inRange(value.first_response_timeout_seconds, 10, 86400, true) &&
+    inRange(value.stall_timeout_seconds, 30, 86400, true) &&
+    (value.stall_action === "warn" || value.stall_action === "stop") &&
+    inRange(value.run_timeout_seconds, 60, 604800, true) &&
+    inRange(value.step_timeout_seconds, 30, 604800, true) &&
+    inRange(value.history_messages, 1, 2000) &&
+    inRange(value.history_tokens, 1024, 2000000)
+  );
+}
 
 function defineBudgetField<K extends BudgetFieldKey>(
   key: K,
@@ -363,6 +568,26 @@ function defineBudgetField<K extends BudgetFieldKey>(
 }
 
 export const budgetFields = [
+  defineBudgetField(
+    "rework_rounds",
+    () => t("评审打回返工轮数", "Review rework rounds"),
+    () => t("轮", "rounds"),
+    () =>
+      t(
+        "单轮协作中同一复核者对同一作者最多打回修改的轮数；设为不限制则由成员自主收敛。",
+        "Maximum rounds a reviewer can request changes from the same author in one run; set unlimited to let members converge freely.",
+      ),
+  ),
+  defineBudgetField(
+    "max_handoffs",
+    () => t("单轮协作交接总数", "Handoffs per run"),
+    () => t("次", "handoffs"),
+    () =>
+      t(
+        "单轮协作内成员间委派与接力的总次数上限（不再硬性限制嵌套深度与总步骤数）。",
+        "Total delegate and relay handoffs allowed in a single run (nested depth and step count are no longer capped).",
+      ),
+  ),
   defineBudgetField(
     "auto_continuations",
     () => t("自动续办次数", "Auto-continuations"),

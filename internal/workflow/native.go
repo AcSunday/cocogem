@@ -1,8 +1,12 @@
 package workflow
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -215,11 +219,106 @@ func nativePath(root, path string) string {
 	}
 	clean := filepath.Clean(path)
 	if root != "" {
-		if rel, err := filepath.Rel(filepath.Clean(root), clean); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		cleanRoot := filepath.Clean(root)
+		if rel, err := filepath.Rel(cleanRoot, clean); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return filepath.ToSlash(rel)
+		}
+		if resolvedRoot, err := filepath.EvalSymlinks(cleanRoot); err == nil {
+			resolvedPath := clean
+			if evalPath, evalErr := filepath.EvalSymlinks(clean); evalErr == nil {
+				resolvedPath = evalPath
+			}
+			if rel, err := filepath.Rel(resolvedRoot, resolvedPath); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return filepath.ToSlash(rel)
+			}
 		}
 	}
 	return filepath.ToSlash(clean)
+}
+
+// nativeDiffSources captures real file-digest diff evidence when a native CLI
+// file-editing tool completes successfully inside the run's project root. Only
+// files that exist strictly inside the project root (verified via os.OpenRoot)
+// produce a diff source; failed calls and outside paths are ignored.
+func nativeDiffSources(run w.Run, data map[string]any) []w.Source {
+	if stringValue(data["status"]) != "ok" {
+		return nil
+	}
+	rootPath := run.ProjectRoot()
+	if rootPath == "" {
+		return nil
+	}
+	switch stringValue(data["name"]) {
+	case "Edit", "Write", "MultiEdit", "edit", "write", "write_file", "replace":
+	default:
+		return nil
+	}
+	var input struct {
+		FilePath string   `json:"file_path"`
+		Path     string   `json:"path"`
+		Paths    []string `json:"paths"`
+	}
+	_ = json.Unmarshal(rawJSON(data["input"]), &input)
+	rawPaths := make([]string, 0, len(input.Paths)+2)
+	if input.FilePath != "" {
+		rawPaths = append(rawPaths, input.FilePath)
+	}
+	if input.Path != "" {
+		rawPaths = append(rawPaths, input.Path)
+	}
+	rawPaths = append(rawPaths, input.Paths...)
+	if len(rawPaths) == 0 {
+		return nil
+	}
+	root, err := os.OpenRoot(rootPath)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	output := stringValue(data["output"])
+	truncated := false
+	if len(output) > nativeEventLimit {
+		output, truncated = trimRunes(output, nativeEventLimit)
+	}
+	now := w.Now()
+	seen := map[string]bool{}
+	sources := make([]w.Source, 0, len(rawPaths))
+	for _, rawPath := range rawPaths {
+		rel := nativePath(rootPath, rawPath)
+		if rel == "" || rel == "." || filepath.IsAbs(rel) || !filepath.IsLocal(filepath.FromSlash(rel)) || seen[rel] {
+			continue
+		}
+		file, err := root.Open(filepath.FromSlash(rel))
+		if err != nil {
+			continue
+		}
+		info, statErr := file.Stat()
+		if statErr != nil || !info.Mode().IsRegular() {
+			_ = file.Close()
+			continue
+		}
+		hash := sha256.New()
+		_, copyErr := io.Copy(hash, file)
+		_ = file.Close()
+		if copyErr != nil {
+			continue
+		}
+		seen[rel] = true
+		content := output
+		if strings.TrimSpace(content) == "" {
+			content = "updated " + rel
+		}
+		sources = append(sources, w.Source{
+			Kind:       "diff",
+			Title:      boundedField(rel, 300),
+			Path:       rel,
+			SHA256:     hex.EncodeToString(hash.Sum(nil)),
+			Content:    content,
+			Truncated:  truncated,
+			CapturedAt: now,
+		})
+	}
+	return sources
 }
 
 func urlHost(raw string) string {

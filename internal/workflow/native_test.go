@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -46,6 +47,41 @@ func TestNativeSourceOnlyComesFromActualSuccessfulOutput(t *testing.T) {
 	}
 	if _, ok := nativeSource(run, map[string]any{"name": "Read", "status": "ok", "output": " \n\t", "input": input, "origin": "native"}); ok {
 		t.Fatal("blank output without file metadata became evidence")
+	}
+}
+
+func TestNativeDiffSourcesCaptureOnlySuccessfulInRootEdits(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "escape.txt")
+	if err := os.MkdirAll(filepath.Join(root, "web", "src"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "web", "src", "app.ts")
+	if err := os.WriteFile(target, []byte("export const x = 1;\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(outside, []byte("secret\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := w.Run{ThreadID: "thread", Workspace: w.Workspace{Root: root}}
+
+	// Failed edit produces no diff evidence.
+	if got := nativeDiffSources(run, map[string]any{"name": "Edit", "status": "error", "input": json.RawMessage(fmt.Sprintf(`{"file_path":%q}`, target))}); len(got) != 0 {
+		t.Fatalf("failed edit produced diff evidence: %+v", got)
+	}
+	// Outside path produces no diff evidence.
+	if got := nativeDiffSources(run, map[string]any{"name": "Write", "status": "ok", "input": json.RawMessage(fmt.Sprintf(`{"file_path":%q}`, outside))}); len(got) != 0 {
+		t.Fatalf("outside path produced diff evidence: %+v", got)
+	}
+	// Successful in-root Edit produces real sha256 diff source.
+	got := nativeDiffSources(run, map[string]any{
+		"name":   "Edit",
+		"status": "ok",
+		"output": "File updated successfully",
+		"input":  json.RawMessage(fmt.Sprintf(`{"file_path":%q}`, target)),
+	})
+	if len(got) != 1 || got[0].Kind != "diff" || got[0].Path != "web/src/app.ts" || len(got[0].SHA256) != 64 {
+		t.Fatalf("nativeDiffSources = %+v, want 1 valid diff source", got)
 	}
 }
 

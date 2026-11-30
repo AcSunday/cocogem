@@ -49,7 +49,7 @@ func (e *Engine) admitRun(ctx context.Context, run w.Run) (runAdmission, error) 
 			return err
 		}
 		now := time.Now()
-		adoptedAt, adoptedNow := adoptPolicy(&current, e.Limits, currentAttempts, now)
+		adoptedAt, adoptedNow := adoptPolicy(&current, e.EffectiveLimits(), currentAttempts, now)
 		adopted = adoptedNow
 		if adoptStepClocks(initialSteps, currentAttempts, *current.ExecutionPolicy, adoptedAt) {
 			for _, initial := range initialSteps {

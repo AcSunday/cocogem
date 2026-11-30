@@ -183,3 +183,82 @@ func TestConcurrentResumeCreatesOneDispatch(t *testing.T) {
 		t.Fatalf("concurrent resume created %d attempts", len(attempts))
 	}
 }
+
+func TestRunSettlementAndRecoveryCancelPendingPermissionRequests(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "fail"}})
+	// Seed a pending permission request bound to this active run.
+	reqLive := w.ToolPermissionRequest{
+		ID:                      w.NewID(),
+		ThreadID:                run.ThreadID,
+		WorkspaceID:             run.WorkspaceID,
+		RunID:                   run.ID,
+		StepID:                  "step-1",
+		AttemptID:               "att-1",
+		MemberID:                run.Agents[0].ID,
+		ToolCallID:              "call-1",
+		Action:                  "execute",
+		ToolName:                "run_command",
+		NormalizedResourceScope: "/tmp",
+		Status:                  w.PermissionPending,
+		PermissionEpoch:         1,
+		CreatedAt:               w.Now(),
+		Revision:                1,
+	}
+	// Seed a second already-terminal run that still has a leftover pending
+	// permission request (mimicking pre-fix zombie requests on restart).
+	deadRun := run
+	deadRun.ID = w.NewID()
+	deadRun.Status = "failed"
+	deadRun.FinishedAt = w.Now()
+	reqOrphan := reqLive
+	reqOrphan.ID = w.NewID()
+	reqOrphan.RunID = deadRun.ID
+	reqOrphan.ToolCallID = "call-orphan"
+	if err := s.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.InsertRun(deadRun, "", ""); err != nil {
+			return err
+		}
+		if err := tx.SavePermissionRequest(reqLive); err != nil {
+			return err
+		}
+		return tx.SavePermissionRequest(reqOrphan)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	e := Engine{Store: s}
+	// 1. Settling a run atomically cancels its pending permission requests.
+	e.finish(t.Context(), run, "failed", context.DeadlineExceeded)
+	var afterFinish w.ToolPermissionRequest
+	if err := s.Read(t.Context(), func(tx *store.Tx) error {
+		var err error
+		afterFinish, err = tx.PermissionRequest(reqLive.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if afterFinish.Status != w.PermissionCanceled {
+		t.Fatalf("live run permission status after finish = %q, want %q", afterFinish.Status, w.PermissionCanceled)
+	}
+
+	// 2. Startup recovery sweeps orphaned pending permission requests whose runs are gone/terminal.
+	if err := e.recoverActive(t.Context()); err != nil {
+		t.Fatalf("recoverActive: %v", err)
+	}
+	var afterRecover w.ToolPermissionRequest
+	if err := s.Read(t.Context(), func(tx *store.Tx) error {
+		var err error
+		afterRecover, err = tx.PermissionRequest(reqOrphan.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if afterRecover.Status != w.PermissionCanceled {
+		t.Fatalf("orphaned permission status after recoverActive = %q, want %q", afterRecover.Status, w.PermissionCanceled)
+	}
+}

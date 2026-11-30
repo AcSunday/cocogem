@@ -417,7 +417,6 @@ export function UsagePage({
           </div>
           <button
             type="button"
-            className={cx("ghost small")}
             onClick={() => void load()}
             disabled={loading}
           >

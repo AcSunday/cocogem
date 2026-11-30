@@ -238,23 +238,35 @@ export function CandidateBar({
                   <p className={cx("candidate-reason")}>
                     {t("正在加载变更内容…", "Loading diff…")}
                   </p>
+                ) : diffState.text ? (
+                  <pre className={cx("candidate-diff-pre")} tabIndex={0}>
+                    {diffState.text.split("\n").map((line, index) => {
+                      const tone =
+                        line.startsWith("diff --git") ||
+                        line.startsWith("index ") ||
+                        line.startsWith("--- ") ||
+                        line.startsWith("+++ ")
+                          ? "candidate-diff-file"
+                          : line.startsWith("@@")
+                            ? "candidate-diff-hunk"
+                            : line.startsWith("+")
+                              ? "candidate-diff-add"
+                              : line.startsWith("-")
+                                ? "candidate-diff-del"
+                                : "";
+                      return (
+                        <span
+                          key={index}
+                          className={cx("candidate-diff-line", tone)}
+                        >
+                          {line || " "}
+                        </span>
+                      );
+                    })}
+                  </pre>
                 ) : (
-                  <pre
-                    style={{
-                      margin: "8px 0 0",
-                      padding: "10px 12px",
-                      maxHeight: "320px",
-                      overflow: "auto",
-                      fontSize: "12px",
-                      lineHeight: 1.5,
-                      borderRadius: "8px",
-                      background: "var(--surface-2, rgba(0,0,0,0.04))",
-                      whiteSpace: "pre-wrap",
-                      wordBreak: "break-word",
-                    }}
-                  >
-                    {diffState.text ||
-                      t("（当前无文本差异）", "(No text diff available)")}
+                  <pre className={cx("candidate-diff-pre")}>
+                    {t("（当前无文本差异）", "(No text diff available)")}
                   </pre>
                 )}
               </div>

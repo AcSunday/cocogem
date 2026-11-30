@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -13,8 +14,9 @@ import (
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-// MaxActiveRuns matches the API's accepted queue capacity.
-const MaxActiveRuns = 21
+// MaxActiveRuns is the baseline queue capacity ceiling; Engine.MaxActiveRunsLimit
+// scales it upward when cross-conversation concurrency is increased.
+const MaxActiveRuns = 200
 
 // ErrQueueFull lets the HTTP boundary keep queue exhaustion distinct from
 // other retry validation failures.
@@ -119,7 +121,7 @@ func (e *Engine) retry(ctx context.Context, id, stepID, requestKey string) (w.Ru
 			}
 			return w.ErrConflict
 		}
-		if len(active) >= MaxActiveRuns {
+		if len(active) >= e.MaxActiveRunsLimit() {
 			return ErrQueueFull
 		}
 		agents, err := tx.Agents(workspace.ID)
@@ -172,7 +174,17 @@ func (e *Engine) retry(ctx context.Context, id, stepID, requestKey string) (w.Ru
 		if err != nil {
 			return err
 		}
-		policy := e.Limits
+		policy := e.EffectiveLimits()
+		var collabPolicy *w.BudgetPolicy
+		if current.CollaborationPolicy != nil {
+			copied := w.NormalizeBudgetPolicy(*current.CollaborationPolicy)
+			collabPolicy = &copied
+		} else if current.TaskID == "" {
+			if settings, settingsErr := tx.Settings(); settingsErr == nil {
+				copied := w.NormalizeBudgetPolicy(settings.CollaborationBudget)
+				collabPolicy = &copied
+			}
+		}
 		coordinatorID := thread.CoordinatorID
 		if coordinatorID == "" {
 			coordinatorID = current.CoordinatorID
@@ -216,6 +228,7 @@ func (e *Engine) retry(ctx context.Context, id, stepID, requestKey string) (w.Ru
 				Stall:         policy.Stall,
 				StallAction:   policy.StallAction,
 			},
+			CollaborationPolicy: collabPolicy,
 		}
 		if stepID != "" {
 			run.Routing.Explanation = "重试指定失败成员，保留已完成的工作"
@@ -258,8 +271,8 @@ func (e *Engine) retry(ctx context.Context, id, stepID, requestKey string) (w.Ru
 				run.Agents = append(run.Agents, member)
 			}
 		}
-		if len(thread.AgentIDs) > 10 {
-			return errors.New("会话不能超过十个成员")
+		if len(thread.AgentIDs) > w.MaxThreadMembers {
+			return fmt.Errorf("会话不能超过 %d 个成员", w.MaxThreadMembers)
 		}
 		thread.UpdatedAt = w.Now()
 		thread.Revision++

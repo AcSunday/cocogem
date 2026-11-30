@@ -96,11 +96,11 @@ func TestOlderIncompleteRoundsDoNotCrowdOutCommittedRounds(t *testing.T) {
 func TestHistoryLimitsScaleWithMemberContextAndStayBounded(t *testing.T) {
 	e := Engine{}
 	fallback := e.historyLimitsFor(w.Agent{})
-	if fallback != DefaultHistoryLimits() || fallback.Messages != 128 || fallback.Tokens != 64000 {
+	if fallback != DefaultHistoryLimits() || fallback.Messages != 256 || fallback.Tokens != 120000 {
 		t.Fatalf("fallback history limits = %+v", fallback)
 	}
-	if preview := fallback.previewBytes(); preview != 16000 {
-		t.Fatalf("fallback preview = %d, want 16000", preview)
+	if preview := fallback.previewBytes(); preview != 30000 {
+		t.Fatalf("fallback preview = %d, want 30000", preview)
 	}
 	small := e.historyLimitsFor(w.Agent{ContextSize: 100000})
 	if small.Tokens != 60000 {

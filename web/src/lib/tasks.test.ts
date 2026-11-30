@@ -71,6 +71,9 @@ function view(
       id: "budget",
       root_task_id: "task",
       policy: {
+        policy_version: 2,
+        rework_rounds: 5,
+        max_handoffs: 50,
         auto_continuations: 20,
         parallel_branches: 4,
         writer_branches: 2,
@@ -364,4 +367,23 @@ it("keeps a task with active children out of review", () => {
   // The parent's own acceptance gate is what keeps it running: an active child
   // means the objective is not converged yet.
   expect(meta.group).not.toBe("review");
+});
+
+it("maps budget, fix_limit and no_progress waiting reasons to waiting_budget with tailored copy", () => {
+  const budgetMeta = taskFocusMeta(view({ waiting_reason: "budget" }));
+  expect(budgetMeta.phase).toBe("waiting_budget");
+  expect(budgetMeta.action.kind).toBe("budget");
+  expect(budgetMeta.label).toBe("等待预算");
+
+  const fixMeta = taskFocusMeta(view({ waiting_reason: "fix_limit" }));
+  expect(fixMeta.phase).toBe("waiting_budget");
+  expect(fixMeta.action.kind).toBe("budget");
+  expect(fixMeta.label).toBe("等待修复额度");
+  expect(fixMeta.current).toContain("修复轮数上限");
+
+  const noProgressMeta = taskFocusMeta(view({ waiting_reason: "no_progress" }));
+  expect(noProgressMeta.phase).toBe("waiting_budget");
+  expect(noProgressMeta.action.kind).toBe("budget");
+  expect(noProgressMeta.label).toBe("等待新进展");
+  expect(noProgressMeta.current).toContain("连续失败且无新进展");
 });

@@ -42,8 +42,8 @@ export function ProjectSettings({
           <h3>{t("继承的全局设置", "Inherited global settings")}</h3>
           <p>
             {t(
-              "权限与主任务预算属于整个 Cocogem 全局共享，不按工作空间单独覆盖。切换空间不会改变全局权限，历史协作记录继续保留当时的配置快照。",
-              "Permissions and main-task budgets are shared across Cocogem rather than overridden per project. Switching projects does not change permissions, and historical runs retain their frozen snapshot.",
+              "权限与主任务预算全局共享，在「设置」中统一管理。",
+              "Permissions and main-task budgets are shared globally under Settings.",
             )}
           </p>
         </div>
@@ -55,20 +55,15 @@ export function ProjectSettings({
       >
         <div className={cx("settings-card-head")}>
           <h4>{t("执行权限", "Execution permissions")}</h4>
-          <p>
-            {t(
-              "由「设置 → 权限」统一管理；输入框下方的权限选择与这里读取同一个值。",
-              "Managed under Settings → Permissions; the selector below the composer reads and writes the same value.",
-            )}
-          </p>
+          <p>{t("在「设置 → 权限」修改。", "Change under Settings → Permissions.")}</p>
         </div>
         <p className={cx("mode-readout")} data-mode={mode}>
           <strong>{option?.label ?? t("沙箱自主", "Sandboxed")}</strong>
           <small>
             {option?.summary ??
               t(
-                "工作台内零弹窗，越界才申请",
-                "Auto-run inside workspace; prompt only outside",
+                "项目内自动执行，越界或外发操作时再确认",
+                "Auto-run inside project; prompt only outside",
               )}
           </small>
         </p>
@@ -82,8 +77,8 @@ export function ProjectSettings({
           <h4>{t("成员与执行", "Members & execution")}</h4>
           <p>
             {t(
-              "成员是否加入并在本空间启用仍按空间管理；成员的工具与命令边界由全局权限统一决定。",
-              "Which members join and are enabled is managed per project; their tool and command boundaries follow the global permission mode.",
+              "启用范围按空间管理，工具边界跟随全局权限。",
+              "Membership is per project; tool boundaries follow global permissions.",
             )}
           </p>
         </div>
@@ -108,17 +103,21 @@ export function ProjectSettings({
           <h4>{t("新建主任务预算", "New main-task budget")}</h4>
           <p>
             {t(
-              "新建主任务使用「设置 → 协作」中的全局预算默认值；已有任务的额度与子任务关联保持不变。",
-              "Newly created main tasks use the global budget defaults from Settings → Collaboration; existing tasks keep their current allowance.",
+              "默认读取「设置 → 协作」，已有任务可在任务详情调额。",
+              "Defaults from Settings → Collaboration; adjust active tasks in Task Details.",
             )}
           </p>
         </div>
         <p className={cx("project-empty")}>
           {settings?.collaboration_budget
-            ? t(
-                `续办 ${settings.collaboration_budget.auto_continuations} · 并行 ${settings.collaboration_budget.parallel_branches} · 写分支 ${settings.collaboration_budget.writer_branches} · 修复 ${settings.collaboration_budget.fix_rounds} · 无进展 ${settings.collaboration_budget.no_progress_failures}`,
-                `Auto-continue ${settings.collaboration_budget.auto_continuations} · Parallel ${settings.collaboration_budget.parallel_branches} · Writers ${settings.collaboration_budget.writer_branches} · Fix rounds ${settings.collaboration_budget.fix_rounds} · No-progress ${settings.collaboration_budget.no_progress_failures}`,
-              )
+            ? (() => {
+                const b = settings.collaboration_budget;
+                const cap = (n: number) => (n === 0 ? t("不限制", "Unlimited") : String(n));
+                return t(
+                  `返工 ${cap(b.rework_rounds)} · 交接 ${cap(b.max_handoffs)} · 续办 ${cap(b.auto_continuations)} · 并行 ${b.parallel_branches} · 写分支 ${b.writer_branches} · 修复 ${cap(b.fix_rounds)} · 无进展 ${cap(b.no_progress_failures)}`,
+                  `Rework ${cap(b.rework_rounds)} · Handoffs ${cap(b.max_handoffs)} · Auto-continue ${cap(b.auto_continuations)} · Parallel ${b.parallel_branches} · Writers ${b.writer_branches} · Fix rounds ${cap(b.fix_rounds)} · No-progress ${cap(b.no_progress_failures)}`,
+                );
+              })()
             : t(
                 "尚未读取全局预算默认值。",
                 "Global budget defaults not loaded yet.",
