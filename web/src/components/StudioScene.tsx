@@ -103,6 +103,7 @@ const IDLE_HOME: Partial<Record<CatPreset["id"], Spot>> = {
   orange: ROOM.board,
   maine: ROOM.desk,
   ragdoll: ROOM.review,
+  tuxedo: ROOM.window,
   tabby: ROOM.counter,
   siamese: ROOM.floorPlay,
   calico: ROOM.shelfNap,

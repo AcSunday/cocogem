@@ -73,9 +73,9 @@ func collaborationTools(run w.Run, hasHistory bool) []model.Tool {
 		out = append(out, model.Tool{Name: "read_skill", Description: "Read an enabled shared skill or its reference file. Read the relevant skill before collaboration; use only runtime roster IDs.", Schema: object(map[string]any{"skill_id": text(64), "resource": text(200)}, "skill_id")})
 	}
 	if len(run.Agents) > 1 {
-		out = append(out, model.Tool{Name: "handoff_task", Description: "Hand off or delegate bounded work to another member in this run. Set mode='relay' for direct peer-to-peer A2A transfer (for example: coordinator -> engineer -> reviewer, where the target takes over directly; if a reviewer finds no issues it finishes the run directly without wasted rounds, or relays back to engineer only if concrete changes are needed). Omit mode or set mode='delegate' when you want the platform to call you back in a continuation step after parallel subtasks finish. Finish your invocation after submitting. Never dispatch through @ text. In delegate mode, context_refs must be exact committed IDs (message_id, id@version, or source ID), and reviewer/critic targets cannot review their own work. In relay mode, your current step's committed reply and captured diffs/tests are passed automatically to the target.", Schema: object(map[string]any{
+		out = append(out, model.Tool{Name: "handoff_task", Description: "Hand off or delegate bounded work to another member in this run. Set mode='relay' for direct peer-to-peer A2A transfer (for example: coordinator -> engineer -> reviewer/qa, where the target takes over directly; if a reviewer or QA finds no issues it finishes the run directly without wasted rounds, or relays back to engineer only if concrete changes are needed). Omit mode or set mode='delegate' when you want the platform to call you back in a continuation step after parallel subtasks finish (for example parallel white-box reviewer and black-box qa). Finish your invocation after submitting. Never dispatch through @ text. In delegate mode, context_refs must be exact committed IDs (message_id, id@version, or source ID), and reviewer/critic/qa targets cannot review their own work. In relay mode, your current step's committed reply and captured diffs/tests are passed automatically to the target.", Schema: object(map[string]any{
 			"request_id": text(100), "target_agent_id": text(100), "task": text(6000),
-			"role":         map[string]any{"type": "string", "enum": []string{"engineer", "researcher", "analyst", "reviewer", "critic", "coordinator", "member"}},
+			"role":         map[string]any{"type": "string", "enum": []string{"engineer", "researcher", "analyst", "reviewer", "critic", "qa", "coordinator", "member"}},
 			"mode":         map[string]any{"type": "string", "enum": []string{"delegate", "relay"}},
 			"context_refs": map[string]any{"type": "array", "maxItems": 12, "uniqueItems": true, "items": text(150)},
 		}, "request_id", "target_agent_id", "task", "role")})
@@ -301,7 +301,7 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 		return "", errors.New("invalid handoff mode")
 	}
 	relayMode := in.Mode == "relay"
-	if !slices.Contains([]string{"engineer", "researcher", "analyst", "reviewer", "critic", "coordinator", "member"}, in.Role) {
+	if !slices.Contains([]string{"engineer", "researcher", "analyst", "reviewer", "critic", "qa", "coordinator", "member"}, in.Role) {
 		return "", errors.New("invalid temporary task role")
 	}
 	targetIndex := slices.IndexFunc(run.Agents, func(a w.Agent) bool { return a.ID == in.TargetAgentID && !a.Disabled })
@@ -309,7 +309,7 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 		return "", errors.New("target must be another member of this run roster")
 	}
 	target := run.Agents[targetIndex]
-	if (in.Role == "reviewer" || in.Role == "critic") && in.TargetAgentID == sender.AgentID {
+	if isIndependentReviewRole(in.Role) && in.TargetAgentID == sender.AgentID {
 		return "", errors.New("independent review cannot target the author")
 	}
 	var child, continuation w.Step
@@ -335,9 +335,9 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 		if target.ID == sender.AgentID {
 			return errors.New("target must be another member of this run roster")
 		}
-		// Anti-ping-pong valve: a reviewer/critic may hand the same issue back
+		// Anti-ping-pong valve: a reviewer/critic/qa may hand the same issue back
 		// to the same author up to policy.ReworkRounds times (0 = unlimited).
-		if relayMode && (sender.Role == "reviewer" || sender.Role == "critic") && slices.Contains([]string{"engineer", "researcher", "analyst", "member"}, in.Role) {
+		if relayMode && isIndependentReviewRole(sender.Role) && slices.Contains([]string{"engineer", "researcher", "analyst", "member"}, in.Role) {
 			usedRounds := reviewRoundCount(steps, sender.AgentID, target.ID)
 			if policy.ReworkRounds > 0 && usedRounds >= policy.ReworkRounds {
 				if evErr := tx.AppendEvent(run.ID, sender.ID, sender.AgentID, "collaboration_limit_reached", map[string]any{
@@ -444,12 +444,12 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 			if err := validateContextRefs(tx, current, sender, in); err != nil {
 				return err
 			}
-			if in.Role == "reviewer" || in.Role == "critic" {
+			if isIndependentReviewRole(in.Role) {
 				for _, prior := range steps {
 					if prior.ID == sender.ID || prior.Status != "succeeded" {
 						continue
 					}
-					if prior.AgentID == target.ID && prior.Role != "reviewer" && prior.Role != "critic" && prior.Role != "coordinator" {
+					if prior.AgentID == target.ID && !isIndependentReviewRole(prior.Role) && prior.Role != "coordinator" {
 						return errors.New("independent review cannot use a target reviewer who authored work in this run; choose a different member")
 					}
 				}
@@ -514,12 +514,12 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 		if err := validateContextRefs(tx, current, sender, in); err != nil {
 			return err
 		}
-		if in.Role == "reviewer" || in.Role == "critic" {
+		if isIndependentReviewRole(in.Role) {
 			for _, prior := range steps {
 				if prior.ID == sender.ID || prior.Status != "succeeded" {
 					continue
 				}
-				if prior.AgentID == target.ID && prior.Role != "reviewer" && prior.Role != "critic" && prior.Role != "coordinator" {
+				if prior.AgentID == target.ID && !isIndependentReviewRole(prior.Role) && prior.Role != "coordinator" {
 					return errors.New("independent review cannot use a target reviewer who authored work in this run; choose a different member")
 				}
 			}
@@ -632,11 +632,11 @@ func validateContextRefs(tx *store.Tx, run w.Run, sender w.Step, in handoffInput
 			return fmt.Errorf("context reference %q is not a committed input in this thread; use the complete message_id from Shared history or get_task, or an exact artifact id@version or captured source ID, not a step ID, shortened ID or prefix", boundedField(ref, 80))
 		}
 		workReferenced = workReferenced || author != ""
-		if (in.Role == "reviewer" || in.Role == "critic") && author == in.TargetAgentID {
+		if isIndependentReviewRole(in.Role) && author == in.TargetAgentID {
 			return fmt.Errorf("independent review cannot cite work authored by the target reviewer; reference only the work under review and omit the target's own replies (offending ref %s)", boundedField(ref, 80))
 		}
 	}
-	if (in.Role == "reviewer" || in.Role == "critic") && !workReferenced {
+	if isIndependentReviewRole(in.Role) && !workReferenced {
 		return errors.New("independent review needs exact committed work references")
 	}
 	return nil

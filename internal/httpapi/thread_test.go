@@ -76,7 +76,7 @@ func TestThreadRenameSurvivesDisabledMember(t *testing.T) {
 	call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "rename"}, &ws, 0, 200)
 	var members struct{ Items []w.Agent }
 	call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, &members, 0, 200)
-	if len(members.Items) != 3 {
+	if len(members.Items) != 5 {
 		t.Fatalf("unexpected members: %+v", members.Items)
 	}
 	ids := []string{members.Items[0].ID, members.Items[1].ID, members.Items[2].ID}

@@ -95,7 +95,7 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 		Items []w.Agent `json:"items"`
 	}
 	json.Unmarshal(rw.Body.Bytes(), &members)
-	if len(members.Items) != 3 {
+	if len(members.Items) != 5 {
 		t.Fatal(rw.Body.String())
 	}
 	a := members.Items

@@ -763,6 +763,8 @@ it("renders only settled method events without raw payload details", () => {
 
 it("keeps unknown labels as readable keys instead of prototype objects", () => {
   expect(roleLabel("member")).toBe("成员");
+  expect(roleLabel("reviewer")).toBe("复核");
+  expect(roleLabel("qa")).toBe("验收");
   expect(roleLabel("future_role")).toBe("future_role");
   expect(methodLabel("future_method")).toBe("future_method");
   expect(roleLabel("constructor")).toBe("constructor");

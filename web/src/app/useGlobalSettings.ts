@@ -350,8 +350,8 @@ export const RUNTIME_POLICY_VERSION = 1;
 
 export const defaultBudgetPolicy = {
   rework_rounds: 5,
-  max_handoffs: 50,
-  auto_continuations: 100,
+  max_handoffs: 80,
+  auto_continuations: 150,
   parallel_branches: 8,
   writer_branches: 4,
   fix_rounds: 8,
@@ -469,7 +469,7 @@ export function isBudgetPolicyValid(value: BudgetPolicyFormValue): boolean {
 
 export const defaultRuntimePolicy = {
   policy_version: RUNTIME_POLICY_VERSION,
-  max_parallel_runs: 6,
+  max_parallel_runs: 8,
   transient_retry_limit: 5,
   first_response_timeout_seconds: 600,
   stall_timeout_seconds: 900,

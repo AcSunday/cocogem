@@ -121,7 +121,16 @@ func TestBuiltInCatAvatarUniquenessAndDefaults(t *testing.T) {
 		Items []w.Agent `json:"items"`
 	}
 	call("GET", "/api/v1/workspaces/"+workspace.ID+"/agents", nil, &initial, 0, 200)
-	wantDefaults := map[string]string{"ragdoll": "cat:ragdoll", "maine": "cat:maine", "orange": "cat:orange"}
+	wantDefaults := map[string]string{
+		"ragdoll": "cat:ragdoll",
+		"maine":   "cat:maine",
+		"orange":  "cat:orange",
+		"tuxedo":  "cat:tuxedo",
+		"calico":  "cat:calico",
+	}
+	if len(initial.Items) != len(wantDefaults) {
+		t.Fatalf("default members = %d, want %d", len(initial.Items), len(wantDefaults))
+	}
 	for _, agent := range initial.Items {
 		if want, ok := wantDefaults[agent.Handle]; ok && agent.Avatar != want {
 			t.Fatalf("default agent %s avatar=%q want %q", agent.Handle, agent.Avatar, want)

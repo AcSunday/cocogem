@@ -11,6 +11,54 @@ import (
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
+type defaultMemberSpec struct {
+	displayName string
+	handle      string
+	avatar      string
+	executor    string
+	role        string
+}
+
+// defaultMembers defines the 5-member out-of-the-box roster. Orange remains at
+// index 2 so thread defaults keep selecting it as the fallback coordinator.
+var defaultMembers = []defaultMemberSpec{
+	{
+		displayName: "布偶猫",
+		handle:      "ragdoll",
+		avatar:      "cat:ragdoll",
+		executor:    "claude",
+		role:        "负责深度调研、架构设计与高难度方案规划，理清约束、证据与取舍；局部明确的小改动不必介入。",
+	},
+	{
+		displayName: "缅因猫",
+		handle:      "maine",
+		avatar:      "cat:maine",
+		executor:    "codex",
+		role:        "负责对抗审查与独立质疑：工程任务中做白盒审查，紧盯 diff、代码逻辑、架构一致性、并发/安全/边界缺陷及单测缺口，必要时写反例探针验证；研究与方案任务中核查原始依据、挑出论证漏洞、遗漏与反例；不负责黑盒体验与视觉验收。",
+	},
+	{
+		displayName: "橘猫",
+		handle:      "orange",
+		avatar:      "cat:orange",
+		executor:    "agy",
+		role:        "负责任务拆解、按需编排成员与控制协作车道，跟踪推进并在最终交付时汇总证据、结论与未决分歧；简单问题直接作答，不无故增加交接。",
+	},
+	{
+		displayName: "奶牛猫",
+		handle:      "tuxedo",
+		avatar:      "cat:tuxedo",
+		executor:    "opencode",
+		role:        "专职软件工程开发：按规划编写与修改代码、排查修复缺陷、补充自动化测试并完成本地构建与基础自测。",
+	},
+	{
+		displayName: "三花猫",
+		handle:      "calico",
+		avatar:      "cat:calico",
+		executor:    "agy",
+		role:        "负责黑盒功能与视觉证据验收：从真实用户入口端到端验证主流程与异常/空状态边界，页面或 UI 改动须做页面预览并核对视觉证据；纯后端或算法改动豁免截图，且不直接修改正式代码。",
+	},
+}
+
 func (s *Server) initializeMembers(tx *store.Tx, workspaceID string) error {
 	agents, err := tx.GlobalAgents()
 	if err != nil {
@@ -24,24 +72,29 @@ func (s *Server) initializeMembers(tx *store.Tx, workspaceID string) error {
 				available = append(available, executor.ID)
 			}
 		}
-		preferred := []string{"claude", "codex", "agy"}
-		for i, name := range []string{"布偶猫", "缅因猫", "橘猫"} {
-			handles := []string{"ragdoll", "maine", "orange"}
-			avatars := []string{"cat:ragdoll", "cat:maine", "cat:orange"}
-			roles := []string{"研究资料，整理证据与不确定性。", "独立质疑结论，核对依据与遗漏。", "组织讨论，汇总观点并保留分歧。"}
-			agent := w.Agent{ID: w.NewID(), DisplayName: name, Handle: handles[i], Avatar: avatars[i], Aliases: []string{}, RoleDescription: roles[i], Model: "default", Revision: 1}
+		for i, spec := range defaultMembers {
+			agent := w.Agent{
+				ID:              w.NewID(),
+				DisplayName:     spec.displayName,
+				Handle:          spec.handle,
+				Avatar:          spec.avatar,
+				Aliases:         []string{},
+				RoleDescription: spec.role,
+				Model:           "default",
+				Revision:        1,
+			}
 			if len(s.config.Models) > 0 {
 				agent.Model = s.config.Models[0]
 			}
-			if slices.Contains(available, preferred[i]) {
-				agent.Executor, agent.Model = preferred[i], "default"
+			if slices.Contains(available, spec.executor) {
+				agent.Executor, agent.Model = spec.executor, "default"
 			} else if len(available) > 0 {
 				agent.Executor, agent.Model = available[i%len(available)], "default"
 			} else if len(executors) > 0 {
-				if i == 2 {
-					agent.Executor, agent.Model = "agy", "default"
+				if slices.ContainsFunc(executors, func(e ExecutorInfo) bool { return e.ID == spec.executor }) {
+					agent.Executor, agent.Model = spec.executor, "default"
 				} else {
-					agent.Executor, agent.Model = "claude", "default"
+					agent.Executor, agent.Model = executors[i%len(executors)].ID, "default"
 				}
 			}
 			if err := tx.SaveAgent(agent); err != nil {
@@ -52,7 +105,7 @@ func (s *Server) initializeMembers(tx *store.Tx, workspaceID string) error {
 	}
 	selected := []w.Agent{}
 	for _, agent := range agents {
-		if agent.Disabled || len(selected) == 3 {
+		if agent.Disabled || len(selected) == len(defaultMembers) {
 			continue
 		}
 		// Existing workspaces may contain different identities with the same handle.

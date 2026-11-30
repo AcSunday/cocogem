@@ -46,8 +46,8 @@ func DefaultBudgetPolicy() BudgetPolicy {
 	return BudgetPolicy{
 		PolicyVersion:      BudgetPolicyVersion,
 		ReworkRounds:       5,
-		MaxHandoffs:        50,
-		AutoContinuations:  100,
+		MaxHandoffs:        80,
+		AutoContinuations:  150,
 		ParallelBranches:   8,
 		WriterBranches:     4,
 		FixRounds:          8,
