@@ -679,3 +679,44 @@ func TestCodexAppServerHandlesUserMessageAndStructuredReasoningItems(t *testing.
 		t.Fatalf("visible text = %q, want %q", got, "hello")
 	}
 }
+
+func TestCodexAppServerSeparatesReasoningSummaryPartsAndFlushesDanglingCommands(t *testing.T) {
+	var thinking strings.Builder
+	var finished []map[string]any
+	gate := newTestGate(t, nil, func(kind string, data map[string]any) error {
+		switch kind {
+		case "thinking":
+			thinking.WriteString(data["text"].(string))
+		case "tool_finished":
+			finished = append(finished, data)
+		}
+		return nil
+	})
+	server := &codexAppServer{
+		gate:          gate,
+		deltaSeen:     map[string]bool{},
+		reasoningSeen: map[string]bool{},
+		completed:     map[string]bool{},
+		startedItem:   map[string]string{},
+		fileChanges:   map[string]json.RawMessage{},
+	}
+	notifications := []codexMessage{
+		{Method: "item/reasoning/summaryPartAdded", Params: json.RawMessage(`{"itemId":"r1","summaryIndex":0}`)},
+		{Method: "item/reasoning/summaryTextDelta", Params: json.RawMessage(`{"itemId":"r1","delta":"**First section**"}`)},
+		{Method: "item/reasoning/summaryPartAdded", Params: json.RawMessage(`{"itemId":"r1","summaryIndex":1}`)},
+		{Method: "item/reasoning/summaryTextDelta", Params: json.RawMessage(`{"itemId":"r1","delta":"**Second section**"}`)},
+		{Method: "item/started", Params: json.RawMessage(`{"item":{"id":"cmd1","type":"commandExecution","command":"npm test"}}`)},
+		{Method: "turn/completed", Params: json.RawMessage(`{"turn":{"status":"completed"}}`)},
+	}
+	for _, msg := range notifications {
+		if err := server.handleNotification(msg); err != nil {
+			t.Fatalf("handleNotification(%s): %v", msg.Method, err)
+		}
+	}
+	if got, want := thinking.String(), "**First section**\n\n**Second section**"; got != want {
+		t.Fatalf("thinking = %q, want %q", got, want)
+	}
+	if len(finished) != 1 || finished[0]["tool_call_id"] != "cli:cmd1" || finished[0]["status"] != "error" {
+		t.Fatalf("dangling command was not flushed on turn/completed: %+v", finished)
+	}
+}

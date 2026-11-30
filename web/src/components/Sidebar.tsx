@@ -77,6 +77,18 @@ export function Sidebar({
     onNewThread();
   };
   useEffect(() => setTimeTip(undefined), [threadID, workspaceID]);
+  useEffect(() => {
+    if (!timeTip) return;
+    const clear = () => setTimeTip(undefined);
+    window.addEventListener("pointerdown", clear, true);
+    window.addEventListener("keydown", clear, true);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("pointerdown", clear, true);
+      window.removeEventListener("keydown", clear, true);
+      window.removeEventListener("blur", clear);
+    };
+  }, [timeTip]);
   const showTime = (
     event: ReactPointerEvent<HTMLDivElement>,
     updatedAt: string,
@@ -178,6 +190,7 @@ export function Sidebar({
             )}
             onPointerEnter={(event) => showTime(event, thread.updated_at)}
             onPointerLeave={() => setTimeTip(undefined)}
+            onClick={() => setTimeTip(undefined)}
           >
             <button
               className={cx("thread")}
@@ -222,12 +235,6 @@ export function Sidebar({
         <button disabled={!workspace} onClick={onEditWorkspace}>
           <Icon name="edit" size={14} /> {t("编辑工作空间", "Edit project")}
         </button>
-        <p>
-          {t(
-            "本地工作空间 · 数据留在本机",
-            "Local workspace · Data stays on your machine",
-          )}
-        </p>
       </div>
       {timeTip && (
         <div

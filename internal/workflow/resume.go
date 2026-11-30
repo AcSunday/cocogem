@@ -115,7 +115,7 @@ func (e *Engine) Resume(ctx context.Context, id string) (w.Run, error) {
 			if err != nil {
 				return err
 			}
-			adoptedAt, adopted := adoptPolicy(&current, e.Limits, storedAttempts, time.Now())
+			adoptedAt, adopted := adoptPolicy(&current, e.EffectiveLimits(), storedAttempts, time.Now())
 			if !adopted {
 				run = current
 				return nil
@@ -204,7 +204,7 @@ func (e *Engine) Resume(ctx context.Context, id string) (w.Run, error) {
 			return err
 		}
 		now := time.Now()
-		adoptedAt, adopted := adoptPolicy(&current, e.Limits, storedAttempts, now)
+		adoptedAt, adopted := adoptPolicy(&current, e.EffectiveLimits(), storedAttempts, now)
 		policy := w.ExecutionPolicy{}
 		if current.ExecutionPolicy != nil {
 			policy = *current.ExecutionPolicy

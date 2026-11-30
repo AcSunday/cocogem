@@ -29,4 +29,4 @@ description: "Use when verifying another member's claim or code as a non-author.
 
 ## 结论
 
-用 `submit_review_verdict` 给出 `approved` 或 `changes_requested`。返工必须指出文件、失败命令或缺失证据；同一问题点最多两轮，之后如实交付分歧。
+用 `submit_review_verdict` 给出 `approved` 或 `changes_requested`。返工必须指出文件、失败命令或缺失证据；遵守当前运行配置的返工轮数上限（见工具说明与系统提示），达到上限后不再打回，如实交付分歧。

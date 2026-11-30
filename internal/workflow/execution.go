@@ -216,9 +216,10 @@ func (e *Engine) Candidates(ctx context.Context, threadID string) ([]CandidateVi
 		return nil, err
 	}
 	for _, item := range executions {
-		// Only an unapplied author candidate is user-visible; verification copies
-		// are transient and discarded records are history.
-		if item.Kind == "verify_dir" || (item.Status != "active" && item.Status != "completed" && item.Status != "uncertain") {
+		// Only an unapplied materialized author candidate is user-visible;
+		// unmaterialized records (still deriving on disk), verification copies,
+		// and discarded records stay out of the candidate bar.
+		if item.Kind == "verify_dir" || (item.Status != "active" && item.Status != "completed" && item.Status != "uncertain") || (item.TreeDigest == "" && item.BaseTreeDigest == "") {
 			continue
 		}
 		verdict, err := e.Executions.VerifyCandidate(ctx, item.ID, sources)

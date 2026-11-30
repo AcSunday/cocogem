@@ -34,7 +34,7 @@ func (t *Tx) ReserveTaskRun(run *w.Run) error {
 	if !run.AutomaticContinuation {
 		return nil
 	}
-	if account.RemainingContinuations() <= 0 {
+	if !account.HasContinuationCapacity() {
 		return w.ErrBudgetExhausted
 	}
 	account.ReservedRuns++

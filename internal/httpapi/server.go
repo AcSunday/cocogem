@@ -25,18 +25,19 @@ import (
 
 // Config contains public capabilities and server-only dependencies.
 type Config struct {
-	Host             string
-	AuthFile         string
-	WebDir           string
-	Models           []string
-	Roots            []string
-	ModelConfigured  bool
-	SearchConfigured bool
-	SearchProvider   string
-	Model            model.Model
-	Executors        []ExecutorInfo
-	Discover         func(context.Context) []ExecutorInfo
-	Limits           map[string]int
+	Host                 string
+	AuthFile             string
+	WebDir               string
+	Models               []string
+	Roots                []string
+	ModelConfigured      bool
+	SearchConfigured     bool
+	SearchProvider       string
+	Model                model.Model
+	Executors            []ExecutorInfo
+	Discover             func(context.Context) []ExecutorInfo
+	Limits               map[string]int
+	DefaultRuntimePolicy w.RuntimePolicy
 }
 
 // Server owns routing previews and local authentication, never provider credentials.
@@ -63,7 +64,11 @@ func New(config Config, db *store.Store, engine *workflow.Engine) (*Server, erro
 	if err != nil {
 		return nil, fmt.Errorf("initialize local authentication: %w", err)
 	}
-	s := &Server{config: config, store: db, engine: engine, projects: project.New(db), auth: auth, verified: map[string]string{}, verifiedProgram: map[string]string{}}
+	defaultRuntime := config.DefaultRuntimePolicy
+	if defaultRuntime.MaxParallelRuns == 0 && defaultRuntime.StallAction == "" && engine != nil {
+		defaultRuntime = engine.RuntimePolicySnapshot()
+	}
+	s := &Server{config: config, store: db, engine: engine, projects: project.NewWithDefaults(db, defaultRuntime), auth: auth, verified: map[string]string{}, verifiedProgram: map[string]string{}}
 	return s, nil
 }
 

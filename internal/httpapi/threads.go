@@ -39,7 +39,7 @@ func validateThread(th w.Thread, agents []w.Agent) error {
 	if err := validateThreadTitle(th.Title); err != nil {
 		return err
 	}
-	if len(th.AgentIDs) < 1 || len(th.AgentIDs) > 10 {
+	if len(th.AgentIDs) < 1 || len(th.AgentIDs) > w.MaxThreadMembers {
 		return errors.New("会话成员数量无效")
 	}
 	if !slices.Contains(th.AgentIDs, th.CoordinatorID) {

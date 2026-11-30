@@ -21,8 +21,8 @@ function syncDocumentLanguage(lang: Language) {
   ) {
     document.title =
       lang === "en"
-        ? "Cocogem · Collaborative Workspace"
-        : "Cocogem · 协作工作空间";
+        ? "Cocogem · AI Studio"
+        : "Cocogem · AI 研发室";
   }
 }
 

@@ -1,4 +1,5 @@
 import {
+  EVENT_WINDOW,
   eventMessage,
   mergeEvents,
   type Attempt,
@@ -30,7 +31,11 @@ export type RunWindow = {
  * Folds a page of run events into exactly one projection. The function is pure
  * so the replay rules can be tested without mounting the conversation.
  */
-export function collectRunWindow(items: Event[], runID: string): RunWindow {
+export function collectRunWindow(
+  items: Event[],
+  runID: string,
+  limit = EVENT_WINDOW,
+): RunWindow {
   let newest = 0;
   let events: Event[] = [];
   const messages: { seq: number; message: Message }[] = [];
@@ -39,7 +44,7 @@ export function collectRunWindow(items: Event[], runID: string): RunWindow {
   let run: Run | undefined;
   for (const event of items) {
     newest = Math.max(newest, event.seq);
-    events = mergeEvents(events, event);
+    events = mergeEvents(events, event, limit);
     if (event.run_id !== runID) continue;
     const message = eventMessage(event);
     if (message && message.run_id === runID)

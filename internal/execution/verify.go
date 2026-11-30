@@ -222,6 +222,7 @@ func (m *Manager) verifyFromRoot(ctx context.Context, sourcePath, canonicalRoot,
 			_, _ = m.git(ctx, canonicalRoot, "worktree", "remove", "--force", "--", path)
 			return w.WorkspaceExecution{}, err
 		}
+		cloneIgnoredDeps(ctx, canonicalRoot, path)
 	} else {
 		if err := copyTree(ctx, sourcePath, path); err != nil {
 			_ = os.RemoveAll(path)

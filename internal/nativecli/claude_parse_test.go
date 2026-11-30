@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -480,4 +481,78 @@ func TestBridgeEmitsThinkingStrictlyBeforeHostMCPToolStarted(t *testing.T) {
 	if strings.Join(order, ",") != want {
 		t.Fatalf("bridge event order = %v, want %s", order, want)
 	}
+}
+
+func TestClaudeToolProgressFramesAreAcceptedForAllowedCallsAndRejectedOtherwise(t *testing.T) {
+	t.Run("accepts tool_progress and tool_use_summary for active native Bash", func(t *testing.T) {
+		stream := claudeFrames(
+			claudeInitFrame(),
+			`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_bash_1","name":"Bash","input":{"command":"npm test"}}]}}`,
+			`{"type":"tool_progress","tool_use_id":"toolu_bash_1","tool_name":"Bash","elapsed_time_seconds":15.2,"session_id":"`+nativeSession+`"}`,
+			`{"type":"tool_use_summary","summary":"ran tests","preceding_tool_use_ids":["toolu_bash_1"],"session_id":"`+nativeSession+`"}`,
+			`{"type":"user","message":{"id":"m2","content":[{"type":"tool_result","tool_use_id":"toolu_bash_1","content":"ok"}]}}`,
+			`{"type":"assistant","message":{"id":"m3","content":[{"type":"text","text":"all green"}]}}`,
+			claudeResultFrame(),
+		)
+		events, err := parseWithEvents(t, []string{"Bash"}, stream, parseClaude)
+		if err != nil {
+			t.Fatalf("tool_progress killed valid Bash run: %v", err)
+		}
+		foundProgress := false
+		for _, ev := range events {
+			if ev.kind == "native_notice" && ev.data["kind"] == "tool_progress" {
+				foundProgress = true
+			}
+		}
+		if !foundProgress {
+			t.Fatalf("expected tool_progress notice in events: %+v", events)
+		}
+	})
+
+	t.Run("rejects tool_progress for unapproved tool", func(t *testing.T) {
+		stream := claudeFrames(
+			claudeInitFrame(),
+			`{"type":"tool_progress","tool_use_id":"toolu_rogue","tool_name":"WebFetch","elapsed_time_seconds":5,"session_id":"`+nativeSession+`"}`,
+			claudeResultFrame(),
+		)
+		_, err := parseWithEvents(t, []string{"Read"}, stream, parseClaude)
+		if err == nil || FailureKindOf(err) != FailureProtocol {
+			t.Fatalf("expected protocol failure for unapproved tool_progress, got: %v", err)
+		}
+	})
+
+	t.Run("accepts PreToolUse hook tool_progress when control channel is active", func(t *testing.T) {
+		stream := claudeFrames(
+			claudeInitFrame(),
+			`{"type":"tool_progress","tool_use_id":"toolu_hook_1","tool_name":"PreToolUse","elapsed_time_seconds":30.1,"session_id":"`+nativeSession+`"}`,
+			`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"done"}]}}`,
+			claudeResultFrame(),
+		)
+		gate := newTestGate(t, testRequest().Tools, discardObserve)
+		gate.setNative([]string{"Read"})
+		live := newLiveness(t.Context(), func() {}, discardObserve, 0, 0, "warn")
+		_, wPipe := io.Pipe()
+		control := newClaudeControl(wPipe, gate, live, nil, nil, "", "")
+		if err := parseClaudeWithControl(strings.NewReader(stream), gate, live, control); err != nil {
+			t.Fatalf("PreToolUse hook tool_progress failed under active control channel: %v", err)
+		}
+		// Without a control channel, PreToolUse must still fail closed.
+		if _, err := parseWithEvents(t, []string{"Read"}, stream, parseClaude); err == nil || FailureKindOf(err) != FailureProtocol {
+			t.Fatalf("expected PreToolUse without control channel to fail closed, got: %v", err)
+		}
+		// Unapproved real tools must still fail closed even when control channel is active.
+		rogueStream := claudeFrames(
+			claudeInitFrame(),
+			`{"type":"tool_progress","tool_use_id":"toolu_rogue","tool_name":"WebFetch","elapsed_time_seconds":5,"session_id":"`+nativeSession+`"}`,
+			claudeResultFrame(),
+		)
+		gate2 := newTestGate(t, testRequest().Tools, discardObserve)
+		gate2.setNative([]string{"Read"})
+		live2 := newLiveness(t.Context(), func() {}, discardObserve, 0, 0, "warn")
+		_, wPipe2 := io.Pipe()
+		control2 := newClaudeControl(wPipe2, gate2, live2, nil, nil, "", "")
+		if err := parseClaudeWithControl(strings.NewReader(rogueStream), gate2, live2, control2); err == nil || FailureKindOf(err) != FailureProtocol {
+			t.Fatalf("expected WebFetch tool_progress to fail closed under control channel, got: %v", err)
+		}
+	})
 }

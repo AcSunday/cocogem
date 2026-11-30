@@ -51,6 +51,7 @@ export type UsageQuery = {
 export type TaskDeletion = components["schemas"]["TaskDeletion"];
 export type ProjectRecord = components["schemas"]["ProjectRecord"];
 export type BudgetPolicy = components["schemas"]["BudgetPolicy"];
+export type RuntimePolicy = components["schemas"]["RuntimePolicy"];
 export type BudgetAccount = components["schemas"]["BudgetAccount"];
 export type BudgetPolicyOverride =
   components["schemas"]["BudgetPolicyOverride"];

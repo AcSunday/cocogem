@@ -87,6 +87,9 @@ const baseView: ProjectTaskView = {
     id: "budget",
     root_task_id: "task",
     policy: {
+      policy_version: 2,
+      rework_rounds: 5,
+      max_handoffs: 50,
       auto_continuations: 20,
       parallel_branches: 4,
       writer_branches: 2,
@@ -595,7 +598,7 @@ it("does not offer acceptance when this task has no exact delivery", async () =>
   expect(openThread).toHaveBeenCalledWith("thread");
 });
 
-it("routes an exhausted budget to the conversation instead of a manual editor", async () => {
+it("opens an on-demand budget modal for exhausted budget tasks and patches with If-Match", async () => {
   const view = makeView((current) => {
     current.task.status = "waiting";
     current.task.waiting_reason = "budget";
@@ -615,13 +618,43 @@ it("routes an exhausted budget to the conversation instead of a manual editor", 
     />,
   );
   await screen.findByRole("heading", { name: "完成可追溯研究" });
-  expect(screen.queryByText("调整预算")).not.toBeInTheDocument();
-  expect(screen.queryByText("调整预算并继续")).not.toBeInTheDocument();
+  // No inline budget form crowds the page by default.
   expect(screen.queryByText("本任务协作预算")).not.toBeInTheDocument();
-  expect(screen.queryByText("保存预算")).not.toBeInTheDocument();
-  await user.click(screen.getAllByRole("button", { name: "打开会话" })[0]);
-  expect(openThread).toHaveBeenCalledWith("thread");
+  expect(screen.getByText("续办 2/20")).toBeVisible();
+  expect(screen.getByText("返工 5")).toBeVisible();
+  expect(screen.getByText("交接 50")).toBeVisible();
   expect(requestedPaths().some((path) => path.includes("/budget"))).toBe(false);
+
+  await user.click(screen.getAllByRole("button", { name: "调整预算并继续" })[0]);
+  expect(
+    await screen.findByRole("heading", { name: "调整任务预算" }),
+  ).toBeVisible();
+
+  // Quick increment raises auto_continuations by 20 (20 -> 40) and toggle sets rework_rounds to unlimited (0).
+  await user.click(screen.getByRole("button", { name: "+20 续办" }));
+  await user.click(screen.getByLabelText("评审打回返工轮数不限制"));
+  await user.click(screen.getByRole("button", { name: "保存任务预算" }));
+
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      "/api/v1/tasks/task/budget",
+      "PATCH",
+      {
+        policy: {
+          policy_version: 2,
+          rework_rounds: 0,
+          max_handoffs: 50,
+          auto_continuations: 40,
+          parallel_branches: 4,
+          writer_branches: 2,
+          fix_rounds: 3,
+          no_progress_failures: 2,
+        },
+      },
+      { "If-Match": "3" },
+    ),
+  );
+  expect(openThread).not.toHaveBeenCalled();
 });
 
 it("shows one 已停止 fact and retries from the exact stopped step", async () => {
@@ -877,4 +910,55 @@ it("keeps current and historical acceptance records readable", async () => {
   await user.click(screen.getByText("2 条验收记录"));
   expect(screen.getByText("当前版本验收记录")).toBeVisible();
   expect(screen.getByText("历史验收 · 目标 v0")).toBeVisible();
+});
+
+it("shows display name and executor badge from globalAgents when owner has left the workspace", async () => {
+  // The owner ID is NOT in agents (workspace members), but IS in globalAgents
+  // (/api/v1/agents). TaskDetail must fall through to globalAgents so the
+  // sidebar "负责人" shows the actual profile instead of the raw ID.
+  const formerOwnerAgent = {
+    id: "former-owner",
+    display_name: "橘猫",
+    avatar: "cat:orange",
+    executor: "agy",
+  };
+  mockRoutes({ view: makeView((v) => { v.task.owner_member_id = "former-owner"; }) });
+  render(
+    <TaskDetail
+      taskID="task"
+      agents={[]}
+      globalAgents={[formerOwnerAgent as never]}
+      onOpenThread={() => {}}
+      onOpenArtifact={() => {}}
+    />,
+  );
+  await screen.findByRole("heading", { name: "完成可追溯研究" });
+
+  // "负责人" dt + its dd must resolve from globalAgents.
+  const ownerDt = screen.getByText("负责人");
+  const ownerDd = ownerDt.nextElementSibling!;
+  expect(ownerDd).toHaveTextContent("橘猫");
+  expect(ownerDd).not.toHaveTextContent("former-owner");
+  // The executor badge (data-cli) must be present for the agy executor.
+  expect(ownerDd.querySelector('[data-cli="A"]')).not.toBeNull();
+});
+
+it("shows raw ID when owner is absent from both agents and globalAgents", async () => {
+  // Neither workspace agents nor globalAgents has this ID — raw ID is the
+  // intended degraded display.
+  mockRoutes({ view: makeView((v) => { v.task.owner_member_id = "unknown-agent"; }) });
+  render(
+    <TaskDetail
+      taskID="task"
+      agents={[]}
+      globalAgents={[]}
+      onOpenThread={() => {}}
+      onOpenArtifact={() => {}}
+    />,
+  );
+  await screen.findByRole("heading", { name: "完成可追溯研究" });
+
+  const ownerDt = screen.getByText("负责人");
+  const ownerDd = ownerDt.nextElementSibling!;
+  expect(ownerDd).toHaveTextContent("unknown-agent");
 });

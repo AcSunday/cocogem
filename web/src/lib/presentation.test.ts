@@ -233,11 +233,14 @@ it("describes disabled limits and hides the removed tool-call counter", () => {
   expect(limitLabel("step_seconds", 0)).toBe("不设单步执行期限");
   expect(limitLabel("first_response_seconds", 0)).toBe("关闭首个响应超时检测");
   expect(limitLabel("stall_seconds", 0)).toBe("关闭长时间无进展检测");
+  expect(limitLabel("transient_retries", 0)).toBe("关闭瞬态故障自动重试");
   expect(limitLabel("tool_calls", 30)).toBe("");
-  expect(limitLabel("handoffs", 12)).toContain("12 个任务");
-  expect(limitLabel("queued_runs", 20)).toContain("20 次协作");
-  expect(limitLabel("parallel_runs", 4)).toContain("4 个会话");
-  expect(limitLabel("handoff_depth", 4)).toContain("4 层");
+  expect(limitLabel("thread_members", 32)).toContain("32 位成员");
+  expect(limitLabel("queued_runs", 200)).toContain("200 次协作");
+  expect(limitLabel("parallel_runs", 6)).toContain("6 个会话");
+  expect(limitLabel("transient_retries", 5)).toContain("5 次");
+  expect(limitLabel("history_messages", 256)).toContain("256 条消息");
+  expect(limitLabel("history_tokens", 120000)).toContain("120,000 tokens");
 });
 
 it("explains host input, context overflow and interrupted kinds without retry promises", () => {

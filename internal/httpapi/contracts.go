@@ -102,6 +102,8 @@ type SettingsInput struct {
 	// CollaborationBudget is optional; nil preserves the current global default
 	// and never mutates existing task accounts.
 	CollaborationBudget *w.BudgetPolicy `json:"collaboration_budget,omitempty"`
+	// RuntimePolicy is optional; nil preserves the stored runtime configuration.
+	RuntimePolicy *w.RuntimePolicy `json:"runtime_policy,omitempty"`
 	// ExecutionMode is the single global permission choice. Omitted keeps the
 	// stored value; a real change advances the server-owned permission epoch.
 	ExecutionMode *string `json:"execution_mode,omitempty"`
@@ -119,6 +121,7 @@ func (in SettingsInput) patch() project.SettingsPatch {
 		DefaultCoordinatorID: in.DefaultCoordinatorID,
 		RetentionDays:        in.RetentionDays,
 		CollaborationBudget:  in.CollaborationBudget,
+		RuntimePolicy:        in.RuntimePolicy,
 		ExecutionMode:        in.ExecutionMode,
 	}
 }

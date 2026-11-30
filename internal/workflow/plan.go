@@ -13,16 +13,13 @@ import (
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-// maxTargets bounds one parallel fan-out of independently addressed members.
-const maxTargets = 4
-
 // Plan materializes the initial steps of one run: exactly one independent
 // responder step per addressed member. Multiple addressed members run in
 // parallel and are read-only (a blind, independent first pass); a single
 // addressed member may write and verify inside the project.
 func Plan(runID string, in w.RunInput, agents []w.Agent) ([]w.Step, error) {
-	if len(in.Targets) < 1 || len(in.Targets) > maxTargets {
-		return nil, fmt.Errorf("select 1–%d recipients", maxTargets)
+	if len(in.Targets) < 1 || len(in.Targets) > w.MaxThreadMembers {
+		return nil, fmt.Errorf("select 1–%d recipients", w.MaxThreadMembers)
 	}
 	byID := map[string]w.Agent{}
 	for _, a := range agents {
@@ -73,14 +70,16 @@ func freeRoot(step w.Step) bool {
 // to the terminal member.
 func deliveryChain(steps []w.Step, root w.Step) []w.Step {
 	chain := []w.Step{root}
-	for range len(steps) {
+	visited := map[string]bool{root.ID: true}
+	for {
 		last := chain[len(chain)-1]
 		next := slices.IndexFunc(steps, func(s w.Step) bool {
-			return (s.Kind == "continuation" || s.Kind == "relay") && s.FromStepID == last.ID && !s.Converged
+			return (s.Kind == "continuation" || s.Kind == "relay") && s.FromStepID == last.ID && !s.Converged && !visited[s.ID]
 		})
 		if next < 0 {
 			break
 		}
+		visited[steps[next].ID] = true
 		chain = append(chain, steps[next])
 	}
 	return chain

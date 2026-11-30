@@ -19,10 +19,7 @@ type dispatchedRun struct {
 }
 
 func (e *Engine) maxParallelRuns() int {
-	if e.MaxParallelRuns > 0 {
-		return e.MaxParallelRuns
-	}
-	return DefaultMaxParallelRuns
+	return e.MaxParallelRunsLimit()
 }
 
 // worker dispatches queued runs from independent conversations concurrently.
@@ -31,11 +28,11 @@ func (e *Engine) maxParallelRuns() int {
 // contains more than one active run.
 func (e *Engine) worker(ctx context.Context) {
 	defer close(e.done)
-	limit := e.maxParallelRuns()
+	runtimeWake := e.runtimeWakeChannel()
 	deferred := map[string]time.Time{}
 	reserved := map[string]bool{}
 	running := map[string]string{}
-	finished := make(chan dispatchedRun, limit)
+	finished := make(chan dispatchedRun, maxParallelRunsCap)
 	var executing sync.WaitGroup
 	revocations := time.NewTicker(2 * time.Second)
 	defer revocations.Stop()
@@ -62,6 +59,7 @@ func (e *Engine) worker(ctx context.Context) {
 		if ctx.Err() != nil {
 			break
 		}
+		limit := e.maxParallelRuns()
 		var next *w.Run
 		err := e.Store.Read(ctx, func(tx *store.Tx) error {
 			runs, err := tx.Active()
@@ -111,6 +109,7 @@ func (e *Engine) worker(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 			case <-wake:
+			case <-runtimeWake:
 			case done := <-finished:
 				delete(reserved, done.id)
 				delete(running, done.threadID)

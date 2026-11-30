@@ -104,7 +104,7 @@ func TestParallelRunConfiguration(t *testing.T) {
 	if err != nil || parallel != 7 {
 		t.Fatalf("configured parallel runs = %d, %v", parallel, err)
 	}
-	for _, value := range []string{"0", "-1", "17", "many"} {
+	for _, value := range []string{"0", "-1", "33", "many"} {
 		t.Setenv("COCOGEM_MAX_PARALLEL_RUNS", value)
 		if _, err := loadParallelRuns(); err == nil {
 			t.Fatalf("invalid parallel runs %q accepted", value)
@@ -126,7 +126,7 @@ func TestHistoryBudgetConfiguration(t *testing.T) {
 	if err != nil || limits.Messages != 320 || limits.Tokens != 1000000 {
 		t.Fatalf("configured history limits = %+v, %v", limits, err)
 	}
-	for _, value := range []string{"0", "-1", "1001", "many"} {
+	for _, value := range []string{"0", "-1", "2001", "many"} {
 		t.Setenv("COCOGEM_HISTORY_MESSAGES", value)
 		if _, err := loadHistoryLimits(); err == nil {
 			t.Fatalf("invalid history messages %q accepted", value)

@@ -87,6 +87,123 @@ it("starts collapsed and expands to the real tool receipt", async () => {
   expect(within(activity).getByText(/ok\s+internal\/tools/)).toBeVisible();
 });
 
+it("formats long tool durations with units instead of raw milliseconds", async () => {
+  const user = userEvent.setup();
+  const group = groupOf([
+    event(1, "tool_started", {
+      tool_call_id: "a",
+      name: "run_test",
+      input: { path: "." },
+    }),
+    event(2, "tool_finished", {
+      tool_call_id: "a",
+      name: "run_test",
+      status: "ok",
+      duration_ms: 4981,
+      output: "ok",
+    }),
+    event(3, "tool_started", {
+      tool_call_id: "b",
+      name: "run_test",
+      input: { path: "." },
+    }),
+    event(4, "tool_finished", {
+      tool_call_id: "b",
+      name: "run_test",
+      status: "ok",
+      duration_ms: 65000,
+      output: "ok",
+    }),
+  ]);
+  render(<ToolActivityBlock group={group} />);
+  const activity = screen.getByTestId("tool-activity");
+  // The collapsed summary shows the summed duration (4981 + 65000 = 69981 ms).
+  expect(within(activity).getByText("1m 10s")).toBeVisible();
+  expect(screen.queryByText("69981 ms")).not.toBeInTheDocument();
+
+  await user.click(within(activity).getAllByRole("button")[0]);
+  expect(within(activity).getByText("4.98s")).toBeVisible();
+  expect(within(activity).getByText("1m 5s")).toBeVisible();
+  expect(screen.queryByText("4981 ms")).not.toBeInTheDocument();
+  expect(screen.queryByText("65000 ms")).not.toBeInTheDocument();
+});
+
+it("clamps negative durations to zero in the collapsed total", async () => {
+  const user = userEvent.setup();
+  const group = groupOf([
+    event(1, "tool_started", {
+      tool_call_id: "neg",
+      name: "run_test",
+      input: { path: "." },
+    }),
+    event(2, "tool_finished", {
+      tool_call_id: "neg",
+      name: "run_test",
+      status: "ok",
+      duration_ms: -1000,
+      output: "ok",
+    }),
+    event(3, "tool_started", {
+      tool_call_id: "pos",
+      name: "run_test",
+      input: { path: "." },
+    }),
+    event(4, "tool_finished", {
+      tool_call_id: "pos",
+      name: "run_test",
+      status: "ok",
+      duration_ms: 4981,
+      output: "ok",
+    }),
+    // A call that never finished has no duration and must not invent one.
+    event(5, "tool_started", {
+      tool_call_id: "open",
+      name: "run_test",
+      input: { path: "." },
+    }),
+  ]);
+  render(<ToolActivityBlock group={group} />);
+  const activity = screen.getByTestId("tool-activity");
+  // Collapsed: only the summed total is shown, and the negative item is 0.
+  expect(within(activity).getByText("4.98s")).toBeVisible();
+  expect(screen.queryByText("3.98s")).not.toBeInTheDocument();
+
+  await user.click(within(activity).getAllByRole("button")[0]);
+  // Expanded: the row for the negative item reads 0 ms, the other 4.98s, and
+  // the total (summary) still equals the sum of the displayed rows.
+  expect(within(activity).getByText("0 ms")).toBeVisible();
+  expect(within(activity).getAllByText("4.98s")).toHaveLength(2);
+  expect(screen.queryByText("3.98s")).not.toBeInTheDocument();
+  expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+});
+
+it("shows no collapsed total when every duration is negative", async () => {
+  const user = userEvent.setup();
+  const group = groupOf([
+    event(1, "tool_started", {
+      tool_call_id: "neg",
+      name: "run_test",
+      input: { path: "." },
+    }),
+    event(2, "tool_finished", {
+      tool_call_id: "neg",
+      name: "run_test",
+      status: "ok",
+      duration_ms: -500,
+      exit_code: 0,
+      output: "ok",
+    }),
+  ]);
+  render(<ToolActivityBlock group={group} />);
+  const activity = screen.getByTestId("tool-activity");
+  expect(within(activity).queryByText("0 ms")).not.toBeInTheDocument();
+
+  await user.click(within(activity).getAllByRole("button")[0]);
+  expect(within(activity).getAllByText("0 ms")).toHaveLength(1);
+  // Other fields keep their own semantics.
+  expect(within(activity).getByText("exit 0")).toBeVisible();
+});
+
 it("supports keyboard toggling and exposes the expanded state", async () => {
   const user = userEvent.setup();
   const group = groupOf([

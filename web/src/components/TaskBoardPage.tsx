@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   api,
@@ -25,6 +25,7 @@ import { scoped } from "../styles/classes";
 import base from "../styles/base.module.css";
 import controls from "../styles/controls.module.css";
 import styles from "../styles/project.module.css";
+import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -113,13 +114,33 @@ export function TaskBoardPage({
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState("");
 
+  // Each refresh takes a ticket. Only the newest ticket may write, so a slow
+  // poll that answers after a manual reload cannot roll the board back and drop
+  // a selection that is still valid. The mount flag stops writes after unmount.
+  const requestSeq = useRef(0);
+  const mounted = useRef(true);
+
   const load = useCallback(async () => {
+    if (!mounted.current) return;
+    const ticket = ++requestSeq.current;
     try {
-      setBoard(await api<TaskBoard>("/api/v1/tasks"));
+      const next = await api<TaskBoard>("/api/v1/tasks");
+      if (!mounted.current || ticket !== requestSeq.current) return;
+      setBoard(next);
       setError("");
     } catch (failure) {
+      if (!mounted.current || ticket !== requestSeq.current) return;
       setError(errorText(failure));
     }
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      // Late responses still hold their ticket but must never reach state.
+      requestSeq.current += 1;
+    };
   }, []);
 
   useEffect(() => {
@@ -145,8 +166,11 @@ export function TaskBoardPage({
         current.workspace && !board.workspaces?.[current.workspace]
           ? ""
           : current.workspace;
-      const owner =
-        current.owner && !board.members?.[current.owner] ? "" : current.owner;
+      // An owner ID is valid if present in either table.
+      const ownerKnown =
+        board.members?.[current.owner] ||
+        board.member_profiles?.[current.owner];
+      const owner = current.owner && !ownerKnown ? "" : current.owner;
       return workspace === current.workspace && owner === current.owner
         ? current
         : { ...current, workspace, owner };
@@ -424,7 +448,13 @@ export function TaskBoardPage({
     ).length;
   const workspace = (id: string) =>
     board.workspaces?.[id] || t("工作空间", "Project");
-  const owner = (id: string) => board.members?.[id];
+  // Resolve display profile: member_profiles table wins, members table is the
+  // legacy fallback. An ID present in either table is considered "known".
+  const ownerProfile = (id: string) => board.member_profiles?.[id];
+  const ownerName = (id: string) =>
+    board.member_profiles?.[id]?.display_name ?? board.members?.[id];
+  const ownerKnown = (id: string) =>
+    !!(board.member_profiles?.[id] || board.members?.[id]);
   const needsAttention = (item: ProjectTaskView) =>
     taskFocus(item, questions) === "attention";
 
@@ -562,12 +592,24 @@ export function TaskBoardPage({
             <span>{workspace(item.task.workspace_id)}</span>
             <span aria-hidden="true">·</span>
             <span>
-              {owner(item.task.owner_member_id)
-                ? t(
-                    `负责人 ${owner(item.task.owner_member_id)}`,
-                    `Owner ${owner(item.task.owner_member_id)}`,
-                  )
-                : t("任务负责人", "Task owner")}
+              {ownerKnown(item.task.owner_member_id) ? (
+                <span className={cx("member-inline")}>
+                  <Avatar
+                    name={ownerProfile(item.task.owner_member_id)?.display_name ?? ownerName(item.task.owner_member_id)!}
+                    avatar={ownerProfile(item.task.owner_member_id)?.avatar}
+                    executor={ownerProfile(item.task.owner_member_id)?.executor}
+                    small
+                  />
+                  <span className={cx("member-inline-name")}>
+                    {t(
+                      `负责人 ${ownerName(item.task.owner_member_id)}`,
+                      `Owner ${ownerName(item.task.owner_member_id)}`,
+                    )}
+                  </span>
+                </span>
+              ) : (
+                t("任务负责人", "Task owner")
+              )}
             </span>
             {sub > 0 && (
               <>
@@ -661,7 +703,6 @@ export function TaskBoardPage({
   const card = (item: ProjectTaskView) => {
     const meta = taskFocusMeta(item, questions);
     const title = taskTitle(item);
-    const ownerName = owner(item.task.owner_member_id);
     return (
       <article
         key={item.task.id}
@@ -683,16 +724,21 @@ export function TaskBoardPage({
           <span
             className={cx(
               "task-card-owner",
-              !ownerName && "task-card-owner-empty",
+              !ownerKnown(item.task.owner_member_id) && "task-card-owner-empty",
             )}
           >
-            {ownerName ? (
-              <>
-                <span className={cx("task-member-avatar")} aria-hidden="true">
-                  {ownerName.slice(0, 1)}
+            {ownerKnown(item.task.owner_member_id) ? (
+              <span className={cx("member-inline")}>
+                <Avatar
+                  name={ownerProfile(item.task.owner_member_id)?.display_name ?? ownerName(item.task.owner_member_id)!}
+                  avatar={ownerProfile(item.task.owner_member_id)?.avatar}
+                  executor={ownerProfile(item.task.owner_member_id)?.executor}
+                  small
+                />
+                <span className={cx("member-inline-name")}>
+                  {ownerName(item.task.owner_member_id)}
                 </span>
-                {ownerName}
-              </>
+              </span>
             ) : (
               t("未分配", "Unassigned")
             )}
@@ -860,10 +906,17 @@ export function TaskBoardPage({
           value={filters.owner}
           options={[
             { value: "", label: t("全部负责人", "All owners") },
-            ...Object.entries(board.members ?? {}).map(([id, name]) => ({
-              value: id,
-              label: name,
-            })),
+            // Merge both tables; member_profiles wins for display_name.
+            ...Array.from(
+              new Map([
+                ...Object.entries(board.members ?? {}).map(
+                  ([id, name]) => [id, name] as [string, string],
+                ),
+                ...Object.entries(board.member_profiles ?? {}).map(
+                  ([id, profile]) => [id, profile.display_name] as [string, string],
+                ),
+              ]).entries(),
+            ).map(([id, name]) => ({ value: id, label: name })),
           ]}
           onChange={(value) => update({ owner: value })}
         />
@@ -1059,6 +1112,7 @@ export function TaskBoardPage({
           <TaskCreateForm
             workspaces={board.workspaces ?? {}}
             workspaceID={filters.workspace}
+            onCancel={() => setCreating(false)}
             onCreated={(task, run) => {
               setCreating(false);
               if (run && onOpenThread)

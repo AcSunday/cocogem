@@ -132,7 +132,7 @@ func TestBudgetSharedAcrossRevisionAndModeChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if account.ReservedRuns != 1 || account.RemainingContinuations() != 19 {
+	if account.ReservedRuns != 1 || account.RemainingContinuations() != w.DefaultBudgetPolicy().AutoContinuations-1 {
 		t.Fatalf("reservation = %+v", account)
 	}
 	if _, err := setGlobalMode(t, service, w.ExecutionFullAccess); err != nil {
@@ -466,5 +466,65 @@ func TestTaskBoardProjectsAttentionAndCandidatesWithoutPerTaskQueries(t *testing
 	}
 	if singleChild.OpenQuestions != 1 || singleChild.PendingPermissions != 1 || singleChild.CandidateVerification == nil || singleChild.CandidateVerification.ExecutionID != "candidate" {
 		t.Fatalf("single child Task() projection diverged from TaskBoard: %+v", singleChild)
+	}
+}
+
+// TestTaskBoardMemberProfilesCarryThreeFields verifies that batchWorkspaceMetadata
+// populates both the legacy Members map and the richer MemberProfiles map, and
+// that every profile entry carries the three display fields (DisplayName, Avatar,
+// Executor). An agent registered via SaveAgent with all fields set must appear in
+// member_profiles with those exact values.
+func TestTaskBoardMemberProfilesCarryThreeFields(t *testing.T) {
+	db, service, th := setup(t)
+	// Register an agent with all display fields in a second workspace so the
+	// board spans at least one workspace member.
+	agent := w.Agent{
+		ID:          "agent-with-profile",
+		Handle:      "agent-with-profile",
+		DisplayName: "橘猫",
+		Avatar:      "cat:orange",
+		Executor:    "agy",
+		Model:       "default",
+		Revision:    1,
+	}
+	ws2 := w.Workspace{ID: "ws-two", Name: "第二个项目", Revision: 1, CreatedAt: w.Now(), ExecutionMode: w.ExecutionWorkspaceAutonomous}
+	th2 := w.Thread{ID: "th-two", WorkspaceID: ws2.ID, Title: "任务二", CoordinatorID: agent.ID, AgentIDs: []string{agent.ID}, Revision: 1, UpdatedAt: w.Now()}
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.SaveAgent(agent); err != nil {
+			return err
+		}
+		if err := tx.SaveWorkspace(ws2); err != nil {
+			return err
+		}
+		return tx.SaveThread(th2)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	create(t, service, th)
+	create(t, service, th2)
+
+	board, err := service.TaskBoard(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Legacy Members map must still carry a name entry for the agent.
+	if name, ok := board.Members[agent.ID]; !ok || name != agent.DisplayName {
+		t.Fatalf("Members[%q] = %q, want %q (ok=%v)", agent.ID, name, agent.DisplayName, ok)
+	}
+
+	// MemberProfiles must carry all three display fields.
+	prof, ok := board.MemberProfiles[agent.ID]
+	if !ok {
+		t.Fatalf("MemberProfiles missing entry for %q; got %v", agent.ID, board.MemberProfiles)
+	}
+	if prof.DisplayName != agent.DisplayName {
+		t.Errorf("MemberProfiles[%q].DisplayName = %q, want %q", agent.ID, prof.DisplayName, agent.DisplayName)
+	}
+	if prof.Avatar != agent.Avatar {
+		t.Errorf("MemberProfiles[%q].Avatar = %q, want %q", agent.ID, prof.Avatar, agent.Avatar)
+	}
+	if prof.Executor != agent.Executor {
+		t.Errorf("MemberProfiles[%q].Executor = %q, want %q", agent.ID, prof.Executor, agent.Executor)
 	}
 }

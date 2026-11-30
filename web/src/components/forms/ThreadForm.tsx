@@ -21,16 +21,19 @@ export function ThreadForm({
   current,
   agents,
   defaultCoordinatorID = "",
+  maxMembers = 32,
   close,
   save,
 }: {
   current?: Thread;
   agents: Agent[];
   defaultCoordinatorID?: string;
+  maxMembers?: number;
   close: () => void;
   save: (value: Thread) => Promise<void>;
 }) {
   useLanguage();
+  const limit = Math.max(1, maxMembers);
   const [value, setValue] = useState<Thread>(() => {
     const ids = current
       ? (current.agent_ids?.filter((id) =>
@@ -43,7 +46,7 @@ export function ThreadForm({
               Number(b.id === defaultCoordinatorID) -
               Number(a.id === defaultCoordinatorID),
           )
-          .slice(0, 10)
+          .slice(0, limit)
           .map((agent) => agent.id);
     return {
       id: "",
@@ -93,7 +96,10 @@ export function ThreadForm({
         </label>
         <fieldset>
           <legend>
-            {t("会话成员（1–10 位）", "Conversation members (1–10)")}
+            {t(
+              `会话成员（1–${limit} 位）`,
+              `Conversation members (1–${limit})`,
+            )}
           </legend>
           {agents.map((agent) => (
             <label className={cx("check-label")} key={agent.id}>
@@ -140,6 +146,9 @@ export function ThreadForm({
           </p>
         )}
         <div className={cx("form-actions")}>
+          <button type="button" onClick={close}>
+            {t("取消", "Cancel")}
+          </button>
           <button className={cx("primary")} disabled={saving}>
             {t("保存会话", "Save conversation")}
           </button>

@@ -426,3 +426,39 @@ func TestNativeSandboxKeepsAttachmentInputsReadOnly(t *testing.T) {
 		t.Fatalf("attachment was modified: %q %v", content, err)
 	}
 }
+
+func TestNativeSandboxAllowsReadingOutsideReadOnlyRoot(t *testing.T) {
+	area := t.TempDir()
+	root := filepath.Join(area, "worktree")
+	commonGit := filepath.Join(area, "source-repo", ".git")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(commonGit, 0700); err != nil {
+		t.Fatal(err)
+	}
+	configFile := filepath.Join(commonGit, "config")
+	if err := os.WriteFile(configFile, []byte("[core]\n\trepositoryformatversion = 0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sandbox, err := newNativeSandbox(filepath.Join(area, "private"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sandbox.addRoots(root)
+	sandbox.addReadOnlyRoot(commonGit)
+	profile, err := sandbox.profile("worktree-git", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := runWrapped(t, sandbox, profile, root, `cat "`+configFile+`"; printf tampered > "`+configFile+`" 2>/dev/null || printf '|write-denied'`)
+	if err != nil {
+		t.Fatalf("reading outside read-only root failed: %v %s", err, out)
+	}
+	if !strings.Contains(out, "repositoryformatversion") || !strings.Contains(out, "write-denied") {
+		t.Fatalf("unexpected outside read-only root result: %q", out)
+	}
+	if content, err := os.ReadFile(configFile); err != nil || !strings.Contains(string(content), "repositoryformatversion") {
+		t.Fatalf("read-only git config was mutated: %q %v", content, err)
+	}
+}

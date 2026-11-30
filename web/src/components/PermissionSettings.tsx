@@ -8,19 +8,29 @@ import {
   submitPermissionDecision,
 } from "./PermissionDecision";
 import {
+  BUDGET_POLICY_VERSION,
+  budgetFieldConfigs,
   budgetFields,
   defaultBudgetPolicy,
   executionModeOf,
   executionModes,
+  isBudgetPolicyValid,
+  normalizeBudgetPolicy,
+  type BudgetFieldKey,
+  type BudgetPolicyFormValue,
   type ExecutionMode,
   type SettingsState,
 } from "../app/useGlobalSettings";
 import { scoped } from "../styles/classes";
 import base from "../styles/base.module.css";
 import controls from "../styles/controls.module.css";
+import panels from "../styles/panels.module.css";
 import settingsStyles from "../styles/settings.module.css";
+import { Icon } from "./Icon";
+import { InfoTip } from "./InfoTip";
+import { ToggleSwitch } from "./ToggleSwitch";
 
-const cx = scoped(base, controls, settingsStyles);
+const cx = scoped(base, controls, panels, settingsStyles);
 
 /** One-line user-facing boundary per mode; never shows epoch/grant internals. */
 export const modeSummaries: Record<ExecutionMode, string> = {
@@ -90,8 +100,8 @@ export function PermissionSettings({
       <h2 id="settings-permission">{t("权限", "Permissions")}</h2>
       <p className={cx("muted")}>
         {t(
-          "权限是整个 Cocogem 共享的一份全局设置，不随工作空间保存。此处与输入框下方的权限选择读写同一个值，切换空间不会改变它。",
-          "Permission mode is a global setting shared across Cocogem. This page and the selector below the composer read and write the same value; switching projects does not change it.",
+          "全局生效，与输入框下方的权限选择保持同步。",
+          "Applies globally and stays synced with the selector below the composer.",
         )}
       </p>
       {loading && !settings && (
@@ -119,8 +129,14 @@ export function PermissionSettings({
               onChange={() => void choose(option.value)}
             />
             <span>
-              <strong>{option.label}</strong>
-              <small>{option.description}</small>
+              <div className={cx("permission-mode-title")}>
+                <strong>{option.label}</strong>
+                <InfoTip
+                  label={t(`查看「${option.label}」说明`, `Details about ${option.label}`)}
+                  content={option.description}
+                />
+              </div>
+              <small>{option.summary}</small>
             </span>
           </label>
         ))}
@@ -138,8 +154,8 @@ export function PermissionSettings({
       {saved && !saveError && <p role="status">{saved}</p>}
       <p className={cx("muted")}>
         {t(
-          "切换权限后，之前额外允许的操作和本会话持续授权都会失效，需要重新申请；任务预算、历史记录和已有任务不会重置，正在运行的步骤也不会自动重跑。",
-          "After switching modes, previously approved one-off actions and session-wide permissions expire and must be requested again. Task budgets, history, and existing tasks are not reset, and running steps will not replay automatically.",
+          "切换模式后，本会话已保存的持续授权会失效，任务与历史不受影响。",
+          "Switching modes expires saved session-wide approvals; tasks and history are unaffected.",
         )}
       </p>
       <section
@@ -151,8 +167,8 @@ export function PermissionSettings({
         </h3>
         <p className={cx("muted")}>
           {t(
-            "你选择「本会话持续允许」的操作会列在这里；撤销后新的相同操作会再次停止或申请，已有历史记录不受影响。",
-            "Operations approved with “Allow for this conversation” appear here. Revoking an item takes effect immediately for future actions while preserving history.",
+            "当前会话中点选「本会话持续允许」的操作会列在这里，撤销后立即生效。",
+            "Operations approved with “Allow for this conversation” appear here; revoking takes effect immediately.",
           )}
         </p>
         <ConversationGrants
@@ -166,16 +182,112 @@ export function PermissionSettings({
 }
 
 /**
- * Settings → 协作 → 协作预算. Global defaults for future root tasks only; each
- * root task still keeps its own ledger and children/retries share their root.
+ * Settings → 协作 → 协作预算. Global defaults for future root tasks and
+ * taskless multi-member runs; each root task keeps its own ledger and can also
+ * be adjusted on demand from Task Details.
  */
-export type BudgetPolicyValue = {
-  auto_continuations: number;
-  parallel_branches: number;
-  writer_branches: number;
-  fix_rounds: number;
-  no_progress_failures: number;
-};
+export type BudgetPolicyValue = BudgetPolicyFormValue;
+
+/** Shared 7-field grouped budget editor with per-field Unlimited toggles. */
+export function BudgetPolicyFields({
+  value,
+  onChange,
+  idPrefix = "budget",
+  highlightKey,
+}: {
+  value: BudgetPolicyValue;
+  onChange: (next: BudgetPolicyValue) => void;
+  idPrefix?: string;
+  highlightKey?: BudgetFieldKey;
+}) {
+  useLanguage();
+  const singleRunFields = budgetFields.filter(
+    ([key]) => budgetFieldConfigs[key].group === "single_run",
+  );
+  const longTaskFields = budgetFields.filter(
+    ([key]) => budgetFieldConfigs[key].group === "long_task",
+  );
+  const renderField = (entry: (typeof budgetFields)[number]) => {
+    const [key, label, unit] = entry;
+    const cfg = budgetFieldConfigs[key];
+    const unlimited = cfg.allowUnlimited && value[key] === 0;
+    const inputID = `${idPrefix}-${key}`;
+    return (
+      <div
+        key={key}
+        className={cx(
+          "budget-field",
+          highlightKey === key ? "budget-field-highlight" : "",
+        )}
+        data-unlimited={unlimited ? "true" : undefined}
+      >
+        <div className={cx("budget-field-head")}>
+          <label htmlFor={inputID}>
+            {t(`${label}（${unit}）`, `${label} (${unit})`)}
+          </label>
+          {cfg.allowUnlimited && (
+            <ToggleSwitch
+              compact
+              checked={unlimited}
+              label={t("不限制", "Unlimited")}
+              ariaLabel={t(`${label}不限制`, `Unlimited ${label}`)}
+              onChange={(checked) => {
+                onChange({
+                  ...value,
+                  policy_version: BUDGET_POLICY_VERSION,
+                  [key]: checked ? 0 : defaultBudgetPolicy[key],
+                });
+              }}
+            />
+          )}
+        </div>
+        <input
+          id={inputID}
+          type="number"
+          min={cfg.min}
+          max={cfg.max}
+          step={1}
+          disabled={unlimited}
+          value={unlimited ? "" : value[key]}
+          placeholder={unlimited ? t("∞ 不限制", "∞ Unlimited") : undefined}
+          onChange={(event) => {
+            onChange({
+              ...value,
+              policy_version: BUDGET_POLICY_VERSION,
+              [key]: Number(event.target.value),
+            });
+          }}
+        />
+      </div>
+    );
+  };
+  return (
+    <div className={cx("budget-groups")}>
+      <section
+        className={cx("budget-group")}
+        aria-labelledby={`${idPrefix}-group-single`}
+      >
+        <h4 id={`${idPrefix}-group-single`} className={cx("budget-group-title")}>
+          {t("单轮协作", "Single-run collaboration")}
+        </h4>
+        <div className={cx("budget-fields-grid")}>
+          {singleRunFields.map(renderField)}
+        </div>
+      </section>
+      <section
+        className={cx("budget-group")}
+        aria-labelledby={`${idPrefix}-group-long`}
+      >
+        <h4 id={`${idPrefix}-group-long`} className={cx("budget-group-title")}>
+          {t("长任务推进", "Long-running task progress")}
+        </h4>
+        <div className={cx("budget-fields-grid")}>
+          {longTaskFields.map(renderField)}
+        </div>
+      </section>
+    </div>
+  );
+}
 
 export function CollaborationBudget({
   settings,
@@ -186,23 +298,7 @@ export function CollaborationBudget({
 }) {
   useLanguage();
   const current = useMemo<BudgetPolicyValue>(
-    () => ({
-      auto_continuations:
-        settings?.collaboration_budget?.auto_continuations ??
-        defaultBudgetPolicy.auto_continuations,
-      parallel_branches:
-        settings?.collaboration_budget?.parallel_branches ??
-        defaultBudgetPolicy.parallel_branches,
-      writer_branches:
-        settings?.collaboration_budget?.writer_branches ??
-        defaultBudgetPolicy.writer_branches,
-      fix_rounds:
-        settings?.collaboration_budget?.fix_rounds ??
-        defaultBudgetPolicy.fix_rounds,
-      no_progress_failures:
-        settings?.collaboration_budget?.no_progress_failures ??
-        defaultBudgetPolicy.no_progress_failures,
-    }),
+    () => normalizeBudgetPolicy(settings?.collaboration_budget),
     [settings?.collaboration_budget],
   );
   const [value, setValue] = useState(current);
@@ -210,11 +306,7 @@ export function CollaborationBudget({
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   useEffect(() => setValue(current), [current]);
-  const invalid =
-    value.writer_branches > value.parallel_branches ||
-    budgetFields.some(
-      ([key]) => !Number.isInteger(value[key]) || value[key] < 1,
-    );
+  const invalid = !isBudgetPolicyValid(value);
   return (
     <form
       className={cx("settings-form")}
@@ -224,60 +316,44 @@ export function CollaborationBudget({
         setSaving(true);
         setError("");
         setSaved(false);
-        void save(value)
+        void save({ ...value, policy_version: BUDGET_POLICY_VERSION })
           .then(() => setSaved(true))
           .catch((failure) => setError(errorText(failure)))
           .finally(() => setSaving(false));
       }}
     >
       <section className={cx("settings-section")}>
-        <h3>{t("协作预算", "Collaboration budget")}</h3>
+        <h3 className={cx("heading-with-tip")}>
+          {t("协作预算", "Collaboration budget")}
+          <InfoTip
+            label={t("查看协作预算说明", "Collaboration budget details")}
+            content={t(
+              "新建主任务与无任务多成员协作的默认额度（子任务、修订与自动续办共用主任务额度）。单轮协作控制复核打回返工与成员委派/接力上限；长任务推进控制续办、并行/写代码分支、同问题自动修复与连续无进展暂停阈值。开启「不限制」则由成员自主收敛。",
+              "Default allowance for new main tasks and taskless multi-member runs (subtasks, revisions, and auto-continuations share one allowance). Single-run limits govern review rework and member handoffs; long-running limits govern continuations, parallel/code-writing branches, per-issue auto-fixes, and no-progress pauses. Enable Unlimited to let members converge freely.",
+            )}
+          />
+        </h3>
         <p>
           {t(
-            "这些默认值仅对新建的主任务生效（子任务、后续修订与自动续办共用同一主任务额度）。已有任务的额度保持不变，切换权限也不会重置用量。",
-            "These defaults apply only to newly created main tasks (subtasks, revisions, and auto-continuations share their main task's allowance). Existing tasks keep their current budget, and switching permission modes never resets usage.",
+            "新建主任务的默认额度，已有任务可在任务详情随时调额。",
+            "Default limits for new main tasks; adjust existing tasks anytime in Task Details.",
           )}
         </p>
-        {budgetFields.map(([key, label, unit, description]) => (
-          <label key={key}>
-            {t(`${label}（${unit}）`, `${label} (${unit})`)}
-            <input
-              type="number"
-              min={1}
-              step={1}
-              value={value[key]}
-              aria-describedby={`budget-${key}`}
-              onChange={(event) => {
-                setSaved(false);
-                setValue((prev) => ({
-                  ...prev,
-                  [key]: Number(event.target.value),
-                }));
-              }}
-            />
-            <small id={`budget-${key}`} className={cx("muted")}>
-              {description}
-            </small>
-          </label>
-        ))}
+        <BudgetPolicyFields
+          value={value}
+          onChange={(next) => {
+            setSaved(false);
+            setValue(next);
+          }}
+        />
         {invalid && (
           <p className={cx("error")} role="alert">
             {t(
-              "每项额度至少为 1，且同时修改代码的分支数不能超过同时推进的分支总数。",
-              "Each budget value must be at least 1, and concurrent code-writing branches cannot exceed parallel branches.",
+              "请填写合法范围内的整数；同时修改代码的分支数不能超过同时推进的分支总数。",
+              "Enter valid integers within allowed ranges; concurrent code-writing branches cannot exceed parallel branches.",
             )}
           </p>
         )}
-        <button
-          type="button"
-          className={cx("ghost")}
-          onClick={() => {
-            setSaved(false);
-            setValue({ ...defaultBudgetPolicy });
-          }}
-        >
-          {t("恢复推荐默认值", "Restore recommended defaults")}
-        </button>
         {error && (
           <p role="alert" className={cx("error")}>
             {error}
@@ -286,12 +362,23 @@ export function CollaborationBudget({
         {saved && (
           <p role="status">
             {t(
-              "协作预算已保存；仅对新建的主任务生效。",
-              "Collaboration budget saved; applies to newly created main tasks.",
+              "协作预算已保存；对新建主任务和后续无任务协作生效。",
+              "Collaboration budget saved; applies to new main tasks and future taskless runs.",
             )}
           </p>
         )}
         <div className={cx("form-actions")}>
+          <button
+            type="button"
+            className={cx("budget-reset-btn")}
+            onClick={() => {
+              setSaved(false);
+              setValue(normalizeBudgetPolicy());
+            }}
+          >
+            <Icon name="refresh" size={13} />
+            {t("恢复推荐默认值", "Restore recommended defaults")}
+          </button>
           <button className={cx("primary")} disabled={saving || invalid}>
             {saving
               ? t("保存中…", "Saving…")

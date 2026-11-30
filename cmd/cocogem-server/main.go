@@ -20,9 +20,11 @@ import (
 	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/httpapi"
 	"github.com/AcSunday/cocogem/internal/nativecli"
+	"github.com/AcSunday/cocogem/internal/project"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/tools"
 	"github.com/AcSunday/cocogem/internal/workflow"
+	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 type rootsFlag []string
@@ -160,10 +162,23 @@ func loadParallelRuns() (int, error) {
 		return workflow.DefaultMaxParallelRuns, nil
 	}
 	parallel, err := strconv.Atoi(value)
-	if err != nil || parallel < 1 || parallel > 16 {
-		return 0, errors.New("COCOGEM_MAX_PARALLEL_RUNS must be an integer from 1 to 16")
+	if err != nil || parallel < 1 || parallel > 32 {
+		return 0, errors.New("COCOGEM_MAX_PARALLEL_RUNS must be an integer from 1 to 32")
 	}
 	return parallel, nil
+}
+
+// loadTransientRetryLimit resolves automatic retries for replay-safe transient failures.
+func loadTransientRetryLimit() (int, error) {
+	value := strings.TrimSpace(os.Getenv("COCOGEM_TRANSIENT_RETRY_LIMIT"))
+	if value == "" {
+		return w.DefaultRuntimePolicy().TransientRetryLimit, nil
+	}
+	retries, err := strconv.Atoi(value)
+	if err != nil || retries < 0 || retries > 20 {
+		return 0, errors.New("COCOGEM_TRANSIENT_RETRY_LIMIT must be an integer from 0 to 20")
+	}
+	return retries, nil
 }
 
 // loadHistoryLimits resolves the fallback shared-history budget. Members with
@@ -172,8 +187,8 @@ func loadHistoryLimits() (workflow.HistoryLimits, error) {
 	limits := workflow.DefaultHistoryLimits()
 	if value := strings.TrimSpace(os.Getenv("COCOGEM_HISTORY_MESSAGES")); value != "" {
 		messages, err := strconv.Atoi(value)
-		if err != nil || messages < 1 || messages > 1000 {
-			return limits, errors.New("COCOGEM_HISTORY_MESSAGES must be an integer from 1 to 1000")
+		if err != nil || messages < 1 || messages > 2000 {
+			return limits, errors.New("COCOGEM_HISTORY_MESSAGES must be an integer from 1 to 2000")
 		}
 		limits.Messages = messages
 	}
@@ -185,6 +200,37 @@ func loadHistoryLimits() (workflow.HistoryLimits, error) {
 		limits.Tokens = tokens
 	}
 	return limits, nil
+}
+
+func loadRuntimePolicy() (w.RuntimePolicy, workflow.Limits, workflow.HistoryLimits, error) {
+	limits, err := loadLimits()
+	if err != nil {
+		return w.RuntimePolicy{}, limits, workflow.HistoryLimits{}, err
+	}
+	parallelRuns, err := loadParallelRuns()
+	if err != nil {
+		return w.RuntimePolicy{}, limits, workflow.HistoryLimits{}, err
+	}
+	transientRetries, err := loadTransientRetryLimit()
+	if err != nil {
+		return w.RuntimePolicy{}, limits, workflow.HistoryLimits{}, err
+	}
+	historyLimits, err := loadHistoryLimits()
+	if err != nil {
+		return w.RuntimePolicy{}, limits, historyLimits, err
+	}
+	rp := w.RuntimePolicy{
+		MaxParallelRuns:             parallelRuns,
+		TransientRetryLimit:         transientRetries,
+		FirstResponseTimeoutSeconds: int(limits.FirstResponse.Seconds()),
+		StallTimeoutSeconds:         int(limits.Stall.Seconds()),
+		StallAction:                 limits.StallAction,
+		RunTimeoutSeconds:           int(limits.RunTimeout.Seconds()),
+		StepTimeoutSeconds:          int(limits.StepTimeout.Seconds()),
+		HistoryMessages:             historyLimits.Messages,
+		HistoryTokens:               historyLimits.Tokens,
+	}
+	return rp, limits, historyLimits, nil
 }
 
 func run() error {
@@ -234,15 +280,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	limits, err := loadLimits()
-	if err != nil {
-		return err
-	}
-	parallelRuns, err := loadParallelRuns()
-	if err != nil {
-		return err
-	}
-	historyLimits, err := loadHistoryLimits()
+	startupRuntime, limits, historyLimits, err := loadRuntimePolicy()
 	if err != nil {
 		return err
 	}
@@ -278,8 +316,13 @@ func run() error {
 	defer db.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	engine := &workflow.Engine{Store: db, Executions: execution.New(db, filepath.Join(dataDir, "executions"), ""), NativeSessionRoot: filepath.Join(dataDir, "native-sessions"), AllowedRoots: roots, AllowedModels: models, Model: native, Runners: runners, Fallback: native, Adapters: native, Limits: limits, History: historyLimits, MaxParallelRuns: parallelRuns, Web: web, NativeProxy: web.ProxyURL(), Egress: egress}
-	server, err := httpapi.New(httpapi.Config{Host: *listen, AuthFile: filepath.Join(dataDir, "auth.json"), WebDir: *webDir, Models: models, Roots: roots, ModelConfigured: configured, SearchConfigured: web.SearchEnabled(), SearchProvider: web.SearchProvider(), Model: native, Executors: executors, Discover: discover, Limits: limitSeconds(limits)}, db, engine)
+	engine := &workflow.Engine{Store: db, Executions: execution.New(db, filepath.Join(dataDir, "executions"), ""), NativeSessionRoot: filepath.Join(dataDir, "native-sessions"), AllowedRoots: roots, AllowedModels: models, Model: native, Runners: runners, Fallback: native, Adapters: native, Limits: limits, History: historyLimits, MaxParallelRuns: startupRuntime.MaxParallelRuns, Web: web, NativeProxy: web.ProxyURL(), Egress: egress}
+	if effectiveSettings, err := project.NewWithDefaults(db, startupRuntime).Settings(ctx); err == nil {
+		engine.ApplyRuntimePolicy(effectiveSettings.RuntimePolicy)
+	} else {
+		engine.ApplyRuntimePolicy(startupRuntime)
+	}
+	server, err := httpapi.New(httpapi.Config{Host: *listen, AuthFile: filepath.Join(dataDir, "auth.json"), WebDir: *webDir, Models: models, Roots: roots, ModelConfigured: configured, SearchConfigured: web.SearchEnabled(), SearchProvider: web.SearchProvider(), Model: native, Executors: executors, Discover: discover, DefaultRuntimePolicy: startupRuntime}, db, engine)
 	if err != nil {
 		return err
 	}

@@ -47,10 +47,12 @@
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: transparent;
+  box-shadow: none;
   text-align: left;
   cursor: pointer;
 }
-.member-card:hover {
+.member-card:hover:not(:disabled) {
+  border-color: transparent;
   background: var(--surface-2);
 }
 .member-info {
@@ -102,14 +104,14 @@
   margin: 0;
 }
 .editor-head .back-button {
-  border-color: transparent;
-  background: transparent;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
   color: var(--text-2);
-  padding-left: 6px;
-  padding-right: 6px;
+  font-size: 12.5px;
 }
 .editor-head .back-button:hover:not(:disabled) {
-  background: var(--surface-2);
   color: var(--text);
 }
 .secondary {
@@ -119,8 +121,7 @@
   display: grid;
   gap: 16px;
 }
-.member-editor label,
-.membership-form label {
+:where(.member-editor, .membership-form) label {
   display: grid;
   gap: 6px;
   color: var(--text);
@@ -177,8 +178,8 @@
 }
 .avatar-field {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  gap: 14px;
 }
 .avatar-preview {
   display: inline-flex;
@@ -187,7 +188,7 @@
 }
 .avatar-controls {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 .avatar-actions {
@@ -196,43 +197,49 @@
   align-items: center;
   gap: 8px;
 }
-/* One visible control; the native file input stays screen-reader-only. */
-.avatar-upload {
+/* Matched 32px button pair; native file input stays screen-reader-only. */
+label.avatar-upload,
+button.avatar-remove {
   display: inline-flex;
   align-items: center;
-  gap: 0;
+  justify-content: center;
+  gap: 6px;
   width: max-content;
-  min-height: 30px;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 72%, var(--border));
+  border-radius: 8px;
+  background: light-dark(
+    var(--surface),
+    color-mix(in srgb, var(--surface-2) 82%, var(--surface))
+  );
   color: var(--text);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
-.avatar-upload:hover {
+label.avatar-upload:hover {
   border-color: var(--border-strong);
-  background: var(--surface-2);
+  background: light-dark(var(--surface-2), var(--surface-3));
 }
-.avatar-upload:focus-within {
+label.avatar-upload:focus-within {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-.avatar-remove {
-  width: max-content;
-  min-height: 30px;
-  padding: 4px 10px;
-  border-color: transparent;
-  background: transparent;
+button.avatar-remove {
   color: var(--text-2);
-  font-size: 12px;
 }
-.avatar-remove:hover:not(:disabled) {
-  border-color: transparent;
-  background: var(--surface-2);
-  color: var(--text);
+button.avatar-remove:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+  background: var(--danger-bg);
+  color: var(--danger);
 }
 .cat-picker-wrap {
   display: grid;
@@ -322,6 +329,8 @@
 }
 .verify-row > button {
   flex-shrink: 0;
+  height: 36px;
+  min-height: 36px;
 }
 .verify-ok {
   margin: 0;

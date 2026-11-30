@@ -286,20 +286,19 @@ it("verifies the selected local CLI and exact model, with unsupported versions d
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "设置" }));
   await user.click(screen.getByRole("tab", { name: "服务" }));
-  expect(screen.getByText(/已安装不代表连接或模型可用/)).toBeInTheDocument();
+  await user.hover(screen.getByRole("button", { name: "查看服务运行说明" }));
+  expect(screen.getByRole("tooltip")).toHaveTextContent(
+    /已安装不代表模型连通/,
+  );
   await chooseOption(user, screen.getByLabelText("验证 CLI"), "codex");
   expect(
     screen.getByText(/说明：只读工具范围由 Cocogem 管理/),
   ).toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: "验证模型连接（可能产生用量）" }),
-  ).toBeEnabled();
+  expect(screen.getByRole("button", { name: "验证连接" })).toBeEnabled();
   expect(
     screen.getByLabelText("验证模型（留空使用 CLI 默认）"),
   ).not.toBeRequired();
-  await user.click(
-    screen.getByRole("button", { name: "验证模型连接（可能产生用量）" }),
-  );
+  await user.click(screen.getByRole("button", { name: "验证连接" }));
   await waitFor(() =>
     expect(fetcher).toHaveBeenCalledWith(
       "/api/v1/system/verify",
@@ -313,9 +312,7 @@ it("verifies the selected local CLI and exact model, with unsupported versions d
     screen.getByLabelText("验证模型（留空使用 CLI 默认）"),
     "chosen-model",
   );
-  await user.click(
-    screen.getByRole("button", { name: "验证模型连接（可能产生用量）" }),
-  );
+  await user.click(screen.getByRole("button", { name: "验证连接" }));
   await waitFor(() =>
     expect(fetcher).toHaveBeenCalledWith(
       "/api/v1/system/verify",
@@ -329,9 +326,7 @@ it("verifies the selected local CLI and exact model, with unsupported versions d
     await screen.findByText(/该 CLI 与模型上次已验证/),
   ).toBeInTheDocument();
   await chooseOption(user, screen.getByLabelText("验证 CLI"), "pi");
-  expect(
-    screen.getByRole("button", { name: "验证模型连接（可能产生用量）" }),
-  ).toBeDisabled();
+  expect(screen.getByRole("button", { name: "验证连接" })).toBeDisabled();
   expect(screen.getByText(/不支持：缺少安全工具模式/)).toBeInTheDocument();
 });
 

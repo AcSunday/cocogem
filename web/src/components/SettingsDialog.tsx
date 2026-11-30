@@ -25,6 +25,7 @@ import {
   errorText,
   executionPolicyRows,
   formatDateTime,
+  formatPolicySeconds,
   getLegacyPolicyNote,
   getPolicyNote,
   limitLabel,
@@ -37,15 +38,25 @@ import {
   CollaborationBudget,
   PermissionSettings,
 } from "./PermissionSettings";
-import type { ExecutionMode } from "../app/useGlobalSettings";
+import {
+  RUNTIME_POLICY_VERSION,
+  defaultRuntimePolicy,
+  isRuntimePolicyValid,
+  normalizeBudgetPolicy,
+  normalizeRuntimePolicy,
+  type ExecutionMode,
+  type RuntimePolicyFormValue,
+} from "../app/useGlobalSettings";
 import { AppearanceSelect, type Appearance } from "./AppearanceSelect";
 import { Icon, type IconName } from "./Icon";
+import { InfoTip } from "./InfoTip";
 import { Modal } from "./Modal";
 import { Select } from "./Select";
+import { ToggleSwitch } from "./ToggleSwitch";
 
 const cx = scoped(base, controls, layout, conversation, panels, settings);
 
-type SettingsTab =
+export type SettingsTab =
   | "appearance"
   | "members"
   | "collaboration"
@@ -57,14 +68,7 @@ type TrashItem = { thread: Thread; workspace_name: string };
 /** Only collaboration defaults; the permission is patched from its own page. */
 const editable = (settings: Settings): SettingsInput => ({
   default_coordinator_id: settings.default_coordinator_id ?? "",
-  collaboration_budget: {
-    auto_continuations: settings.collaboration_budget?.auto_continuations ?? 20,
-    parallel_branches: settings.collaboration_budget?.parallel_branches ?? 4,
-    writer_branches: settings.collaboration_budget?.writer_branches ?? 2,
-    fix_rounds: settings.collaboration_budget?.fix_rounds ?? 3,
-    no_progress_failures:
-      settings.collaboration_budget?.no_progress_failures ?? 2,
-  },
+  collaboration_budget: normalizeBudgetPolicy(settings.collaboration_budget),
 });
 
 export function SettingsDialog({
@@ -86,6 +90,7 @@ export function SettingsDialog({
   permissionError,
   permissionThreadID,
   permissionThreadTitle,
+  initialTab,
 }: {
   system: System;
   setSystem: (value: System) => void;
@@ -106,6 +111,7 @@ export function SettingsDialog({
   permissionError?: string;
   permissionThreadID?: string;
   permissionThreadTitle?: string;
+  initialTab?: SettingsTab;
 }) {
   useLanguage();
   const tabs: [SettingsTab, string, IconName][] = [];
@@ -118,7 +124,11 @@ export function SettingsDialog({
     tabs.push(["appearance", t("外观", "Appearance"), "appearance"]);
   tabs.push(["service", t("服务", "Service"), "settings"]);
   tabs.push(["trash", t("回收站", "Trash"), "trash"]);
-  const [tab, setTab] = useState<SettingsTab>(tabs[0][0]);
+  const resolvedInitialTab =
+    initialTab && tabs.some(([key]) => key === initialTab)
+      ? initialTab
+      : tabs[0][0];
+  const [tab, setTab] = useState<SettingsTab>(resolvedInitialTab);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const selectTab = (next: SettingsTab) => {
@@ -243,6 +253,8 @@ export function SettingsDialog({
                   system={system}
                   setSystem={setSystem}
                   lock={lock}
+                  settings={settings}
+                  saveSettings={saveSettings}
                 />
               )}
               {tab === key && key === "trash" && (
@@ -274,13 +286,17 @@ function AppearanceSettings({
       <h2 id="settings-appearance">{t("外观", "Appearance")}</h2>
       <p className={cx("muted")}>
         {t(
-          "这些偏好仅保存在当前浏览器中，可随时切换界面语言与主题模式。",
-          "These preferences are saved in your current browser. Switch language or theme anytime.",
+          "仅保存在当前浏览器，可随时切换。",
+          "Saved in this browser; switch anytime.",
         )}
       </p>
       <label className={cx("settings-appearance-select")}>
         {t("外观模式", "Appearance mode")}
-        <AppearanceSelect value={appearance} onChange={onChange} />
+        <AppearanceSelect
+          variant="field"
+          value={appearance}
+          onChange={onChange}
+        />
       </label>
       <label className={cx("settings-appearance-select")}>
         {t("界面语言", "Language")}
@@ -364,11 +380,11 @@ function CollaborationSettings({
         }}
       >
         <section className={cx("settings-section")}>
-          <h3>{t("默认分工", "Default coordination")}</h3>
+          <h3>{t("默认协调", "Default coordination")}</h3>
           <p>
             {t(
-              "新建会话和安排任务时默认由该成员协调（直接 @ 指定成员时以你的指定为准）。若默认协调者不在当前空间或已停用，会自动改用当前会话中的可用成员。",
-              "Used when creating conversations and coordinating tasks (explicit @mentions always take precedence). If the default coordinator is not in the current project or is disabled, an available member in the conversation is used instead.",
+              "未 @ 指定成员时由默认协调者统筹分工；若不在当前空间或已停用，自动改用会话内可用成员。",
+              "Coordinates tasks when no member is @mentioned; falls back to an active member if unavailable.",
             )}
           </p>
           <label>
@@ -383,15 +399,6 @@ function CollaborationSettings({
               {memberOptions(value.default_coordinator_id ?? "")}
             </Select>
           </label>
-        </section>
-        <section className={cx("settings-section")}>
-          <h3>{t("协作方式", "How collaboration works")}</h3>
-          <p>
-            {t(
-              "所有会话统一采用单一动态协作内核：你用 @ 指定的成员会直接执行，未指定时由协调者按需安排分工，无需手动选择固定流程。",
-              "All conversations run on a single dynamic collaboration kernel: members you @mention execute directly, and otherwise the coordinator assigns work as needed without rigid preset workflows.",
-            )}
-          </p>
           {error && (
             <p role="alert" className={cx("error")}>
               {error}
@@ -426,14 +433,411 @@ function CollaborationSettings({
   );
 }
 
+function RuntimePolicyForm({
+  settings,
+  saveSettings,
+  setSystem,
+}: {
+  settings?: Settings;
+  saveSettings: (value: SettingsInput) => Promise<Settings>;
+  setSystem: (value: System) => void;
+}) {
+  useLanguage();
+  const [value, setValue] = useState<RuntimePolicyFormValue>(() =>
+    normalizeRuntimePolicy(settings?.runtime_policy),
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    setValue(normalizeRuntimePolicy(settings?.runtime_policy));
+  }, [settings?.revision, settings?.runtime_policy]);
+
+  const invalid = !isRuntimePolicyValid(value);
+
+  const timeoutField = (
+    key:
+      | "first_response_timeout_seconds"
+      | "stall_timeout_seconds"
+      | "run_timeout_seconds"
+      | "step_timeout_seconds",
+    label: string,
+    min: number,
+    max: number,
+    defaultWhenEnabled: number,
+    disableLabel: string,
+  ) => {
+    const disabled = value[key] === 0;
+    const inputID = `runtime-${key}`;
+    return (
+      <div
+        className={cx("budget-field")}
+        data-unlimited={disabled ? "true" : undefined}
+      >
+        <div className={cx("budget-field-head")}>
+          <label htmlFor={inputID}>
+            {t(`${label}（秒）`, `${label} (s)`)}
+          </label>
+          <ToggleSwitch
+            compact
+            checked={disabled}
+            label={disableLabel}
+            ariaLabel={t(`${label}${disableLabel}`, `${disableLabel} ${label}`)}
+            onChange={(checked) => {
+              setSaved(false);
+              setValue((prev) => ({
+                ...prev,
+                [key]: checked ? 0 : defaultWhenEnabled,
+              }));
+            }}
+          />
+        </div>
+        <input
+          id={inputID}
+          type="number"
+          min={min}
+          max={max}
+          step={1}
+          disabled={disabled}
+          value={disabled ? "" : value[key]}
+          placeholder={disabled ? `∞ ${disableLabel}` : undefined}
+          onChange={(event) => {
+            setSaved(false);
+            setValue((prev) => ({
+              ...prev,
+              [key]: Number(event.target.value),
+            }));
+          }}
+        />
+        {!disabled && (
+          <span className={cx("budget-field-hint")}>
+            ≈ {formatPolicySeconds(value[key])}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <section className={cx("settings-section")}>
+      <h3>{t("执行限制", "Execution limits")}</h3>
+      <p>
+        {t(
+          "全局并发、重试、超时与历史窗口；保存后立即热生效，并优先于启动环境变量默认值。",
+          "Global concurrency, retries, timeouts, and fallback history; hot-reloads immediately and overrides startup env defaults.",
+        )}
+      </p>
+      <form
+        className={cx("settings-form")}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (saving || invalid) return;
+          setSaving(true);
+          setError("");
+          setSaved(false);
+          void saveSettings({
+            runtime_policy: {
+              ...value,
+              policy_version: RUNTIME_POLICY_VERSION,
+            },
+          })
+            .then(() => {
+              setSaved(true);
+              return api<System>("/api/v1/system")
+                .then(setSystem)
+                .catch(() => {});
+            })
+            .catch((failure) => setError(errorText(failure)))
+            .finally(() => setSaving(false));
+        }}
+      >
+        <div className={cx("budget-groups")}>
+          <section
+            className={cx("budget-group")}
+            aria-labelledby="runtime-group-scheduling"
+          >
+            <h4
+              id="runtime-group-scheduling"
+              className={cx("budget-group-title")}
+            >
+              {t("调度与重试", "Scheduling & retries")}
+            </h4>
+            <div className={cx("budget-fields-grid")}>
+              <div className={cx("budget-field")}>
+                <div className={cx("budget-field-head")}>
+                  <label htmlFor="runtime-max_parallel_runs">
+                    {t("跨会话最大并发协作数", "Max concurrent runs")}
+                  </label>
+                </div>
+                <input
+                  id="runtime-max_parallel_runs"
+                  type="number"
+                  min={1}
+                  max={32}
+                  step={1}
+                  value={value.max_parallel_runs}
+                  onChange={(event) => {
+                    setSaved(false);
+                    setValue((prev) => ({
+                      ...prev,
+                      max_parallel_runs: Number(event.target.value),
+                    }));
+                  }}
+                />
+              </div>
+              <div
+                className={cx("budget-field")}
+                data-unlimited={
+                  value.transient_retry_limit === 0 ? "true" : undefined
+                }
+              >
+                <div className={cx("budget-field-head")}>
+                  <label htmlFor="runtime-transient_retry_limit">
+                    {t("瞬态故障自动重试次数", "Transient retry limit")}
+                  </label>
+                  <ToggleSwitch
+                    compact
+                    checked={value.transient_retry_limit === 0}
+                    label={t("关闭", "Off")}
+                    ariaLabel={t(
+                      "关闭瞬态故障自动重试",
+                      "Disable transient retries",
+                    )}
+                    onChange={(checked) => {
+                      setSaved(false);
+                      setValue((prev) => ({
+                        ...prev,
+                        transient_retry_limit: checked
+                          ? 0
+                          : defaultRuntimePolicy.transient_retry_limit,
+                      }));
+                    }}
+                  />
+                </div>
+                <input
+                  id="runtime-transient_retry_limit"
+                  type="number"
+                  min={1}
+                  max={20}
+                  step={1}
+                  disabled={value.transient_retry_limit === 0}
+                  value={
+                    value.transient_retry_limit === 0
+                      ? ""
+                      : value.transient_retry_limit
+                  }
+                  placeholder={
+                    value.transient_retry_limit === 0
+                      ? t("已关闭", "Disabled")
+                      : undefined
+                  }
+                  onChange={(event) => {
+                    setSaved(false);
+                    setValue((prev) => ({
+                      ...prev,
+                      transient_retry_limit: Number(event.target.value),
+                    }));
+                  }}
+                />
+              </div>
+            </div>
+          </section>
+
+          <section
+            className={cx("budget-group")}
+            aria-labelledby="runtime-group-timeouts"
+          >
+            <h4
+              id="runtime-group-timeouts"
+              className={cx("budget-group-title")}
+            >
+              {t("超时与卡死检测", "Timeouts & stall detection")}
+            </h4>
+            <div className={cx("budget-fields-grid")}>
+              {timeoutField(
+                "first_response_timeout_seconds",
+                t("首个有效响应超时", "First response timeout"),
+                10,
+                86400,
+                defaultRuntimePolicy.first_response_timeout_seconds,
+                t("关闭", "Off"),
+              )}
+              {timeoutField(
+                "stall_timeout_seconds",
+                t("无进展卡死检测", "Stall detection timeout"),
+                30,
+                86400,
+                defaultRuntimePolicy.stall_timeout_seconds,
+                t("关闭", "Off"),
+              )}
+              <div className={cx("budget-field")}>
+                <div className={cx("budget-field-head")}>
+                  <label htmlFor="runtime-stall_action">
+                    {t("卡死处理动作", "Stall action")}
+                  </label>
+                </div>
+                <Select
+                  aria-label={t("卡死处理动作", "Stall action")}
+                  value={value.stall_action}
+                  disabled={value.stall_timeout_seconds === 0}
+                  onChange={(selected) => {
+                    setSaved(false);
+                    setValue((prev) => ({
+                      ...prev,
+                      stall_action: selected === "stop" ? "stop" : "warn",
+                    }));
+                  }}
+                >
+                  <option value="warn">
+                    {t("仅提示（warn）", "Warn only (warn)")}
+                  </option>
+                  <option value="stop">
+                    {t("超时停止（stop）", "Stop run (stop)")}
+                  </option>
+                </Select>
+              </div>
+              {timeoutField(
+                "run_timeout_seconds",
+                t("单次协作总超时", "Overall run timeout"),
+                60,
+                604800,
+                3600,
+                t("不限制", "Unlimited"),
+              )}
+              {timeoutField(
+                "step_timeout_seconds",
+                t("单步执行总超时", "Per-step timeout"),
+                30,
+                604800,
+                1800,
+                t("不限制", "Unlimited"),
+              )}
+            </div>
+          </section>
+
+          <section
+            className={cx("budget-group")}
+            aria-labelledby="runtime-group-history"
+          >
+            <h4
+              id="runtime-group-history"
+              className={cx("budget-group-title heading-with-tip")}
+            >
+              {t("历史消息兜底", "Fallback inline history")}
+              <InfoTip
+                label={t("查看历史消息兜底说明", "Fallback history details")}
+                content={t(
+                  "仅在成员未单独配置上下文预算时生效，用于限制默认内联的最近消息条数与 Token 上限；更早的消息仍可通过归档工具按需查阅。",
+                  "Used only when a member has no custom context budget to cap inlined recent messages and tokens; older messages remain accessible via archive tools.",
+                )}
+              />
+            </h4>
+            <div className={cx("budget-fields-grid")}>
+              <div className={cx("budget-field")}>
+                <div className={cx("budget-field-head")}>
+                  <label htmlFor="runtime-history_messages">
+                    {t("默认内联历史条数", "Default history messages")}
+                  </label>
+                </div>
+                <input
+                  id="runtime-history_messages"
+                  type="number"
+                  min={1}
+                  max={2000}
+                  step={1}
+                  value={value.history_messages}
+                  onChange={(event) => {
+                    setSaved(false);
+                    setValue((prev) => ({
+                      ...prev,
+                      history_messages: Number(event.target.value),
+                    }));
+                  }}
+                />
+              </div>
+              <div className={cx("budget-field")}>
+                <div className={cx("budget-field-head")}>
+                  <label htmlFor="runtime-history_tokens">
+                    {t("默认内联历史 Tokens", "Default history tokens")}
+                  </label>
+                </div>
+                <input
+                  id="runtime-history_tokens"
+                  type="number"
+                  min={1024}
+                  max={2000000}
+                  step={1}
+                  value={value.history_tokens}
+                  onChange={(event) => {
+                    setSaved(false);
+                    setValue((prev) => ({
+                      ...prev,
+                      history_tokens: Number(event.target.value),
+                    }));
+                  }}
+                />
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {invalid && (
+          <p className={cx("error")} role="alert">
+            {t(
+              "请检查各项执行限制是否在合法整数范围内。",
+              "Please ensure all execution limits are valid integers within allowed ranges.",
+            )}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className={cx("error")}>
+            {error}
+          </p>
+        )}
+        {saved && (
+          <p role="status">
+            {t(
+              "执行限制已保存并立即生效（超时策略将用于后续新协作）。",
+              "Execution limits saved and applied immediately (timeout policy applies to new runs).",
+            )}
+          </p>
+        )}
+        <div className={cx("form-actions")}>
+          <button
+            type="button"
+            className={cx("budget-reset-btn")}
+            onClick={() => {
+              setSaved(false);
+              setValue(normalizeRuntimePolicy());
+            }}
+          >
+            <Icon name="refresh" size={13} />
+            {t("恢复推荐默认值", "Restore recommended defaults")}
+          </button>
+          <button className={cx("primary")} disabled={saving || invalid}>
+            {saving
+              ? t("保存中…", "Saving…")
+              : t("保存执行限制", "Save execution limits")}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
 function ServiceSettings({
   system,
   setSystem,
   lock,
+  settings,
+  saveSettings,
 }: {
   system: System;
   setSystem: (value: System) => void;
   lock: () => Promise<void>;
+  settings?: Settings;
+  saveSettings?: (value: SettingsInput) => Promise<Settings>;
 }) {
   useLanguage();
   const [executor, setExecutor] = useState(
@@ -451,16 +855,25 @@ function ServiceSettings({
   return (
     <>
       <section className={cx("settings-section")}>
-        <h3>{t("服务状态", "Service status")}</h3>
+        <h3 className={cx("heading-with-tip")}>
+          {t("服务状态", "Service status")}
+          <InfoTip
+            label={t("查看服务运行说明", "Service details")}
+            content={t(
+              "成员直接调用本机安装的 Claude、Codex、Antigravity (agy)、Pi 或 OpenCode CLI，复用你本机已配置的模型与登录认证，网页端不保存密钥。已安装不代表模型连通，可在下方「验证连接」测试。",
+              "Members invoke locally installed Claude, Codex, Antigravity (agy), Pi, or OpenCode CLIs using your local model and auth setup; the web UI never stores credentials. Installed does not guarantee connectivity — use Verify connection below.",
+            )}
+          />
+        </h3>
         <p>
           {t(
-            "成员直接调用本机安装的 Claude、Codex、Antigravity (agy)、Pi 或 OpenCode CLI，复用你本机已配置好的模型与登录认证，网页端不会读取或保存你的密钥。",
-            "Members invoke your locally installed Claude, Codex, Antigravity (agy), Pi, or OpenCode CLI, reusing your local model, provider, and auth configuration. The web UI never reads or stores your credentials.",
+            "复用本机已安装的 CLI 与登录配置，网页端不保存密钥。",
+            "Reuses your local CLIs and login credentials; the web UI stores no keys.",
           )}
         </p>
         <div className={cx("settings-grid")}>
           <div className={cx("settings-card")}>
-            <h4>{t("执行限制", "Execution limits")}</h4>
+            <h4>{t("当前生效限制", "Active limits")}</h4>
             <ul>
               {Object.entries(system.limits ?? {})
                 .map(
@@ -472,13 +885,13 @@ function ServiceSettings({
                 ))}
               <li>
                 {t(
-                  "同一时间处理一轮协作，其余按顺序排队；可停止当前协作。",
-                  "Processes one collaboration round at a time and queues additional runs in order; active runs can be stopped anytime.",
+                  "超出并发上限自动排队，可随时停止。",
+                  "Extra runs queue automatically; stop anytime.",
                 )}
               </li>
             </ul>
           </div>
-          <div className={cx("settings-card")}>
+          <div className={cx("settings-card settings-card-wide")}>
             <h4>{t("本机 CLI", "Local CLIs")}</h4>
             <div className={cx("service-executors")}>
               {system.executors?.map((item) => {
@@ -579,12 +992,12 @@ function ServiceSettings({
             <p className={cx("muted")}>
               {system.search_status === "configured"
                 ? t(
-                    "搜索查询会通过网络发送给搜索服务。",
-                    "Search queries are sent over the network to the configured search provider.",
+                    "查询会发送给已配置的搜索服务。",
+                    "Queries are sent to the configured search provider.",
                   )
                 : t(
                     "搜索不可用时仍可读取公开 URL 和本地资料。",
-                    "When search is unavailable, members can still read public URLs and local files.",
+                    "Members can still read public URLs and local files.",
                   )}
             </p>
           </div>
@@ -596,19 +1009,20 @@ function ServiceSettings({
             </pre>
           </div>
         </div>
-        <p className={cx("muted")}>
-          {t(
-            "实际执行时会通过 CLI 将问题与相关片段发送给模型服务；已安装不代表连接或模型可用，可在下方验证。",
-            "During execution, prompts and relevant file snippets are sent to the model provider via the CLI. Installed does not guarantee an active connection or model.",
-          )}
-        </p>
       </section>
+      {saveSettings && (
+        <RuntimePolicyForm
+          settings={settings}
+          saveSettings={saveSettings}
+          setSystem={setSystem}
+        />
+      )}
       <section className={cx("settings-section")}>
         <h3>{t("验证连接", "Verify connection")}</h3>
         <p>
           {t(
-            "测试所选 CLI 与模型能否正常连通；模型留空时使用该 CLI 的默认模型。验证会发起一次极短请求，可能产生少量用量。",
-            "Test whether the selected CLI and model can connect; leave model blank to use the CLI's default model. Verification sends a short test request and may use a small number of tokens.",
+            "发送极短测试请求检查 CLI 连通性，模型留空则测默认模型（可能产生少量用量）。",
+            "Send a brief test request to verify connectivity; leave model blank for the CLI default (may use a few tokens).",
           )}
         </p>
         <form
@@ -679,10 +1093,7 @@ function ServiceSettings({
             <button className={cx("primary")} disabled={verifying || !runnable}>
               {verifying
                 ? t("正在验证…", "Verifying…")
-                : t(
-                    "验证模型连接（可能产生用量）",
-                    "Verify model connection (may use tokens)",
-                  )}
+                : t("验证连接", "Verify connection")}
             </button>
           </div>
         </form>
@@ -879,8 +1290,8 @@ function TrashSettings({
           <h3>{t("保留周期", "Retention period")}</h3>
           <p className={cx("muted")}>
             {t(
-              "保存后会同步重算回收站中会话的清理时间；之后删除的会话也使用新周期。",
-              "Saving recalculates the auto-purge time for items currently in the trash; newly deleted conversations will also use this retention period.",
+              "保存后会同步重算回收站内已有会话的清理时间。",
+              "Saving recalculates auto-purge times for items in the trash.",
             )}
           </p>
           <form
@@ -945,8 +1356,8 @@ function TrashSettings({
         <h3>{t("回收站", "Trash")}</h3>
         <p>
           {t(
-            `删除的会话会在这里保留 ${settings?.retention_days ?? 7} 天。可多选或全选后批量恢复、永久删除；恢复后回到原工作空间。永久删除会立即移除消息、协作记录、来源和产物，无法恢复。`,
-            `Deleted conversations are kept here for ${settings?.retention_days ?? 7} days. Select items to restore them to their original project or delete them permanently. Permanent deletion immediately removes messages, run logs, sources, and deliverables and cannot be undone.`,
+            `已删除的会话保留 ${settings?.retention_days ?? 7} 天，可批量恢复；永久删除无法撤销。`,
+            `Deleted conversations stay here for ${settings?.retention_days ?? 7} days; restore in bulk or delete permanently.`,
           )}
         </p>
         {loading && (
@@ -988,7 +1399,7 @@ function TrashSettings({
               <div className={cx("trash-actions trash-bulk-actions")}>
                 <button
                   type="button"
-                  className={cx("ghost small")}
+                  className={cx("small")}
                   disabled={!selectedCount || !!busy || loading}
                   onClick={() => void restoreSelected()}
                 >

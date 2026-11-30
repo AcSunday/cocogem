@@ -4,12 +4,17 @@ select,
 textarea {
   min-width: 0;
   min-height: 36px;
-  padding: 7px 12px;
+  padding: 6px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
   font-size: 14px;
+  line-height: 1.4;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+select {
+  height: 36px;
 }
 input:hover,
 select:hover,
@@ -28,12 +33,288 @@ textarea {
   line-height: 1.65;
 }
 input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
   min-height: 0;
   width: 16px;
   height: 16px;
+  padding: 0;
   margin: 2px 0 0;
-  accent-color: var(--accent);
+  border: 1.5px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface);
   flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+input[type="checkbox"]::before {
+  content: "";
+  width: 9px;
+  height: 5px;
+  margin-top: -2px;
+  border-left: 2px solid #ffffff;
+  border-bottom: 2px solid #ffffff;
+  transform: rotate(-45deg) scale(0);
+  opacity: 0;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.12s ease;
+}
+input[type="checkbox"]:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+input[type="checkbox"]:checked::before {
+  transform: rotate(-45deg) scale(1);
+  opacity: 1;
+}
+input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Tactile animated on/off toggle switch (budget limits, timeouts, member status). */
+label.toggle-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  user-select: none;
+  cursor: pointer;
+  flex-shrink: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+label.toggle-switch.compact {
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+label.toggle-switch.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+label.toggle-switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.toggle-label {
+  white-space: nowrap;
+  color: var(--text);
+  transition: color 0.16s ease;
+}
+label.toggle-switch.compact .toggle-label {
+  color: var(--text-3);
+}
+label.toggle-switch.compact:hover:not(.disabled) .toggle-label {
+  color: var(--text-2);
+}
+label.toggle-switch.compact[data-checked="true"] .toggle-label {
+  color: var(--accent-text);
+}
+
+/* Unified horizontal status switch row (global member & workspace member). */
+.status-toggle-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+}
+.status-toggle-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.status-toggle-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.4;
+}
+.status-toggle-copy small {
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+.toggle-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 34px;
+  height: 20px;
+  padding: 2px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-3);
+  box-shadow: inset 0 1px 2px light-dark(rgba(15, 23, 42, 0.1), rgba(0, 0, 0, 0.35));
+  transition:
+    background-color 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.toggle-switch.compact .toggle-track {
+  width: 30px;
+  height: 17px;
+  padding: 2px;
+}
+.toggle-switch:hover:not(.disabled) .toggle-track {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+}
+.toggle-switch[data-checked="true"] .toggle-track {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 0 12px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.toggle-switch:has(input:focus-visible) .toggle-track {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.toggle-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-full);
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transform: translateX(0);
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.14s ease;
+}
+.toggle-switch.compact .toggle-thumb {
+  width: 11px;
+  height: 11px;
+}
+.toggle-switch[data-checked="true"] .toggle-thumb {
+  transform: translateX(14px);
+}
+.toggle-switch.compact[data-checked="true"] .toggle-thumb {
+  transform: translateX(13px);
+}
+.toggle-switch:not(.disabled):active .toggle-thumb {
+  width: 17px;
+}
+.toggle-switch.compact:not(.disabled):active .toggle-thumb {
+  width: 14px;
+}
+.toggle-switch[data-checked="true"]:not(.disabled):active .toggle-thumb {
+  transform: translateX(11px);
+}
+.toggle-switch.compact[data-checked="true"]:not(.disabled):active .toggle-thumb {
+  transform: translateX(10px);
+}
+
+/* Subtle circular "?" badge + elevated top-layer popover for detailed hints. */
+button.info-tip-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--surface-3) 65%, transparent);
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  flex-shrink: 0;
+  vertical-align: middle;
+  cursor: help;
+  transition:
+    color 0.14s ease,
+    border-color 0.14s ease,
+    background-color 0.14s ease,
+    transform 0.14s ease;
+}
+button.info-tip-trigger:hover,
+button.info-tip-trigger:focus-visible,
+button.info-tip-trigger[data-open="true"] {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+button.info-tip-trigger:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.heading-with-tip,
+.field-label-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.field-label-tip > label {
+  min-width: 0;
+}
+.info-tip-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 10px 12px;
+  max-width: min(296px, calc(100vw - 16px));
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--surface) 94%, var(--surface-2));
+  color: var(--text-2);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.6;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  z-index: 1000;
+  animation: info-tip-in 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes info-tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toggle-track,
+  .toggle-thumb,
+  .toggle-label,
+  button.info-tip-trigger,
+  input[type="checkbox"],
+  input[type="checkbox"]::before {
+    transition-duration: 0.01ms;
+  }
+  .info-tip-popover {
+    animation-duration: 0.01ms;
+  }
 }
 ::placeholder {
   color: var(--text-3);
@@ -419,12 +700,16 @@ small,
 
 .markdown .inline-file-link {
   display: inline;
+  min-height: 0;
   padding: 0;
   margin: 0;
   border: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--accent-text);
   font: inherit;
+  line-height: inherit;
+  white-space: normal;
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;

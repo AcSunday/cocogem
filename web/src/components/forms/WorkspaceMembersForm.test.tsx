@@ -68,7 +68,10 @@ it("keeps full member names accessible and supports keyboard selection", async (
   await user.keyboard("{Enter}");
   expect(target).toHaveAttribute("aria-pressed", "true");
   // The selected member shows relationship state only, never a tool intersection.
-  expect(screen.getByText(/成员的工具与命令边界由设置中的全局权限决定。移出/)).toBeVisible();
+  await user.hover(screen.getByRole("button", { name: "查看工作空间成员说明" }));
+  expect(screen.getByRole("tooltip")).toHaveTextContent(
+    /成员的工具与命令边界由「设置 → 权限」统一决定/,
+  );
   expect(screen.queryByText(/当前实际生效/)).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "first (@first) · 可加入" }))
     .toHaveAttribute("aria-pressed", "false");
@@ -109,19 +112,21 @@ it("only shows workspace membership state without tool grants", async () => {
   expect(screen.queryByLabelText("执行 CLI")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("模型（留空使用 CLI 默认）")).not.toBeInTheDocument();
   expect(
-    screen.queryByText("在所有工作空间停用此成员"),
+    screen.queryByText("在所有工作空间启用此成员"),
   ).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "＋ 新成员" })).not.toBeInTheDocument();
-  expect(screen.getByText(/全局档案请到设置/)).toBeVisible();
   // A5/D04: no workspace tool checkboxes and no effective tool intersection.
   expect(screen.queryByText("本工作空间权限")).not.toBeInTheDocument();
   expect(screen.queryByText(/当前实际生效/)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/^web_search/)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/^read_file/)).not.toBeInTheDocument();
   expect(screen.queryByText("全局未允许")).not.toBeInTheDocument();
-  expect(screen.getByText(/成员的工具与命令边界由设置中的全局权限决定。移出/)).toBeVisible();
 
   const user = userEvent.setup();
+  await user.hover(screen.getByRole("button", { name: "查看工作空间成员说明" }));
+  expect(screen.getByRole("tooltip")).toHaveTextContent(
+    /编辑全局档案请前往「设置 → 成员」/,
+  );
   await user.click(screen.getByLabelText("在本工作空间启用"));
   await user.click(screen.getByRole("button", { name: "保存本空间设置" }));
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());

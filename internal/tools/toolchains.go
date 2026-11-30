@@ -7,7 +7,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
+	"time"
 )
 
 // Test toolchains accepted by the host.// Test toolchains accepted by the host. "auto" picks the first toolchain whose
@@ -195,9 +197,9 @@ type toolchainSpec struct {
 }
 
 // resolveTestToolchain maps one validated input onto a real toolchain.
-func resolveTestToolchain(ctx context.Context, toolchain, target, filter string, temp string) (toolchainSpec, error) {
+func resolveTestToolchain(ctx context.Context, toolchain, root, target, filter string, temp string) (toolchainSpec, error) {
 	if toolchain == ToolchainGo {
-		return resolveGoToolchain(ctx, temp)
+		return resolveGoToolchain(ctx, root, temp)
 	}
 	if toolchain == ToolchainNPM || toolchain == ToolchainPNPM || toolchain == ToolchainYarn {
 		return resolveNodeToolchain(ctx, toolchain, target, filter, temp)
@@ -211,12 +213,127 @@ func resolveTestToolchain(ctx context.Context, toolchain, target, filter string,
 	return toolchainSpec{}, errors.New("unsupported toolchain")
 }
 
-func resolveGoToolchain(ctx context.Context, temp string) (toolchainSpec, error) {
+func resolveHostGoModCache(ctx context.Context, goPath string) string {
+	candidates := []string{}
+	if envMod := strings.TrimSpace(os.Getenv("GOMODCACHE")); envMod != "" {
+		candidates = append(candidates, envMod)
+	}
+	if envGoPath := strings.TrimSpace(os.Getenv("GOPATH")); envGoPath != "" {
+		for _, entry := range filepath.SplitList(envGoPath) {
+			if strings.TrimSpace(entry) != "" {
+				candidates = append(candidates, filepath.Join(strings.TrimSpace(entry), "pkg", "mod"))
+			}
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		candidates = append(candidates, filepath.Join(home, "go", "pkg", "mod"))
+	}
+	for _, candidate := range candidates {
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			return filepath.Clean(candidate)
+		}
+	}
+	// Fallback: ask `go env GOMODCACHE` with Go's own user config (timeout-bounded,
+	// offline) when the user configured GOMODCACHE in `go env -w` rather than env vars.
+	queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(queryCtx, goPath, "env", "GOMODCACHE").Output()
+	if err == nil {
+		if candidate := strings.TrimSpace(string(out)); candidate != "" {
+			if info, statErr := os.Stat(candidate); statErr == nil && info.IsDir() {
+				return filepath.Clean(candidate)
+			}
+		}
+	}
+	return ""
+}
+
+// resolveCachedGoToolchain checks go.mod inside projectRoot for a `toolchain` or
+// `go` version directive and returns a matching already-downloaded toolchain
+// GOROOT inside modcache (pure filesystem lookup, zero network).
+func resolveCachedGoToolchain(projectRoot, modcache string) string {
+	if projectRoot == "" || modcache == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(projectRoot, "go.mod"))
+	if err != nil {
+		return ""
+	}
+	var wantToolchain, wantGo string
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		switch fields[0] {
+		case "toolchain":
+			if strings.HasPrefix(fields[1], "go") {
+				wantToolchain = fields[1]
+			}
+		case "go":
+			wantGo = "go" + fields[1]
+		}
+	}
+	targets := []string{}
+	if wantToolchain != "" {
+		targets = append(targets, wantToolchain)
+	}
+	if wantGo != "" && wantGo != wantToolchain {
+		targets = append(targets, wantGo)
+	}
+	if len(targets) == 0 {
+		return ""
+	}
+	orgDir := filepath.Join(modcache, "golang.org")
+	entries, err := os.ReadDir(orgDir)
+	if err != nil {
+		return ""
+	}
+	suffix := "." + runtime.GOOS + "-" + runtime.GOARCH
+	for _, want := range targets {
+		needle := "-" + want + suffix
+		prefix := "-" + want + "."
+		// Prefer exact version match, then latest patch match for `go X.Y` directives.
+		best := ""
+		for _, entry := range entries {
+			name := entry.Name()
+			if !entry.IsDir() || !strings.HasPrefix(name, "toolchain@") || !strings.HasSuffix(name, suffix) {
+				continue
+			}
+			if strings.Contains(name, needle) {
+				candidate := filepath.Join(orgDir, name)
+				if isExecutableFile(filepath.Join(candidate, "bin", "go")) {
+					return candidate
+				}
+			}
+			if strings.Contains(name, prefix) && name > best {
+				candidate := filepath.Join(orgDir, name)
+				if isExecutableFile(filepath.Join(candidate, "bin", "go")) {
+					best = name
+				}
+			}
+		}
+		if best != "" {
+			return filepath.Join(orgDir, best)
+		}
+	}
+	return ""
+}
+
+func resolveGoToolchain(ctx context.Context, root, temp string) (toolchainSpec, error) {
 	goPath, err := exec.LookPath("go")
 	if err != nil {
 		return toolchainSpec{}, errors.New("go toolchain is unavailable")
 	}
 	goroot, modcache := queryGoEnv(ctx, goPath, temp)
+	if info, statErr := os.Stat(modcache); modcache == "" || statErr != nil || !info.IsDir() {
+		if hostMod := resolveHostGoModCache(ctx, goPath); hostMod != "" {
+			modcache = hostMod
+		}
+	}
+	if cachedRoot := resolveCachedGoToolchain(root, modcache); cachedRoot != "" {
+		goroot = cachedRoot
+	}
 	goBin := resolveExecutable(goPath)
 	if goroot != "" {
 		if candidate := filepath.Join(goroot, "bin", "go"); isExecutableFile(candidate) {

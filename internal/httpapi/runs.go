@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -120,7 +121,11 @@ func (s *Server) queueRunInTx(tx *store.Tx, th w.Thread, in w.RunInput, route w.
 		if err != nil {
 			return err
 		}
-		if len(active) >= workflow.MaxActiveRuns {
+		maxActive := workflow.MaxActiveRuns
+		if s.engine != nil {
+			maxActive = s.engine.MaxActiveRunsLimit()
+		}
+		if len(active) >= maxActive {
 			return &RequestError{429, "queue_full", "执行队列已满"}
 		}
 		if slices.ContainsFunc(active, func(r w.Run) bool { return r.ThreadID == th.ID }) {
@@ -134,7 +139,7 @@ func (s *Server) queueRunInTx(tx *store.Tx, th w.Thread, in w.RunInput, route w.
 		writeBranch := ws.Root != "" && !in.PlanOnly && len(in.Targets) <= 1 && th.TaskID != ""
 		var policy *w.ExecutionPolicy
 		if s.engine != nil {
-			limits := s.engine.Limits
+			limits := s.engine.EffectiveLimits()
 			policy = &w.ExecutionPolicy{RunTimeout: limits.RunTimeout, StepTimeout: limits.StepTimeout, FirstResponse: limits.FirstResponse, Stall: limits.Stall, StallAction: limits.StallAction}
 		}
 		// A new run is explicitly under the delivery contract from acceptance,
@@ -165,8 +170,8 @@ func (s *Server) queueRunInTx(tx *store.Tx, th w.Thread, in w.RunInput, route w.
 				th.AgentIDs = append(th.AgentIDs, a.ID)
 			}
 		}
-		if len(th.AgentIDs) > 10 {
-			return errors.New("会话不能超过十个成员")
+		if len(th.AgentIDs) > w.MaxThreadMembers {
+			return fmt.Errorf("会话不能超过 %d 个成员", w.MaxThreadMembers)
 		}
 		for _, a := range agents {
 			if !a.Disabled && slices.Contains(th.AgentIDs, a.ID) && !slices.ContainsFunc(run.Agents, func(x w.Agent) bool { return x.ID == a.ID }) {
@@ -190,8 +195,14 @@ func (s *Server) queueRunInTx(tx *store.Tx, th w.Thread, in w.RunInput, route w.
 				return err
 			}
 			run.TaskID, run.TaskRevision, run.BudgetAccountID = task.Task.ID, task.Task.CurrentRevision, task.Budget.ID
+			copied := w.NormalizeBudgetPolicy(task.Budget.Policy)
+			run.CollaborationPolicy = &copied
 		} else {
 			run.TaskIntake = true
+			if settings, settingsErr := tx.Settings(); settingsErr == nil {
+				copied := w.NormalizeBudgetPolicy(settings.CollaborationBudget)
+				run.CollaborationPolicy = &copied
+			}
 		}
 		run.PolicyVersion = 1
 		if err := s.projects.EnsureRunAuthorization(tx, &run, messageID); err != nil {

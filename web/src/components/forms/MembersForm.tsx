@@ -25,8 +25,10 @@ import { Avatar, memberImage } from "../Avatar";
 import { CatPortrait } from "../CatSprite";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Icon } from "../Icon";
+import { InfoTip } from "../InfoTip";
 import { Modal } from "../Modal";
 import { Select } from "../Select";
+import { ToggleSwitch } from "../ToggleSwitch";
 
 const cx = scoped(
   base,
@@ -609,8 +611,8 @@ function MemberEditor({
           {catalog && (
             <p className={cx("member-note")}>
               {t(
-                "档案在所有工作空间共享；是否加入、是否启用按工作空间管理，执行边界由全局权限设置决定。",
-                "Profiles are shared across all projects; joining and enabling are managed per project, while tool boundaries follow global permission settings.",
+                "档案跨工作空间共享，各空间可单独控制启用。",
+                "Profiles are shared across projects; enable per project.",
               )}
             </p>
           )}
@@ -626,6 +628,10 @@ function MemberEditor({
             id={field("handle")}
             required
             pattern="[a-z][a-z0-9-]{1,31}"
+            placeholder={t(
+              "小写字母、数字或连字符，用于 @ 提及",
+              "Lowercase letters, numbers, or hyphens for @mentions",
+            )}
             title={t(
               "以小写字母开头，只能包含小写字母、数字或连字符，长度为 2–32。",
               "Start with a lowercase letter; use only lowercase letters, numbers, or hyphens (2–32 characters).",
@@ -667,16 +673,17 @@ function MemberEditor({
               />
             </>
           )}
-          <span className={cx("field-label")}>{t("头像与猫猫形象", "Avatar & Cat Persona")}</span>
+          <span className={cx("field-label heading-with-tip")}>
+            {t("头像与猫猫形象", "Avatar & Cat Persona")}
+            <InfoTip
+              label={t("查看头像与猫猫形象说明", "Avatar & cat persona details")}
+              content={t(
+                "内置 10 只猫猫形象与猫猫研发室联动，每只仅可由一位成员使用；也可上传自定义 PNG/JPEG（最大 512 KiB、2048×2048 像素），留空显示名称首字。",
+                "10 built-in pixel cats sync with Cat Studio (one member per cat). You may also upload a custom PNG/JPEG (up to 512 KiB, 2048×2048 px), or leave blank for initials.",
+              )}
+            />
+          </span>
           <div className={cx("cat-picker-wrap")}>
-            <div className={cx("cat-picker-head")}>
-              <span>
-                {t(
-                  "内置 10 只猫猫形象（头像与猫猫研发室联动，每只猫猫仅可由一位成员使用）",
-                  "10 built-in pixel cats (linked to Cat Studio; each cat can only be held by one member)",
-                )}
-              </span>
-            </div>
             <div
               className={cx("cat-picker")}
               role="group"
@@ -766,12 +773,6 @@ function MemberEditor({
                   </button>
                 )}
               </div>
-              <small>
-                {t(
-                  "也可上传自定义 PNG/JPEG（最大 512 KiB、2048×2048 像素）；留空显示名称首字。",
-                  "Or upload a custom PNG/JPEG (up to 512 KiB and 2048×2048 px); leave blank for initials.",
-                )}
-              </small>
               {avatarError && (
                 <p role="alert" className={cx("error")}>
                   {avatarError}
@@ -863,15 +864,18 @@ function MemberEditor({
                 : t("验证模型连接", "Verify connection")}
             </button>
           </div>
-          <small>
-            {t(
-              "验证会复用本机 CLI 的供应商与登录配置，不需要额外登录或密钥；模型留空时按 CLI 默认模型验证。",
-              "Verification reuses your local CLI's provider and login configuration without extra keys; leaving model blank verifies the CLI's default model.",
-            )}
-          </small>
-          <label htmlFor={field("context")}>
-            {t("上下文预算（tokens）", "Context budget (tokens)")}
-          </label>
+          <div className={cx("field-label-tip")}>
+            <label htmlFor={field("context")}>
+              {t("上下文预算（tokens）", "Context budget (tokens)")}
+            </label>
+            <InfoTip
+              label={t("查看上下文预算说明", "Context budget details")}
+              content={t(
+                "留空时由所选 CLI 按其默认上下文窗口处理；填写 token 数后，会按该值限制发给此成员的单次输入大小。",
+                "Leave blank to use the CLI's default context window; enter a token count to cap the initial prompt size sent to this member.",
+              )}
+            />
+          </div>
           <input
             id={field("context")}
             type="number"
@@ -887,18 +891,11 @@ function MemberEditor({
                   )
                 : t("跟随执行 CLI 默认", "Follow CLI default")
             }
-            aria-describedby={field("context-hint")}
             onChange={(event) => {
               setSaved(false);
               setContextSize(event.target.value);
             }}
           />
-          <small id={field("context-hint")}>
-            {t(
-              "留空时由所选 CLI 按其默认上下文窗口处理；填写 token 数后，会按该值限制发给此成员的单次输入大小。",
-              "Leave blank to use the CLI's default context window; enter a token count to cap the initial prompt size sent to this member.",
-            )}
-          </small>
           <label htmlFor={field("thinking")}>
             {t("思考等级（留空保持 CLI 默认）", "Thinking level (leave blank for CLI default)")}
           </label>
@@ -927,32 +924,25 @@ function MemberEditor({
               </option>
             ))}
           </Select>
-          <small>
-            {value.executor === "opencode"
-              ? variantLoading
-                ? t(
-                    "正在读取当前模型支持的思考级别…",
-                    "Loading supported thinking levels for this model…",
-                  )
-                : variantError
+          {value.executor === "opencode" &&
+            (variantLoading || variantError || !levels.length) && (
+              <small>
+                {variantLoading
                   ? t(
-                      `无法读取思考级别：${variantError}`,
-                      `Could not load thinking levels: ${variantError}`,
+                      "正在读取当前模型支持的思考级别…",
+                      "Loading supported thinking levels for this model…",
                     )
-                  : levels.length
+                  : variantError
                     ? t(
-                        "按当前模型提供的变体选择，留空沿用本机或模型标识中的配置。",
-                        "Choose from variants supported by this model, or leave blank to use your local configuration.",
+                        `无法读取思考级别：${variantError}`,
+                        `Could not load thinking levels: ${variantError}`,
                       )
                     : t(
                         "当前模型未声明可选思考变体，沿用本机配置。",
                         "This model declares no thinking variants; using local configuration.",
-                      )
-              : t(
-                  "留空时沿用 CLI 已有的思考等级配置。",
-                  "Leave blank to keep the CLI's existing thinking level setting.",
-                )}
-          </small>
+                      )}
+              </small>
+            )}
           {verified && (
             <p role="status" className={cx("verify-ok")}>
               {t(
@@ -968,25 +958,41 @@ function MemberEditor({
           )}
         </section>
         <section className={cx("member-section")}>
-          <legend>
+          <h3>
             {catalog ? t("启用状态", "Status") : t("成员状态", "Member status")}
-          </legend>
-          <label className={cx("check-label")}>
-            <input
-              type="checkbox"
-              checked={value.disabled}
-              onChange={(event) => update({ disabled: event.target.checked })}
+          </h3>
+          <div className={cx("status-toggle-card")}>
+            <div className={cx("status-toggle-copy")}>
+              <strong>
+                {catalog
+                  ? t("在所有工作空间启用此成员", "Enable across all projects")
+                  : t("启用此成员", "Enable this member")}
+              </strong>
+              <small>
+                {!value.disabled
+                  ? t(
+                      "已启用 · 可在工作空间中参与会话与任务",
+                      "Active · Available for conversations and tasks",
+                    )
+                  : t(
+                      "已停用 · 所有工作空间均暂停执行",
+                      "Disabled · Paused across all projects",
+                    )}
+              </small>
+            </div>
+            <ToggleSwitch
+              checked={!value.disabled}
+              ariaLabel={
+                catalog
+                  ? t(
+                      "在所有工作空间启用此成员",
+                      "Enable this member across all projects",
+                    )
+                  : t("启用此成员", "Enable this member")
+              }
+              onChange={(enabled) => update({ disabled: !enabled })}
             />
-            {catalog
-              ? t("在所有工作空间停用此成员", "Disable this member across all projects")
-              : t("停用此成员", "Disable this member")}
-          </label>
-          <small>
-            {t(
-              "工具授权由全局权限模式统一决定，不再按成员配置；停用后该成员不参与任何工作空间的执行。",
-              "Tool permissions follow the global permission mode; when disabled, this member will not participate in runs in any project.",
-            )}
-          </small>
+          </div>
         </section>
         {error && (
           <p className={cx("error")} role="alert">
@@ -1057,20 +1063,31 @@ function WorkspaceMembershipForm({
         submit(() => save({ enabled }));
       }}
     >
-      <fieldset disabled={busy}>
-        <legend>{t("本工作空间成员", "Project membership")}</legend>
-        <label className={cx("check-label")}>
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(event) => {
-              setEnabled(event.target.checked);
-              setSaved(false);
-            }}
-          />
-          {t("在本工作空间启用", "Enabled in this project")}
-        </label>
-      </fieldset>
+      <div className={cx("status-toggle-card")}>
+        <div className={cx("status-toggle-copy")}>
+          <strong>{t("在本工作空间启用", "Enabled in this project")}</strong>
+          <small>
+            {enabled
+              ? t(
+                  "已启用 · 可参与本空间会话与任务",
+                  "Active · Participates in this project",
+                )
+              : t(
+                  "已暂停 · 保留关联但暂不执行",
+                  "Paused · Linked but won't run here",
+                )}
+          </small>
+        </div>
+        <ToggleSwitch
+          checked={enabled}
+          disabled={busy}
+          ariaLabel={t("在本工作空间启用", "Enabled in this project")}
+          onChange={(checked) => {
+            setEnabled(checked);
+            setSaved(false);
+          }}
+        />
+      </div>
       <p className={cx("member-note")}>
         {agent.disabled
           ? t(
@@ -1098,7 +1115,12 @@ function WorkspaceMembershipForm({
       )}
       <div className={cx("form-actions")}>
         {membership && (
-          <button type="button" disabled={busy} onClick={() => submit(unlink)}>
+          <button
+            type="button"
+            className={cx("danger action-left")}
+            disabled={busy}
+            onClick={() => submit(unlink)}
+          >
             {t("移出本工作空间", "Remove from project")}
           </button>
         )}

@@ -93,10 +93,16 @@ it("shows the frozen execution policy and run deadlines", () => {
   expect(screen.getByText(/以上是本次协作创建时冻结的执行策略/)).toBeVisible();
 });
 
-it("explains that one collaboration runs at a time", () => {
+it("explains multi-conversation concurrency in service settings", () => {
   const system = {
     csrf_token: "",
-    limits: {},
+    limits: {
+      parallel_runs: 6,
+      thread_members: 32,
+      transient_retries: 5,
+      history_messages: 256,
+      history_tokens: 120000,
+    },
     roots: [],
     model_status: "configured",
     search_status: "not_configured",
@@ -113,8 +119,10 @@ it("explains that one collaboration runs at a time", () => {
     />,
   );
   expect(
-    screen.getByText("同一时间处理一轮协作，其余按顺序排队；可停止当前协作。"),
+    screen.getByText("超出并发上限自动排队，可随时停止。"),
   ).toBeVisible();
+  expect(screen.getByText("最多同时执行 6 个会话")).toBeVisible();
+  expect(screen.getByText("每个会话最多 32 位成员")).toBeVisible();
 });
 
 it("clears an unavailable member instead of saving the stale id", async () => {
@@ -215,9 +223,7 @@ it("saves only the default coordinator and the budget in collaboration settings"
   );
   const user = userEvent.setup();
   await user.click(screen.getByRole("tab", { name: "协作" }));
-  expect(
-    screen.getByText(/单一动态协作内核/),
-  ).toBeVisible();
+  expect(screen.getByText(/未 @ 指定成员时由默认协调者统筹分工/)).toBeVisible();
   await chooseOption(user, screen.getByLabelText("默认协调者"), "one");
   await user.click(screen.getByRole("button", { name: "保存协作默认" }));
   await waitFor(() => expect(saveSettings).toHaveBeenCalledOnce());
@@ -328,6 +334,7 @@ it("uses real tabs with roving focus and arrow-key navigation", async () => {
 });
 
 it("shows install, execution and connection state independently", async () => {
+  const user = userEvent.setup();
   render(
     <SettingsDialog
       system={serviceSystem()}
@@ -340,7 +347,8 @@ it("shows install, execution and connection state independently", async () => {
   expect(screen.getByText("可执行")).toBeInTheDocument();
   expect(screen.getAllByText(/连接未验证/).length).toBeGreaterThan(0);
   expect(screen.getByText(/不支持：缺少安全工具模式/)).toBeInTheDocument();
-  expect(screen.getByText(/已安装不代表连接或模型可用/)).toBeVisible();
+  await user.hover(screen.getByRole("button", { name: "查看服务运行说明" }));
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/已安装不代表模型连通/);
   expect(screen.getByText(/搜索不可用时仍可读取公开 URL/)).toBeVisible();
   expect(
     screen.getByRole("button", { name: "锁定工作空间" }),
@@ -590,7 +598,7 @@ it("saves retention with the existing collaboration defaults intact", async () =
     await screen.findByText("保留周期已保存，回收站中的清理时间已同步更新。"),
   ).toBeVisible();
   expect(
-    screen.getByText(/保存后会同步重算回收站中会话的清理时间/),
+    screen.getByText(/保存后会同步重算回收站内已有会话的清理时间/),
   ).toBeVisible();
 });
 
@@ -647,5 +655,76 @@ it("switches between Chinese and English in Settings → Appearance", async () =
   expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe("zh-CN");
   expect(screen.getByRole("heading", { name: "设置" })).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "服务" }));
-  expect(screen.getByText(/Antigravity \(agy\)/)).toBeVisible();
+  expect(screen.getByText(/复用本机已安装的 CLI/)).toBeVisible();
+  await user.hover(screen.getByRole("button", { name: "查看服务运行说明" }));
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/Antigravity \(agy\)/);
+});
+
+it("edits runtime execution limits in Settings → Service and refreshes system limits", async () => {
+  const refreshedSystem = {
+    ...serviceSystem(),
+    limits: {
+      parallel_runs: 10,
+      queued_runs: 200,
+      thread_members: 32,
+      transient_retries: 0,
+    },
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      if (path === "/api/v1/system") return Response.json(refreshedSystem);
+      return Response.json({});
+    }),
+  );
+  const setSystem = vi.fn();
+  const saveSettings = vi.fn(async (value: SettingsInput) => ({
+    ...savedSettings(value),
+    runtime_policy: value.runtime_policy ?? undefined,
+  }));
+  const user = userEvent.setup();
+  render(
+    <SettingsDialog
+      system={serviceSystem()}
+      setSystem={setSystem}
+      close={() => {}}
+      lock={async () => {}}
+      settings={{
+        revision: 1,
+        default_coordinator_id: "",
+        runtime_policy: {
+          policy_version: 1,
+          max_parallel_runs: 6,
+          transient_retry_limit: 5,
+          first_response_timeout_seconds: 600,
+          stall_timeout_seconds: 900,
+          stall_action: "warn",
+          run_timeout_seconds: 0,
+          step_timeout_seconds: 0,
+          history_messages: 256,
+          history_tokens: 120000,
+        },
+      }}
+      saveSettings={saveSettings}
+      initialTab="service"
+    />,
+  );
+
+  const parallel = screen.getByLabelText("跨会话最大并发协作数");
+  await user.clear(parallel);
+  await user.type(parallel, "10");
+  await user.click(screen.getByLabelText("关闭瞬态故障自动重试"));
+  await user.click(screen.getByRole("button", { name: "保存执行限制" }));
+
+  await waitFor(() => expect(saveSettings).toHaveBeenCalledOnce());
+  expect(saveSettings).toHaveBeenCalledWith({
+    runtime_policy: expect.objectContaining({
+      policy_version: 1,
+      max_parallel_runs: 10,
+      transient_retry_limit: 0,
+      history_messages: 256,
+      history_tokens: 120000,
+    }),
+  });
+  await waitFor(() => expect(setSystem).toHaveBeenCalledWith(refreshedSystem));
 });

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -199,6 +200,11 @@ func (m *Manager) Prepare(ctx context.Context, run w.Run) (w.WorkspaceExecution,
 		return candidate, err
 	}
 	if candidate.TreeDigest != "" {
+		if candidate.Kind == "git_worktree" {
+			// Ensure reused worktrees have cloned local dependencies (e.g.
+			// node_modules) if they were added or missing from earlier runs.
+			cloneIgnoredDeps(ctx, root, candidate.Path)
+		}
 		return candidate, nil
 	}
 	if err := m.materialize(ctx, root, &candidate); err != nil {
@@ -295,7 +301,52 @@ func (m *Manager) materializeWorktree(ctx context.Context, root string, candidat
 		return err
 	}
 	candidate.BaseTreeDigest = digest
+	// Clone existing gitignored local dependency trees (e.g. node_modules,
+	// web/node_modules) using copy-on-write after the git snapshot and base
+	// digest so test runners (vitest, tsc, eslint, npm) work offline inside
+	// the isolated worktree without polluting git diffs or digests.
+	cloneIgnoredDeps(ctx, root, candidate.Path)
 	return nil
+}
+
+// cloneIgnoredDeps best-effort copy-on-write clones existing node_modules
+// directories at the repository root and immediate subdirectories into a
+// derived worktree so JS/TS test and build commands work out of the box.
+func cloneIgnoredDeps(ctx context.Context, srcRoot, dstRoot string) {
+	if srcRoot == "" || dstRoot == "" {
+		return
+	}
+	candidates := []string{"node_modules"}
+	if entries, err := os.ReadDir(srcRoot); err == nil {
+		for _, entry := range entries {
+			name := entry.Name()
+			if !entry.IsDir() || strings.HasPrefix(name, ".") || name == "node_modules" || name == "dist" || name == "build" {
+				continue
+			}
+			candidates = append(candidates, filepath.Join(name, "node_modules"))
+		}
+	}
+	for _, rel := range candidates {
+		src := filepath.Join(srcRoot, rel)
+		dst := filepath.Join(dstRoot, rel)
+		info, err := os.Lstat(src)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		if _, err := os.Lstat(dst); err == nil {
+			continue
+		}
+		if _, err := os.Stat(filepath.Dir(dst)); err != nil {
+			continue
+		}
+		var cmd *exec.Cmd
+		if runtime.GOOS == "darwin" {
+			cmd = exec.CommandContext(ctx, "/bin/cp", "-cR", src, dst)
+		} else {
+			cmd = exec.CommandContext(ctx, "cp", "-a", "--reflink=auto", src, dst)
+		}
+		_ = cmd.Run()
+	}
 }
 
 // snapshotWorktreeTree captures the exact current working tree (tracked +

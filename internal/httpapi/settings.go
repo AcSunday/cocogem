@@ -11,12 +11,7 @@ import (
 )
 
 func (s *Server) settings(rw http.ResponseWriter, r *http.Request) {
-	var value w.Settings
-	err := s.store.Read(r.Context(), func(tx *store.Tx) error {
-		var err error
-		value, err = tx.Settings()
-		return err
-	})
+	value, err := s.projects.Settings(r.Context())
 	respond(rw, r, value, err)
 }
 
@@ -53,6 +48,9 @@ func (s *Server) updateSettings(rw http.ResponseWriter, r *http.Request) {
 			respond(rw, r, nil, err)
 			return
 		}
+	}
+	if change.RuntimeMoved && s.engine != nil {
+		s.engine.ApplyRuntimePolicy(change.Settings.RuntimePolicy)
 	}
 	if change.PermissionMoved && s.engine != nil {
 		// A real permission boundary change stops in-flight executions that
@@ -100,8 +98,8 @@ func applyThreadDefaults(th *w.Thread, agents []w.Agent, settings w.Settings) {
 				th.AgentIDs = append(th.AgentIDs, agent.ID)
 			}
 		}
-		if len(th.AgentIDs) > 10 {
-			th.AgentIDs = th.AgentIDs[:10]
+		if len(th.AgentIDs) > w.MaxThreadMembers {
+			th.AgentIDs = th.AgentIDs[:w.MaxThreadMembers]
 		}
 	}
 	if th.CoordinatorID != "" {

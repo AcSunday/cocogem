@@ -14,7 +14,8 @@ import (
 // runs queued before a retried step kept its place recorded it as an assigned,
 // stand-alone repair, so what a step may do is read from its origin.
 func retryOrigin(tx *store.Tx, run w.Run, steps []w.Step, step w.Step) (w.Run, []w.Step, w.Step, error) {
-	for range maxSteps {
+	visited := map[string]bool{run.ID + ":" + step.ID: true}
+	for {
 		if step.RetryOfStepID == "" || run.Input.RetryOfRunID == "" {
 			break
 		}
@@ -33,6 +34,11 @@ func retryOrigin(tx *store.Tx, run w.Run, steps []w.Step, step w.Step) (w.Run, [
 		if index < 0 {
 			break
 		}
+		key := previous.ID + ":" + previousSteps[index].ID
+		if visited[key] {
+			break
+		}
+		visited[key] = true
 		run, steps, step = previous, previousSteps, previousSteps[index]
 	}
 	return run, steps, step, nil

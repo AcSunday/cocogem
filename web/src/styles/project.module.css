@@ -123,7 +123,7 @@
   color: var(--warn-text);
 }
 .project-summary-metrics button {
-  min-height: 32px;
+  min-height: 34px;
 }
 .project-actions {
   display: flex;
@@ -587,6 +587,20 @@ button.task-card-open:focus-visible {
   padding: 1px 7px;
   font-size: 11px;
 }
+/* Reusable inline identity layout: avatar + name in a row, truncation on name only. */
+.member-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+.member-inline-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
 .task-card-owner {
   display: inline-flex;
   align-items: center;
@@ -594,6 +608,11 @@ button.task-card-open:focus-visible {
   min-width: 0;
   color: var(--text-2);
   font-size: 11px;
+  /* overflow must stay visible so the executor badge (positioned outside avatar
+     bounds) is not clipped by this container. Truncation lives on the name span. */
+  overflow: visible;
+}
+.task-card-owner .member-inline-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -615,6 +634,7 @@ button.task-card-open:focus-visible {
   font-size: 10px;
 }
 .task-create-form { min-width: min(440px, 75vw); }
+.task-create-form .task-actions { justify-content: flex-end; align-items: center; padding-top: 4px; }
 .task-create-properties { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .task-detail-layout { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 40px; }
 .task-detail-main { min-width: 0; }
@@ -730,13 +750,14 @@ button.task-card-open:focus-visible {
   flex: 1 1 auto;
   min-height: 0;
   max-height: 720px;
-  grid-auto-columns: minmax(212px, 1fr);
+  grid-auto-columns: minmax(194px, 1fr);
   grid-auto-rows: minmax(0, 1fr);
-  gap: 12px;
+  gap: 10px;
   align-content: stretch;
   align-items: stretch;
   padding-bottom: 12px;
   overflow-y: hidden;
+  scrollbar-width: thin;
 }
 .task-board-surface .task-column {
   min-height: 0;
@@ -1012,8 +1033,18 @@ button.task-focus-title:hover { border-color: transparent; background: transpare
   padding: 8px 0 40px;
   color: var(--text);
 }
-.task-brief-back { margin: 0 0 18px; padding-left: 0; color: var(--text-3); }
-button.task-brief-back:hover { background: transparent; color: var(--text); }
+.task-brief-back {
+  margin: 0 0 18px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px 0 6px;
+  border-radius: 8px;
+  color: var(--text-2);
+}
+button.task-brief-back:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
 .task-brief-head { padding-bottom: 2px; }
 .task-brief-eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); }
 .task-brief-head h1 {
@@ -1198,6 +1229,8 @@ button.task-brief-artifact {
   background: var(--surface);
   color: var(--text);
   text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 button.task-brief-artifact:hover { border-color: var(--border-strong); background: var(--surface-2); }
 .task-brief-artifact-icon { width: 30px; height: 30px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 7px; background: var(--accent-soft); color: var(--accent-text); }
@@ -1339,4 +1372,35 @@ button.task-brief-subtask:hover strong { color: var(--accent-text); }
 .task-focus-drawer {
   display: grid;
   border-top: 1px solid var(--border);
+}
+.task-brief-facts dd.task-budget-fact {
+  display: grid;
+  align-items: start;
+  gap: 8px;
+}
+.task-budget-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.task-budget-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.task-brief .task-budget-fact > button {
+  justify-self: start;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  white-space: nowrap;
 }

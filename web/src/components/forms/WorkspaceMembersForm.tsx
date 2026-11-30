@@ -11,7 +11,9 @@ import members from "../../styles/member-editor.module.css";
 import settings from "../../styles/settings.module.css";
 import { errorText, memberLabel } from "../../lib/presentation";
 import { Avatar } from "../Avatar";
+import { InfoTip } from "../InfoTip";
 import { Modal } from "../Modal";
+import { ToggleSwitch } from "../ToggleSwitch";
 
 const cx = scoped(base, controls, conversation, panels, members, settings);
 
@@ -47,11 +49,18 @@ export function WorkspaceMembersForm({
     profiles.find(({ profile }) => profile.id === selectedID) ?? profiles[0];
   return (
     <Modal title={t("工作空间成员", "Project Members")} close={close}>
-      <p>
+      <p className={cx("heading-with-tip muted")}>
         {t(
-          "这里只管理当前工作空间的成员加入与启用状态。成员的工具与命令权限由全局权限统一决定；全局档案请到设置 → 成员编辑。",
-          "Manage which members join and are enabled in this project. Tool and command permissions follow global permission settings; edit member profiles under Settings → Members.",
+          "管理本空间的成员加入与启用状态。",
+          "Manage project membership and status.",
         )}
+        <InfoTip
+          label={t("查看工作空间成员说明", "Project membership details")}
+          content={t(
+            "成员的工具与命令边界由「设置 → 权限」统一决定；编辑全局档案请前往「设置 → 成员」；移出仅撤销本空间访问，保留全局档案和历史记录。",
+            "Tool and command boundaries follow Settings → Permissions. Edit global profiles under Settings → Members. Removing only unlinks this project while preserving the global profile and history.",
+          )}
+        />
       </p>
       <div className={cx("member-picker")}>
         {profiles.map(({ profile, member }) => (
@@ -134,35 +143,39 @@ function MemberGrant({
         });
       }}
     >
-      <fieldset disabled={busy}>
-        <legend>{t("本工作空间成员", "Project membership")}</legend>
-        <label className={cx("check-label")}>
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(event) => {
-              setSaved(false);
-              setEnabled(event.target.checked);
-            }}
-          />
-          {t("在本工作空间启用", "Enabled in this project")}
-        </label>
-      </fieldset>
-      <p>
-        {profile.disabled
-          ? t(
-              "该成员已在全局停用，加入本空间也不会执行。",
-              "This member is globally disabled and will not run even if added to this project.",
-            )
-          : t(
-              "成员的工具与命令边界由设置中的全局权限决定。",
-              "Tool and command boundaries follow the global permission mode.",
-            )}
-        {t(
-          "移出仅撤销本空间访问，保留全局成员档案和历史记录。",
-          " Removing only unlinks this project while preserving the global profile and history.",
-        )}
-      </p>
+      <div className={cx("status-toggle-card")}>
+        <div className={cx("status-toggle-copy")}>
+          <strong>{t("在本工作空间启用", "Enabled in this project")}</strong>
+          <small>
+            {enabled
+              ? t(
+                  "已启用 · 可参与本空间会话与任务",
+                  "Active · Participates in this project",
+                )
+              : t(
+                  "已暂停 · 保留关联但暂不执行",
+                  "Paused · Linked but won't run here",
+                )}
+          </small>
+        </div>
+        <ToggleSwitch
+          checked={enabled}
+          disabled={busy}
+          ariaLabel={t("在本工作空间启用", "Enabled in this project")}
+          onChange={(checked) => {
+            setSaved(false);
+            setEnabled(checked);
+          }}
+        />
+      </div>
+      {profile.disabled && (
+        <p className={cx("muted")}>
+          {t(
+            "该成员已在全局停用，加入本空间也不会执行。",
+            "This member is globally disabled and will not run even if added to this project.",
+          )}
+        </p>
+      )}
       {error && (
         <p role="alert" className={cx("error")}>
           {error}
@@ -177,6 +190,7 @@ function MemberGrant({
         {membership && (
           <button
             type="button"
+            className={cx("danger action-left")}
             disabled={busy}
             onClick={() =>
               submit(async () => {

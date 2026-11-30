@@ -246,6 +246,7 @@ function WorkspaceApp({
   // Unapplied candidate worktrees of the open conversation; never inferred
   // from run status, because applying is always an explicit reader decision.
   const [candidates, setCandidates] = useState<CandidateView[]>([]);
+  const [candidateNotice, setCandidateNotice] = useState("");
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [stepsByRun, setStepsByRun] = useState<Record<string, Step[]>>({});
@@ -734,6 +735,7 @@ function WorkspaceApp({
     if (ready && threadID) {
       setView(undefined);
       setCandidates([]);
+      setCandidateNotice("");
       setEvents([]);
       void refreshThread(threadID).catch((error) => setError(errorText(error)));
     }
@@ -966,7 +968,7 @@ function WorkspaceApp({
       if (event.run_id !== id || event.seq <= (confirmedSeq.current[id] ?? 0))
         return;
       confirmedSeq.current[id] = event.seq;
-      setEvents((current) => mergeEvents(current, event));
+      setEvents((current) => mergeEvents(current, event, EVENT_WINDOW * 5));
       setLivenessByRun((current) => {
         const previous = current[event.run_id];
         const next = nextLiveness(previous ?? [], event);
@@ -982,7 +984,10 @@ function WorkspaceApp({
         event.type.startsWith("task_")
       ) {
         void loadThreads(workspaceID);
-        if (event.type.startsWith("permission_")) {
+        if (
+          event.type.startsWith("permission_") ||
+          event.type === "run_finished"
+        ) {
           void permissions.request();
         }
       }
@@ -1163,7 +1168,9 @@ function WorkspaceApp({
         {
           title: threadTitle(text),
           // The server applies the global default coordinator when omitted.
-          agent_ids: newThreadMembers.slice(0, 10).map((agent) => agent.id),
+          agent_ids: newThreadMembers
+            .slice(0, system.limits?.thread_members ?? 32)
+            .map((agent) => agent.id),
         },
       );
     }
@@ -1718,6 +1725,7 @@ function WorkspaceApp({
                   <TaskDetail
                     taskID={taskID}
                     agents={agents}
+                    globalAgents={globalAgents}
                     workspaceName={workspace?.name}
                     onOpenThread={(id) => navigate(workspaceID, id)}
                     onOpenTask={(id) => navigate(workspaceID, "", true, id)}
@@ -1780,7 +1788,7 @@ function WorkspaceApp({
                 )}
                 <div className={cx("timeline-inner")}>
                   {view?.thread && <div className={cx("conversation-task-bar")}>
-                    {view.thread.task_id ? <ConversationTask taskID={view.thread.task_id} refreshKey={`${runs.map((run) => `${run.id}:${run.status}`).join("|")}|p:${permissions.pending.length}|q:${view.open_questions?.length ?? 0}`} hasOpenQuestions={Boolean(view.open_questions?.length)} onQuestionSync={() => void refreshThread(view.thread.id)} onOpen={() => navigate(workspaceID, "", true, view.thread.task_id)} /> : <button className={cx("ghost small")} disabled={runs.some((run) => !terminal(run.status))} onClick={() => setTaskConversion(true)}>{t("转为任务", "Convert to task")}</button>}
+                    {view.thread.task_id ? <ConversationTask taskID={view.thread.task_id} refreshKey={`${runs.map((run) => `${run.id}:${run.status}`).join("|")}|p:${permissions.pending.length}|q:${view.open_questions?.length ?? 0}`} hasOpenQuestions={Boolean(view.open_questions?.length)} onQuestionSync={() => void refreshThread(view.thread.id)} onAdjustBudget={() => { if (view.thread.task_id) setModal({ kind: "task-budget", taskID: view.thread.task_id }); }} onOpen={() => navigate(workspaceID, "", true, view.thread.task_id)} /> : <button className={cx("small")} disabled={runs.some((run) => !terminal(run.status))} onClick={() => setTaskConversion(true)}>{t("转为任务", "Convert to task")}</button>}
                   </div>}
                   {view && (messageCursor || view.messages.next_cursor) && (
                     <div
@@ -1899,6 +1907,16 @@ function WorkspaceApp({
                             }
                           />
                         )}
+                        onAdjustTaskBudget={(budgetTaskID, highlight) =>
+                          setModal({
+                            kind: "task-budget",
+                            taskID: budgetTaskID,
+                            highlight,
+                          })
+                        }
+                        onOpenCollaborationSettings={() =>
+                          setModal({ kind: "settings", tab: "collaboration" })
+                        }
                       />
                     );
                   })}
@@ -1964,12 +1982,36 @@ function WorkspaceApp({
                   }}
                 />
               )}
+            {!taskID && threadID && candidateNotice && (
+              <div className={cx("candidate-notice")} role="status">
+                <span>{candidateNotice}</span>
+                <button
+                  type="button"
+                  className={cx("ghost small")}
+                  onClick={() => setCandidateNotice("")}
+                >
+                  {t("关闭", "Dismiss")}
+                </button>
+              </div>
+            )}
             {!taskID && threadID && (
               <CandidateBar
                 items={candidates}
                 locked={!!active || busy}
                 onApply={async (item) => {
                   await applyCandidate(threadID, item.execution.id);
+                  const count = item.verification.changed_paths?.length ?? 0;
+                  setCandidateNotice(
+                    count > 0
+                      ? t(
+                          `已将 ${count} 个变更文件应用到项目目录。`,
+                          `Applied ${count} changed file(s) to the project directory.`,
+                        )
+                      : t(
+                          "已将候选变更应用到项目目录。",
+                          "Applied candidate changes to the project directory.",
+                        ),
+                  );
                   // The server settled this candidate; drop it locally before a
                   // quiet refresh so a slow reload never re-offers applied work.
                   setCandidates((current) =>
@@ -1983,6 +2025,12 @@ function WorkspaceApp({
                 }}
                 onDiscard={async (item) => {
                   await discardCandidate(threadID, item.execution.id);
+                  setCandidateNotice(
+                    t(
+                      "已丢弃候选变更，项目目录保持不变。",
+                      "Discarded candidate changes; your project directory is unchanged.",
+                    ),
+                  );
                   setCandidates((current) =>
                     current.filter(
                       (entry) => entry.execution.id !== item.execution.id,
@@ -2109,7 +2157,7 @@ function WorkspaceApp({
           />
         </div>
       </section>
-      {taskConversion && view && workspace && <Modal title={t("转为任务", "Convert to Task")} close={() => setTaskConversion(false)}><TaskCreateForm workspaces={{ [workspace.id]: workspace.name }} workspaceID={workspace.id} threadID={view.thread.id} initialGoal={view.messages.items.filter((message) => message.role === "user").at(-1)?.content || view.thread.title} onCreated={(task, run) => { setTaskConversion(false); if (run) navigate(task.task.workspace_id, run.thread_id); else { void refreshThread(view.thread.id); } }} /></Modal>}
+      {taskConversion && view && workspace && <Modal title={t("转为任务", "Convert to Task")} close={() => setTaskConversion(false)}><TaskCreateForm workspaces={{ [workspace.id]: workspace.name }} workspaceID={workspace.id} threadID={view.thread.id} initialGoal={view.messages.items.filter((message) => message.role === "user").at(-1)?.content || view.thread.title} onCancel={() => setTaskConversion(false)} onCreated={(task, run) => { setTaskConversion(false); if (run) navigate(task.task.workspace_id, run.thread_id); else { void refreshThread(view.thread.id); } }} /></Modal>}
       <AppModals
         modal={modal}
         setModal={setModal}
@@ -2156,7 +2204,7 @@ function WorkspaceApp({
  * conversation's SSE run state changes, and keeps a slow fallback so a change
  * made in another window still lands without a manual reload.
  */
-function ConversationTask({ taskID, refreshKey = "", hasOpenQuestions = false, onQuestionSync, onOpen }: { taskID: string; refreshKey?: string; hasOpenQuestions?: boolean; onQuestionSync?: () => void; onOpen: () => void }) {
+function ConversationTask({ taskID, refreshKey = "", hasOpenQuestions = false, onQuestionSync, onAdjustBudget, onOpen }: { taskID: string; refreshKey?: string; hasOpenQuestions?: boolean; onQuestionSync?: () => void; onAdjustBudget?: () => void; onOpen: () => void }) {
   useLanguage();
   const [task, setTask] = useState<ProjectTaskView>();
   const [error, setError] = useState("");
@@ -2229,10 +2277,26 @@ function ConversationTask({ taskID, refreshKey = "", hasOpenQuestions = false, o
           <div>{t(`状态：${meta.label}`, `Status: ${meta.label}`)}</div>
           <div>{t(`当前：${meta.current}`, `Current: ${meta.current}`)}</div>
           <div>{t(`下一步：${meta.next}`, `Next: ${meta.next}`)}</div>
-          <div style={{ display: "flex", gap: "8px", marginTop: "4px" }}>
+          <div style={{ display: "flex", gap: "8px", marginTop: "4px", flexWrap: "wrap" }}>
+            {meta.phase === "waiting_budget" && onAdjustBudget && (
+              <button
+                type="button"
+                className={cx("primary small")}
+                onClick={() => {
+                  setPopoverOpen(false);
+                  onAdjustBudget();
+                }}
+              >
+                {t("调整预算", "Adjust budget")}
+              </button>
+            )}
             <button
               type="button"
-              className={cx("primary small")}
+              className={cx(
+                meta.phase === "waiting_budget" && onAdjustBudget
+                  ? "ghost small"
+                  : "primary small",
+              )}
               onClick={() => {
                 setPopoverOpen(false);
                 onOpen();

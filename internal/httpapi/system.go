@@ -30,17 +30,25 @@ func (s *Server) system(rw http.ResponseWriter, r *http.Request) {
 	for k, v := range s.verified {
 		verified[k] = v
 	}
-	limits := map[string]int{"members": 4, "queued_runs": 20, "handoffs": 12, "steps": 32, "handoff_depth": 4}
+	runtimePolicy := s.projects.DefaultRuntimePolicy()
 	if s.engine != nil {
-		parallel := s.engine.MaxParallelRuns
-		if parallel <= 0 {
-			parallel = workflow.DefaultMaxParallelRuns
-		}
-		limits["parallel_runs"] = parallel
-		limits["run_seconds"] = int(s.engine.Limits.RunTimeout.Seconds())
-		limits["step_seconds"] = int(s.engine.Limits.StepTimeout.Seconds())
-		limits["first_response_seconds"] = int(s.engine.Limits.FirstResponse.Seconds())
-		limits["stall_seconds"] = int(s.engine.Limits.Stall.Seconds())
+		runtimePolicy = s.engine.RuntimePolicySnapshot()
+	}
+	queuedCap := max(workflow.MaxActiveRuns, runtimePolicy.MaxParallelRuns*20)
+	if s.engine != nil {
+		queuedCap = s.engine.MaxActiveRunsLimit()
+	}
+	limits := map[string]int{
+		"parallel_runs":          runtimePolicy.MaxParallelRuns,
+		"queued_runs":            queuedCap,
+		"thread_members":         w.MaxThreadMembers,
+		"run_seconds":            runtimePolicy.RunTimeoutSeconds,
+		"step_seconds":           runtimePolicy.StepTimeoutSeconds,
+		"first_response_seconds": runtimePolicy.FirstResponseTimeoutSeconds,
+		"stall_seconds":          runtimePolicy.StallTimeoutSeconds,
+		"transient_retries":      runtimePolicy.TransientRetryLimit,
+		"history_messages":       runtimePolicy.HistoryMessages,
+		"history_tokens":         runtimePolicy.HistoryTokens,
 	}
 	for key, value := range s.config.Limits {
 		// tool_calls is retired; an older overlay must not advertise it again.

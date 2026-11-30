@@ -14,19 +14,26 @@ import { ArtifactReader } from "../components/ArtifactReader";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { FileViewerModal } from "../components/FileViewerModal";
 import { ImageLightboxModal } from "../components/ImageLightboxModal";
-import { SettingsDialog, SnapshotDialog } from "../components/SettingsDialog";
+import {
+  SettingsDialog,
+  SnapshotDialog,
+  type SettingsTab,
+} from "../components/SettingsDialog";
+import { TaskBudgetDialog } from "../components/TaskBudgetDialog";
 import { ThreadForm } from "../components/forms/ThreadForm";
 import { ThreadRenameForm } from "../components/forms/ThreadRenameForm";
 import { WorkspaceForm } from "../components/forms/WorkspaceForm";
 import { WorkspaceMembersForm } from "../components/forms/WorkspaceMembersForm";
 import { api } from "../api/client";
 import type { Appearance } from "../components/AppearanceSelect";
-import type { ExecutionMode } from "./useGlobalSettings";
+import type { BudgetFieldKey, ExecutionMode } from "./useGlobalSettings";
 import { t, useLanguage } from "../lib/i18n";
 import { errorText } from "../lib/presentation";
 
 export type ModalState =
-  | { kind: "workspace" | "edit-workspace" | "agents" | "settings" }
+  | { kind: "workspace" | "edit-workspace" | "agents" }
+  | { kind: "settings"; tab?: SettingsTab }
+  | { kind: "task-budget"; taskID: string; highlight?: BudgetFieldKey }
   | { kind: "thread" }
   | { kind: "edit-thread"; thread?: Thread }
   | { kind: "snapshot"; run: Run }
@@ -181,6 +188,7 @@ export function AppModals({
             }
             agents={agents.filter((agent) => !agent.disabled)}
             defaultCoordinatorID={settings?.default_coordinator_id}
+            maxMembers={system?.limits?.thread_members ?? 32}
             close={close}
             save={async (value) => {
               const th = await api<Thread>(
@@ -212,6 +220,8 @@ export function AppModals({
       )}
       {modal?.kind === "settings" && system && (
         <SettingsDialog
+          key={modal.tab ?? "default"}
+          initialTab={modal.tab}
           system={system}
           setSystem={setSystem}
           close={close}
@@ -273,6 +283,13 @@ export function AppModals({
           permissionError={permissionError}
           permissionThreadID={permissionThreadID}
           permissionThreadTitle={permissionThreadTitle}
+        />
+      )}
+      {modal?.kind === "task-budget" && (
+        <TaskBudgetDialog
+          taskID={modal.taskID}
+          highlight={modal.highlight}
+          close={close}
         />
       )}
       {modal?.kind === "artifact" && artifact && (

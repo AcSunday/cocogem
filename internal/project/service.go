@@ -32,13 +32,53 @@ func errorf(code, format string, args ...any) error {
 // Service coordinates project invariants; every multi-object write uses one
 // store transaction and performs no external call while that transaction is open.
 type Service struct {
-	store *store.Store
-	now   func() string
+	store          *store.Store
+	now            func() string
+	defaultRuntime w.RuntimePolicy
 }
 
-// New constructs the project use-case service explicitly.
+// New constructs the project use-case service explicitly with product runtime defaults.
 func New(db *store.Store) *Service {
-	return &Service{store: db, now: w.Now}
+	return NewWithDefaults(db, w.DefaultRuntimePolicy())
+}
+
+// NewWithDefaults constructs the project service with explicit startup/env
+// runtime defaults used whenever settings have no saved RuntimePolicy yet.
+func NewWithDefaults(db *store.Store, runtime w.RuntimePolicy) *Service {
+	if runtime.MaxParallelRuns == 0 && runtime.StallAction == "" && runtime.HistoryMessages == 0 && runtime.HistoryTokens == 0 {
+		runtime = w.DefaultRuntimePolicy()
+	}
+	return &Service{store: db, now: w.Now, defaultRuntime: runtime}
+}
+
+// DefaultRuntimePolicy returns the server's startup/env runtime baseline.
+func (s *Service) DefaultRuntimePolicy() w.RuntimePolicy {
+	if s.defaultRuntime.MaxParallelRuns == 0 && s.defaultRuntime.StallAction == "" && s.defaultRuntime.HistoryMessages == 0 && s.defaultRuntime.HistoryTokens == 0 {
+		return w.DefaultRuntimePolicy()
+	}
+	return s.defaultRuntime
+}
+
+// NormalizeSettings resolves an unset RuntimePolicy against startup defaults
+// without altering whether the user has explicitly persisted one.
+func (s *Service) NormalizeSettings(settings w.Settings) w.Settings {
+	settings.CollaborationBudget = w.NormalizeBudgetPolicy(settings.CollaborationBudget)
+	settings.RuntimePolicy = w.NormalizeRuntimePolicy(settings.RuntimePolicy, s.DefaultRuntimePolicy())
+	return settings
+}
+
+// Settings returns the effective global settings merged with startup defaults.
+func (s *Service) Settings(ctx context.Context) (w.Settings, error) {
+	var value w.Settings
+	err := s.store.Read(ctx, func(tx *store.Tx) error {
+		var err error
+		value, err = tx.Settings()
+		return err
+	})
+	if err != nil {
+		return value, err
+	}
+	return s.NormalizeSettings(value), nil
 }
 
 // CreateTaskInput is an accepted user/root or authorized owned-child objective.
@@ -105,13 +145,24 @@ type Overview struct {
 	NeedsAttention []w.Question      `json:"needs_attention"`
 }
 
+// TaskBoardMember is a member's display identity exactly as Settings → Members
+// shows it, so every owner chip on the board renders the same name and avatar.
+type TaskBoardMember struct {
+	DisplayName string `json:"display_name"`
+	Avatar      string `json:"avatar,omitempty"`
+	Executor    string `json:"executor,omitempty"`
+}
+
 // TaskBoard is the global task surface across workspaces. Workspace names are
 // supplied once so every todo row can show its origin without N+1 requests.
+// Members keeps the legacy id-to-name map; MemberProfiles adds the avatar and
+// executor that the name-only map could not carry.
 type TaskBoard struct {
-	Tasks          []TaskView        `json:"tasks"`
-	Workspaces     map[string]string `json:"workspaces"`
-	NeedsAttention []w.Question      `json:"needs_attention"`
-	Members        map[string]string `json:"members,omitempty"`
+	Tasks          []TaskView                 `json:"tasks"`
+	Workspaces     map[string]string          `json:"workspaces"`
+	NeedsAttention []w.Question               `json:"needs_attention"`
+	Members        map[string]string          `json:"members,omitempty"`
+	MemberProfiles map[string]TaskBoardMember `json:"member_profiles,omitempty"`
 }
 
 // CreateTask persists a root or owned child with its first revision and root ledger.
@@ -812,6 +863,7 @@ func (s *Service) AdjustBudget(ctx context.Context, taskID string, expected int,
 		if account.Revision != expected {
 			return errorf("revision_conflict", "budget account changed; reload before adjusting")
 		}
+		policy.PolicyVersion = w.BudgetPolicyVersion
 		if err := w.ValidateBudgetPolicy(policy); err != nil {
 			return err
 		}
@@ -864,7 +916,15 @@ func (s *Service) AdjustBudget(ctx context.Context, taskID string, expected int,
 		}
 		account.ReservedRuns = max(0, account.ReservedRuns-released)
 		account.Policy = policy
-		account.Sources = w.BudgetSources{AutoContinuations: "task", ParallelBranches: "task", WriterBranches: "task", FixRounds: "task", NoProgressFailures: "task"}
+		account.Sources = w.BudgetSources{
+			ReworkRounds:       "task",
+			MaxHandoffs:        "task",
+			AutoContinuations:  "task",
+			ParallelBranches:   "task",
+			WriterBranches:     "task",
+			FixRounds:          "task",
+			NoProgressFailures: "task",
+		}
 		account.Revision++
 		account.UpdatedAt = s.now()
 		if err := tx.SaveBudgetAccount(account, expected); err != nil {
@@ -880,9 +940,12 @@ func (s *Service) AdjustBudget(ctx context.Context, taskID string, expected int,
 					issueID = run.BudgetIssueID
 				}
 			}
-			allowed := issueID != "" && candidate.WaitingReason == "fix_limit" && account.FixRoundsByIssue[issueID] < policy.FixRounds
-			if candidate.WaitingReason == "no_progress" {
-				allowed = issueID != "" && account.NoProgressByBranch[issueID] < policy.NoProgressFailures
+			allowed := false
+			switch candidate.WaitingReason {
+			case "fix_limit":
+				allowed = policy.FixRounds == 0 || (issueID != "" && account.FixRoundsByIssue[issueID] < policy.FixRounds)
+			case "no_progress":
+				allowed = policy.NoProgressFailures == 0 || (issueID != "" && account.NoProgressByBranch[issueID] < policy.NoProgressFailures)
 			}
 			if !allowed {
 				continue
@@ -902,7 +965,7 @@ func (s *Service) AdjustBudget(ctx context.Context, taskID string, expected int,
 			if currentTask.Status == "paused" || currentTask.Status == "canceled" {
 				continue
 			}
-			if account.RemainingContinuations() > 0 {
+			if account.HasContinuationCapacity() {
 				if err := tx.ReserveTaskRun(&item.run); err != nil {
 					return err
 				}
@@ -930,7 +993,7 @@ func (s *Service) AdjustBudget(ctx context.Context, taskID string, expected int,
 				}
 			}
 		}
-		if account.RemainingContinuations() > 0 {
+		if account.HasContinuationCapacity() {
 			for _, candidate := range tasks {
 				if candidate.BudgetAccountID != account.ID || candidate.Status != "waiting" || candidate.WaitingReason != "budget" {
 					continue
@@ -965,7 +1028,7 @@ func (s *Service) ReserveRun(ctx context.Context, taskID string, automatic bool)
 		if err != nil {
 			return err
 		}
-		if automatic && account.RemainingContinuations() <= 0 {
+		if automatic && !account.HasContinuationCapacity() {
 			exhausted = true
 			if task.Status != "waiting" || task.WaitingReason != "budget" {
 				task.Status = "waiting"
@@ -996,17 +1059,17 @@ func (s *Service) ReserveRun(ctx context.Context, taskID string, automatic bool)
 // completions, latest runs, open questions, pending permission requests and
 // unapplied candidates. No task issues its own per-row query.
 func (s *Service) TaskBoard(ctx context.Context) (TaskBoard, error) {
-	out := TaskBoard{Tasks: []TaskView{}, Workspaces: map[string]string{}, Members: map[string]string{}}
+	out := TaskBoard{Tasks: []TaskView{}, Workspaces: map[string]string{}, Members: map[string]string{}, MemberProfiles: map[string]TaskBoardMember{}}
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
 		workspaces, err := tx.Workspaces()
 		if err != nil {
 			return err
 		}
-		names, members, err := batchWorkspaceMetadata(tx, workspaces)
+		names, members, profiles, err := batchWorkspaceMetadata(tx, workspaces)
 		if err != nil {
 			return err
 		}
-		out.Workspaces, out.Members = names, members
+		out.Workspaces, out.Members, out.MemberProfiles = names, members, profiles
 		views, questions, err := batchTaskViews(tx)
 		if err != nil {
 			return err
@@ -1018,22 +1081,29 @@ func (s *Service) TaskBoard(ctx context.Context) (TaskBoard, error) {
 	return out, err
 }
 
-// batchWorkspaceMetadata resolves workspace names and member display names in
-// two queries instead of one per workspace.
-func batchWorkspaceMetadata(tx *store.Tx, workspaces []w.Workspace) (map[string]string, map[string]string, error) {
+// batchWorkspaceMetadata resolves workspace names and member identities in
+// two queries instead of one per workspace. The profile map carries the same
+// display name, avatar and executor that Settings → Members renders.
+func batchWorkspaceMetadata(tx *store.Tx, workspaces []w.Workspace) (map[string]string, map[string]string, map[string]TaskBoardMember, error) {
 	names := make(map[string]string, len(workspaces))
 	for _, ws := range workspaces {
 		names[ws.ID] = ws.Name
 	}
 	all, err := tx.AllAgents()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	members := make(map[string]string, len(all))
+	profiles := make(map[string]TaskBoardMember, len(all))
 	for _, member := range all {
 		members[member.ID] = member.DisplayName
+		profiles[member.ID] = TaskBoardMember{
+			DisplayName: member.DisplayName,
+			Avatar:      member.Avatar,
+			Executor:    member.Executor,
+		}
 	}
-	return names, members, nil
+	return names, members, profiles, nil
 }
 
 // batchTaskViews builds every TaskView from bulk reads. Callers may reuse it in
@@ -1351,6 +1421,8 @@ func budgetSources(override *w.BudgetPolicyOverride) w.BudgetSources {
 		return "global"
 	}
 	return w.BudgetSources{
+		ReworkRounds:       source(override != nil && override.ReworkRounds != nil),
+		MaxHandoffs:        source(override != nil && override.MaxHandoffs != nil),
 		AutoContinuations:  source(override != nil && override.AutoContinuations != nil),
 		ParallelBranches:   source(override != nil && override.ParallelBranches != nil),
 		WriterBranches:     source(override != nil && override.WriterBranches != nil),

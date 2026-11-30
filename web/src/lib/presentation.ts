@@ -57,6 +57,7 @@ export const toolLabel = labels(
     fetch_url: "读取网页",
     read_source: "重读来源",
     list_sources: "列出本步来源",
+    list_history: "查看归档历史",
     publish_artifact: "发布产物",
     write_file: "写入文件",
     patch_file: "局部修改",
@@ -83,6 +84,7 @@ export const toolLabel = labels(
     fetch_url: "Fetch web page",
     read_source: "Re-read source",
     list_sources: "List step sources",
+    list_history: "List archived history",
     publish_artifact: "Publish deliverable",
     write_file: "Write file",
     patch_file: "Patch file",
@@ -789,47 +791,55 @@ const disabledLimitLabelZh: Record<string, string> = {
   step_seconds: "不设单步执行期限",
   first_response_seconds: "关闭首个响应超时检测",
   stall_seconds: "关闭长时间无进展检测",
+  transient_retries: "关闭瞬态故障自动重试",
 };
 const disabledLimitLabelEn: Record<string, string> = {
   run_seconds: "No overall collaboration time limit",
   step_seconds: "No per-step time limit",
   first_response_seconds: "First-response timeout check disabled",
   stall_seconds: "No-progress stall detection disabled",
+  transient_retries: "Automatic transient retries disabled",
 };
+export const formatPolicySeconds = (seconds: number) =>
+  policyDuration(Math.max(0, seconds) * 1e9);
+
 export const limitLabel = (key: string, value: number) => {
   if (key === "tool_calls") return "";
   const disabledTable = isEnglish()
     ? disabledLimitLabelEn
     : disabledLimitLabelZh;
   if (value === 0 && disabledTable[key]) return disabledTable[key];
+  const duration = formatPolicySeconds(value);
   if (isEnglish()) {
     return (
       {
         members: `Up to ${value} members per conversation`,
+        thread_members: `Up to ${value} members per conversation`,
         queued_runs: `Up to ${value} queued runs`,
         parallel_runs: `Up to ${value} concurrent conversations`,
-        run_seconds: `Up to ${Math.round(value / 60)} min per collaboration run`,
-        step_seconds: `Up to ${Math.round(value / 60)} min per step`,
-        first_response_seconds: `Up to ${Math.round(value / 60)} min for first response`,
-        stall_seconds: `No-progress alert threshold: ${Math.round(value / 60)} min`,
-        handoffs: `Up to ${value} task handoffs per run`,
-        steps: `Up to ${value} steps per run`,
-        handoff_depth: `Up to ${value} handoff depth levels`,
+        transient_retries: `Up to ${value} automatic transient retries`,
+        run_seconds: `Up to ${duration} per collaboration run`,
+        step_seconds: `Up to ${duration} per step`,
+        first_response_seconds: `Up to ${duration} for first response`,
+        stall_seconds: `No-progress alert threshold: ${duration}`,
+        history_messages: `Default inline history: up to ${value} messages`,
+        history_tokens: `Default inline history: up to ${value.toLocaleString()} tokens`,
       }[key] ?? `${key}: ${value}`
     );
   }
   return (
     {
       members: `每个会话最多 ${value} 位成员`,
+      thread_members: `每个会话最多 ${value} 位成员`,
       queued_runs: `最多排队 ${value} 次协作`,
       parallel_runs: `最多同时执行 ${value} 个会话`,
-      run_seconds: `单次协作最长为 ${Math.round(value / 60)} 分钟`,
-      step_seconds: `单个步骤最长为 ${Math.round(value / 60)} 分钟`,
-      first_response_seconds: `等待首个有效响应最多 ${Math.round(value / 60)} 分钟`,
-      stall_seconds: `无进展告警阈值为 ${Math.round(value / 60)} 分钟`,
-      handoffs: `每次协作最多交接 ${value} 个任务`,
-      steps: `每次协作最多 ${value} 个步骤`,
-      handoff_depth: `任务交接最多 ${value} 层`,
+      transient_retries: `瞬态故障最多自动重试 ${value} 次`,
+      run_seconds: `单次协作最长为 ${duration}`,
+      step_seconds: `单个步骤最长为 ${duration}`,
+      first_response_seconds: `等待首个有效响应最多 ${duration}`,
+      stall_seconds: `无进展告警阈值为 ${duration}`,
+      history_messages: `默认内联历史最多 ${value} 条消息`,
+      history_tokens: `默认内联历史最多 ${value.toLocaleString()} tokens`,
     }[key] ?? `${key}: ${value}`
   );
 };

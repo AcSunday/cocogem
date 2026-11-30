@@ -110,6 +110,20 @@ func TestRoutingRejectsUnusableRequests(t *testing.T) {
 	if route.Decision != "clarify" {
 		t.Fatalf("a negated mention must clarify: %+v", route)
 	}
+	// A negative instruction addressed TO an explicitly mentioned member must
+	// dispatch normally rather than being misread as negating the recipient.
+	for _, msg := range []string{
+		"@布偶猫 不要改 schema.ts",
+		"@布偶猫 沙箱修好了：直接执行 go（不要设置 GOTOOLCHAIN=local）并跑通测试",
+	} {
+		addressed, err := ResolveRouting(w.RunInput{Message: msg}, w.Thread{CoordinatorID: "c"}, agents)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if addressed.Decision != "assign" || !slices.Equal(addressed.Targets, []string{"a"}) {
+			t.Fatalf("negative task instruction %q misrouted as %+v", msg, addressed)
+		}
+	}
 }
 
 // TestQuotedMentionsDoNotDispatch keeps fenced/quote text from creating work.

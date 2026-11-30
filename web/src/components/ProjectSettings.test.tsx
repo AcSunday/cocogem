@@ -29,6 +29,9 @@ const settings = {
   execution_mode: "workspace_autonomous",
   permission_epoch: 2,
   collaboration_budget: {
+    policy_version: 2,
+    rework_rounds: 5,
+    max_handoffs: 50,
     auto_continuations: 20,
     parallel_branches: 4,
     writer_branches: 2,

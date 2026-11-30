@@ -50,6 +50,13 @@ func (t *Tx) RunPendingPermissionRequests(runID string) ([]w.ToolPermissionReque
 	return list[w.ToolPermissionRequest](t, "SELECT body FROM tool_permission_requests WHERE run_id=? AND status='pending' ORDER BY created_at,id", runID)
 }
 
+// AllPendingPermissionRequests lists every pending permission request across
+// all threads, used by startup recovery to cancel requests whose runs have
+// already terminated.
+func (t *Tx) AllPendingPermissionRequests() ([]w.ToolPermissionRequest, error) {
+	return list[w.ToolPermissionRequest](t, "SELECT body FROM tool_permission_requests WHERE status='pending' ORDER BY created_at,id")
+}
+
 // PermissionRequestsByInvocation finds the requests bound to one exact call
 // identity. Native ids restart at native-1 per attempt, so run alone is not an
 // identity: run+step+attempt+tool_call is.

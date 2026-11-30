@@ -101,7 +101,7 @@ func TestRetryBudgetAndJoinedFailures(t *testing.T) {
 		failure func() error
 		calls   int
 	}{
-		{"initial_plus_three_retries", transientFailure, 4},
+		{"initial_plus_default_retries", transientFailure, autoRetryLimit + 1},
 		{"uncertain_process_beside_network_error", func() error {
 			return errors.Join(transientFailure(), &nativecli.Failure{Kind: nativecli.FailureProcessUncertain, Reason: "owned process may still be running"})
 		}, 1},
