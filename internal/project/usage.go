@@ -27,6 +27,8 @@ type UsageQuery struct {
 
 // UsageTotals summarizes real token counts, cache hits, completeness and any
 // natively reported cost across matching attempts.
+// EstimatedCostUSD accumulates pricing-table estimates for attempts whose CLI
+// did not report a cost natively; AttemptsEstimated counts those attempts.
 type UsageTotals struct {
 	InputTokens         int64   `json:"input_tokens"`
 	OutputTokens        int64   `json:"output_tokens"`
@@ -34,10 +36,12 @@ type UsageTotals struct {
 	CacheCreationTokens int64   `json:"cache_creation_tokens"`
 	TotalTokens         int64   `json:"total_tokens"`
 	ReportedCostUSD     float64 `json:"reported_cost_usd"`
+	EstimatedCostUSD    float64 `json:"estimated_cost_usd,omitempty"`
 	AttemptsTotal       int     `json:"attempts_total"`
 	AttemptsKnown       int     `json:"attempts_known"`
 	AttemptsUnknown     int     `json:"attempts_unknown"`
 	AttemptsWithCost    int     `json:"attempts_with_cost"`
+	AttemptsEstimated   int     `json:"attempts_estimated,omitempty"`
 	AttemptsFailed      int     `json:"attempts_failed"`
 }
 
@@ -51,6 +55,7 @@ type UsageBucket struct {
 	CacheCreationTokens int64   `json:"cache_creation_tokens"`
 	TotalTokens         int64   `json:"total_tokens"`
 	ReportedCostUSD     float64 `json:"reported_cost_usd"`
+	EstimatedCostUSD    float64 `json:"estimated_cost_usd,omitempty"`
 	Attempts            int     `json:"attempts"`
 }
 
@@ -65,9 +70,11 @@ type UsageBreakdown struct {
 	CacheCreationTokens int64   `json:"cache_creation_tokens"`
 	TotalTokens         int64   `json:"total_tokens"`
 	ReportedCostUSD     float64 `json:"reported_cost_usd"`
+	EstimatedCostUSD    float64 `json:"estimated_cost_usd,omitempty"`
 	Attempts            int     `json:"attempts"`
 	AttemptsKnown       int     `json:"attempts_known"`
 	AttemptsWithCost    int     `json:"attempts_with_cost"`
+	AttemptsEstimated   int     `json:"attempts_estimated,omitempty"`
 }
 
 // UsageTarget identifies one high-consumption conversation or task for direct
@@ -85,6 +92,7 @@ type UsageTarget struct {
 	CacheCreationTokens int64   `json:"cache_creation_tokens"`
 	TotalTokens         int64   `json:"total_tokens"`
 	ReportedCostUSD     float64 `json:"reported_cost_usd"`
+	EstimatedCostUSD    float64 `json:"estimated_cost_usd,omitempty"`
 	Attempts            int     `json:"attempts"`
 	AttemptsWithCost    int     `json:"attempts_with_cost"`
 	LastAt              string  `json:"last_at"`
@@ -113,6 +121,7 @@ type UsageEntry struct {
 	CacheCreationTokens int64   `json:"cache_creation_tokens"`
 	TotalTokens         int64   `json:"total_tokens"`
 	ReportedCostUSD     float64 `json:"reported_cost_usd,omitempty"`
+	EstimatedCostUSD    float64 `json:"estimated_cost_usd,omitempty"`
 	CostKnown           bool    `json:"cost_known,omitempty"`
 	StartedAt           string  `json:"started_at"`
 	FinishedAt          string  `json:"finished_at,omitempty"`
@@ -249,7 +258,7 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 	byWorkspace := map[string]*UsageBreakdown{}
 	targets := map[string]*UsageTarget{}
 
-	addBreakdown := func(m map[string]*UsageBreakdown, key, label, secondary string, row store.UsageAttemptRow, total int64) {
+	addBreakdown := func(m map[string]*UsageBreakdown, key, label, secondary string, row store.UsageAttemptRow, total int64, estimate float64, estimated bool) {
 		item, ok := m[key]
 		if !ok {
 			item = &UsageBreakdown{Key: key, Label: label, Secondary: secondary}
@@ -267,6 +276,9 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 		if row.CostKnown {
 			item.ReportedCostUSD += row.ReportedCostUSD
 			item.AttemptsWithCost++
+		} else if estimated {
+			item.EstimatedCostUSD += estimate
+			item.AttemptsEstimated++
 		}
 	}
 
@@ -310,6 +322,25 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 			report.Totals.AttemptsFailed++
 		}
 
+		// Compute a pricing-table estimate when the CLI did not report native cost
+		// and token counts are known. The estimate is additive — it never replaces
+		// a natively reported value.
+		rowEstimate := 0.0
+		rowEstimated := false
+		if !row.CostKnown && row.UsageKnown {
+			modelForPrice := strings.TrimSpace(row.ResolvedModel)
+			if modelForPrice == "" {
+				modelForPrice = strings.TrimSpace(row.Model)
+			}
+			if est, ok := EstimateCostUSD(row.Executor, modelForPrice,
+				row.InputTokens, row.OutputTokens, row.CacheReadTokens, row.CacheCreationTokens); ok {
+				rowEstimate = est
+				rowEstimated = true
+				report.Totals.EstimatedCostUSD += est
+				report.Totals.AttemptsEstimated++
+			}
+		}
+
 		if tsOK {
 			localTS := ts.In(loc)
 			var bKey, bLabel string
@@ -334,6 +365,8 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 				bucket.TotalTokens += totalTokens
 				if row.CostKnown {
 					bucket.ReportedCostUSD += row.ReportedCostUSD
+				} else if rowEstimated {
+					bucket.EstimatedCostUSD += rowEstimate
 				}
 				bucket.Attempts++
 			}
@@ -350,8 +383,11 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 		if modelLabel == "" {
 			modelLabel = "unknown"
 		}
-		addBreakdown(byModel, execKey+":"+modelLabel, modelLabel, execKey, row, totalTokens)
-		addBreakdown(byExecutor, execKey, execKey, "", row, totalTokens)
+		modelGroupKey, modelGroupLabel := ModelBreakdownKeyAndLabel(modelLabel)
+		modelKey := execKey + ":" + modelGroupKey
+		addBreakdown(byModel, modelKey, modelGroupLabel, execKey, row, totalTokens, rowEstimate, rowEstimated)
+		byModel[modelKey].Label = preferModelDisplayLabel(byModel[modelKey].Label, modelGroupLabel)
+		addBreakdown(byExecutor, execKey, execKey, "", row, totalTokens, rowEstimate, rowEstimated)
 
 		agentKey := row.AgentID
 		if agentKey == "" {
@@ -364,13 +400,13 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 		if agentLabel == "" {
 			agentLabel = agentKey
 		}
-		addBreakdown(byAgent, agentKey, agentLabel, "", row, totalTokens)
+		addBreakdown(byAgent, agentKey, agentLabel, "", row, totalTokens, rowEstimate, rowEstimated)
 
 		wsLabel := report.Workspaces[row.WorkspaceID]
 		if wsLabel == "" {
 			wsLabel = row.WorkspaceID
 		}
-		addBreakdown(byWorkspace, row.WorkspaceID, wsLabel, "", row, totalTokens)
+		addBreakdown(byWorkspace, row.WorkspaceID, wsLabel, "", row, totalTokens, rowEstimate, rowEstimated)
 
 		targetTitle := strings.TrimSpace(row.TaskTitle)
 		if targetTitle == "" {
@@ -402,13 +438,15 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 		if row.CostKnown {
 			target.ReportedCostUSD += row.ReportedCostUSD
 			target.AttemptsWithCost++
+		} else if rowEstimated {
+			target.EstimatedCostUSD += rowEstimate
 		}
 		if row.StartedAt > target.LastAt {
 			target.LastAt = row.StartedAt
 		}
 
 		if len(report.Recent) < maxRecentUsageEntries {
-			report.Recent = append(report.Recent, UsageEntry{
+			entry := UsageEntry{
 				AttemptID:           row.AttemptID,
 				RunID:               row.RunID,
 				WorkspaceID:         row.WorkspaceID,
@@ -433,7 +471,11 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 				CostKnown:           row.CostKnown,
 				StartedAt:           row.StartedAt,
 				FinishedAt:          row.FinishedAt,
-			})
+			}
+			if rowEstimated {
+				entry.EstimatedCostUSD = rowEstimate
+			}
+			report.Recent = append(report.Recent, entry)
 		}
 	}
 

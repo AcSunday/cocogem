@@ -127,8 +127,17 @@ func TestUsageReportAggregatesTokensCacheCostFiltersAndBoundedQueries(t *testing
 	if math.Abs(rep7d.Totals.ReportedCostUSD-0.0125) > 1e-9 {
 		t.Fatalf("reported_cost_usd = %v, want 0.0125", rep7d.Totals.ReportedCostUSD)
 	}
+	// att-3 (codex/gpt-5.4, CostKnown=false, UsageKnown=true) must be estimated,
+	// while att-1 (CostKnown=true) and att-2 (UsageKnown=false) must not.
+	wantAtt3Est := 400*2.50/1e6 + 100*15.0/1e6 + 1600*0.25/1e6
+	if rep7d.Totals.AttemptsEstimated != 1 || math.Abs(rep7d.Totals.EstimatedCostUSD-wantAtt3Est) > 1e-9 {
+		t.Fatalf("7d estimate = (%d, %v), want (1, %v)", rep7d.Totals.AttemptsEstimated, rep7d.Totals.EstimatedCostUSD, wantAtt3Est)
+	}
 	if len(rep7d.TopTargets) != 2 || rep7d.TopTargets[0].ThreadID != "th-1" || !rep7d.TopTargets[1].Deleted {
 		t.Fatalf("unexpected top targets: %+v", rep7d.TopTargets)
+	}
+	if math.Abs(rep7d.TopTargets[1].EstimatedCostUSD-wantAtt3Est) > 1e-9 {
+		t.Fatalf("th-2 top target estimated_cost_usd = %v, want %v", rep7d.TopTargets[1].EstimatedCostUSD, wantAtt3Est)
 	}
 
 	// Verify "today" with UTC+8 puts att-1 in 09:00 and att-2 in 10:00, excludes att-3.
@@ -159,5 +168,204 @@ func TestUsageReportAggregatesTokensCacheCostFiltersAndBoundedQueries(t *testing
 	}
 	if repAll.Totals.TotalTokens != 6550 || repAll.Totals.AttemptsTotal != 4 {
 		t.Fatalf("unexpected all-time totals: %+v", repAll.Totals)
+	}
+}
+
+func TestUsageReportEstimatesAgyDisplayModelsAndSkipsUnspecifiedOrchestrator(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	svc := New(db)
+	svc.now = func() string { return "2026-11-30T10:00:00Z" }
+
+	ws := w.Workspace{ID: "ws-agy", Name: "AgyLab", Revision: 1, CreatedAt: "2026-11-01T00:00:00Z"}
+	ag := w.Agent{ID: "ag-agy", DisplayName: "Orange", Handle: "orange", Executor: "agy", Model: "default", Revision: 1}
+	th := w.Thread{ID: "th-agy", WorkspaceID: "ws-agy", Title: "Agy pricing check", CoordinatorID: "ag-agy", AgentIDs: []string{"ag-agy"}, Revision: 1, UpdatedAt: "2026-11-30T09:00:00Z"}
+
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.SaveWorkspace(ws); err != nil {
+			return err
+		}
+		if err := tx.SaveAgent(ag); err != nil {
+			return err
+		}
+		if err := tx.SaveThread(th); err != nil {
+			return err
+		}
+		if err := tx.InsertRun(w.Run{ID: "run-agy", WorkspaceID: "ws-agy", ThreadID: "th-agy", Status: "succeeded", CreatedAt: "2026-11-30T09:00:00Z"}, "ka", "ha"); err != nil {
+			return err
+		}
+		if err := tx.SaveStep(w.Step{ID: "step-agy", RunID: "run-agy", AgentID: "ag-agy", AgentName: "Orange", Status: "succeeded"}); err != nil {
+			return err
+		}
+		attempts := []w.Attempt{
+			{
+				ID: "att-neon", RunID: "run-agy", StepID: "step-agy", Number: 1, Status: "succeeded",
+				Executor: "agy", Model: "default", ResolvedModel: "Gemini 4 Neon (High)",
+				UsageKnown: true, UsageCompleteness: "known",
+				InputTokens: 1_000_000, OutputTokens: 100_000, CacheReadTokens: 1_000_000,
+				StartedAt: "2026-11-30T09:00:00Z", FinishedAt: "2026-11-30T09:01:00Z",
+			},
+			{
+				ID: "att-opus", RunID: "run-agy", StepID: "step-agy", Number: 2, Status: "succeeded",
+				Executor: "agy", Model: "default", ResolvedModel: "Claude Opus 5.5 (High)",
+				UsageKnown: true, UsageCompleteness: "known",
+				InputTokens: 500_000, OutputTokens: 100_000, CacheReadTokens: 0,
+				StartedAt: "2026-11-30T09:05:00Z", FinishedAt: "2026-11-30T09:06:00Z",
+			},
+			{
+				ID: "att-orch-unspec", RunID: "run-agy", StepID: "step-agy", Number: 3, Status: "succeeded",
+				Executor: "agy", Model: "default", ResolvedModel: "Orchestrator",
+				UsageKnown: true, UsageCompleteness: "known",
+				InputTokens: 500_000, OutputTokens: 100_000,
+				StartedAt: "2026-11-30T09:10:00Z", FinishedAt: "2026-11-30T09:11:00Z",
+			},
+		}
+		for _, att := range attempts {
+			if err := tx.SaveAttempt(att); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := svc.UsageReport(t.Context(), UsageQuery{Range: "today", TZOffsetMinutes: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantNeon := 1_000_000*3.0/1e6 + 100_000*15.0/1e6 + 1_000_000*0.15/1e6 // $4.65
+	wantOpus := 500_000*4.0/1e6 + 100_000*20.0/1e6                        // $4.00
+	wantTotal := wantNeon + wantOpus                                      // $8.65
+
+	if rep.Totals.AttemptsEstimated != 2 || math.Abs(rep.Totals.EstimatedCostUSD-wantTotal) > 1e-9 {
+		t.Fatalf("totals estimate = (%d, %v), want (2, %v)", rep.Totals.AttemptsEstimated, rep.Totals.EstimatedCostUSD, wantTotal)
+	}
+	if math.Abs(rep.Series[9].EstimatedCostUSD-wantTotal) > 1e-9 {
+		t.Fatalf("series[9].EstimatedCostUSD = %v, want %v", rep.Series[9].EstimatedCostUSD, wantTotal)
+	}
+}
+
+func TestUsageReportMergesModelThinkingTiers(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	svc := New(db)
+	svc.now = func() string { return "2026-11-30T10:00:00Z" }
+
+	ws := w.Workspace{ID: "ws-tier", Name: "TierLab", Revision: 1, CreatedAt: "2026-11-01T00:00:00Z"}
+	ag := w.Agent{ID: "ag-tier", DisplayName: "Orange", Handle: "orange", Executor: "agy", Model: "default", Revision: 1}
+	th := w.Thread{ID: "th-tier", WorkspaceID: "ws-tier", Title: "Tier merge check", CoordinatorID: "ag-tier", AgentIDs: []string{"ag-tier"}, Revision: 1, UpdatedAt: "2026-11-30T09:00:00Z"}
+
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.SaveWorkspace(ws); err != nil {
+			return err
+		}
+		if err := tx.SaveAgent(ag); err != nil {
+			return err
+		}
+		if err := tx.SaveThread(th); err != nil {
+			return err
+		}
+		if err := tx.InsertRun(w.Run{ID: "run-tier", WorkspaceID: "ws-tier", ThreadID: "th-tier", Status: "succeeded", CreatedAt: "2026-11-30T09:00:00Z"}, "kt", "ht"); err != nil {
+			return err
+		}
+		if err := tx.SaveStep(w.Step{ID: "step-tier", RunID: "run-tier", AgentID: "ag-tier", AgentName: "Orange", Status: "succeeded"}); err != nil {
+			return err
+		}
+		attempts := []w.Attempt{
+			{
+				ID: "att-1", RunID: "run-tier", StepID: "step-tier", Number: 1, Status: "succeeded",
+				Executor: "agy", Model: "default", ResolvedModel: "gemini-4-neon-low",
+				UsageKnown: true, InputTokens: 100_000, OutputTokens: 10_000,
+				StartedAt: "2026-11-30T09:00:00Z", FinishedAt: "2026-11-30T09:01:00Z",
+			},
+			{
+				ID: "att-2", RunID: "run-tier", StepID: "step-tier", Number: 2, Status: "succeeded",
+				Executor: "agy", Model: "default", ResolvedModel: "Gemini 4 Neon (High)",
+				UsageKnown: true, InputTokens: 200_000, OutputTokens: 20_000,
+				StartedAt: "2026-11-30T09:02:00Z", FinishedAt: "2026-11-30T09:03:00Z",
+			},
+			{
+				ID: "att-3", RunID: "run-tier", StepID: "step-tier", Number: 3, Status: "succeeded",
+				Executor: "agy", Model: "default", ResolvedModel: "Gemini 4 Neon (Medium)",
+				UsageKnown: true, InputTokens: 300_000, OutputTokens: 30_000,
+				StartedAt: "2026-11-30T09:04:00Z", FinishedAt: "2026-11-30T09:05:00Z",
+			},
+			{
+				ID: "att-4", RunID: "run-tier", StepID: "step-tier", Number: 4, Status: "succeeded",
+				Executor: "opencode", Model: "default", ResolvedModel: "deepseek/deepseek-v4-pro#high",
+				UsageKnown: true, InputTokens: 50_000, OutputTokens: 5_000,
+				StartedAt: "2026-11-30T09:06:00Z", FinishedAt: "2026-11-30T09:07:00Z",
+			},
+			{
+				ID: "att-5", RunID: "run-tier", StepID: "step-tier", Number: 5, Status: "succeeded",
+				Executor: "opencode", Model: "default", ResolvedModel: "deepseek/deepseek-v4-pro#low",
+				UsageKnown: true, InputTokens: 70_000, OutputTokens: 7_000,
+				StartedAt: "2026-11-30T09:08:00Z", FinishedAt: "2026-11-30T09:09:00Z",
+			},
+			{
+				ID: "att-6", RunID: "run-tier", StepID: "step-tier", Number: 6, Status: "succeeded",
+				Executor: "agy", Model: "default", ResolvedModel: "Orchestrator (Neon)",
+				UsageKnown: true, InputTokens: 10_000, OutputTokens: 1_000,
+				StartedAt: "2026-11-30T09:10:00Z", FinishedAt: "2026-11-30T09:11:00Z",
+			},
+		}
+		for _, att := range attempts {
+			if err := tx.SaveAttempt(att); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := svc.UsageReport(t.Context(), UsageQuery{Range: "today", TZOffsetMinutes: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.ByModel) != 3 {
+		t.Fatalf("ByModel len = %d (%+v), want 3 merged rows", len(rep.ByModel), rep.ByModel)
+	}
+	byKey := map[string]UsageBreakdown{}
+	for _, row := range rep.ByModel {
+		byKey[row.Key] = row
+	}
+	neon, ok := byKey["agy:gemini-4-neon"]
+	if !ok {
+		t.Fatalf("missing merged agy:gemini-4-neon row in %+v", rep.ByModel)
+	}
+	if neon.Label != "Gemini 4 Neon" || neon.Attempts != 3 || neon.InputTokens != 600_000 || neon.OutputTokens != 60_000 {
+		t.Fatalf("merged neon row = %+v", neon)
+	}
+	ds, ok := byKey["opencode:deepseek/deepseek-v4-pro"]
+	if !ok {
+		t.Fatalf("missing merged deepseek row in %+v", rep.ByModel)
+	}
+	if ds.Label != "deepseek/deepseek-v4-pro" || ds.Attempts != 2 || ds.InputTokens != 120_000 {
+		t.Fatalf("merged deepseek row = %+v", ds)
+	}
+	orch, ok := byKey["agy:orchestrator-neon"]
+	if !ok || orch.Label != "Orchestrator (Neon)" {
+		t.Fatalf("orchestrator row should preserve (Neon) identity: %+v", rep.ByModel)
+	}
+	// Recent attempts keep the exact raw thinking tier label for auditability.
+	foundRawHigh := false
+	for _, entry := range rep.Recent {
+		if entry.Model == "Gemini 4 Neon (High)" {
+			foundRawHigh = true
+			break
+		}
+	}
+	if !foundRawHigh {
+		t.Fatalf("recent attempts lost raw thinking tier label: %+v", rep.Recent)
 	}
 }
