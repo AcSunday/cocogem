@@ -330,12 +330,14 @@ func startPreviewCommand(ctx context.Context, root string, argv []string, sandbo
 	}
 	execArgv := argv
 	if sandboxed {
+		toolchain := previewCommandToolchain(argv, env)
 		spec := sandboxSpec{
-			Root:          resolvedRoot,
-			Temp:          tempDir,
-			AllowLoopback: true,
-			AllowTmp:      true,
-			Toolchain:     toolchainSpec{Command: argv, Display: strings.Join(argv, " "), Env: env},
+			Root:                resolvedRoot,
+			Temp:                tempDir,
+			AllowLoopback:       true,
+			AllowTmp:            true,
+			AllowUserToolchains: true,
+			Toolchain:           toolchain,
 		}
 		if worktreeGit, commonGit := WorktreeMeta(resolvedRoot); worktreeGit != "" {
 			spec.ExtraWrites = append(spec.ExtraWrites, worktreeGit)
@@ -350,6 +352,9 @@ func startPreviewCommand(ctx context.Context, root string, argv []string, sandbo
 			return "", nil, nil, err
 		}
 		execArgv = append(append([]string{}, plan.Prefix...), argv...)
+		if len(plan.Env) > 0 {
+			env = plan.Env
+		}
 	}
 	cmd := exec.Command(execArgv[0], execArgv[1:]...)
 	cmd.Dir = resolvedRoot
@@ -382,6 +387,87 @@ func startPreviewCommand(ctx context.Context, root string, argv []string, sandbo
 	stopPreviewCommand(cmd)
 	cleanup()
 	return "", nil, nil, errors.New("the preview command did not answer on its assigned port: " + boundedField(strings.TrimSpace(output.String()), 400))
+}
+
+// previewCommandToolchain resolves the executable and runtime tree for a
+// sandboxed preview command (for example `npm`, `npx`, `node`, `pnpm`, `yarn`,
+// or a project script) without widening access to OS system daemon trees.
+func previewCommandToolchain(argv, env []string) toolchainSpec {
+	spec := toolchainSpec{Command: argv, Display: strings.Join(argv, " "), Env: env}
+	if len(argv) == 0 {
+		return spec
+	}
+	addExec := func(path string) {
+		if path == "" {
+			return
+		}
+		spec.ExecRoots = append(spec.ExecRoots, path)
+	}
+	looked := argv[0]
+	if !strings.ContainsRune(looked, os.PathSeparator) {
+		if found, err := exec.LookPath(looked); err == nil {
+			looked = found
+		}
+	}
+	resolved := resolveExecutable(looked)
+	addExec(looked)
+	addExec(resolved)
+	addSafeDir := func(path string) {
+		dir := filepath.Dir(path)
+		switch dir {
+		case "", ".", "/", "/bin", "/usr/bin", "/sbin", "/usr/sbin":
+			return
+		}
+		addExec(dir)
+	}
+	addSafeDir(looked)
+	addSafeDir(resolved)
+	pathDirs := []string{}
+	addPathDir := func(path string) {
+		dir := filepath.Dir(path)
+		if dir != "" && dir != "." {
+			pathDirs = append(pathDirs, dir)
+		}
+	}
+	if filepath.IsAbs(looked) {
+		addPathDir(looked)
+	}
+	switch filepath.Base(argv[0]) {
+	case "node", "npm", "npx", "pnpm", "yarn":
+		if nodePath := resolveNodeBinary(""); nodePath != "" {
+			spec.NodePath = nodePath
+			addSafeDir(nodePath)
+			addPathDir(nodePath)
+		}
+		switch base := filepath.Base(argv[0]); base {
+		case "npm", "npx":
+			if root := resolvePackageManagerRoot(looked, "npm"); root != "" {
+				spec.NPMRoot = root
+				addExec(root)
+			}
+		case "pnpm", "yarn":
+			if root := resolvePackageManagerRoot(looked, base); root != "" {
+				addExec(root)
+			}
+		}
+	}
+	if len(pathDirs) > 0 {
+		updated := make([]string, 0, len(env))
+		prefix := strings.Join(pathDirs, ":")
+		replaced := false
+		for _, entry := range env {
+			if strings.HasPrefix(entry, "PATH=") {
+				updated = append(updated, "PATH="+prefix+":"+strings.TrimPrefix(entry, "PATH="))
+				replaced = true
+			} else {
+				updated = append(updated, entry)
+			}
+		}
+		if replaced {
+			spec.Env = updated
+		}
+	}
+	return spec
 }
 
 // freeLoopbackPort asks the kernel for an unused loopback port.

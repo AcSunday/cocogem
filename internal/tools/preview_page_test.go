@@ -164,3 +164,10 @@ func TestPreviewTimeoutBudgetSeparatesStartupFromRender(t *testing.T) {
 		t.Fatalf("render budget = %s", previewTimeout)
 	}
 }
+
+func TestPreviewCommandToolchainResolvesBareExecutable(t *testing.T) {
+	spec := previewCommandToolchain([]string{"node", "-e", "true"}, []string{"PATH=/usr/bin:/bin"})
+	if len(spec.ExecRoots) == 0 {
+		t.Fatal("expected resolved executable roots for bare preview command")
+	}
+}

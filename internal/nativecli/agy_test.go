@@ -265,6 +265,19 @@ func TestAgyGatePolicyEnforcesMCPAndNativeBoundaries(t *testing.T) {
 	if res := callAuthorize("read_file", map[string]any{"Path": filepath.Join(schemaDir, "probe.json")}); res["decision"] != "allow" {
 		t.Fatalf("cocogem MCP schema doc read denied: %+v", res)
 	}
+	agyRoot := filepath.Dir(filepath.Dir(schemaDir))
+	ownMedia := filepath.Join(agyRoot, "brain", "11111111-1111-4111-8111-111111111111", ".system_generated", "steps", "88", "media_0.png")
+	ownTaskLog := filepath.Join(agyRoot, "brain", "11111111-1111-4111-8111-111111111111", ".system_generated", "tasks", "task-106.log")
+	otherMedia := filepath.Join(agyRoot, "brain", "22222222-2222-4222-8222-222222222222", ".system_generated", "steps", "88", "media_0.png")
+	if res := callAuthorize("read_file", map[string]any{"Path": ownMedia}); res["decision"] != "allow" {
+		t.Fatalf("own step output media read denied: %+v", res)
+	}
+	if res := callAuthorize("read_file", map[string]any{"Path": ownTaskLog}); res["decision"] != "allow" {
+		t.Fatalf("own task log read denied: %+v", res)
+	}
+	if res := callAuthorize("read_file", map[string]any{"Path": otherMedia}); res["decision"] != "deny" {
+		t.Fatalf("foreign conversation step media read allowed: %+v", res)
+	}
 	if res := callAuthorize("read_file", map[string]any{"Path": allowedFile}); res["decision"] != "allow" {
 		t.Fatalf("workspace read denied: %+v", res)
 	}
