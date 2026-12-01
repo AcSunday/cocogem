@@ -108,6 +108,29 @@ test("applies an unapplied candidate only after confirmation", async ({
       body = { items };
     else if (
       path ===
+      `/api/v1/threads/${thread.id}/candidates/${execution.id}/diff`
+    )
+      body = {
+        id: execution.id,
+        diff: [
+          "diff --git a/internal/execution/manager.go b/internal/execution/manager.go",
+          "--- a/internal/execution/manager.go",
+          "+++ b/internal/execution/manager.go",
+          "@@ -10,2 +10,3 @@",
+          " func Apply() {",
+          "+  // guard",
+          " }",
+          "diff --git a/internal/execution/worktree_test.go b/internal/execution/worktree_test.go",
+          "new file mode 100644",
+          "--- /dev/null",
+          "+++ b/internal/execution/worktree_test.go",
+          "@@ -0,0 +1,2 @@",
+          "+package execution",
+          "+func TestWorktree() {}",
+        ].join("\n"),
+      };
+    else if (
+      path ===
         `/api/v1/threads/${thread.id}/candidates/${execution.id}/apply` &&
       request.method() === "POST"
     ) {
@@ -119,23 +142,31 @@ test("applies an unapplied candidate only after confirmation", async ({
   });
 
   await page.goto(`/w/${workspace.id}/t/${thread.id}`);
-  await expect(page.getByRole("region", { name: "候选变更" })).toBeVisible();
-  await expect(page.getByText("已验证")).toBeVisible();
+  const sidebar = page.locator("#collaboration-panel");
+  await expect(sidebar).toBeVisible();
   await expect(
-    page.getByText("internal/execution/manager.go 等 2 个文件"),
+    sidebar.getByRole("region", { name: "候选变更" }),
   ).toBeVisible();
   await expect(
-    page.getByText("未点应用前，项目目录不会有任何改动"),
+    page.getByRole("main").getByRole("region", { name: "候选变更" }),
+  ).toHaveCount(0);
+  await expect(sidebar.getByText("已验证")).toBeVisible();
+  await expect(sidebar.getByText("manager.go")).toBeVisible();
+  await expect(sidebar.getByText("worktree_test.go")).toBeVisible();
+  await expect(
+    sidebar.getByText(/2 个变更文件 · 未应用前不改项目目录/),
   ).toBeVisible();
   expect(applied).toHaveLength(0);
 
-  await page.getByRole("button", { name: "应用到项目目录" }).click();
+  await sidebar.getByRole("button", { name: "应用到项目目录" }).click();
   await expect(
-    page.getByText(/将把这些文件写入项目目录/),
+    sidebar.getByText(/将把这些文件写入项目目录/),
   ).toBeVisible();
   expect(applied).toHaveLength(0);
 
-  await page.getByRole("button", { name: "确认应用" }).click();
-  await expect(page.getByRole("region", { name: "候选变更" })).toBeHidden();
+  await sidebar.getByRole("button", { name: "确认应用" }).click();
+  await expect(
+    sidebar.getByRole("region", { name: "候选变更" }),
+  ).toBeHidden();
   expect(applied).toHaveLength(1);
 });

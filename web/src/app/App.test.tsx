@@ -3098,6 +3098,19 @@ it("shows an unapplied candidate and applies it only after confirmation", async 
         });
       if (path === "/api/v1/threads/thread/candidates")
         return Response.json({ items: candidates });
+      if (path === "/api/v1/threads/thread/candidates/execution-one/diff")
+        return Response.json({
+          id: "execution-one",
+          diff: [
+            "diff --git a/internal/execution/manager.go b/internal/execution/manager.go",
+            "index 1111111..2222222 100644",
+            "--- a/internal/execution/manager.go",
+            "+++ b/internal/execution/manager.go",
+            "@@ -1,1 +1,2 @@",
+            " package execution",
+            "+// updated",
+          ].join("\n"),
+        });
       if (
         path ===
           "/api/v1/threads/thread/candidates/execution-one/apply" &&
@@ -3115,23 +3128,37 @@ it("shows an unapplied candidate and applies it only after confirmation", async 
   render(<App />);
   const user = userEvent.setup();
 
-  expect(await screen.findByText("候选变更")).toBeVisible();
-  expect(screen.getByText("已验证")).toBeVisible();
+  // Pending changes live in the right collaboration sidebar, not above the composer.
+  const panel = await screen.findByTestId("candidate-changes-panel");
+  expect(panel).toBeVisible();
+  expect(screen.getByRole("tab", { name: /变更/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(screen.getByRole("button", { name: "收起变更面板" })).toBeVisible();
   expect(
-    screen.getByText("internal/execution/manager.go"),
-  ).toBeVisible();
+    within(screen.getByRole("main")).queryByLabelText("候选变更"),
+  ).toBeNull();
+  expect(within(panel).getByText("已验证")).toBeVisible();
+  expect(within(panel).getByText("manager.go")).toBeVisible();
+  expect(within(panel).getByText("internal/execution")).toBeVisible();
   expect(applied).toHaveLength(0);
 
   await user.click(
-    screen.getByRole("button", { name: "应用到项目目录" }),
+    within(panel).getByRole("button", { name: "应用到项目目录" }),
   );
   expect(applied).toHaveLength(0);
-  await user.click(screen.getByRole("button", { name: "确认应用" }));
+  await user.click(within(panel).getByRole("button", { name: "确认应用" }));
 
   await waitFor(() => expect(applied).toHaveLength(1));
   await waitFor(() =>
-    expect(screen.queryByText("候选变更")).not.toBeInTheDocument(),
+    expect(
+      screen.queryByTestId("candidate-changes-panel"),
+    ).not.toBeInTheDocument(),
   );
+  expect(
+    screen.queryByRole("button", { name: /变更面板|查看变更文件/ }),
+  ).not.toBeInTheDocument();
 });
 
 it("renders a replying member's chat card, thinking chain, and collapsed tools immediately from SSE", async () => {

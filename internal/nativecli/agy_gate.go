@@ -98,6 +98,43 @@ func (p *agyGatePolicy) isMCPSchemaRead(args json.RawMessage, cwd string) bool {
 	return scopeCovers(p.mcpSchemaDir, resolved)
 }
 
+// isOwnStepOutputRead allows Antigravity CLI to read media/outputs that agy
+// itself materialized under its own current conversation's
+// `.system_generated/steps/` directory (for example PNG captures returned by
+// `view_image` or `preview_page`), without opening other conversations or
+// configuration files.
+func (p *agyGatePolicy) isOwnStepOutputRead(args json.RawMessage, cwd, conversationID string) bool {
+	if p == nil || p.mcpSchemaDir == "" {
+		return false
+	}
+	convID := strings.TrimSpace(conversationID)
+	if convID == "" || convID == "." || convID == ".." || strings.ContainsAny(convID, `/\`) {
+		return false
+	}
+	var values map[string]any
+	if json.Unmarshal(args, &values) != nil || values == nil {
+		return false
+	}
+	rawPath := ""
+	for _, key := range []string{"Path", "AbsolutePath"} {
+		if v, ok := values[key].(string); ok && strings.TrimSpace(v) != "" {
+			rawPath = v
+			break
+		}
+	}
+	if rawPath == "" {
+		return false
+	}
+	resolved := resolveTarget(rawPath, cwd)
+	if resolved == "" {
+		return false
+	}
+	// mcpSchemaDir is `<agyRoot>/mcp/cocogem`; derive `<agyRoot>/brain/<convID>/.system_generated`.
+	agyRoot := filepath.Dir(filepath.Dir(p.mcpSchemaDir))
+	sysGenDir := filepath.Join(agyRoot, "brain", convID, ".system_generated")
+	return scopeCovers(sysGenDir, resolved)
+}
+
 type agyHookPayload struct {
 	HookEventName  string `json:"hookEventName"`
 	ConversationID string `json:"conversationId"`
@@ -170,7 +207,7 @@ func (b *gateBroker) serveAgyAuthorize(w http.ResponseWriter, r *http.Request) {
 		writeAgyHookAllow(w, nil)
 		return
 	}
-	if (toolName == "read_file" || toolName == "view_file") && b.agyPolicy.isMCPSchemaRead(args, b.cwd) {
+	if (toolName == "read_file" || toolName == "view_file") && (b.agyPolicy.isMCPSchemaRead(args, b.cwd) || b.agyPolicy.isOwnStepOutputRead(args, b.cwd, payload.ConversationID)) {
 		writeAgyHookAllow(w, nil)
 		return
 	}

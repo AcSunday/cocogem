@@ -361,6 +361,7 @@ func (e *Engine) buildRequest(ctx context.Context, run w.Run, step w.Step, a w.A
 	request.Tools = append(request.Tools, projectTools(run)...)
 	verdictDefs, collabPolicy := e.verdictTools(ctx, run, step)
 	request.Tools = append(request.Tools, verdictDefs...)
+	request.Tools = append(request.Tools, deliveryTools(run, step)...)
 	request.Tools = append(request.Tools, taskIntakeTools(run)...)
 	if run.TaskIntake && run.TaskID == "" {
 		request.System += " This conversation has no durable task. Answer simple explanations, quick comparisons and one-off lookups directly. When the user requests implementation with verification, a report/file, dependent deliverables or sustained work, call promote_to_task first; if teammates are in this roster, you may immediately call handoff_task (prefer mode='relay' for peer-to-peer execution + independent review) in this same invocation, then finish. Only finish right after promote_to_task when executing the entire task alone. Resolve 'do it' or 'use that plan' from visible accepted context. Uncertain intent stays as chat. A mention or research tool alone does not require a task. Do not use message length or keyword counting as the decision. Examples: '这个报错是什么意思' and '解释这段代码' stay chat; '帮我修复并测试' and '调查这些产品并交付报告' create a task; '如果实现会怎样' and '不要执行，只解释' stay chat. The host owns all persistence and authorization."
@@ -373,6 +374,9 @@ func (e *Engine) buildRequest(ctx context.Context, run w.Run, step w.Step, a w.A
 		} else {
 			request.System += " When reviewing or critiquing, call submit_review_verdict: use verdict='approved' when the upstream work is verified and you have no blocking objections, or verdict='changes_requested' when concrete defects, missing verification, or unresolved disputes require a repair round. No hard rework round limit is configured for this run; converge promptly and deliver remaining disagreements honestly if further rework will not resolve them."
 		}
+	}
+	if slices.ContainsFunc(request.Tools, func(tool model.Tool) bool { return tool.Name == "submit_delivery" }) {
+		request.System += " Before handing off code changes to QA/review or finishing this step, call submit_delivery to record the structured commit_subject (single-line <= 72 chars, Conventional Commits) and 1-5 summary_bullets (<= 120 chars each, optional 0-3 risks <= 120 chars). Describe only net changes vs base and why, never debug logs."
 	}
 	request.System += " Upstream bodies are bounded previews with exact references. Use read_context to read further pages of a committed upstream message or artifact version, and read_source to page a captured source. These tools cannot expand beyond the inputs frozen for this attempt."
 	requiredTools := []string{}

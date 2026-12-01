@@ -1,7 +1,8 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";import userEvent from "@testing-library/user-event";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { MessageCard, rememberCursor } from "./MessageCard";
-import type { Message, MessageContentPage } from "../api/client";
+import type { Message, MessageContentPage, Source } from "../api/client";
 
 afterEach(() => {
   cleanup();
@@ -383,6 +384,244 @@ it("renders known @ mentions with the real profile and leaves unknown text alone
   expect(mention).toHaveTextContent("@ragdoll");
   expect(screen.getByText(/@nobody/)).toBeVisible();
   expect(container.querySelectorAll('span[tabindex="0"]')).toHaveLength(1);
+});
+
+it("renders inline body image and hides strip when mentioned via markdown syntax even without separate sources prop", () => {
+  const visualSources: Source[] = [
+    {
+      id: "vsrc-mentioned",
+      workspace_id: "ws",
+      thread_id: "th",
+      run_id: "run",
+      kind: "image",
+      title: "screenshot.png",
+      url: "",
+      path: "/repo/worktree/captures/screenshot.png",
+      start_line: 0,
+      end_line: 0,
+      sha256: "",
+      content: "",
+      truncated: false,
+      captured_at: "2026-11-30T00:00:00Z",
+      media_type: "image/png",
+    },
+  ];
+  render(
+    <MessageCard
+      message={message({
+        content: "验收截图如下：\n\n![验收截图](captures/screenshot.png)",
+        content_truncated: false,
+        content_bytes: 50,
+      })}
+      visualSources={visualSources}
+      onOpenImage={() => {}}
+    />,
+  );
+  const inlineImg = screen.getByAltText("验收截图");
+  expect(inlineImg).toHaveAttribute(
+    "src",
+    "/api/v1/sources/vsrc-mentioned/original?inline=1",
+  );
+  expect(screen.queryByTestId("visual-evidence-strip")).not.toBeInTheDocument();
+});
+
+it("keeps unrendered plain-text image in strip when onOpenImage is absent", () => {
+  const visualSources: Source[] = [
+    {
+      id: "vsrc-no-handler",
+      workspace_id: "ws",
+      thread_id: "th",
+      run_id: "run",
+      kind: "image",
+      title: "result.png",
+      url: "",
+      path: "captures/result.png",
+      start_line: 0,
+      end_line: 0,
+      sha256: "",
+      content: "",
+      truncated: false,
+      captured_at: "2026-11-30T00:00:00Z",
+      media_type: "image/png",
+    },
+  ];
+  render(
+    <MessageCard
+      message={message({
+        content: "如图 captures/result.png 所示。",
+        content_truncated: false,
+        content_bytes: 30,
+      })}
+      visualSources={visualSources}
+    />,
+  );
+  // Without onOpenImage, plain-text auto-inlining is off, so strip preserves the image.
+  const strip = screen.getByTestId("visual-evidence-strip");
+  expect(strip.querySelector("img")).toHaveAttribute(
+    "src",
+    "/api/v1/sources/vsrc-no-handler/original?inline=1",
+  );
+});
+
+it("inlines backtick paths and preview source IDs while keeping code-block and link-only images in strip", () => {
+  const sBacktick: Source = {
+    id: "vsrc-bt",
+    workspace_id: "ws",
+    thread_id: "th",
+    run_id: "run",
+    kind: "image",
+    title: "backtick_shot.png",
+    url: "",
+    path: "/repo/captures/backtick_shot.png",
+    start_line: 0,
+    end_line: 0,
+    sha256: "",
+    content: "",
+    truncated: false,
+    captured_at: "2026-11-30T00:00:00Z",
+    media_type: "image/png",
+  };
+  const sPreview: Source = {
+    ...sBacktick,
+    id: "src-preview-1",
+    title: "页面预览 首页",
+    path: "",
+  };
+  const sFence: Source = {
+    ...sBacktick,
+    id: "vsrc-fence",
+    title: "fence.png",
+    path: "captures/fence.png",
+  };
+  const sLink: Source = {
+    ...sBacktick,
+    id: "vsrc-link",
+    title: "link.png",
+    path: "captures/link.png",
+  };
+  const { container } = render(
+    <MessageCard
+      message={message({
+        content: [
+          "反引号 `captures/backtick_shot.png` 与预览 `src-preview-1` 均内联展示。",
+          "",
+          "链接 [查看](captures/link.png) 不吞图。",
+          "",
+          "```",
+          "captures/fence.png",
+          "```",
+        ].join("\n"),
+        content_truncated: false,
+        content_bytes: 120,
+      })}
+      visualSources={[sBacktick, sPreview, sFence, sLink]}
+      onOpenImage={() => {}}
+    />,
+  );
+  const strip = screen.getByTestId("visual-evidence-strip");
+  const stripSrcs = [...strip.querySelectorAll("img")].map((img) =>
+    img.getAttribute("src"),
+  );
+  expect(stripSrcs).toEqual([
+    "/api/v1/sources/vsrc-fence/original?inline=1",
+    "/api/v1/sources/vsrc-link/original?inline=1",
+  ]);
+  // All 4 images exist exactly once across body + strip (zero lost, zero duplicated).
+  const allSrcs = [...container.querySelectorAll("img")].map((img) =>
+    img.getAttribute("src"),
+  );
+  expect(allSrcs).toEqual([
+    "/api/v1/sources/vsrc-bt/original?inline=1",
+    "/api/v1/sources/src-preview-1/original?inline=1",
+    "/api/v1/sources/vsrc-fence/original?inline=1",
+    "/api/v1/sources/vsrc-link/original?inline=1",
+  ]);
+});
+
+it("shows visual sources strip for images not mentioned in the body", () => {
+  const visualSources: Source[] = [
+    {
+      id: "vsrc-unmentioned",
+      workspace_id: "ws",
+      thread_id: "th",
+      run_id: "run",
+      kind: "image",
+      title: "unrelated.png",
+      url: "",
+      path: "captures/unrelated.png",
+      start_line: 0,
+      end_line: 0,
+      sha256: "",
+      content: "",
+      truncated: false,
+      captured_at: "2026-11-30T00:00:00Z",
+      media_type: "image/png",
+    },
+  ];
+  render(
+    <MessageCard
+      message={message({
+        content: "正文没有提及该图片。",
+        content_truncated: false,
+        content_bytes: 20,
+      })}
+      visualSources={visualSources}
+      onOpenImage={() => {}}
+    />,
+  );
+  expect(screen.getByTestId("visual-evidence-strip")).toBeInTheDocument();
+});
+
+it("shows only unmentioned images in strip when body mentions some without duplicating", () => {
+  const mentioned: Source = {
+    id: "vsrc-a",
+    workspace_id: "ws",
+    thread_id: "th",
+    run_id: "run",
+    kind: "image",
+    title: "a.png",
+    url: "",
+    path: "/repo/captures/a.png",
+    start_line: 0,
+    end_line: 0,
+    sha256: "",
+    content: "",
+    truncated: false,
+    captured_at: "2026-11-30T00:00:00Z",
+    media_type: "image/png",
+  };
+  const unmentioned: Source = {
+    ...mentioned,
+    id: "vsrc-b",
+    title: "b.png",
+    path: "/repo/captures/b.png",
+  };
+  const { container } = render(
+    <MessageCard
+      message={message({
+        content: "见 ![A图](captures/a.png)，再次提及 captures/a.png；B图未提及。",
+        content_truncated: false,
+        content_bytes: 40,
+      })}
+      visualSources={[mentioned, unmentioned]}
+      onOpenImage={() => {}}
+    />,
+  );
+  const strip = screen.getByTestId("visual-evidence-strip");
+  expect(strip).toBeInTheDocument();
+  // Only b.png appears in strip; a.png rendered once inline in body.
+  const stripImgs = strip.querySelectorAll("img");
+  expect(stripImgs).toHaveLength(1);
+  expect(stripImgs[0]).toHaveAttribute(
+    "src",
+    "/api/v1/sources/vsrc-b/original?inline=1",
+  );
+  const allImgs = container.querySelectorAll("img");
+  expect(allImgs).toHaveLength(2);
+  expect(allImgs[0]).toHaveAttribute(
+    "src",
+    "/api/v1/sources/vsrc-a/original?inline=1",
+  );
 });
 
 it("shows a member step's tool activity above its reply but never on the user message", () => {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	"github.com/AcSunday/cocogem/internal/codehost"
 	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/proc"
@@ -36,8 +37,11 @@ type Engine struct {
 	Web        tools.WebClient
 	// Egress forwards approved external publish/deploy requests. Nil means the
 	// host has no external-write integration and the tool fails closed.
-	Egress      tools.Egress
-	NativeProxy string
+	Egress tools.Egress
+	// PRProviderFactory optionally overrides cross-platform PR provider resolution
+	// (used by tests to inject deterministic code-host stubs).
+	PRProviderFactory func(ws w.Workspace) codehost.ChangeRequestProvider
+	NativeProxy       string
 	// NativeSessionRoot is the private, server-owned parent for resumable CLI
 	// state. It never points at a user's terminal history.
 	NativeSessionRoot string

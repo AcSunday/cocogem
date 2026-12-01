@@ -6,6 +6,9 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Source } from "../api/client";
 import {
+  findPlainTextImageMatches,
+  isImageMediaOrPath,
+  matchImageSource,
   parseFileRef,
   resolveMarkdownImageSrc,
   splitTextFileRefs,
@@ -41,6 +44,16 @@ const SKIP_PARENTS = new Set([
   "html",
   "definition",
 ]);
+const LIFT_SKIP_NODES = new Set([
+  "link",
+  "linkReference",
+  "code",
+  "html",
+  "definition",
+  "image",
+]);
+const CONTAINER_BLOCKS = new Set(["root", "list", "listItem", "blockquote"]);
+const LIFTABLE_BLOCKS = new Set(["paragraph", "heading", "table"]);
 
 type Entry = { agent: MentionMember; name: string };
 type Piece = { text: string } | { mention: Entry; label: string };
@@ -157,6 +170,120 @@ function rewrite(
   parent.children = children as Parent["children"];
 }
 
+function collectExplicitImageSourceIds(
+  node: Parent | RootContent,
+  sources: Source[],
+  out: Set<string>,
+): void {
+  if (node.type === "image") {
+    const url = (node as unknown as { url?: string }).url ?? "";
+    const matched = matchImageSource(url, sources);
+    if (matched) out.add(matched.id);
+    return;
+  }
+  if ("children" in node && Array.isArray(node.children)) {
+    for (const child of node.children as RootContent[]) {
+      collectExplicitImageSourceIds(child, sources, out);
+    }
+  }
+}
+
+function collectBlockImageMentions(
+  node: Parent | RootContent,
+  sources: Source[],
+  numberedSources: Source[] | undefined,
+  seen: Set<string>,
+  out: Array<{ source: Source; alt: string }>,
+): void {
+  if (LIFT_SKIP_NODES.has(node.type)) return;
+  if (node.type === "inlineCode") {
+    const raw = ((node as unknown as { value?: string }).value ?? "").trim();
+    if (!raw) return;
+    const matched = matchImageSource(raw, sources);
+    if (matched && !seen.has(matched.id)) {
+      seen.add(matched.id);
+      const alt = isImageMediaOrPath(raw)
+        ? raw
+        : matched.title || matched.path || raw;
+      out.push({ source: matched, alt });
+    }
+    return;
+  }
+  if (node.type === "text") {
+    const value = (node as Text).value ?? "";
+    for (const m of findPlainTextImageMatches(value, sources, numberedSources)) {
+      if (seen.has(m.source.id)) continue;
+      seen.add(m.source.id);
+      out.push({ source: m.source, alt: m.label });
+    }
+    return;
+  }
+  if ("children" in node && Array.isArray(node.children)) {
+    for (const child of node.children as RootContent[]) {
+      collectBlockImageMentions(child, sources, numberedSources, seen, out);
+    }
+  }
+}
+
+function walkContainerAndLiftImages(
+  container: Parent,
+  sources: Source[],
+  numberedSources: Source[] | undefined,
+  seen: Set<string>,
+): void {
+  const nextChildren: RootContent[] = [];
+  for (const child of container.children as RootContent[]) {
+    nextChildren.push(child);
+    if (CONTAINER_BLOCKS.has(child.type) && "children" in child) {
+      walkContainerAndLiftImages(child as Parent, sources, numberedSources, seen);
+      continue;
+    }
+    if (LIFTABLE_BLOCKS.has(child.type)) {
+      const lifted: Array<{ source: Source; alt: string }> = [];
+      collectBlockImageMentions(child, sources, numberedSources, seen, lifted);
+      if (lifted.length > 0) {
+        nextChildren.push({
+          type: "paragraph",
+          data: {
+            hName: "div",
+            hProperties: { className: cx("md-image-gallery") },
+          },
+          children: lifted.map(
+            (item) =>
+              ({
+                type: "image",
+                url: item.source.id,
+                alt: item.alt,
+              }) as unknown as RootContent,
+          ),
+        } as unknown as RootContent);
+      }
+    }
+  }
+  container.children = nextChildren as Parent["children"];
+}
+
+/**
+ * Walks the pristine MDAST tree before mention/file-link rewriting and lifts
+ * matched image references (plain-text filenames, backtick paths/source IDs,
+ * and numbered figure refs) into a clean image-card paragraph immediately after
+ * the mentioning paragraph, list item, heading, blockquote paragraph, or table.
+ *
+ * Original sentence text and inline code chips stay intact so reading flow is
+ * never broken, explicit `![alt](src)` images are never duplicated, and each
+ * matched source ID is rendered at most once.
+ */
+function liftBlockImages(
+  root: Root,
+  sources: Source[],
+  numberedSources?: Source[],
+): void {
+  if (!sources.length) return;
+  const seen = new Set<string>();
+  collectExplicitImageSourceIds(root, sources, seen);
+  walkContainerAndLiftImages(root, sources, numberedSources, seen);
+}
+
 function Mention({
   agent,
   children,
@@ -255,6 +382,7 @@ export function Markdown({
   members = [],
   threadID,
   sources,
+  visualSources,
   onOpenFile,
   onOpenImage,
 }: {
@@ -262,6 +390,7 @@ export function Markdown({
   members?: MentionMember[];
   threadID?: string;
   sources?: Source[];
+  visualSources?: Source[];
   onOpenFile?: (ref: FileRef) => void;
   onOpenImage?: (preview: ImagePreview) => void;
 }) {
@@ -276,12 +405,18 @@ export function Markdown({
     [members],
   );
   const enableFileLinks = Boolean(onOpenFile);
+  const enableImageInline = Boolean(onOpenImage && sources?.length);
   const plugin = useMemo(
     () => () => (tree: Root) => {
-      if (!matcher && !enableFileLinks) return;
-      rewrite(tree, matcher ?? null, byName, enableFileLinks);
+      if (!matcher && !enableFileLinks && !enableImageInline) return;
+      if (enableImageInline && sources?.length) {
+        liftBlockImages(tree, sources, visualSources);
+      }
+      if (matcher || enableFileLinks) {
+        rewrite(tree, matcher ?? null, byName, enableFileLinks);
+      }
     },
-    [matcher, byName, enableFileLinks],
+    [matcher, byName, enableFileLinks, enableImageInline, sources, visualSources],
   );
   const components: Components = {
     a: ({ href, title, children }) => {

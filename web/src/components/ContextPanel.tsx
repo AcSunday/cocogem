@@ -1,6 +1,7 @@
 import {
   sourceOriginalImageURL,
   type Artifact,
+  type CandidateView,
   type Source,
 } from "../api/client";
 import {
@@ -21,16 +22,17 @@ import {
   sourceKindLabel,
 } from "../lib/presentation";
 import { ArtifactCard } from "./ArtifactCard";
+import { CandidateChangesPanel } from "./CandidateChangesPanel";
 import { Icon } from "./Icon";
 
 const cx = scoped(base, controls, layout, panels, settings);
 
-export type PanelTab = "sources" | "artifacts";
+export type PanelTab = "changes" | "sources" | "artifacts";
 
 /**
- * Sources and artifacts only. Tool activity lives in the conversation body
- * (D08), so a stale "tools" selection falls back to sources instead of leaving
- * an empty panel.
+ * Right collaboration sidebar: pending code changes (when present), sources,
+ * and artifacts. Tool activity lives in the conversation body (D08), so a
+ * stale "tools" selection falls back to sources instead of leaving an empty panel.
  */
 export function ContextPanel({
   open,
@@ -46,6 +48,12 @@ export function ContextPanel({
   onOpenImage,
   artifacts,
   onArtifact,
+  candidates = [],
+  candidateLocked = false,
+  onApplyCandidate,
+  onDiscardCandidate,
+  onDiffCandidate,
+  onExportCandidateBranch,
 }: {
   open: boolean;
   close: () => void;
@@ -60,15 +68,36 @@ export function ContextPanel({
   onOpenImage?: (preview: ImagePreview) => void;
   artifacts: Artifact[];
   onArtifact: (artifact: Artifact) => void;
+  candidates?: CandidateView[];
+  candidateLocked?: boolean;
+  onApplyCandidate?: (item: CandidateView) => Promise<void>;
+  onDiscardCandidate?: (item: CandidateView) => Promise<void>;
+  onDiffCandidate?: (item: CandidateView) => Promise<string>;
+  onExportCandidateBranch?: (item: CandidateView) => Promise<string>;
 }) {
   useLanguage();
+  const hasChanges =
+    candidates.length > 0 && !!onApplyCandidate && !!onDiscardCandidate;
+  const totalChangedFiles = candidates.reduce(
+    (sum, item) => sum + (item.verification.changed_paths?.length ?? 0),
+    0,
+  );
   const tabs: [PanelTab, string][] = [
+    ...(hasChanges
+      ? ([["changes", t("变更", "Changes")]] as [PanelTab, string][])
+      : []),
     ["sources", t("来源", "Sources")],
     ["artifacts", t("产物", "Deliverables")],
   ];
-  const activeTab: PanelTab = tab === "artifacts" ? "artifacts" : "sources";
+  const activeTab: PanelTab =
+    tab === "changes" && hasChanges
+      ? "changes"
+      : tab === "artifacts"
+        ? "artifacts"
+        : "sources";
   const shownSources = latestSources(sources);
   const counts: Partial<Record<PanelTab, number>> = {
+    changes: totalChangedFiles || candidates.length,
     sources: shownSources.length,
     artifacts: artifacts.length,
   };
@@ -125,11 +154,28 @@ export function ContextPanel({
         </button>
       </div>
       <div
-        className={cx("panel-body")}
+        className={cx(
+          "panel-body",
+          activeTab === "changes" && "panel-body-changes",
+        )}
         id="context-panel"
         role="tabpanel"
         aria-labelledby={`tab-${activeTab}`}
       >
+        {activeTab === "changes" &&
+          hasChanges &&
+          onApplyCandidate &&
+          onDiscardCandidate && (
+            <CandidateChangesPanel
+              items={candidates}
+              locked={candidateLocked}
+              onApply={onApplyCandidate}
+              onDiscard={onDiscardCandidate}
+              onDiff={onDiffCandidate}
+              onExportBranch={onExportCandidateBranch}
+              onOpenFile={onOpenFile}
+            />
+          )}
         {activeTab === "sources" && (
           <>
             {!shownSources.length && (
@@ -259,7 +305,7 @@ export function ContextPanel({
             )}
           </>
         )}
-        {tab === "artifacts" && (
+        {activeTab === "artifacts" && (
           <>
             {!artifacts.length && (
               <p className={cx("panel-empty")}>

@@ -13,11 +13,14 @@ import (
 // collaboration defaults and saving collaboration cannot reset the permission.
 // PermissionEpoch is intentionally absent: it is server-owned.
 type SettingsPatch struct {
-	DefaultCoordinatorID *string          `json:"default_coordinator_id,omitempty"`
-	RetentionDays        *int             `json:"retention_days,omitempty"`
-	CollaborationBudget  *w.BudgetPolicy  `json:"collaboration_budget,omitempty"`
-	RuntimePolicy        *w.RuntimePolicy `json:"runtime_policy,omitempty"`
-	ExecutionMode        *string          `json:"execution_mode,omitempty"`
+	DefaultCoordinatorID *string             `json:"default_coordinator_id,omitempty"`
+	RetentionDays        *int                `json:"retention_days,omitempty"`
+	CollaborationBudget  *w.BudgetPolicy     `json:"collaboration_budget,omitempty"`
+	RuntimePolicy        *w.RuntimePolicy    `json:"runtime_policy,omitempty"`
+	ExecutionMode        *string             `json:"execution_mode,omitempty"`
+	AutoApplyOnAccept    *bool               `json:"auto_apply_on_accept,omitempty"`
+	AutoCommitOnAccept   *bool               `json:"auto_commit_on_accept,omitempty"`
+	PRDeliveryPolicy     *w.PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
 	// RejectEpoch marks a body that tried to set the server-owned epoch.
 	RejectEpoch bool `json:"-"`
 }
@@ -76,6 +79,22 @@ func (s *Service) UpdateSettings(ctx context.Context, expected int, patch Settin
 			change.RuntimeMoved = true
 		}
 		next = w.NormalizeExecutionMode(next)
+		next = w.NormalizeAcceptanceSettings(next)
+		if patch.AutoApplyOnAccept != nil {
+			v := *patch.AutoApplyOnAccept
+			next.AutoApplyOnAccept = &v
+		}
+		if patch.AutoCommitOnAccept != nil {
+			v := *patch.AutoCommitOnAccept
+			next.AutoCommitOnAccept = &v
+		}
+		if patch.PRDeliveryPolicy != nil {
+			prPolicy := *patch.PRDeliveryPolicy
+			if err := w.ValidatePRDeliveryPolicy(prPolicy); err != nil {
+				return errorf("invalid_request", "%s", err.Error())
+			}
+			next.PRDeliveryPolicy = &prPolicy
+		}
 		if patch.ExecutionMode != nil {
 			if !w.ValidExecutionMode(*patch.ExecutionMode) {
 				return errorf("invalid_request", "execution_mode must be workspace_autonomous or full_access")

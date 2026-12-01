@@ -28,16 +28,27 @@ var ErrExecutionBusy = errors.New("workspace: execution capacity occupied")
 
 // Workspace owns members, conversations and an optional allowed source directory.
 type Workspace struct {
-	ID              string                `json:"id"`
-	Name            string                `json:"name"`
-	Description     string                `json:"description"`
-	Root            string                `json:"root"`
-	Revision        int                   `json:"revision"`
-	ProjectRevision int                   `json:"project_revision,omitempty"`
-	ExecutionMode   string                `json:"execution_mode,omitempty"`
-	BudgetOverride  *BudgetPolicyOverride `json:"budget_override,omitempty"`
-	CreatedAt       string                `json:"created_at"`
-	SkillIDs        []string              `json:"skill_ids"`
+	ID                 string                    `json:"id"`
+	Name               string                    `json:"name"`
+	Description        string                    `json:"description"`
+	Root               string                    `json:"root"`
+	RepoURL            string                    `json:"repo_url,omitempty"`
+	BaseBranch         string                    `json:"base_branch,omitempty"`
+	PRProvider         string                    `json:"pr_provider,omitempty"`
+	PRCustomCommand    string                    `json:"pr_custom_command,omitempty"`
+	PRDeliveryOverride *PRDeliveryPolicyOverride `json:"pr_delivery_override,omitempty"`
+	Revision           int                       `json:"revision"`
+	ProjectRevision    int                       `json:"project_revision,omitempty"`
+	ExecutionMode      string                    `json:"execution_mode,omitempty"`
+	BudgetOverride     *BudgetPolicyOverride     `json:"budget_override,omitempty"`
+	CreatedAt          string                    `json:"created_at"`
+	SkillIDs           []string                  `json:"skill_ids"`
+}
+
+// PRModeConfigured reports whether this workspace is configured for remote PR
+// delivery (a bound local Git root plus a non-empty remote repository URL).
+func (ws Workspace) PRModeConfigured() bool {
+	return strings.TrimSpace(ws.Root) != "" && strings.TrimSpace(ws.RepoURL) != ""
 }
 
 // AvatarChoices are legacy built-in avatars retained so old profiles can be
@@ -248,6 +259,58 @@ type Settings struct {
 	// PermissionEpoch advances only when an execution boundary changes. It
 	// invalidates pending requests and conversation grants of earlier epochs.
 	PermissionEpoch int `json:"permission_epoch,omitempty"`
+	// AutoApplyOnAccept automatically applies pending candidate code changes to
+	// the bound project when a human acceptance passes. Nil defaults to true.
+	AutoApplyOnAccept *bool `json:"auto_apply_on_accept,omitempty"`
+	// AutoCommitOnAccept automatically creates a scoped git commit of only the
+	// applied files when the bound project is a git repository and
+	// AutoApplyOnAccept is enabled. Nil defaults to true.
+	AutoCommitOnAccept *bool `json:"auto_commit_on_accept,omitempty"`
+	// PRDeliveryPolicy holds the global defaults for Git workspaces with a
+	// configured remote repository URL. Nil normalizes to DefaultPRDeliveryPolicy.
+	PRDeliveryPolicy *PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
+}
+
+// EffectiveAutoApplyOnAccept reports whether passing human acceptance should
+// automatically apply pending code candidates to the bound project.
+func (s Settings) EffectiveAutoApplyOnAccept() bool {
+	if s.AutoApplyOnAccept == nil {
+		return true
+	}
+	return *s.AutoApplyOnAccept
+}
+
+// EffectiveAutoCommitOnAccept reports whether auto-applied acceptance changes
+// should also be committed in Git repositories. Disabled whenever auto-apply is off.
+func (s Settings) EffectiveAutoCommitOnAccept() bool {
+	if !s.EffectiveAutoApplyOnAccept() {
+		return false
+	}
+	if s.AutoCommitOnAccept == nil {
+		return true
+	}
+	return *s.AutoCommitOnAccept
+}
+
+// EffectivePRDeliveryPolicy returns the normalized global PR delivery defaults.
+func (s Settings) EffectivePRDeliveryPolicy() PRDeliveryPolicy {
+	return NormalizePRDeliveryPolicy(s.PRDeliveryPolicy)
+}
+
+// NormalizeAcceptanceSettings populates default acceptance and PR delivery
+// settings when omitted in older persisted settings records.
+func NormalizeAcceptanceSettings(settings Settings) Settings {
+	if settings.AutoApplyOnAccept == nil {
+		v := true
+		settings.AutoApplyOnAccept = &v
+	}
+	if settings.AutoCommitOnAccept == nil {
+		v := true
+		settings.AutoCommitOnAccept = &v
+	}
+	pr := NormalizePRDeliveryPolicy(settings.PRDeliveryPolicy)
+	settings.PRDeliveryPolicy = &pr
+	return settings
 }
 
 // DefaultExecutionMode is the new-install and one-time migration default.
@@ -343,56 +406,57 @@ type Run struct {
 	RetryOfStepID string   `json:"retry_of_step_id,omitempty"`
 	// Method records how the run completed: direct or delegation. It is a
 	// factual execution record, not a preset workflow selector.
-	Method                   string            `json:"method,omitempty"`
-	Agents                   []Agent           `json:"agents"`
-	CoordinatorID            string            `json:"coordinator_id,omitempty"`
-	SkillVersions            map[string]string `json:"skill_versions,omitempty"`
-	SkillSnapshot            string            `json:"skill_snapshot,omitempty"`
-	Workspace                Workspace         `json:"workspace"`
-	ExecutionPolicy          *ExecutionPolicy  `json:"execution_policy,omitempty"`
-	CollaborationPolicy      *BudgetPolicy     `json:"collaboration_policy,omitempty"`
-	RequestedExecutionMode   string            `json:"requested_execution_mode,omitempty"`
-	EffectiveExecutionMode   string            `json:"effective_execution_mode,omitempty"`
-	PermissionEpoch          int               `json:"permission_epoch,omitempty"`
-	EnforcedCapabilities     []string          `json:"enforced_capabilities,omitempty"`
-	UnenforcedConstraints    []string          `json:"unenforced_constraints,omitempty"`
-	TaskID                   string            `json:"task_id,omitempty"`
-	TaskIntake               bool              `json:"task_intake,omitempty"`
-	TaskPromotionStepID      string            `json:"task_promotion_step_id,omitempty"`
-	TaskPromotionDigest      string            `json:"task_promotion_digest,omitempty"`
-	TaskRevision             int               `json:"task_revision,omitempty"`
-	PolicyVersion            int               `json:"policy_version,omitempty"`
-	BudgetAccountID          string            `json:"budget_account_id,omitempty"`
-	GrantSnapshot            string            `json:"grant_snapshot_digest,omitempty"`
-	GrantActions             []string          `json:"grant_actions,omitempty"`
-	ContextRef               string            `json:"context_manifest_id,omitempty"`
-	ExecutionRef             string            `json:"execution_ref,omitempty"`
-	ExecutionRoot            string            `json:"execution_root,omitempty"`
-	TaskDirectory            string            `json:"task_directory,omitempty"`
-	OutputBaseline           map[string]string `json:"output_baseline,omitempty"`
-	InputDigest              string            `json:"input_snapshot_digest,omitempty"`
-	ContinuedFromRun         string            `json:"continued_from_run_id,omitempty"`
-	CollaborationMessageID   string            `json:"collaboration_message_id,omitempty"`
-	AutomaticContinuation    bool              `json:"automatic_continuation,omitempty"`
-	WriteBranch              bool              `json:"write_branch,omitempty"`
-	BudgetReserved           bool              `json:"budget_reserved,omitempty"`
-	BudgetStarted            bool              `json:"budget_started,omitempty"`
-	BudgetIssueID            string            `json:"budget_issue_id,omitempty"`
-	ProgressDigest           string            `json:"progress_digest,omitempty"`
-	ProgressObserved         bool              `json:"progress_observed,omitempty"`
-	ReservationReleaseReason string            `json:"reservation_release_reason,omitempty"`
-	Status                   string            `json:"status"`
-	FailureKind              string            `json:"failure_kind,omitempty"`
-	Error                    string            `json:"error"`
-	RecoveryCount            int               `json:"recovery_count,omitempty"`
-	RecoveredAt              string            `json:"recovered_at,omitempty"`
-	RecoveryNote             string            `json:"recovery_note,omitempty"`
-	CreatedAt                string            `json:"created_at"`
-	StartedAt                string            `json:"started_at,omitempty"`
-	DeadlineAt               string            `json:"deadline_at,omitempty"`
-	PolicyAdoptedAt          string            `json:"policy_adopted_at,omitempty"`
-	FinishedAt               string            `json:"finished_at"`
-	Delivery                 *Delivery         `json:"delivery,omitempty"`
+	Method                   string              `json:"method,omitempty"`
+	Agents                   []Agent             `json:"agents"`
+	CoordinatorID            string              `json:"coordinator_id,omitempty"`
+	SkillVersions            map[string]string   `json:"skill_versions,omitempty"`
+	SkillSnapshot            string              `json:"skill_snapshot,omitempty"`
+	Workspace                Workspace           `json:"workspace"`
+	ExecutionPolicy          *ExecutionPolicy    `json:"execution_policy,omitempty"`
+	CollaborationPolicy      *BudgetPolicy       `json:"collaboration_policy,omitempty"`
+	RequestedExecutionMode   string              `json:"requested_execution_mode,omitempty"`
+	EffectiveExecutionMode   string              `json:"effective_execution_mode,omitempty"`
+	PermissionEpoch          int                 `json:"permission_epoch,omitempty"`
+	EnforcedCapabilities     []string            `json:"enforced_capabilities,omitempty"`
+	UnenforcedConstraints    []string            `json:"unenforced_constraints,omitempty"`
+	TaskID                   string              `json:"task_id,omitempty"`
+	TaskIntake               bool                `json:"task_intake,omitempty"`
+	TaskPromotionStepID      string              `json:"task_promotion_step_id,omitempty"`
+	TaskPromotionDigest      string              `json:"task_promotion_digest,omitempty"`
+	TaskRevision             int                 `json:"task_revision,omitempty"`
+	PolicyVersion            int                 `json:"policy_version,omitempty"`
+	BudgetAccountID          string              `json:"budget_account_id,omitempty"`
+	GrantSnapshot            string              `json:"grant_snapshot_digest,omitempty"`
+	GrantActions             []string            `json:"grant_actions,omitempty"`
+	ContextRef               string              `json:"context_manifest_id,omitempty"`
+	ExecutionRef             string              `json:"execution_ref,omitempty"`
+	ExecutionRoot            string              `json:"execution_root,omitempty"`
+	TaskDirectory            string              `json:"task_directory,omitempty"`
+	OutputBaseline           map[string]string   `json:"output_baseline,omitempty"`
+	InputDigest              string              `json:"input_snapshot_digest,omitempty"`
+	ContinuedFromRun         string              `json:"continued_from_run_id,omitempty"`
+	CollaborationMessageID   string              `json:"collaboration_message_id,omitempty"`
+	AutomaticContinuation    bool                `json:"automatic_continuation,omitempty"`
+	WriteBranch              bool                `json:"write_branch,omitempty"`
+	BudgetReserved           bool                `json:"budget_reserved,omitempty"`
+	BudgetStarted            bool                `json:"budget_started,omitempty"`
+	BudgetIssueID            string              `json:"budget_issue_id,omitempty"`
+	ProgressDigest           string              `json:"progress_digest,omitempty"`
+	ProgressObserved         bool                `json:"progress_observed,omitempty"`
+	ReservationReleaseReason string              `json:"reservation_release_reason,omitempty"`
+	Status                   string              `json:"status"`
+	FailureKind              string              `json:"failure_kind,omitempty"`
+	Error                    string              `json:"error"`
+	RecoveryCount            int                 `json:"recovery_count,omitempty"`
+	RecoveredAt              string              `json:"recovered_at,omitempty"`
+	RecoveryNote             string              `json:"recovery_note,omitempty"`
+	CreatedAt                string              `json:"created_at"`
+	StartedAt                string              `json:"started_at,omitempty"`
+	DeadlineAt               string              `json:"deadline_at,omitempty"`
+	PolicyAdoptedAt          string              `json:"policy_adopted_at,omitempty"`
+	FinishedAt               string              `json:"finished_at"`
+	Delivery                 *Delivery           `json:"delivery,omitempty"`
+	StructuredDelivery       *StructuredDelivery `json:"structured_delivery,omitempty"`
 }
 
 // ProjectRoot is the candidate execution tree when one was prepared; source

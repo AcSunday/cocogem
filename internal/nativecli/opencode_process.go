@@ -132,7 +132,16 @@ func (p Provider) streamOpenCode(ctx context.Context, cmd *exec.Cmd, gate *bridg
 	}
 	client := &http.Client{Transport: &http.Transport{Proxy: nil, ResponseHeaderTimeout: 15 * time.Second}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
+	selected := ""
+	for i, arg := range cmd.Args {
+		if arg == "--model" && i+1 < len(cmd.Args) {
+			selected = cmd.Args[i+1]
+		}
+	}
 	if err := waitOpenCodeMCP(startup, client, endpoint, cmd.Dir, gate.token); err != nil {
+		return err
+	}
+	if err := waitOpenCodeModel(startup, client, endpoint, cmd.Dir, gate.token, selected); err != nil {
 		return err
 	}
 	if gate.pluginTokenFile != "" {
@@ -160,12 +169,6 @@ func (p Provider) streamOpenCode(ctx context.Context, cmd *exec.Cmd, gate *bridg
 		}
 		if !found {
 			return newFailure(FailurePermission, "the private OpenCode permission plugin was not loaded")
-		}
-	}
-	selected := ""
-	for i, arg := range cmd.Args {
-		if arg == "--model" && i+1 < len(cmd.Args) {
-			selected = cmd.Args[i+1]
 		}
 	}
 	prompt, err := io.ReadAll(cmd.Stdin)
@@ -238,6 +241,48 @@ func waitOpenCodeMCP(ctx context.Context, client *http.Client, endpoint, dir, pa
 		select {
 		case <-ctx.Done():
 			return newFailure(FailureToolUnavailable, "OpenCode did not finish scoped MCP initialization")
+		case <-ticker.C:
+		}
+	}
+}
+
+// waitOpenCodeModel ensures OpenCode's asynchronous provider/model catalog boot
+// has registered the selected provider/model before creating a session.
+func waitOpenCodeModel(ctx context.Context, client *http.Client, endpoint, dir, password, selected string) error {
+	base, _, _ := strings.Cut(selected, "#")
+	provider, id, ok := strings.Cut(base, "/")
+	if !ok || provider == "" || id == "" {
+		return nil
+	}
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/api/model?location[directory]="+url.QueryEscape(dir), nil)
+		if err != nil {
+			return newFailure(FailureProtocol, "invalid OpenCode model readiness request")
+		}
+		request.SetBasicAuth("opencode", password)
+		response, err := client.Do(request)
+		if err == nil {
+			var state struct {
+				Data []struct {
+					ProviderID string `json:"providerID"`
+					ID         string `json:"id"`
+				} `json:"data"`
+			}
+			err = json.NewDecoder(io.LimitReader(response.Body, 4*1024*1024)).Decode(&state)
+			response.Body.Close()
+			if response.StatusCode == http.StatusOK && err == nil {
+				for _, item := range state.Data {
+					if item.ProviderID == provider && item.ID == id {
+						return nil
+					}
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return newFailure(FailureModelUnavailable, "OpenCode did not finish registering model %s/%s", provider, id)
 		case <-ticker.C:
 		}
 	}

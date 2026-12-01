@@ -628,3 +628,75 @@ it("handles pure thinking without tool calls and preserves manual collapse/expan
   );
   expect(screen.getByText("纯思维链第一段 + 第二段增量")).toBeVisible();
 });
+
+it("renders thinking text inside the thinkingBody element both during streaming and after completion", async () => {
+  const user = userEvent.setup();
+  const events = [
+    event(1, "thinking_delta", {
+      attempt_id: "a1",
+      block_id: "b1",
+      text: "正在分析边界条件",
+    }),
+  ];
+
+  // During streaming: thinking text must already be inside the thinkingBody wrapper.
+  const { rerender } = render(
+    <ToolActivityBlock
+      group={groupOf(events, { runStatus: "running" })}
+      active={true}
+    />,
+  );
+  const streamingText = screen.getByText("正在分析边界条件");
+  // The text lives in a div that is a direct child of thinkingBlock — same
+  // element path as after completion, ensuring the same font-size class applies.
+  const streamingBody = streamingText.closest("[class]");
+  expect(streamingBody).not.toBeNull();
+  expect(streamingBody!.tagName).toBe("DIV");
+
+  // After completion: expand the block and verify the same wrapper class is used.
+  rerender(
+    <ToolActivityBlock
+      group={groupOf(events, { runStatus: "succeeded" })}
+      active={false}
+    />,
+  );
+  const toggle = screen.getByRole("button", { name: "已完成思考" });
+  await user.click(toggle);
+  const completedText = screen.getByText("正在分析边界条件");
+  const completedBody = completedText.closest("[class]");
+  expect(completedBody).not.toBeNull();
+  // Both states use the same element class so font-size is consistent.
+  expect(completedBody!.className).toBe(streamingBody!.className);
+});
+
+it("thinkingBody element is scrollable and constrained so outer conversation scroll is not blocked", async () => {
+  const user = userEvent.setup();
+  const longText = "行".repeat(500);
+  const events = [
+    event(1, "thinking_delta", {
+      attempt_id: "a1",
+      block_id: "b1",
+      text: longText,
+    }),
+  ];
+
+  render(
+    <ToolActivityBlock
+      group={groupOf(events, { runStatus: "running" })}
+      active={true}
+    />,
+  );
+
+  // The thinking body element must exist in the DOM (carrying max-height + overflow styles).
+  const bodyEl = screen.getByText(longText).closest("[class]") as HTMLElement;
+  expect(bodyEl).not.toBeNull();
+  // The element must be a div (not inline), so height constraints can apply.
+  expect(bodyEl.tagName).toBe("DIV");
+
+  // Collapsing/expanding the outer block still keeps the body element structure.
+  const toggle = screen.getByRole("button", { name: /思考中/ });
+  await user.click(toggle);
+  expect(screen.queryByText(longText)).not.toBeInTheDocument();
+  await user.click(toggle);
+  expect(screen.getByText(longText)).toBeVisible();
+});

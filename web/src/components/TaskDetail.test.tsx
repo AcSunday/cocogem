@@ -202,6 +202,7 @@ function mockRoutes({
   tasks = [],
   childQuestions = {},
   runDetail,
+  completionResponse,
 }: {
   view?: ProjectTaskView;
   delivery?: ReturnType<typeof deliveries>;
@@ -209,6 +210,7 @@ function mockRoutes({
   tasks?: ProjectTaskView[];
   childQuestions?: Record<string, unknown[]>;
   runDetail?: unknown;
+  completionResponse?: unknown;
 } = {}) {
   request.mockImplementation(async (path: string, method?: string) => {
     if (path === "/api/v1/tasks/task" && !method) return structuredClone(view);
@@ -219,6 +221,12 @@ function mockRoutes({
     if (path === "/api/v1/runs/run") return runDetail;
     if (path === "/api/v1/tasks/task/start")
       return { id: "run", thread_id: "thread" };
+    if (
+      path === "/api/v1/tasks/task/completions" &&
+      method === "POST" &&
+      completionResponse !== undefined
+    )
+      return structuredClone(completionResponse);
     const child = path.match(/^\/api\/v1\/tasks\/([^/]+)\/questions$/);
     if (child) return { items: childQuestions[child[1]] ?? [] };
     return {};
@@ -961,4 +969,63 @@ it("shows raw ID when owner is absent from both agents and globalAgents", async 
   const ownerDt = screen.getByText("负责人");
   const ownerDd = ownerDt.nextElementSibling!;
   expect(ownerDd).toHaveTextContent("unknown-agent");
+});
+
+it("shows auto-apply and git commit summary in the acceptance notice when returned", async () => {
+  const view = makeView((current) => {
+    current.last_run_status = "succeeded";
+    current.last_run_id = "run";
+  });
+  mockRoutes({
+    view,
+    delivery: deliveries({
+      runs: [succeededRun],
+      artifacts: [artifact],
+      messages: [deliveredMessage],
+    }),
+    completionResponse: {
+      id: "comp-1",
+      task_id: "task",
+      task_revision: 1,
+      evaluation_generation: 1,
+      input_snapshot_digest: "rev-digest",
+      subject_digest: "sub-digest",
+      candidate_refs: ["artifact:report@v2"],
+      results: [
+        {
+          criterion_id: "outcome",
+          result: "passed",
+          evidence: ["artifact:report@v2"],
+          limitations: [],
+        },
+      ],
+      judge_member_id: "user",
+      evidence_producer: "human_confirmed",
+      validity: "current",
+      unresolved: [],
+      created_at: "2026-11-04T00:00:00Z",
+      auto_delivery: {
+        applied_files: 3,
+        commit_sha: "abc1234",
+      },
+    },
+  });
+  const user = userEvent.setup();
+  render(
+    <TaskDetail
+      taskID="task"
+      agents={[]}
+      onOpenThread={() => {}}
+      onOpenArtifact={() => {}}
+    />,
+  );
+  await screen.findByRole("heading", { name: "完成可追溯研究" });
+  await user.click(screen.getAllByRole("button", { name: "去验收" })[0]);
+  await choosePassed();
+  await user.click(screen.getByRole("button", { name: "提交验收" }));
+  expect(
+    await screen.findByText(
+      "验收已记录，任务已完成；已自动应用 3 个文件并提交到 Git（abc1234）。",
+    ),
+  ).toBeVisible();
 });

@@ -583,6 +583,55 @@
 .panel-toggle {
   display: inline-flex;
 }
+.changes-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 72%, var(--border));
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.changes-trigger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+  background: var(--surface-3);
+}
+.changes-trigger[data-active="true"] {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.changes-trigger-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+  background: var(--text-3);
+}
+.changes-trigger-dot[data-tone="verified"] {
+  background: var(--success-text);
+}
+.changes-trigger-dot[data-tone="warn"] {
+  background: var(--warn-text);
+}
+.changes-trigger-count {
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.changes-trigger[data-active="true"] .changes-trigger-count {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent-text);
+}
 /* Below 700px the sidebar becomes a full drawer as well. */
 @media (max-width: 700px) {
   .sidebar {

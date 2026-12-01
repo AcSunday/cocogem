@@ -75,6 +75,12 @@
   padding: 2px 0 2px 12px;
   border-left: 1px solid var(--border);
   list-style: none;
+  /* Constrain the full expanded process list so a long step does not push
+     outer conversation content far out of view. Inner scroll keeps thinking,
+     narration and tool rows reachable without trapping the outer scroll. */
+  max-height: min(60dvh, 480px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .item,
 .thinkingItem,
@@ -123,8 +129,9 @@
 .thinkingBody {
   max-height: 260px;
   overflow: auto;
+  overscroll-behavior: contain;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

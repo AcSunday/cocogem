@@ -84,10 +84,23 @@ type ContextView struct {
 
 // WorkspaceInput contains only user-editable fields.
 type WorkspaceInput struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Root        string   `json:"root"`
-	SkillIDs    []string `json:"skill_ids"`
+	Name               string                      `json:"name"`
+	Description        string                      `json:"description"`
+	Root               string                      `json:"root"`
+	RepoURL            string                      `json:"repo_url,omitempty"`
+	BaseBranch         string                      `json:"base_branch,omitempty"`
+	PRProvider         string                      `json:"pr_provider,omitempty"`
+	PRCustomCommand    string                      `json:"pr_custom_command,omitempty"`
+	PRDeliveryOverride *w.PRDeliveryPolicyOverride `json:"pr_delivery_override,omitempty"`
+	SkillIDs           []string                    `json:"skill_ids"`
+}
+
+// TaskPRPushInput optionally supplies inline draft edits while pushing a task's
+// branch and creating or updating its PR/MR.
+type TaskPRPushInput struct {
+	Title string `json:"title,omitempty"`
+	Body  string `json:"body,omitempty"`
+	Draft *bool  `json:"draft,omitempty"`
 }
 
 // SettingsInput is the field-merge body of PATCH /api/v1/settings. An omitted
@@ -110,6 +123,14 @@ type SettingsInput struct {
 	// PermissionEpoch is server-owned. It is accepted only to reject a client
 	// that tries to set it, never to overwrite the stored epoch.
 	PermissionEpoch *int `json:"permission_epoch,omitempty"`
+	// AutoApplyOnAccept controls whether passing human acceptance automatically
+	// applies pending candidate code changes to the bound project.
+	AutoApplyOnAccept *bool `json:"auto_apply_on_accept,omitempty"`
+	// AutoCommitOnAccept controls whether auto-applied changes in a Git repo
+	// are automatically committed with only the applied paths staged.
+	AutoCommitOnAccept *bool `json:"auto_commit_on_accept,omitempty"`
+	// PRDeliveryPolicy controls global defaults for remote-connected Git workspaces.
+	PRDeliveryPolicy *w.PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
 }
 
 // patch converts the wire body into the service-level field merge.
@@ -123,6 +144,9 @@ func (in SettingsInput) patch() project.SettingsPatch {
 		CollaborationBudget:  in.CollaborationBudget,
 		RuntimePolicy:        in.RuntimePolicy,
 		ExecutionMode:        in.ExecutionMode,
+		AutoApplyOnAccept:    in.AutoApplyOnAccept,
+		AutoCommitOnAccept:   in.AutoCommitOnAccept,
+		PRDeliveryPolicy:     in.PRDeliveryPolicy,
 	}
 }
 

@@ -77,6 +77,14 @@ func (e *Engine) executeStepWith(ctx context.Context, run w.Run, step w.Step, hi
 		// candidate or the bound project.
 		request.WorkspaceRoot = prep.workRoot
 	}
+	if requestErr == nil && prep.verifyDir != nil {
+		if qaSnap := e.buildQASnapshotContext(stepCtx, prep.verifyDir); qaSnap != "" && len(request.Messages) > 0 {
+			last := &request.Messages[len(request.Messages)-1]
+			if len(last.Content) > 0 && last.Content[0].Type == "text" {
+				last.Content[0].Text += qaSnap
+			}
+		}
+	}
 	if requestErr == nil {
 		// Every CLI-owned effect must be admitted by the live host policy before
 		// it happens. The callback is bound here, per attempt, so it always sees

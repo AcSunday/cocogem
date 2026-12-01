@@ -302,6 +302,8 @@ describe("UsagePage", () => {
             ...sampleReport.totals,
             reported_cost_usd: 0,
             attempts_with_cost: 0,
+            attempts_estimated: 0,
+            estimated_cost_usd: 0,
           },
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -310,8 +312,152 @@ describe("UsagePage", () => {
     render(<UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />);
     await waitFor(() =>
       expect(
-        screen.getByText(/No native USD reported \(real tokens only\)/),
+        screen.getByText(/Model not in pricing table/),
       ).toBeInTheDocument(),
     );
+  });
+
+  it("renders estimated cost with ~ marker when native cost is absent and alongside reported cost when mixed", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ...sampleReport,
+          totals: {
+            ...sampleReport.totals,
+            reported_cost_usd: 0,
+            attempts_with_cost: 0,
+            attempts_estimated: 2,
+            estimated_cost_usd: 0.014,
+          },
+          by_model: [
+            {
+              ...sampleReport.by_model[0],
+              attempts_with_cost: 2,
+              reported_cost_usd: 0.0245,
+              attempts_estimated: 1,
+              estimated_cost_usd: 0.004,
+            },
+            {
+              ...sampleReport.by_model[1],
+              attempts_with_cost: 0,
+              reported_cost_usd: 0,
+              attempts_estimated: 1,
+              estimated_cost_usd: 0.01,
+            },
+          ],
+          top_targets: [
+            {
+              ...sampleReport.top_targets[0],
+              attempts_with_cost: 2,
+              reported_cost_usd: 0.0245,
+              estimated_cost_usd: 0.004,
+            },
+            {
+              ...sampleReport.top_targets[1],
+              attempts_with_cost: 0,
+              reported_cost_usd: 0,
+              estimated_cost_usd: 0.01,
+            },
+          ],
+          recent: [
+            {
+              ...sampleReport.recent[1],
+              usage_known: true,
+              usage_completeness: "known",
+              input_tokens: 400,
+              output_tokens: 100,
+              total_tokens: 500,
+              cost_known: false,
+              estimated_cost_usd: 0.01,
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    render(<UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />);
+    await waitFor(() =>
+      expect(screen.getByText("~$0.014")).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/~\$0\.014 定价估算/)).toBeInTheDocument();
+    expect(screen.getAllByText("+~$0.0040").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("~$0.010").length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("explains native-first with pricing-table estimate fallback in both ZH and EN subtitles", async () => {
+    const { rerender } = render(
+      <UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />,
+    );
+    await waitFor(() =>
+      expect(screen.getByText(/优先展示 CLI 原生回报/)).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/按模型定价表估算/)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/仅当 CLI 原生回报费用时展示金额/),
+    ).not.toBeInTheDocument();
+
+    setLanguage("en");
+    rerender(<UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />);
+    await waitFor(() =>
+      expect(screen.getByText(/prioritizes native CLI reports/i)).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/pricing-table estimates/i)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/shown only when reported natively/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows estimated_cost_usd in UsageChart hover readout (ZH and EN, standalone and mixed)", async () => {
+    const chartReport: UsageReport = {
+      ...sampleReport,
+      series: [
+        {
+          ...sampleReport.series[0],
+          reported_cost_usd: 0,
+          estimated_cost_usd: 0.0045,
+        },
+        {
+          ...sampleReport.series[1],
+          reported_cost_usd: 0.0145,
+          estimated_cost_usd: 0.008,
+        },
+      ],
+    };
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(chartReport), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const { container, rerender } = render(
+      <UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />,
+    );
+    await waitFor(() =>
+      expect(screen.getByText("10.5K")).toBeInTheDocument(),
+    );
+
+    const bars = container.querySelectorAll("svg g[tabindex='0']");
+    expect(bars.length).toBe(2);
+
+    // Bar 0: estimated cost only (no reported cost).
+    fireEvent.mouseEnter(bars[0]);
+    expect(screen.getByText(/估算费用/)).toBeInTheDocument();
+    expect(screen.getByText("~$0.0045")).toBeInTheDocument();
+    expect(screen.queryByText(/实报费用/)).not.toBeInTheDocument();
+
+    // Bar 1: mixed reported + estimated cost.
+    fireEvent.mouseEnter(bars[1]);
+    expect(screen.getByText(/实报费用/)).toBeInTheDocument();
+    expect(screen.getByText("$0.015")).toBeInTheDocument();
+    expect(screen.getByText(/估算费用/)).toBeInTheDocument();
+    expect(screen.getByText("~$0.0080")).toBeInTheDocument();
+
+    // English copy for chart readout.
+    setLanguage("en");
+    rerender(<UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />);
+    expect(screen.getByText(/Reported:/)).toBeInTheDocument();
+    expect(screen.getByText(/Estimated:/)).toBeInTheDocument();
+    expect(screen.getByText("~$0.0080")).toBeInTheDocument();
   });
 });

@@ -1342,6 +1342,12 @@ button.task-brief-subtask:hover strong { color: var(--accent-text); }
   color: var(--success-text);
   font-size: 12.5px;
 }
+.task-brief .task-focus-notice {
+  margin: 16px 0 18px;
+}
+.task-brief > .error {
+  margin-top: 16px;
+}
 @media (max-width: 700px) {
   .task-select-bar { padding: 9px 10px; }
   .task-select-actions { width: 100%; margin-left: 0; }
@@ -1403,4 +1409,120 @@ button.task-brief-subtask:hover strong { color: var(--accent-text); }
   border-radius: 7px;
   font-size: 12px;
   white-space: nowrap;
+}
+
+/* PR delivery badges, draft editor & property facts */
+.task-pr-pill {
+  text-decoration: none;
+}
+a.task-pr-pill:hover {
+  filter: brightness(0.95);
+  text-decoration: underline;
+}
+.task-pr-panel {
+  display: grid;
+  gap: 12px;
+}
+.task-pr-head-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.task-pr-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.task-pr-link {
+  color: var(--accent-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.task-pr-link:hover {
+  text-decoration: underline;
+}
+.task-pr-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.task-pr-meta code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11.5px;
+}
+.task-pr-error {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.task-pr-error p {
+  margin: 0;
+  word-break: break-word;
+}
+.task-pr-draft {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+.task-pr-field {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.task-pr-field input,
+.task-pr-field textarea {
+  width: 100%;
+  font-family: inherit;
+}
+.task-pr-field textarea {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  line-height: 1.55;
+  resize: vertical;
+}
+.task-pr-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.task-pr-actions,
+.task-pr-compact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.task-pr-fact {
+  display: grid;
+  gap: 4px;
+}
+.task-pr-fact-branch {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--text-3);
 }

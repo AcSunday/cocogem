@@ -97,7 +97,7 @@ func executeProjectCommand(ctx context.Context, raw json.RawMessage, scope Scope
 		AllowLoopback:       true,
 		AllowTmp:            true,
 		AllowUserToolchains: true,
-		Toolchain:           toolchainSpec{Command: in.Argv, Display: strings.Join(in.Argv, " "), Env: env},
+		Toolchain:           previewCommandToolchain(in.Argv, env),
 	}
 	// A linked worktree's per-worktree git dir and shared object store must be
 	// writable so git status/add/diff can lock the index and write objects, while

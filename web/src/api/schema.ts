@@ -148,6 +148,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/directories/git-info": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["directoryGitInfo"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/effects/{id}": {
     parameters: {
       query?: never;
@@ -654,6 +670,38 @@ export interface paths {
     get: operations["taskMessages"];
     put?: never;
     post: operations["sendTaskMessage"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/tasks/{id}/pr-draft": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: operations["updateTaskPRDraft"];
+    trace?: never;
+  };
+  "/api/v1/tasks/{id}/pr/push": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["pushTaskPR"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1484,6 +1532,7 @@ export interface components {
         workspace_id: string;
       };
       workspace: {
+        base_branch?: string;
         budget_override?: {
           auto_continuations?: number | null;
           fix_rounds?: number | null;
@@ -1498,7 +1547,16 @@ export interface components {
         execution_mode?: string;
         id: string;
         name: string;
+        pr_custom_command?: string;
+        pr_delivery_override?: {
+          auto_push_on_qa_pass?: boolean | null;
+          merge_strategy?: string | null;
+          on_accept_action?: string | null;
+          pr_draft?: boolean | null;
+        } | null;
+        pr_provider?: string;
         project_revision?: number;
+        repo_url?: string;
         revision: number;
         root: string;
         skill_ids: string[] | null;
@@ -1579,22 +1637,27 @@ export interface components {
       items:
         | {
             execution: {
+              base_branch?: string;
               base_files?: {
                 [key: string]: string;
               } | null;
               base_revision: string;
               base_snapshot_oid?: string;
               base_tree_digest?: string;
+              branch_name?: string;
               canonical_root: string;
               created_at: string;
               id: string;
               kind: string;
+              last_committed_oid?: string;
               lease_epoch: number;
               lease_expires_at: string;
               lease_owner: string;
               observation_completeness: string;
               owner_member_id: string;
               path: string;
+              pr_mode?: boolean;
+              snapshot_oids?: string[] | null;
               status: string;
               task_id?: string;
               thread_id: string;
@@ -1741,7 +1804,33 @@ export interface components {
           }[]
         | null;
     };
+    CompletionDelivery: {
+      action?: string;
+      applied_files?: number;
+      branch_deleted?: boolean;
+      branch_name?: string;
+      commit_error?: string;
+      commit_sha?: string;
+      pr_merge_error?: string;
+      pr_merged?: boolean;
+      pr_number?: number;
+      pr_url?: string;
+      worktree_clean?: boolean;
+    };
     CompletionRecord: {
+      auto_delivery?: {
+        action?: string;
+        applied_files?: number;
+        branch_deleted?: boolean;
+        branch_name?: string;
+        commit_error?: string;
+        commit_sha?: string;
+        pr_merge_error?: string;
+        pr_merged?: boolean;
+        pr_number?: number;
+        pr_url?: string;
+        worktree_clean?: boolean;
+      } | null;
       candidate_refs: string[] | null;
       created_at: string;
       evaluation_generation: number;
@@ -2093,6 +2182,14 @@ export interface components {
         } | null;
         started_at?: string;
         status: string;
+        structured_delivery?: {
+          commit_subject: string;
+          risks?: string[] | null;
+          step_id?: string;
+          submitted_at?: string;
+          submitted_by?: string;
+          summary_bullets: string[] | null;
+        } | null;
         task_directory?: string;
         task_id?: string;
         task_intake?: boolean;
@@ -2102,6 +2199,7 @@ export interface components {
         thread_id: string;
         unenforced_constraints?: string[] | null;
         workspace: {
+          base_branch?: string;
           budget_override?: {
             auto_continuations?: number | null;
             fix_rounds?: number | null;
@@ -2116,7 +2214,16 @@ export interface components {
           execution_mode?: string;
           id: string;
           name: string;
+          pr_custom_command?: string;
+          pr_delivery_override?: {
+            auto_push_on_qa_pass?: boolean | null;
+            merge_strategy?: string | null;
+            on_accept_action?: string | null;
+            pr_draft?: boolean | null;
+          } | null;
+          pr_provider?: string;
           project_revision?: number;
+          repo_url?: string;
           revision: number;
           root: string;
           skill_ids: string[] | null;
@@ -2170,6 +2277,19 @@ export interface components {
         } | null;
         completions:
           | {
+              auto_delivery?: {
+                action?: string;
+                applied_files?: number;
+                branch_deleted?: boolean;
+                branch_name?: string;
+                commit_error?: string;
+                commit_sha?: string;
+                pr_merge_error?: string;
+                pr_merged?: boolean;
+                pr_number?: number;
+                pr_url?: string;
+                worktree_clean?: boolean;
+              } | null;
               candidate_refs: string[] | null;
               created_at: string;
               evaluation_generation: number;
@@ -2192,6 +2312,12 @@ export interface components {
               validity: string;
             }[]
           | null;
+        effective_pr_policy?: {
+          auto_push_on_qa_pass: boolean;
+          merge_strategy: string;
+          on_accept_action: string;
+          pr_draft: boolean;
+        } | null;
         last_run_error?: string;
         last_run_failure_kind?: string;
         last_run_finished_at?: string;
@@ -2200,6 +2326,7 @@ export interface components {
         last_run_status?: string;
         open_questions?: number;
         pending_permissions?: number;
+        pr_mode?: boolean;
         revision: {
           acceptance:
             | {
@@ -2240,6 +2367,39 @@ export interface components {
           owner_revision: number;
           parent_id?: string;
           pending_owner_id?: string;
+          pr?: {
+            base_branch?: string;
+            branch_deleted?: boolean;
+            branch_name?: string;
+            commit_count?: number;
+            create_url?: string;
+            draft?: {
+              body: string;
+              commit_subject?: string;
+              diff_stat?: string;
+              draft: boolean;
+              fallback_used?: boolean;
+              generated_at?: string;
+              hygiene_hints?: string[] | null;
+              qa_verdict?: string;
+              risks?: string[] | null;
+              summary_bullets?: string[] | null;
+              tests?: string[] | null;
+              title: string;
+              updated_at?: string;
+              user_edited?: boolean;
+            } | null;
+            head_commit_sha?: string;
+            last_error?: string;
+            pr_number?: number;
+            pr_url?: string;
+            provider?: string;
+            pushed_commit_sha?: string;
+            repo_url?: string;
+            status: string;
+            updated_at?: string;
+            worktree_cleaned?: boolean;
+          } | null;
           priority: number;
           root_control_epoch: number;
           root_task_id: string;
@@ -2411,6 +2571,13 @@ export interface components {
       source_ids: string[] | null;
       status: string;
       title: string;
+    };
+    GitRepoInfo: {
+      base_branch?: string;
+      has_commits: boolean;
+      is_git: boolean;
+      provider?: string;
+      repo_url?: string;
     };
     Grant: {
       actions: string[] | null;
@@ -2688,6 +2855,19 @@ export interface components {
             } | null;
             completions:
               | {
+                  auto_delivery?: {
+                    action?: string;
+                    applied_files?: number;
+                    branch_deleted?: boolean;
+                    branch_name?: string;
+                    commit_error?: string;
+                    commit_sha?: string;
+                    pr_merge_error?: string;
+                    pr_merged?: boolean;
+                    pr_number?: number;
+                    pr_url?: string;
+                    worktree_clean?: boolean;
+                  } | null;
                   candidate_refs: string[] | null;
                   created_at: string;
                   evaluation_generation: number;
@@ -2710,6 +2890,12 @@ export interface components {
                   validity: string;
                 }[]
               | null;
+            effective_pr_policy?: {
+              auto_push_on_qa_pass: boolean;
+              merge_strategy: string;
+              on_accept_action: string;
+              pr_draft: boolean;
+            } | null;
             last_run_error?: string;
             last_run_failure_kind?: string;
             last_run_finished_at?: string;
@@ -2718,6 +2904,7 @@ export interface components {
             last_run_status?: string;
             open_questions?: number;
             pending_permissions?: number;
+            pr_mode?: boolean;
             revision: {
               acceptance:
                 | {
@@ -2758,6 +2945,39 @@ export interface components {
               owner_revision: number;
               parent_id?: string;
               pending_owner_id?: string;
+              pr?: {
+                base_branch?: string;
+                branch_deleted?: boolean;
+                branch_name?: string;
+                commit_count?: number;
+                create_url?: string;
+                draft?: {
+                  body: string;
+                  commit_subject?: string;
+                  diff_stat?: string;
+                  draft: boolean;
+                  fallback_used?: boolean;
+                  generated_at?: string;
+                  hygiene_hints?: string[] | null;
+                  qa_verdict?: string;
+                  risks?: string[] | null;
+                  summary_bullets?: string[] | null;
+                  tests?: string[] | null;
+                  title: string;
+                  updated_at?: string;
+                  user_edited?: boolean;
+                } | null;
+                head_commit_sha?: string;
+                last_error?: string;
+                pr_number?: number;
+                pr_url?: string;
+                provider?: string;
+                pushed_commit_sha?: string;
+                repo_url?: string;
+                status: string;
+                updated_at?: string;
+                worktree_cleaned?: boolean;
+              } | null;
               priority: number;
               root_control_epoch: number;
               root_task_id: string;
@@ -2773,6 +2993,7 @@ export interface components {
           }[]
         | null;
       workspace: {
+        base_branch?: string;
         budget_override?: {
           auto_continuations?: number | null;
           fix_rounds?: number | null;
@@ -2787,11 +3008,32 @@ export interface components {
         execution_mode?: string;
         id: string;
         name: string;
+        pr_custom_command?: string;
+        pr_delivery_override?: {
+          auto_push_on_qa_pass?: boolean | null;
+          merge_strategy?: string | null;
+          on_accept_action?: string | null;
+          pr_draft?: boolean | null;
+        } | null;
+        pr_provider?: string;
         project_revision?: number;
+        repo_url?: string;
         revision: number;
         root: string;
         skill_ids: string[] | null;
       };
+    };
+    PRDeliveryPolicy: {
+      auto_push_on_qa_pass: boolean;
+      merge_strategy: string;
+      on_accept_action: string;
+      pr_draft: boolean;
+    };
+    PRDeliveryPolicyOverride: {
+      auto_push_on_qa_pass?: boolean | null;
+      merge_strategy?: string | null;
+      on_accept_action?: string | null;
+      pr_draft?: boolean | null;
     };
     PasswordInput: {
       password: string;
@@ -2901,6 +3143,7 @@ export interface components {
       ref: string;
     };
     RecordCompletionInput: {
+      accept_action?: string;
       candidate_refs: string[] | null;
       evaluation_generation: number;
       evidence_producer: string;
@@ -3109,6 +3352,14 @@ export interface components {
       } | null;
       started_at?: string;
       status: string;
+      structured_delivery?: {
+        commit_subject: string;
+        risks?: string[] | null;
+        step_id?: string;
+        submitted_at?: string;
+        submitted_by?: string;
+        summary_bullets: string[] | null;
+      } | null;
       task_directory?: string;
       task_id?: string;
       task_intake?: boolean;
@@ -3118,6 +3369,7 @@ export interface components {
       thread_id: string;
       unenforced_constraints?: string[] | null;
       workspace: {
+        base_branch?: string;
         budget_override?: {
           auto_continuations?: number | null;
           fix_rounds?: number | null;
@@ -3132,7 +3384,16 @@ export interface components {
         execution_mode?: string;
         id: string;
         name: string;
+        pr_custom_command?: string;
+        pr_delivery_override?: {
+          auto_push_on_qa_pass?: boolean | null;
+          merge_strategy?: string | null;
+          on_accept_action?: string | null;
+          pr_draft?: boolean | null;
+        } | null;
+        pr_provider?: string;
         project_revision?: number;
+        repo_url?: string;
         revision: number;
         root: string;
         skill_ids: string[] | null;
@@ -3376,6 +3637,14 @@ export interface components {
         } | null;
         started_at?: string;
         status: string;
+        structured_delivery?: {
+          commit_subject: string;
+          risks?: string[] | null;
+          step_id?: string;
+          submitted_at?: string;
+          submitted_by?: string;
+          summary_bullets: string[] | null;
+        } | null;
         task_directory?: string;
         task_id?: string;
         task_intake?: boolean;
@@ -3385,6 +3654,7 @@ export interface components {
         thread_id: string;
         unenforced_constraints?: string[] | null;
         workspace: {
+          base_branch?: string;
           budget_override?: {
             auto_continuations?: number | null;
             fix_rounds?: number | null;
@@ -3399,7 +3669,16 @@ export interface components {
           execution_mode?: string;
           id: string;
           name: string;
+          pr_custom_command?: string;
+          pr_delivery_override?: {
+            auto_push_on_qa_pass?: boolean | null;
+            merge_strategy?: string | null;
+            on_accept_action?: string | null;
+            pr_draft?: boolean | null;
+          } | null;
+          pr_provider?: string;
           project_revision?: number;
+          repo_url?: string;
           revision: number;
           root: string;
           skill_ids: string[] | null;
@@ -3453,6 +3732,8 @@ export interface components {
       csrf_token: string;
     };
     Settings: {
+      auto_apply_on_accept?: boolean | null;
+      auto_commit_on_accept?: boolean | null;
       collaboration_budget?: {
         auto_continuations: number;
         fix_rounds: number;
@@ -3466,6 +3747,12 @@ export interface components {
       default_coordinator_id: string;
       execution_mode?: string;
       permission_epoch?: number;
+      pr_delivery_policy?: {
+        auto_push_on_qa_pass: boolean;
+        merge_strategy: string;
+        on_accept_action: string;
+        pr_draft: boolean;
+      } | null;
       retention_days?: number;
       revision: number;
       runtime_policy?: {
@@ -3482,6 +3769,8 @@ export interface components {
       };
     };
     SettingsInput: {
+      auto_apply_on_accept?: boolean | null;
+      auto_commit_on_accept?: boolean | null;
       collaboration_budget?: {
         auto_continuations: number;
         fix_rounds: number;
@@ -3495,6 +3784,12 @@ export interface components {
       default_coordinator_id?: string | null;
       execution_mode?: string | null;
       permission_epoch?: number | null;
+      pr_delivery_policy?: {
+        auto_push_on_qa_pass: boolean;
+        merge_strategy: string;
+        on_accept_action: string;
+        pr_draft: boolean;
+      } | null;
       retention_days?: number | null;
       runtime_policy?: {
         first_response_timeout_seconds: number;
@@ -3510,6 +3805,8 @@ export interface components {
       } | null;
     };
     SettingsPatch: {
+      auto_apply_on_accept?: boolean | null;
+      auto_commit_on_accept?: boolean | null;
       collaboration_budget?: {
         auto_continuations: number;
         fix_rounds: number;
@@ -3522,6 +3819,12 @@ export interface components {
       } | null;
       default_coordinator_id?: string | null;
       execution_mode?: string | null;
+      pr_delivery_policy?: {
+        auto_push_on_qa_pass: boolean;
+        merge_strategy: string;
+        on_accept_action: string;
+        pr_draft: boolean;
+      } | null;
       retention_days?: number | null;
       runtime_policy?: {
         first_response_timeout_seconds: number;
@@ -3646,6 +3949,14 @@ export interface components {
       run_id: string;
       started_at?: string;
       status: string;
+    };
+    StructuredDelivery: {
+      commit_subject: string;
+      risks?: string[] | null;
+      step_id?: string;
+      submitted_at?: string;
+      submitted_by?: string;
+      summary_bullets: string[] | null;
     };
     StudioAgentActivity: {
       activity_summary?: string;
@@ -3866,6 +4177,39 @@ export interface components {
       owner_revision: number;
       parent_id?: string;
       pending_owner_id?: string;
+      pr?: {
+        base_branch?: string;
+        branch_deleted?: boolean;
+        branch_name?: string;
+        commit_count?: number;
+        create_url?: string;
+        draft?: {
+          body: string;
+          commit_subject?: string;
+          diff_stat?: string;
+          draft: boolean;
+          fallback_used?: boolean;
+          generated_at?: string;
+          hygiene_hints?: string[] | null;
+          qa_verdict?: string;
+          risks?: string[] | null;
+          summary_bullets?: string[] | null;
+          tests?: string[] | null;
+          title: string;
+          updated_at?: string;
+          user_edited?: boolean;
+        } | null;
+        head_commit_sha?: string;
+        last_error?: string;
+        pr_number?: number;
+        pr_url?: string;
+        provider?: string;
+        pushed_commit_sha?: string;
+        repo_url?: string;
+        status: string;
+        updated_at?: string;
+        worktree_cleaned?: boolean;
+      } | null;
       priority: number;
       root_control_epoch: number;
       root_task_id: string;
@@ -3956,6 +4300,19 @@ export interface components {
             } | null;
             completions:
               | {
+                  auto_delivery?: {
+                    action?: string;
+                    applied_files?: number;
+                    branch_deleted?: boolean;
+                    branch_name?: string;
+                    commit_error?: string;
+                    commit_sha?: string;
+                    pr_merge_error?: string;
+                    pr_merged?: boolean;
+                    pr_number?: number;
+                    pr_url?: string;
+                    worktree_clean?: boolean;
+                  } | null;
                   candidate_refs: string[] | null;
                   created_at: string;
                   evaluation_generation: number;
@@ -3978,6 +4335,12 @@ export interface components {
                   validity: string;
                 }[]
               | null;
+            effective_pr_policy?: {
+              auto_push_on_qa_pass: boolean;
+              merge_strategy: string;
+              on_accept_action: string;
+              pr_draft: boolean;
+            } | null;
             last_run_error?: string;
             last_run_failure_kind?: string;
             last_run_finished_at?: string;
@@ -3986,6 +4349,7 @@ export interface components {
             last_run_status?: string;
             open_questions?: number;
             pending_permissions?: number;
+            pr_mode?: boolean;
             revision: {
               acceptance:
                 | {
@@ -4026,6 +4390,39 @@ export interface components {
               owner_revision: number;
               parent_id?: string;
               pending_owner_id?: string;
+              pr?: {
+                base_branch?: string;
+                branch_deleted?: boolean;
+                branch_name?: string;
+                commit_count?: number;
+                create_url?: string;
+                draft?: {
+                  body: string;
+                  commit_subject?: string;
+                  diff_stat?: string;
+                  draft: boolean;
+                  fallback_used?: boolean;
+                  generated_at?: string;
+                  hygiene_hints?: string[] | null;
+                  qa_verdict?: string;
+                  risks?: string[] | null;
+                  summary_bullets?: string[] | null;
+                  tests?: string[] | null;
+                  title: string;
+                  updated_at?: string;
+                  user_edited?: boolean;
+                } | null;
+                head_commit_sha?: string;
+                last_error?: string;
+                pr_number?: number;
+                pr_url?: string;
+                provider?: string;
+                pushed_commit_sha?: string;
+                repo_url?: string;
+                status: string;
+                updated_at?: string;
+                worktree_cleaned?: boolean;
+              } | null;
               priority: number;
               root_control_epoch: number;
               root_task_id: string;
@@ -4239,6 +4636,14 @@ export interface components {
             } | null;
             started_at?: string;
             status: string;
+            structured_delivery?: {
+              commit_subject: string;
+              risks?: string[] | null;
+              step_id?: string;
+              submitted_at?: string;
+              submitted_by?: string;
+              summary_bullets: string[] | null;
+            } | null;
             task_directory?: string;
             task_id?: string;
             task_intake?: boolean;
@@ -4248,6 +4653,7 @@ export interface components {
             thread_id: string;
             unenforced_constraints?: string[] | null;
             workspace: {
+              base_branch?: string;
               budget_override?: {
                 auto_continuations?: number | null;
                 fix_rounds?: number | null;
@@ -4262,7 +4668,16 @@ export interface components {
               execution_mode?: string;
               id: string;
               name: string;
+              pr_custom_command?: string;
+              pr_delivery_override?: {
+                auto_push_on_qa_pass?: boolean | null;
+                merge_strategy?: string | null;
+                on_accept_action?: string | null;
+                pr_draft?: boolean | null;
+              } | null;
+              pr_provider?: string;
               project_revision?: number;
+              repo_url?: string;
               revision: number;
               root: string;
               skill_ids: string[] | null;
@@ -4334,6 +4749,19 @@ export interface components {
             } | null;
             completions:
               | {
+                  auto_delivery?: {
+                    action?: string;
+                    applied_files?: number;
+                    branch_deleted?: boolean;
+                    branch_name?: string;
+                    commit_error?: string;
+                    commit_sha?: string;
+                    pr_merge_error?: string;
+                    pr_merged?: boolean;
+                    pr_number?: number;
+                    pr_url?: string;
+                    worktree_clean?: boolean;
+                  } | null;
                   candidate_refs: string[] | null;
                   created_at: string;
                   evaluation_generation: number;
@@ -4356,6 +4784,12 @@ export interface components {
                   validity: string;
                 }[]
               | null;
+            effective_pr_policy?: {
+              auto_push_on_qa_pass: boolean;
+              merge_strategy: string;
+              on_accept_action: string;
+              pr_draft: boolean;
+            } | null;
             last_run_error?: string;
             last_run_failure_kind?: string;
             last_run_finished_at?: string;
@@ -4364,6 +4798,7 @@ export interface components {
             last_run_status?: string;
             open_questions?: number;
             pending_permissions?: number;
+            pr_mode?: boolean;
             revision: {
               acceptance:
                 | {
@@ -4404,6 +4839,39 @@ export interface components {
               owner_revision: number;
               parent_id?: string;
               pending_owner_id?: string;
+              pr?: {
+                base_branch?: string;
+                branch_deleted?: boolean;
+                branch_name?: string;
+                commit_count?: number;
+                create_url?: string;
+                draft?: {
+                  body: string;
+                  commit_subject?: string;
+                  diff_stat?: string;
+                  draft: boolean;
+                  fallback_used?: boolean;
+                  generated_at?: string;
+                  hygiene_hints?: string[] | null;
+                  qa_verdict?: string;
+                  risks?: string[] | null;
+                  summary_bullets?: string[] | null;
+                  tests?: string[] | null;
+                  title: string;
+                  updated_at?: string;
+                  user_edited?: boolean;
+                } | null;
+                head_commit_sha?: string;
+                last_error?: string;
+                pr_number?: number;
+                pr_url?: string;
+                provider?: string;
+                pushed_commit_sha?: string;
+                repo_url?: string;
+                status: string;
+                updated_at?: string;
+                worktree_cleaned?: boolean;
+              } | null;
               priority: number;
               root_control_epoch: number;
               root_task_id: string;
@@ -4444,6 +4912,60 @@ export interface components {
         visibility?: string;
       } | null;
       target_task_id: string;
+    };
+    TaskPRDraft: {
+      body: string;
+      commit_subject?: string;
+      diff_stat?: string;
+      draft: boolean;
+      fallback_used?: boolean;
+      generated_at?: string;
+      hygiene_hints?: string[] | null;
+      qa_verdict?: string;
+      risks?: string[] | null;
+      summary_bullets?: string[] | null;
+      tests?: string[] | null;
+      title: string;
+      updated_at?: string;
+      user_edited?: boolean;
+    };
+    TaskPRPushInput: {
+      body?: string;
+      draft?: boolean | null;
+      title?: string;
+    };
+    TaskPRState: {
+      base_branch?: string;
+      branch_deleted?: boolean;
+      branch_name?: string;
+      commit_count?: number;
+      create_url?: string;
+      draft?: {
+        body: string;
+        commit_subject?: string;
+        diff_stat?: string;
+        draft: boolean;
+        fallback_used?: boolean;
+        generated_at?: string;
+        hygiene_hints?: string[] | null;
+        qa_verdict?: string;
+        risks?: string[] | null;
+        summary_bullets?: string[] | null;
+        tests?: string[] | null;
+        title: string;
+        updated_at?: string;
+        user_edited?: boolean;
+      } | null;
+      head_commit_sha?: string;
+      last_error?: string;
+      pr_number?: number;
+      pr_url?: string;
+      provider?: string;
+      pushed_commit_sha?: string;
+      repo_url?: string;
+      status: string;
+      updated_at?: string;
+      worktree_cleaned?: boolean;
     };
     TaskRevision: {
       acceptance:
@@ -4517,6 +5039,19 @@ export interface components {
       } | null;
       completions:
         | {
+            auto_delivery?: {
+              action?: string;
+              applied_files?: number;
+              branch_deleted?: boolean;
+              branch_name?: string;
+              commit_error?: string;
+              commit_sha?: string;
+              pr_merge_error?: string;
+              pr_merged?: boolean;
+              pr_number?: number;
+              pr_url?: string;
+              worktree_clean?: boolean;
+            } | null;
             candidate_refs: string[] | null;
             created_at: string;
             evaluation_generation: number;
@@ -4539,6 +5074,12 @@ export interface components {
             validity: string;
           }[]
         | null;
+      effective_pr_policy?: {
+        auto_push_on_qa_pass: boolean;
+        merge_strategy: string;
+        on_accept_action: string;
+        pr_draft: boolean;
+      } | null;
       last_run_error?: string;
       last_run_failure_kind?: string;
       last_run_finished_at?: string;
@@ -4547,6 +5088,7 @@ export interface components {
       last_run_status?: string;
       open_questions?: number;
       pending_permissions?: number;
+      pr_mode?: boolean;
       revision: {
         acceptance:
           | {
@@ -4587,6 +5129,39 @@ export interface components {
         owner_revision: number;
         parent_id?: string;
         pending_owner_id?: string;
+        pr?: {
+          base_branch?: string;
+          branch_deleted?: boolean;
+          branch_name?: string;
+          commit_count?: number;
+          create_url?: string;
+          draft?: {
+            body: string;
+            commit_subject?: string;
+            diff_stat?: string;
+            draft: boolean;
+            fallback_used?: boolean;
+            generated_at?: string;
+            hygiene_hints?: string[] | null;
+            qa_verdict?: string;
+            risks?: string[] | null;
+            summary_bullets?: string[] | null;
+            tests?: string[] | null;
+            title: string;
+            updated_at?: string;
+            user_edited?: boolean;
+          } | null;
+          head_commit_sha?: string;
+          last_error?: string;
+          pr_number?: number;
+          pr_url?: string;
+          provider?: string;
+          pushed_commit_sha?: string;
+          repo_url?: string;
+          status: string;
+          updated_at?: string;
+          worktree_cleaned?: boolean;
+        } | null;
         priority: number;
         root_control_epoch: number;
         root_task_id: string;
@@ -4826,6 +5401,14 @@ export interface components {
         } | null;
         started_at?: string;
         status: string;
+        structured_delivery?: {
+          commit_subject: string;
+          risks?: string[] | null;
+          step_id?: string;
+          submitted_at?: string;
+          submitted_by?: string;
+          summary_bullets: string[] | null;
+        } | null;
         task_directory?: string;
         task_id?: string;
         task_intake?: boolean;
@@ -4835,6 +5418,7 @@ export interface components {
         thread_id: string;
         unenforced_constraints?: string[] | null;
         workspace: {
+          base_branch?: string;
           budget_override?: {
             auto_continuations?: number | null;
             fix_rounds?: number | null;
@@ -4849,7 +5433,16 @@ export interface components {
           execution_mode?: string;
           id: string;
           name: string;
+          pr_custom_command?: string;
+          pr_delivery_override?: {
+            auto_push_on_qa_pass?: boolean | null;
+            merge_strategy?: string | null;
+            on_accept_action?: string | null;
+            pr_draft?: boolean | null;
+          } | null;
+          pr_provider?: string;
           project_revision?: number;
+          repo_url?: string;
           revision: number;
           root: string;
           skill_ids: string[] | null;
@@ -5006,12 +5599,19 @@ export interface components {
           }[]
         | null;
     };
+    UpdateTaskPRDraftInput: {
+      body: string;
+      draft?: boolean | null;
+      title: string;
+    };
     UsageBreakdown: {
       attempts: number;
+      attempts_estimated?: number;
       attempts_known: number;
       attempts_with_cost: number;
       cache_creation_tokens: number;
       cache_read_tokens: number;
+      estimated_cost_usd?: number;
       input_tokens: number;
       key: string;
       label: string;
@@ -5024,6 +5624,7 @@ export interface components {
       attempts: number;
       cache_creation_tokens: number;
       cache_read_tokens: number;
+      estimated_cost_usd?: number;
       input_tokens: number;
       key: string;
       label: string;
@@ -5039,6 +5640,7 @@ export interface components {
       cache_read_tokens: number;
       cost_known?: boolean;
       deleted?: boolean;
+      estimated_cost_usd?: number;
       executor?: string;
       finished_at?: string;
       input_tokens: number;
@@ -5060,10 +5662,12 @@ export interface components {
     UsageReport: {
       by_agent: {
         attempts: number;
+        attempts_estimated?: number;
         attempts_known: number;
         attempts_with_cost: number;
         cache_creation_tokens: number;
         cache_read_tokens: number;
+        estimated_cost_usd?: number;
         input_tokens: number;
         key: string;
         label: string;
@@ -5074,10 +5678,12 @@ export interface components {
       }[];
       by_executor: {
         attempts: number;
+        attempts_estimated?: number;
         attempts_known: number;
         attempts_with_cost: number;
         cache_creation_tokens: number;
         cache_read_tokens: number;
+        estimated_cost_usd?: number;
         input_tokens: number;
         key: string;
         label: string;
@@ -5088,10 +5694,12 @@ export interface components {
       }[];
       by_model: {
         attempts: number;
+        attempts_estimated?: number;
         attempts_known: number;
         attempts_with_cost: number;
         cache_creation_tokens: number;
         cache_read_tokens: number;
+        estimated_cost_usd?: number;
         input_tokens: number;
         key: string;
         label: string;
@@ -5102,10 +5710,12 @@ export interface components {
       }[];
       by_workspace: {
         attempts: number;
+        attempts_estimated?: number;
         attempts_known: number;
         attempts_with_cost: number;
         cache_creation_tokens: number;
         cache_read_tokens: number;
+        estimated_cost_usd?: number;
         input_tokens: number;
         key: string;
         label: string;
@@ -5128,6 +5738,7 @@ export interface components {
         cache_read_tokens: number;
         cost_known?: boolean;
         deleted?: boolean;
+        estimated_cost_usd?: number;
         executor?: string;
         finished_at?: string;
         input_tokens: number;
@@ -5150,6 +5761,7 @@ export interface components {
         attempts: number;
         cache_creation_tokens: number;
         cache_read_tokens: number;
+        estimated_cost_usd?: number;
         input_tokens: number;
         key: string;
         label: string;
@@ -5163,6 +5775,7 @@ export interface components {
         cache_creation_tokens: number;
         cache_read_tokens: number;
         deleted?: boolean;
+        estimated_cost_usd?: number;
         input_tokens: number;
         last_at: string;
         output_tokens: number;
@@ -5175,6 +5788,7 @@ export interface components {
         workspace_name: string;
       }[];
       totals: {
+        attempts_estimated?: number;
         attempts_failed: number;
         attempts_known: number;
         attempts_total: number;
@@ -5182,6 +5796,7 @@ export interface components {
         attempts_with_cost: number;
         cache_creation_tokens: number;
         cache_read_tokens: number;
+        estimated_cost_usd?: number;
         input_tokens: number;
         output_tokens: number;
         reported_cost_usd: number;
@@ -5197,6 +5812,7 @@ export interface components {
       cache_creation_tokens: number;
       cache_read_tokens: number;
       deleted?: boolean;
+      estimated_cost_usd?: number;
       input_tokens: number;
       last_at: string;
       output_tokens: number;
@@ -5209,6 +5825,7 @@ export interface components {
       workspace_name: string;
     };
     UsageTotals: {
+      attempts_estimated?: number;
       attempts_failed: number;
       attempts_known: number;
       attempts_total: number;
@@ -5216,6 +5833,7 @@ export interface components {
       attempts_with_cost: number;
       cache_creation_tokens: number;
       cache_read_tokens: number;
+      estimated_cost_usd?: number;
       input_tokens: number;
       output_tokens: number;
       reported_cost_usd: number;
@@ -5301,6 +5919,7 @@ export interface components {
         | null;
     };
     Workspace: {
+      base_branch?: string;
       budget_override?: {
         auto_continuations?: number | null;
         fix_rounds?: number | null;
@@ -5315,28 +5934,42 @@ export interface components {
       execution_mode?: string;
       id: string;
       name: string;
+      pr_custom_command?: string;
+      pr_delivery_override?: {
+        auto_push_on_qa_pass?: boolean | null;
+        merge_strategy?: string | null;
+        on_accept_action?: string | null;
+        pr_draft?: boolean | null;
+      } | null;
+      pr_provider?: string;
       project_revision?: number;
+      repo_url?: string;
       revision: number;
       root: string;
       skill_ids: string[] | null;
     };
     WorkspaceExecution: {
+      base_branch?: string;
       base_files?: {
         [key: string]: string;
       } | null;
       base_revision: string;
       base_snapshot_oid?: string;
       base_tree_digest?: string;
+      branch_name?: string;
       canonical_root: string;
       created_at: string;
       id: string;
       kind: string;
+      last_committed_oid?: string;
       lease_epoch: number;
       lease_expires_at: string;
       lease_owner: string;
       observation_completeness: string;
       owner_member_id: string;
       path: string;
+      pr_mode?: boolean;
+      snapshot_oids?: string[] | null;
       status: string;
       task_id?: string;
       thread_id: string;
@@ -5345,8 +5978,18 @@ export interface components {
       workspace_id: string;
     };
     WorkspaceInput: {
+      base_branch?: string;
       description?: string;
       name: string;
+      pr_custom_command?: string;
+      pr_delivery_override?: {
+        auto_push_on_qa_pass?: boolean | null;
+        merge_strategy?: string | null;
+        on_accept_action?: string | null;
+        pr_draft?: boolean | null;
+      } | null;
+      pr_provider?: string;
+      repo_url?: string;
       root?: string;
       skill_ids?: string[] | null;
     };
@@ -5770,6 +6413,38 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DirectoryListing"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  directoryGitInfo: {
+    parameters: {
+      query?: {
+        /** @description Existing local directory; empty starts at allowed roots or the home directory. Does not bind a workspace. */
+        path?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GitRepoInfo"];
         };
       };
       /** @description Structured error */
@@ -7092,6 +7767,81 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["MessageView"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  updateTaskPRDraft: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+        "If-Match": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateTaskPRDraftInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaskPRState"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  pushTaskPR: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TaskPRPushInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaskPRState"];
         };
       };
       /** @description Structured error */

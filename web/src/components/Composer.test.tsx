@@ -196,17 +196,26 @@ it("changes the project execution mode before the coordinator chip", async () =>
   expect(change).toHaveBeenCalledWith("full_access");
 });
 
-it("saves a supplement while running and keeps stop available", async () => {
+it("shows send while running with a draft and stop when the input is empty", async () => {
   const send = vi.fn();
   const stop = vi.fn();
-  render(<Example onSend={send} onStop={stop} active initialDraft="保留原约束" />);
+  render(
+    <Example onSend={send} onStop={stop} active initialDraft="保留原约束" />,
+  );
   const user = userEvent.setup();
-  fireEvent.keyDown(screen.getByLabelText("输入问题"), { key: "Enter" });
-  expect(send).toHaveBeenCalledOnce();
-  expect(screen.getByLabelText("输入问题")).toHaveAttribute(
+  const input = screen.getByLabelText("输入问题");
+  // draft non-empty: only send button visible
+  expect(screen.getByRole("button", { name: "保存补充" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "停止协作" })).not.toBeInTheDocument();
+  expect(input).toHaveAttribute(
     "placeholder",
     "一起构建什么？（Enter 发送 · Shift + Enter 换行）",
   );
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(send).toHaveBeenCalledOnce();
+  // clear the input: empty draft → stop button takes over
+  fireEvent.change(input, { target: { value: "" } });
+  expect(screen.queryByRole("button", { name: "保存补充" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "停止协作" }));
   expect(stop).toHaveBeenCalledOnce();
 });
@@ -403,7 +412,8 @@ it("renders only an accessible stop icon while running", async () => {
 
 it("uses a filled square stop control in the send theme without changing cancel behavior", async () => {
   const stop = vi.fn();
-  render(<Example active draft="正在执行" onStop={stop} />);
+  // No draft: active + empty input shows the stop button.
+  render(<Example active onStop={stop} />);
   const user = userEvent.setup();
   const button = screen.getByRole("button", { name: "停止协作" });
   expect(button.className).toMatch(/_stop_/);

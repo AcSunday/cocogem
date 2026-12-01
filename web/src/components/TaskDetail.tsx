@@ -9,6 +9,7 @@ import {
   type Agent,
   type Artifact,
   type CandidateView,
+  type CompletionRecord,
   type Message,
   type ProjectTaskView,
   type Question,
@@ -34,6 +35,8 @@ import base from "../styles/base.module.css";
 import controls from "../styles/controls.module.css";
 import styles from "../styles/project.module.css";
 import { CandidateBar } from "./CandidateBar";
+import { TaskPRPanel } from "./TaskPRPanel";
+import { taskPRBadge } from "../lib/pr";
 import { Avatar } from "./Avatar";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Icon } from "./Icon";
@@ -235,6 +238,8 @@ export function TaskDetail({
   agents,
   globalAgents,
   workspaceName,
+  autoApplyOnAccept = true,
+  autoCommitOnAccept = true,
   onOpenThread,
   onOpenArtifact,
   onOpenTask,
@@ -245,6 +250,8 @@ export function TaskDetail({
   /** Full /api/v1/agents roster; used as fallback when a member has left the workspace. */
   globalAgents?: Agent[];
   workspaceName?: string;
+  autoApplyOnAccept?: boolean;
+  autoCommitOnAccept?: boolean;
   onOpenThread: (threadID: string) => void;
   onOpenArtifact: (artifact: Artifact) => void;
   onOpenTask?: (taskID: string) => void;
@@ -881,7 +888,7 @@ export function TaskDetail({
             </section>
           )}
 
-          {codeCandidates.length > 0 && task.thread_id && (
+          {!view.pr_mode && codeCandidates.length > 0 && task.thread_id && (
             <CandidateBar
               items={codeCandidates}
               locked={
@@ -911,6 +918,25 @@ export function TaskDetail({
               onExportBranch={(item) =>
                 exportCandidateBranch(task.thread_id, item.execution.id)
               }
+            />
+          )}
+
+          {view.pr_mode && task.pr && (
+            <TaskPRPanel
+              taskID={task.id}
+              revision={task.current_revision}
+              pr={task.pr}
+              locked={
+                latestRunStatus === "running" ||
+                latestRunStatus === "queued" ||
+                latestRunStatus === "canceling"
+              }
+              onChanged={async (msg) => {
+                setError("");
+                setNotice(msg);
+                await load();
+              }}
+              onRefresh={load}
             />
           )}
 
@@ -1440,6 +1466,34 @@ export function TaskDetail({
                   : t("未设置", "Not configured")}
               </dd>
             </div>
+            {task.pr && (
+              <div>
+                <dt>PR</dt>
+                <dd className={cx("task-pr-fact")}>
+                  {(() => {
+                    const badge = taskPRBadge(task.pr);
+                    if (!badge) return task.pr.status;
+                    return badge.href ? (
+                      <a
+                        href={badge.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={cx("task-pr-link")}
+                      >
+                        {badge.label} ↗
+                      </a>
+                    ) : (
+                      <span>{badge.label}</span>
+                    );
+                  })()}
+                  {task.pr.branch_name && (
+                    <code className={cx("task-pr-fact-branch")}>
+                      {task.pr.branch_name}
+                    </code>
+                  )}
+                </dd>
+              </div>
+            )}
             {view.budget && (
               <div>
                 <dt>{t("预算", "Budget")}</dt>
@@ -1524,10 +1578,15 @@ export function TaskDetail({
           goal={acceptance.goal}
           criteria={acceptance.criteria}
           candidates={acceptance.candidates}
-          codeCandidates={codeCandidates}
+          codeCandidates={view.pr_mode ? [] : codeCandidates}
           candidateLocked={
             latestRunStatus === "running" || latestRunStatus === "queued"
           }
+          autoApplyOnAccept={autoApplyOnAccept}
+          autoCommitOnAccept={autoCommitOnAccept}
+          prMode={Boolean(view.pr_mode)}
+          taskPR={task.pr}
+          effectivePRPolicy={view.effective_pr_policy}
           onApplyCandidate={async (item) => {
             if (!task.thread_id) return;
             await applyCandidate(task.thread_id, item.execution.id);
@@ -1579,7 +1638,7 @@ export function TaskDetail({
               (item) =>
                 required.has(item.criterion_id) && item.result !== "passed",
             );
-            await api(
+            const record = await api<CompletionRecord>(
               `/api/v1/tasks/${acceptance.taskID}/completions`,
               "POST",
               {
@@ -1589,6 +1648,9 @@ export function TaskDetail({
                 results: submission.results,
                 judge_member_id: "user",
                 evidence_producer: "human_confirmed",
+                ...(submission.accept_action
+                  ? { accept_action: submission.accept_action }
+                  : {}),
                 unresolved: unresolved
                   ? [
                       t(
@@ -1599,14 +1661,66 @@ export function TaskDetail({
                   : [],
               },
             );
-            setNotice(
-              unresolved
-                ? t("验收已记录。", "Review recorded.")
-                : t(
-                    "验收已记录，任务已完成。",
-                    "Review recorded; task marked as accepted.",
-                  ),
-            );
+            const delivery = record?.auto_delivery;
+            if (delivery?.applied_files || delivery?.worktree_clean) {
+              setCodeCandidates([]);
+            }
+            if (unresolved) {
+              setNotice(t("验收已记录。", "Review recorded."));
+            } else if (delivery?.pr_merge_error) {
+              setNotice(
+                t(
+                  `验收已记录，任务已完成；但 PR 合并失败，已保留本地分支与工作区：${delivery.pr_merge_error}`,
+                  `Review recorded and task accepted; PR merge failed (local branch & worktree preserved): ${delivery.pr_merge_error}`,
+                ),
+              );
+            } else if (delivery?.pr_merged) {
+              const num = delivery.pr_number ? ` #${delivery.pr_number}` : "";
+              setNotice(
+                t(
+                  `验收已记录，任务已完成；PR${num} 已合并${delivery.branch_deleted ? "并安全清理本地临时分支与工作区" : ""}。`,
+                  `Review recorded and task accepted; PR${num} merged${delivery.branch_deleted ? " and local temporary branch/worktree cleaned up" : ""}.`,
+                ),
+              );
+            } else if (
+              delivery?.action === "mark_complete_only" &&
+              delivery.worktree_clean
+            ) {
+              setNotice(
+                t(
+                  "验收已记录，任务已完成；已安全清理干净的本地工作区（保留本地分支与远端 PR）。",
+                  "Review recorded and task accepted; clean local worktree removed (local branch & remote PR preserved).",
+                ),
+              );
+            } else if (delivery?.applied_files && delivery.commit_error) {
+              setNotice(
+                t(
+                  `验收已记录，任务已完成；已自动应用 ${delivery.applied_files} 个文件，但 Git 自动提交失败：${delivery.commit_error}`,
+                  `Review recorded and task accepted; auto-applied ${delivery.applied_files} file(s), but Git auto-commit failed: ${delivery.commit_error}`,
+                ),
+              );
+            } else if (delivery?.applied_files && delivery.commit_sha) {
+              setNotice(
+                t(
+                  `验收已记录，任务已完成；已自动应用 ${delivery.applied_files} 个文件并提交到 Git（${delivery.commit_sha}）。`,
+                  `Review recorded and task accepted; auto-applied ${delivery.applied_files} file(s) and committed to Git (${delivery.commit_sha}).`,
+                ),
+              );
+            } else if (delivery?.applied_files) {
+              setNotice(
+                t(
+                  `验收已记录，任务已完成；已自动应用 ${delivery.applied_files} 个文件到项目目录。`,
+                  `Review recorded and task accepted; auto-applied ${delivery.applied_files} file(s) to the project directory.`,
+                ),
+              );
+            } else {
+              setNotice(
+                t(
+                  "验收已记录，任务已完成。",
+                  "Review recorded; task marked as accepted.",
+                ),
+              );
+            }
             await load();
           }}
         />

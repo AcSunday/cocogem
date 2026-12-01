@@ -1,10 +1,15 @@
 package nativecli
 
 import (
+	"bufio"
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -270,6 +275,157 @@ func (p Provider) openCodeAPI(ctx context.Context, dir string, env []string, ope
 	return []byte(output.String()), nil
 }
 
+// openCodeCatalog queries OpenCode's model endpoints through a short-lived
+// isolated server and waits for async provider/model catalog boot
+// (model.updated) before reading /api/model or /api/model/default.
+// OpenCode 2.4+ boots providers asynchronously after reporting readiness, so a
+// one-shot `opencode api model.default --standalone` returns null before
+// user-configured providers finish loading.
+func (p Provider) openCodeCatalog(ctx context.Context, dir string, env []string, operation string) ([]byte, error) {
+	apiPath := "/api/model/default"
+	if operation == "model.list" {
+		apiPath = "/api/model"
+	}
+	resolvedDir := dir
+	if eval, err := filepath.EvalSymlinks(dir); err == nil {
+		resolvedDir = eval
+	}
+	var secret [16]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return nil, errors.New("cannot generate OpenCode catalog password")
+	}
+	password := hex.EncodeToString(secret[:])
+	command := p.command
+	if command == nil {
+		command = exec.Command
+	}
+	cmd := command("opencode", "serve", "--stdio", "--port", "0")
+	cmd.Dir = resolvedDir
+	cmd.Env = overrideEnv(env, openCodeScopedEnv(resolvedDir))
+	cmd.Env = overrideEnv(cmd.Env, map[string]string{"OPENCODE_PASSWORD": password})
+	cmd.Stderr = &boundedBuffer{limit: 8192, truncate: true}
+	lease, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+	}
+	defer lease.Close()
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+	}
+	if err := configureProcess(cmd); err != nil {
+		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	join := watchCancel(probeCtx, func() { terminateProcess(cmd) })
+	ready := make(chan string, 1)
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		scanner := bufio.NewScanner(stdout)
+		scanner.Buffer(make([]byte, 4096), 65536)
+		endpoint := ""
+		if scanner.Scan() {
+			var state struct {
+				URL string `json:"url"`
+			}
+			if json.Unmarshal(scanner.Bytes(), &state) == nil {
+				endpoint = state.URL
+			}
+		}
+		ready <- endpoint
+		for scanner.Scan() {
+		}
+	}()
+	defer func() {
+		terminateProcess(cmd)
+		_ = cmd.Wait()
+		join()
+		<-drained
+	}()
+	var endpoint string
+	select {
+	case endpoint = <-ready:
+	case <-probeCtx.Done():
+		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+	}
+	parsed, err := url.Parse(endpoint)
+	if err != nil || parsed.Scheme != "http" || parsed.Hostname() != "127.0.0.1" || parsed.Port() == "" || parsed.User != nil {
+		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+	}
+	client := &http.Client{
+		Transport:     &http.Transport{Proxy: nil, ResponseHeaderTimeout: 15 * time.Second},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	defer client.CloseIdleConnections()
+	query := "?location[directory]=" + url.QueryEscape(resolvedDir)
+	waitOpenCodeCatalogReady(probeCtx, client, endpoint, query, password)
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, endpoint+apiPath+query, nil)
+	if err != nil {
+		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+	}
+	req.SetBasicAuth("opencode", password)
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024+1))
+	if err != nil || len(raw) > 8*1024*1024 || resp.StatusCode != http.StatusOK {
+		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+	}
+	return raw, nil
+}
+
+// waitOpenCodeCatalogReady subscribes to /api/event, triggers location boot, and
+// waits for OpenCode's model.updated event so configured providers and custom
+// default models are fully registered before reading the catalog.
+func waitOpenCodeCatalogReady(ctx context.Context, client *http.Client, endpoint, query, password string) {
+	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(waitCtx, http.MethodGet, endpoint+"/api/event", nil)
+	if err != nil {
+		return
+	}
+	req.SetBasicAuth("opencode", password)
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := client.Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		return
+	}
+	reader := newOpenCodeEvents(resp.Body)
+	connected, err := reader.next()
+	if err != nil || connected.Type != "server.connected" {
+		return
+	}
+	// Trigger location service boot after subscribing so model.updated is never missed.
+	go func() {
+		trigger, err := http.NewRequestWithContext(waitCtx, http.MethodGet, endpoint+"/api/model/default"+query, nil)
+		if err != nil {
+			return
+		}
+		trigger.SetBasicAuth("opencode", password)
+		if r, err := client.Do(trigger); err == nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 65536))
+			r.Body.Close()
+		}
+	}()
+	for {
+		ev, err := reader.next()
+		if err != nil || ev.Type == "model.updated" {
+			return
+		}
+	}
+}
+
 func (p Provider) writeOpenCodeConfig(ctx context.Context, dir string, plan connectionPlan, config map[string]any) error {
 	raw, err := json.Marshal(config)
 	if err != nil {
@@ -323,7 +479,7 @@ func (p Provider) openCodePlan(ctx context.Context, selected string) (connection
 	if selected != "" && selected != "default" {
 		operation = "model.list"
 	}
-	raw, err := p.openCodeAPI(ctx, dir, plan.openCodeEnv, operation)
+	raw, err := p.openCodeCatalog(ctx, dir, plan.openCodeEnv, operation)
 	if err != nil {
 		return plan, err
 	}

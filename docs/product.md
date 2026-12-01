@@ -107,7 +107,7 @@ Cocogem 是面向本地单用户的多 Agent 协作项目空间。它调用本�
 
 ### 设置
 
-全局设置统一管理默认协调者、回收站保留周期、7 项协作预算默认值（`设置 → 协作`）以及 9 项热生效全局运行限制（`设置 → 服务 → 执行限制`，含跨会话并发数、瞬态自动重试次数、各类超时/卡死策略及默认历史窗口）；不再有预设流程的角色默认值或会话级分工编辑器。成员工具数组是历史审计数据，不再是新执行的权限来源。
+全局设置统一管理默认协调者、回收站保留周期、验收与变更交付策略（含纯本地项目 `auto_apply_on_accept` / `auto_commit_on_accept` 与远程仓库 PR 模式默认策略 `pr_delivery_policy`）、7 项协作预算默认值（`设置 → 协作`）以及 9 项热生效全局运行限制（`设置 → 服务 → 执行限制`，含跨会话并发数、瞬态自动重试次数、各类超时/卡死策略及默认历史窗口）；不再有预设流程的角色默认值或会话级分工编辑器。成员工具数组是历史审计数据，不再是新执行的权限来源。
 
 ### 成员交接与共享技能
 
@@ -117,6 +117,7 @@ Cocogem 是面向本地单用户的多 Agent 协作项目空间。它调用本�
 | --- | --- |
 | handoff_task | 提交当前 Run 内的任务，支持 `delegate`（默认，子任务结束后回到发送者汇总）和 `relay`（点对点接力 A2A，直接将控制权与当前步骤成果移交目标成员，如执行者完成后直接唤起复核者或 QA 验收）两种模式，角色含 `engineer`、`researcher`、`analyst`、`reviewer`、`critic`、`qa`、`coordinator`、`member` |
 | submit_review_verdict | 独立复核步骤提交结构化结论（`approved` 提前收敛，`changes_requested` 进入有界返工；上限动态遵循协作预算 `rework_rounds`，0 为不限制） |
+| submit_delivery | 仅在关联远程仓库的 PR 模式可写代码任务步按需挂载（`additionalProperties: false`），提交受宿主强校验的 `commit_subject`（单行 ≤72 字）、1–5 条 `summary_bullets`（每条 ≤120 字）与可选 0–3 条 `risks`（每条 ≤120 字）；不合规直接返回确切长度/条数错误让成员自修，不做粗暴截断 |
 | get_task | 查询当前 Run 中任务自己的持久状态及后续回传结果 |
 | list_history / read_context | 按需列出并分页读取滑出内联历史窗口的更早会话归档消息，避免长会话失忆 |
 | read_skill | 按需读取当前 Run 启用的共享技能和允许的参考文件 |
@@ -189,6 +190,17 @@ CLI 原生工具库存由 CLI 强制限制，解析器再核对调用和结果�
 独立复核/质疑步骤在派发前从作者的确切候选树派生一次性 `verify_dir` worktree，销毁后断言作者候选摘要未变；复核成员的原生会话为 fresh-only，写入不会回流作者候选。
 
 会话移入回收站时撤销持续授权、取消挂起审批并冻结保留未应用候选与 IO 目录，恢复后代码改动完好。永久删除、到期 Purge 和删除工作空间会回收候选 worktree、IO 目录并 `git worktree prune` 主仓元数据。存在未应用候选时修改 `Workspace.Root` 返回 409；换根提交后该空间下绑定旧根的原生会话被标记为 sealed，下一轮在新项目路径开启新会话。
+
+### 远程仓库项目 PR 交付（双轨兼容）
+
+平台严格保持三类执行轨道互不干扰：普通未升级单人对话（`thread.TaskID == ""`）直写受限沙箱目录；纯本地项目（未配置 `Workspace.RepoURL` 或非 Git 目录）完整保留隔离 worktree 与验收自动应用/本地范围提交模式；关联远程仓库的 Git 项目（配置了 `Workspace.RepoURL`）自动启用「惰性单任务分支 + 隐藏快照 QA 闭环 + 强校验结构化 Commit/PR + 跨平台 PR 交付」工作流：
+
+- **三级配置体系**：全局默认位于 `设置 → 协作`（`pr_delivery_policy`：`auto_push_on_qa_pass` 默认 `false`、`pr_draft` 默认 `true`、`on_accept_action` 默认 `mark_complete_only`、`merge_strategy` 默认 `squash`，field-merge `PATCH /api/v1/settings` 持久化）；工作空间表单支持 `GET /api/v1/directories/git-info` 自动探测 `origin` 远程地址与 `origin/HEAD` 基线分支，配置 `repo_url`（清空即回退纯本地模式）、`base_branch`、`pr_provider`（`auto | github | gitlab | git_only | custom`）、`pr_custom_command` 及项目级覆盖指针 `pr_delivery_override`；人工验收弹窗在「提交验收」上方允许单次切换「仅标记完成」或「验收并合并 PR」。
+- **并发安全的干净基线与惰性建分支**：PR 模式从干净的 `origin/<base_branch>`（回退 `<base_branch>`/HEAD）派生 `--detach` worktree，绝不把主项目目录里用户未提交的脏文件带入任务分支；按仓库根维护轻量 per-repo mutex 仅包裹毫秒级 `.git` 元数据操作（fetch、worktree add/remove/prune、分支与追踪更新），30 秒窗口复用同一次 `git fetch origin`，并发 `git push` 不加锁并避免 `.git/config.lock` 竞争。纯调研、0 代码改动或中途取消的任务不创建任何命名分支；仅在有实际净改动且准备落正式 commit 时才挂上 `cocogem/task-<shortID>`。
+- **隐藏快照 QA 闭环与增量返工**：开发 ↔ QA 内部返工阶段使用不挂分支引用的隐藏快照 commit（记录 `SnapshotOIDs`），QA 在 `--detach` 的只读验证目录运行并在第 2 轮起获得 `prevOID..currOID` 增量 diff；首次收敛通过后生成 1 条干净 commit（遵循 `.gitignore` 与 diff hygiene 检查）。PR 已推送后的评审打回则在同一分支追加新的独立 commit，再次推送幂等复用已有 `PRNumber`/`PRURL` 并追加简短更新评论。
+- **三层分离的零噪音结构化摘要**：由 `submit_delivery` 工具契约 + 宿主硬校验、按需动态注入的 1–2 句系统提示（未挂载时 0 token 开销）以及 `task-handoff` / `_shared/references/delivery-summary.md` 写作规范共同保障；宿主自动补充真实通过的 `run_test` 命令、仅最终 `approved` 的 QA 验证结论以及折叠的 `git diff --stat` 与 `Cocogem-Task` 元数据，异常未调用时回退为纯客观极简模板（绝不拼入聊天正文）。生成的 PR 草稿持久化在任务上，可在任务详情页预览、编辑（`PATCH /api/v1/tasks/{id}/pr-draft`）并一键推送/重试（`POST /api/v1/tasks/{id}/pr/push`）。
+- **2+1 跨平台 PR 抽象与优雅降级**：`internal/codehost` 不内置重型 SDK、不存明文 Token，支持 GitHub（复用本机 `gh` CLI，兼容 GHE）、GitLab（优先 `git push -o merge_request.*`，可选兼容 `glab`）、通用 Git（`git_only` 解析远端 stderr 建 PR/MR 链接）与 `custom` 外部命令 Hook。网络/鉴权/权限失败时优雅降级为 `push_failed`，保留本地分支与 worktree 供一键重试，不阻塞任务进入待验收。
+- **任务板展示与安全收尾**：任务清单与看板复用单事务批量查询结果展示 PR 状态徽标与直达链接。验收通过选「仅标记完成」时保留远端 PR 与本地分支，仅在已推送且工作区干净时安全回收临时 worktree（未推送分支绝不删除）；选「验收并合并 PR」时调用平台合并，合并成功后清理 worktree 并删除本地临时分支，若合并失败（如 CI 未通过或保护分支拦截）仍保留已完成的验收记录、错误原因以及本地分支与 worktree。
 
 宿主模型与原生 CLI 的 Task Attempt 都持久化独立 ExecutionSession，保存成员/角色/连接/执行目录/授权/上下文指纹、已暴露引用和 visibility epoch。适配器报告 `session_resume_ack=supported` 且 Run 指纹与 visibility epoch 未变化、runner 返回匹配的原生 session 身份时，才复用同一会话/任务、成员、角色、执行分支和 `work_root` 的 session：续接时通过 `session_delta/v1` 仅增量发送未确认的消息与变更的工作项，不重复注入已确认的历史；引用已确认但被替换的约束明确列为 superseded。原生会话不可恢复时注入宿主采集的检查点摘要（候选变更文件、最近工具调用、中断原因），让成员接着半程工作继续而不是从头重来；上下文超限或残损时把旧 `ExecutionSession` 标记为 `sealed` 并换新桌。各家 CLI 的真实会话文件保存在各自原生目录（`~/.claude`、`~/.codex`、`~/.gemini/antigravity`、`~/.pi` 与 OpenCode 原生存储），宿主只传该次 MCP/规则参数，不覆盖 `CODEX_HOME`、`CLAUDE_CONFIG_DIR` 或加常规 `--ephemeral`；沙箱仅放行当前成员所属那一家 CLI 的状态目录。只有一次性 Reviewer `verify_dir` 使用无痕会话，避免已销毁目录污染原生历史列表。没有可核对的 ACK 时仍从工作记录新建，跨线程、成员或 CLI 从工作记录继续。撤销关联资料权限后旧 session 不能继续派生发布：宿主只把数据库中的会话标记为 `revoked` 并清空原生 session ID，不删除也不修改用户自己 CLI 目录中的会话文件。
 
@@ -320,7 +332,8 @@ internal/
   model/           内部模型协议
   workflow/        路由、计划、交接、调度、交付与恢复
   project/         持久任务、授权、预算、资料、A2A 与唤醒领域服务
-  execution/       候选目录、执行租约、基线与实际树差异
+  execution/       候选目录、执行租约、并发 Git worktree 与惰性任务分支
+  codehost/        2+1 跨平台 PR/MR 提供者抽象（GitHub/GitLab/GenericGit/Custom Hook）
   contextplan/     上下文清单、预算、分页读取与复用摘要
   workspace/       领域对象、校验和不变式
   store/           SQLite、事务、正文存储与 schema 初始化
@@ -350,10 +363,10 @@ examples/          可公开的样例资料
 
 | 分组 | 主要接口 |
 | --- | --- |
-| 服务与配置 | system、system/verify、system/model-options、directories、settings、auth/logout |
+| 服务与配置 | system、system/verify、system/model-options、directories、directories/git-info、settings、auth/logout |
 | 空间与成员 | workspaces、agents、workspaces/{id}/members/{agentID} |
 | 会话与清理 | threads/{id}、trash、threads/{id}/restore、threads/{id}/permanent |
-| 项目与任务 | tasks（全局任务清单）、workspaces/{id}/overview、workspaces/{id}/tasks、tasks/{id}、tasks/{id}/start、deliveries（无来源的确切交付投影）、revisions、dependencies、completions、actions、records |
+| 项目与任务 | tasks（全局任务清单）、workspaces/{id}/overview、workspaces/{id}/tasks、tasks/{id}、tasks/{id}/start、deliveries（无来源的确切交付投影）、tasks/{id}/pr-draft、tasks/{id}/pr/push、revisions、dependencies、completions、actions、records |
 | 补充与问题 | tasks/{id}/inbox、tasks/{id}/questions、questions/{questionID}/answers |
 | 预算与授权 | settings（全局执行权限与未来根预算）、tasks/{id}/budget（内部账本）、threads/{id}/permission-requests、permission-requests/{id}/decisions、threads/{id}/permission-grants、permission-grants/{id}/revoke；旧空间授权/预算写接口退役 |
 | A2A 与唤醒 | tasks/{id}/messages、collaboration-messages/{id}、delegations、handoffs、wakeups、wake-events |

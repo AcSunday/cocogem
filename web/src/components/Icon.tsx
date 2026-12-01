@@ -73,6 +73,20 @@ const paths = {
   file: (
     <path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8ZM14 3v5h5" />
   ),
+  diff: (
+    <>
+      <rect x="4" y="3" width="16" height="18" rx="2.2" />
+      <path d="M12 7v5M9.5 9.5h5M9.5 16h5" />
+    </>
+  ),
+  branch: (
+    <>
+      <circle cx="6.5" cy="6" r="2.2" />
+      <circle cx="17.5" cy="8.5" r="2.2" />
+      <circle cx="6.5" cy="18" r="2.2" />
+      <path d="M6.5 8.2v7.6M17.5 10.7c0 3.6-2.8 5.1-11 5.1" />
+    </>
+  ),
   folder: (
     <path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z" />
   ),

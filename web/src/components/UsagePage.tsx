@@ -170,6 +170,17 @@ function UsageChart({
                 <strong>{formatUSD(activeBucket.reported_cost_usd)}</strong>
               </span>
             )}
+            {(activeBucket.estimated_cost_usd ?? 0) > 0 && (
+              <span
+                title={t(
+                  "定价表估算，非 CLI 实报",
+                  "Estimated from pricing table, not natively reported",
+                )}
+              >
+                {t("估算费用", "Estimated")}:{" "}
+                <strong>~{formatUSD(activeBucket.estimated_cost_usd ?? 0)}</strong>
+              </span>
+            )}
           </>
         ) : (
           <span>
@@ -301,7 +312,7 @@ function UsageChart({
   );
 }
 
-/** Global Tokens & natively reported cost dashboard reachable from the far-left rail. */
+/** Global Tokens & cost dashboard reachable from the far-left rail. */
 export function UsagePage({
   onOpenThread,
   onOpenTask,
@@ -393,8 +404,8 @@ export function UsagePage({
       <div className={cx("usage-head")}>
         <p className={cx("usage-subtitle")}>
           {t(
-            "统计各项目、成员与 CLI 的真实 Token 消耗（含缓存命中与失败尝试）；仅当 CLI 原生回报费用时展示金额。",
-            "Tracks real token usage across projects, members and CLIs (including cache hits and failed attempts); USD cost is shown only when reported natively by a CLI.",
+            "统计各项目、成员与 CLI 的真实 Token 消耗（含缓存命中与失败尝试）；费用优先展示 CLI 原生回报金额，未回报时按模型定价表估算。",
+            "Tracks real token usage across projects, members and CLIs (including cache hits and failed attempts); USD cost prioritizes native CLI reports and falls back to model pricing-table estimates.",
           )}
         </p>
         <div className={cx("usage-controls")}>
@@ -579,28 +590,37 @@ export function UsagePage({
 
             <div className={cx("usage-kpi")}>
               <span className={cx("usage-kpi-label")}>
-                {t("CLI 实报费用", "CLI reported cost")}
+                {t("费用", "Cost")}
               </span>
               <strong className={cx("usage-kpi-value")}>
                 {totals.attempts_with_cost > 0
                   ? formatUSD(totals.reported_cost_usd)
-                  : "—"}
+                  : (totals.attempts_estimated ?? 0) > 0
+                    ? `~${formatUSD(totals.estimated_cost_usd ?? 0)}`
+                    : "—"}
               </strong>
               <div className={cx("usage-kpi-meta")}>
-                {totals.attempts_with_cost > 0 ? (
+                {totals.attempts_with_cost > 0 && (
                   <span>
-                    {t("来自", "From")} {totals.attempts_with_cost}/
-                    {totals.attempts_total}{" "}
-                    {t("次原生回报", "native reports")}
-                  </span>
-                ) : (
-                  <span>
-                    {t(
-                      "当前记录无原生金额（仅统计真实 Tokens）",
-                      "No native USD reported (real tokens only)",
-                    )}
+                    {t("实报", "Reported")} {totals.attempts_with_cost}/
+                    {totals.attempts_total}
                   </span>
                 )}
+                {(totals.attempts_estimated ?? 0) > 0 && (
+                  <span>
+                    ~{formatUSD(totals.estimated_cost_usd ?? 0)}{" "}
+                    {t("定价估算", "est.")}
+                  </span>
+                )}
+                {totals.attempts_with_cost === 0 &&
+                  (totals.attempts_estimated ?? 0) === 0 && (
+                    <span>
+                      {t(
+                        "模型未在定价表中",
+                        "Model not in pricing table",
+                      )}
+                    </span>
+                  )}
               </div>
             </div>
           </div>
@@ -792,6 +812,12 @@ export function UsagePage({
                             {row.attempts_with_cost > 0 && (
                               <span>{formatUSD(row.reported_cost_usd)}</span>
                             )}
+                            {(row.attempts_estimated ?? 0) > 0 && (
+                              <span className={cx("usage-muted")}>
+                                {row.attempts_with_cost > 0 ? "+~" : "~"}
+                                {formatUSD(row.estimated_cost_usd ?? 0)}
+                              </span>
+                            )}
                           </div>
                         </div>
                       );
@@ -867,6 +893,12 @@ export function UsagePage({
                             {target.attempts_with_cost > 0 && (
                               <span>{formatUSD(target.reported_cost_usd)}</span>
                             )}
+                            {(target.estimated_cost_usd ?? 0) > 0 && (
+                              <span className={cx("usage-muted")}>
+                                {target.attempts_with_cost > 0 ? "+~" : "~"}
+                                {formatUSD(target.estimated_cost_usd ?? 0)}
+                              </span>
+                            )}
                           </div>
                         </button>
                       );
@@ -905,7 +937,7 @@ export function UsagePage({
                           {t("输出", "Output")}
                         </th>
                         <th className={cx("usage-num")}>
-                          {t("实报费用", "Cost")}
+                          {t("费用", "Cost")}
                         </th>
                         <th>{t("状态", "Status")}</th>
                       </tr>
@@ -985,7 +1017,13 @@ export function UsagePage({
                             <td className={cx("usage-num")}>
                               {entry.cost_known
                                 ? formatUSD(entry.reported_cost_usd ?? 0)
-                                : "—"}
+                                : (entry.estimated_cost_usd ?? 0) > 0
+                                  ? (
+                                    <span className={cx("usage-muted")} title={t("定价表估算，非 CLI 实报", "Estimated from pricing table, not natively reported")}>
+                                      ~{formatUSD(entry.estimated_cost_usd ?? 0)}
+                                    </span>
+                                  )
+                                  : "—"}
                             </td>
                             <td>
                               <span className={cx(`usage-status ${pill.cls}`)}>

@@ -2,7 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Artifact, Source } from "../api/client";
+import type { Artifact, CandidateView, Source } from "../api/client";
 import { ContextPanel, type PanelTab } from "./ContextPanel";
 
 afterEach(cleanup);
@@ -251,4 +251,104 @@ it("renders image sources inline and offers open-file and zoom actions", async (
     endLine: undefined,
     tab: "file",
   });
+});
+
+const candidateItem: CandidateView = {
+  execution: {
+    id: "exec-sidebar",
+    workspace_id: "ws-1",
+    thread_id: "th-1",
+    kind: "git_worktree",
+    path: "/tmp/wt",
+    canonical_root: "/projects/cocogem",
+    base_revision: "abc123",
+    tree_digest: "digest-1",
+    owner_member_id: "m1",
+    lease_owner: "server",
+    lease_epoch: 1,
+    lease_expires_at: "2026-11-30T10:00:00Z",
+    status: "completed",
+    observation_completeness: "candidate_tree_only",
+    created_at: "2026-11-30T09:00:00Z",
+    updated_at: "2026-11-30T09:30:00Z",
+  },
+  verification: {
+    state: "verified",
+    changed_paths: ["web/src/App.tsx", "web/src/styles.css"],
+    diff_source_ids: ["diff-1"],
+    test_source_ids: ["test-1"],
+    tree_digest: "digest-1",
+  },
+};
+
+it("shows the Changes tab with file count and supports 3-tab keyboard navigation when candidates exist", async () => {
+  const user = userEvent.setup();
+  const onApply = vi.fn().mockResolvedValue(undefined);
+  const onDiscard = vi.fn().mockResolvedValue(undefined);
+  function PanelWithChanges() {
+    const [tab, setTab] = useState<PanelTab>("changes");
+    return (
+      <ContextPanel
+        open
+        close={() => {}}
+        tab={tab}
+        setTab={setTab}
+        sources={[]}
+        onSource={() => {}}
+        artifacts={[]}
+        onArtifact={() => {}}
+        candidates={[candidateItem]}
+        onApplyCandidate={onApply}
+        onDiscardCandidate={onDiscard}
+      />
+    );
+  }
+  render(<PanelWithChanges />);
+
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+    "变更2",
+    "来源",
+    "产物",
+  ]);
+  const changesTab = screen.getByRole("tab", { name: /变更/ });
+  expect(changesTab).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByTestId("candidate-changes-panel")).toBeVisible();
+  expect(screen.getByText("App.tsx")).toBeVisible();
+
+  changesTab.focus();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: "来源" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await user.keyboard("{End}");
+  expect(screen.getByRole("tab", { name: "产物" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await user.keyboard("{Home}");
+  expect(changesTab).toHaveAttribute("aria-selected", "true");
+});
+
+it("falls back from changes tab to sources once candidates are cleared", () => {
+  render(
+    <ContextPanel
+      open
+      close={() => {}}
+      tab="changes"
+      setTab={() => {}}
+      sources={[]}
+      onSource={() => {}}
+      artifacts={[]}
+      onArtifact={() => {}}
+      candidates={[]}
+      onApplyCandidate={vi.fn()}
+      onDiscardCandidate={vi.fn()}
+    />,
+  );
+  expect(screen.queryByRole("tab", { name: /变更/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "来源" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
 });
