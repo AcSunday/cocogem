@@ -42,7 +42,23 @@ func (s *Server) createWorkspace(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, err)
 		return
 	}
-	ws := w.Workspace{ID: w.NewID(), Name: in.Name, Description: in.Description, Root: root, SkillIDs: in.SkillIDs, Revision: 1, CreatedAt: w.Now(), ExecutionMode: w.ExecutionWorkspaceAutonomous}
+	repoURL := strings.TrimSpace(in.RepoURL)
+	baseBranch := strings.TrimSpace(in.BaseBranch)
+	prProvider := strings.TrimSpace(in.PRProvider)
+	prCustomCmd := strings.TrimSpace(in.PRCustomCommand)
+	if err := w.ValidateWorkspacePRConfig(repoURL, baseBranch, prProvider, prCustomCmd, in.PRDeliveryOverride); err != nil {
+		respond(rw, r, nil, err)
+		return
+	}
+	if repoURL != "" && prProvider == "" {
+		prProvider = w.PRProviderAuto
+	}
+	ws := w.Workspace{
+		ID: w.NewID(), Name: in.Name, Description: in.Description, Root: root,
+		RepoURL: repoURL, BaseBranch: baseBranch, PRProvider: prProvider,
+		PRCustomCommand: prCustomCmd, PRDeliveryOverride: in.PRDeliveryOverride,
+		SkillIDs: in.SkillIDs, Revision: 1, CreatedAt: w.Now(), ExecutionMode: w.ExecutionWorkspaceAutonomous,
+	}
 	err = s.store.Write(r.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -108,6 +124,21 @@ func (s *Server) updateWorkspace(rw http.ResponseWriter, r *http.Request) {
 		ws.Name = in.Name
 		ws.Description = in.Description
 		ws.Root = root
+		repoURL := strings.TrimSpace(in.RepoURL)
+		baseBranch := strings.TrimSpace(in.BaseBranch)
+		prProvider := strings.TrimSpace(in.PRProvider)
+		prCustomCmd := strings.TrimSpace(in.PRCustomCommand)
+		if err := w.ValidateWorkspacePRConfig(repoURL, baseBranch, prProvider, prCustomCmd, in.PRDeliveryOverride); err != nil {
+			return err
+		}
+		if repoURL != "" && prProvider == "" {
+			prProvider = w.PRProviderAuto
+		}
+		ws.RepoURL = repoURL
+		ws.BaseBranch = baseBranch
+		ws.PRProvider = prProvider
+		ws.PRCustomCommand = prCustomCmd
+		ws.PRDeliveryOverride = in.PRDeliveryOverride
 		if _, err := skills.CatalogueFor(in.Root, in.SkillIDs); err != nil {
 			return err
 		}

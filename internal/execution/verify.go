@@ -157,8 +157,10 @@ func dedupe(values []string) []string {
 
 // VerifyTree is the reviewer sandbox: an independent detached worktree (or
 // bounded file copy for non-git projects) derived from the author's exact
-// candidate tree. Uncommitted changes stay as working-tree diffs so `git diff`
-// and `git_inspect` show the author's changes directly.
+// candidate tree. In PR mode, it captures an unreferenced hidden snapshot
+// commit (recording round_1_oid, round_2_oid, ...) and checks out that snapshot
+// detached so multiple QA steps stay 100% parallel without branch locks and
+// follow-up rounds can inspect prevOID..currOID incremental diffs.
 func (m *Manager) VerifyTree(ctx context.Context, authorID, stepID string) (w.WorkspaceExecution, error) {
 	var author w.WorkspaceExecution
 	if err := m.store.Read(ctx, func(tx *store.Tx) error {
@@ -171,7 +173,72 @@ func (m *Manager) VerifyTree(ctx context.Context, authorID, stepID string) (w.Wo
 	if author.Path == "" {
 		return w.WorkspaceExecution{}, errors.New("author candidate is unavailable")
 	}
+	if author.Kind == "git_worktree" && author.PRMode {
+		return m.verifyPRSnapshot(ctx, author, stepID)
+	}
 	return m.verifyFromRoot(ctx, author.Path, author.CanonicalRoot, author.WorkspaceID, author.ThreadID, author.TaskID, author.OwnerMemberID, author.Kind == "git_worktree", stepID)
+}
+
+func (m *Manager) verifyPRSnapshot(ctx context.Context, author w.WorkspaceExecution, stepID string) (w.WorkspaceExecution, error) {
+	before, err := m.digestTree(author.Path)
+	if errors.Is(err, tools.ErrDigestTooLarge) {
+		if treeOID, treeErr := m.snapshotWorktreeTree(ctx, author.Path); treeErr == nil {
+			before, err = "git-tree:"+treeOID, nil
+		}
+	}
+	if err != nil {
+		return w.WorkspaceExecution{}, err
+	}
+	path := filepath.Join(m.base, "verify-"+stepID)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		return w.WorkspaceExecution{}, errors.New("verification directory already exists")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return w.WorkspaceExecution{}, err
+	}
+	parentOID := candidateBaseRef(author)
+	if len(author.SnapshotOIDs) > 0 {
+		parentOID = author.SnapshotOIDs[len(author.SnapshotOIDs)-1]
+	}
+	currOID, err := m.snapshotWorktreeCommit(ctx, author.Path, parentOID)
+	if err != nil {
+		return w.WorkspaceExecution{}, fmt.Errorf("snapshot candidate for QA: %w", err)
+	}
+	if err := m.withRepoLock(author.CanonicalRoot, func() error {
+		_, addErr := m.git(ctx, author.CanonicalRoot, "worktree", "add", "--detach", "--quiet", "--", path, currOID)
+		return addErr
+	}); err != nil {
+		return w.WorkspaceExecution{}, fmt.Errorf("derive QA snapshot worktree: %w", err)
+	}
+	cloneIgnoredDeps(ctx, author.CanonicalRoot, path)
+	var snapshots []string
+	if err := m.store.Write(ctx, func(tx *store.Tx) error {
+		latest, readErr := tx.Execution(author.ID)
+		if readErr != nil {
+			return readErr
+		}
+		latest.SnapshotOIDs = append(latest.SnapshotOIDs, currOID)
+		latest.UpdatedAt = m.now().UTC().Format(time.RFC3339Nano)
+		snapshots = append([]string{}, latest.SnapshotOIDs...)
+		return tx.SaveExecution(latest)
+	}); err != nil {
+		_ = m.withRepoLock(author.CanonicalRoot, func() error {
+			_, _ = m.git(ctx, author.CanonicalRoot, "worktree", "remove", "--force", "--", path)
+			return nil
+		})
+		return w.WorkspaceExecution{}, err
+	}
+	verification := w.WorkspaceExecution{
+		ID: w.NewID(), WorkspaceID: author.WorkspaceID, ThreadID: author.ThreadID,
+		TaskID: author.TaskID, Kind: "verify_dir", Path: path, CanonicalRoot: author.CanonicalRoot,
+		BaseRevision: currOID, BaseSnapshotOID: parentOID, PRMode: true,
+		BaseBranch: author.BaseBranch, SnapshotOIDs: snapshots,
+		TreeDigest: before, OwnerMemberID: author.OwnerMemberID,
+		LeaseOwner: m.owner, LeaseEpoch: 1, Status: "active",
+		Observation: "independent QA snapshot copy; destroyed after review",
+		CreatedAt:   m.now().UTC().Format(time.RFC3339Nano), UpdatedAt: m.now().UTC().Format(time.RFC3339Nano),
+	}
+	return verification, nil
 }
 
 // VerifyDirectRoot materializes a disposable reviewer sandbox from a bound
@@ -213,13 +280,19 @@ func (m *Manager) verifyFromRoot(ctx context.Context, sourcePath, canonicalRoot,
 			return w.WorkspaceExecution{}, fmt.Errorf("read reviewed HEAD: %w", err)
 		}
 		baseRev = headRev
-		if _, err := m.git(ctx, canonicalRoot, "worktree", "add", "--detach", "--quiet", "--", path, headRev); err != nil {
+		if err := m.withRepoLock(canonicalRoot, func() error {
+			_, addErr := m.git(ctx, canonicalRoot, "worktree", "add", "--detach", "--quiet", "--", path, headRev)
+			return addErr
+		}); err != nil {
 			return w.WorkspaceExecution{}, fmt.Errorf("derive verification worktree: %w", err)
 		}
 		// Replay uncommitted tracked & untracked changes as working-tree diffs so
 		// `git status`, `git diff`, and `git_inspect` show the author's edits.
 		if err := m.syncDirtyWorkspace(ctx, sourcePath, path); err != nil {
-			_, _ = m.git(ctx, canonicalRoot, "worktree", "remove", "--force", "--", path)
+			_ = m.withRepoLock(canonicalRoot, func() error {
+				_, _ = m.git(ctx, canonicalRoot, "worktree", "remove", "--force", "--", path)
+				return nil
+			})
 			return w.WorkspaceExecution{}, err
 		}
 		cloneIgnoredDeps(ctx, canonicalRoot, path)
@@ -244,12 +317,17 @@ func (m *Manager) verifyFromRoot(ctx context.Context, sourcePath, canonicalRoot,
 // reviewed tree is byte-identical to the reviewed digest.
 func (m *Manager) DestroyVerifyTree(ctx context.Context, verification w.WorkspaceExecution, authorID string) error {
 	if verification.BaseRevision != "" && verification.CanonicalRoot != "" {
-		if _, err := m.git(ctx, verification.CanonicalRoot, "worktree", "remove", "--force", "--", verification.Path); err != nil {
-			if removeErr := os.RemoveAll(verification.Path); removeErr != nil {
-				return errors.Join(err, removeErr)
+		if err := m.withRepoLock(verification.CanonicalRoot, func() error {
+			if _, err := m.git(ctx, verification.CanonicalRoot, "worktree", "remove", "--force", "--", verification.Path); err != nil {
+				if removeErr := os.RemoveAll(verification.Path); removeErr != nil {
+					return errors.Join(err, removeErr)
+				}
 			}
+			_, _ = m.git(ctx, verification.CanonicalRoot, "worktree", "prune", "--expire", "now")
+			return nil
+		}); err != nil {
+			return err
 		}
-		_, _ = m.git(ctx, verification.CanonicalRoot, "worktree", "prune", "--expire", "now")
 	} else {
 		if err := os.RemoveAll(verification.Path); err != nil {
 			return err

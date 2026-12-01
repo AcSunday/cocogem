@@ -64,6 +64,7 @@ func (s *Service) DefaultRuntimePolicy() w.RuntimePolicy {
 func (s *Service) NormalizeSettings(settings w.Settings) w.Settings {
 	settings.CollaborationBudget = w.NormalizeBudgetPolicy(settings.CollaborationBudget)
 	settings.RuntimePolicy = w.NormalizeRuntimePolicy(settings.RuntimePolicy, s.DefaultRuntimePolicy())
+	settings = w.NormalizeAcceptanceSettings(settings)
 	return settings
 }
 
@@ -120,11 +121,13 @@ type TaskView struct {
 
 	// The board projection below is assembled from one batch read, so the global
 	// list never issues a per-task query.
-	PendingPermissions    int               `json:"pending_permissions,omitempty"`
-	OpenQuestions         int               `json:"open_questions,omitempty"`
-	ActiveChildren        int               `json:"active_children_count,omitempty"`
-	AttentionChildren     int               `json:"attention_children_count,omitempty"`
-	CandidateVerification *CandidateSummary `json:"candidate_verification,omitempty"`
+	PendingPermissions    int                 `json:"pending_permissions,omitempty"`
+	OpenQuestions         int                 `json:"open_questions,omitempty"`
+	ActiveChildren        int                 `json:"active_children_count,omitempty"`
+	AttentionChildren     int                 `json:"attention_children_count,omitempty"`
+	CandidateVerification *CandidateSummary   `json:"candidate_verification,omitempty"`
+	PRMode                bool                `json:"pr_mode,omitempty"`
+	EffectivePRPolicy     *w.PRDeliveryPolicy `json:"effective_pr_policy,omitempty"`
 }
 
 // CandidateSummary is the task-board view of an unapplied candidate. The exact
@@ -251,10 +254,22 @@ func (s *Service) CreateTaskInTx(tx *store.Tx, in CreateTaskInput) (TaskView, er
 			if err != nil {
 				return view, err
 			}
+			enabled := make([]string, 0, len(members))
 			for _, a := range members {
-				if !a.Disabled && (in.OwnerMemberID == "" || a.ID == settings.DefaultCoordinatorID) {
-					in.OwnerMemberID = a.ID
+				if a.Disabled {
+					continue
 				}
+				if a.ID == settings.DefaultCoordinatorID {
+					in.OwnerMemberID = a.ID
+					break
+				}
+				enabled = append(enabled, a.ID)
+			}
+			if in.OwnerMemberID == "" && len(enabled) > 0 {
+				// Align with thread default coordinator selection: prefer the
+				// third enabled member (default coordinator Orange) when
+				// available, otherwise the last available enabled member.
+				in.OwnerMemberID = enabled[min(2, len(enabled)-1)]
 			}
 		}
 		if !slices.ContainsFunc(members, func(a w.Agent) bool { return a.ID == in.OwnerMemberID && !a.Disabled }) {
@@ -499,6 +514,14 @@ func (s *Service) taskInTx(tx *store.Tx, id string) (TaskView, error) {
 		return TaskView{}, err
 	}
 	view := TaskView{Task: task, Revision: revision, Budget: budget, Completions: completions}
+	if ws, wsErr := tx.Workspace(task.WorkspaceID); wsErr == nil && ws.PRModeConfigured() {
+		view.PRMode = true
+		if settings, setErr := tx.Settings(); setErr == nil {
+			if resolved, resErr := w.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.PRDeliveryOverride); resErr == nil {
+				view.EffectivePRPolicy = &resolved
+			}
+		}
+	}
 	if run, err := tx.LatestTaskRun(id); err == nil {
 		view.LastRunID = run.ID
 		view.LastRunStatus = run.Status
@@ -657,12 +680,36 @@ type RecordCompletionInput struct {
 	JudgeMemberID        string              `json:"judge_member_id"`
 	EvidenceProducer     string              `json:"evidence_producer"`
 	Unresolved           []string            `json:"unresolved"`
+	AcceptAction         string              `json:"accept_action,omitempty"`
+}
+
+// ValidateCompletion performs the exact read-only validation of RecordCompletion
+// and reports whether the submission will accept (complete) the task.
+func (s *Service) ValidateCompletion(ctx context.Context, taskID string, in RecordCompletionInput) (bool, TaskView, error) {
+	var view TaskView
+	var accepted bool
+	err := s.store.Read(ctx, func(tx *store.Tx) error {
+		v, rec, err := s.validateCompletionInTx(tx, taskID, in, false, nil)
+		if err != nil {
+			return err
+		}
+		view = v
+		accepted = rec.Accepted(v.Task, v.Revision)
+		return nil
+	})
+	return accepted, view, err
 }
 
 // RecordCompletion records a user, runner, provider or model candidate judgment.
 // Host-observed evidence cannot be asserted through this externally reachable path.
 func (s *Service) RecordCompletion(ctx context.Context, taskID string, in RecordCompletionInput) (w.CompletionRecord, error) {
-	return s.recordCompletion(ctx, taskID, in, false)
+	return s.recordCompletion(ctx, taskID, in, false, nil)
+}
+
+// RecordCompletionWithDelivery records a completion judgment together with
+// host-observed auto-apply / auto-commit delivery metadata.
+func (s *Service) RecordCompletionWithDelivery(ctx context.Context, taskID string, in RecordCompletionInput, delivery *w.CompletionDelivery) (w.CompletionRecord, error) {
+	return s.recordCompletion(ctx, taskID, in, false, delivery)
 }
 
 // RecordHostCompletion is reserved for a host observation made by the execution
@@ -671,73 +718,86 @@ func (s *Service) RecordHostCompletion(ctx context.Context, taskID string, in Re
 	if in.EvidenceProducer != "host_observed" {
 		return w.CompletionRecord{}, errorf("invalid_request", "host completion requires a host observation")
 	}
-	return s.recordCompletion(ctx, taskID, in, true)
+	return s.recordCompletion(ctx, taskID, in, true, nil)
+}
+
+func (s *Service) validateCompletionInTx(tx *store.Tx, taskID string, in RecordCompletionInput, allowHost bool, delivery *w.CompletionDelivery) (TaskView, w.CompletionRecord, error) {
+	view, err := s.taskInTx(tx, taskID)
+	if err != nil {
+		return TaskView{}, w.CompletionRecord{}, err
+	}
+	if in.EvaluationGeneration != view.Task.EvaluationGeneration || in.InputSnapshotDigest != view.Revision.Digest {
+		return TaskView{}, w.CompletionRecord{}, errorf("evidence_stale", "completion does not match the current task and evaluation generation")
+	}
+	if !slices.Contains([]string{"host_observed", "runner_reported", "provider_reported", "model_assessed", "human_confirmed"}, in.EvidenceProducer) {
+		return TaskView{}, w.CompletionRecord{}, errorf("invalid_request", "unknown evidence producer")
+	}
+	if in.EvidenceProducer == "host_observed" && !allowHost {
+		return TaskView{}, w.CompletionRecord{}, errorf("invalid_request", "host-observed evidence must be assigned by the host adapter")
+	}
+	if in.JudgeMemberID == "" {
+		return TaskView{}, w.CompletionRecord{}, errorf("invalid_request", "completion requires a stable judge identity")
+	}
+	if in.AcceptAction != "" && !w.ValidPROnAcceptAction(in.AcceptAction) {
+		return TaskView{}, w.CompletionRecord{}, errorf("invalid_request", "accept_action must be mark_complete_only or merge_pr")
+	}
+	effects, err := tx.Effects(taskID)
+	if err != nil {
+		return TaskView{}, w.CompletionRecord{}, err
+	}
+	for _, effect := range effects {
+		if slices.Contains([]string{"executing", "partial", "uncertain"}, effect.Status) {
+			return TaskView{}, w.CompletionRecord{}, errorf("effect_outcome_uncertain", "pending effect %s prevents current completion", effect.ID)
+		}
+	}
+	validCriteria := map[string]bool{}
+	for _, criterion := range view.Revision.Acceptance {
+		validCriteria[criterion.CriterionID] = true
+	}
+	seen := map[string]bool{}
+	for _, result := range in.Results {
+		if !validCriteria[result.CriterionID] || seen[result.CriterionID] {
+			return TaskView{}, w.CompletionRecord{}, errorf("invalid_request", "completion contains an unknown or duplicate criterion")
+		}
+		seen[result.CriterionID] = true
+		if !slices.Contains([]string{"passed", "failed", "not_run", "inconclusive", "not_applicable"}, result.Result) {
+			return TaskView{}, w.CompletionRecord{}, errorf("invalid_request", "invalid criterion result")
+		}
+		if result.Result == "passed" && len(result.Evidence) == 0 {
+			return TaskView{}, w.CompletionRecord{}, errorf("invalid_request", "a passed criterion requires exact evidence references")
+		}
+	}
+	if !allowHost {
+		digest, err := externalSubjectDigest(tx, view, in)
+		if err != nil {
+			return TaskView{}, w.CompletionRecord{}, err
+		}
+		in.SubjectDigest = digest
+	}
+	record := w.CompletionRecord{
+		ID: w.NewID(), TaskID: taskID, TaskRevision: view.Task.CurrentRevision,
+		EvaluationGeneration: in.EvaluationGeneration, InputSnapshotDigest: in.InputSnapshotDigest,
+		SubjectDigest: in.SubjectDigest, CandidateRefs: nonNil(in.CandidateRefs), Results: nonNil(in.Results),
+		JudgeMemberID: in.JudgeMemberID, EvidenceProducer: in.EvidenceProducer,
+		Validity: "current", Unresolved: nonNil(in.Unresolved), CreatedAt: s.now(),
+		AutoDelivery: delivery,
+	}
+	if record.Accepted(view.Task, view.Revision) && (record.SubjectDigest == "" || len(record.CandidateRefs) == 0) {
+		return TaskView{}, w.CompletionRecord{}, errorf("invalid_request", "accepted completion requires an exact candidate and subject digest")
+	}
+	return view, record, nil
 }
 
 // recordCompletion validates exact versions and pending effects before projecting
 // task completion. Run success alone never calls this method.
-func (s *Service) recordCompletion(ctx context.Context, taskID string, in RecordCompletionInput, allowHost bool) (w.CompletionRecord, error) {
+func (s *Service) recordCompletion(ctx context.Context, taskID string, in RecordCompletionInput, allowHost bool, delivery *w.CompletionDelivery) (w.CompletionRecord, error) {
 	var record w.CompletionRecord
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
-		view, err := s.taskInTx(tx, taskID)
+		view, validated, err := s.validateCompletionInTx(tx, taskID, in, allowHost, delivery)
 		if err != nil {
 			return err
 		}
-		if in.EvaluationGeneration != view.Task.EvaluationGeneration || in.InputSnapshotDigest != view.Revision.Digest {
-			return errorf("evidence_stale", "completion does not match the current task and evaluation generation")
-		}
-		if !slices.Contains([]string{"host_observed", "runner_reported", "provider_reported", "model_assessed", "human_confirmed"}, in.EvidenceProducer) {
-			return errorf("invalid_request", "unknown evidence producer")
-		}
-		if in.EvidenceProducer == "host_observed" && !allowHost {
-			return errorf("invalid_request", "host-observed evidence must be assigned by the host adapter")
-		}
-		if in.JudgeMemberID == "" {
-			return errorf("invalid_request", "completion requires a stable judge identity")
-		}
-		effects, err := tx.Effects(taskID)
-		if err != nil {
-			return err
-		}
-		for _, effect := range effects {
-			if slices.Contains([]string{"executing", "partial", "uncertain"}, effect.Status) {
-				return errorf("effect_outcome_uncertain", "pending effect %s prevents current completion", effect.ID)
-			}
-		}
-		validCriteria := map[string]bool{}
-		for _, criterion := range view.Revision.Acceptance {
-			validCriteria[criterion.CriterionID] = true
-		}
-		seen := map[string]bool{}
-		for _, result := range in.Results {
-			if !validCriteria[result.CriterionID] || seen[result.CriterionID] {
-				return errorf("invalid_request", "completion contains an unknown or duplicate criterion")
-			}
-			seen[result.CriterionID] = true
-			if !slices.Contains([]string{"passed", "failed", "not_run", "inconclusive", "not_applicable"}, result.Result) {
-				return errorf("invalid_request", "invalid criterion result")
-			}
-			if result.Result == "passed" && len(result.Evidence) == 0 {
-				return errorf("invalid_request", "a passed criterion requires exact evidence references")
-			}
-		}
-		if !allowHost {
-			digest, err := externalSubjectDigest(tx, view, in)
-			if err != nil {
-				return err
-			}
-			in.SubjectDigest = digest
-		}
-		record = w.CompletionRecord{
-			ID: w.NewID(), TaskID: taskID, TaskRevision: view.Task.CurrentRevision,
-			EvaluationGeneration: in.EvaluationGeneration, InputSnapshotDigest: in.InputSnapshotDigest,
-			SubjectDigest: in.SubjectDigest, CandidateRefs: nonNil(in.CandidateRefs), Results: nonNil(in.Results),
-			JudgeMemberID: in.JudgeMemberID, EvidenceProducer: in.EvidenceProducer,
-			Validity: "current", Unresolved: nonNil(in.Unresolved), CreatedAt: s.now(),
-		}
-		if record.Accepted(view.Task, view.Revision) && (record.SubjectDigest == "" || len(record.CandidateRefs) == 0) {
-			return errorf("invalid_request", "accepted completion requires an exact candidate and subject digest")
-		}
+		record = validated
 		if err := tx.InsertCompletion(record); err != nil {
 			return err
 		}
@@ -1141,6 +1201,19 @@ func batchTaskViews(tx *store.Tx) ([]TaskView, []w.Question, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	workspaces, err := tx.Workspaces()
+	if err != nil {
+		return nil, nil, err
+	}
+	settings, err := tx.Settings()
+	if err != nil {
+		return nil, nil, err
+	}
+	globalPRPolicy := settings.EffectivePRDeliveryPolicy()
+	workspaceByID := map[string]w.Workspace{}
+	for _, ws := range workspaces {
+		workspaceByID[ws.ID] = ws
+	}
 
 	currentRevision := map[string]w.TaskRevision{}
 	for _, revision := range revisions {
@@ -1209,6 +1282,12 @@ func batchTaskViews(tx *store.Tx) ([]TaskView, []w.Question, error) {
 			Completions:        nonNilCompletion(completionByTask[task.ID]),
 			PendingPermissions: pendingByTask[task.ID],
 			OpenQuestions:      openQuestions[task.ID],
+		}
+		if ws, ok := workspaceByID[task.WorkspaceID]; ok && ws.PRModeConfigured() {
+			view.PRMode = true
+			if resolved, resErr := w.ResolvePRDeliveryPolicy(globalPRPolicy, ws.PRDeliveryOverride); resErr == nil {
+				view.EffectivePRPolicy = &resolved
+			}
 		}
 		if run, ok := runByTask[task.ID]; ok {
 			view.LastRunID = run.ID

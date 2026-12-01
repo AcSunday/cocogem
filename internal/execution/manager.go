@@ -38,6 +38,8 @@ func gitEnvironment() []string {
 }
 
 // Manager serializes lease ownership in SQLite, never with a process-local map.
+// repoLocks only serializes millisecond-level shared .git metadata mutations
+// per canonical repository root (never development, tests, builds, or push).
 type Manager struct {
 	store             *store.Store
 	base              string
@@ -45,6 +47,12 @@ type Manager struct {
 	now               func() time.Time
 	digestTree        func(string) (string, error)
 	heartbeatInterval time.Duration
+
+	repoLocksMu sync.Mutex
+	repoLocks   map[string]*sync.Mutex
+	fetchMu     sync.Mutex
+	lastFetch   map[string]time.Time
+	fetchWindow time.Duration
 }
 
 func New(db *store.Store, base, owner string) *Manager {
@@ -57,6 +65,8 @@ func New(db *store.Store, base, owner string) *Manager {
 		// project and its parent are never polluted.
 		base: filepath.Join(base, "worktrees"), owner: owner, now: time.Now,
 		digestTree: tools.WorkspaceDigest, heartbeatInterval: leaseTTL / 3,
+		repoLocks: map[string]*sync.Mutex{}, lastFetch: map[string]time.Time{},
+		fetchWindow: defaultFetchWindow,
 	}
 }
 
@@ -162,14 +172,21 @@ func (m *Manager) Prepare(ctx context.Context, run w.Run) (w.WorkspaceExecution,
 		Observation: "candidate_tree_only; external_effects=unknown",
 		CreatedAt:   now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano),
 	}
+	var existingPRBranch string
 	err = m.store.Write(ctx, func(tx *store.Tx) error {
+		if run.TaskID != "" {
+			if task, taskErr := tx.Task(run.TaskID); taskErr == nil && task.PR != nil && task.PR.BranchName != "" &&
+				task.PR.Status != w.PRStatusMerged && task.PR.Status != w.PRStatusClosed {
+				existingPRBranch = task.PR.BranchName
+			}
+		}
 		existing, err := tx.Executions(run.WorkspaceID)
 		if err != nil {
 			return err
 		}
 		for _, item := range existing {
 			// A completed candidate is still unapplied work: the next turn keeps
-			// evolving it. Only applied/discarded records end continuity.
+			// evolving it. Only applied/discarded/delivered records end continuity.
 			if (item.Status != "active" && item.Status != "completed") || item.CanonicalRoot != root || !sameScope(item, scope) {
 				continue
 			}
@@ -207,7 +224,7 @@ func (m *Manager) Prepare(ctx context.Context, run w.Run) (w.WorkspaceExecution,
 		}
 		return candidate, nil
 	}
-	if err := m.materialize(ctx, root, &candidate); err != nil {
+	if err := m.materialize(ctx, root, run.Workspace, existingPRBranch, &candidate); err != nil {
 		_ = m.store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
 			candidate.Status = "failed"
 			candidate.UpdatedAt = m.now().UTC().Format(time.RFC3339Nano)
@@ -228,12 +245,12 @@ func sameScope(item w.WorkspaceExecution, scope string) bool {
 }
 
 // materialize derives the candidate directory from the current source tree.
-func (m *Manager) materialize(ctx context.Context, root string, candidate *w.WorkspaceExecution) error {
+func (m *Manager) materialize(ctx context.Context, root string, ws w.Workspace, existingPRBranch string, candidate *w.WorkspaceExecution) error {
 	if _, err := os.Stat(candidate.Path); !os.IsNotExist(err) {
 		return errors.New("candidate path already exists")
 	}
 	if isGitWorktree(ctx, root) {
-		if err := m.materializeWorktree(ctx, root, candidate); err != nil {
+		if err := m.materializeWorktree(ctx, root, ws, existingPRBranch, candidate); err != nil {
 			return err
 		}
 	} else if err := m.materializeCopy(ctx, root, candidate); err != nil {
@@ -263,30 +280,91 @@ func (m *Manager) materialize(ctx context.Context, root string, candidate *w.Wor
 }
 
 // materializeWorktree uses `git worktree add --detach`, which shares the source
-// object pool and is therefore milliseconds even for a large repository, then
-// synchronizes the user's uncommitted tracked and untracked changes so the
-// candidate sees the same working state.
-func (m *Manager) materializeWorktree(ctx context.Context, root string, candidate *w.WorkspaceExecution) error {
+// object pool and is therefore milliseconds even for a large repository.
+//
+// In local mode (no remote repo_url configured), it synchronizes the user's
+// uncommitted tracked and untracked changes so the candidate sees the live tree.
+// In PR mode (remote repo_url configured), it fetches origin (throttled per repo),
+// derives cleanly from origin/<base_branch> (falling back to <base_branch>/HEAD)
+// without syncing local dirty files, and stays detached until net changes commit.
+func (m *Manager) materializeWorktree(ctx context.Context, root string, ws w.Workspace, existingPRBranch string, candidate *w.WorkspaceExecution) error {
 	candidate.Kind = "git_worktree"
+	if err := os.MkdirAll(filepath.Dir(candidate.Path), 0700); err != nil {
+		return err
+	}
+	prMode := ws.PRModeConfigured()
+	if prMode {
+		candidate.PRMode = true
+		// Best-effort throttled fetch: offline or unreachable remotes degrade
+		// cleanly to local origin/<base> or <base> refs instead of blocking work.
+		_, _ = m.fetchOriginThrottled(ctx, root)
+		baseBranch := m.resolveBaseBranch(ctx, root, ws.BaseBranch)
+		baseOID, err := m.resolveCleanBaseOID(ctx, root, baseBranch)
+		if err != nil {
+			return fmt.Errorf("read clean base commit: %w", err)
+		}
+		checkoutOID := baseOID
+		if existingPRBranch != "" {
+			if branchOID := m.resolveExistingBranchOID(ctx, root, existingPRBranch); branchOID != "" {
+				checkoutOID = branchOID
+				candidate.BranchName = existingPRBranch
+				candidate.LastCommittedOID = branchOID
+				if mb, mbErr := m.git(ctx, root, "merge-base", baseOID, branchOID); mbErr == nil && mb != "" {
+					baseOID = mb
+				}
+			}
+		}
+		candidate.BaseBranch = baseBranch
+		candidate.BaseRevision = baseOID
+		candidate.BaseSnapshotOID = checkoutOID
+		if err := m.withRepoLock(root, func() error {
+			_, addErr := m.git(ctx, root, "worktree", "add", "--detach", "--quiet", "--", candidate.Path, checkoutOID)
+			return addErr
+		}); err != nil {
+			return fmt.Errorf("derive PR candidate worktree: %w", err)
+		}
+		digest, err := m.digestTree(candidate.Path)
+		if errors.Is(err, tools.ErrDigestTooLarge) {
+			if treeOID, treeErr := m.snapshotWorktreeTree(ctx, candidate.Path); treeErr == nil {
+				digest, err = "git-tree:"+treeOID, nil
+			}
+		}
+		if err != nil {
+			_ = m.withRepoLock(root, func() error {
+				_, _ = m.git(ctx, root, "worktree", "remove", "--force", "--", candidate.Path)
+				return nil
+			})
+			return err
+		}
+		candidate.BaseTreeDigest = digest
+		cloneIgnoredDeps(ctx, root, candidate.Path)
+		return nil
+	}
 	base, err := m.git(ctx, root, "rev-parse", "HEAD")
 	if err != nil {
 		return fmt.Errorf("read base commit: %w", err)
 	}
 	candidate.BaseRevision = base
-	if err := os.MkdirAll(filepath.Dir(candidate.Path), 0700); err != nil {
-		return err
-	}
-	if _, err := m.git(ctx, root, "worktree", "add", "--detach", "--quiet", "--", candidate.Path, base); err != nil {
+	if err := m.withRepoLock(root, func() error {
+		_, addErr := m.git(ctx, root, "worktree", "add", "--detach", "--quiet", "--", candidate.Path, base)
+		return addErr
+	}); err != nil {
 		return fmt.Errorf("derive candidate worktree: %w", err)
 	}
 	if err := m.syncDirtyWorkspace(ctx, root, candidate.Path); err != nil {
 		// A failed synchronization must not leave a half-populated candidate.
-		_, _ = m.git(ctx, root, "worktree", "remove", "--force", "--", candidate.Path)
+		_ = m.withRepoLock(root, func() error {
+			_, _ = m.git(ctx, root, "worktree", "remove", "--force", "--", candidate.Path)
+			return nil
+		})
 		return err
 	}
 	snapshotOID, err := m.snapshotWorktreeCommit(ctx, candidate.Path, base)
 	if err != nil {
-		_, _ = m.git(ctx, root, "worktree", "remove", "--force", "--", candidate.Path)
+		_ = m.withRepoLock(root, func() error {
+			_, _ = m.git(ctx, root, "worktree", "remove", "--force", "--", candidate.Path)
+			return nil
+		})
 		return fmt.Errorf("snapshot candidate baseline: %w", err)
 	}
 	candidate.BaseSnapshotOID = snapshotOID
@@ -297,7 +375,10 @@ func (m *Manager) materializeWorktree(ctx context.Context, root string, candidat
 		}
 	}
 	if err != nil {
-		_, _ = m.git(ctx, root, "worktree", "remove", "--force", "--", candidate.Path)
+		_ = m.withRepoLock(root, func() error {
+			_, _ = m.git(ctx, root, "worktree", "remove", "--force", "--", candidate.Path)
+			return nil
+		})
 		return err
 	}
 	candidate.BaseTreeDigest = digest
@@ -641,10 +722,24 @@ var ErrSourceTooLarge = errors.New("source exceeds isolated copy limits")
 // was derived, so writing it back would overwrite an external edit.
 var ErrApplyConflict = errors.New("execution: the project changed after this candidate was derived")
 
+// ApplyResult carries the settled execution record together with the workspace-
+// relative file paths written or removed during Apply.
+type ApplyResult struct {
+	Execution    w.WorkspaceExecution
+	AppliedPaths []string
+}
+
 // Apply writes the candidate back to the bound project. It refuses to overwrite
 // a file the user changed since the candidate was derived, then removes the
 // worktree so the next write derives a clean candidate from the live tree.
 func (m *Manager) Apply(ctx context.Context, id string) (w.WorkspaceExecution, error) {
+	result, err := m.ApplyWithDetails(ctx, id)
+	return result.Execution, err
+}
+
+// ApplyWithDetails performs Apply and also returns the exact workspace-relative
+// paths applied to the bound project directory.
+func (m *Manager) ApplyWithDetails(ctx context.Context, id string) (ApplyResult, error) {
 	var candidate w.WorkspaceExecution
 	var running bool
 	if err := m.store.Read(ctx, func(tx *store.Tx) error {
@@ -656,13 +751,13 @@ func (m *Manager) Apply(ctx context.Context, id string) (w.WorkspaceExecution, e
 		running, err = candidateInUse(tx, candidate.ID)
 		return err
 	}); err != nil {
-		return candidate, err
+		return ApplyResult{Execution: candidate}, err
 	}
 	if running {
-		return candidate, fmt.Errorf("%w: candidate is locked while a run is active", w.ErrConflict)
+		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: candidate is locked while a run is active", w.ErrConflict)
 	}
 	if candidate.Status != "completed" && candidate.Status != "active" && candidate.Status != "uncertain" {
-		return candidate, fmt.Errorf("%w: candidate is not applicable", w.ErrConflict)
+		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: candidate is not applicable", w.ErrConflict)
 	}
 	if candidate.Kind == "git_worktree" {
 		return m.applyWorktree(ctx, candidate)
@@ -776,34 +871,40 @@ func (m *Manager) ExportBranch(ctx context.Context, id string) (string, error) {
 		shortID = shortID[:8]
 	}
 	branch := "cocogem/cand-" + shortID
-	if _, err := m.git(ctx, candidate.CanonicalRoot, "branch", "-f", branch, commitOID); err != nil {
+	if err := m.withRepoLock(candidate.CanonicalRoot, func() error {
+		_, err := m.git(ctx, candidate.CanonicalRoot, "branch", "-f", branch, commitOID)
+		return err
+	}); err != nil {
 		return "", fmt.Errorf("create local branch %s: %w", branch, err)
 	}
 	return branch, nil
 }
 
-func (m *Manager) applyWorktree(ctx context.Context, candidate w.WorkspaceExecution) (w.WorkspaceExecution, error) {
+func (m *Manager) applyWorktree(ctx context.Context, candidate w.WorkspaceExecution) (ApplyResult, error) {
 	names, err := m.worktreeChangedPaths(ctx, candidate)
 	if err != nil {
-		return candidate, err
+		return ApplyResult{Execution: candidate}, err
 	}
 	baseRef := candidateBaseRef(candidate)
 	conflicts := []string{}
+	applied := make([]string, 0, len(names))
 	for _, name := range names {
 		if !filepath.IsLocal(name) {
 			continue
 		}
+		applied = append(applied, name)
 		if !m.worktreeTargetUnchanged(ctx, candidate, baseRef, name) {
 			conflicts = append(conflicts, name)
 		}
 	}
 	if len(conflicts) > 0 {
-		return candidate, fmt.Errorf("%w: %s", ErrApplyConflict, strings.Join(conflicts, ", "))
+		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: %s", ErrApplyConflict, strings.Join(conflicts, ", "))
 	}
-	if err := m.copyCandidateFilesAtomic(candidate, names); err != nil {
-		return candidate, err
+	if err := m.copyCandidateFilesAtomic(candidate, applied); err != nil {
+		return ApplyResult{Execution: candidate}, err
 	}
-	return m.settle(ctx, candidate, "applied", true)
+	settled, err := m.settle(ctx, candidate, "applied", true)
+	return ApplyResult{Execution: settled, AppliedPaths: applied}, err
 }
 
 // worktreeTargetUnchanged checks whether the live file at CanonicalRoot/<name>
@@ -943,21 +1044,26 @@ func (m *Manager) copyChangedPaths(candidate w.WorkspaceExecution) ([]string, er
 }
 
 // applyCopy writes a bounded file-copy candidate back to a non-git directory.
-func (m *Manager) applyCopy(ctx context.Context, candidate w.WorkspaceExecution) (w.WorkspaceExecution, error) {
+func (m *Manager) applyCopy(ctx context.Context, candidate w.WorkspaceExecution) (ApplyResult, error) {
 	changed, err := m.copyChangedPaths(candidate)
 	if err != nil {
-		return candidate, err
+		return ApplyResult{Execution: candidate}, err
 	}
 	conflicts := []string{}
+	applied := make([]string, 0, len(changed))
 	for _, name := range changed {
+		if !filepath.IsLocal(name) {
+			continue
+		}
+		applied = append(applied, name)
 		base, tracked := candidate.BaseFiles[name]
 		current, readErr := fileDigest(filepath.Join(candidate.CanonicalRoot, name))
 		if readErr != nil {
-			return candidate, readErr
+			return ApplyResult{Execution: candidate}, readErr
 		}
 		candidateDigest, candidateErr := fileDigest(filepath.Join(candidate.Path, name))
 		if candidateErr != nil {
-			return candidate, candidateErr
+			return ApplyResult{Execution: candidate}, candidateErr
 		}
 		switch {
 		case current == candidateDigest:
@@ -971,12 +1077,181 @@ func (m *Manager) applyCopy(ctx context.Context, candidate w.WorkspaceExecution)
 		}
 	}
 	if len(conflicts) > 0 {
-		return candidate, fmt.Errorf("%w: %s", ErrApplyConflict, strings.Join(conflicts, ", "))
+		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: %s", ErrApplyConflict, strings.Join(conflicts, ", "))
 	}
-	if err := m.copyCandidateFilesAtomic(candidate, changed); err != nil {
-		return candidate, err
+	if err := m.copyCandidateFilesAtomic(candidate, applied); err != nil {
+		return ApplyResult{Execution: candidate}, err
 	}
-	return m.settle(ctx, candidate, "applied", true)
+	settled, err := m.settle(ctx, candidate, "applied", true)
+	return ApplyResult{Execution: settled, AppliedPaths: applied}, err
+}
+
+// userGitEnvironment preserves the user's HOME and git identity configuration
+// while disabling interactive credential/editor prompts for non-interactive
+// commits initiated by task acceptance.
+func userGitEnvironment() []string {
+	env := []string{
+		"PATH=" + os.Getenv("PATH"),
+		"GIT_TERMINAL_PROMPT=0",
+	}
+	for _, key := range []string{"HOME", "USER", "XDG_CONFIG_HOME", "GNUPGHOME", "SSH_AUTH_SOCK"} {
+		if value := os.Getenv(key); value != "" {
+			env = append(env, key+"="+value)
+		}
+	}
+	return env
+}
+
+func runUserGit(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = userGitEnvironment()
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(output)))
+	}
+	return strings.TrimSpace(string(output)), nil
+}
+
+func runUserGitBytes(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = userGitEnvironment()
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(output)))
+	}
+	return output, nil
+}
+
+// CommitAppliedPaths creates a Git commit containing ONLY the exact applied
+// paths when root is inside a Git working tree, leaving unrelated staged,
+// unstaged, and untracked files untouched. Returns ("", nil) when root is not
+// a Git repository or none of the applied paths differ from HEAD.
+func (m *Manager) CommitAppliedPaths(ctx context.Context, root string, paths []string, message string) (string, error) {
+	if root == "" || len(paths) == 0 {
+		return "", nil
+	}
+	inside, err := runUserGit(ctx, root, "rev-parse", "--is-inside-work-tree")
+	if err != nil || inside != "true" {
+		return "", nil
+	}
+	topLevel, err := runUserGit(ctx, root, "rev-parse", "--show-toplevel")
+	if err != nil || topLevel == "" {
+		return "", nil
+	}
+	if canonTop, canonErr := canonical(topLevel); canonErr == nil {
+		topLevel = canonTop
+	}
+	canonRoot := root
+	if r, canonErr := canonical(root); canonErr == nil {
+		canonRoot = r
+	}
+	cleanPaths := make([]string, 0, len(paths))
+	for _, p := range dedupe(paths) {
+		if !filepath.IsLocal(p) {
+			continue
+		}
+		relToTop, relErr := filepath.Rel(topLevel, filepath.Join(canonRoot, p))
+		if relErr != nil || !filepath.IsLocal(relToTop) {
+			continue
+		}
+		cleanPaths = append(cleanPaths, filepath.ToSlash(relToTop))
+	}
+	if len(cleanPaths) == 0 {
+		return "", nil
+	}
+	// Query git status from the repository top-level scoped strictly to cleanPaths.
+	statusArgs := append([]string{"status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--"}, cleanPaths...)
+	rawStatus, err := runUserGitBytes(ctx, topLevel, statusArgs...)
+	if err != nil {
+		return "", err
+	}
+	if len(rawStatus) == 0 {
+		return "", nil
+	}
+	commitPaths := []string{}
+	untracked := []string{}
+	seen := map[string]bool{}
+	entries := splitNUL(rawStatus)
+	for i := 0; i < len(entries); i++ {
+		entry := entries[i]
+		if len(entry) < 4 {
+			continue
+		}
+		xy := entry[:2]
+		rel := entry[3:]
+		if xy[0] == 'R' || xy[0] == 'C' || xy[1] == 'R' || xy[1] == 'C' {
+			// Skip the trailing source path token if a rename/copy ever appears.
+			i++
+		}
+		if rel == "" || seen[rel] || !filepath.IsLocal(filepath.FromSlash(rel)) {
+			continue
+		}
+		seen[rel] = true
+		commitPaths = append(commitPaths, rel)
+		if xy == "??" {
+			untracked = append(untracked, rel)
+		}
+	}
+	if len(commitPaths) == 0 {
+		return "", nil
+	}
+	// Resolve commit author identity from the user's git config, falling back
+	// only when neither repo nor global config provides name/email.
+	identityArgs := []string{}
+	if name, _ := runUserGit(ctx, topLevel, "config", "--get", "user.name"); name == "" {
+		identityArgs = append(identityArgs, "-c", "user.name=Cocogem")
+	}
+	if email, _ := runUserGit(ctx, topLevel, "config", "--get", "user.email"); email == "" {
+		identityArgs = append(identityArgs, "-c", "user.email=cocogem@local")
+	}
+	if strings.TrimSpace(message) == "" {
+		message = "Apply accepted Cocogem task changes"
+	}
+	// Check whether HEAD already exists (normal repo) or is unborn (fresh git init).
+	_, headErr := runUserGit(ctx, topLevel, "rev-parse", "--verify", "--quiet", "HEAD")
+	if headErr == nil {
+		if len(untracked) > 0 {
+			addArgs := append([]string{"add", "-N", "--"}, untracked...)
+			if _, err := runUserGit(ctx, topLevel, addArgs...); err != nil {
+				return "", err
+			}
+		}
+		commitArgs := append([]string{}, identityArgs...)
+		commitArgs = append(commitArgs, "commit", "--only", "-m", message, "--")
+		commitArgs = append(commitArgs, commitPaths...)
+		if _, err := runUserGit(ctx, topLevel, commitArgs...); err != nil {
+			if len(untracked) > 0 {
+				resetArgs := append([]string{"reset", "--"}, untracked...)
+				_, _ = runUserGit(ctx, topLevel, resetArgs...)
+			}
+			return "", err
+		}
+	} else {
+		// Unborn HEAD: commit only when no unrelated files are already staged.
+		stagedOut, _ := runUserGit(ctx, topLevel, "diff", "--cached", "--name-only")
+		if stagedOut != "" {
+			return "", errors.New("repository has unborn HEAD with unrelated staged files; please commit manually")
+		}
+		addArgs := append([]string{"add", "--"}, commitPaths...)
+		if _, err := runUserGit(ctx, topLevel, addArgs...); err != nil {
+			return "", err
+		}
+		commitArgs := append([]string{}, identityArgs...)
+		commitArgs = append(commitArgs, "commit", "-m", message, "--")
+		commitArgs = append(commitArgs, commitPaths...)
+		if _, err := runUserGit(ctx, topLevel, commitArgs...); err != nil {
+			resetArgs := append([]string{"reset", "--"}, commitPaths...)
+			_, _ = runUserGit(ctx, topLevel, resetArgs...)
+			return "", err
+		}
+	}
+	sha, err := runUserGit(ctx, topLevel, "rev-parse", "--short", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	return sha, nil
 }
 
 // Discard removes the candidate without touching the bound project. Like Apply
@@ -1041,16 +1316,18 @@ func (m *Manager) removeDirectory(ctx context.Context, candidate w.WorkspaceExec
 		return nil
 	}
 	if candidate.Kind == "git_worktree" {
-		if _, err := m.git(ctx, candidate.CanonicalRoot, "worktree", "remove", "--force", "--", candidate.Path); err != nil {
-			// A missing directory is already reclaimed; prune below.
-			if removeErr := os.RemoveAll(candidate.Path); removeErr != nil {
-				return errors.Join(err, removeErr)
+		return m.withRepoLock(candidate.CanonicalRoot, func() error {
+			if _, err := m.git(ctx, candidate.CanonicalRoot, "worktree", "remove", "--force", "--", candidate.Path); err != nil {
+				// A missing directory is already reclaimed; prune below.
+				if removeErr := os.RemoveAll(candidate.Path); removeErr != nil {
+					return errors.Join(err, removeErr)
+				}
 			}
-		}
-		if _, err := m.git(ctx, candidate.CanonicalRoot, "worktree", "prune", "--expire", "now"); err != nil {
-			return err
-		}
-		return nil
+			if _, err := m.git(ctx, candidate.CanonicalRoot, "worktree", "prune", "--expire", "now"); err != nil {
+				return err
+			}
+			return nil
+		})
 	}
 	if err := os.RemoveAll(candidate.Path); err != nil {
 		return err
@@ -1135,9 +1412,10 @@ func (m *Manager) Prune(ctx context.Context) error {
 		return err
 	}
 	for root := range roots {
-		if _, err := m.git(ctx, root, "worktree", "prune", "--expire", "now"); err != nil {
-			continue
-		}
+		_ = m.withRepoLock(root, func() error {
+			_, _ = m.git(ctx, root, "worktree", "prune", "--expire", "now")
+			return nil
+		})
 	}
 	return nil
 }
@@ -1319,8 +1597,10 @@ func (m *Manager) PruneRoot(ctx context.Context, root string) error {
 	if _, err := os.Lstat(filepath.Join(root, ".git")); err != nil {
 		return nil
 	}
-	_, err := m.git(ctx, root, "worktree", "prune", "--expire", "now")
-	return err
+	return m.withRepoLock(root, func() error {
+		_, err := m.git(ctx, root, "worktree", "prune", "--expire", "now")
+		return err
+	})
 }
 
 // RemoveDirectories reclaims derived directories whose durable records are

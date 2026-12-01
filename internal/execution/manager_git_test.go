@@ -90,6 +90,116 @@ func TestGitCloneUsesIndependentCandidateAndPreservesSource(t *testing.T) {
 	}
 }
 
+func TestCommitAppliedPathsScopedAndPreservesUnrelatedWork(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is unavailable")
+	}
+	db, root, _ := executionFixture(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	runGit := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = []string{
+			"PATH=" + os.Getenv("PATH"),
+			"HOME=" + home,
+			"GIT_CONFIG_NOSYSTEM=1",
+			"GIT_TERMINAL_PROMPT=0",
+		}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if err := os.WriteFile(filepath.Join(root, "to_delete.txt"), []byte("remove me\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "unrelated_staged.txt"), []byte("orig staged\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "unrelated_unstaged.txt"), []byte("orig unstaged\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runGit(root, "init", "--quiet")
+	runGit(root, "config", "user.name", "Test Dev")
+	runGit(root, "config", "user.email", "dev@example.invalid")
+	runGit(root, "add", ".")
+	runGit(root, "commit", "--quiet", "-m", "initial")
+
+	// Unrelated user edits in the working tree and index.
+	if err := os.WriteFile(filepath.Join(root, "unrelated_staged.txt"), []byte("user staged edit\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runGit(root, "add", "--", "unrelated_staged.txt")
+	if err := os.WriteFile(filepath.Join(root, "unrelated_unstaged.txt"), []byte("user unstaged edit\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "unrelated_untracked.txt"), []byte("user untracked\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Task-applied changes: modify main.txt, add nested file, delete to_delete.txt.
+	if err := os.WriteFile(filepath.Join(root, "main.txt"), []byte("updated by task\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "nested"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "nested", "added.txt"), []byte("new file\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "to_delete.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	manager := New(db, filepath.Join(t.TempDir(), "executions"), "owner")
+	sha, err := manager.CommitAppliedPaths(t.Context(), root, []string{"main.txt", "nested/added.txt", "to_delete.txt"}, "Accept task changes\n\nCocogem-Task: task-1")
+	if err != nil {
+		t.Fatalf("CommitAppliedPaths: %v", err)
+	}
+	if sha == "" {
+		t.Fatal("expected non-empty commit SHA")
+	}
+
+	// Commit contains ONLY the 3 applied paths.
+	committed := runGit(root, "show", "--name-status", "--format=", "HEAD")
+	for _, want := range []string{"M\tmain.txt", "A\tnested/added.txt", "D\tto_delete.txt"} {
+		if !strings.Contains(committed, want) {
+			t.Fatalf("HEAD commit missing %q:\n%s", want, committed)
+		}
+	}
+	for _, forbid := range []string{"unrelated_staged.txt", "unrelated_unstaged.txt", "unrelated_untracked.txt"} {
+		if strings.Contains(committed, forbid) {
+			t.Fatalf("HEAD commit leaked unrelated file %q:\n%s", forbid, committed)
+		}
+	}
+
+	// Unrelated staged, unstaged, and untracked files remain untouched.
+	if got := runGit(root, "diff", "--cached", "--name-only"); got != "unrelated_staged.txt" {
+		t.Fatalf("staged files = %q, want unrelated_staged.txt", got)
+	}
+	if got := runGit(root, "diff", "--name-only"); got != "unrelated_unstaged.txt" {
+		t.Fatalf("unstaged files = %q, want unrelated_unstaged.txt", got)
+	}
+	if got := runGit(root, "ls-files", "--others", "--exclude-standard"); got != "unrelated_untracked.txt" {
+		t.Fatalf("untracked files = %q, want unrelated_untracked.txt", got)
+	}
+}
+
+func TestCommitAppliedPathsNonGitDirectoryIsNoOp(t *testing.T) {
+	db, root, _ := executionFixture(t)
+	manager := New(db, filepath.Join(t.TempDir(), "executions"), "owner")
+	sha, err := manager.CommitAppliedPaths(t.Context(), root, []string{"main.txt"}, "No-op commit")
+	if err != nil {
+		t.Fatalf("CommitAppliedPaths on non-git dir: %v", err)
+	}
+	if sha != "" {
+		t.Fatalf("expected empty sha for non-git dir, got %q", sha)
+	}
+}
+
 func snapshotRegularFiles(t *testing.T, root string) map[string]string {
 	t.Helper()
 	result := map[string]string{}

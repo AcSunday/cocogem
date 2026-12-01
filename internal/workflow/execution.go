@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/AcSunday/cocogem/internal/execution"
@@ -274,6 +275,87 @@ func (e *Engine) ApplyCandidate(ctx context.Context, threadID, executionID strin
 		return w.WorkspaceExecution{}, err
 	}
 	return e.Executions.Apply(ctx, item.ID)
+}
+
+// AppliedCandidateBatch aggregates all candidate files applied for one thread
+// during acceptance so a follow-up Git commit can stage only those exact paths.
+type AppliedCandidateBatch struct {
+	AppliedCount int
+	FilesByRoot  map[string][]string
+	RootOrder    []string
+	TotalFiles   int
+}
+
+// ApplyThreadCandidates applies every unapplied author candidate belonging to
+// threadID. If any candidate is locked or conflicts with external edits, an
+// error is returned so the caller can abort acceptance before marking complete.
+func (e *Engine) ApplyThreadCandidates(ctx context.Context, threadID string) (AppliedCandidateBatch, error) {
+	batch := AppliedCandidateBatch{FilesByRoot: map[string][]string{}}
+	if e.Executions == nil || threadID == "" {
+		return batch, nil
+	}
+	var executions []w.WorkspaceExecution
+	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
+		var err error
+		executions, err = tx.ThreadExecutions(threadID)
+		return err
+	}); err != nil {
+		return batch, err
+	}
+	seenByRoot := map[string]map[string]bool{}
+	for _, item := range executions {
+		if item.Kind == "verify_dir" || (item.Status != "active" && item.Status != "completed" && item.Status != "uncertain") || (item.TreeDigest == "" && item.BaseTreeDigest == "") {
+			continue
+		}
+		res, err := e.Executions.ApplyWithDetails(ctx, item.ID)
+		if err != nil {
+			return batch, err
+		}
+		batch.AppliedCount++
+		root := res.Execution.CanonicalRoot
+		if root == "" {
+			root = item.CanonicalRoot
+		}
+		if len(res.AppliedPaths) == 0 || root == "" {
+			continue
+		}
+		if seenByRoot[root] == nil {
+			seenByRoot[root] = map[string]bool{}
+			batch.RootOrder = append(batch.RootOrder, root)
+		}
+		for _, p := range res.AppliedPaths {
+			if seenByRoot[root][p] {
+				continue
+			}
+			seenByRoot[root][p] = true
+			batch.FilesByRoot[root] = append(batch.FilesByRoot[root], p)
+			batch.TotalFiles++
+		}
+	}
+	return batch, nil
+}
+
+// CommitAppliedBatch creates scoped Git commits for each Git repository root in
+// batch, staging only the applied paths. Non-git directories are skipped cleanly.
+func (e *Engine) CommitAppliedBatch(ctx context.Context, batch AppliedCandidateBatch, message string) (string, error) {
+	if e.Executions == nil || batch.TotalFiles == 0 {
+		return "", nil
+	}
+	shas := []string{}
+	for _, root := range batch.RootOrder {
+		paths := batch.FilesByRoot[root]
+		if len(paths) == 0 {
+			continue
+		}
+		sha, err := e.Executions.CommitAppliedPaths(ctx, root, paths, message)
+		if err != nil {
+			return strings.Join(shas, ", "), err
+		}
+		if sha != "" {
+			shas = append(shas, sha)
+		}
+	}
+	return strings.Join(shas, ", "), nil
 }
 
 // DiscardCandidate destroys one candidate without touching the bound project.

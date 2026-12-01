@@ -318,6 +318,9 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 	case "submit_review_verdict":
 		x.mutated.Store(true)
 		return x.engine.submitReviewVerdict(callCtx, x.run, x.step, input)
+	case "submit_delivery":
+		x.mutated.Store(true)
+		return x.engine.submitDelivery(callCtx, x.run, x.step, input)
 	case "read_source":
 		x.mu.Lock()
 		snapshot := slices.Clone(x.sources)

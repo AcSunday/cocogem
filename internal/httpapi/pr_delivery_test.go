@@ -1,0 +1,454 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/AcSunday/cocogem/internal/codehost"
+	"github.com/AcSunday/cocogem/internal/execution"
+	"github.com/AcSunday/cocogem/internal/project"
+	"github.com/AcSunday/cocogem/internal/store"
+	"github.com/AcSunday/cocogem/internal/workflow"
+	w "github.com/AcSunday/cocogem/internal/workspace"
+)
+
+type httpPRStubProvider struct {
+	mu          sync.Mutex
+	createErr   error
+	mergeErr    error
+	createCount int
+	updateCount int
+	commentCnt  int
+	mergeCount  int
+	lastMerge   codehost.MergeRequest
+}
+
+func (p *httpPRStubProvider) Kind() codehost.Kind { return codehost.KindGitHub }
+func (p *httpPRStubProvider) Detect(string) bool  { return true }
+func (p *httpPRStubProvider) CheckAuth(context.Context, string, string) (codehost.AuthStatus, error) {
+	return codehost.AuthStatus{Authenticated: true}, nil
+}
+func (p *httpPRStubProvider) FindOpen(context.Context, string, string, string) (*codehost.ChangeRequest, error) {
+	return nil, nil
+}
+func (p *httpPRStubProvider) Create(_ context.Context, req codehost.CreateRequest) (codehost.ChangeRequest, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.createCount++
+	if p.createErr != nil {
+		return codehost.ChangeRequest{}, p.createErr
+	}
+	state := w.PRStatusOpen
+	if req.Draft {
+		state = w.PRStatusDraft
+	}
+	return codehost.ChangeRequest{
+		Number: 101,
+		URL:    "https://github.com/org/repo/pull/101",
+		State:  state,
+		Title:  req.Title,
+	}, nil
+}
+func (p *httpPRStubProvider) Update(_ context.Context, req codehost.UpdateRequest) (codehost.ChangeRequest, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.updateCount++
+	state := w.PRStatusOpen
+	if req.Draft {
+		state = w.PRStatusDraft
+	}
+	return codehost.ChangeRequest{Number: req.Number, URL: req.URL, State: state, Title: req.Title}, nil
+}
+func (p *httpPRStubProvider) Comment(context.Context, codehost.CommentRequest) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.commentCnt++
+	return nil
+}
+func (p *httpPRStubProvider) Merge(_ context.Context, req codehost.MergeRequest) (codehost.ChangeRequest, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.mergeCount++
+	p.lastMerge = req
+	if p.mergeErr != nil {
+		return codehost.ChangeRequest{}, p.mergeErr
+	}
+	return codehost.ChangeRequest{Number: req.Number, URL: req.URL, State: w.PRStatusMerged}, nil
+}
+
+type prHTTPFixture struct {
+	server   *Server
+	db       *store.Store
+	engine   *workflow.Engine
+	provider *httpPRStubProvider
+	bareDir  string
+	repoDir  string
+	client   *acceptanceTestClient
+	ws       w.Workspace
+}
+
+func runGitHTTPTest(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=Cocogem Test",
+		"GIT_AUTHOR_EMAIL=test@cocogem.local",
+		"GIT_COMMITTER_NAME=Cocogem Test",
+		"GIT_COMMITTER_EMAIL=test@cocogem.local",
+		"GIT_TERMINAL_PROMPT=0",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s in %s: %v\n%s", strings.Join(args, " "), dir, err, string(out))
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func setupPRHTTPFixture(t *testing.T) *prHTTPFixture {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git unavailable")
+	}
+	dir := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	bareDir := filepath.Join(dir, "origin.git")
+	if err := os.MkdirAll(bareDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runGitHTTPTest(t, bareDir, "init", "--bare", "--initial-branch=main")
+	repoDir := filepath.Join(dir, "repo")
+	runGitHTTPTest(t, dir, "clone", bareDir, repoDir)
+	runGitHTTPTest(t, repoDir, "config", "user.name", "Cocogem Test")
+	runGitHTTPTest(t, repoDir, "config", "user.email", "test@cocogem.local")
+	if err := os.WriteFile(filepath.Join(repoDir, "main.go"), []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGitHTTPTest(t, repoDir, "add", "main.go")
+	runGitHTTPTest(t, repoDir, "commit", "-m", "chore: initial")
+	runGitHTTPTest(t, repoDir, "push", "-u", "origin", "main")
+	runGitHTTPTest(t, bareDir, "symbolic-ref", "HEAD", "refs/heads/main")
+	runGitHTTPTest(t, repoDir, "remote", "set-head", "origin", "main")
+
+	db, err := store.Open(filepath.Join(dir, "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	provider := &httpPRStubProvider{}
+	engine := &workflow.Engine{
+		Store:      db,
+		Limits:     workflow.DefaultLimits(),
+		Executions: execution.New(db, filepath.Join(dir, "executions"), "owner-http"),
+		PRProviderFactory: func(ws w.Workspace) codehost.ChangeRequestProvider {
+			return provider
+		},
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server, err := New(Config{
+		Host: "local.test", AuthFile: filepath.Join(dir, "auth.json"), WebDir: dir,
+		Models: []string{"default"}, ModelConfigured: true,
+	}, db, engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := authCall(server, "POST", "/auth/setup", PasswordInput{Password: testPassword}, nil, "")
+	if auth.Code != 200 {
+		t.Fatal(auth.Body.String())
+	}
+	var session SessionReply
+	if err := json.Unmarshal(auth.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+	client := &acceptanceTestClient{t: t, server: server, cookie: auth.Result().Cookies()[0], csrf: session.CSRFToken}
+
+	var ws w.Workspace
+	client.call("POST", "/api/v1/workspaces", WorkspaceInput{
+		Name:       "pr-repo",
+		Root:       repoDir,
+		RepoURL:    "https://github.com/org/repo.git",
+		BaseBranch: "main",
+		PRProvider: w.PRProviderGitHub,
+	}, nil, 200, &ws)
+
+	return &prHTTPFixture{
+		server:   server,
+		db:       db,
+		engine:   engine,
+		provider: provider,
+		bareDir:  bareDir,
+		repoDir:  repoDir,
+		client:   client,
+		ws:       ws,
+	}
+}
+
+func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (project.TaskView, w.Artifact, w.WorkspaceExecution) {
+	t.Helper()
+	var created project.TaskView
+	f.client.call("POST", "/api/v1/workspaces/"+f.ws.ID+"/tasks", project.CreateTaskInput{
+		RequestID: "req-" + suffix,
+		Title:     "实现功能 " + suffix,
+		Goal:      "实现功能并交付 PR " + suffix,
+		Acceptance: []w.AcceptanceCriterion{
+			{CriterionID: "outcome", Statement: "实现功能并交付 PR " + suffix, Required: true},
+		},
+	}, nil, 200, &created)
+
+	thID := "th-" + suffix
+	if err := f.db.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.SaveThread(w.Thread{ID: thID, WorkspaceID: f.ws.ID, TaskID: created.Task.ID, Title: created.Task.Title, Revision: 1, UpdatedAt: w.Now()}); err != nil {
+			return err
+		}
+		task, err := tx.Task(created.Task.ID)
+		if err != nil {
+			return err
+		}
+		task.ThreadID = thID
+		created.Task.ThreadID = thID
+		return tx.SaveTask(task, task.CurrentRevision)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	artID := "art-" + suffix
+	run := w.Run{
+		ID: "run-" + suffix, WorkspaceID: f.ws.ID, ThreadID: thID,
+		TaskID: created.Task.ID, TaskRevision: created.Task.CurrentRevision,
+		Workspace: f.ws, Status: "succeeded", WriteBranch: true,
+		Delivery:  &w.Delivery{ArtifactRefs: []w.ArtifactRef{{ID: artID, Version: 1}}},
+		CreatedAt: w.Now(),
+	}
+	if err := f.db.Write(t.Context(), func(tx *store.Tx) error {
+		return tx.InsertRun(run, "idem-"+suffix, "hash-"+suffix)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cand, err := f.engine.Executions.Prepare(t.Context(), run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cand.Path, "feature_"+suffix+".go"), []byte("package main\n\nconst "+suffix+" = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	commitRes, err := f.engine.Executions.CommitPRCandidate(t.Context(), cand.ID, created.Task.ID, "feat: add "+suffix, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := workflow.AssemblePRDraft(created.Task, created.Revision, &w.StructuredDelivery{
+		CommitSubject:  "feat: add " + suffix,
+		SummaryBullets: []string{"Implement " + suffix},
+	}, []string{"go test ./..."}, "QA approved.", commitRes.DiffStat, commitRes.ChangedPaths, nil, true, nil)
+
+	artifact := w.Artifact{
+		ID: artID, Version: 1, ThreadID: thID, RunID: run.ID,
+		Type: "report", Title: "交付报告", Body: "已完成", Revision: 1, CreatedAt: w.Now(),
+	}
+	if err := f.db.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.SaveArtifact(artifact); err != nil {
+			return err
+		}
+		task, err := tx.Task(created.Task.ID)
+		if err != nil {
+			return err
+		}
+		task.PR = &w.TaskPRState{
+			Status:        w.PRStatusDraftReady,
+			Provider:      w.PRProviderGitHub,
+			RepoURL:       f.ws.RepoURL,
+			BaseBranch:    commitRes.BaseBranch,
+			BranchName:    commitRes.BranchName,
+			HeadCommitSHA: commitRes.CommitOID,
+			CommitCount:   commitRes.CommitCount,
+			Draft:         &draft,
+			UpdatedAt:     w.Now(),
+		}
+		return tx.SaveTask(task, task.CurrentRevision)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var refreshed project.TaskView
+	f.client.call("GET", "/api/v1/tasks/"+created.Task.ID, nil, nil, 200, &refreshed)
+	return refreshed, artifact, cand
+}
+
+func TestSettingsFieldMergeGitInfoAndWorkspacePROverride(t *testing.T) {
+	fx := setupPRHTTPFixture(t)
+
+	// 1. GET /api/v1/directories/git-info detects Git origin & base branch.
+	var gitInfo execution.GitRepoInfo
+	fx.client.call("GET", "/api/v1/directories/git-info?path="+url.QueryEscape(fx.repoDir), nil, nil, 200, &gitInfo)
+	if !gitInfo.IsGit || !gitInfo.HasCommits || gitInfo.RepoURL != fx.bareDir || gitInfo.BaseBranch != "main" {
+		t.Fatalf("unexpected git-info: %+v", gitInfo)
+	}
+	// Non-git directory returns is_git=false cleanly.
+	nonGit := t.TempDir()
+	var nonGitInfo execution.GitRepoInfo
+	fx.client.call("GET", "/api/v1/directories/git-info?path="+url.QueryEscape(nonGit), nil, nil, 200, &nonGitInfo)
+	if nonGitInfo.IsGit {
+		t.Fatalf("expected non-git directory to report is_git=false, got: %+v", nonGitInfo)
+	}
+
+	// 2. Settings field-merge PATCH updates pr_delivery_policy without clobbering local-mode fields.
+	var initial w.Settings
+	fx.client.call("GET", "/api/v1/settings", nil, nil, 200, &initial)
+	if initial.EffectivePRDeliveryPolicy().AutoPushOnQAPass || !initial.EffectivePRDeliveryPolicy().PRDraft {
+		t.Fatalf("unexpected default PR policy: %+v", initial.EffectivePRDeliveryPolicy())
+	}
+
+	var updated w.Settings
+	fx.client.call("PATCH", "/api/v1/settings", SettingsInput{
+		PRDeliveryPolicy: &w.PRDeliveryPolicy{
+			AutoPushOnQAPass: true,
+			PRDraft:          false,
+			OnAcceptAction:   w.PROnAcceptMergePR,
+			MergeStrategy:    w.PRMergeStrategyRebase,
+		},
+	}, map[string]string{"If-Match": fmt.Sprintf("%d", initial.Revision)}, 200, &updated)
+	if !updated.EffectiveAutoApplyOnAccept() || !updated.EffectiveAutoCommitOnAccept() {
+		t.Fatalf("field-merge PATCH must preserve local-mode fields: %+v", updated)
+	}
+	if !updated.EffectivePRDeliveryPolicy().AutoPushOnQAPass || updated.EffectivePRDeliveryPolicy().MergeStrategy != w.PRMergeStrategyRebase {
+		t.Fatalf("PR policy did not persist: %+v", updated.EffectivePRDeliveryPolicy())
+	}
+
+	// 3. Project-level override merges over global defaults, and GET /api/v1/tasks returns batched pr_mode & effective_pr_policy.
+	squash := w.PRMergeStrategySquash
+	markOnly := w.PROnAcceptMarkCompleteOnly
+	var patchedWS w.Workspace
+	fx.client.call("PATCH", "/api/v1/workspaces/"+fx.ws.ID, WorkspaceInput{
+		Name:       fx.ws.Name,
+		Root:       fx.ws.Root,
+		RepoURL:    fx.ws.RepoURL,
+		BaseBranch: "main",
+		PRProvider: w.PRProviderGitHub,
+		PRDeliveryOverride: &w.PRDeliveryPolicyOverride{
+			OnAcceptAction: &markOnly,
+			MergeStrategy:  &squash,
+		},
+	}, map[string]string{"If-Match": fmt.Sprintf("%d", fx.ws.Revision)}, 200, &patchedWS)
+	fx.ws = patchedWS
+
+	view, _, _ := fx.seedCommittedPRTask(t, "board1")
+	if !view.PRMode || view.EffectivePRPolicy == nil ||
+		!view.EffectivePRPolicy.AutoPushOnQAPass ||
+		view.EffectivePRPolicy.OnAcceptAction != w.PROnAcceptMarkCompleteOnly ||
+		view.EffectivePRPolicy.MergeStrategy != w.PRMergeStrategySquash {
+		t.Fatalf("effective PR policy merge mismatch: pr_mode=%v policy=%+v", view.PRMode, view.EffectivePRPolicy)
+	}
+
+	var board project.TaskBoard
+	fx.client.call("GET", "/api/v1/tasks", nil, nil, 200, &board)
+	if len(board.Tasks) != 1 || !board.Tasks[0].PRMode || board.Tasks[0].Task.PR == nil || board.Tasks[0].Task.PR.Status != w.PRStatusDraftReady {
+		t.Fatalf("batched task board missing PR state: %+v", board.Tasks)
+	}
+}
+
+func TestPRDraftEditPushAndAcceptanceCleanupBoundaries(t *testing.T) {
+	fx := setupPRHTTPFixture(t)
+
+	// --- Task 1: unpushed task accepted with mark_complete_only MUST NOT delete worktree or branch ---
+	view1, art1, cand1 := fx.seedCommittedPRTask(t, "unpushed1")
+	// Edit draft with If-Match first.
+	var editedPR w.TaskPRState
+	draftFlag := true
+	fx.client.call("PATCH", "/api/v1/tasks/"+view1.Task.ID+"/pr-draft", project.UpdateTaskPRDraftInput{
+		Title: "feat(api): custom edited title",
+		Body:  "## Summary\n- Edited body",
+		Draft: &draftFlag,
+	}, map[string]string{"If-Match": fmt.Sprintf("%d", view1.Task.CurrentRevision)}, 200, &editedPR)
+	if editedPR.Draft == nil || editedPR.Draft.Title != "feat(api): custom edited title" || !editedPR.Draft.UserEdited {
+		t.Fatalf("PR draft update did not persist: %+v", editedPR.Draft)
+	}
+
+	// Accept unpushed task with mark_complete_only -> worktree & branch MUST stay untouched!
+	comp1Input := makePassCompletion(view1, art1)
+	comp1Input.AcceptAction = w.PROnAcceptMarkCompleteOnly
+	var comp1 w.CompletionRecord
+	fx.client.call("POST", "/api/v1/tasks/"+view1.Task.ID+"/completions", comp1Input, nil, 200, &comp1)
+	if comp1.AutoDelivery == nil || comp1.AutoDelivery.WorktreeClean || comp1.AutoDelivery.BranchDeleted {
+		t.Fatalf("unpushed task must NOT clean worktree or delete branch: %+v", comp1.AutoDelivery)
+	}
+	if _, err := os.Stat(cand1.Path); err != nil {
+		t.Fatalf("unpushed worktree was wrongly deleted: %v", err)
+	}
+
+	// --- Task 2: pushed clean task accepted with mark_complete_only cleans worktree & PRESERVES local branch ---
+	view2, art2, cand2 := fx.seedCommittedPRTask(t, "pushed2")
+	var pushed2 w.TaskPRState
+	fx.client.call("POST", "/api/v1/tasks/"+view2.Task.ID+"/pr/push", TaskPRPushInput{}, nil, 200, &pushed2)
+	if pushed2.PRNumber != 101 || pushed2.Status != w.PRStatusDraft {
+		t.Fatalf("push PR failed: %+v", pushed2)
+	}
+	comp2Input := makePassCompletion(view2, art2)
+	comp2Input.AcceptAction = w.PROnAcceptMarkCompleteOnly
+	var comp2 w.CompletionRecord
+	fx.client.call("POST", "/api/v1/tasks/"+view2.Task.ID+"/completions", comp2Input, nil, 200, &comp2)
+	if comp2.AutoDelivery == nil || !comp2.AutoDelivery.WorktreeClean || comp2.AutoDelivery.BranchDeleted {
+		t.Fatalf("pushed mark_complete_only should clean worktree & preserve branch: %+v", comp2.AutoDelivery)
+	}
+	if _, err := os.Stat(cand2.Path); !os.IsNotExist(err) {
+		t.Fatalf("pushed clean worktree should be removed")
+	}
+	if ref := runGitHTTPTest(t, fx.repoDir, "rev-parse", "--verify", "refs/heads/"+pushed2.BranchName); ref == "" {
+		t.Fatalf("mark_complete_only must keep local branch")
+	}
+
+	// --- Task 3: merge_pr failure MUST preserve completed acceptance record & local branch/worktree ---
+	view3, art3, cand3 := fx.seedCommittedPRTask(t, "mergefail3")
+	var pushed3 w.TaskPRState
+	fx.client.call("POST", "/api/v1/tasks/"+view3.Task.ID+"/pr/push", TaskPRPushInput{}, nil, 200, &pushed3)
+
+	fx.provider.mergeErr = errors.New("required CI status check failed")
+	comp3Input := makePassCompletion(view3, art3)
+	comp3Input.AcceptAction = w.PROnAcceptMergePR
+	var comp3 w.CompletionRecord
+	fx.client.call("POST", "/api/v1/tasks/"+view3.Task.ID+"/completions", comp3Input, nil, 200, &comp3)
+	if comp3.AutoDelivery == nil || comp3.AutoDelivery.PRMerged || !strings.Contains(comp3.AutoDelivery.PRMergeError, "required CI status check failed") {
+		t.Fatalf("expected preserved acceptance with pr_merge_error, got: %+v", comp3.AutoDelivery)
+	}
+	var task3After project.TaskView
+	fx.client.call("GET", "/api/v1/tasks/"+view3.Task.ID, nil, nil, 200, &task3After)
+	if task3After.Task.Status != "completed" {
+		t.Fatalf("task status must stay completed even if merge_pr fails, got %q", task3After.Task.Status)
+	}
+	if _, err := os.Stat(cand3.Path); err != nil {
+		t.Fatalf("merge failure must preserve local worktree: %v", err)
+	}
+	if ref := runGitHTTPTest(t, fx.repoDir, "rev-parse", "--verify", "refs/heads/"+pushed3.BranchName); ref == "" {
+		t.Fatalf("merge failure must preserve local branch")
+	}
+
+	// --- Task 4: merge_pr success merges PR, cleans worktree AND deletes local branch ---
+	fx.provider.mergeErr = nil
+	view4, art4, cand4 := fx.seedCommittedPRTask(t, "mergeok4")
+	var pushed4 w.TaskPRState
+	fx.client.call("POST", "/api/v1/tasks/"+view4.Task.ID+"/pr/push", TaskPRPushInput{}, nil, 200, &pushed4)
+	comp4Input := makePassCompletion(view4, art4)
+	comp4Input.AcceptAction = w.PROnAcceptMergePR
+	var comp4 w.CompletionRecord
+	fx.client.call("POST", "/api/v1/tasks/"+view4.Task.ID+"/completions", comp4Input, nil, 200, &comp4)
+	if comp4.AutoDelivery == nil || !comp4.AutoDelivery.PRMerged || !comp4.AutoDelivery.WorktreeClean || !comp4.AutoDelivery.BranchDeleted {
+		t.Fatalf("merge_pr success should merge + clean worktree + delete local branch: %+v", comp4.AutoDelivery)
+	}
+	if _, err := os.Stat(cand4.Path); !os.IsNotExist(err) {
+		t.Fatalf("merged worktree should be cleaned")
+	}
+	if out := runGitHTTPTest(t, fx.repoDir, "branch", "--list", pushed4.BranchName); out != "" {
+		t.Fatalf("merged local branch should be deleted, still found %q", out)
+	}
+}

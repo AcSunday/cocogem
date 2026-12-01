@@ -55,6 +55,15 @@ export type RuntimePolicy = components["schemas"]["RuntimePolicy"];
 export type BudgetAccount = components["schemas"]["BudgetAccount"];
 export type BudgetPolicyOverride =
   components["schemas"]["BudgetPolicyOverride"];
+export type PRDeliveryPolicy = components["schemas"]["PRDeliveryPolicy"];
+export type PRDeliveryPolicyOverride =
+  components["schemas"]["PRDeliveryPolicyOverride"];
+export type TaskPRDraft = components["schemas"]["TaskPRDraft"];
+export type TaskPRState = components["schemas"]["TaskPRState"];
+export type GitRepoInfo = components["schemas"]["GitRepoInfo"];
+export type TaskPRPushInput = components["schemas"]["TaskPRPushInput"];
+export type UpdateTaskPRDraftInput =
+  components["schemas"]["UpdateTaskPRDraftInput"];
 export type BootstrapInput = components["schemas"]["BootstrapInput"];
 export type BootstrapReply = components["schemas"]["BootstrapReply"];
 export type InboxItem = components["schemas"]["InboxItem"];
@@ -671,6 +680,38 @@ export async function exportCandidateBranch(
 export function taskDeliveries(taskID: string): Promise<TaskDeliveries> {
   return api<TaskDeliveries>(
     `/api/v1/tasks/${encodeURIComponent(taskID)}/deliveries`,
+  );
+}
+
+/** Detects whether a local directory is a Git repo and its origin/base branch. */
+export function directoryGitInfo(path: string): Promise<GitRepoInfo> {
+  const query = new URLSearchParams({ path });
+  return api<GitRepoInfo>(`/api/v1/directories/git-info?${query}`);
+}
+
+/** Updates a task's persisted PR draft (title/body/draft flag) with CAS protection. */
+export function updateTaskPRDraft(
+  taskID: string,
+  revision: number,
+  input: UpdateTaskPRDraftInput,
+): Promise<TaskPRState> {
+  return api<TaskPRState>(
+    `/api/v1/tasks/${encodeURIComponent(taskID)}/pr-draft`,
+    "PATCH",
+    input,
+    { "If-Match": String(revision) },
+  );
+}
+
+/** Pushes a task branch and creates or updates its PR/MR via the configured provider. */
+export function pushTaskPR(
+  taskID: string,
+  input: TaskPRPushInput = {},
+): Promise<TaskPRState> {
+  return api<TaskPRState>(
+    `/api/v1/tasks/${encodeURIComponent(taskID)}/pr/push`,
+    "POST",
+    input,
   );
 }
 

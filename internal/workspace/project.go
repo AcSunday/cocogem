@@ -246,30 +246,31 @@ type TaskRevision struct {
 // Task is a durable identity whose current revision and evaluation projection
 // may advance without rewriting historical work or completion records.
 type Task struct {
-	ID                   string `json:"id"`
-	WorkspaceID          string `json:"workspace_id"`
-	ParentID             string `json:"parent_id,omitempty"`
-	ThreadID             string `json:"thread_id"`
-	Title                string `json:"title,omitempty"`
-	CurrentRevision      int    `json:"current_revision"`
-	OwnerMemberID        string `json:"owner_member_id"`
-	OwnerRevision        int    `json:"owner_revision"`
-	RootTaskID           string `json:"root_task_id"`
-	RootControlEpoch     int    `json:"root_control_epoch"`
-	BudgetAccountID      string `json:"budget_account_id"`
-	CollaborationScopeID string `json:"collaboration_scope_id"`
-	Status               string `json:"status"`
-	Kind                 string `json:"kind,omitempty"`
-	WaitGeneration       int    `json:"wait_generation,omitempty"`
-	Priority             int    `json:"priority"`
-	WaitingReason        string `json:"waiting_reason,omitempty"`
-	CurrentRunID         string `json:"current_run_id,omitempty"`
-	PendingOwnerID       string `json:"pending_owner_id,omitempty"`
-	TransferRequestID    string `json:"transfer_request_id,omitempty"`
-	EvaluationGeneration int    `json:"evaluation_generation"`
-	EvaluationStatus     string `json:"evaluation_status"`
-	CreatedAt            string `json:"created_at"`
-	UpdatedAt            string `json:"updated_at"`
+	ID                   string       `json:"id"`
+	WorkspaceID          string       `json:"workspace_id"`
+	ParentID             string       `json:"parent_id,omitempty"`
+	ThreadID             string       `json:"thread_id"`
+	Title                string       `json:"title,omitempty"`
+	CurrentRevision      int          `json:"current_revision"`
+	OwnerMemberID        string       `json:"owner_member_id"`
+	OwnerRevision        int          `json:"owner_revision"`
+	RootTaskID           string       `json:"root_task_id"`
+	RootControlEpoch     int          `json:"root_control_epoch"`
+	BudgetAccountID      string       `json:"budget_account_id"`
+	CollaborationScopeID string       `json:"collaboration_scope_id"`
+	Status               string       `json:"status"`
+	Kind                 string       `json:"kind,omitempty"`
+	WaitGeneration       int          `json:"wait_generation,omitempty"`
+	Priority             int          `json:"priority"`
+	WaitingReason        string       `json:"waiting_reason,omitempty"`
+	CurrentRunID         string       `json:"current_run_id,omitempty"`
+	PendingOwnerID       string       `json:"pending_owner_id,omitempty"`
+	TransferRequestID    string       `json:"transfer_request_id,omitempty"`
+	EvaluationGeneration int          `json:"evaluation_generation"`
+	EvaluationStatus     string       `json:"evaluation_status"`
+	PR                   *TaskPRState `json:"pr,omitempty"`
+	CreatedAt            string       `json:"created_at"`
+	UpdatedAt            string       `json:"updated_at"`
 }
 
 // ValidTaskStatus includes explicit waiting and paused states instead of
@@ -338,20 +339,37 @@ type CriterionResult struct {
 }
 
 // CompletionRecord is bound to exact inputs and an evaluation generation.
+// CompletionDelivery records automatic candidate apply, scoped Git commit, or
+// PR delivery outcomes triggered when a passing human acceptance completed the task.
+type CompletionDelivery struct {
+	AppliedFiles  int    `json:"applied_files,omitempty"`
+	CommitSHA     string `json:"commit_sha,omitempty"`
+	CommitError   string `json:"commit_error,omitempty"`
+	Action        string `json:"action,omitempty"`
+	PRNumber      int    `json:"pr_number,omitempty"`
+	PRURL         string `json:"pr_url,omitempty"`
+	PRMerged      bool   `json:"pr_merged,omitempty"`
+	PRMergeError  string `json:"pr_merge_error,omitempty"`
+	BranchName    string `json:"branch_name,omitempty"`
+	WorktreeClean bool   `json:"worktree_clean,omitempty"`
+	BranchDeleted bool   `json:"branch_deleted,omitempty"`
+}
+
 type CompletionRecord struct {
-	ID                   string            `json:"id"`
-	TaskID               string            `json:"task_id"`
-	TaskRevision         int               `json:"task_revision"`
-	EvaluationGeneration int               `json:"evaluation_generation"`
-	InputSnapshotDigest  string            `json:"input_snapshot_digest"`
-	SubjectDigest        string            `json:"subject_digest"`
-	CandidateRefs        []string          `json:"candidate_refs"`
-	Results              []CriterionResult `json:"results"`
-	JudgeMemberID        string            `json:"judge_member_id"`
-	EvidenceProducer     string            `json:"evidence_producer"`
-	Validity             string            `json:"validity"`
-	Unresolved           []string          `json:"unresolved"`
-	CreatedAt            string            `json:"created_at"`
+	ID                   string              `json:"id"`
+	TaskID               string              `json:"task_id"`
+	TaskRevision         int                 `json:"task_revision"`
+	EvaluationGeneration int                 `json:"evaluation_generation"`
+	InputSnapshotDigest  string              `json:"input_snapshot_digest"`
+	SubjectDigest        string              `json:"subject_digest"`
+	CandidateRefs        []string            `json:"candidate_refs"`
+	Results              []CriterionResult   `json:"results"`
+	JudgeMemberID        string              `json:"judge_member_id"`
+	EvidenceProducer     string              `json:"evidence_producer"`
+	Validity             string              `json:"validity"`
+	Unresolved           []string            `json:"unresolved"`
+	CreatedAt            string              `json:"created_at"`
+	AutoDelivery         *CompletionDelivery `json:"auto_delivery,omitempty"`
 }
 
 // Accepted reports whether every required criterion passed under the current
@@ -429,6 +447,19 @@ type WorkspaceExecution struct {
 	// so live diffs and affected-file conflict checks stay exact even if the agent
 	// commits inside the candidate worktree.
 	BaseSnapshotOID string `json:"base_snapshot_oid,omitempty"`
+	// PRMode marks a git worktree derived from a clean base ref without syncing
+	// local uncommitted edits from CanonicalRoot.
+	PRMode bool `json:"pr_mode,omitempty"`
+	// BaseBranch is the target base branch name resolved for PR mode.
+	BaseBranch string `json:"base_branch,omitempty"`
+	// BranchName is lazily created (cocogem/task-<shortID>) only when net
+	// changes are committed; empty while detached.
+	BranchName string `json:"branch_name,omitempty"`
+	// SnapshotOIDs records hidden unreferenced snapshot commit OIDs captured for
+	// each internal review/QA round (round 1, round 2, ...).
+	SnapshotOIDs []string `json:"snapshot_oids,omitempty"`
+	// LastCommittedOID is the latest formal commit OID written to BranchName.
+	LastCommittedOID string `json:"last_committed_oid,omitempty"`
 	// BaseTreeDigest is the affected workspace snapshot taken when the candidate
 	// was materialized. Apply compares it with the live source tree so an
 	// external edit can never be silently overwritten.

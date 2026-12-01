@@ -2,11 +2,15 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
+	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/project"
 	"github.com/AcSunday/cocogem/internal/store"
+	"github.com/AcSunday/cocogem/internal/workflow"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
@@ -160,13 +164,140 @@ func (s *Server) taskDependencies(rw http.ResponseWriter, r *http.Request) {
 	respond(rw, r, DependencyList{Items: items}, err)
 }
 
+func acceptanceCommitMessage(view project.TaskView) string {
+	subject := strings.TrimSpace(view.Task.Title)
+	if subject == "" {
+		subject = strings.TrimSpace(view.Revision.Goal)
+	}
+	if nl := strings.IndexAny(subject, "\r\n"); nl >= 0 {
+		subject = strings.TrimSpace(subject[:nl])
+	}
+	if runes := []rune(subject); len(runes) > 72 {
+		subject = strings.TrimSpace(string(runes[:72]))
+	}
+	if subject == "" {
+		shortID := view.Task.ID
+		if len(shortID) > 8 {
+			shortID = shortID[:8]
+		}
+		subject = "Apply accepted task " + shortID
+	}
+	return subject + "\n\nCocogem-Task: " + view.Task.ID
+}
+
 func (s *Server) completeProjectTask(rw http.ResponseWriter, r *http.Request) {
 	var in project.RecordCompletionInput
 	if !decode(rw, r, &in) {
 		return
 	}
-	value, err := s.projects.RecordCompletion(r.Context(), r.PathValue("id"), in)
+	taskID := r.PathValue("id")
+	willAccept, view, err := s.projects.ValidateCompletion(r.Context(), taskID, in)
+	if err != nil {
+		respond(rw, r, nil, err)
+		return
+	}
+	var delivery *w.CompletionDelivery
+	if willAccept && in.EvidenceProducer == "human_confirmed" && s.engine != nil {
+		settings, settingsErr := s.projects.Settings(r.Context())
+		if settingsErr != nil {
+			respond(rw, r, nil, settingsErr)
+			return
+		}
+		var ws w.Workspace
+		if wsErr := s.store.Read(r.Context(), func(tx *store.Tx) error {
+			var err error
+			ws, err = tx.Workspace(view.Task.WorkspaceID)
+			return err
+		}); wsErr != nil {
+			respond(rw, r, nil, wsErr)
+			return
+		}
+		if ws.PRModeConfigured() {
+			effectivePolicy, polErr := w.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.PRDeliveryOverride)
+			if polErr != nil {
+				effectivePolicy = w.DefaultPRDeliveryPolicy()
+			}
+			action := effectivePolicy.OnAcceptAction
+			if in.AcceptAction != "" {
+				action = in.AcceptAction
+			}
+			prDelivery, prErr := s.engine.FinalizeAcceptedPR(r.Context(), taskID, action, effectivePolicy.MergeStrategy)
+			if prErr != nil {
+				slog.Warn("PR post-acceptance action returned error (acceptance preserved)", "task_id", taskID, "action", action, "error", prErr)
+				if prDelivery == nil {
+					prDelivery = &w.CompletionDelivery{Action: action, PRMergeError: prErr.Error()}
+				}
+			}
+			delivery = prDelivery
+		} else if view.Task.ThreadID != "" && settings.EffectiveAutoApplyOnAccept() {
+			batch, applyErr := s.engine.ApplyThreadCandidates(r.Context(), view.Task.ThreadID)
+			if applyErr != nil {
+				if errors.Is(applyErr, execution.ErrApplyConflict) {
+					writeError(rw, r, 409, "candidate_conflict", "验收前自动应用变更失败：项目目录中的相关文件已被外部修改，请先处理冲突或导出分支后再验收："+applyErr.Error())
+					return
+				}
+				if errors.Is(applyErr, w.ErrConflict) {
+					writeError(rw, r, 409, "candidate_locked", "验收前自动应用变更失败：当前仍有运行中的执行占用工作区，请等待结束后再验收："+applyErr.Error())
+					return
+				}
+				respond(rw, r, nil, applyErr)
+				return
+			}
+			if batch.TotalFiles > 0 {
+				delivery = &w.CompletionDelivery{AppliedFiles: batch.TotalFiles}
+				if settings.EffectiveAutoCommitOnAccept() {
+					sha, commitErr := s.engine.CommitAppliedBatch(r.Context(), batch, acceptanceCommitMessage(view))
+					if commitErr != nil {
+						slog.Warn("auto-commit after task acceptance failed", "task_id", taskID, "error", commitErr)
+						delivery.CommitError = commitErr.Error()
+					} else if sha != "" {
+						delivery.CommitSHA = sha
+					}
+				}
+			}
+		}
+	}
+	value, err := s.projects.RecordCompletionWithDelivery(r.Context(), taskID, in, delivery)
 	respond(rw, r, value, err)
+}
+
+func (s *Server) updateTaskPRDraft(rw http.ResponseWriter, r *http.Request) {
+	expected, err := project.ParseRevision(r.Header.Get("If-Match"))
+	if err != nil {
+		respond(rw, r, nil, err)
+		return
+	}
+	var in project.UpdateTaskPRDraftInput
+	if !decode(rw, r, &in) {
+		return
+	}
+	value, err := s.projects.UpdateTaskPRDraft(r.Context(), r.PathValue("id"), expected, in)
+	respond(rw, r, value, err)
+}
+
+func (s *Server) pushTaskPR(rw http.ResponseWriter, r *http.Request) {
+	var in TaskPRPushInput
+	if !decode(rw, r, &in) {
+		return
+	}
+	if s.engine == nil {
+		respond(rw, r, nil, &RequestError{Status: http.StatusServiceUnavailable, Code: "capability_unavailable", Message: "推送 PR 需要执行引擎"})
+		return
+	}
+	state, err := s.engine.PushTaskPR(r.Context(), r.PathValue("id"), &workflow.PushTaskPROptions{
+		Title: in.Title,
+		Body:  in.Body,
+		Draft: in.Draft,
+	})
+	if err != nil {
+		if errors.Is(err, w.ErrConflict) || errors.Is(err, store.ErrNotFound) {
+			respond(rw, r, nil, err)
+			return
+		}
+		writeError(rw, r, http.StatusBadGateway, "pr_push_failed", err.Error())
+		return
+	}
+	respond(rw, r, state, nil)
 }
 
 func (s *Server) projectTaskAction(rw http.ResponseWriter, r *http.Request) {

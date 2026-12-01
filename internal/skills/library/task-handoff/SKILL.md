@@ -27,3 +27,7 @@ description: "Use when handing a bounded subtask to another member. Not for work
 - 工具成功只表示已接收，不代表队友完成。
 - 遵守当前运行配置的返工轮数上限（见 `submit_review_verdict` 工具说明与系统提示）；能自己顺手修的不要打回，达到上限后不再发起返工，如实交付现状、双方证据与分歧。
 - 不在正文里用 `@` 期待派发；只有工具调用才会真正派发。
+
+## 交付摘要
+
+当当前步骤挂载了 `submit_delivery`（PR 模式可写代码步）时，在完成修改、交接 QA/复核或结束前调用该工具填写结构化 Commit 与 PR 摘要：只写相对基线的净改动与原因，不写调试流水账；具体字段与长度上限以当前工具 Schema 为准。详见 `read_skill(skill_id="_shared", resource="references/delivery-summary.md")`。

@@ -445,6 +445,11 @@ func (e *Engine) executeRun(parent context.Context, run w.Run) {
 	if kind != "" {
 		run.FailureKind = kind
 	}
+	if status == "succeeded" && run.TaskID != "" && run.ExecutionRef != "" && run.Workspace.PRModeConfigured() {
+		prCtx, stopPR := context.WithTimeout(context.WithoutCancel(parent), 60*time.Second)
+		e.finalizePRDelivery(prCtx, run)
+		stopPR()
+	}
 	e.finish(parent, run, status, errorFrom(cause))
 }
 
