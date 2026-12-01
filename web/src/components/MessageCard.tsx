@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -14,6 +15,7 @@ import {
   type Source,
 } from "../api/client";
 import type { FileRef, ImagePreview } from "../lib/fileRefs";
+import { collectMentionedImageIds } from "../lib/fileRefs";
 import { t, useLanguage } from "../lib/i18n";
 import { scoped } from "../styles/classes";
 import base from "../styles/base.module.css";
@@ -182,6 +184,29 @@ export function MessageCard({
   const hasNewContent =
     !!page && (message.content_bytes ?? 0) > (page.content_bytes ?? 0);
   const shown = open && page ? page.content : message.content;
+  const effectiveSources = useMemo(() => {
+    if (!visualSources.length) return sources;
+    if (!sources?.length) return visualSources;
+    const seen = new Set(sources.map((s) => s.id));
+    const merged = [...sources];
+    for (const item of visualSources) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        merged.push(item);
+      }
+    }
+    return merged;
+  }, [sources, visualSources]);
+  const mentionedImageIds = useMemo(() => {
+    if (!shown || visualSources.length === 0) return new Set<string>();
+    return collectMentionedImageIds(shown, effectiveSources ?? visualSources, {
+      includeAutoInline: Boolean(onOpenImage),
+      numberedSources: visualSources,
+    });
+  }, [shown, effectiveSources, visualSources, onOpenImage]);
+  const unmentionedVisualSources = visualSources.filter(
+    (s) => !mentionedImageIds.has(s.id),
+  );
   const retryTarget =
     retryLabel || message.agent_name || t("成员", "member");
   return (
@@ -233,19 +258,20 @@ export function MessageCard({
                 }
                 members={members}
                 threadID={threadID}
-                sources={sources}
+                sources={effectiveSources}
+                visualSources={visualSources}
                 onOpenFile={onOpenFile}
                 onOpenImage={onOpenImage}
               />
             </div>
           )}
-          {!user && visualSources.length > 0 && (
+          {!user && unmentionedVisualSources.length > 0 && (
             <div
               className={cx("visual-evidence-strip")}
               data-testid="visual-evidence-strip"
               aria-label={t("视觉验收截图", "Visual evidence")}
             >
-              {visualSources.map((srcItem) => {
+              {unmentionedVisualSources.map((srcItem) => {
                 const imgURL = sourceOriginalImageURL(srcItem.id);
                 const imgTitle =
                   srcItem.title || srcItem.path || t("验收截图", "Visual evidence");

@@ -728,3 +728,74 @@ it("edits runtime execution limits in Settings → Service and refreshes system 
   });
   await waitFor(() => expect(setSystem).toHaveBeenCalledWith(refreshedSystem));
 });
+
+it("renders linked auto-apply and Git auto-commit switches in Settings → Collaboration", async () => {
+  const saveSettings = vi.fn(async (value: SettingsInput) => ({
+    ...savedSettings(value),
+    auto_apply_on_accept: value.auto_apply_on_accept ?? true,
+    auto_commit_on_accept: value.auto_commit_on_accept ?? true,
+  }));
+  const user = userEvent.setup();
+  const { rerender } = render(
+    <SettingsDialog
+      system={serviceSystem()}
+      setSystem={() => {}}
+      close={() => {}}
+      lock={async () => {}}
+      settings={{
+        revision: 1,
+        default_coordinator_id: "",
+        auto_apply_on_accept: true,
+        auto_commit_on_accept: true,
+      }}
+      saveSettings={saveSettings}
+      initialTab="collaboration"
+    />,
+  );
+
+  const autoApply = screen.getByRole("switch", {
+    name: "验收通过时自动应用代码变更",
+  });
+  const autoCommit = screen.getByRole("switch", {
+    name: "Git 仓库中自动提交本次变更",
+  });
+  expect(autoApply).toBeChecked();
+  expect(autoCommit).toBeChecked();
+  expect(autoCommit).not.toBeDisabled();
+
+  await user.click(autoCommit);
+  await waitFor(() =>
+    expect(saveSettings).toHaveBeenCalledWith({
+      auto_commit_on_accept: false,
+    }),
+  );
+
+  await user.click(autoApply);
+  await waitFor(() =>
+    expect(saveSettings).toHaveBeenCalledWith({
+      auto_apply_on_accept: false,
+    }),
+  );
+
+  rerender(
+    <SettingsDialog
+      system={serviceSystem()}
+      setSystem={() => {}}
+      close={() => {}}
+      lock={async () => {}}
+      settings={{
+        revision: 2,
+        default_coordinator_id: "",
+        auto_apply_on_accept: false,
+        auto_commit_on_accept: true,
+      }}
+      saveSettings={saveSettings}
+      initialTab="collaboration"
+    />,
+  );
+  const autoCommitDisabled = screen.getByRole("switch", {
+    name: "Git 仓库中自动提交本次变更",
+  });
+  expect(autoCommitDisabled).toBeDisabled();
+  expect(autoCommitDisabled).not.toBeChecked();
+});

@@ -1,6 +1,16 @@
 import { useRef, useState, type FormEvent } from "react";
-import type { CandidateView } from "../api/client";
+import type {
+  CandidateView,
+  PRDeliveryPolicy,
+  TaskPRState,
+} from "../api/client";
 import { t, useLanguage } from "../lib/i18n";
+import {
+  hasUnpushedPRCommit,
+  mergeStrategyLabel,
+  onAcceptActionLabel,
+  taskPRBadge,
+} from "../lib/pr";
 import { errorText } from "../lib/presentation";
 import { scoped } from "../styles/classes";
 import base from "../styles/base.module.css";
@@ -33,6 +43,7 @@ export type AcceptanceResult = {
 export type AcceptanceSubmission = {
   candidate_refs: string[];
   results: AcceptanceResult[];
+  accept_action?: "mark_complete_only" | "merge_pr";
 };
 
 function isOutcome(criterion: AcceptanceCriterion, goal: string) {
@@ -53,6 +64,11 @@ export function TaskAcceptanceDialog({
   candidates,
   codeCandidates,
   candidateLocked = false,
+  autoApplyOnAccept = true,
+  autoCommitOnAccept = true,
+  prMode = false,
+  taskPR,
+  effectivePRPolicy,
   onApplyCandidate,
   onDiscardCandidate,
   onDiffCandidate,
@@ -66,12 +82,16 @@ export function TaskAcceptanceDialog({
   criteria: AcceptanceCriterion[];
   candidates: AcceptanceCandidate[];
   /**
-   * Unapplied code candidates of this task's conversation. Acceptance confirms
-   * the delivered content; applying or discarding the worktree is a separate
-   * decision and never changes the frozen acceptance snapshot.
+   * Unapplied code candidates of this task's conversation. When global
+   * auto-apply is enabled, passing acceptance applies them automatically.
    */
   codeCandidates?: CandidateView[];
   candidateLocked?: boolean;
+  autoApplyOnAccept?: boolean;
+  autoCommitOnAccept?: boolean;
+  prMode?: boolean;
+  taskPR?: TaskPRState | null;
+  effectivePRPolicy?: PRDeliveryPolicy | null;
   onApplyCandidate?: (item: CandidateView) => Promise<void>;
   onDiscardCandidate?: (item: CandidateView) => Promise<void>;
   onDiffCandidate?: (item: CandidateView) => Promise<string>;
@@ -91,6 +111,13 @@ export function TaskAcceptanceDialog({
   ];
   const initialCandidate = candidates[0]?.ref ?? "";
   const [candidate, setCandidate] = useState(initialCandidate);
+  const defaultAcceptAction: "mark_complete_only" | "merge_pr" =
+    effectivePRPolicy?.on_accept_action === "merge_pr"
+      ? "merge_pr"
+      : "mark_complete_only";
+  const [acceptAction, setAcceptAction] = useState<
+    "mark_complete_only" | "merge_pr"
+  >(defaultAcceptAction);
   const [results, setResults] = useState<Record<string, string>>({});
   const [evidence, setEvidence] = useState<Record<string, string[]>>(() =>
     criteria.reduce<Record<string, string[]>>((current, criterion) => {
@@ -150,6 +177,7 @@ export function TaskAcceptanceDialog({
         evidence: evidenceFor(criterion),
         limitations: [],
       })),
+      ...(prMode ? { accept_action: acceptAction } : {}),
     })
       .then(close)
       .catch((failure) => {
@@ -313,6 +341,108 @@ export function TaskAcceptanceDialog({
             )}
           </p>
         )}
+        {!missingEvidence && unresolved === 0 && prMode && (
+          <fieldset className={cx("acceptance-pr-action")}>
+            <legend>
+              {t("本次验收通过后的收尾动作", "Post-acceptance action (PR mode)")}
+            </legend>
+            <p className={cx("acceptance-note")}>
+              {t(
+                `当前默认策略：${onAcceptActionLabel(defaultAcceptAction)}${
+                  defaultAcceptAction === "merge_pr"
+                    ? `（${mergeStrategyLabel(effectivePRPolicy?.merge_strategy)}）`
+                    : ""
+                }${taskPR ? ` · PR 状态：${taskPRBadge(taskPR)?.label ?? taskPR.status}` : ""}`,
+                `Current default: ${onAcceptActionLabel(defaultAcceptAction)}${
+                  defaultAcceptAction === "merge_pr"
+                    ? ` (${mergeStrategyLabel(effectivePRPolicy?.merge_strategy)})`
+                    : ""
+                }${taskPR ? ` · PR: ${taskPRBadge(taskPR)?.label ?? taskPR.status}` : ""}`,
+              )}
+            </p>
+            <label
+              className={cx(
+                "acceptance-candidate",
+                acceptAction === "mark_complete_only" && "selected",
+              )}
+            >
+              <input
+                type="radio"
+                name="acceptance-pr-action"
+                value="mark_complete_only"
+                checked={acceptAction === "mark_complete_only"}
+                onChange={() => setAcceptAction("mark_complete_only")}
+              />
+              <span>
+                <strong>{t("仅标记完成", "Mark complete only")}</strong>
+                <small className={cx("acceptance-pr-desc")}>
+                  {t(
+                    "保留远端 PR 与本地分支；分支已推送且工作区干净时自动安全清理临时工作区。",
+                    "Keeps remote PR and local branch; safely cleans temporary worktree if branch is pushed and clean.",
+                  )}
+                </small>
+              </span>
+            </label>
+            <label
+              className={cx(
+                "acceptance-candidate",
+                acceptAction === "merge_pr" && "selected",
+              )}
+            >
+              <input
+                type="radio"
+                name="acceptance-pr-action"
+                value="merge_pr"
+                checked={acceptAction === "merge_pr"}
+                onChange={() => setAcceptAction("merge_pr")}
+              />
+              <span>
+                <strong>
+                  {t(
+                    `验收并合并 PR（${mergeStrategyLabel(effectivePRPolicy?.merge_strategy)}）`,
+                    `Accept & merge PR (${mergeStrategyLabel(effectivePRPolicy?.merge_strategy)})`,
+                  )}
+                </strong>
+                <small className={cx("acceptance-pr-desc")}>
+                  {t(
+                    "合并远端 PR 并在合并成功后清理临时工作区与本地临时分支；若合并失败仍保留验收记录与本地分支。",
+                    "Merges remote PR and cleans temporary worktree & local branch on success; preserves acceptance & local branch if merge fails.",
+                  )}
+                  {taskPR &&
+                    (!taskPR.pr_url && !taskPR.pr_number
+                      ? t(
+                          "（提示：当前尚未创建远端 PR，请先推送 PR 后再合并）",
+                          " (Note: no remote PR exists yet; push PR first)",
+                        )
+                      : hasUnpushedPRCommit(taskPR)
+                        ? t(
+                            "（提示：本地有未推送的新提交，请先推送更新）",
+                            " (Note: unpushed local commits exist; push update first)",
+                          )
+                        : "")}
+                </small>
+              </span>
+            </label>
+          </fieldset>
+        )}
+        {!missingEvidence &&
+          unresolved === 0 &&
+          !prMode &&
+          autoApplyOnAccept &&
+          codeCandidates &&
+          codeCandidates.length > 0 && (
+            <p className={cx("acceptance-note")}>
+              {autoCommitOnAccept
+                ? t(
+                    "验收通过后将自动应用待处理变更，若为 Git 仓库将仅提交本次应用的文件（可在设置 → 协作中调整）。",
+                    "Passing review will automatically apply pending changes and commit only the applied files in Git repositories (configurable in Settings → Collaboration).",
+                  )
+                : t(
+                    "验收通过后将自动应用待处理变更到项目目录（可在设置 → 协作中调整）。",
+                    "Passing review will automatically apply pending changes to the project directory (configurable in Settings → Collaboration).",
+                  )}
+            </p>
+          )}
         {error && (
           <p className={cx("error")} role="alert">
             {error}

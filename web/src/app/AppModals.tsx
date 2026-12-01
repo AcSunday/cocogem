@@ -143,6 +143,7 @@ export function AppModals({
           <WorkspaceForm
             current={modal.kind === "edit-workspace" ? workspace : undefined}
             system={system}
+            globalPRPolicy={settings?.pr_delivery_policy}
             close={close}
             onDelete={
               modal.kind === "edit-workspace" && workspace
@@ -150,6 +151,21 @@ export function AppModals({
                 : undefined
             }
             save={async (value) => {
+              const editing = modal.kind === "edit-workspace" ? workspace : undefined;
+              const hadPR = Boolean(
+                editing?.repo_url ||
+                  editing?.base_branch ||
+                  editing?.pr_provider ||
+                  editing?.pr_custom_command ||
+                  editing?.pr_delivery_override,
+              );
+              const hasPR = Boolean(
+                value.repo_url ||
+                  value.base_branch ||
+                  value.pr_provider ||
+                  value.pr_custom_command ||
+                  value.pr_delivery_override,
+              );
               const saved = await api<Workspace>(
                 value.id
                   ? `/api/v1/workspaces/${value.id}`
@@ -160,6 +176,16 @@ export function AppModals({
                   description: value.description,
                   root: value.root,
                   skill_ids: value.skill_ids,
+                  ...(hadPR || hasPR
+                    ? {
+                        repo_url: value.repo_url ?? "",
+                        base_branch: value.base_branch ?? "",
+                        pr_provider: value.pr_provider ?? "",
+                        pr_custom_command: value.pr_custom_command ?? "",
+                        pr_delivery_override:
+                          value.pr_delivery_override ?? null,
+                      }
+                    : {}),
                 },
                 value.id ? { "If-Match": String(value.revision) } : {},
               );

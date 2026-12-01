@@ -170,6 +170,39 @@
   display: grid;
   gap: 12px;
 }
+.settings-toggle-list {
+  display: grid;
+  gap: 10px;
+}
+.settings-toggle-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+}
+.settings-toggle-row[data-disabled="true"] {
+  opacity: 0.62;
+}
+.settings-toggle-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.settings-toggle-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.settings-toggle-copy p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
 .settings-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -687,4 +720,49 @@ button.budget-quick-btn:hover:not(:disabled) {
   .budget-reset-btn {
     margin-right: 0;
   }
+}
+
+/* PR delivery subsections inside Settings -> Collaboration & WorkspaceForm */
+.settings-subsection {
+  display: grid;
+  gap: 10px;
+}
+.settings-subsection > h4 {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.workspace-pr-config {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+}
+.workspace-pr-config > legend {
+  padding: 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.workspace-pr-config > small {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.workspace-pr-fields {
+  display: grid;
+  gap: 10px;
+  padding-top: 4px;
+}
+.workspace-pr-override {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
 }

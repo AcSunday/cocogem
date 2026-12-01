@@ -61,20 +61,25 @@ test("opens files at exact lines and diffs, renders visual evidence thumbnails &
 
   await expect(page.getByText("已核查").last()).toBeVisible({ timeout: 30000 });
 
-  // Visual evidence thumbnail strip & markdown image both load real PNG bytes cleanly.
-  const evidenceStrip = page.getByTestId("visual-evidence-strip").last();
-  await expect(evidenceStrip).toBeVisible();
-  const evidenceThumbImg = evidenceStrip.locator("img").first();
+  // Inline markdown image resolves directly from the captured image source and
+  // loads real PNG bytes without duplicating in the bottom visual-evidence strip.
+  const inlineImg = page.getByAltText("验收截图").last();
+  await expect(inlineImg).toBeVisible();
+  await expect(inlineImg).toHaveAttribute(
+    "src",
+    /\/api\/v1\/sources\/.+\/original\?inline=1/,
+  );
   await expect
     .poll(async () =>
-      evidenceThumbImg.evaluate(
+      inlineImg.evaluate(
         (img: HTMLImageElement) => img.complete && img.naturalWidth > 0,
       ),
     )
     .toBe(true);
+  await expect(page.getByTestId("visual-evidence-strip")).toHaveCount(0);
 
-  // Clicking the thumbnail opens the full-size ImageLightboxModal.
-  await evidenceThumbImg.locator("..").click();
+  // Clicking the inline thumbnail opens the full-size ImageLightboxModal.
+  await inlineImg.locator("..").click();
   const lightbox = page.getByTestId("image-lightbox-modal");
   await expect(lightbox).toBeVisible();
   const zoomBtn = lightbox.locator("button[aria-pressed]");

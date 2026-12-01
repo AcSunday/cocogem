@@ -146,3 +146,32 @@
     min-height: 40px;
   }
 }
+
+.acceptance-pr-action {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 13px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+.acceptance-pr-action legend {
+  padding: 0 4px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.acceptance-pr-action label > span {
+  display: grid;
+  gap: 2px;
+}
+.acceptance-pr-action strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.acceptance-pr-desc {
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}

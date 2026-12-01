@@ -7,9 +7,11 @@ import {
   type Run,
   type TaskBoard,
   type TaskDeletion,
+  type TaskPRState,
 } from "../api/client";
 import { errorText, formatDateTime, formatRelativeTime } from "../lib/presentation";
 import { t, useLanguage } from "../lib/i18n";
+import { taskPRBadge } from "../lib/pr";
 import {
   taskAcceptance,
   taskColumn,
@@ -513,6 +515,33 @@ export function TaskBoardPage({
       filters.status === "canceled",
   );
 
+  const renderPRPill = (pr?: TaskPRState | null) => {
+    const badge = taskPRBadge(pr);
+    if (!badge) return null;
+    if (badge.href) {
+      return (
+        <a
+          href={badge.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cx("task-status-pill", "task-pr-pill", pillClass(badge.tone))}
+          title={badge.title}
+          onClick={(event) => event.stopPropagation()}
+        >
+          {badge.label} ↗
+        </a>
+      );
+    }
+    return (
+      <span
+        className={cx("task-status-pill", "task-pr-pill", pillClass(badge.tone))}
+        title={badge.title}
+      >
+        {badge.label}
+      </span>
+    );
+  };
+
   const row = (item: ProjectTaskView) => {
     const meta = taskFocusMeta(item, questions);
     const progress = taskAcceptance(item);
@@ -540,11 +569,11 @@ export function TaskBoardPage({
         )}
         onClick={(event) => {
           if (activeSelecting) {
-            if ((event.target as Element).closest("input, button")) return;
+            if ((event.target as Element).closest("input, button, a")) return;
             toggleSelected(item.task.id);
             return;
           }
-          if ((event.target as Element).closest("button")) return;
+          if ((event.target as Element).closest("button, a")) return;
           onOpenTask(item.task.workspace_id, item.task.id);
         }}
       >
@@ -648,6 +677,7 @@ export function TaskBoardPage({
                 </span>
               </div>
             )}
+            {renderPRPill(item.task.pr)}
             {[
               "review",
               "needs_revalidation",
@@ -721,6 +751,7 @@ export function TaskBoardPage({
           <span className={cx("task-status-pill", pillClass(meta.tone))}>
             {meta.label}
           </span>
+          {renderPRPill(item.task.pr)}
           <span
             className={cx(
               "task-card-owner",

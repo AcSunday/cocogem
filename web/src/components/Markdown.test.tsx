@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Markdown, type MentionMember } from "./Markdown";
+import type { Source } from "../api/client";
 
 afterEach(() => {
   cleanup();
@@ -144,6 +145,233 @@ it("mentions render once inside nested bold and list items", () => {
   expect(container.querySelector('strong span[tabindex="0"]')).toHaveTextContent(
     "@布偶猫",
   );
+});
+
+it("renders a plain-text image filename as a lifted block image while preserving sentence readability", () => {
+  const openedImages: Array<{ src: string; title: string; sourceId?: string }> = [];
+  const source: Source = {
+    id: "src-plain-img",
+    workspace_id: "ws-1",
+    thread_id: "th-1",
+    run_id: "run-1",
+    kind: "image",
+    title: "result.png",
+    url: "",
+    path: "/repo/worktree/captures/result.png",
+    start_line: 0,
+    end_line: 0,
+    sha256: "",
+    content: "",
+    truncated: false,
+    captured_at: "2026-11-30T00:00:00Z",
+    media_type: "image/png",
+  };
+  const { container } = render(
+    <Markdown
+      threadID="th-1"
+      sources={[source]}
+      onOpenImage={(img) => openedImages.push(img)}
+      onOpenFile={() => {}}
+      text="如图 captures/result.png 所示，按钮已对齐。"
+    />,
+  );
+  // Original sentence and file link stay intact in the paragraph.
+  const paragraph = container.querySelector("p");
+  expect(paragraph).not.toBeNull();
+  expect(paragraph).toHaveTextContent("如图 captures/result.png 所示，按钮已对齐。");
+  expect(paragraph?.querySelector("img")).toBeNull();
+  // Lifted image card sits in the sibling gallery block immediately below.
+  const gallery = paragraph?.nextElementSibling;
+  expect(gallery?.tagName).toBe("DIV");
+  const img = gallery?.querySelector("img");
+  expect(img).not.toBeNull();
+  expect(img).toHaveAttribute("alt", "captures/result.png");
+  expect(img).toHaveAttribute(
+    "src",
+    "/api/v1/sources/src-plain-img/original?inline=1",
+  );
+  fireEvent.click(img!.closest("button")!);
+  expect(openedImages).toHaveLength(1);
+  expect(openedImages[0]?.title).toContain("result.png");
+  expect(openedImages[0]?.sourceId).toBe("src-plain-img");
+});
+
+it("only inlines plain-text image paths that match real sources and leaves missing paths intact", () => {
+  const source: Source = {
+    id: "src-real",
+    workspace_id: "ws-1",
+    thread_id: "th-1",
+    run_id: "run-1",
+    kind: "image",
+    title: "standalone.png",
+    url: "",
+    path: "/repo/captures/standalone.png",
+    start_line: 0,
+    end_line: 0,
+    sha256: "",
+    content: "",
+    truncated: false,
+    captured_at: "2026-11-30T00:00:00Z",
+    media_type: "image/png",
+  };
+  const { container } = render(
+    <Markdown
+      threadID="th-1"
+      sources={[source]}
+      onOpenImage={() => {}}
+      onOpenFile={() => {}}
+      text="未捕获路径 assets/missing_logo.png 不应伪造破损图；真实图 standalone.png 正常内联。"
+    />,
+  );
+  const imgs = container.querySelectorAll("img");
+  expect(imgs).toHaveLength(1);
+  expect(imgs[0]).toHaveAttribute(
+    "src",
+    "/api/v1/sources/src-real/original?inline=1",
+  );
+  expect(
+    screen.getByRole("button", { name: "assets/missing_logo.png" }),
+  ).toBeInTheDocument();
+});
+
+it("lifts backtick paths, preview_page source IDs, and numbered refs inside lists while skipping code blocks and links, and deduplicates", () => {
+  const sBacktick: Source = {
+    id: "src-bt",
+    workspace_id: "ws-1",
+    thread_id: "th-1",
+    run_id: "run-1",
+    kind: "image",
+    title: "backtick_shot.png",
+    url: "",
+    path: "/repo/captures/backtick_shot.png",
+    start_line: 0,
+    end_line: 0,
+    sha256: "",
+    content: "",
+    truncated: false,
+    captured_at: "2026-11-30T00:00:00Z",
+    media_type: "image/png",
+  };
+  const sPreview: Source = {
+    ...sBacktick,
+    id: "src-preview-1",
+    title: "页面预览 首页",
+    path: "",
+  };
+  const sFenceOnly: Source = {
+    ...sBacktick,
+    id: "src-fence",
+    title: "fence_only.png",
+    path: "captures/fence_only.png",
+  };
+  const sLinkOnly: Source = {
+    ...sBacktick,
+    id: "src-link",
+    title: "link_only.png",
+    path: "captures/link_only.png",
+  };
+  const { container } = render(
+    <Markdown
+      threadID="th-1"
+      sources={[sBacktick, sPreview, sFenceOnly, sLinkOnly]}
+      visualSources={[sBacktick, sPreview, sFenceOnly, sLinkOnly]}
+      onOpenImage={() => {}}
+      onOpenFile={() => {}}
+      text={[
+        "- 反引号路径 `captures/backtick_shot.png` 重复提及 captures/backtick_shot.png 与 图1",
+        "- 预览截图 source `src-preview-1`",
+        "",
+        "链接 [查看](captures/link_only.png) 与 [captures/link_only.png](https://example.com) 不内联。",
+        "",
+        "```",
+        "captures/fence_only.png",
+        "![示例](captures/fence_only.png)",
+        "```",
+      ].join("\n")}
+    />,
+  );
+  const imgs = [...container.querySelectorAll("img")];
+  expect(imgs.map((el) => el.getAttribute("src"))).toEqual([
+    "/api/v1/sources/src-bt/original?inline=1",
+    "/api/v1/sources/src-preview-1/original?inline=1",
+  ]);
+  // Code chips remain intact in the list items.
+  const listItems = container.querySelectorAll("li");
+  expect(listItems[0]).toHaveTextContent("captures/backtick_shot.png");
+  expect(listItems[0]?.querySelector("img")).toHaveAttribute(
+    "src",
+    "/api/v1/sources/src-bt/original?inline=1",
+  );
+  expect(listItems[1]?.querySelector("code")).toHaveTextContent("src-preview-1");
+  expect(listItems[1]?.querySelector("img")).toHaveAttribute(
+    "src",
+    "/api/v1/sources/src-preview-1/original?inline=1",
+  );
+});
+
+it("does not duplicate an image already rendered via explicit markdown syntax", () => {
+  const source: Source = {
+    id: "src-dedup",
+    workspace_id: "ws-1",
+    thread_id: "th-1",
+    run_id: "run-1",
+    kind: "image",
+    title: "home.png",
+    url: "",
+    path: "/repo/captures/home.png",
+    start_line: 0,
+    end_line: 0,
+    sha256: "",
+    content: "",
+    truncated: false,
+    captured_at: "2026-11-30T00:00:00Z",
+    media_type: "image/png",
+  };
+  const { container } = render(
+    <Markdown
+      threadID="th-1"
+      sources={[source]}
+      visualSources={[source]}
+      onOpenImage={() => {}}
+      text={"说明 captures/home.png 与 图1：\n\n![首页](captures/home.png)"}
+    />,
+  );
+  const imgs = container.querySelectorAll("img");
+  expect(imgs).toHaveLength(1);
+  expect(imgs[0]).toHaveAttribute("alt", "首页");
+});
+
+it("does not render plain-text image filename as inline image when onOpenImage is absent", () => {
+  const source: Source = {
+    id: "src-plain-img2",
+    workspace_id: "ws-1",
+    thread_id: "th-1",
+    run_id: "run-1",
+    kind: "image",
+    title: "shot.png",
+    url: "",
+    path: "captures/shot.png",
+    start_line: 0,
+    end_line: 0,
+    sha256: "",
+    content: "",
+    truncated: false,
+    captured_at: "2026-11-30T00:00:00Z",
+    media_type: "image/png",
+  };
+  render(
+    <Markdown
+      threadID="th-1"
+      sources={[source]}
+      onOpenFile={() => {}}
+      text="执行结果如下：captures/shot.png"
+    />,
+  );
+  // Without onOpenImage, image inline is off; path rendered as file link button.
+  expect(screen.queryByAltText("captures/shot.png")).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "captures/shot.png" }),
+  ).toBeInTheDocument();
 });
 
 it("parses file links, inline code paths, and local markdown images without breaking URLs or times", () => {

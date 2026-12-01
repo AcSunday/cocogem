@@ -1552,3 +1552,113 @@ it("keeps source run messages before retry messages even when source steps are n
   ]);
 });
 
+it("pre-tool streaming narration renders inside the process activity block once a tool call arrives", () => {
+  // Once the first tool_started arrives, projectToolActivity builds a
+  // preToolTextPrefix from the latest message_delta snapshot and moves that
+  // text into a narration step inside the tool-activity block. This test
+  // verifies that the narration text is visible inside the activity block.
+  const events: Event[] = [
+    toolEvent(2, "message_delta", {
+      message_id: "reply",
+      mode: "snapshot",
+      message: {
+        ...message("reply", "先看一下日志文件。"),
+        status: "processing",
+      },
+    }),
+    toolEvent(3, "tool_started", {
+      tool_call_id: "c1",
+      name: "read_file",
+      input: { path: "app.log" },
+    }),
+    toolEvent(4, "tool_finished", {
+      tool_call_id: "c1",
+      name: "read_file",
+      status: "ok",
+      output: "2026-11-30 error: timeout",
+    }),
+  ];
+  render(
+    <RunSegment
+      {...props}
+      run={{ ...baseRun, status: "running" }}
+      steps={[{ ...step, status: "running" }]}
+      messages={[
+        {
+          ...message("reply", "先看一下日志文件。"),
+          status: "processing",
+        },
+      ]}
+      events={events}
+    />,
+  );
+
+  // The narration text must be present and visible inside the tool-activity block.
+  const activityBlock = screen.getByTestId("tool-activity");
+  expect(within(activityBlock).getByText("先看一下日志文件。")).toBeVisible();
+
+  // The narration item should carry data-process-kind="narration".
+  const narrationItem = within(activityBlock)
+    .getAllByRole("listitem")
+    .find((item) => item.getAttribute("data-process-kind") === "narration");
+  expect(narrationItem).toBeDefined();
+  expect(narrationItem!.textContent).toContain("先看一下日志文件。");
+});
+
+it("process list renders an ordered-list element that acts as the scrollable container for many steps", () => {
+  const events: Event[] = [
+    toolEvent(1, "thinking_delta", {
+      attempt_id: "a1",
+      block_id: "b1",
+      text: "第一段思考",
+    }),
+    toolEvent(2, "tool_started", {
+      tool_call_id: "t1",
+      name: "read_file",
+      input: { path: "a.ts" },
+    }),
+    toolEvent(3, "tool_finished", {
+      tool_call_id: "t1",
+      name: "read_file",
+      status: "ok",
+      output: "content-a",
+    }),
+    toolEvent(4, "thinking_delta", {
+      attempt_id: "a1",
+      block_id: "b2",
+      text: "第二段思考",
+    }),
+    toolEvent(5, "tool_started", {
+      tool_call_id: "t2",
+      name: "read_file",
+      input: { path: "b.ts" },
+    }),
+    toolEvent(6, "tool_finished", {
+      tool_call_id: "t2",
+      name: "read_file",
+      status: "ok",
+      output: "content-b",
+    }),
+  ];
+  render(
+    <RunSegment
+      {...props}
+      run={{ ...baseRun, status: "running" }}
+      steps={[{ ...step, status: "running" }]}
+      messages={[{ ...message("reply", ""), status: "processing" }]}
+      events={events}
+    />,
+  );
+
+  // The expanded process block must contain an ordered list — the scrollable
+  // container that limits max-height and enables internal scroll.
+  const activityBlock = screen.getByTestId("tool-activity");
+  const list = within(activityBlock).getByRole("list");
+  expect(list.tagName).toBe("OL");
+
+  // All step items must be inside that single list element.
+  const items = within(list).getAllByRole("listitem");
+  // 2 thinking + 2 tool = 4 items
+  expect(items.length).toBe(4);
+});
+

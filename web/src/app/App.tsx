@@ -40,7 +40,6 @@ import { AuthScreen } from "../components/AuthScreen";
 import type { Appearance } from "../components/AppearanceSelect";
 import { Avatar } from "../components/Avatar";
 import { BrandLogo } from "../components/BrandLogo";
-import { CandidateBar } from "../components/CandidateBar";
 import { Composer, type ComposerAttachment } from "../components/Composer";
 import { ContextPanel, type PanelTab } from "../components/ContextPanel";
 import { Icon } from "../components/Icon";
@@ -305,6 +304,42 @@ function WorkspaceApp({
       setPanelOpen(false);
     }
   }, [taskID, threadID, projectView]);
+  const activeCandidates = !taskID && threadID ? candidates : [];
+  const pendingChangedFiles = activeCandidates.reduce(
+    (sum, item) => sum + (item.verification.changed_paths?.length ?? 0),
+    0,
+  );
+  const pendingCandidateTone = activeCandidates.some(
+    (item) => item.verification.state === "unverified_mutation",
+  )
+    ? "warn"
+    : activeCandidates.some((item) => item.verification.state === "verified")
+      ? "verified"
+      : "muted";
+  const candidateSignature =
+    activeCandidates.length > 0
+      ? `${threadID}:${activeCandidates
+          .map((item) => item.execution.id)
+          .sort()
+          .join(",")}`
+      : "";
+  const autoOpenedCandidateKey = useRef("");
+  useLayoutEffect(() => {
+    if (!candidateSignature) {
+      autoOpenedCandidateKey.current = "";
+      return;
+    }
+    if (autoOpenedCandidateKey.current === candidateSignature) return;
+    autoOpenedCandidateKey.current = candidateSignature;
+    setTab("changes");
+    const compactViewport =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(max-width: 900px)").matches;
+    if (!compactViewport) {
+      setPanelOpen(true);
+    }
+  }, [candidateSignature]);
   const follows = useRef(true);
   const currentThread = useRef(threadID);
   const currentWorkspace = useRef(workspaceID);
@@ -448,8 +483,6 @@ function WorkspaceApp({
       task = "",
       view?: ProjectView,
     ) => {
-    setNavOpen(false);
-    setPanelOpen(false);
     const nextView = view ?? (task ? "tasks" : "home");
     // Re-selecting the current destination must not clear the loaded view:
     // none of the thread effects would rerun for the same thread id.
@@ -458,8 +491,12 @@ function WorkspaceApp({
       th === currentThread.current &&
       task === currentTask.current &&
       nextView === currentProjectView.current
-    )
+    ) {
+      setNavOpen(false);
       return;
+    }
+    setNavOpen(false);
+    setPanelOpen(false);
     setPendingRequest(pendingSubmission.current.has(th));
     setSteeringReceipt("");
     setPlanOnly(false);
@@ -1670,6 +1707,40 @@ function WorkspaceApp({
                     `${agents.length} member${agents.length === 1 ? "" : "s"}`,
                   )}
                 </button>
+                {activeCandidates.length > 0 && (
+                  <button
+                    type="button"
+                    className={cx("changes-trigger")}
+                    id="changes-toggle"
+                    data-active={panelOpen && tab === "changes" ? "true" : undefined}
+                    aria-label={
+                      panelOpen && tab === "changes"
+                        ? t("收起变更面板", "Close changes panel")
+                        : t("查看变更文件", "View changed files")
+                    }
+                    aria-expanded={panelOpen && tab === "changes"}
+                    aria-controls="collaboration-panel"
+                    onClick={() => {
+                      if (panelOpen && tab === "changes") {
+                        setPanelOpen(false);
+                      } else {
+                        setTab("changes");
+                        setPanelOpen(true);
+                      }
+                    }}
+                  >
+                    <span
+                      className={cx("changes-trigger-dot")}
+                      data-tone={pendingCandidateTone}
+                      aria-hidden="true"
+                    />
+                    <Icon name="diff" size={14} />
+                    <span>{t("变更", "Changes")}</span>
+                    <span className={cx("changes-trigger-count")}>
+                      {pendingChangedFiles || activeCandidates.length}
+                    </span>
+                  </button>
+                )}
                 <button
                   className={cx("ghost panel-toggle")}
                   id="context-toggle"
@@ -1727,6 +1798,8 @@ function WorkspaceApp({
                     agents={agents}
                     globalAgents={globalAgents}
                     workspaceName={workspace?.name}
+                    autoApplyOnAccept={settings?.auto_apply_on_accept ?? true}
+                    autoCommitOnAccept={settings?.auto_commit_on_accept ?? true}
                     onOpenThread={(id) => navigate(workspaceID, id)}
                     onOpenTask={(id) => navigate(workspaceID, "", true, id)}
                     onBack={() => navigate(workspaceID, "", true, "", "tasks")}
@@ -1994,58 +2067,6 @@ function WorkspaceApp({
                 </button>
               </div>
             )}
-            {!taskID && threadID && (
-              <CandidateBar
-                items={candidates}
-                locked={!!active || busy}
-                onApply={async (item) => {
-                  await applyCandidate(threadID, item.execution.id);
-                  const count = item.verification.changed_paths?.length ?? 0;
-                  setCandidateNotice(
-                    count > 0
-                      ? t(
-                          `已将 ${count} 个变更文件应用到项目目录。`,
-                          `Applied ${count} changed file(s) to the project directory.`,
-                        )
-                      : t(
-                          "已将候选变更应用到项目目录。",
-                          "Applied candidate changes to the project directory.",
-                        ),
-                  );
-                  // The server settled this candidate; drop it locally before a
-                  // quiet refresh so a slow reload never re-offers applied work.
-                  setCandidates((current) =>
-                    current.filter(
-                      (entry) => entry.execution.id !== item.execution.id,
-                    ),
-                  );
-                  void refreshThread(threadID).catch((error) =>
-                    setError(errorText(error)),
-                  );
-                }}
-                onDiscard={async (item) => {
-                  await discardCandidate(threadID, item.execution.id);
-                  setCandidateNotice(
-                    t(
-                      "已丢弃候选变更，项目目录保持不变。",
-                      "Discarded candidate changes; your project directory is unchanged.",
-                    ),
-                  );
-                  setCandidates((current) =>
-                    current.filter(
-                      (entry) => entry.execution.id !== item.execution.id,
-                    ),
-                  );
-                  void refreshThread(threadID).catch((error) =>
-                    setError(errorText(error)),
-                  );
-                }}
-                onDiff={(item) => candidateDiff(threadID, item.execution.id)}
-                onExportBranch={(item) =>
-                  exportCandidateBranch(threadID, item.execution.id)
-                }
-              />
-            )}
             {!taskID && (threadID || projectView === "home") && (
               <Composer
               agents={threadID ? threadMembers : available}
@@ -2154,6 +2175,74 @@ function WorkspaceApp({
               setArtifact(item);
               setModal({ kind: "artifact" });
             }}
+            candidates={activeCandidates}
+            candidateLocked={!!active || busy}
+            onApplyCandidate={async (item) => {
+              await applyCandidate(threadID, item.execution.id);
+              const count = item.verification.changed_paths?.length ?? 0;
+              setCandidateNotice(
+                count > 0
+                  ? t(
+                      `已将 ${count} 个变更文件应用到项目目录。`,
+                      `Applied ${count} changed file(s) to the project directory.`,
+                    )
+                  : t(
+                      "已将候选变更应用到项目目录。",
+                      "Applied candidate changes to the project directory.",
+                    ),
+              );
+              // The server settled this candidate; drop it locally before a
+              // quiet refresh so a slow reload never re-offers applied work.
+              const willBeEmpty =
+                candidates.filter(
+                  (entry) => entry.execution.id !== item.execution.id,
+                ).length === 0;
+              setCandidates((current) =>
+                current.filter(
+                  (entry) => entry.execution.id !== item.execution.id,
+                ),
+              );
+              if (willBeEmpty && tab === "changes") {
+                if ((view?.sources ?? []).length === 0 && artifacts.length === 0) {
+                  setPanelOpen(false);
+                }
+                setTab(artifacts.length > 0 ? "artifacts" : "sources");
+              }
+              void refreshThread(threadID).catch((error) =>
+                setError(errorText(error)),
+              );
+            }}
+            onDiscardCandidate={async (item) => {
+              await discardCandidate(threadID, item.execution.id);
+              setCandidateNotice(
+                t(
+                  "已丢弃候选变更，项目目录保持不变。",
+                  "Discarded candidate changes; your project directory is unchanged.",
+                ),
+              );
+              const willBeEmpty =
+                candidates.filter(
+                  (entry) => entry.execution.id !== item.execution.id,
+                ).length === 0;
+              setCandidates((current) =>
+                current.filter(
+                  (entry) => entry.execution.id !== item.execution.id,
+                ),
+              );
+              if (willBeEmpty && tab === "changes") {
+                if ((view?.sources ?? []).length === 0 && artifacts.length === 0) {
+                  setPanelOpen(false);
+                }
+                setTab(artifacts.length > 0 ? "artifacts" : "sources");
+              }
+              void refreshThread(threadID).catch((error) =>
+                setError(errorText(error)),
+              );
+            }}
+            onDiffCandidate={(item) => candidateDiff(threadID, item.execution.id)}
+            onExportCandidateBranch={(item) =>
+              exportCandidateBranch(threadID, item.execution.id)
+            }
           />
         </div>
       </section>

@@ -691,7 +691,7 @@ export function Composer({
               />
             </label>
           )}
-          {active && (
+          {active && !draft.trim() ? (
             <button
               type="button"
               className={cx("stop composer-send")}
@@ -711,28 +711,29 @@ export function Composer({
             >
               <Icon name="stop_filled" size={14} />
             </button>
+          ) : (
+            <button
+              className={cx("primary composer-send")}
+              type="submit"
+              aria-label={
+                busy
+                  ? t("正在提交", "Submitting")
+                  : active
+                    ? t("保存补充", "Save supplement")
+                    : t("发送", "Send")
+              }
+              title={
+                busy
+                  ? t("正在提交…", "Submitting…")
+                  : active
+                    ? t("保存补充 · Enter", "Save supplement · Enter")
+                    : t("发送 · Enter", "Send · Enter")
+              }
+              disabled={!canSend}
+            >
+              <Icon name="send" size={16} />
+            </button>
           )}
-          <button
-            className={cx("primary composer-send")}
-            type="submit"
-            aria-label={
-              busy
-                ? t("正在提交", "Submitting")
-                : active
-                  ? t("保存补充", "Save supplement")
-                  : t("发送", "Send")
-            }
-            title={
-              busy
-                ? t("正在提交…", "Submitting…")
-                : active
-                  ? t("保存补充 · Enter", "Save supplement · Enter")
-                  : t("发送 · Enter", "Send · Enter")
-            }
-            disabled={!canSend}
-          >
-            <Icon name="send" size={16} />
-          </button>
         </div>
       </div>
       {hintOpen &&

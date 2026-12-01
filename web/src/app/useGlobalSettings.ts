@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
   isConflict,
+  type PRDeliveryPolicy,
   type Settings,
   type SettingsInput,
 } from "../api/client";
@@ -81,6 +82,26 @@ function sameFieldChanged(
     input.default_coordinator_id !== undefined &&
     base &&
     (fresh.default_coordinator_id ?? "") !== (base.default_coordinator_id ?? "")
+  )
+    return true;
+  if (
+    input.auto_apply_on_accept !== undefined &&
+    base &&
+    (fresh.auto_apply_on_accept ?? true) !== (base.auto_apply_on_accept ?? true)
+  )
+    return true;
+  if (
+    input.auto_commit_on_accept !== undefined &&
+    base &&
+    (fresh.auto_commit_on_accept ?? true) !==
+      (base.auto_commit_on_accept ?? true)
+  )
+    return true;
+  if (
+    input.pr_delivery_policy &&
+    base &&
+    JSON.stringify(normalizePRDeliveryPolicy(fresh.pr_delivery_policy)) !==
+      JSON.stringify(normalizePRDeliveryPolicy(base.pr_delivery_policy))
   )
     return true;
   return false;
@@ -347,6 +368,38 @@ export function executionModeOf(settings?: Settings): ExecutionMode {
 
 export const BUDGET_POLICY_VERSION = 2;
 export const RUNTIME_POLICY_VERSION = 1;
+
+export const defaultPRDeliveryPolicy: PRDeliveryPolicy = {
+  auto_push_on_qa_pass: false,
+  pr_draft: true,
+  on_accept_action: "mark_complete_only",
+  merge_strategy: "squash",
+};
+
+export function normalizePRDeliveryPolicy(
+  policy?: Partial<PRDeliveryPolicy> | null,
+): PRDeliveryPolicy {
+  const onAccept =
+    policy?.on_accept_action === "merge_pr"
+      ? "merge_pr"
+      : "mark_complete_only";
+  const strategy =
+    policy?.merge_strategy === "merge" || policy?.merge_strategy === "rebase"
+      ? policy.merge_strategy
+      : "squash";
+  return {
+    auto_push_on_qa_pass:
+      typeof policy?.auto_push_on_qa_pass === "boolean"
+        ? policy.auto_push_on_qa_pass
+        : defaultPRDeliveryPolicy.auto_push_on_qa_pass,
+    pr_draft:
+      typeof policy?.pr_draft === "boolean"
+        ? policy.pr_draft
+        : defaultPRDeliveryPolicy.pr_draft,
+    on_accept_action: onAccept,
+    merge_strategy: strategy,
+  };
+}
 
 export const defaultBudgetPolicy = {
   rework_rounds: 5,
