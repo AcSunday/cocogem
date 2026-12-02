@@ -14,32 +14,3 @@ func StandardToolCatalog() []string {
 		"write_file", "patch_file", "run_test", "run_command",
 	}
 }
-
-// StandardRoleTools projects the role capability onto the standard catalog.
-// Publishing roles need publish_artifact; every other role needs nothing beyond
-// the catalog. It never consults a legacy member array.
-func StandardRoleTools(role string) []string {
-	switch role {
-	case "coordinator", "reviewer", "final_reviewer", "qa":
-		return []string{"publish_artifact"}
-	}
-	return nil
-}
-
-// LegacyToolHistory reports whether a stored tool array differs from the standard
-// catalog. Such values are audit data only; nothing in execution reads them.
-func LegacyToolHistory(tools []string) bool {
-	if len(tools) == 0 {
-		return false
-	}
-	catalog := StandardToolCatalog()
-	if len(tools) != len(catalog) {
-		return true
-	}
-	for i, name := range catalog {
-		if tools[i] != name {
-			return true
-		}
-	}
-	return false
-}

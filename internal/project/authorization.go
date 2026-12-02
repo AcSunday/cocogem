@@ -1,15 +1,11 @@
 package project
 
 import (
-	"errors"
 	"slices"
-	"strings"
 
 	"github.com/AcSunday/cocogem/internal/store"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
-
-func grantID(workspaceID, memberID string) string { return "grant-" + workspaceID + "-" + memberID }
 
 // ExecutionPolicy is the live, global permission source used for admission.
 type ExecutionPolicy struct {
@@ -34,35 +30,10 @@ func (s *Service) CurrentPolicy(tx *store.Tx) (ExecutionPolicy, error) {
 	return policy, nil
 }
 
-type grantState struct {
-	ID       string   `json:"id"`
-	Epoch    int      `json:"epoch"`
-	Revision int      `json:"revision"`
-	Actions  []string `json:"actions"`
-}
-
-func modeGrant(ws w.Workspace, memberID, mode, source string, previous w.Grant, now string) w.Grant {
-	grant := w.Grant{ID: grantID(ws.ID, memberID), WorkspaceID: ws.ID, SubjectMemberID: memberID, Mode: mode,
-		Actions: w.ModeActions(mode), Resources: []string{"workspace:" + ws.ID}, ExternalActions: mode == w.ExecutionFullAccess,
-		SourceMessageID: source, Revision: 1, Epoch: 1, Status: "active", CreatedAt: now}
-	if previous.ID != "" {
-		grant.Revision = previous.Revision + 1
-		grant.Epoch = previous.Epoch + 1
-		grant.CreatedAt = previous.CreatedAt
-		grant.ExpiresAt = previous.ExpiresAt
-		grant.Resources = nonNil(previous.Resources)
-		if previous.Status != "active" {
-			grant.Status = previous.Status
-			grant.RevokedAt = previous.RevokedAt
-		}
-	}
-	return grant
-}
-
 // EnsureRunAuthorization freezes the task/mode action upper bound, the mode and
 // the permission epoch the Run started with. Every dispatch and admission
 // re-checks the live epoch, so a later change can only shrink this boundary.
-func (s *Service) EnsureRunAuthorization(tx *store.Tx, run *w.Run, source string) error {
+func (s *Service) EnsureRunAuthorization(tx *store.Tx, run *w.Run, _ string) error {
 	if run.TaskID == "" && !run.TaskIntake {
 		return nil
 	}
@@ -76,9 +47,6 @@ func (s *Service) EnsureRunAuthorization(tx *store.Tx, run *w.Run, source string
 		if err != nil {
 			return err
 		}
-		if task.TransferRequestID != "" {
-			return errorf("authority_revoked", "task admission is frozen while owner transfer is pending")
-		}
 		revision, err = tx.TaskRevision(task.ID, run.TaskRevision)
 		if err != nil {
 			return err
@@ -87,10 +55,6 @@ func (s *Service) EnsureRunAuthorization(tx *store.Tx, run *w.Run, source string
 		revision.AllowedActions = TaskActions(policy.Mode, run.Input)
 	} else {
 		revision.AllowedActions = []string{"read", "network", "collaborate", "publish_artifact"}
-	}
-	ws, err := tx.Workspace(run.WorkspaceID)
-	if err != nil {
-		return err
 	}
 	run.RequestedExecutionMode = policy.Mode
 	run.EffectiveExecutionMode = policy.Mode
@@ -127,26 +91,22 @@ func (s *Service) EnsureRunAuthorization(tx *store.Tx, run *w.Run, source string
 	}
 	upper := w.AuthorizedActions(ceiling, revision.AllowedActions, revision.AllowedActions, revision.AllowedActions, revision.AllowedActions)
 	run.GrantActions = upper
-	states := []grantState{}
+	memberIDs := make([]string, 0, len(run.Agents))
 	for _, member := range run.Agents {
-		id := grantID(ws.ID, member.ID)
-		grant, err := tx.Grant(id)
-		if errors.Is(err, store.ErrNotFound) {
-			grant = modeGrant(ws, member.ID, policy.Mode, source, w.Grant{}, s.now())
-			if err := tx.SaveGrant(grant); err != nil {
-				return err
-			}
-		} else if err != nil {
-			return err
-		}
-		// Legacy workspace/member grants are inert history after the migration:
-		// the workspace permission UI is gone, so a revoked or expired row must
-		// not veto a new Run of the global policy. Live authority comes from the
-		// global mode, the task/role ceiling and the conversation grants.
-		states = append(states, grantState{ID: grant.ID, Epoch: grant.Epoch, Revision: grant.Revision, Actions: w.ModeActions(policy.Mode)})
+		memberIDs = append(memberIDs, member.ID)
 	}
-	slices.SortFunc(states, func(a, b grantState) int { return strings.Compare(a.ID, b.ID) })
-	run.GrantSnapshot = Digest(states)
+	slices.Sort(memberIDs)
+	run.GrantSnapshot = Digest(struct {
+		Mode     string   `json:"mode"`
+		Epoch    int      `json:"epoch"`
+		Actions  []string `json:"actions"`
+		AgentIDs []string `json:"agent_ids"`
+	}{
+		Mode:     policy.Mode,
+		Epoch:    policy.Epoch,
+		Actions:  upper,
+		AgentIDs: memberIDs,
+	})
 	return nil
 }
 
@@ -162,17 +122,10 @@ func (s *Service) FilterAuthorizedTools(tx *store.Tx, run w.Run, memberID string
 		if err != nil {
 			return nil, err
 		}
-		if task.TransferRequestID != "" || task.Status == "paused" || task.Status == "canceled" || task.CurrentRevision != run.TaskRevision {
+		if task.Status == "paused" || task.Status == "canceled" || task.CurrentRevision != run.TaskRevision {
 			return nil, errorf("authority_revoked", "task control or revision no longer admits this step")
 		}
 	}
-	grant, err := tx.Grant(grantID(run.WorkspaceID, memberID))
-	if err != nil {
-		return nil, errorf("authority_revoked", "member grant is unavailable")
-	}
-	// The legacy grant row is audit history. Enablement and membership are the
-	// live checks; the legacy revoked/expired status no longer vetoes a step.
-	_ = grant
 	if member, err := tx.WorkspaceAgent(run.WorkspaceID, memberID); err != nil || member.Disabled {
 		return nil, errorf("authority_revoked", "member is no longer enabled in this workspace")
 	}

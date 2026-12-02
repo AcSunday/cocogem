@@ -64,22 +64,6 @@ const POSE_FRAME_INDEX: Record<CatPose, number> = {
   play: 4,
 };
 
-export function catPortraitSrc(preset: CatPreset | string): string {
-  const cat =
-    typeof preset === "string"
-      ? (getCatPreset(preset) ?? CAT_PRESETS[0])
-      : preset;
-  return PORTRAIT_MAP[cat.id];
-}
-
-export function catSpriteSheetSrc(preset: CatPreset | string): string {
-  const cat =
-    typeof preset === "string"
-      ? (getCatPreset(preset) ?? CAT_PRESETS[0])
-      : preset;
-  return SHEET_MAP[cat.id];
-}
-
 /**
  * High-craft 32-bit pixel-art portrait of one of Cocogem's 10 built-in cat
  * breeds. Shared across member avatars, picker cards and Studio crew rows.

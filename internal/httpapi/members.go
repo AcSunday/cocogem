@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
@@ -109,7 +108,7 @@ func (s *Server) initializeMembers(tx *store.Tx, workspaceID string) error {
 			continue
 		}
 		// Existing workspaces may contain different identities with the same handle.
-		if err := w.ValidateAgent(agent, selected, []string{agent.Model}, nil); err != nil {
+		if err := w.ValidateAgent(agent, selected, []string{agent.Model}); err != nil {
 			continue
 		}
 		member := w.WorkspaceMember{WorkspaceID: workspaceID, AgentID: agent.ID, Enabled: true, Revision: 1}
@@ -145,11 +144,34 @@ func (s *Server) agents(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) createGlobalAgent(rw http.ResponseWriter, r *http.Request) {
-	s.createMemberProfile(rw, r, "")
-}
-
-func (s *Server) createAgent(rw http.ResponseWriter, r *http.Request) {
-	s.createMemberProfile(rw, r, r.PathValue("id"))
+	var agent w.Agent
+	if !decodeLimit(rw, r, &agent, 1<<20) {
+		return
+	}
+	// Member tool configuration is retired input: drop it and store no grant.
+	agent.Tools = nil
+	agent.ID, agent.WorkspaceID, agent.Membership, agent.Revision = w.NewID(), "", nil, 1
+	err := s.store.Write(r.Context(), func(tx *store.Tx) error {
+		if err := w.ValidateNewAvatar(agent.Avatar); err != nil {
+			return err
+		}
+		if err := validateUniqueCatAvatar(tx, agent.Avatar, ""); err != nil {
+			return err
+		}
+		if err := s.validateExecutor(agent.Executor); err != nil {
+			return err
+		}
+		if err := w.ValidateAgent(agent, nil, s.config.Models); err != nil {
+			return err
+		}
+		if err := tx.SaveAgent(agent); err != nil {
+			return err
+		}
+		var err error
+		agent, err = tx.Agent(agent.ID)
+		return err
+	})
+	respond(rw, r, agent, err)
 }
 
 func validateUniqueCatAvatar(tx *store.Tx, avatar, excludeAgentID string) error {
@@ -173,41 +195,6 @@ func validateUniqueCatAvatar(tx *store.Tx, avatar, excludeAgentID string) error 
 		}
 	}
 	return nil
-}
-
-func (s *Server) createMemberProfile(rw http.ResponseWriter, r *http.Request, workspaceID string) {
-	var agent w.Agent
-	if !decodeLimit(rw, r, &agent, 1<<20) {
-		return
-	}
-	// Member tool configuration is retired input: drop it and store no grant.
-	agent.Tools = nil
-	agent.ID, agent.WorkspaceID, agent.Membership, agent.Revision = w.NewID(), workspaceID, nil, 1
-	err := s.store.Write(r.Context(), func(tx *store.Tx) error {
-		if err := w.ValidateNewAvatar(agent.Avatar); err != nil {
-			return err
-		}
-		if err := validateUniqueCatAvatar(tx, agent.Avatar, ""); err != nil {
-			return err
-		}
-		if err := s.validateExecutor(agent.Executor); err != nil {
-			return err
-		}
-		if err := w.ValidateAgent(agent, nil, s.config.Models, tools.AllNames); err != nil {
-			return err
-		}
-		if err := tx.SaveAgent(agent); err != nil {
-			return err
-		}
-		var err error
-		if workspaceID == "" {
-			agent, err = tx.Agent(agent.ID)
-		} else {
-			agent, err = tx.WorkspaceAgent(workspaceID, agent.ID)
-		}
-		return err
-	})
-	respond(rw, r, agent, err)
 }
 
 // revokedTools is intentionally gone: removing a member tool array entry is not a
@@ -245,7 +232,7 @@ func (s *Server) updateAgent(rw http.ResponseWriter, r *http.Request) {
 		if err := s.validateExecutor(agent.Executor); err != nil {
 			return err
 		}
-		if err := w.ValidateAgent(agent, nil, s.config.Models, tools.AllNames); err != nil {
+		if err := w.ValidateAgent(agent, nil, s.config.Models); err != nil {
 			return err
 		}
 		revoked = agent.Disabled && !old.Disabled
@@ -277,9 +264,6 @@ func (s *Server) deleteAgent(rw http.ResponseWriter, r *http.Request) {
 	}
 	respond(rw, r, DeleteReply{ID: agentID}, err)
 }
-
-// validateMemberTools is retired: membership no longer carries tool grants.
-func validateMemberTools(w.WorkspaceMember) error { return nil }
 
 func (s *Server) linkMember(rw http.ResponseWriter, r *http.Request) {
 	s.saveMember(rw, r, false)
@@ -319,9 +303,6 @@ func (s *Server) saveMember(rw http.ResponseWriter, r *http.Request, update bool
 				return err
 			}
 			member.Revision = 1
-		}
-		if err := validateMemberTools(member); err != nil {
-			return err
 		}
 		if err := tx.SaveMember(member); err != nil {
 			return err

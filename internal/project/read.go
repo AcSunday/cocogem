@@ -56,20 +56,3 @@ func (s *Service) Dependencies(ctx context.Context, taskID string) ([]w.TaskDepe
 	})
 	return dependencies, err
 }
-
-// Records returns the current active project-state projection.
-func (s *Service) Records(ctx context.Context, workspaceID string) ([]w.ProjectRecord, error) {
-	var records []w.ProjectRecord
-	err := s.store.Read(ctx, func(tx *store.Tx) error {
-		if _, err := tx.Workspace(workspaceID); err != nil {
-			return err
-		}
-		all, err := tx.ProjectRecords(workspaceID)
-		if err != nil {
-			return err
-		}
-		records = currentRecords(all)
-		return nil
-	})
-	return records, err
-}

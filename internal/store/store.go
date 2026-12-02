@@ -579,8 +579,6 @@ func (t *Tx) DeleteThread(id string) error {
 		"DELETE FROM tool_invocation_admissions WHERE run_id IN (SELECT id FROM runs WHERE thread_id=?)",
 		"DELETE FROM tool_permission_requests WHERE thread_id=?",
 		"DELETE FROM conversation_grants WHERE thread_id=?",
-		"DELETE FROM delivery_receipts WHERE target_task_id IN (SELECT id FROM tasks WHERE thread_id=?) OR message_id IN (SELECT id FROM collaboration_messages WHERE sender_task_id IN (SELECT id FROM tasks WHERE thread_id=?))",
-		"DELETE FROM collaboration_messages WHERE sender_task_id IN (SELECT id FROM tasks WHERE thread_id=?) OR target_task_id IN (SELECT id FROM tasks WHERE thread_id=?)",
 		"DELETE FROM wakeups WHERE task_id IN (SELECT id FROM tasks WHERE thread_id=?)",
 		"DELETE FROM inbox_items WHERE task_id IN (SELECT id FROM tasks WHERE thread_id=?)",
 		"DELETE FROM task_action_receipts WHERE task_id IN (SELECT id FROM tasks WHERE thread_id=?)",
@@ -594,7 +592,6 @@ func (t *Tx) DeleteThread(id string) error {
 		"DELETE FROM read_receipts WHERE manifest_id IN (SELECT id FROM context_manifests WHERE task_id IN (SELECT id FROM tasks WHERE thread_id=?))",
 		"DELETE FROM context_scope_entries WHERE manifest_id IN (SELECT id FROM context_manifests WHERE task_id IN (SELECT id FROM tasks WHERE thread_id=?))",
 		"DELETE FROM context_manifests WHERE task_id IN (SELECT id FROM tasks WHERE thread_id=?)",
-		"DELETE FROM claims WHERE task_id IN (SELECT id FROM tasks WHERE thread_id=?)",
 		"DELETE FROM dataset_manifests WHERE task_id IN (SELECT id FROM tasks WHERE thread_id=?)",
 		"DELETE FROM task_revisions WHERE task_id IN (SELECT id FROM tasks WHERE thread_id=?)",
 		"DELETE FROM budget_accounts WHERE root_task_id IN (SELECT id FROM tasks WHERE thread_id=?)",
@@ -641,9 +638,6 @@ func (t *Tx) DeleteWorkspace(id string) error {
 		"DELETE FROM task_revisions WHERE task_id IN (SELECT id FROM tasks WHERE workspace_id=?)",
 		"DELETE FROM budget_accounts WHERE root_task_id IN (SELECT id FROM tasks WHERE workspace_id=?)",
 		"DELETE FROM tasks WHERE workspace_id=?",
-		"DELETE FROM grants WHERE workspace_id=?",
-		"DELETE FROM memory_records WHERE workspace_id=?",
-		"DELETE FROM project_records WHERE workspace_id=?",
 		"DELETE FROM workspace_members WHERE workspace_id=?",
 	} {
 		if err := t.exec(q, id); err != nil {

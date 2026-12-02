@@ -160,6 +160,7 @@ func (e *Engine) executeStepWith(ctx context.Context, run w.Run, step w.Step, hi
 	rt.mu.Lock()
 	publishedCopy := rt.published
 	delegatedCopy := rt.delegated
+	delegatedTaskIDs := slices.Clone(rt.delegatedTaskIDs)
 	yieldRequest := rt.yieldRequest
 	knownSources := slices.Clone(rt.sources)
 	rt.mu.Unlock()
@@ -182,6 +183,21 @@ func (e *Engine) executeStepWith(ctx context.Context, run w.Run, step w.Step, hi
 			if yieldErr == nil {
 				step.Status = "yielded"
 				step.Error = "waiting for durable predicate: " + yieldRequest.Predicate
+				return step
+			}
+			err = yieldErr
+		}
+	} else if len(delegatedTaskIDs) > 0 && err == nil {
+		if destroyErr := destroyVerify(); destroyErr != nil {
+			e.report(destroyErr)
+			err = destroyErr
+		} else {
+			yieldCtx, stopYield := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_, _, yieldErr := project.New(e.Store).YieldForSubtasks(yieldCtx, run.ID, delegatedTaskIDs)
+			stopYield()
+			if yieldErr == nil {
+				step.Status = "yielded"
+				step.Error = "waiting for delegated subtasks"
 				return step
 			}
 			err = yieldErr

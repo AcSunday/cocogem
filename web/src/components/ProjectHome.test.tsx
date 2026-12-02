@@ -61,7 +61,6 @@ const workspace = {
 it("keeps the main welcome surface and adds a small linked summary", async () => {
   request.mockResolvedValue({
     workspace,
-    records: [],
     tasks: [
       { task: { status: "active" } },
       { task: { status: "waiting" } },
@@ -101,7 +100,6 @@ it("renders no summary card or placeholder on mobile and restores it when widene
   const viewport = stubViewport(true);
   request.mockResolvedValue({
     workspace,
-    records: [],
     tasks: [{ task: { status: "active" } }],
     needs_attention: [],
   } as unknown as ProjectOverview);

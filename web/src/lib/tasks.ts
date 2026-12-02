@@ -221,6 +221,7 @@ const waitingLabelsZh: Record<string, string> = {
   question: "等待你的回答",
   external: "等待外部条件",
   dependency: "等待依赖任务",
+  subtasks: "等待子任务完成",
   environment: "等待环境",
   uncertain_effect: "等待副作用核实",
 };
@@ -232,6 +233,7 @@ const waitingLabelsEn: Record<string, string> = {
   question: "Waiting for your answer",
   external: "Waiting for external condition",
   dependency: "Waiting for dependency",
+  subtasks: "Waiting for subtasks",
   environment: "Waiting for environment",
   uncertain_effect: "Waiting for side-effect verification",
 };

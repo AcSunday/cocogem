@@ -327,16 +327,6 @@ button.info-tip-trigger:focus-visible {
   font-size: 13px;
   line-height: 1.6;
 }
-.check-label .tool-name {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.check-label .check-note {
-  color: var(--text-3);
-  font-size: 11px;
-  white-space: nowrap;
-}
 fieldset {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));

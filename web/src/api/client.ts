@@ -29,19 +29,13 @@ export type ProjectOverview = components["schemas"]["Overview"];
 export type ProjectTaskView = components["schemas"]["TaskView"];
 export type TaskBoard = components["schemas"]["TaskBoard"];
 export type UsageReport = components["schemas"]["UsageReport"];
-export type UsageTotals = components["schemas"]["UsageTotals"];
 export type UsageBucket = components["schemas"]["UsageBucket"];
 export type UsageBreakdown = components["schemas"]["UsageBreakdown"];
-export type UsageTarget = components["schemas"]["UsageTarget"];
-export type UsageEntry = components["schemas"]["UsageEntry"];
 export type StudioSnapshot = components["schemas"]["StudioSnapshot"];
-export type StudioThread = components["schemas"]["StudioThread"];
 export type StudioAgentActivity = components["schemas"]["StudioAgentActivity"];
-export type StudioRelay = components["schemas"]["StudioRelay"];
-export type StudioPermission = components["schemas"]["StudioPermission"];
 export type StudioArtifact = components["schemas"]["StudioArtifact"];
 export type UsageRange = "today" | "7d" | "30d" | "all";
-export type UsageQuery = {
+type UsageQuery = {
   range?: UsageRange;
   workspaceID?: string;
   executor?: string;
@@ -49,45 +43,27 @@ export type UsageQuery = {
   tzOffsetMinutes?: number;
 };
 export type TaskDeletion = components["schemas"]["TaskDeletion"];
-export type ProjectRecord = components["schemas"]["ProjectRecord"];
-export type BudgetPolicy = components["schemas"]["BudgetPolicy"];
-export type RuntimePolicy = components["schemas"]["RuntimePolicy"];
 export type BudgetAccount = components["schemas"]["BudgetAccount"];
-export type BudgetPolicyOverride =
-  components["schemas"]["BudgetPolicyOverride"];
 export type PRDeliveryPolicy = components["schemas"]["PRDeliveryPolicy"];
 export type PRDeliveryPolicyOverride =
   components["schemas"]["PRDeliveryPolicyOverride"];
-export type TaskPRDraft = components["schemas"]["TaskPRDraft"];
 export type TaskPRState = components["schemas"]["TaskPRState"];
 export type GitRepoInfo = components["schemas"]["GitRepoInfo"];
-export type TaskPRPushInput = components["schemas"]["TaskPRPushInput"];
-export type UpdateTaskPRDraftInput =
+type TaskPRPushInput = components["schemas"]["TaskPRPushInput"];
+type UpdateTaskPRDraftInput =
   components["schemas"]["UpdateTaskPRDraftInput"];
-export type BootstrapInput = components["schemas"]["BootstrapInput"];
 export type BootstrapReply = components["schemas"]["BootstrapReply"];
-export type InboxItem = components["schemas"]["InboxItem"];
-export type ProjectTask = components["schemas"]["Task"];
-export type TaskRevision = components["schemas"]["TaskRevision"];
 export type Question = components["schemas"]["Question"];
 export type CompletionRecord = components["schemas"]["CompletionRecord"];
-export type CriterionResult = components["schemas"]["CriterionResult"];
-export type Grant = components["schemas"]["Grant"];
-export type Claim = components["schemas"]["Claim"];
-export type DatasetManifest = components["schemas"]["DatasetManifest"];
-export type CollaborationMessage =
-  components["schemas"]["CollaborationMessage"];
-export type Wakeup = components["schemas"]["Wakeup"];
-export type TaskDeliveries = components["schemas"]["TaskDeliveries"];
 export type ToolPermissionRequest =
   components["schemas"]["ToolPermissionRequest"];
-export type PermissionRequestList =
+type PermissionRequestList =
   components["schemas"]["PermissionRequestList"];
 export type ConversationGrant = components["schemas"]["ConversationGrant"];
-export type ConversationGrantList =
+type ConversationGrantList =
   components["schemas"]["ConversationGrantList"];
-export type WorkspaceExecution = components["schemas"]["WorkspaceExecution"];
-export type CandidateVerification =
+type WorkspaceExecution = components["schemas"]["WorkspaceExecution"];
+type CandidateVerification =
   components["schemas"]["CandidateVerification"];
 /** One unapplied candidate directory and its settlement verdict. */
 export type CandidateView = {
@@ -573,28 +549,6 @@ export async function threadPermissionRequests(
   return page.items ?? [];
 }
 
-/**
- * The three-way decision. The scope always comes from the original request; a
- * retried identical submission returns the stored decision, so callers can pass
- * the request id as the idempotency key.
- */
-export async function decidePermissionRequest(
-  request: ToolPermissionRequest,
-  decision: "allow_once" | "allow_conversation" | "deny",
-  grantScope?: "file" | "directory",
-): Promise<ToolPermissionRequest> {
-  return api<ToolPermissionRequest>(
-    `/api/v1/permission-requests/${encodeURIComponent(request.id)}/decisions`,
-    "POST",
-    {
-      decision,
-      request_id: request.request_id,
-      ...(grantScope ? { grant_scope: grantScope } : {}),
-    },
-    { "If-Match": String(request.revision) },
-  );
-}
-
 export async function threadPermissionGrants(
   threadID: string,
 ): Promise<ConversationGrant[]> {
@@ -602,16 +556,6 @@ export async function threadPermissionGrants(
     `/api/v1/threads/${encodeURIComponent(threadID)}/permission-grants`,
   );
   return page.items ?? [];
-}
-
-export async function revokePermissionGrant(
-  grantID: string,
-): Promise<ConversationGrant> {
-  return api<ConversationGrant>(
-    `/api/v1/permission-grants/${encodeURIComponent(grantID)}/revoke`,
-    "POST",
-    {},
-  );
 }
 
 /** Unapplied candidate directories of one conversation and their verdicts. */
@@ -674,13 +618,6 @@ export async function exportCandidateBranch(
     {},
   );
   return reply.branch ?? "";
-}
-
-/** Narrow delivery projection used by TaskDetail; never loads sources. */
-export function taskDeliveries(taskID: string): Promise<TaskDeliveries> {
-  return api<TaskDeliveries>(
-    `/api/v1/tasks/${encodeURIComponent(taskID)}/deliveries`,
-  );
 }
 
 /** Detects whether a local directory is a Git repo and its origin/base branch. */

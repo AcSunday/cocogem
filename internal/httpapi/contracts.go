@@ -75,13 +75,6 @@ type RunView struct {
 	Cursor   int64       `json:"cursor"`
 }
 
-// ContextView separates startup input, managed captures and host-delivered pages.
-type ContextView struct {
-	Manifest w.ContextManifest `json:"manifest"`
-	Appended []w.ContextItem   `json:"appended"`
-	Receipts []w.ReadReceipt   `json:"receipts"`
-}
-
 // WorkspaceInput contains only user-editable fields.
 type WorkspaceInput struct {
 	Name               string                      `json:"name"`

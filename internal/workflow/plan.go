@@ -100,13 +100,6 @@ func finalSteps(in w.RunInput, steps []w.Step) []w.Step {
 	return out
 }
 
-// RequiredArtifact reports whether success requires a validated deliverable.
-// The dynamic kernel never forces a report template; a member may publish one
-// note or research report when durable structured output adds value.
-func RequiredArtifact(step w.Step, in w.RunInput) string {
-	return ""
-}
-
 // findingStatuses is the publication contract shared by the publish_artifact
 // schema and ValidateArtifact so the visible enum cannot contradict validation.
 var findingStatuses = map[string][]string{

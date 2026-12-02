@@ -25,11 +25,6 @@ const maxSourceUploadBytes = 8 << 20
 
 func digestBytes(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
 
-// SourceImportList is the bounded, body-free attachment manager projection.
-type SourceImportList struct {
-	Items []w.SourceImport `json:"items"`
-}
-
 func sourceUploadName(name string) (string, error) {
 	name = strings.TrimSpace(path.Base(strings.ReplaceAll(name, "\\", "/")))
 	if name == "" || name == "." || !utf8.ValidString(name) || len([]rune(name)) > 240 {
@@ -155,19 +150,6 @@ func (s *Server) importSource(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(rw, 201, publicSourceImport(imported))
-}
-
-func (s *Server) sourceImports(rw http.ResponseWriter, r *http.Request) {
-	var result SourceImportList
-	err := s.store.Read(r.Context(), func(tx *store.Tx) error {
-		thread, err := tx.Thread(r.PathValue("id"))
-		if err != nil {
-			return err
-		}
-		result.Items, err = tx.SourceImportMetadata(thread.ID)
-		return err
-	})
-	respond(rw, r, result, err)
 }
 
 func (s *Server) sourceOriginal(rw http.ResponseWriter, r *http.Request) {

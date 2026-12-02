@@ -37,6 +37,10 @@ func TestAnalyzeCSVProjectToolUsesHostBoundAttempt(t *testing.T) {
 	found := false
 	for _, tool := range tools {
 		found = found || tool.Name == "analyze_csv"
+		switch tool.Name {
+		case "save_claim", "save_memory", "send_task_message", "yield_run", "save_dataset":
+			t.Fatalf("retired M3 tool %q was still exposed by projectTools", tool.Name)
+		}
 	}
 	if !found {
 		t.Fatal("publish_artifact run was not offered analyze_csv")
@@ -53,37 +57,15 @@ func TestAnalyzeCSVProjectToolUsesHostBoundAttempt(t *testing.T) {
 	}
 	session := w.ExecutionSession{
 		ID: "workflow-csv-session", TaskID: created.Task.ID, MemberID: step.AgentID, Status: "fresh_only",
-		ExposedRefs: []string{}, CreatedAt: w.Now(), UpdatedAt: w.Now(),
+		VisibilityEpoch: 1, ExposedRefs: []string{}, CreatedAt: w.Now(), UpdatedAt: w.Now(),
 	}
 	emptyExposureDigest := sha256.Sum256([]byte(""))
 	session.ExposureDigest = hex.EncodeToString(emptyExposureDigest[:])
-	if err := db.Read(t.Context(), func(tx *store.Tx) error {
-		grants, err := tx.Grants(run.WorkspaceID)
-		if err != nil {
-			return err
-		}
-		for _, grant := range grants {
-			if grant.SubjectMemberID == step.AgentID && grant.Status == "active" {
-				session.VisibilityEpoch = max(session.VisibilityEpoch, grant.Epoch)
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveRun(run); err != nil {
 			return err
 		}
 		if err := tx.SaveSource(source); err != nil {
-			return err
-		}
-		grant, err := tx.Grant("grant-" + run.WorkspaceID + "-" + step.AgentID)
-		if err != nil {
-			return err
-		}
-		grant.Actions = append(slices.Clone(grant.Actions), "publish_artifact")
-		if err := tx.SaveGrant(grant); err != nil {
 			return err
 		}
 		return tx.SaveSession(session)

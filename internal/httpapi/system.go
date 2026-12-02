@@ -50,13 +50,6 @@ func (s *Server) system(rw http.ResponseWriter, r *http.Request) {
 		"history_messages":       runtimePolicy.HistoryMessages,
 		"history_tokens":         runtimePolicy.HistoryTokens,
 	}
-	for key, value := range s.config.Limits {
-		// tool_calls is retired; an older overlay must not advertise it again.
-		if key == "tool_calls" {
-			continue
-		}
-		limits[key] = value
-	}
 	executorCopy := append([]ExecutorInfo{}, executors...)
 	for i := range executorCopy {
 		for key := range verified {

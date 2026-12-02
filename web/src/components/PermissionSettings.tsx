@@ -1,12 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import type { ToolPermissionRequest } from "../api/client";
 import { t, useLanguage } from "../lib/i18n";
 import { errorText } from "../lib/presentation";
-import {
-  ConversationGrants,
-  type PermissionDecisionKind,
-  submitPermissionDecision,
-} from "./PermissionDecision";
+import { ConversationGrants } from "./PermissionDecision";
 import {
   BUDGET_POLICY_VERSION,
   budgetFieldConfigs,
@@ -31,16 +26,6 @@ import { InfoTip } from "./InfoTip";
 import { ToggleSwitch } from "./ToggleSwitch";
 
 const cx = scoped(base, controls, panels, settingsStyles);
-
-/** One-line user-facing boundary per mode; never shows epoch/grant internals. */
-export const modeSummaries: Record<ExecutionMode, string> = {
-  get workspace_autonomous() {
-    return executionModes[0].summary;
-  },
-  get full_access() {
-    return executionModes[1].summary;
-  },
-};
 
 /**
  * Settings → 权限. This is an independent category beside 成员/协作/外观 and
@@ -186,7 +171,7 @@ export function PermissionSettings({
  * taskless multi-member runs; each root task keeps its own ledger and can also
  * be adjusted on demand from Task Details.
  */
-export type BudgetPolicyValue = BudgetPolicyFormValue;
+type BudgetPolicyValue = BudgetPolicyFormValue;
 
 /** Shared 7-field grouped budget editor with per-field Unlimited toggles. */
 export function BudgetPolicyFields({
@@ -388,20 +373,4 @@ export function CollaborationBudget({
       </section>
     </form>
   );
-}
-
-/** The revoke path for a still-visible permission card needs the same error text. */
-export function decisionErrorText(failure: unknown) {
-  return errorText(failure);
-}
-
-/**
- * Decide one pending request. Kept here so the App and the Settings page can
- * share the exact same HTTP semantics.
- */
-export async function decidePending(
-  request: ToolPermissionRequest,
-  decision: PermissionDecisionKind,
-) {
-  return submitPermissionDecision(request, decision);
 }

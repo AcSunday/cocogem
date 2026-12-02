@@ -208,7 +208,7 @@ func TestQueuedSubmissionRecordsExplicitDelivery(t *testing.T) {
 	if len(artifacts.Items) != 0 {
 		t.Fatalf("a canceled new run exposed its draft: %+v", artifacts.Items)
 	}
-	exact := api.call("GET", "/api/v1/artifacts/"+draft.ID+"/versions/1", nil, nil, 200, nil)
+	exact := api.call("GET", "/api/v1/artifacts/"+draft.ID+"/versions/1/export", nil, nil, 200, nil)
 	if !bytes.Contains(exact, []byte(draft.Body)) {
 		t.Fatalf("the draft is no longer traceable by exact version: %s", exact)
 	}
@@ -306,14 +306,13 @@ func TestThreadArtifactsFollowRunDelivery(t *testing.T) {
 		}
 	}
 	// Drafts and superseded versions remain reachable by exact id/version.
-	var first w.Artifact
-	api.call("GET", "/api/v1/artifacts/artifact-final/versions/1", nil, nil, 200, &first)
-	if first.Body != "superseded version" {
-		t.Fatalf("exact version endpoint = %+v", first)
+	supersededExport := api.call("GET", "/api/v1/artifacts/artifact-final/versions/1/export", nil, nil, 200, nil)
+	if !bytes.Contains(supersededExport, []byte("superseded version")) {
+		t.Fatalf("exact version endpoint = %s", supersededExport)
 	}
-	api.call("GET", "/api/v1/artifacts/artifact-running/versions/1", nil, nil, 200, &first)
-	if first.Body != "running draft" {
-		t.Fatalf("running draft exact version = %+v", first)
+	draftExport := api.call("GET", "/api/v1/artifacts/artifact-running/versions/1/export", nil, nil, 200, nil)
+	if !bytes.Contains(draftExport, []byte("running draft")) {
+		t.Fatalf("running draft exact version = %s", draftExport)
 	}
 
 	runBody := api.call("GET", "/api/v1/runs/run-succeeded", nil, nil, 200, nil)

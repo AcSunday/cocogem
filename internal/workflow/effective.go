@@ -6,12 +6,6 @@ import (
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-// effectiveInput is the plan input a run executes. The dynamic kernel has no
-// persisted method selection, so the immutable user input is authoritative.
-func effectiveInput(run w.Run) w.RunInput {
-	return run.Input
-}
-
 // planningRoot reports whether this step is the coordinator's root step of a run
 // with no explicit recipients: the step that may organise follow-up work.
 func planningRoot(run w.Run, step w.Step) bool {

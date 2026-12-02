@@ -88,9 +88,6 @@ func TestLongTaskLimitsAreConfigurable(t *testing.T) {
 	if _, err := loadLimits(); err == nil {
 		t.Fatal("invalid stall action accepted")
 	}
-	if seconds := limitSeconds(workflow.DefaultLimits()); seconds["run_seconds"] != 0 || seconds["step_seconds"] != 0 || seconds["first_response_seconds"] != 600 || seconds["stall_seconds"] != 900 {
-		t.Fatalf("system limits did not reflect disabled wall-clock limits: %v", seconds)
-	}
 }
 
 func TestParallelRunConfiguration(t *testing.T) {

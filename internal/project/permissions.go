@@ -672,7 +672,7 @@ func normalizeRunRoot(run w.Run) string {
 // destination, so they are not an outside effect.
 func isLocalPublish(name string) bool {
 	switch name {
-	case "publish_artifact", "publish_file", "save_claim", "save_memory", "save_dataset", "analyze_csv":
+	case "publish_artifact", "publish_file", "analyze_csv":
 		return true
 	}
 	return false
@@ -922,14 +922,6 @@ func (s *Service) WaitForDecision(ctx context.Context, id string, interval time.
 	}
 }
 
-// CancelRunPermissionRequests settles a run's pending requests when execution
-// ends, so nothing stays actionable after its attempt is gone.
-func (s *Service) CancelRunPermissionRequests(ctx context.Context, runID string) error {
-	return s.store.Write(ctx, func(tx *store.Tx) error {
-		return s.CancelRunPermissionRequestsInTx(tx, runID)
-	})
-}
-
 // CancelRunPermissionRequestsInTx settles a run's pending requests inside the
 // caller's write transaction so run settlement and permission cancellation
 // commit atomically.
@@ -945,13 +937,6 @@ func (s *Service) CancelRunPermissionRequestsInTx(tx *store.Tx, runID string) er
 		}
 	}
 	return nil
-}
-
-// RevokeThreadGrants revokes every active grant of a thread.
-func (s *Service) RevokeThreadGrants(ctx context.Context, threadID string) error {
-	return s.store.Write(ctx, func(tx *store.Tx) error {
-		return tx.RevokeConversationGrantsForThread(threadID, s.now())
-	})
 }
 
 // grantCoversTarget finds an active conversation grant whose action level covers

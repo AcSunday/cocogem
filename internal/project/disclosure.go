@@ -12,15 +12,30 @@ import (
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
+func lookupSources(tx *store.Tx, workspaceID string, refs []string) ([]w.Source, error) {
+	sources := make([]w.Source, 0, len(refs))
+	for _, id := range refs {
+		source, err := tx.Source(id)
+		if err != nil {
+			return nil, err
+		}
+		if source.WorkspaceID != workspaceID {
+			return nil, errorf("disclosure_denied", "source belongs to another workspace")
+		}
+		sources = append(sources, source)
+	}
+	return sources, nil
+}
+
 // derivedMessageDisclosure combines explicit evidence with everything the host
 // can prove was exposed to the producing attempt. A body without refs is not a
 // clean-room declaration: the attempt/session binding is the disclosure input.
-func derivedMessageDisclosure(tx *store.Tx, sender w.Task, in SendTaskMessageInput, refs []string) (string, string, error) {
-	materials, err := claimSources(tx, sender.WorkspaceID, refs)
+func derivedMessageDisclosure(tx *store.Tx, sender w.Task, senderAttemptID string, refs []string) (string, string, error) {
+	materials, err := lookupSources(tx, sender.WorkspaceID, refs)
 	if err != nil {
 		return "", "", err
 	}
-	if in.SenderAttemptID == "" {
+	if senderAttemptID == "" {
 		// No producing attempt means this is host-submitted input, not a claim
 		// that a model-generated body had a clean room. Explicit references still
 		// constrain it; an otherwise direct user question carries no derivation.
@@ -31,10 +46,7 @@ func derivedMessageDisclosure(tx *store.Tx, sender w.Task, in SendTaskMessageInp
 		visibility, exposure := w.DisclosureForSources(materials)
 		return visibility, exposure, nil
 	}
-	if sender.TransferRequestID != "" {
-		return "", "", errorf("authority_revoked", "owner transfer freezes derived sends from the old owner")
-	}
-	attempt, err := tx.Attempt(in.SenderAttemptID)
+	attempt, err := tx.Attempt(senderAttemptID)
 	if err != nil || attempt.ExecutionSessionRef == "" {
 		return "", "", errorf("disclosure_denied", "sender attempt has no verifiable execution exposure")
 	}
@@ -187,7 +199,7 @@ func exposureMaterials(tx *store.Tx, sender w.Task, attempt w.Attempt, run w.Run
 				continue
 			}
 			materials = append(materials, source)
-		case "project", "memory", "claim", "dataset":
+		case "dataset":
 			material, ok := derivedContextMaterial(tx, sender.WorkspaceID, item)
 			if !ok {
 				unknown = true
@@ -236,7 +248,7 @@ func artifactExposureMaterials(tx *store.Tx, workspaceID, ref, expectedDigest st
 		return nil, false
 	}
 	materials := []w.Source{{ID: "artifact:" + ref, ContentDigest: expectedDigest, Visibility: artifact.Visibility, ExposureDigest: artifact.ExposureDigest}}
-	sources, err := claimSources(tx, workspaceID, artifact.SourceIDs)
+	sources, err := lookupSources(tx, workspaceID, artifact.SourceIDs)
 	if err != nil {
 		return nil, false
 	}
@@ -285,48 +297,6 @@ func derivedContextMaterial(tx *store.Tx, workspaceID string, item w.ContextItem
 	}
 	material := w.Source{ID: item.Ref, ContentDigest: item.Digest}
 	switch item.Kind {
-	case "project":
-		record, err := tx.ProjectRecord(id, revision)
-		if err != nil || record.WorkspaceID != workspaceID {
-			return w.Source{}, false
-		}
-		material.Visibility, material.ExposureDigest = record.Visibility, record.ExposureDigest
-	case "memory":
-		memories, err := tx.Memories(workspaceID)
-		if err != nil {
-			return w.Source{}, false
-		}
-		found := false
-		for _, memory := range memories {
-			if memory.ID == id && memory.Revision == revision {
-				material.Visibility, material.ExposureDigest, found = memory.Visibility, memory.ExposureDigest, true
-			}
-		}
-		if !found {
-			return w.Source{}, false
-		}
-	case "claim":
-		// ContextItem does not carry the owning task; the workspace-wide lookup
-		// below avoids trusting a model-provided task ID.
-		tasks, err := tx.Tasks(workspaceID)
-		if err != nil {
-			return w.Source{}, false
-		}
-		found := false
-		for _, task := range tasks {
-			claims, err := tx.Claims(task.ID)
-			if err != nil {
-				return w.Source{}, false
-			}
-			for _, claim := range claims {
-				if claim.ID == id && claim.Revision == revision {
-					material.Visibility, material.ExposureDigest, found = claim.Visibility, claim.ExposureDigest, true
-				}
-			}
-		}
-		if !found {
-			return w.Source{}, false
-		}
 	case "dataset":
 		tasks, err := tx.Tasks(workspaceID)
 		if err != nil {
@@ -381,9 +351,7 @@ func producerExposure(tx *store.Tx, workspaceID, taskID, attemptID string) (w.So
 	if err != nil || task.WorkspaceID != workspaceID {
 		return w.Source{}, false, errorf("disclosure_denied", "producer attempt task is outside this workspace")
 	}
-	visibility, exposure, err := derivedMessageDisclosure(tx, task, SendTaskMessageInput{
-		SenderTaskID: task.ID, SenderAttemptID: attemptID,
-	}, nil)
+	visibility, exposure, err := derivedMessageDisclosure(tx, task, attemptID, nil)
 	if err != nil {
 		return w.Source{}, false, err
 	}

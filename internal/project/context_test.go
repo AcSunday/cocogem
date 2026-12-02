@@ -19,16 +19,31 @@ func TestPrepareContextUsesOnlyCurrentRequirementsAndExactSources(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.SaveProjectRecord(t.Context(), w.ProjectRecord{ID: "runtime", WorkspaceID: th.WorkspaceID, Kind: "decision", Content: "不得新增 Redis", AcceptedBy: "user", Visibility: "project"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.SaveProjectRecord(t.Context(), w.ProjectRecord{ID: "private", WorkspaceID: th.WorkspaceID, Kind: "note", Content: "私人草稿密钥", AcceptedBy: "user", Visibility: "private"}); err != nil {
-		t.Fatal(err)
-	}
 	sourceRun := w.Run{ID: "source-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 2, Status: "succeeded", CreatedAt: w.Now(), FinishedAt: w.Now()}
 	source := w.Source{ID: "source-v1", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RunID: sourceRun.ID, Kind: "file", Content: "完整原文不在启动输入中"}
+	otherThread := w.Thread{ID: "other-thread-ctx", WorkspaceID: th.WorkspaceID, CoordinatorID: "owner", Revision: 1, UpdatedAt: w.Now()}
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		return tx.SaveThread(otherThread)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	otherTask, err := service.CreateTask(t.Context(), CreateTaskInput{
+		WorkspaceID: th.WorkspaceID, ThreadID: otherThread.ID, OwnerMemberID: "owner",
+		Goal: "unrelated task", SourceMessageID: "other-msg", AcceptedBy: "user",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateRun := w.Run{ID: "private-run", WorkspaceID: th.WorkspaceID, ThreadID: otherThread.ID, TaskID: otherTask.Task.ID, TaskRevision: 1, Status: "succeeded", CreatedAt: w.Now(), FinishedAt: w.Now()}
+	privateSource := w.Source{ID: "private-draft-source", WorkspaceID: th.WorkspaceID, ThreadID: otherThread.ID, RunID: privateRun.ID, Kind: "file", Content: "私人草稿密钥", Visibility: "private"}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.InsertRun(sourceRun, "source-run-key", "source-run-hash"); err != nil {
+			return err
+		}
+		if err := tx.InsertRun(privateRun, "private-run-key", "private-run-hash"); err != nil {
+			return err
+		}
+		if err := tx.SaveSource(privateSource); err != nil {
 			return err
 		}
 		return tx.SaveSource(source)
@@ -48,7 +63,7 @@ func TestPrepareContextUsesOnlyCurrentRequirementsAndExactSources(t *testing.T) 
 			t.Fatalf("brief omitted %q: %s", wanted, manifest.Brief)
 		}
 	}
-	for _, forbidden := range []string{"实现并验证幂等创建", "私人草稿密钥", "完整原文不在启动输入中"} {
+	for _, forbidden := range []string{"实现并验证幂等创建", "private-draft-source", "私人草稿密钥", "完整原文不在启动输入中"} {
 		if strings.Contains(manifest.Brief, forbidden) {
 			t.Fatalf("brief exposed stale/private/full content %q: %s", forbidden, manifest.Brief)
 		}

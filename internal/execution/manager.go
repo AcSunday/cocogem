@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -72,12 +71,6 @@ func New(db *store.Store, base, owner string) *Manager {
 
 // Base is the private directory holding every derived execution directory.
 func (m *Manager) Base() string { return m.base }
-
-// TaskDirectory persists task files (attachments and collected outputs) outside
-// the code tree, so an office deliverable can never pollute a candidate diff.
-func (m *Manager) TaskDirectory(taskID string) (string, error) {
-	return m.IO("task-files", taskID)
-}
 
 // IODirectory returns the per-scope file exchange area
 // ($COCOGEM_DATA_DIR/io/<thread|task>/{inputs,outputs}).
@@ -1493,54 +1486,6 @@ func copyTree(ctx context.Context, source, target string) error {
 		}
 		return copyRegularFile(path, destination, info)
 	})
-}
-
-// diffTrees lists files whose bytes differ between two directory trees.
-func diffTrees(candidate, project string) ([]string, error) {
-	deletedChange := map[string]bool{}
-	err := filepath.WalkDir(candidate, func(path string, item fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if item.IsDir() {
-			return nil
-		}
-		relative, err := filepath.Rel(candidate, path)
-		if err != nil {
-			return err
-		}
-		info, err := item.Info()
-		if err != nil || !info.Mode().IsRegular() {
-			return err
-		}
-		candidateBytes, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		projectBytes, err := os.ReadFile(filepath.Join(project, relative))
-		if err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		if string(candidateBytes) != string(projectBytes) {
-			deletedChange[relative] = true
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	// A candidate-side file copy cannot represent a deletion without a manifest.
-	out := make([]string, 0, len(deletedChange))
-	for name := range deletedChange {
-		out = append(out, name)
-	}
-	return out, nil
-}
-
-// SnapshotDigest provides a stable canonical digest for execution metadata tests.
-func SnapshotDigest(value any) string {
-	encoded, _ := json.Marshal(value)
-	return digest(string(encoded))
 }
 
 // digestFiles records each regular file's content digest so an apply can prove

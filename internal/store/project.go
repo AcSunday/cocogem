@@ -1,9 +1,6 @@
 package store
 
 import (
-	"database/sql"
-	"errors"
-
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
@@ -95,22 +92,6 @@ func (t *Tx) SaveBudgetAccount(v w.BudgetAccount, expectedRevision int) error {
 	return nil
 }
 
-// SaveProjectRecord inserts an immutable project record version.
-func (t *Tx) SaveProjectRecord(v w.ProjectRecord) error {
-	return t.exec("INSERT INTO project_records(id,workspace_id,revision,status,body) VALUES(?,?,?,?,?)", v.ID, v.WorkspaceID, v.Revision, v.Status, body(v))
-}
-
-// ProjectRecord reads an exact version.
-func (t *Tx) ProjectRecord(id string, revision int) (w.ProjectRecord, error) {
-	return get[w.ProjectRecord](t, "SELECT body FROM project_records WHERE id=? AND revision=?", id, revision)
-}
-
-// ProjectRecords lists all versions; project-state selection is deterministic in
-// the domain service and never substitutes newest for currently active blindly.
-func (t *Tx) ProjectRecords(workspaceID string) ([]w.ProjectRecord, error) {
-	return list[w.ProjectRecord](t, "SELECT body FROM project_records WHERE workspace_id=? ORDER BY id,revision", workspaceID)
-}
-
 // InsertCompletion appends an immutable completion judgment.
 func (t *Tx) InsertCompletion(v w.CompletionRecord) error {
 	return t.exec("INSERT INTO completion_records(id,task_id,task_revision,evaluation_generation,body) VALUES(?,?,?,?,?)", v.ID, v.TaskID, v.TaskRevision, v.EvaluationGeneration, body(v))
@@ -155,26 +136,6 @@ func (t *Tx) Dependencies(workspaceID string) ([]w.TaskDependency, error) {
 // SaveDependencyValidity marks revalidation without deleting the original edge.
 func (t *Tx) SaveDependencyValidity(v w.TaskDependency) error {
 	return t.exec("UPDATE task_dependencies SET body=? WHERE id=?", body(v), v.ID)
-}
-
-// SaveGrant creates or advances a persistent grant epoch.
-func (t *Tx) SaveGrant(v w.Grant) error {
-	return t.exec("INSERT INTO grants(id,workspace_id,subject_member_id,revision,epoch,status,body) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,epoch=excluded.epoch,status=excluded.status,body=excluded.body", v.ID, v.WorkspaceID, v.SubjectMemberID, v.Revision, v.Epoch, v.Status, body(v))
-}
-
-// Grant reads one authorization.
-func (t *Tx) Grant(id string) (w.Grant, error) {
-	return get[w.Grant](t, "SELECT body FROM grants WHERE id=?", id)
-}
-
-// Grants lists current and revoked grants for audit and effective-scope checks.
-func (t *Tx) Grants(workspaceID string) ([]w.Grant, error) {
-	return list[w.Grant](t, "SELECT body FROM grants WHERE workspace_id=? ORDER BY rowid", workspaceID)
-}
-
-// PendingGrants returns revocations that still require stop reconciliation.
-func (t *Tx) PendingGrants() ([]w.Grant, error) {
-	return list[w.Grant](t, "SELECT body FROM grants WHERE status IN ('revoking','revocation_uncertain') ORDER BY rowid")
 }
 
 // SaveExecution creates or updates an execution directory projection.
@@ -316,20 +277,6 @@ func (t *Tx) InsertTaskAction(v w.TaskActionReceipt) error {
 	return t.exec("INSERT INTO task_action_receipts(task_id,request_id,request_digest,body) VALUES(?,?,?,?)", v.TaskID, v.RequestID, v.RequestDigest, body(v))
 }
 
-// SaveTaskTransferReceipt advances only the two-phase transfer receipt. Other
-// control actions remain immutable after acceptance.
-func (t *Tx) SaveTaskTransferReceipt(v w.TaskActionReceipt) error {
-	result, err := t.tx.ExecContext(t.ctx, "UPDATE task_action_receipts SET body=? WHERE task_id=? AND request_id=? AND request_digest=?", body(v), v.TaskID, v.RequestID, v.RequestDigest)
-	if err != nil {
-		return err
-	}
-	updated, err := result.RowsAffected()
-	if err == nil && updated != 1 {
-		return w.ErrConflict
-	}
-	return err
-}
-
 // SaveQuestion creates or resolves a revision-bound question.
 func (t *Tx) SaveQuestion(v w.Question) error {
 	return t.exec("INSERT INTO questions(id,task_id,task_revision,status,body) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,body=excluded.body", v.ID, v.TaskID, v.TaskRevision, v.Status, body(v))
@@ -343,43 +290,6 @@ func (t *Tx) Question(id string) (w.Question, error) {
 // Questions lists open and historical questions.
 func (t *Tx) Questions(taskID string) ([]w.Question, error) {
 	return list[w.Question](t, "SELECT body FROM questions WHERE task_id=? ORDER BY rowid", taskID)
-}
-
-// SaveCollaborationMessage inserts the immutable envelope exactly once.
-func (t *Tx) SaveCollaborationMessage(v w.CollaborationMessage) error {
-	return t.exec("INSERT INTO collaboration_messages(id,sender_task_id,request_id,target_task_id,body_digest,body) VALUES(?,?,?,?,?,?)", v.ID, v.SenderTaskID, v.RequestID, v.TargetTaskID, v.BodyDigest, body(v))
-}
-
-// CollaborationMessageByRequest supports stable idempotent replies.
-func (t *Tx) CollaborationMessageByRequest(senderTaskID, requestID string) (w.CollaborationMessage, error) {
-	return get[w.CollaborationMessage](t, "SELECT body FROM collaboration_messages WHERE sender_task_id=? AND request_id=?", senderTaskID, requestID)
-}
-
-// CollaborationMessage reads one envelope.
-func (t *Tx) CollaborationMessage(id string) (w.CollaborationMessage, error) {
-	return get[w.CollaborationMessage](t, "SELECT body FROM collaboration_messages WHERE id=?", id)
-}
-
-// CollaborationMessages lists incoming or outgoing history with causal order.
-func (t *Tx) CollaborationMessages(taskID string) ([]w.CollaborationMessage, error) {
-	return list[w.CollaborationMessage](t, "SELECT body FROM collaboration_messages WHERE sender_task_id=? OR target_task_id=? ORDER BY rowid", taskID, taskID)
-}
-
-// SaveReceipt advances one recipient's delivery state.
-func (t *Tx) SaveReceipt(v w.DeliveryReceipt) error {
-	return t.exec("INSERT INTO delivery_receipts(message_id,target_task_id,status,body) VALUES(?,?,?,?) ON CONFLICT(message_id,target_task_id) DO UPDATE SET status=excluded.status,body=excluded.body", v.MessageID, v.TargetTaskID, v.Status, body(v))
-}
-
-// Receipts lists per-recipient delivery observations.
-func (t *Tx) Receipts(messageID string) ([]w.DeliveryReceipt, error) {
-	return list[w.DeliveryReceipt](t, "SELECT body FROM delivery_receipts WHERE message_id=? ORDER BY target_task_id", messageID)
-}
-
-// PendingReceiptCount applies durable per-recipient backpressure.
-func (t *Tx) PendingReceiptCount(taskID string) (int, error) {
-	var count int
-	err := t.tx.QueryRowContext(t.ctx, "SELECT COUNT(*) FROM delivery_receipts WHERE target_task_id=? AND status IN ('queued','dispatching','presented','presentation_unknown')", taskID).Scan(&count)
-	return count, err
 }
 
 // SaveWakeup creates or settles one wait generation.
@@ -411,26 +321,6 @@ func (t *Tx) SaveWakeEvent(v w.WakeEvent) error {
 
 func (t *Tx) WakeEvent(source, eventID string) (w.WakeEvent, error) {
 	return get[w.WakeEvent](t, "SELECT body FROM wake_events WHERE wake_source=? AND event_id=?", source, eventID)
-}
-
-// SaveMemory appends a versioned derived memory record.
-func (t *Tx) SaveMemory(v w.MemoryRecord) error {
-	return t.exec("INSERT INTO memory_records(id,workspace_id,revision,body) VALUES(?,?,?,?)", v.ID, v.WorkspaceID, v.Revision, body(v))
-}
-
-// Memories returns all versions for visibility-aware selection.
-func (t *Tx) Memories(workspaceID string) ([]w.MemoryRecord, error) {
-	return list[w.MemoryRecord](t, "SELECT body FROM memory_records WHERE workspace_id=? ORDER BY id,revision", workspaceID)
-}
-
-// SaveClaim appends one immutable claim revision.
-func (t *Tx) SaveClaim(v w.Claim) error {
-	return t.exec("INSERT INTO claims(id,workspace_id,task_id,revision,body) VALUES(?,?,?,?,?)", v.ID, v.WorkspaceID, v.TaskID, v.Revision, body(v))
-}
-
-// Claims lists research propositions and counterevidence.
-func (t *Tx) Claims(taskID string) ([]w.Claim, error) {
-	return list[w.Claim](t, "SELECT body FROM claims WHERE task_id=? ORDER BY id,revision", taskID)
 }
 
 // SaveDataset appends one immutable dataset manifest revision.
@@ -473,19 +363,6 @@ func nullable(value string) any {
 		return nil
 	}
 	return value
-}
-
-// isUniqueConstraint keeps persistence errors independent of driver concrete types.
-func isUniqueConstraint(err error) bool {
-	if err == nil || errors.Is(err, sql.ErrNoRows) {
-		return false
-	}
-	var sqliteError interface{ Code() int }
-	if errors.As(err, &sqliteError) {
-		code := sqliteError.Code()
-		return code == 1555 || code == 2067
-	}
-	return false
 }
 
 // TaskRuns lists every run bound to one task in creation order. It is the

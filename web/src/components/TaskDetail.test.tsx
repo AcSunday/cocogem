@@ -715,6 +715,98 @@ it("shows one 已停止 fact and retries from the exact stopped step", async () 
   ).toBe(false);
 });
 
+it("retries an unstarted skipped root step on a canceled run without calling empty-body retry", async () => {
+  const view = makeView((current) => {
+    current.task.status = "ready";
+    current.task.waiting_reason = "";
+    current.last_run_status = "canceled";
+    current.last_run_id = "run";
+    current.revision.acceptance = [];
+  });
+  const canceledRun = {
+    ...succeededRun,
+    status: "canceled",
+    delivery: undefined,
+  };
+  mockRoutes({
+    view,
+    delivery: deliveries({ runs: [canceledRun] }),
+    runDetail: {
+      run: canceledRun,
+      steps: [
+        { id: "root-step", status: "skipped", depends_on: [] },
+        { id: "child-step", status: "skipped", depends_on: ["root-step"] },
+      ],
+      attempts: [],
+      cursor: 0,
+    },
+  });
+  const user = userEvent.setup();
+  render(
+    <TaskDetail
+      taskID="task"
+      agents={[]}
+      onOpenThread={() => {}}
+      onOpenArtifact={() => {}}
+    />,
+  );
+  await screen.findByRole("heading", { name: "完成可追溯研究" });
+
+  await user.click(screen.getAllByRole("button", { name: "从停止处继续" })[0]);
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      "/api/v1/runs/run/retry",
+      "POST",
+      { step_id: "root-step" },
+      { "Idempotency-Key": expect.any(String) },
+    ),
+  );
+});
+
+it("surfaces an error and never sends an empty-body retry when no retryable step exists", async () => {
+  const view = makeView((current) => {
+    current.task.status = "ready";
+    current.task.waiting_reason = "";
+    current.last_run_status = "failed";
+    current.last_run_id = "run";
+    current.revision.acceptance = [];
+  });
+  const failedRun = {
+    ...succeededRun,
+    status: "failed",
+    delivery: undefined,
+  };
+  mockRoutes({
+    view,
+    delivery: deliveries({ runs: [failedRun] }),
+    runDetail: {
+      run: failedRun,
+      steps: [
+        { id: "child-step", status: "skipped", depends_on: ["missing-root"] },
+      ],
+      attempts: [],
+      cursor: 0,
+    },
+  });
+  const user = userEvent.setup();
+  render(
+    <TaskDetail
+      taskID="task"
+      agents={[]}
+      onOpenThread={() => {}}
+      onOpenArtifact={() => {}}
+    />,
+  );
+  await screen.findByRole("heading", { name: "完成可追溯研究" });
+
+  await user.click(screen.getAllByRole("button", { name: "从停止处继续" })[0]);
+  await screen.findByText("未找到可重试的步骤，请打开会话查看详情。");
+  const retryCalls = request.mock.calls.filter(
+    ([path]) => path === "/api/v1/runs/run/retry",
+  );
+  expect(retryCalls).toHaveLength(0);
+});
+
 it("ignores drafts, failed-run artifacts and other versions during acceptance", async () => {
   const view = makeView((current) => {
     current.last_run_status = "succeeded";

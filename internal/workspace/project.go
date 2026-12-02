@@ -264,19 +264,11 @@ type Task struct {
 	Priority             int          `json:"priority"`
 	WaitingReason        string       `json:"waiting_reason,omitempty"`
 	CurrentRunID         string       `json:"current_run_id,omitempty"`
-	PendingOwnerID       string       `json:"pending_owner_id,omitempty"`
-	TransferRequestID    string       `json:"transfer_request_id,omitempty"`
 	EvaluationGeneration int          `json:"evaluation_generation"`
 	EvaluationStatus     string       `json:"evaluation_status"`
 	PR                   *TaskPRState `json:"pr,omitempty"`
 	CreatedAt            string       `json:"created_at"`
 	UpdatedAt            string       `json:"updated_at"`
-}
-
-// ValidTaskStatus includes explicit waiting and paused states instead of
-// overloading Run failure with long-lived task state.
-func ValidTaskStatus(status string) bool {
-	return slices.Contains([]string{"draft", "ready", "active", "waiting", "paused", "completed", "canceled"}, status)
 }
 
 // CanTransitionTask is the control-plane state machine. Revalidation may reopen
@@ -295,24 +287,6 @@ func CanTransitionTask(from, to string) bool {
 		"canceled":  {},
 	}
 	return slices.Contains(transitions[from], to)
-}
-
-// ProjectRecord is one immutable version of a project goal, decision or rule.
-type ProjectRecord struct {
-	ID             string   `json:"id"`
-	WorkspaceID    string   `json:"workspace_id"`
-	Revision       int      `json:"revision"`
-	Kind           string   `json:"kind"`
-	Content        string   `json:"content"`
-	Status         string   `json:"status"`
-	Applicability  string   `json:"applicability"`
-	SourceRefs     []string `json:"source_refs"`
-	SourceMessage  string   `json:"source_message_id,omitempty"`
-	AcceptedBy     string   `json:"accepted_by"`
-	Supersedes     string   `json:"supersedes,omitempty"`
-	Visibility     string   `json:"visibility"`
-	ExposureDigest string   `json:"exposure_scope_digest"`
-	CreatedAt      string   `json:"created_at"`
 }
 
 // TaskDependency pins an exact result or follows the currently accepted one.
@@ -390,24 +364,6 @@ func (c CompletionRecord) Accepted(task Task, revision TaskRevision) bool {
 		}
 	}
 	return true
-}
-
-// Grant is a persistent authorization, independent of native CLI credentials.
-type Grant struct {
-	ID              string   `json:"id"`
-	WorkspaceID     string   `json:"workspace_id"`
-	SubjectMemberID string   `json:"subject_member_id"`
-	Mode            string   `json:"mode"`
-	Actions         []string `json:"actions"`
-	Resources       []string `json:"resources"`
-	ExternalActions bool     `json:"external_actions"`
-	SourceMessageID string   `json:"source_message_id"`
-	Revision        int      `json:"revision"`
-	Epoch           int      `json:"epoch"`
-	Status          string   `json:"status"`
-	ExpiresAt       string   `json:"expires_at,omitempty"`
-	CreatedAt       string   `json:"created_at"`
-	RevokedAt       string   `json:"revoked_at,omitempty"`
 }
 
 // AuthorizedActions computes an upper bound; environment enforcement is checked
@@ -525,25 +481,15 @@ type EffectRecord struct {
 	UpdatedAt      string `json:"updated_at"`
 }
 
-// ValidEffectStatus covers uncertain and reconciled outcomes explicitly.
-func ValidEffectStatus(status string) bool {
-	return slices.Contains([]string{"prepared", "executing", "applied", "failed_no_effect", "partial", "uncertain", "reconciled_applied", "reconciled_not_applied", "manual_resolution"}, status)
-}
-
 // TaskActionReceipt makes pause, resume, start and cancellation replay-safe.
 type TaskActionReceipt struct {
-	TaskID           string `json:"task_id"`
-	RequestID        string `json:"request_id"`
-	Action           string `json:"action"`
-	RequestDigest    string `json:"request_digest"`
-	Task             Task   `json:"task"`
-	PendingOwnerID   string `json:"pending_owner_id,omitempty"`
-	OwnerRevision    int    `json:"owner_revision,omitempty"`
-	TaskRevision     int    `json:"task_revision,omitempty"`
-	RootControlEpoch int    `json:"root_control_epoch,omitempty"`
-	ExecutionRef     string `json:"execution_ref,omitempty"`
-	CreatedAt        string `json:"created_at"`
-	UpdatedAt        string `json:"updated_at,omitempty"`
+	TaskID        string `json:"task_id"`
+	RequestID     string `json:"request_id"`
+	Action        string `json:"action"`
+	RequestDigest string `json:"request_digest"`
+	Task          Task   `json:"task"`
+	CreatedAt     string `json:"created_at"`
+	UpdatedAt     string `json:"updated_at,omitempty"`
 }
 
 // InboxItem is an idempotent steering request applied at a declared boundary.
@@ -579,46 +525,6 @@ type Question struct {
 	AnswerRef     string   `json:"answer_ref,omitempty"`
 	CreatedAt     string   `json:"created_at"`
 	ResolvedAt    string   `json:"resolved_at,omitempty"`
-}
-
-// CollaborationMessage is an immutable task-to-task envelope. Sender identity,
-// exposure and budget ownership are always host-bound.
-type CollaborationMessage struct {
-	ID                     string   `json:"id"`
-	SchemaVersion          int      `json:"schema_version"`
-	Kind                   string   `json:"kind"`
-	Body                   string   `json:"body"`
-	BodyDigest             string   `json:"body_digest"`
-	SenderTaskID           string   `json:"sender_task_id"`
-	SenderTaskRevision     int      `json:"sender_task_revision"`
-	SenderAttemptID        string   `json:"sender_attempt_id,omitempty"`
-	SenderMemberID         string   `json:"sender_member_id"`
-	TargetTaskID           string   `json:"target_task_id"`
-	ResolvedTargetMemberID string   `json:"resolved_target_member_id"`
-	TargetOwnerRevision    int      `json:"target_owner_revision"`
-	RelatedTaskRevision    int      `json:"related_task_revision,omitempty"`
-	ReplyTo                string   `json:"reply_to,omitempty"`
-	CorrelationID          string   `json:"correlation_id"`
-	RequestID              string   `json:"request_id"`
-	RequestDigest          string   `json:"request_digest"`
-	ContextRefs            []string `json:"context_refs"`
-	DisclosureScope        string   `json:"disclosure_scope"`
-	ExposureScopeDigest    string   `json:"exposure_scope_digest"`
-	BudgetAccountID        string   `json:"budget_account_id"`
-	RootControlEpoch       int      `json:"root_control_epoch"`
-	CreatedAt              string   `json:"created_at"`
-	ExpiresAt              string   `json:"expires_at,omitempty"`
-}
-
-// DeliveryReceipt records observable delivery, not recipient acceptance or work completion.
-type DeliveryReceipt struct {
-	MessageID    string `json:"message_id"`
-	TargetTaskID string `json:"target_task_id"`
-	Status       string `json:"status"`
-	Attempt      int    `json:"attempt"`
-	ResponseRef  string `json:"response_ref,omitempty"`
-	Detail       string `json:"detail,omitempty"`
-	UpdatedAt    string `json:"updated_at"`
 }
 
 // Wakeup is a durable predicate registration with compare-and-swap generation.
@@ -676,59 +582,6 @@ func ValidateHandoffSummary(v HandoffSummary) error {
 		return errors.New("handoff summary requires exact source versions")
 	}
 	return nil
-}
-
-// MemoryRecord inherits disclosure constraints from every source and producer.
-type MemoryRecord struct {
-	ID                string   `json:"id"`
-	WorkspaceID       string   `json:"workspace_id"`
-	ProducerAttemptID string   `json:"producer_attempt_id,omitempty"`
-	Revision          int      `json:"revision"`
-	Scope             string   `json:"scope"`
-	Kind              string   `json:"kind"`
-	Content           string   `json:"content"`
-	SourceRefs        []string `json:"source_refs"`
-	SourceLocator     string   `json:"source_locator"`
-	ClaimStatus       string   `json:"claim_status"`
-	ValidFrom         string   `json:"valid_from"`
-	ReviewAfter       string   `json:"review_after,omitempty"`
-	Supersedes        string   `json:"supersedes,omitempty"`
-	AcceptedBy        string   `json:"accepted_by"`
-	Visibility        string   `json:"visibility"`
-	ExposureDigest    string   `json:"exposure_scope_digest"`
-	CreatedAt         string   `json:"created_at"`
-}
-
-// ClaimEvidence binds a semantic review to a verifiable source location.
-type ClaimEvidence struct {
-	SourceID     string `json:"source_id"`
-	Relation     string `json:"relation"`
-	Locator      string `json:"locator"`
-	Completeness string `json:"completeness"`
-	Reviewer     string `json:"reviewer"`
-}
-
-// Claim preserves support, contradiction and applicability without source voting.
-type Claim struct {
-	ID                string          `json:"id"`
-	WorkspaceID       string          `json:"workspace_id"`
-	TaskID            string          `json:"task_id"`
-	ProducerAttemptID string          `json:"producer_attempt_id,omitempty"`
-	Revision          int             `json:"revision"`
-	Statement         string          `json:"statement"`
-	Applicability     string          `json:"applicability"`
-	Status            string          `json:"status"`
-	SupportingRefs    []string        `json:"supporting_refs"`
-	ContradictingRefs []string        `json:"contradicting_refs"`
-	Method            string          `json:"method"`
-	Assumptions       []string        `json:"assumptions"`
-	Limitations       []string        `json:"limitations"`
-	AsOf              string          `json:"as_of"`
-	ReviewAfter       string          `json:"review_after,omitempty"`
-	Evidence          []ClaimEvidence `json:"evidence"`
-	Visibility        string          `json:"visibility,omitempty"`
-	ExposureDigest    string          `json:"exposure_scope_digest"`
-	CreatedAt         string          `json:"created_at"`
 }
 
 // DatasetManifest separates observed time from when data became available.

@@ -3,7 +3,6 @@ package workflow
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 
 	"github.com/AcSunday/cocogem/internal/model"
@@ -209,7 +208,7 @@ func constraintRefParts(ref string) (prefix, digest string, ok bool) {
 		return "", "", false
 	}
 	switch base {
-	case "task", "work", "project", "memory":
+	case "task", "work":
 		lastColon := strings.LastIndex(rest, ":")
 		if lastColon <= 0 {
 			return base + ":" + rest, "", true
@@ -218,9 +217,5 @@ func constraintRefParts(ref string) (prefix, digest string, ok bool) {
 	}
 	return "", "", false
 }
-
-// ErrSessionSealed means the bound native session can no longer be resumed; the
-// caller must start a fresh session and inject a continuity capsule.
-var ErrSessionSealed = errors.New("workflow: the bound native session is sealed or retired")
 
 var _ = store.ErrNotFound

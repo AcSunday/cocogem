@@ -79,9 +79,6 @@ type ToolPermissionRequest struct {
 	ResolvedAt string `json:"resolved_at,omitempty"`
 }
 
-// Pending reports whether a decision is still required.
-func (r ToolPermissionRequest) Pending() bool { return r.Status == PermissionPending }
-
 // DecisionStatus maps a decision to the settled request status.
 func DecisionStatus(decision string) string {
 	switch decision {

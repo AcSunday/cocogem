@@ -241,15 +241,25 @@ func TestRuntimePolicyDefaultsHotReloadAndBudgetUnlimited(t *testing.T) {
 	for _, m := range members.Items {
 		ids = append(ids, m.ID)
 	}
-	for len(ids) < w.MaxThreadMembers+1 {
-		idx := len(ids) + 1
-		var created w.Agent
-		api.call("POST", "/api/v1/workspaces/"+ws.ID+"/agents", w.Agent{
-			DisplayName: fmt.Sprintf("Member %d", idx),
-			Handle:      fmt.Sprintf("member-%d", idx),
-			Model:       "default",
-		}, nil, 200, &created)
-		ids = append(ids, created.ID)
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		for len(ids) < w.MaxThreadMembers+1 {
+			idx := len(ids) + 1
+			created := w.Agent{
+				ID:          w.NewID(),
+				WorkspaceID: ws.ID,
+				DisplayName: fmt.Sprintf("Member %d", idx),
+				Handle:      fmt.Sprintf("member-%d", idx),
+				Model:       "default",
+				Revision:    1,
+			}
+			if err := tx.SaveAgent(created); err != nil {
+				return err
+			}
+			ids = append(ids, created.ID)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	// 33 members rejected
 	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", w.Thread{

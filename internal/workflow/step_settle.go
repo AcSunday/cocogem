@@ -47,10 +47,6 @@ func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (w.Step, w.At
 	step, attempt, message := s.step, s.attempt, s.message
 	published := s.published
 	_ = e.Store.Read(context.WithoutCancel(ctx), func(tx *store.Tx) error {
-		current, err := tx.Run(s.run.ID)
-		if err != nil {
-			return err
-		}
 		steps, err := tx.Steps(s.run.ID)
 		if err != nil {
 			return err
@@ -58,7 +54,7 @@ func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (w.Step, w.At
 		if idx := slices.IndexFunc(steps, func(item w.Step) bool { return item.ID == step.ID }); idx >= 0 {
 			step.Role = steps[idx].Role
 			step.ReviewVerdict = steps[idx].ReviewVerdict
-			s.required = RequiredArtifact(step, effectiveInput(current))
+			s.required = ""
 		}
 		return nil
 	})
@@ -185,7 +181,7 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (w
 			return err
 		}
 		formal := map[string]bool{}
-		for _, final := range finalSteps(effectiveInput(current), steps) {
+		for _, final := range finalSteps(current.Input, steps) {
 			formal[final.ID] = true
 		}
 		if current.TaskPromotionStepID == step.ID {

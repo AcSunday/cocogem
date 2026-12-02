@@ -74,14 +74,14 @@ func TestAgentIdentityAndNames(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			copy := a
 			tc.edit(&copy)
-			if err := ValidateAgent(copy, nil, []string{"test"}, []string{"read_file"}); (err != nil) != tc.bad {
+			if err := ValidateAgent(copy, nil, []string{"test"}); (err != nil) != tc.bad {
 				t.Fatalf("error=%v", err)
 			}
 		})
 	}
 	peer := a
 	peer.ID = NewID()
-	if err := ValidateAgent(a, []Agent{peer}, []string{"test"}, []string{"read_file"}); err == nil {
+	if err := ValidateAgent(a, []Agent{peer}, []string{"test"}); err == nil {
 		t.Fatal("collision accepted")
 	}
 	a.DisplayName = "橘猫"
@@ -94,13 +94,13 @@ func TestAgentAvatarIsBuiltInOnly(t *testing.T) {
 	a := Agent{DisplayName: "成员", Handle: "member", Executor: "claude", Model: "default"}
 	for _, value := range []string{"", "🐱", "🦊"} {
 		a.Avatar = value
-		if err := ValidateAgent(a, nil, nil, nil); err != nil {
+		if err := ValidateAgent(a, nil, nil); err != nil {
 			t.Fatalf("built-in avatar %q rejected: %v", value, err)
 		}
 	}
 	for _, value := range []string{"https://example.test/a.png", "<svg/>", "data:image/png;base64,AA==", "custom"} {
 		a.Avatar = value
-		if err := ValidateAgent(a, nil, nil, nil); err == nil {
+		if err := ValidateAgent(a, nil, nil); err == nil {
 			t.Fatalf("non-built-in avatar accepted: %q", value)
 		}
 	}
@@ -131,7 +131,7 @@ func TestExecutionOptionsValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			copy := a
 			tc.edit(&copy)
-			if err := ValidateAgent(copy, nil, []string{"default", "fixture-model"}, nil); (err != nil) != tc.wantErr {
+			if err := ValidateAgent(copy, nil, []string{"default", "fixture-model"}); (err != nil) != tc.wantErr {
 				t.Fatalf("error=%v, wantErr=%t", err, tc.wantErr)
 			}
 		})
@@ -189,15 +189,15 @@ func TestNativeExecutorUsesItsOwnModelSelection(t *testing.T) {
 	for _, executor := range []string{"claude", "codex", "agy", "pi", "opencode"} {
 		t.Run(executor, func(t *testing.T) {
 			a := Agent{DisplayName: "研究员", Handle: "research", Executor: executor, Model: "default"}
-			if err := ValidateAgent(a, nil, nil, nil); err != nil {
+			if err := ValidateAgent(a, nil, nil); err != nil {
 				t.Fatalf("default model: %v", err)
 			}
 			a.Model = "some-model-id"
-			if err := ValidateAgent(a, nil, nil, nil); err != nil {
+			if err := ValidateAgent(a, nil, nil); err != nil {
 				t.Fatal(err)
 			}
 			a.Model = "bad\nmodel"
-			if err := ValidateAgent(a, nil, nil, nil); err == nil {
+			if err := ValidateAgent(a, nil, nil); err == nil {
 				t.Fatal("multiline model accepted")
 			}
 		})

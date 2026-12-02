@@ -82,51 +82,20 @@ func ResolveContextItem(tx *store.Tx, manifest w.ContextManifest, task w.Task, i
 			Completions []w.CompletionRecord `json:"completions"`
 			Effects     []w.EffectRecord     `json:"effects"`
 		}{Task: related, Completions: completions, Effects: effects})
-	case "project":
-		id := strings.TrimPrefix(identity, "project:")
-		record, err := tx.ProjectRecord(id, revision)
-		if err != nil || record.WorkspaceID != task.WorkspaceID || identity != "project:"+id {
-			return "", fmt.Errorf("project record for %s is unavailable", item.Ref)
-		}
-		return encode(record)
-	case "memory":
-		id := strings.TrimPrefix(identity, "memory:")
-		memories, err := tx.Memories(task.WorkspaceID)
-		if err != nil {
-			return "", err
-		}
-		for _, memory := range memories {
-			if identity == "memory:"+id && memory.ID == id && memory.Revision == revision {
-				return encode(memory)
-			}
-		}
-	case "claim", "dataset":
-		prefix := item.Kind + ":"
-		id := strings.TrimPrefix(identity, prefix)
+	case "dataset":
+		id := strings.TrimPrefix(identity, "dataset:")
 		tasks, err := tx.Tasks(task.WorkspaceID)
 		if err != nil {
 			return "", err
 		}
 		for _, related := range tasks {
-			if item.Kind == "claim" {
-				claims, err := tx.Claims(related.ID)
-				if err != nil {
-					return "", err
-				}
-				for _, claim := range claims {
-					if identity == prefix+id && claim.ID == id && claim.Revision == revision {
-						return encode(claim)
-					}
-				}
-			} else {
-				datasets, err := tx.Datasets(related.ID)
-				if err != nil {
-					return "", err
-				}
-				for _, dataset := range datasets {
-					if identity == prefix+id && dataset.ID == id && dataset.Revision == revision {
-						return encode(dataset)
-					}
+			datasets, err := tx.Datasets(related.ID)
+			if err != nil {
+				return "", err
+			}
+			for _, dataset := range datasets {
+				if identity == "dataset:"+id && dataset.ID == id && dataset.Revision == revision {
+					return encode(dataset)
 				}
 			}
 		}

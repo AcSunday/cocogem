@@ -53,9 +53,6 @@ func TestPreviewPageCapturesAnImageSourceWithoutTouchingTheTree(t *testing.T) {
 		if err := tx.SaveMember(w.WorkspaceMember{WorkspaceID: ws.ID, AgentID: member.ID, Enabled: true, Revision: 1}); err != nil {
 			return err
 		}
-		if err := tx.SaveGrant(w.Grant{ID: "grant-ws-member", WorkspaceID: ws.ID, SubjectMemberID: member.ID, Mode: w.ExecutionWorkspaceAutonomous, SourceMessageID: "fixture", Status: "active", Epoch: 1, Revision: 1, CreatedAt: w.Now()}); err != nil {
-			return err
-		}
 		if err := tx.SaveThread(th); err != nil {
 			return err
 		}

@@ -25,8 +25,6 @@ CREATE TABLE IF NOT EXISTS run_claims(run_id TEXT PRIMARY KEY REFERENCES runs(id
 -- M1–M4 project collaboration kernel. JSON bodies preserve the same immutable
 -- version snapshots as the original workflow store; indexed columns are only
 -- CAS, authorization, queue and projection keys.
-CREATE TABLE IF NOT EXISTS project_records(id TEXT NOT NULL, workspace_id TEXT NOT NULL REFERENCES workspaces(id), revision INTEGER NOT NULL CHECK(revision>0), status TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), PRIMARY KEY(id,revision));
-CREATE INDEX IF NOT EXISTS project_record_current ON project_records(workspace_id,id,revision DESC);
 CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), parent_id TEXT, thread_id TEXT REFERENCES threads(id), current_revision INTEGER NOT NULL CHECK(current_revision>0), root_task_id TEXT NOT NULL, budget_account_id TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('draft','ready','active','waiting','paused','completed','canceled')), updated_at TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)));
 CREATE INDEX IF NOT EXISTS task_workspace ON tasks(workspace_id,updated_at DESC,id);
 CREATE INDEX IF NOT EXISTS task_children ON tasks(parent_id,status);
@@ -35,8 +33,6 @@ CREATE TABLE IF NOT EXISTS task_dependencies(id TEXT PRIMARY KEY, producer_task_
 CREATE TABLE IF NOT EXISTS budget_accounts(id TEXT PRIMARY KEY, root_task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id), revision INTEGER NOT NULL CHECK(revision>0), body TEXT NOT NULL CHECK(json_valid(body)));
 CREATE TABLE IF NOT EXISTS completion_records(id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id), task_revision INTEGER NOT NULL, evaluation_generation INTEGER NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)));
 CREATE INDEX IF NOT EXISTS completion_task ON completion_records(task_id,task_revision,evaluation_generation);
-CREATE TABLE IF NOT EXISTS grants(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), subject_member_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0), epoch INTEGER NOT NULL CHECK(epoch>0), status TEXT NOT NULL CHECK(status IN ('active','revoking','revoked','revocation_uncertain')), body TEXT NOT NULL CHECK(json_valid(body)));
-CREATE INDEX IF NOT EXISTS grant_current ON grants(workspace_id,subject_member_id,status,epoch DESC);
 CREATE TABLE IF NOT EXISTS workspace_executions(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), thread_id TEXT REFERENCES threads(id), task_id TEXT REFERENCES tasks(id), canonical_root TEXT NOT NULL, lease_epoch INTEGER NOT NULL CHECK(lease_epoch>0), lease_expires_at TEXT NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), CHECK(thread_id IS NOT NULL OR task_id IS NOT NULL));
 -- One live candidate per owning scope and source root: a plain conversation and
 -- every durable task can hold its own worktree on the same project, while a
@@ -50,17 +46,12 @@ CREATE INDEX IF NOT EXISTS pending_effects ON effect_records(task_id,status);
 CREATE TABLE IF NOT EXISTS inbox_items(id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id), idempotency_key TEXT NOT NULL, expected_revision INTEGER NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), UNIQUE(task_id,idempotency_key));
 CREATE TABLE IF NOT EXISTS task_action_receipts(task_id TEXT NOT NULL REFERENCES tasks(id), request_id TEXT NOT NULL, request_digest TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), PRIMARY KEY(task_id,request_id));
 CREATE TABLE IF NOT EXISTS questions(id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id), task_revision INTEGER NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)));
-CREATE TABLE IF NOT EXISTS collaboration_messages(id TEXT PRIMARY KEY, sender_task_id TEXT NOT NULL REFERENCES tasks(id), request_id TEXT NOT NULL, target_task_id TEXT NOT NULL REFERENCES tasks(id), body_digest TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), UNIQUE(sender_task_id,request_id));
-CREATE INDEX IF NOT EXISTS collaboration_target ON collaboration_messages(target_task_id,id);
-CREATE TABLE IF NOT EXISTS delivery_receipts(message_id TEXT NOT NULL REFERENCES collaboration_messages(id), target_task_id TEXT NOT NULL REFERENCES tasks(id), status TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), PRIMARY KEY(message_id,target_task_id));
 CREATE TABLE IF NOT EXISTS wakeups(id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id), task_revision INTEGER NOT NULL, wait_generation INTEGER NOT NULL, wake_source TEXT NOT NULL, event_id TEXT NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), UNIQUE(wake_source,event_id,task_revision));
 CREATE INDEX IF NOT EXISTS wakeup_pending ON wakeups(status,task_id,wait_generation);
 CREATE TABLE IF NOT EXISTS wake_events(wake_source TEXT NOT NULL, event_id TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), PRIMARY KEY(wake_source,event_id));
 CREATE TABLE IF NOT EXISTS context_manifests(id TEXT PRIMARY KEY, attempt_id TEXT, task_id TEXT NOT NULL REFERENCES tasks(id), body TEXT NOT NULL CHECK(json_valid(body)));
 CREATE TABLE IF NOT EXISTS context_scope_entries(manifest_id TEXT NOT NULL REFERENCES context_manifests(id), ref TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), PRIMARY KEY(manifest_id,ref));
 CREATE TABLE IF NOT EXISTS read_receipts(id TEXT PRIMARY KEY, manifest_id TEXT NOT NULL REFERENCES context_manifests(id), body TEXT NOT NULL CHECK(json_valid(body)));
-CREATE TABLE IF NOT EXISTS memory_records(id TEXT NOT NULL, workspace_id TEXT NOT NULL REFERENCES workspaces(id), revision INTEGER NOT NULL CHECK(revision>0), body TEXT NOT NULL CHECK(json_valid(body)), PRIMARY KEY(id,revision));
-CREATE TABLE IF NOT EXISTS claims(id TEXT NOT NULL, workspace_id TEXT NOT NULL REFERENCES workspaces(id), task_id TEXT NOT NULL REFERENCES tasks(id), revision INTEGER NOT NULL CHECK(revision>0), body TEXT NOT NULL CHECK(json_valid(body)), PRIMARY KEY(id,revision));
 CREATE TABLE IF NOT EXISTS dataset_manifests(id TEXT NOT NULL, workspace_id TEXT NOT NULL REFERENCES workspaces(id), task_id TEXT NOT NULL REFERENCES tasks(id), revision INTEGER NOT NULL CHECK(revision>0), body TEXT NOT NULL CHECK(json_valid(body)), PRIMARY KEY(id,revision));
 
 -- First input may create a project and conversation before Run idempotency exists.

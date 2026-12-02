@@ -3,7 +3,6 @@ package project
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/AcSunday/cocogem/internal/contextplan"
 	"github.com/AcSunday/cocogem/internal/store"
@@ -39,38 +38,11 @@ func (s *Service) PrepareContextInTx(tx *store.Tx, taskID string, taskRevision, 
 		return w.ContextManifest{}, err
 	}
 
-	records, err := tx.ProjectRecords(task.WorkspaceID)
-	if err != nil {
-		return w.ContextManifest{}, err
-	}
-	for _, record := range currentRecords(records) {
-		if record.Visibility != "project" && record.Visibility != "project-visible" {
-			continue
-		}
-		encoded, err := json.Marshal(record)
-		if err != nil {
-			return w.ContextManifest{}, err
-		}
-		if err := addRequired(fmt.Sprintf("project:%s@%d", record.ID, record.Revision), "project", string(encoded)); err != nil {
-			return w.ContextManifest{}, err
-		}
-	}
-
 	tasks, err := tx.Tasks(task.WorkspaceID)
 	if err != nil {
 		return w.ContextManifest{}, err
 	}
 	now := s.now()
-	grantEpoch := 0
-	grants, err := tx.Grants(task.WorkspaceID)
-	if err != nil {
-		return w.ContextManifest{}, err
-	}
-	for _, grant := range grants {
-		if grant.SubjectMemberID == task.OwnerMemberID && grant.Status == "active" && (grant.ExpiresAt == "" || grant.ExpiresAt > now) {
-			grantEpoch = max(grantEpoch, grant.Epoch)
-		}
-	}
 	for _, related := range tasks {
 		if related.CollaborationScopeID != task.CollaborationScopeID {
 			continue
@@ -124,20 +96,6 @@ func (s *Service) PrepareContextInTx(tx *store.Tx, taskID string, taskRevision, 
 			}
 			entries = append(entries, w.ContextEntry{Ref: source.ID, Kind: "source", Digest: contextplan.Digest(source.Content), Visibility: visibility})
 		}
-		claims, err := tx.Claims(related.ID)
-		if err != nil {
-			return w.ContextManifest{}, err
-		}
-		for _, claim := range claims {
-			if !canShare(claim.Visibility) {
-				continue
-			}
-			encoded, err := json.Marshal(claim)
-			if err != nil {
-				return w.ContextManifest{}, err
-			}
-			entries = append(entries, w.ContextEntry{Ref: fmt.Sprintf("claim:%s@%d", claim.ID, claim.Revision), Kind: "claim", Digest: contextplan.Digest(string(encoded)), Visibility: claim.Visibility, Content: string(encoded)})
-		}
 		datasets, err := tx.Datasets(related.ID)
 		if err != nil {
 			return w.ContextManifest{}, err
@@ -153,41 +111,9 @@ func (s *Service) PrepareContextInTx(tx *store.Tx, taskID string, taskRevision, 
 			entries = append(entries, w.ContextEntry{Ref: fmt.Sprintf("dataset:%s@%d", dataset.ID, dataset.Revision), Kind: "dataset", Digest: contextplan.Digest(string(encoded)), Visibility: dataset.Visibility, Content: string(encoded)})
 		}
 	}
-	if task.Kind == "consultation" {
-		entries, err = s.addConsultationWork(tx, task, revision, entries)
-		if err != nil {
-			return w.ContextManifest{}, err
-		}
-	}
-	memories, err := tx.Memories(task.WorkspaceID)
-	if err != nil {
-		return w.ContextManifest{}, err
-	}
-	latestMemories := map[string]w.MemoryRecord{}
-	for _, memory := range memories {
-		if current, ok := latestMemories[memory.ID]; !ok || memory.Revision > current.Revision {
-			latestMemories[memory.ID] = memory
-		}
-	}
-	for _, memory := range latestMemories {
-		if memory.ClaimStatus != "accepted" {
-			continue
-		}
-		visible := memory.Visibility == "project" || memory.Visibility == "project-visible" ||
-			memory.Visibility == "task_chain" && (memory.Scope == task.ID || memory.Scope == task.CollaborationScopeID) ||
-			memory.Visibility == "private" && memory.Scope == task.ID
-		if !visible {
-			continue
-		}
-		encoded, err := json.Marshal(memory)
-		if err != nil {
-			return w.ContextManifest{}, err
-		}
-		entries = append(entries, w.ContextEntry{Ref: fmt.Sprintf("memory:%s@%d", memory.ID, memory.Revision), Kind: "memory", Digest: contextplan.Digest(string(encoded)), Visibility: memory.Visibility, Content: string(encoded)})
-	}
 	manifest, err := contextplan.Build(w.EligibleScope{
 		WorkspaceID: task.WorkspaceID, TaskID: task.ID, TaskRevision: taskRevision,
-		CollaborationScopeID: task.CollaborationScopeID, GrantEpoch: grantEpoch, Entries: entries,
+		CollaborationScopeID: task.CollaborationScopeID, GrantEpoch: 0, Entries: entries,
 	}, w.ContextBudget{HostInput: hostInput, WindowSource: "unknown"})
 	if err != nil {
 		return w.ContextManifest{}, err
@@ -223,6 +149,3 @@ func ContextInputDigest(view TaskView, manifest w.ContextManifest, messageID str
 		RenderedDigest string         `json:"rendered_digest"`
 	}{TaskRevision: view.Revision, Message: messageID, Input: in, ContextID: manifest.ID, ScopeDigest: manifest.ScopeDigest, RenderedDigest: manifest.RenderedDigest})
 }
-
-// SourceContextRef is the manifest key used by the scoped read_source tool.
-func SourceContextRef(source w.Source) string { return strings.TrimSpace(source.ID) }

@@ -312,15 +312,6 @@ func (x *stepRuntime) bindNativeAuthorizer(request *model.Request) {
 	request.AuthorizeNative = x.nativeAuthorizer()
 }
 
-// nativeRiskReason records the adapter's grading fact so a risky target is never
-// auto-allowed and the user decision is bound to that exact risk.
-func nativeRiskReason(request model.NativePermissionRequest) string {
-	if request.Risk == "" {
-		return ""
-	}
-	return request.Risk
-}
-
 // settleNativeAdmission settles the one-time allowance consumed by one native
 // call from that call's own terminal event. An unknown/interrupted call stays
 // unknown so it is never replayed as success.

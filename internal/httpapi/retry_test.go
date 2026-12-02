@@ -56,7 +56,21 @@ func TestRetryEndpointQueuesLinkedRunAndIsIdempotent(t *testing.T) {
 	server.engine.Model = testutil.Model{}
 	server.engine.AllowedModels = []string{"test"}
 	thread, source := seedRetrySource(t, db, "failed")
-	response := apiCall(server, http.MethodPost, "/api/v1/runs/"+source.ID+"/retry", map[string]any{}, cookie, csrf, nil)
+	var stepID string
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		steps, err := tx.Steps(source.ID)
+		if err != nil {
+			return err
+		}
+		step := steps[0]
+		step.Status, step.Error = "failed", "protocol failure"
+		stepID = step.ID
+		return tx.SaveStep(step)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	headers := map[string]string{"Idempotency-Key": "retry-run-step-key-0001"}
+	response := apiCall(server, http.MethodPost, "/api/v1/runs/"+source.ID+"/retry", RetryInput{StepID: stepID}, cookie, csrf, headers)
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("retry status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -64,10 +78,10 @@ func TestRetryEndpointQueuesLinkedRunAndIsIdempotent(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &retried); err != nil {
 		t.Fatal(err)
 	}
-	if retried.ID == source.ID || retried.Status != "queued" || retried.ThreadID != thread.ID || retried.Input.RetryOfRunID != source.ID {
+	if retried.ID == source.ID || retried.Status != "queued" || retried.ThreadID != thread.ID || retried.Input.RetryOfRunID != source.ID || retried.RetryOfStepID != stepID {
 		t.Fatalf("retry response did not link the source: %+v", retried)
 	}
-	again := apiCall(server, http.MethodPost, "/api/v1/runs/"+source.ID+"/retry", map[string]any{}, cookie, csrf, nil)
+	again := apiCall(server, http.MethodPost, "/api/v1/runs/"+source.ID+"/retry", RetryInput{StepID: stepID}, cookie, csrf, headers)
 	if again.Code != http.StatusAccepted {
 		t.Fatalf("repeated retry status=%d body=%s", again.Code, again.Body.String())
 	}
@@ -103,7 +117,19 @@ func TestRetryEndpointRejectsSuccessfulRun(t *testing.T) {
 	server, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
 	server.engine.Model = testutil.Model{}
 	_, source := seedRetrySource(t, db, "succeeded")
-	response := apiCall(server, http.MethodPost, "/api/v1/runs/"+source.ID+"/retry", map[string]any{}, cookie, csrf, nil)
+	var stepID string
+	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		steps, err := tx.Steps(source.ID)
+		if err != nil {
+			return err
+		}
+		stepID = steps[0].ID
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	headers := map[string]string{"Idempotency-Key": "retry-succeeded-key-0001"}
+	response := apiCall(server, http.MethodPost, "/api/v1/runs/"+source.ID+"/retry", RetryInput{StepID: stepID}, cookie, csrf, headers)
 	if response.Code != http.StatusConflict {
 		t.Fatalf("successful retry status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -149,5 +175,40 @@ func TestRetryEndpointAcceptsExactFailedStepAndRequiresStableKey(t *testing.T) {
 	}
 	if got := apiCall(server, http.MethodPost, path, RetryInput{StepID: w.NewID()}, cookie, csrf, headers); got.Code != 409 {
 		t.Fatal("reused a retry key for another step")
+	}
+}
+
+func TestRetryEndpointRequiresStepIDAndAllowsSkippedRootStep(t *testing.T) {
+	server, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	server.engine.Model = testutil.Model{}
+	server.engine.AllowedModels = []string{"test"}
+	_, source := seedRetrySource(t, db, "canceled")
+	var skipped w.Step
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		steps, err := tx.Steps(source.ID)
+		if err != nil {
+			return err
+		}
+		skipped = steps[0]
+		skipped.Status = "skipped"
+		return tx.SaveStep(skipped)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/runs/" + source.ID + "/retry"
+	headers := map[string]string{"Idempotency-Key": "retry-skipped-root-step-0001"}
+	if got := apiCall(server, http.MethodPost, path, map[string]any{}, cookie, csrf, headers); got.Code != http.StatusBadRequest {
+		t.Fatalf("empty step_id status=%d body=%s", got.Code, got.Body.String())
+	}
+	response := apiCall(server, http.MethodPost, path, RetryInput{StepID: skipped.ID}, cookie, csrf, headers)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("skipped root retry status=%d body=%s", response.Code, response.Body.String())
+	}
+	var retried w.Run
+	if err := json.Unmarshal(response.Body.Bytes(), &retried); err != nil {
+		t.Fatal(err)
+	}
+	if retried.RetryOfStepID != skipped.ID {
+		t.Fatalf("retried.RetryOfStepID = %q, want %q", retried.RetryOfStepID, skipped.ID)
 	}
 }

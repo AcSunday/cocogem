@@ -14,13 +14,13 @@ func ActionForTool(name string) string {
 		return "execute"
 	case "web_search", "fetch_url":
 		return "network"
-	case "publish_artifact", "publish_file", "save_claim", "save_memory", "save_dataset", "analyze_csv":
+	case "publish_artifact", "publish_file", "analyze_csv":
 		return "publish_artifact"
 	case "external_publish":
 		// Publish/deploy/release/install to an external destination is a distinct
 		// class from an ordinary public network read.
 		return "external"
-	case "handoff_task", "promote_to_task", "submit_review_verdict", "submit_delivery", "send_task_message", "delegate_task", "yield_run", "ask_question":
+	case "handoff_task", "promote_to_task", "submit_review_verdict", "submit_delivery", "delegate_task", "ask_question":
 		return "collaborate"
 	default:
 		return ""

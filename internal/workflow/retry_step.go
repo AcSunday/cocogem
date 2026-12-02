@@ -87,8 +87,8 @@ func retryStepPlan(tx *store.Tx, runID string, source w.Run, stepID string) ([]w
 		byID[step.ID] = step
 	}
 	target, ok := byID[stepID]
-	if !ok || target.Status != "failed" && target.Status != "canceled" {
-		return nil, errors.New("只能重试本轮中失败或已停止的成员步骤")
+	if !ok {
+		return nil, errors.New("只能重试本轮中失败、已停止或未启动的成员步骤")
 	}
 	results := map[string]w.Step{}
 	for _, step := range previous {
@@ -114,6 +114,21 @@ func retryStepPlan(tx *store.Tx, runID string, source w.Run, stepID string) ([]w
 				byID[original.ID], results[original.ID] = original, step
 			}
 		}
+	}
+	target = byID[stepID]
+	switch target.Status {
+	case "failed", "canceled":
+	case "skipped":
+		if source.Status != "failed" && source.Status != "canceled" {
+			return nil, errors.New("只能重试本轮中失败、已停止或未启动的成员步骤")
+		}
+		for _, dep := range target.DependsOn {
+			if byID[dep].Status != "succeeded" {
+				return nil, errors.New("该成员的上游步骤尚未成功，请先重试上游失败成员")
+			}
+		}
+	default:
+		return nil, errors.New("只能重试本轮中失败、已停止或未启动的成员步骤")
 	}
 	selected := map[string]string{stepID: w.NewID()}
 	for changed := true; changed; {
@@ -221,7 +236,7 @@ func retryStepPlan(tx *store.Tx, runID string, source w.Run, stepID string) ([]w
 	}
 	// A partial repair can finish its member's reply while another independent
 	// member is still failed; it must not claim the entire workflow completed.
-	if len(finalSteps(effectiveInput(source), out)) == 0 {
+	if len(finalSteps(source.Input, out)) == 0 {
 		for i := range out {
 			if !slices.ContainsFunc(out, func(s w.Step) bool { return slices.Contains(s.DependsOn, out[i].ID) }) {
 				out[i].Kind = kindRetryResult

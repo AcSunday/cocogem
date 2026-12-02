@@ -13,17 +13,6 @@ func TestDerivedBodyInheritsReadMessageAndArtifactExposure(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			db, service, th := setup(t)
 			sender := create(t, service, th)
-			targetThread := w.Thread{ID: "read-target-" + kind, WorkspaceID: th.WorkspaceID, CoordinatorID: "owner", Revision: 1, UpdatedAt: w.Now()}
-			if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveThread(targetThread) }); err != nil {
-				t.Fatal(err)
-			}
-			target, err := service.CreateTask(t.Context(), CreateTaskInput{
-				WorkspaceID: th.WorkspaceID, ThreadID: targetThread.ID, OwnerMemberID: "owner",
-				Goal: "independent recipient", SourceMessageID: "read-target-message", AcceptedBy: "user",
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
 			originalRun := w.Run{ID: "read-original-run-" + kind, WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: sender.Task.ID, TaskRevision: 1, Status: "succeeded", CreatedAt: w.Now()}
 			originalSession := w.ExecutionSession{ID: "read-original-session-" + kind, TaskID: sender.Task.ID, MemberID: "owner", VisibilityEpoch: 1, Status: "fresh_only", ExposedRefs: []string{"source_id:read-private-" + kind + ":digest"}, CreatedAt: w.Now(), UpdatedAt: w.Now()}
 			originalSession.ExposureDigest = exposureRefsDigest(originalSession.ExposedRefs)
@@ -82,12 +71,16 @@ func TestDerivedBodyInheritsReadMessageAndArtifactExposure(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			_, err = service.SendTaskMessage(t.Context(), SendTaskMessageInput{
-				SenderTaskID: sender.Task.ID, SenderAttemptID: currentAttempt.ID, TargetTaskID: target.Task.ID,
-				Kind: "result", Body: "clean-looking answer without citations", RequestID: "read-derived-" + kind,
-			})
-			if !IsCode(err, "disclosure_denied") {
-				t.Fatalf("%s exposure was laundered into a cross-task answer: %v", kind, err)
+			var visibility string
+			if err := db.Read(t.Context(), func(tx *store.Tx) error {
+				var inheritErr error
+				visibility, _, inheritErr = InheritAttemptDisclosure(tx, currentRun, currentAttempt.ID, []w.Source{{ID: "public-cite", Visibility: "project"}})
+				return inheritErr
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if visibility != "private" {
+				t.Fatalf("%s exposure was laundered into visibility %q", kind, visibility)
 			}
 		})
 	}

@@ -100,22 +100,6 @@ func TestPlanDoesNotDuplicateTheCoordinatorRole(t *testing.T) {
 	}
 }
 
-// TestNoPresetArtifactObligation proves the kernel no longer requires a report
-// template: success is the member's reply, not a forced engineering_report.
-func TestNoPresetArtifactObligation(t *testing.T) {
-	for _, step := range []w.Step{
-		{Role: "responder"},
-		{Role: "reviewer"},
-		{Role: "coordinator"},
-		{Role: "task_intake"},
-		{Role: "final_reviewer"},
-	} {
-		if got := RequiredArtifact(step, w.RunInput{}); got != "" {
-			t.Fatalf("role %s unexpectedly requires a preset artifact: %q", step.Role, got)
-		}
-	}
-}
-
 // TestArtifactSourceCustody keeps the first-hand evidence guarantee after the
 // preset report types are removed.
 func TestArtifactSourceCustody(t *testing.T) {

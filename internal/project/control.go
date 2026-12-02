@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -10,133 +11,6 @@ import (
 	"github.com/AcSunday/cocogem/internal/store"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
-
-// BeginTaskTransfer freezes new admission without changing ownership. Process
-// cancellation and descendant verification must happen outside this transaction.
-func (s *Service) BeginTaskTransfer(ctx context.Context, taskID, newOwnerID, requestID string, expectedOwnerRevision int) (w.Task, error) {
-	var result w.Task
-	if newOwnerID == "" || requestID == "" {
-		return result, errorf("invalid_request", "owner transfer requires a target member and request ID")
-	}
-	requestDigest := Digest(struct {
-		TaskID, NewOwnerID string
-		Expected           int
-	}{taskID, newOwnerID, expectedOwnerRevision})
-	err := s.store.Write(ctx, func(tx *store.Tx) error {
-		if previous, err := tx.TaskAction(taskID, requestID); err == nil {
-			if previous.RequestDigest != requestDigest || !strings.HasPrefix(previous.Action, "transfer") {
-				return errorf("conflict", "transfer request ID was reused for different input")
-			}
-			result = previous.Task
-			return nil
-		} else if !errors.Is(err, store.ErrNotFound) {
-			return err
-		}
-		task, err := tx.Task(taskID)
-		if err != nil {
-			return err
-		}
-		if task.OwnerRevision != expectedOwnerRevision || task.OwnerMemberID == newOwnerID || task.TransferRequestID != "" {
-			return errorf("revision_conflict", "owner revision changed or another transfer is pending")
-		}
-		member, err := tx.WorkspaceAgent(task.WorkspaceID, newOwnerID)
-		if err != nil || member.Disabled {
-			return errorf("recipient_unavailable", "new owner is not enabled in this workspace")
-		}
-		task.PendingOwnerID = newOwnerID
-		task.TransferRequestID = requestID
-		task.RootControlEpoch++
-		task.UpdatedAt = s.now()
-		if err := tx.SaveTask(task, task.CurrentRevision); err != nil {
-			return err
-		}
-		receipt := w.TaskActionReceipt{
-			TaskID: taskID, RequestID: requestID, Action: "transfer_pending", RequestDigest: requestDigest,
-			Task: task, PendingOwnerID: newOwnerID, OwnerRevision: task.OwnerRevision,
-			TaskRevision: task.CurrentRevision, RootControlEpoch: task.RootControlEpoch,
-			ExecutionRef: task.CurrentRunID, CreatedAt: s.now(),
-		}
-		if err := tx.InsertTaskAction(receipt); err != nil {
-			return err
-		}
-		result = task
-		return nil
-	})
-	return result, err
-}
-
-// CompleteTaskTransfer applies the owner CAS only after the host verifies stop.
-// An uncertain outcome keeps the old owner and the admission freeze in place.
-func (s *Service) CompleteTaskTransfer(ctx context.Context, taskID, requestID string, stopUncertain bool) (w.Task, error) {
-	var result w.Task
-	var outcomeErr error
-	err := s.store.Write(ctx, func(tx *store.Tx) error {
-		receipt, err := tx.TaskAction(taskID, requestID)
-		if err != nil || !strings.HasPrefix(receipt.Action, "transfer") {
-			return errorf("not_found", "transfer request was not registered")
-		}
-		if receipt.Action == "transfer" {
-			result = receipt.Task
-			return nil
-		}
-		task, err := tx.Task(taskID)
-		if err != nil {
-			return err
-		}
-		uncertain := stopUncertain || task.TransferRequestID != requestID || task.PendingOwnerID != receipt.PendingOwnerID ||
-			task.OwnerRevision != receipt.OwnerRevision || task.CurrentRevision != receipt.TaskRevision ||
-			task.RootControlEpoch != receipt.RootControlEpoch || task.CurrentRunID != ""
-		if !uncertain {
-			runs, err := tx.WorkspaceRuns(task.WorkspaceID)
-			if err != nil {
-				return err
-			}
-			for _, run := range runs {
-				if run.TaskID == taskID && !w.Terminal(run.Status) {
-					uncertain = true
-				}
-			}
-			executions, err := tx.Executions(task.WorkspaceID)
-			if err != nil {
-				return err
-			}
-			for _, execution := range executions {
-				if execution.TaskID == taskID && slices.Contains([]string{"active", "quarantined", "uncertain"}, execution.Status) {
-					uncertain = true
-				}
-			}
-		}
-		if uncertain {
-			receipt.Action = "transfer_uncertain"
-			receipt.Task = task
-			receipt.UpdatedAt = s.now()
-			if err := tx.SaveTaskTransferReceipt(receipt); err != nil {
-				return err
-			}
-			result = task
-			outcomeErr = errorf("revocation_uncertain", "old owner execution cannot be verified stopped; transfer remains pending")
-			return nil
-		}
-		task.OwnerMemberID = receipt.PendingOwnerID
-		task.OwnerRevision++
-		task.RootControlEpoch++
-		task.PendingOwnerID = ""
-		task.TransferRequestID = ""
-		task.UpdatedAt = s.now()
-		if err := tx.SaveTask(task, receipt.TaskRevision); err != nil {
-			return err
-		}
-		receipt.Action = "transfer"
-		receipt.Task = task
-		receipt.UpdatedAt = s.now()
-		if err := tx.SaveTaskTransferReceipt(receipt); err != nil {
-			return err
-		}
-		result = task
-		return nil
-	})
-	return result, errors.Join(err, outcomeErr)
-}
 
 func (s *Service) AskQuestion(ctx context.Context, taskID, blockingScope, body string, options []string, recommended string) (w.Question, error) {
 	var question w.Question
@@ -253,106 +127,13 @@ func (s *Service) YieldRun(ctx context.Context, runID, predicate, cursor, source
 	var wakeup w.Wakeup
 	var continuation w.Run
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
-		run, err := tx.Run(runID)
-		if err != nil {
-			return err
-		}
-		if run.Status != "running" || run.TaskID == "" || source == "" || eventID == "" || !validWakePredicate(predicate) {
-			return errorf("conflict", "only a running task run can yield with a structured event or RFC3339 deadline predicate")
-		}
-		task, err := tx.Task(run.TaskID)
-		if err != nil {
-			return err
-		}
-		if task.CurrentRunID != run.ID || task.CurrentRevision != run.TaskRevision || task.Status == "paused" || task.Status == "canceled" {
-			return errorf("authority_revoked", "run no longer owns the current task execution")
-		}
-		steps, err := tx.Steps(run.ID)
-		if err != nil {
-			return err
-		}
-		running := []w.Step{}
-		for _, step := range steps {
-			if step.Status == "running" {
-				running = append(running, step)
-			}
-		}
-		if len(running) != 1 {
-			return errorf("conflict", "yield requires exactly one active invocation and no concurrent branch")
-		}
-		now := s.now()
-		currentStep := running[0]
-		currentStep.Status = "yielded"
-		currentStep.Error = "waiting for durable predicate: " + predicate
-		if err := tx.SaveStep(currentStep); err != nil {
-			return err
-		}
-		if err := tx.AppendEvent(run.ID, currentStep.ID, currentStep.AgentID, "step_finished", currentStep); err != nil {
-			return err
-		}
-		attempts, err := tx.StepAttempts(currentStep.ID)
-		if err != nil {
-			return err
-		}
-		for _, attempt := range attempts {
-			if attempt.Status != "running" {
-				continue
-			}
-			attempt.Status = "yielded"
-			attempt.Error = currentStep.Error
-			attempt.FinishedAt = now
-			if err := tx.SaveAttempt(attempt); err != nil {
-				return err
-			}
-			if err := tx.AppendEvent(run.ID, attempt.StepID, "", "attempt_finished", attempt); err != nil {
-				return err
-			}
-		}
-		messages, err := tx.Messages(run.ThreadID)
-		if err != nil {
-			return err
-		}
-		for _, message := range messages {
-			if message.RunID == run.ID && message.Status == "processing" {
-				message.Status = "yielded"
-				if err := tx.SaveMessage(message); err != nil {
-					return err
-				}
-				if err := tx.AppendEvent(run.ID, message.StepID, message.AgentID, "message_finished", message); err != nil {
-					return err
-				}
-			}
-		}
-		task.WaitGeneration++
-		wakeup = w.Wakeup{
-			ID: w.NewID(), TaskID: task.ID, TaskRevision: task.CurrentRevision, WaitGeneration: task.WaitGeneration,
-			Predicate: predicate, ObservationCursor: cursor, WakeSource: source, EventID: eventID,
-			YieldedRunID: run.ID, Status: "pending", CreatedAt: now, UpdatedAt: now,
-		}
-		if err := tx.SaveWakeup(wakeup); err != nil {
-			return err
-		}
-		run.Status = "yielded"
-		run.FinishedAt = now
-		if err := tx.SaveRun(run); err != nil {
-			return err
-		}
-		task.Status = "waiting"
-		task.WaitingReason = "external"
+		waitingReason := "external"
 		if source == "question" {
-			task.WaitingReason = "question"
-			if q, qErr := tx.Question(eventID); qErr == nil {
-				if err := tx.AppendEvent(run.ID, currentStep.ID, currentStep.AgentID, "question_opened", q); err != nil {
-					return err
-				}
-			}
+			waitingReason = "question"
 		}
-		if err := tx.AppendEvent(run.ID, "", "", "run_finished", run); err != nil {
-			return err
-		}
-		task.CurrentRunID = ""
-		task.UpdatedAt = now
-		if err := tx.SaveTask(task, task.CurrentRevision); err != nil {
+		var err error
+		wakeup, err = s.yieldRunInTx(tx, runID, predicate, cursor, source, eventID, waitingReason, "waiting for durable predicate: "+predicate)
+		if err != nil {
 			return err
 		}
 		if satisfiedBy == "" && predicate == "event" {
@@ -369,6 +150,249 @@ func (s *Service) YieldRun(ctx context.Context, runID, predicate, cursor, source
 		return nil
 	})
 	return wakeup, continuation, err
+}
+
+// YieldForSubtasks suspends a parent task run after it returns normally from a
+// turn that created one or more delegated child tasks, and immediately queues
+// the parent continuation if all delegated children already settled.
+func (s *Service) YieldForSubtasks(ctx context.Context, runID string, childTaskIDs []string) (w.Wakeup, w.Run, error) {
+	var wakeup w.Wakeup
+	var continuation w.Run
+	normalized := normalizeChildTaskIDs(childTaskIDs)
+	if len(normalized) == 0 {
+		return wakeup, continuation, errorf("invalid_request", "subtask yield requires at least one child task")
+	}
+	cursorBytes, err := json.Marshal(normalized)
+	if err != nil {
+		return wakeup, continuation, err
+	}
+	err = s.store.Write(ctx, func(tx *store.Tx) error {
+		var yieldErr error
+		wakeup, yieldErr = s.yieldRunInTx(tx, runID, "event", string(cursorBytes), "subtasks", runID, "subtasks", "waiting for delegated subtasks")
+		if yieldErr != nil {
+			return yieldErr
+		}
+		settled, checkErr := allSubtasksSettled(tx, normalized)
+		if checkErr != nil {
+			return checkErr
+		}
+		if settled {
+			continuation, yieldErr = s.queueWakeInTx(tx, &wakeup, "subtasks_settled")
+			return yieldErr
+		}
+		return nil
+	})
+	return wakeup, continuation, err
+}
+
+func (s *Service) yieldRunInTx(tx *store.Tx, runID, predicate, cursor, source, eventID, waitingReason, stepError string) (w.Wakeup, error) {
+	var wakeup w.Wakeup
+	run, err := tx.Run(runID)
+	if err != nil {
+		return wakeup, err
+	}
+	if run.Status != "running" || run.TaskID == "" || source == "" || eventID == "" || !validWakePredicate(predicate) {
+		return wakeup, errorf("conflict", "only a running task run can yield with a structured event or RFC3339 deadline predicate")
+	}
+	task, err := tx.Task(run.TaskID)
+	if err != nil {
+		return wakeup, err
+	}
+	if task.CurrentRunID != run.ID || task.CurrentRevision != run.TaskRevision || task.Status == "paused" || task.Status == "canceled" {
+		return wakeup, errorf("authority_revoked", "run no longer owns the current task execution")
+	}
+	steps, err := tx.Steps(run.ID)
+	if err != nil {
+		return wakeup, err
+	}
+	running := []w.Step{}
+	for _, step := range steps {
+		if step.Status == "running" {
+			running = append(running, step)
+		}
+	}
+	if len(running) != 1 {
+		return wakeup, errorf("conflict", "yield requires exactly one active invocation and no concurrent branch")
+	}
+	now := s.now()
+	currentStep := running[0]
+	currentStep.Status = "yielded"
+	currentStep.Error = stepError
+	if err := tx.SaveStep(currentStep); err != nil {
+		return wakeup, err
+	}
+	if err := tx.AppendEvent(run.ID, currentStep.ID, currentStep.AgentID, "step_finished", currentStep); err != nil {
+		return wakeup, err
+	}
+	attempts, err := tx.StepAttempts(currentStep.ID)
+	if err != nil {
+		return wakeup, err
+	}
+	for _, attempt := range attempts {
+		if attempt.Status != "running" {
+			continue
+		}
+		attempt.Status = "yielded"
+		attempt.Error = currentStep.Error
+		attempt.FinishedAt = now
+		if err := tx.SaveAttempt(attempt); err != nil {
+			return wakeup, err
+		}
+		if err := tx.AppendEvent(run.ID, attempt.StepID, "", "attempt_finished", attempt); err != nil {
+			return wakeup, err
+		}
+	}
+	messages, err := tx.Messages(run.ThreadID)
+	if err != nil {
+		return wakeup, err
+	}
+	for _, message := range messages {
+		if message.RunID == run.ID && message.Status == "processing" {
+			message.Status = "yielded"
+			if err := tx.SaveMessage(message); err != nil {
+				return wakeup, err
+			}
+			if err := tx.AppendEvent(run.ID, message.StepID, message.AgentID, "message_finished", message); err != nil {
+				return wakeup, err
+			}
+		}
+	}
+	task.WaitGeneration++
+	wakeup = w.Wakeup{
+		ID: w.NewID(), TaskID: task.ID, TaskRevision: task.CurrentRevision, WaitGeneration: task.WaitGeneration,
+		Predicate: predicate, ObservationCursor: cursor, WakeSource: source, EventID: eventID,
+		YieldedRunID: run.ID, Status: "pending", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := tx.SaveWakeup(wakeup); err != nil {
+		return wakeup, err
+	}
+	run.Status = "yielded"
+	run.FinishedAt = now
+	if err := tx.SaveRun(run); err != nil {
+		return wakeup, err
+	}
+	task.Status = "waiting"
+	task.WaitingReason = waitingReason
+	if source == "question" {
+		if q, qErr := tx.Question(eventID); qErr == nil {
+			if err := tx.AppendEvent(run.ID, currentStep.ID, currentStep.AgentID, "question_opened", q); err != nil {
+				return wakeup, err
+			}
+		}
+	}
+	if err := tx.AppendEvent(run.ID, "", "", "run_finished", run); err != nil {
+		return wakeup, err
+	}
+	task.CurrentRunID = ""
+	task.UpdatedAt = now
+	if err := tx.SaveTask(task, task.CurrentRevision); err != nil {
+		return wakeup, err
+	}
+	return wakeup, nil
+}
+
+// OnChildTaskSettled evaluates any pending subtask convergence barrier on the
+// child task's parent and wakes the parent once all delegated children settle.
+func (s *Service) OnChildTaskSettled(ctx context.Context, childTaskID, satisfiedBy string) (w.Run, error) {
+	var continuation w.Run
+	if childTaskID == "" {
+		return continuation, nil
+	}
+	err := s.store.Write(ctx, func(tx *store.Tx) error {
+		var err error
+		continuation, err = s.onChildTaskSettledInTx(tx, childTaskID, satisfiedBy)
+		return err
+	})
+	return continuation, err
+}
+
+func (s *Service) onChildTaskSettledInTx(tx *store.Tx, childTaskID, satisfiedBy string) (w.Run, error) {
+	var continuation w.Run
+	child, err := tx.Task(childTaskID)
+	if errors.Is(err, store.ErrNotFound) || err != nil || child.ParentID == "" {
+		return continuation, err
+	}
+	wakeups, err := tx.Wakeups(child.ParentID)
+	if err != nil {
+		return continuation, err
+	}
+	for i := range wakeups {
+		wakeup := wakeups[i]
+		if wakeup.Status != "pending" || wakeup.WakeSource != "subtasks" {
+			continue
+		}
+		var childTaskIDs []string
+		if json.Unmarshal([]byte(wakeup.ObservationCursor), &childTaskIDs) != nil || !slices.Contains(childTaskIDs, childTaskID) {
+			continue
+		}
+		settled, err := allSubtasksSettled(tx, childTaskIDs)
+		if err != nil {
+			return continuation, err
+		}
+		if !settled {
+			continue
+		}
+		reason := "all_subtasks_settled"
+		if satisfiedBy != "" {
+			reason += ":" + satisfiedBy
+		}
+		run, err := s.queueWakeInTx(tx, &wakeup, reason)
+		if err != nil {
+			return continuation, err
+		}
+		if run.ID != "" {
+			continuation = run
+		}
+	}
+	return continuation, nil
+}
+
+func normalizeChildTaskIDs(ids []string) []string {
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func allSubtasksSettled(tx *store.Tx, childTaskIDs []string) (bool, error) {
+	for _, childID := range childTaskIDs {
+		settled, err := isChildTaskSettled(tx, childID)
+		if err != nil || !settled {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func isChildTaskSettled(tx *store.Tx, childID string) (bool, error) {
+	child, err := tx.Task(childID)
+	if errors.Is(err, store.ErrNotFound) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if child.Status == "completed" || child.Status == "canceled" {
+		return true, nil
+	}
+	if child.Status != "ready" || child.CurrentRunID != "" {
+		return false, nil
+	}
+	runs, err := tx.TaskRuns(childID)
+	if err != nil || len(runs) == 0 {
+		return false, err
+	}
+	for _, run := range runs {
+		if run.Status == "queued" || run.Status == "running" || run.Status == "canceling" {
+			return false, nil
+		}
+	}
+	last := runs[len(runs)-1].Status
+	return last == "succeeded" || last == "failed" || last == "canceled", nil
 }
 
 func (s *Service) WakeTask(ctx context.Context, source, eventID, satisfiedBy string) (w.Run, error) {
@@ -502,6 +526,17 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *w.Wakeup, satisfiedBy stri
 	continuation.ID = w.NewID()
 	continuation.Status = "queued"
 	continuation.TaskRevision = task.CurrentRevision
+	continuation.Input.RetryOfRunID = ""
+	continuation.RetryOfStepID = ""
+	if previous.Input.RetryOfRunID != "" || previous.RetryOfStepID != "" {
+		continuation.BudgetIssueID = ""
+	}
+	continuation.Routing = w.Routing{
+		Decision:    "discuss",
+		Targets:     []string{member.ID},
+		Explanation: "交给任务负责人继续推进",
+	}
+	continuation.Method = ""
 	continuation.CreatedAt = now
 	continuation.StartedAt = ""
 	continuation.FinishedAt = ""
@@ -510,14 +545,28 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *w.Wakeup, satisfiedBy stri
 	continuation.Error = ""
 	continuation.FailureKind = ""
 	continuation.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
+	continuation.StructuredDelivery = nil
 	continuation.ContinuedFromRun = previous.ID
-	continuation.CollaborationMessageID = ""
 	continuation.ExecutionRef = ""
 	continuation.ExecutionRoot = ""
 	continuation.AutomaticContinuation = true
 	continuation.BudgetReserved = false
 	continuation.BudgetStarted = false
-	continuation.Agents = []w.Agent{member}
+	continuation.ProgressDigest = ""
+	continuation.ProgressObserved = false
+	continuation.ReservationReleaseReason = ""
+	continuation.RecoveryCount = 0
+	continuation.RecoveredAt = ""
+	continuation.RecoveryNote = ""
+	if len(previous.Agents) > 1 {
+		agents := slices.Clone(previous.Agents)
+		if !slices.ContainsFunc(agents, func(a w.Agent) bool { return a.ID == member.ID }) {
+			agents = append(agents, member)
+		}
+		continuation.Agents = agents
+	} else {
+		continuation.Agents = []w.Agent{member}
+	}
 	continuation.CoordinatorID = member.ID
 	if err := s.EnsureRunAuthorization(tx, &continuation, "wakeup:"+wakeup.ID); err != nil {
 		return continuation, err

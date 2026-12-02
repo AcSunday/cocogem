@@ -217,11 +217,6 @@ func jsonDigest(raw json.RawMessage) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func pluginJSON(value any) json.RawMessage {
-	raw, _ := json.Marshal(value)
-	return raw
-}
-
 func writePluginJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

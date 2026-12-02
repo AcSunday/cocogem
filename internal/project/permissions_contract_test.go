@@ -664,30 +664,3 @@ func TestThreeTierActionLevelsAndDirectoryGrantScope(t *testing.T) {
 		t.Fatalf("write grant erroneously covered execute: %+v, %v", execDec, err)
 	}
 }
-
-func TestSaveClaimEnforcesOriginalSourceCustody(t *testing.T) {
-	db, service, th := setup(t)
-	task := create(t, service, th)
-	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		if err := tx.InsertRun(w.Run{
-			ID: "run-1", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: task.Task.ID,
-			Status: "succeeded", CreatedAt: w.Now(),
-		}, "claim-custody-key", "claim-custody-hash"); err != nil {
-			return err
-		}
-		return tx.SaveSource(w.Source{
-			ID: "lead-src", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RunID: "run-1",
-			Kind: "search", URL: "https://duckduckgo.com/?q=test", Title: "Search lead",
-			Content: "snippet", CapturedAt: w.Now(),
-		})
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.SaveClaim(t.Context(), w.Claim{
-		ID: "claim-1", WorkspaceID: th.WorkspaceID, TaskID: task.Task.ID,
-		Statement: "Unverified search snippet", Status: "supported",
-		SupportingRefs: []string{"lead-src"},
-	}); !IsCode(err, "invalid_request") {
-		t.Fatalf("supported claim with search lead was not rejected: %v", err)
-	}
-}

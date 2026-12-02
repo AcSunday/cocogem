@@ -25,6 +25,7 @@ description: "Use when handing a bounded subtask to another member. Not for work
 ## 纪律
 
 - 工具成功只表示已接收，不代表队友完成。
+- 同任务内步骤接力（含编码 → QA/Reviewer 独立复核）与并行协查一律用 `handoff_task`；仅在需要独立候选 Worktree 与独立子任务生命周期时才用 `delegate_task`。
 - 遵守当前运行配置的返工轮数上限（见 `submit_review_verdict` 工具说明与系统提示）；能自己顺手修的不要打回，达到上限后不再发起返工，如实交付现状、双方证据与分歧。
 - 不在正文里用 `@` 期待派发；只有工具调用才会真正派发。
 

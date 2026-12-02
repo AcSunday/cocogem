@@ -84,11 +84,6 @@ func fixtureWait(ctx context.Context, d time.Duration) error {
 
 // Complete selects fixed tool actions based on its explicit fixture context.
 func (d Model) Complete(ctx context.Context, r model.Request, emit func(string) error) (model.Response, error) {
-	for _, tool := range r.Tools {
-		if tool.Name == "routing_decision" {
-			return route(r)
-		}
-	}
 	delay := d.Delay
 	if delay == 0 {
 		delay = 70 * time.Millisecond

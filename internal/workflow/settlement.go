@@ -163,43 +163,6 @@ func (e *Engine) finish(parent context.Context, run w.Run, status string, cause 
 				current.Method = settledMethod(steps)
 			}
 		}
-		if current.CollaborationMessageID != "" {
-			receipts, err := tx.Receipts(current.CollaborationMessageID)
-			if err != nil {
-				return err
-			}
-			for _, receipt := range receipts {
-				if receipt.Status == "handled" || receipt.Status == "rejected" {
-					continue
-				}
-				receipt.Status = "rejected"
-				receipt.ResponseRef = current.ID
-				receipt.Detail = "linked_response"
-				if status == "succeeded" {
-					if current.Delivery != nil && len(current.Delivery.MessageIDs) > 0 {
-						receipt.ResponseRef = current.Delivery.MessageIDs[0]
-					} else if current.Delivery != nil && len(current.Delivery.ArtifactRefs) > 0 {
-						ref := current.Delivery.ArtifactRefs[0]
-						receipt.ResponseRef = fmt.Sprintf("artifact:%s@%d", ref.ID, ref.Version)
-					}
-					if err := project.New(e.Store).ValidateConsultationResponse(tx, current, receipt.ResponseRef); err != nil {
-						status = "failed"
-						current.Status = "failed"
-						current.FailureKind = failureArtifactContract
-						current.Error = err.Error()
-						current.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
-						receipt.Detail = "disclosure_denied"
-					} else {
-						receipt.Status = "handled"
-					}
-				}
-				receipt.Attempt++
-				receipt.UpdatedAt = w.Now()
-				if err := tx.SaveReceipt(receipt); err != nil {
-					return err
-				}
-			}
-		}
 		if err := project.New(e.Store).CancelRunPermissionRequestsInTx(tx, run.ID); err != nil {
 			return err
 		}
@@ -222,7 +185,11 @@ func (e *Engine) finish(parent context.Context, run w.Run, status string, cause 
 	if err == nil {
 		slog.Info("run settled", "run_id", run.ID, "status", status)
 		if run.TaskID != "" {
-			if _, wakeErr := project.New(e.Store).WakeTask(ctx, "delegation", run.TaskID, "run:"+run.ID+":"+status); wakeErr != nil {
+			svc := project.New(e.Store)
+			if _, wakeErr := svc.WakeTask(ctx, "delegation", run.TaskID, "run:"+run.ID+":"+status); wakeErr != nil {
+				e.report(wakeErr)
+			}
+			if _, wakeErr := svc.OnChildTaskSettled(ctx, run.TaskID, "run:"+run.ID+":"+status); wakeErr != nil {
 				e.report(wakeErr)
 			}
 		}
@@ -264,7 +231,7 @@ func buildDelivery(tx *store.Tx, run w.Run) (*w.Delivery, error) {
 	if err != nil {
 		return nil, err
 	}
-	finals := finalSteps(effectiveInput(run), steps)
+	finals := finalSteps(run.Input, steps)
 	if len(finals) == 0 {
 		return nil, errors.New("no final delivery target")
 	}

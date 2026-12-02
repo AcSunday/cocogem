@@ -393,41 +393,6 @@ func (e *Engine) PruneExecutions(ctx context.Context) error {
 	return e.Executions.Prune(ctx)
 }
 
-// ReleaseThreadExecutions removes every candidate directory and IO area of one
-// conversation and prunes the bound repository metadata. It is used by permanent
-// deletion, retention purge and workspace deletion, never by a soft delete.
-func (e *Engine) ReleaseThreadExecutions(ctx context.Context, threadID string, roots []string) error {
-	if e.Executions == nil || threadID == "" {
-		return nil
-	}
-	var items []w.WorkspaceExecution
-	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
-		var err error
-		items, err = tx.ThreadExecutions(threadID)
-		return err
-	}); err != nil {
-		return err
-	}
-	var releaseErr error
-	for _, item := range items {
-		if _, err := e.Executions.Discard(ctx, item.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
-			releaseErr = errors.Join(releaseErr, err)
-		}
-	}
-	for _, root := range roots {
-		if root == "" {
-			continue
-		}
-		if err := e.Executions.PruneRoot(ctx, root); err != nil {
-			releaseErr = errors.Join(releaseErr, err)
-		}
-	}
-	if err := e.Executions.RemoveIO(threadID); err != nil {
-		releaseErr = errors.Join(releaseErr, err)
-	}
-	return releaseErr
-}
-
 // ReleaseDeletedTaskExecutions reclaims the directories of tasks whose rows were
 // just deleted. The caller captured the candidate records first, because after
 // the aggregate deletion nothing in the database still names them.

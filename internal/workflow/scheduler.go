@@ -117,9 +117,6 @@ func (e *Engine) worker(ctx context.Context) {
 				if _, err := project.New(e.Store).WakeDue(ctx, w.Now()); err != nil && ctx.Err() == nil {
 					e.report(err)
 				}
-				if err := e.reconcileRevocations(ctx); err != nil && ctx.Err() == nil {
-					e.report(err)
-				}
 			case <-retry:
 				for id, until := range deferred {
 					if time.Now().After(until) {
@@ -288,6 +285,9 @@ func (e *Engine) executeRun(parent context.Context, run w.Run) {
 		// A planning step may have selected a workflow and persisted it while
 		// this loop was running; later steps must see the effective plan input.
 		run = current
+		if current.Status == "yielded" {
+			break
+		}
 		// If promote_to_task upgraded this run mid-flight into a durable code task,
 		// materialize its Candidate worktree immediately for the continuation step.
 		if run.TaskID != "" && (run.TaskDirectory == "" || (run.WriteBranch && run.ExecutionRef == "")) && e.Executions != nil {

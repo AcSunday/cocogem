@@ -594,15 +594,4 @@ func TestSubmitFreezesExecutionPolicyAtEnqueue(t *testing.T) {
 	if info.Limits["run_seconds"] != 60 || info.Limits["step_seconds"] != 0 || info.Limits["first_response_seconds"] != 1 || info.Limits["stall_seconds"] != 0 {
 		t.Fatalf("limits = %+v", info.Limits)
 	}
-	server.config.Limits = map[string]int{"tool_calls": 30, "handoffs": 3}
-	rw = apiCall(server, "GET", "/api/v1/system", nil, cookie, csrf, nil)
-	if err := json.Unmarshal(rw.Body.Bytes(), &info); err != nil {
-		t.Fatal(err)
-	}
-	if _, exists := info.Limits["tool_calls"]; exists {
-		t.Fatal("a legacy config overlay readvertised tool_calls")
-	}
-	if info.Limits["handoffs"] != 3 {
-		t.Fatalf("config overlay ignored: %+v", info.Limits)
-	}
 }

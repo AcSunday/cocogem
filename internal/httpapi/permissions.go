@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
@@ -80,16 +79,4 @@ func (s *Server) revokePermissionGrant(rw http.ResponseWriter, r *http.Request) 
 func (s *Server) projectTaskDeliveries(rw http.ResponseWriter, r *http.Request) {
 	value, err := s.projects.Deliveries(r.Context(), r.PathValue("id"))
 	respond(rw, r, value, err)
-}
-
-// deliveryTaskWorkspace is used by tests and callers that need the task's
-// workspace without loading a full thread.
-func (s *Server) deliveryTaskWorkspace(r *http.Request) (w.Task, error) {
-	var task w.Task
-	err := s.store.Read(r.Context(), func(tx *store.Tx) error {
-		var err error
-		task, err = tx.Task(r.PathValue("id"))
-		return err
-	})
-	return task, err
 }

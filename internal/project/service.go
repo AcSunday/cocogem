@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/AcSunday/cocogem/internal/store"
 	w "github.com/AcSunday/cocogem/internal/workspace"
@@ -142,10 +141,9 @@ type CandidateSummary struct {
 
 // Overview is the two-page product's project-facing projection.
 type Overview struct {
-	Workspace      w.Workspace       `json:"workspace"`
-	Records        []w.ProjectRecord `json:"records"`
-	Tasks          []TaskView        `json:"tasks"`
-	NeedsAttention []w.Question      `json:"needs_attention"`
+	Workspace      w.Workspace  `json:"workspace"`
+	Tasks          []TaskView   `json:"tasks"`
+	NeedsAttention []w.Question `json:"needs_attention"`
 }
 
 // TaskBoardMember is a member's display identity exactly as Settings → Members
@@ -810,7 +808,15 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 			task.EvaluationStatus = "incomplete"
 		}
 		task.UpdatedAt = s.now()
-		return tx.SaveTask(task, view.Task.CurrentRevision)
+		if err := tx.SaveTask(task, view.Task.CurrentRevision); err != nil {
+			return err
+		}
+		if task.Status == "completed" && task.ParentID != "" {
+			if _, err := s.onChildTaskSettledInTx(tx, task.ID, "completed:"+record.ID); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return record, err
 }
@@ -902,7 +908,19 @@ func (s *Service) TaskActionWithReplay(ctx context.Context, id, action, requestI
 				result = next
 			}
 		}
-		return tx.InsertTaskAction(w.TaskActionReceipt{TaskID: id, RequestID: requestID, Action: action, RequestDigest: requestDigest, Task: result, CreatedAt: s.now()})
+		if err := tx.InsertTaskAction(w.TaskActionReceipt{TaskID: id, RequestID: requestID, Action: action, RequestDigest: requestDigest, Task: result, CreatedAt: s.now()}); err != nil {
+			return err
+		}
+		if action == "cancel" {
+			for _, candidate := range tasks {
+				if owned[candidate.ID] && candidate.ParentID != "" && !owned[candidate.ParentID] && candidate.Status != "completed" {
+					if _, err := s.onChildTaskSettledInTx(tx, candidate.ID, "task_canceled:"+requestID); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
 	})
 	return result, replayed, err
 }
@@ -1353,15 +1371,11 @@ func (s *Service) ProjectOverview(ctx context.Context, workspaceID string) (Over
 		if err != nil {
 			return err
 		}
-		records, err := tx.ProjectRecords(workspaceID)
-		if err != nil {
-			return err
-		}
 		views, questions, err := batchTaskViewsForWorkspace(tx, workspaceID)
 		if err != nil {
 			return err
 		}
-		out = Overview{Workspace: ws, Records: currentRecords(records), Tasks: views, NeedsAttention: questions}
+		out = Overview{Workspace: ws, Tasks: views, NeedsAttention: questions}
 		return nil
 	})
 	return out, err
@@ -1423,47 +1437,6 @@ func (s *Service) AddDependency(ctx context.Context, in w.TaskDependency) (w.Tas
 	return in, err
 }
 
-// SaveProjectRecord accepts or supersedes a versioned project fact.
-func (s *Service) SaveProjectRecord(ctx context.Context, in w.ProjectRecord) (w.ProjectRecord, error) {
-	if in.WorkspaceID == "" || in.ID == "" || strings.TrimSpace(in.Content) == "" || in.AcceptedBy == "" {
-		return in, errorf("invalid_request", "project record requires identity, content and acceptance source")
-	}
-	if in.Visibility == "" {
-		in.Visibility = "project"
-	}
-	err := s.store.Write(ctx, func(tx *store.Tx) error {
-		records, err := tx.ProjectRecords(in.WorkspaceID)
-		if err != nil {
-			return err
-		}
-		revision := 1
-		for _, record := range records {
-			if record.ID == in.ID {
-				revision = max(revision, record.Revision+1)
-			}
-		}
-		in.Revision = revision
-		in.Status = "active"
-		in.SourceRefs = nonNil(in.SourceRefs)
-		in.CreatedAt = s.now()
-		if err := tx.SaveProjectRecord(in); err != nil {
-			return err
-		}
-		if in.Supersedes != "" {
-			for _, record := range currentRecords(records) {
-				if record.ID == in.Supersedes {
-					record.Status = "superseded"
-					record.Revision++
-					record.CreatedAt = s.now()
-					return tx.SaveProjectRecord(record)
-				}
-			}
-		}
-		return nil
-	})
-	return in, err
-}
-
 // Digest is the canonical SHA-256 of a JSON snapshot.
 func Digest(value any) string {
 	encoded, _ := json.Marshal(value)
@@ -1508,23 +1481,6 @@ func budgetSources(override *w.BudgetPolicyOverride) w.BudgetSources {
 		FixRounds:          source(override != nil && override.FixRounds != nil),
 		NoProgressFailures: source(override != nil && override.NoProgressFailures != nil),
 	}
-}
-
-func currentRecords(records []w.ProjectRecord) []w.ProjectRecord {
-	latest := map[string]w.ProjectRecord{}
-	for _, record := range records {
-		if record.Revision > latest[record.ID].Revision {
-			latest[record.ID] = record
-		}
-	}
-	out := []w.ProjectRecord{}
-	for _, record := range latest {
-		if record.Status == "active" {
-			out = append(out, record)
-		}
-	}
-	slices.SortFunc(out, func(a, b w.ProjectRecord) int { return strings.Compare(a.ID, b.ID) })
-	return out
 }
 
 func invalidateTrackCurrent(tx *store.Tx, producerTaskID string) error {
@@ -1575,15 +1531,6 @@ func ParseRevision(value string) (int, error) {
 		return 0, errorf("revision_conflict", "If-Match must contain a positive task revision")
 	}
 	return revision, nil
-}
-
-// IsExpired centralizes optional protocol expiry checks.
-func IsExpired(value string, now time.Time) bool {
-	if value == "" {
-		return false
-	}
-	expires, err := time.Parse(time.RFC3339Nano, value)
-	return err == nil && !now.Before(expires)
 }
 
 // IsCode exposes stable errors without string matching.

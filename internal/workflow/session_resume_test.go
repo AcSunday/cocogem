@@ -105,9 +105,12 @@ func TestManagedSessionResumesWithExactDeltaAfterProcessRestart(t *testing.T) {
 	}
 	defer db.Close()
 	service = project.New(db)
-	if _, err := service.SaveProjectRecord(t.Context(), w.ProjectRecord{
-		ID: "new-runtime-constraint", WorkspaceID: run.WorkspaceID, Kind: "decision",
-		Content: "新增约束：续接必须保留现有幂等键", AcceptedBy: "user", Visibility: "project",
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		return tx.SaveDataset(w.DatasetManifest{
+			ID: "new-runtime-constraint", WorkspaceID: run.WorkspaceID, TaskID: run.TaskID, Revision: 1,
+			SourceRefs: []string{}, Schema: "新增约束：续接必须保留现有幂等键", MissingRules: "none",
+			Visibility: "project", CreatedAt: w.Now(),
+		})
 	}); err != nil {
 		t.Fatal(err)
 	}

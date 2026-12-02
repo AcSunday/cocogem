@@ -118,14 +118,3 @@ func completionArtifact(tx *store.Tx, task w.Task, ref string) (w.Artifact, erro
 	}
 	return artifact, nil
 }
-
-// DeliveryCandidates lists the acceptance candidates of the current task: exact
-// artifact versions and exact delivery messages, each proved by a successful run
-// of this task. Old-generation, other-task and failed-run results never appear.
-func (s *Service) DeliveryCandidates(tx *store.Tx, task w.Task) ([]w.Artifact, []w.Message, error) {
-	deliveries, err := s.deliveriesInTx(tx, task)
-	if err != nil {
-		return nil, nil, err
-	}
-	return deliveries.Artifacts, deliveries.Messages, nil
-}

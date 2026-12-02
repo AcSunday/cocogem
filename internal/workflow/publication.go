@@ -14,7 +14,7 @@ import (
 // A root's artifact is kept as an attempt draft if the root later delegates.
 func (e *Engine) mayPublish(ctx context.Context, run w.Run, step w.Step) (bool, error) {
 	current := run
-	in := effectiveInput(current)
+	in := current.Input
 	if step.ID == current.TaskPromotionStepID {
 		return false, nil
 	}

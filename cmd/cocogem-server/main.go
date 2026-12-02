@@ -145,15 +145,6 @@ func loadLimits() (workflow.Limits, error) {
 	return limits, nil
 }
 
-func limitSeconds(limits workflow.Limits) map[string]int {
-	return map[string]int{
-		"run_seconds":            int(limits.RunTimeout.Seconds()),
-		"step_seconds":           int(limits.StepTimeout.Seconds()),
-		"first_response_seconds": int(limits.FirstResponse.Seconds()),
-		"stall_seconds":          int(limits.Stall.Seconds()),
-	}
-}
-
 // loadParallelRuns resolves how many independent conversations may execute at
 // once. The database still allows only one active run per conversation.
 func loadParallelRuns() (int, error) {

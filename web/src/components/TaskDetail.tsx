@@ -49,6 +49,7 @@ import {
 import { TaskBudgetDialog } from "./TaskBudgetDialog";
 import { TaskCreateForm } from "./TaskCreateForm";
 import { normalizeBudgetPolicy } from "../app/useGlobalSettings";
+import { selectRetryableStep } from "../lib/retry";
 
 const cx = scoped(base, controls, styles);
 
@@ -594,19 +595,23 @@ export function TaskDetail({
         setNotice(t("已恢复执行。", "Execution resumed."));
       } else {
         const detail = await api<RunView>(`/api/v1/runs/${latestRunID}`);
-        const step = (detail.steps ?? []).find(
-          (item) => item.status === "failed" || item.status === "canceled",
-        );
-        if (step) {
-          await api(
-            `/api/v1/runs/${latestRunID}/retry`,
-            "POST",
-            { step_id: step.id },
-            { "Idempotency-Key": crypto.randomUUID() },
+        const run =
+          detail.run ?? ({ id: latestRunID, status: latestRunStatus } as Run);
+        const step = selectRetryableStep(run, detail.steps ?? [], taskRuns);
+        if (!step) {
+          throw new Error(
+            t(
+              "未找到可重试的步骤，请打开会话查看详情。",
+              "No retryable step was found; open the conversation to inspect.",
+            ),
           );
-        } else {
-          await api(`/api/v1/runs/${latestRunID}/retry`, "POST", {});
         }
+        await api(
+          `/api/v1/runs/${latestRunID}/retry`,
+          "POST",
+          { step_id: step.id },
+          { "Idempotency-Key": crypto.randomUUID() },
+        );
         setNotice(
           t(
             "已继续执行；只会补跑未完成的步骤。",

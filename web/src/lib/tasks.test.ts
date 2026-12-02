@@ -189,6 +189,14 @@ it("distinguishes running, paused, not started, budget and other waits", () => {
     label: "等待依赖任务",
     action: { kind: "wait", label: "查看任务" },
   });
+
+  expect(taskPhase(view({ waiting_reason: "subtasks" }))).toBe(
+    "waiting_other",
+  );
+  expect(taskFocusMeta(view({ waiting_reason: "subtasks" }))).toMatchObject({
+    label: "等待子任务完成",
+    action: { kind: "wait", label: "查看任务" },
+  });
 });
 
 it("treats a successful run as review and a completed task as archived", () => {

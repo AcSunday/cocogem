@@ -75,9 +75,6 @@ export function ProjectHome({
   const attention = tasks.filter(
     (item) => taskFocus(item, questions) === "attention",
   ).length;
-  const goal = summary?.records?.find((record) =>
-    ["goal", "decision", "constraint", "rule"].includes(record.kind),
-  )?.content;
 
   return (
     <div className={cx("project-home-page")}>
@@ -95,8 +92,7 @@ export function ProjectHome({
           <div className={cx("project-summary-main")}>
             <span className={cx("eyebrow")}>{t("项目摘要", "Project summary")}</span>
             <p>
-              {goal ||
-                workspace.description ||
+              {workspace.description ||
                 t(
                   "目标、任务和验收记录会在这里保留。",
                   "Objectives, tasks, and acceptance records are preserved here.",

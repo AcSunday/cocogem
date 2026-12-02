@@ -264,6 +264,38 @@ func nextCSVDataset(tx *store.Tx, taskID string, run w.Run, source, statistics w
 	return dataset, tx.SaveDataset(dataset)
 }
 
+func datasetForSource(run w.Run, source w.Source) (w.DatasetManifest, bool) {
+	if run.TaskID == "" || source.Kind != "csv" {
+		return w.DatasetManifest{}, false
+	}
+	visibility, exposure := w.DisclosureForSources([]w.Source{source})
+	schema := ""
+	if line, _, ok := strings.Cut(source.Content, "\n"); ok {
+		schema = line
+	}
+	return w.DatasetManifest{
+		ID: source.ID + "-dataset", WorkspaceID: run.WorkspaceID, TaskID: run.TaskID, Revision: 1,
+		SourceRefs: []string{source.ID}, Schema: schema, AcquiredAt: source.CapturedAt,
+		ProcessingSteps: []string{source.ParserVersion}, MissingRules: "not_observed",
+		ContentDigest: source.SHA256, Location: source.Path, Visibility: visibility, ExposureDigest: exposure,
+		CreatedAt: w.Now(),
+	}, true
+}
+
+// SaveDatasetForSource records the real CSV capture in the same transaction.
+func SaveDatasetForSource(tx *store.Tx, run w.Run, source w.Source) error {
+	dataset, ok := datasetForSource(run, source)
+	if !ok {
+		return nil
+	}
+	if _, err := tx.Dataset(dataset.ID, dataset.Revision); err == nil {
+		return nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return tx.SaveDataset(dataset)
+}
+
 func csvStatistics(sourceID, sourceDigest, column string, raw []byte) (CSVStatistics, []float64, error) {
 	stats := CSVStatistics{SchemaVersion: 1, SourceID: sourceID, SourceDigest: sourceDigest, Column: column}
 	reader := csv.NewReader(bytes.NewReader(raw))

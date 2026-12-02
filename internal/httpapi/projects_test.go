@@ -78,10 +78,17 @@ func TestProjectInboxHTTPReceiptAndEvidenceBoundary(t *testing.T) {
 	if first.ID != replay.ID || first.Status != "pending" {
 		t.Fatalf("HTTP inbox replay = %+v / %+v", first, replay)
 	}
-	var listed InboxList
-	api.call("GET", "/api/v1/tasks/"+created.Task.ID+"/inbox", nil, nil, 200, &listed)
-	if len(listed.Items) != 1 {
-		t.Fatalf("persistent inbox = %+v", listed.Items)
+	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		items, err := tx.Inbox(created.Task.ID)
+		if err != nil {
+			return err
+		}
+		if len(items) != 1 {
+			t.Fatalf("persistent inbox = %+v", items)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/completions", project.RecordCompletionInput{
 		EvaluationGeneration: 1, InputSnapshotDigest: created.Revision.Digest,

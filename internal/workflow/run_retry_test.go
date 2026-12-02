@@ -12,6 +12,22 @@ import (
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
+func firstStepID(t *testing.T, s *store.Store, runID string) string {
+	t.Helper()
+	var stepID string
+	if err := s.Read(t.Context(), func(tx *store.Tx) error {
+		steps, err := tx.Steps(runID)
+		if err != nil || len(steps) == 0 {
+			return errors.New("missing run step")
+		}
+		stepID = steps[0].ID
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return stepID
+}
+
 func markRunStatus(t *testing.T, s *store.Store, run w.Run, status, message string) {
 	t.Helper()
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
@@ -25,7 +41,24 @@ func markRunStatus(t *testing.T, s *store.Store, run w.Run, status, message stri
 		if status == "succeeded" {
 			current.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
 		}
-		return tx.SaveRun(current)
+		if err := tx.SaveRun(current); err != nil {
+			return err
+		}
+		if status == "failed" || status == "canceled" {
+			steps, err := tx.Steps(run.ID)
+			if err != nil {
+				return err
+			}
+			for _, step := range steps {
+				if step.Status == "pending" {
+					step.Status = status
+					if err := tx.SaveStep(step); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -39,6 +72,7 @@ func TestRetryFailedRunCreatesLinkedQueuedRun(t *testing.T) {
 	defer s.Close()
 	source := seedRun(t, s)
 	markRunStatus(t, s, source, "failed", "provider failure")
+	stepID := firstStepID(t, s, source.ID)
 	var before []w.Message
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
@@ -48,7 +82,7 @@ func TestRetryFailedRunCreatesLinkedQueuedRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := Engine{Store: s, Model: testutil.Model{}, AllowedModels: []string{"test"}, Limits: DefaultLimits()}
-	retried, err := e.Retry(t.Context(), source.ID)
+	retried, err := e.RetryStep(t.Context(), source.ID, stepID, "retry-failed-run-key-0001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +122,7 @@ func TestRetryFailedRunCreatesLinkedQueuedRun(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	again, err := e.Retry(t.Context(), source.ID)
+	again, err := e.RetryStep(t.Context(), source.ID, stepID, "retry-failed-run-key-0001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +155,7 @@ func TestRetryRejectsSettledSuccessAndActiveConversation(t *testing.T) {
 	succeeded := seedRun(t, s)
 	markRunStatus(t, s, succeeded, "succeeded", "")
 	e := Engine{Store: s, Model: testutil.Model{}, AllowedModels: []string{"test"}}
-	if _, err := e.Retry(t.Context(), succeeded.ID); !errors.Is(err, w.ErrConflict) {
+	if _, err := e.RetryStep(t.Context(), succeeded.ID, firstStepID(t, s, succeeded.ID), "retry-succeeded-key-0001"); !errors.Is(err, w.ErrConflict) {
 		t.Fatalf("successful run retry error = %v, want conflict", err)
 	}
 
@@ -135,7 +169,7 @@ func TestRetryRejectsSettledSuccessAndActiveConversation(t *testing.T) {
 	if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.InsertRun(active, w.NewID(), "active") }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Retry(t.Context(), source.ID); !errors.Is(err, w.ErrConflict) {
+	if _, err := e.RetryStep(t.Context(), source.ID, firstStepID(t, s, source.ID), "retry-active-key-0001"); !errors.Is(err, w.ErrConflict) {
 		t.Fatalf("active conversation retry error = %v, want conflict", err)
 	}
 }
@@ -156,12 +190,20 @@ func TestRetryFreezesTheAcceptedRecipients(t *testing.T) {
 		}
 		current.Input.Targets = []string{current.Agents[0].ID}
 		current.Status, current.FinishedAt = "failed", w.Now()
-		return tx.SaveRun(current)
+		if err := tx.SaveRun(current); err != nil {
+			return err
+		}
+		steps, err := tx.Steps(source.ID)
+		if err != nil {
+			return err
+		}
+		steps[0].Status = "failed"
+		return tx.SaveStep(steps[0])
 	}); err != nil {
 		t.Fatal(err)
 	}
 	e := Engine{Store: s, Model: testutil.Model{}, AllowedModels: []string{"test"}}
-	retried, err := e.Retry(t.Context(), source.ID)
+	retried, err := e.RetryStep(t.Context(), source.ID, firstStepID(t, s, source.ID), "retry-recipients-key-0001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,5 +221,107 @@ func TestRetryFreezesTheAcceptedRecipients(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestRetryStepAllowsSkippedRootStepOnFailedAndCanceledRuns verifies Guardrail 1:
+// queued cancellations and pre-start failures mark unstarted root steps as
+// "skipped", and single-track RetryStep still retries them cleanly.
+func TestRetryStepAllowsSkippedRootStepOnFailedAndCanceledRuns(t *testing.T) {
+	for _, status := range []string{"canceled", "failed"} {
+		t.Run(status, func(t *testing.T) {
+			s, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			source := seedRun(t, s)
+			e := Engine{Store: s, Model: testutil.Model{}, AllowedModels: []string{"test"}, Web: testutil.Web{}, Limits: DefaultLimits()}
+			if status == "canceled" {
+				if _, err := e.Cancel(t.Context(), source.ID); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := s.Write(t.Context(), func(tx *store.Tx) error {
+					current, err := tx.Run(source.ID)
+					if err != nil {
+						return err
+					}
+					current.Status, current.Error, current.FinishedAt = "failed", "pre-start error", w.Now()
+					if err := settlePending(tx, current.ID, "pre-start error"); err != nil {
+						return err
+					}
+					return tx.SaveRun(current)
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stepID := firstStepID(t, s, source.ID)
+			if err := s.Read(t.Context(), func(tx *store.Tx) error {
+				steps, err := tx.Steps(source.ID)
+				if err != nil || len(steps) == 0 || steps[0].Status != "skipped" {
+					t.Fatalf("expected skipped root step, got %+v, %v", steps, err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			retried, err := e.RetryStep(t.Context(), source.ID, stepID, "retry-skipped-root-"+status+"-0001")
+			if err != nil {
+				t.Fatalf("RetryStep rejected skipped root step on %s run: %v", status, err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			if err := e.Start(ctx); err != nil {
+				cancel()
+				t.Fatal(err)
+			}
+			finished := awaitRun(t, s, retried.ID)
+			cancel()
+			e.Wait()
+			if finished.Status != "succeeded" {
+				t.Fatalf("retried skipped root run = %+v", finished)
+			}
+		})
+	}
+}
+
+// TestRetryStepRejectsSkippedDownstreamStepWithFailedDependency proves Guardrail 1
+// does not bypass upstream dependency checks when a downstream step is skipped.
+func TestRetryStepRejectsSkippedDownstreamStepWithFailedDependency(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	source := seedRun(t, s)
+	rootID := firstStepID(t, s, source.ID)
+	downstreamID := w.NewID()
+	if err := s.Write(t.Context(), func(tx *store.Tx) error {
+		current, err := tx.Run(source.ID)
+		if err != nil {
+			return err
+		}
+		current.Status, current.Error, current.FinishedAt = "failed", "upstream failed", w.Now()
+		if err := tx.SaveRun(current); err != nil {
+			return err
+		}
+		steps, err := tx.Steps(source.ID)
+		if err != nil {
+			return err
+		}
+		steps[0].Status, steps[0].Error = "failed", "upstream failed"
+		if err := tx.SaveStep(steps[0]); err != nil {
+			return err
+		}
+		return tx.SaveStep(w.Step{
+			ID: downstreamID, RunID: source.ID, AgentID: source.Agents[0].ID, AgentName: source.Agents[0].DisplayName,
+			Role: "reviewer", Instruction: "review", DependsOn: []string{rootID}, Status: "skipped",
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e := Engine{Store: s, Model: testutil.Model{}, AllowedModels: []string{"test"}}
+	if _, err := e.RetryStep(t.Context(), source.ID, downstreamID, "retry-skipped-downstream-0001"); err == nil {
+		t.Fatal("expected skipped downstream step with failed dependency to be rejected")
 	}
 }

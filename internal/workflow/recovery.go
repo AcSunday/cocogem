@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/proc"
+	"github.com/AcSunday/cocogem/internal/project"
 	"github.com/AcSunday/cocogem/internal/skills"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/tools"
@@ -197,6 +198,7 @@ func (e *Engine) recoverRun(ctx context.Context, id string) error {
 			}
 		}
 	}
+	var settledRun w.Run
 	err := e.Store.Write(ctx, func(tx *store.Tx) error {
 		current, err := tx.Run(id)
 		if err != nil {
@@ -213,7 +215,11 @@ func (e *Engine) recoverRun(ctx context.Context, id string) error {
 			return err
 		}
 		if current.Status == "canceling" {
-			return r.finishCanceled()
+			if err := r.finishCanceled(); err != nil {
+				return err
+			}
+			settledRun = *r.run
+			return nil
 		}
 		if blockedReason == "" {
 			workspace, err := tx.Workspace(current.WorkspaceID)
@@ -236,11 +242,19 @@ func (e *Engine) recoverRun(ctx context.Context, id string) error {
 			return r.block(blockedReason)
 		}
 		unfinished, settled, err := r.settle()
-		if err != nil || settled {
+		if err != nil {
 			return err
 		}
+		if settled {
+			settledRun = *r.run
+			return nil
+		}
 		if !unfinished {
-			return r.succeed()
+			if err := r.succeed(); err != nil {
+				return err
+			}
+			settledRun = *r.run
+			return nil
 		}
 		return r.requeue()
 	})
@@ -249,5 +263,14 @@ func (e *Engine) recoverRun(ctx context.Context, id string) error {
 		return err
 	}
 	e.release(ctx, id)
+	if settledRun.TaskID != "" && (settledRun.Status == "succeeded" || settledRun.Status == "failed" || settledRun.Status == "canceled") {
+		svc := project.New(e.Store)
+		if _, wakeErr := svc.WakeTask(ctx, "delegation", settledRun.TaskID, "run:"+settledRun.ID+":"+settledRun.Status); wakeErr != nil {
+			e.report(wakeErr)
+		}
+		if _, wakeErr := svc.OnChildTaskSettled(ctx, settledRun.TaskID, "run:"+settledRun.ID+":"+settledRun.Status); wakeErr != nil {
+			e.report(wakeErr)
+		}
+	}
 	return nil
 }

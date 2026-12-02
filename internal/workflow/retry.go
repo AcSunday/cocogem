@@ -2,7 +2,6 @@ package workflow
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -22,24 +21,14 @@ const MaxActiveRuns = 200
 // other retry validation failures.
 var ErrQueueFull = errors.New("执行队列已满")
 
-// Retry queues a new run from the same accepted input as a failed or canceled
-// run. It never revives the old attempt history: the source run stays terminal,
-// and the retry is linked through Input.RetryOfRunID.
-func (e *Engine) Retry(ctx context.Context, id string) (w.Run, error) {
-	return e.retry(ctx, id, "", "")
-}
-
-// RetryStep retries one failed member step, preserving successful upstream work
-// and replacing that member's unfinished reply in the conversation. A stable
-// request key also deduplicates responses lost after execution settled.
+// RetryStep retries one failed, canceled, or unstarted ready member step,
+// preserving successful upstream work and replacing that member's unfinished
+// reply in the conversation. A stable request key deduplicates responses lost
+// after execution settled.
 func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (w.Run, error) {
 	if stepID == "" || len(requestKey) < 16 || len(requestKey) > 100 {
 		return w.Run{}, errors.New("a failed step and a stable retry request key are required")
 	}
-	return e.retry(ctx, id, stepID, requestKey)
-}
-
-func (e *Engine) retry(ctx context.Context, id, stepID, requestKey string) (w.Run, error) {
 	var source w.Run
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var err error
@@ -69,18 +58,16 @@ func (e *Engine) retry(ctx context.Context, id, stepID, requestKey string) (w.Ru
 		if _, err := tx.Thread(current.ThreadID); err != nil {
 			return err
 		}
-		if requestKey != "" {
-			previous, hash, err := tx.Idempotent(current.ThreadID, "member-retry-"+requestKey)
-			if err == nil {
-				if hash != requestHash {
-					return w.ErrConflict
-				}
-				retried = previous
-				return nil
+		previous, hash, err := tx.Idempotent(current.ThreadID, "member-retry-"+requestKey)
+		if err == nil {
+			if hash != requestHash {
+				return w.ErrConflict
 			}
-			if !errors.Is(err, store.ErrNotFound) {
-				return err
-			}
+			retried = previous
+			return nil
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return err
 		}
 		if current.Status != "failed" && current.Status != "canceled" {
 			return w.ErrConflict
@@ -89,16 +76,14 @@ func (e *Engine) retry(ctx context.Context, id, stepID, requestKey string) (w.Ru
 		if err != nil {
 			return err
 		}
-		if stepID != "" {
-			history, err := tx.Runs(current.ThreadID)
-			if err != nil {
-				return err
-			}
-			for _, previous := range history {
-				if previous.Input.RetryOfRunID == current.ID && previous.RetryOfStepID == stepID {
-					retried = previous
-					return nil
-				}
+		history, err := tx.Runs(current.ThreadID)
+		if err != nil {
+			return err
+		}
+		for _, previous := range history {
+			if previous.Input.RetryOfRunID == current.ID && previous.RetryOfStepID == stepID {
+				retried = previous
+				return nil
 			}
 		}
 		workspace, err := tx.Workspace(current.WorkspaceID)
@@ -128,7 +113,7 @@ func (e *Engine) retry(ctx context.Context, id, stepID, requestKey string) (w.Ru
 		if err != nil {
 			return err
 		}
-		input := effectiveInput(current)
+		input := current.Input
 		input.RetryOfRunID = current.ID
 		if strings.TrimSpace(input.Message) == "" || len([]rune(input.Message)) > 16000 {
 			return errors.New("问题必须为 1–16000 个字符")
@@ -148,28 +133,22 @@ func (e *Engine) retry(ctx context.Context, id, stepID, requestKey string) (w.Ru
 			}
 		}
 		runID := w.NewID()
-		var steps []w.Step
-		planningRetry := false
-		if stepID == "" {
-			steps, err = Plan(runID, input, agents)
-		} else {
-			planningRetry, err = retriesPlanningStep(tx, current, stepID)
-			if err != nil {
-				return err
-			}
-			attempts, readErr := tx.Attempts(current.ID)
-			if readErr != nil {
-				return readErr
-			}
-			if err := e.verifyResumeProcesses(attempts); err != nil {
-				return err
-			}
-			steps, err = retryStepPlan(tx, runID, current, stepID)
-			if err == nil {
-				// The retried member's unfinished reply is replaced by the new
-				// attempt's message; completed peers keep their exact records.
-				err = tx.DeleteUnfinishedStepMessages(current.ID, stepID)
-			}
+		planningRetry, err := retriesPlanningStep(tx, current, stepID)
+		if err != nil {
+			return err
+		}
+		attempts, readErr := tx.Attempts(current.ID)
+		if readErr != nil {
+			return readErr
+		}
+		if err := e.verifyResumeProcesses(attempts); err != nil {
+			return err
+		}
+		steps, err := retryStepPlan(tx, runID, current, stepID)
+		if err == nil {
+			// The retried member's unfinished reply is replaced by the new
+			// attempt's message; completed peers keep their exact records.
+			err = tx.DeleteUnfinishedStepMessages(current.ID, stepID)
 		}
 		if err != nil {
 			return err
@@ -230,14 +209,12 @@ func (e *Engine) retry(ctx context.Context, id, stepID, requestKey string) (w.Ru
 			},
 			CollaborationPolicy: collabPolicy,
 		}
-		if stepID != "" {
-			run.Routing.Explanation = "重试指定失败成员，保留已完成的工作"
-			// Only the coordinator's own planning step keeps the routing that
-			// lets it choose a method; every other retried member is assigned.
-			run.Routing.Decision = "assign"
-			if planningRetry {
-				run.Routing.Decision = "discuss"
-			}
+		run.Routing.Explanation = "重试指定失败成员，保留已完成的工作"
+		// Only the coordinator's own planning step keeps the routing that
+		// lets it choose a method; every other retried member is assigned.
+		run.Routing.Decision = "assign"
+		if planningRetry {
+			run.Routing.Decision = "discuss"
 		}
 		if err := tx.ReserveTaskRun(&run); err != nil {
 			return err
@@ -282,16 +259,8 @@ func (e *Engine) retry(ctx context.Context, id, stepID, requestKey string) (w.Ru
 		if err := prepareRetryContext(tx, &run); err != nil {
 			return err
 		}
-		body, err := json.Marshal(input)
-		if err != nil {
-			return err
-		}
-		key := "retry-" + current.ID + "-" + w.NewID()
-		hash := contentDigest(string(body))
-		if requestKey != "" {
-			key, hash = "member-retry-"+requestKey, requestHash
-		}
-		if err := tx.InsertRun(run, key, hash); err != nil {
+		key := "member-retry-" + requestKey
+		if err := tx.InsertRun(run, key, requestHash); err != nil {
 			return err
 		}
 		for _, step := range steps {

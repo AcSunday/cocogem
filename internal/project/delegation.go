@@ -80,12 +80,10 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 		if err != nil {
 			return err
 		}
-		if parent.TransferRequestID != "" || parent.Status == "paused" || parent.Status == "canceled" || parent.Status == "completed" {
+		if parent.Status == "paused" || parent.Status == "canceled" || parent.Status == "completed" {
 			return errorf("authority_revoked", "settled or revoked parent cannot delegate new work")
 		}
-		if _, _, err := derivedMessageDisclosure(tx, parent, SendTaskMessageInput{
-			SenderTaskID: parent.ID, SenderAttemptID: in.ParentAttemptID, ContextRefs: in.ContextRefs,
-		}, in.ContextRefs); err != nil {
+		if _, _, err := derivedMessageDisclosure(tx, parent, in.ParentAttemptID, in.ContextRefs); err != nil {
 			return err
 		}
 		member, err := tx.WorkspaceAgent(parent.WorkspaceID, in.OwnerMemberID)

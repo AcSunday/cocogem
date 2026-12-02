@@ -380,20 +380,3 @@ func (m *Manager) WorkspaceDigestOf(path string) (string, error) {
 	}
 	return m.digestTree(path)
 }
-
-// EnsureSafe removes an execution directory that escaped the private base.
-func (m *Manager) EnsureSafe(path string) error {
-	base, err := canonical(m.base)
-	if err != nil {
-		return err
-	}
-	resolved, err := canonical(path)
-	if err != nil {
-		return err
-	}
-	relative, err := filepath.Rel(base, resolved)
-	if err != nil || !filepath.IsLocal(relative) {
-		return errors.New("execution directory escaped the private base")
-	}
-	return nil
-}

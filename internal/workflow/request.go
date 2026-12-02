@@ -50,9 +50,6 @@ func (e *Engine) allowedTools(run w.Run, a w.Agent, step w.Step) []string {
 		if name == "fetch_url" && e.Web == nil {
 			continue
 		}
-		if !toolRoleAllowed(run, step.Role, name) {
-			continue
-		}
 		allowed = append(allowed, name)
 	}
 	if run.GrantSnapshot != "" {
@@ -62,23 +59,6 @@ func (e *Engine) allowedTools(run w.Run, a w.Agent, step w.Step) []string {
 		})
 	}
 	return allowed
-}
-
-// toolRoleAllowed applies the role semantics for mutating/executable host tools.
-// Both reviewer and critic execute inside their own disposable verify_dir
-// worktree (with the author's candidate/project read-only) and have full
-// command, test and probe-script capabilities inside verify_dir.
-func toolRoleAllowed(run w.Run, role, name string) bool {
-	return true
-}
-
-// StepToolAllowed applies the step-level write restriction: a read-only step may
-// inspect and test but never rewrite the workspace.
-func StepToolAllowed(step w.Step, name string) bool {
-	if !step.ReadOnly {
-		return true
-	}
-	return name != "write_file" && name != "patch_file"
 }
 
 // nativeFallbacks maps each CLI-owned tool to the platform MCP tools it
@@ -148,7 +128,7 @@ func hasNativeWeb(native []string) bool {
 // are never inlined: the handoff carries bounded previews, exact refs and
 // digests, and the model reads later pages through read_context/read_source.
 func (e *Engine) buildRequest(ctx context.Context, run w.Run, step w.Step, a w.Agent, allowed []string, required string, connection agent.ConnectionInfo, adapter agent.AdapterInfo, message w.Message, handoff Handoff, scope *readScope, history, all []w.Message, sourceSnapshot []w.Source, draft *w.Artifact, attempt w.Attempt) (model.Request, error) {
-	in := effectiveInput(run)
+	in := run.Input
 	request := model.Request{}
 	staticPrefix := strings.Builder{}
 	if attempt.SessionMode != "resume" {

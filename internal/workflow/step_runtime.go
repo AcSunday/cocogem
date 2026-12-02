@@ -47,21 +47,22 @@ type stepRuntime struct {
 	// own sandbox copy; every other step uses the run's project or candidate root.
 	workRoot string
 
-	mu             sync.Mutex
-	writer         *messageWriter
-	thinking       *thinkingWriter
-	attempt        w.Attempt
-	sources        []w.Source
-	nativeCaptured map[string]bool
-	published      *w.Artifact
-	publishCount   int
-	yieldRequest   *yieldToolInput
-	delegated      bool
-	taskPromoted   bool
-	closed         bool
-	execWG         sync.WaitGroup
-	mutated        atomic.Bool
-	internalFailed atomic.Bool
+	mu               sync.Mutex
+	writer           *messageWriter
+	thinking         *thinkingWriter
+	attempt          w.Attempt
+	sources          []w.Source
+	nativeCaptured   map[string]bool
+	published        *w.Artifact
+	publishCount     int
+	yieldRequest     *yieldToolInput
+	delegated        bool
+	delegatedTaskIDs []string
+	taskPromoted     bool
+	closed           bool
+	execWG           sync.WaitGroup
+	mutated          atomic.Bool
+	internalFailed   atomic.Bool
 
 	// toolCallID is the current host tool call being executed; admission and
 	// request identity are bound to it.
@@ -136,13 +137,6 @@ func (x *stepRuntime) attemptSnapshot() w.Attempt {
 	return x.attempt
 }
 
-// setAttempt replaces the runtime attempt snapshot under the same mutex.
-func (x *stepRuntime) setAttempt(value w.Attempt) {
-	x.mu.Lock()
-	x.attempt = value
-	x.mu.Unlock()
-}
-
 // setDraftArtifact records the unpublished draft on the runtime copy.
 func (x *stepRuntime) setDraftArtifact(value *w.Artifact) {
 	x.mu.Lock()
@@ -178,7 +172,7 @@ func (x *stepRuntime) executeTool(callCtx context.Context, name string, input js
 	}
 	if x.yieldRequest != nil {
 		x.mu.Unlock()
-		return "", errors.New("finish the invocation after yield_run; no further tools are admitted")
+		return "", errors.New("finish the invocation after ask_question; no further tools are admitted")
 	}
 	if x.taskPromoted && !slices.Contains([]string{"promote_to_task", "handoff_task", "read_skill", "get_task", "read_context", "list_history", "list_sources"}, name) {
 		x.mu.Unlock()

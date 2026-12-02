@@ -177,7 +177,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run w.Run, step w.Step,
 		return stepPreparation{step: step, stopped: true}
 	}
 	allowed := e.allowedTools(run, a, step)
-	required := RequiredArtifact(step, effectiveInput(run))
+	required := ""
 	message := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: step.ID, AgentID: a.ID, AgentName: a.DisplayName, Role: "assistant", Status: "processing", ContentFormat: w.ContentFormatChunksV1, CreatedAt: w.Now()}
 	messageSeq := 0
 	step.Status = "running"

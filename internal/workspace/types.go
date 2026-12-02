@@ -435,7 +435,6 @@ type Run struct {
 	OutputBaseline           map[string]string   `json:"output_baseline,omitempty"`
 	InputDigest              string              `json:"input_snapshot_digest,omitempty"`
 	ContinuedFromRun         string              `json:"continued_from_run_id,omitempty"`
-	CollaborationMessageID   string              `json:"collaboration_message_id,omitempty"`
 	AutomaticContinuation    bool                `json:"automatic_continuation,omitempty"`
 	WriteBranch              bool                `json:"write_branch,omitempty"`
 	BudgetReserved           bool                `json:"budget_reserved,omitempty"`
@@ -762,8 +761,8 @@ func Terminal(s string) bool {
 
 var handlePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,31}$`)
 
-// ValidateAgent rejects ambiguous explicit names and unavailable model/tool choices.
-func ValidateAgent(a Agent, peers []Agent, models, tools []string) error {
+// ValidateAgent rejects ambiguous explicit names and unavailable model choices.
+func ValidateAgent(a Agent, peers []Agent, models []string) error {
 	if strings.TrimSpace(a.DisplayName) == "" || len([]rune(a.DisplayName)) > 60 {
 		return errors.New("display_name must contain 1–60 characters")
 	}

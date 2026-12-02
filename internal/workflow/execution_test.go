@@ -737,7 +737,18 @@ func TestRetryAfterOversizedNonGitDegradeSucceeds(t *testing.T) {
 	if first.Status != "failed" || first.WriteBranch {
 		t.Fatalf("first run: status=%s write_branch=%v err=%q", first.Status, first.WriteBranch, first.Error)
 	}
-	retried, err := engine.Retry(t.Context(), run.ID)
+	var failedStepID string
+	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		steps, err := tx.Steps(run.ID)
+		if err != nil || len(steps) == 0 {
+			return errors.New("missing failed step")
+		}
+		failedStepID = steps[0].ID
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	retried, err := engine.RetryStep(t.Context(), run.ID, failedStepID, "degraded-retry-key-0001")
 	if err != nil {
 		t.Fatalf("Retry: %v", err)
 	}

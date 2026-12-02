@@ -3,7 +3,6 @@ package project
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/AcSunday/cocogem/internal/store"
 	w "github.com/AcSunday/cocogem/internal/workspace"
@@ -28,57 +27,10 @@ func authorizationFixture(t *testing.T) (*store.Store, *Service, TaskView, w.Run
 	return db, service, created, run
 }
 
-// TestLegacyWorkspaceGrantIsInertHistory pins the migration outcome: the legacy
-// workspace+member grant (whose UI and routes are removed) must not veto a new
-// Run of the global policy, in any of its historical statuses. Live authority is
-// the global mode, the task/role ceiling and the conversation grants.
-func TestLegacyWorkspaceGrantIsInertHistory(t *testing.T) {
-	for _, legacy := range []struct {
-		name   string
-		status string
-		expiry string
-	}{
-		{name: "active", status: "active"},
-		{name: "revoked", status: "revoked"},
-		{name: "revoking", status: "revoking"},
-		{name: "expired active row", status: "active", expiry: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)},
-	} {
-		t.Run(legacy.name, func(t *testing.T) {
-			db, service, _, run := authorizationFixture(t)
-			if err := db.Write(t.Context(), func(tx *store.Tx) error {
-				return service.EnsureRunAuthorization(tx, &run, "message-1")
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if err := db.Write(t.Context(), func(tx *store.Tx) error {
-				grant, err := tx.Grant(grantID(run.WorkspaceID, "owner"))
-				if err != nil {
-					return err
-				}
-				grant.Status, grant.ExpiresAt, grant.Revision = legacy.status, legacy.expiry, grant.Revision+1
-				return tx.SaveGrant(grant)
-			}); err != nil {
-				t.Fatal(err)
-			}
-			allowed, err := readAuthorizedTools(db, service, run, []string{"read_file"})
-			if err != nil || len(allowed) != 1 {
-				t.Fatalf("legacy %s grant vetoed a live step: %v %v", legacy.status, allowed, err)
-			}
-			// A brand-new Run of the same workspace also starts successfully.
-			fresh := run
-			fresh.ID = "after-legacy-" + legacy.status
-			if err := db.Write(t.Context(), func(tx *store.Tx) error {
-				return service.EnsureRunAuthorization(tx, &fresh, "message-2")
-			}); err != nil {
-				t.Fatalf("new Run was blocked by legacy %s grant: %v", legacy.status, err)
-			}
-		})
-	}
-}
-
 // TestLiveAdmissionIsGovernedByEnablementAndEpoch proves the checks that still
-// carry real authority: a disabled member cannot execute, and a policy change
-// closes old-epoch admission.
+// carry real authority: global ExecutionMode and PermissionEpoch freeze a
+// non-empty GrantSnapshot without any legacy grants table, and a disabled
+// member cannot execute.
 func TestLiveAdmissionIsGovernedByEnablementAndEpoch(t *testing.T) {
 	db, service, _, run := authorizationFixture(t)
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
@@ -86,8 +38,24 @@ func TestLiveAdmissionIsGovernedByEnablementAndEpoch(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if run.GrantSnapshot == "" || run.EffectiveExecutionMode != w.ExecutionWorkspaceAutonomous || run.PermissionEpoch != 1 {
+		t.Fatalf("unexpected authorization snapshot: %+v", run)
+	}
 	if allowed, err := readAuthorizedTools(db, service, run, []string{"read_file"}); err != nil || len(allowed) != 1 {
 		t.Fatalf("baseline step was rejected: %v %v", allowed, err)
+	}
+	if _, err := setGlobalMode(t, service, w.ExecutionFullAccess); err != nil {
+		t.Fatal(err)
+	}
+	fresh := run
+	fresh.ID = "authorized-run-epoch-2"
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		return service.EnsureRunAuthorization(tx, &fresh, "message-2")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if fresh.GrantSnapshot == "" || fresh.GrantSnapshot == run.GrantSnapshot || fresh.EffectiveExecutionMode != w.ExecutionFullAccess || fresh.PermissionEpoch != 2 {
+		t.Fatalf("global policy change did not update authorization snapshot: %+v", fresh)
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		member, err := tx.Member(run.WorkspaceID, "owner")
@@ -101,54 +69,6 @@ func TestLiveAdmissionIsGovernedByEnablementAndEpoch(t *testing.T) {
 	}
 	if _, err := readAuthorizedTools(db, service, run, []string{"read_file"}); !IsCode(err, "authority_revoked") {
 		t.Fatalf("disabled member still admitted: %v", err)
-	}
-}
-
-// TestRevocationSettlementStillRetiresExposedSessions keeps the durable
-// revocation machinery (uncertain-stop honesty + session retirement) intact even
-// though the legacy grant no longer gates new execution.
-func TestRevocationSettlementStillRetiresExposedSessions(t *testing.T) {
-	db, service, _, run := authorizationFixture(t)
-	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		if err := service.EnsureRunAuthorization(tx, &run, "message-1"); err != nil {
-			return err
-		}
-		return tx.SaveSession(w.ExecutionSession{
-			ID: "managed-session", TaskID: run.TaskID, MemberID: "owner", Role: "developer",
-			Fingerprint: "fingerprint", VisibilityEpoch: 1, ExposedRefs: []string{"source:1"},
-			ExposureDigest: "exposure", Acknowledgement: "resume_unsupported", Status: "fresh_only",
-			CreatedAt: w.Now(), UpdatedAt: w.Now(),
-		})
-	}); err != nil {
-		t.Fatal(err)
-	}
-	grant, err := service.BeginRevocation(t.Context(), run.WorkspaceID, "owner", "message-revoke")
-	if err != nil || grant.Status != "revoking" || grant.Epoch != 2 {
-		t.Fatalf("begin revocation = %+v, %v", grant, err)
-	}
-	if err := db.Read(t.Context(), func(tx *store.Tx) error {
-		session, err := tx.Session("managed-session")
-		if err != nil {
-			return err
-		}
-		if session.Status != "revoked" {
-			t.Fatalf("revocation did not retire exposed session: %+v", session)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	grant, err = service.FinishRevocation(t.Context(), run.WorkspaceID, "owner", true)
-	if err != nil || grant.Status != "revocation_uncertain" || grant.RevokedAt != "" {
-		t.Fatalf("uncertain stop was hidden: %+v, %v", grant, err)
-	}
-	grant, err = service.FinishRevocation(t.Context(), run.WorkspaceID, "owner", false)
-	if err != nil || grant.Status != "revoked" || grant.RevokedAt == "" {
-		t.Fatalf("settled revocation = %+v, %v", grant, err)
-	}
-	again, err := service.BeginRevocation(t.Context(), run.WorkspaceID, "owner", "message-revoke")
-	if err != nil || again.Epoch != grant.Epoch || again.Status != "revoked" {
-		t.Fatalf("idempotent revoked projection = %+v, %v", again, err)
 	}
 }
 

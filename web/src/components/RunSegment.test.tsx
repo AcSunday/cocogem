@@ -159,8 +159,8 @@ it("renders every research and read-only analysis step role", () => {
   ]);
   expectRoles(["研究", "质疑", "研究", "质疑", "汇总"]);
   research.unmount();
-  renderRoles(["analyst", "critic", "analyst", "final_reviewer"]);
-  expectRoles(["分析", "质疑", "分析", "最终复核"]);
+  renderRoles(["analyst", "critic", "analyst", "reviewer"]);
+  expectRoles(["分析", "质疑", "分析", "复核"]);
 });
 
 it("folds intermediate replies but keeps every explicit final message", () => {
@@ -1379,7 +1379,7 @@ it("renders orange-cat synthesis inside a chat bubble while streaming and collap
     id: "step-summary",
     agent_id: "orange",
     agent_name: "橘猫",
-    role: "synthesizer",
+    role: "coordinator",
     depends_on: ["step-research"],
     status: "running" as const,
   };

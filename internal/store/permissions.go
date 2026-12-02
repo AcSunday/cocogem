@@ -2,9 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
 	"slices"
 
 	w "github.com/AcSunday/cocogem/internal/workspace"
@@ -119,25 +116,6 @@ func (t *Tx) SaveConversationGrant(v w.ConversationGrant) error {
 // ConversationGrant reads one grant by identity.
 func (t *Tx) ConversationGrant(id string) (w.ConversationGrant, error) {
 	return get[w.ConversationGrant](t, "SELECT body FROM conversation_grants WHERE id=?", id)
-}
-
-// ActiveConversationGrant finds a matching active grant for an exact thread,
-// tool, action, scope and live epoch. A grant for one tool never admits another
-// tool that happens to share the same broad action category.
-func (t *Tx) ActiveConversationGrant(threadID, tool, action, scope string, epoch int) (w.ConversationGrant, error) {
-	var encoded string
-	err := t.tx.QueryRowContext(t.ctx, "SELECT body FROM conversation_grants WHERE thread_id=? AND tool_matcher=? AND action=? AND normalized_scope=? AND permission_epoch=? AND status='active' ORDER BY created_at,id LIMIT 1", threadID, tool, action, scope, epoch).Scan(&encoded)
-	if errors.Is(err, sql.ErrNoRows) {
-		return w.ConversationGrant{}, ErrNotFound
-	}
-	if err != nil {
-		return w.ConversationGrant{}, err
-	}
-	var value w.ConversationGrant
-	if err := json.Unmarshal([]byte(encoded), &value); err != nil {
-		return w.ConversationGrant{}, err
-	}
-	return value, nil
 }
 
 // ThreadConversationGrants lists a thread's grants, newest first.

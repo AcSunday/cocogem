@@ -43,7 +43,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations["artifact"];
+    get?: never;
     put?: never;
     post?: never;
     delete?: never;
@@ -116,22 +116,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/v1/collaboration-messages/{id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["collaborationMessage"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/v1/directories": {
     parameters: {
       query?: never;
@@ -156,38 +140,6 @@ export interface paths {
       cookie?: never;
     };
     get: operations["directoryGitInfo"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/effects/{id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["effect"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/executions/{id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["execution"];
     put?: never;
     post?: never;
     delete?: never;
@@ -254,22 +206,6 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations["cancelRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/runs/{id}/context": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["runContext"];
-    put?: never;
-    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -532,22 +468,6 @@ export interface paths {
     patch: operations["adjustProjectTaskBudget"];
     trace?: never;
   };
-  "/api/v1/tasks/{id}/claims": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["taskClaims"];
-    put?: never;
-    post: operations["saveTaskClaim"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/v1/tasks/{id}/completions": {
     parameters: {
       query?: never;
@@ -558,38 +478,6 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations["completeProjectTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/tasks/{id}/datasets": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["taskDatasets"];
-    put?: never;
-    post: operations["saveTaskDataset"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/tasks/{id}/delegations": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    post: operations["delegateTask"];
     delete?: never;
     options?: never;
     head?: never;
@@ -612,23 +500,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/v1/tasks/{id}/dependencies": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["taskDependencies"];
-    put?: never;
-    post: operations["addTaskDependency"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/tasks/{id}/handoffs": {
+  "/api/v1/tasks/{id}/inbox": {
     parameters: {
       query?: never;
       header?: never;
@@ -637,39 +509,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    post: operations["handoffTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/tasks/{id}/inbox": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["taskInbox"];
-    put?: never;
     post: operations["submitTaskInbox"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/tasks/{id}/messages": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["taskMessages"];
-    put?: never;
-    post: operations["sendTaskMessage"];
     delete?: never;
     options?: never;
     head?: never;
@@ -740,22 +580,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/v1/tasks/{id}/revisions": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["projectTaskRevisions"];
-    put?: never;
-    post: operations["reviseProjectTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/v1/tasks/{id}/start": {
     parameters: {
       query?: never;
@@ -766,22 +590,6 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations["startProjectTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/tasks/{id}/wakeups": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["taskWakeups"];
-    put?: never;
-    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1003,7 +811,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations["sourceImports"];
+    get?: never;
     put?: never;
     post: operations["importSource"];
     delete?: never;
@@ -1038,22 +846,6 @@ export interface paths {
     get: operations["usageReport"];
     put?: never;
     post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/wake-events": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    post: operations["observeWakeEvent"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1101,7 +893,7 @@ export interface paths {
     };
     get: operations["agents"];
     put?: never;
-    post: operations["createAgent"];
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1124,22 +916,6 @@ export interface paths {
     patch: operations["updateMember"];
     trace?: never;
   };
-  "/api/v1/workspaces/{id}/memories": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["projectMemories"];
-    put?: never;
-    post: operations["saveProjectMemory"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/v1/workspaces/{id}/overview": {
     parameters: {
       query?: never;
@@ -1150,22 +926,6 @@ export interface paths {
     get: operations["projectOverview"];
     put?: never;
     post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/workspaces/{id}/records": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["projectRecords"];
-    put?: never;
-    post: operations["saveProjectRecord"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1686,124 +1446,6 @@ export interface components {
       test_source_ids?: string[] | null;
       tree_digest?: string;
     };
-    Claim: {
-      applicability: string;
-      as_of: string;
-      assumptions: string[] | null;
-      contradicting_refs: string[] | null;
-      created_at: string;
-      evidence:
-        | {
-            completeness: string;
-            locator: string;
-            relation: string;
-            reviewer: string;
-            source_id: string;
-          }[]
-        | null;
-      exposure_scope_digest: string;
-      id: string;
-      limitations: string[] | null;
-      method: string;
-      producer_attempt_id?: string;
-      review_after?: string;
-      revision: number;
-      statement: string;
-      status: string;
-      supporting_refs: string[] | null;
-      task_id: string;
-      visibility?: string;
-      workspace_id: string;
-    };
-    ClaimList: {
-      items:
-        | {
-            applicability: string;
-            as_of: string;
-            assumptions: string[] | null;
-            contradicting_refs: string[] | null;
-            created_at: string;
-            evidence:
-              | {
-                  completeness: string;
-                  locator: string;
-                  relation: string;
-                  reviewer: string;
-                  source_id: string;
-                }[]
-              | null;
-            exposure_scope_digest: string;
-            id: string;
-            limitations: string[] | null;
-            method: string;
-            producer_attempt_id?: string;
-            review_after?: string;
-            revision: number;
-            statement: string;
-            status: string;
-            supporting_refs: string[] | null;
-            task_id: string;
-            visibility?: string;
-            workspace_id: string;
-          }[]
-        | null;
-    };
-    CollaborationMessage: {
-      body: string;
-      body_digest: string;
-      budget_account_id: string;
-      context_refs: string[] | null;
-      correlation_id: string;
-      created_at: string;
-      disclosure_scope: string;
-      expires_at?: string;
-      exposure_scope_digest: string;
-      id: string;
-      kind: string;
-      related_task_revision?: number;
-      reply_to?: string;
-      request_digest: string;
-      request_id: string;
-      resolved_target_member_id: string;
-      root_control_epoch: number;
-      schema_version: number;
-      sender_attempt_id?: string;
-      sender_member_id: string;
-      sender_task_id: string;
-      sender_task_revision: number;
-      target_owner_revision: number;
-      target_task_id: string;
-    };
-    CollaborationMessageList: {
-      items:
-        | {
-            body: string;
-            body_digest: string;
-            budget_account_id: string;
-            context_refs: string[] | null;
-            correlation_id: string;
-            created_at: string;
-            disclosure_scope: string;
-            expires_at?: string;
-            exposure_scope_digest: string;
-            id: string;
-            kind: string;
-            related_task_revision?: number;
-            reply_to?: string;
-            request_digest: string;
-            request_id: string;
-            resolved_target_member_id: string;
-            root_control_epoch: number;
-            schema_version: number;
-            sender_attempt_id?: string;
-            sender_member_id: string;
-            sender_task_id: string;
-            sender_task_revision: number;
-            target_owner_revision: number;
-            target_task_id: string;
-          }[]
-        | null;
-    };
     CompletionDelivery: {
       action?: string;
       applied_files?: number;
@@ -1851,117 +1493,6 @@ export interface components {
       task_revision: number;
       unresolved: string[] | null;
       validity: string;
-    };
-    ContextBudget: {
-      host_input: number;
-      known_model_window?: number;
-      native_overhead_estimate: number;
-      output_reserve: number;
-      safety_margin: number;
-      tool_growth_reserve: number;
-      window_source: string;
-    };
-    ContextEntry: {
-      content?: string;
-      digest: string;
-      kind: string;
-      ref: string;
-      required: boolean;
-      visibility: string;
-    };
-    ContextItem: {
-      digest: string;
-      kind: string;
-      mode: string;
-      reason: string;
-      ref: string;
-      required: boolean;
-      visibility?: string;
-    };
-    ContextManifest: {
-      attempt_id?: string;
-      brief: string;
-      context_reuse_key: string;
-      created_at: string;
-      host_input_bytes: number;
-      host_input_estimate: number;
-      id: string;
-      inline_items: number;
-      items:
-        | {
-            digest: string;
-            kind: string;
-            mode: string;
-            reason: string;
-            ref: string;
-            required: boolean;
-            visibility?: string;
-          }[]
-        | null;
-      model_window_known: boolean;
-      native_observation: string;
-      policy_version: number;
-      reference_items: number;
-      rendered_digest: string;
-      scope_digest: string;
-      task_id: string;
-      task_revision: number;
-      work_digest: string;
-    };
-    ContextView: {
-      appended:
-        | {
-            digest: string;
-            kind: string;
-            mode: string;
-            reason: string;
-            ref: string;
-            required: boolean;
-            visibility?: string;
-          }[]
-        | null;
-      manifest: {
-        attempt_id?: string;
-        brief: string;
-        context_reuse_key: string;
-        created_at: string;
-        host_input_bytes: number;
-        host_input_estimate: number;
-        id: string;
-        inline_items: number;
-        items:
-          | {
-              digest: string;
-              kind: string;
-              mode: string;
-              reason: string;
-              ref: string;
-              required: boolean;
-              visibility?: string;
-            }[]
-          | null;
-        model_window_known: boolean;
-        native_observation: string;
-        policy_version: number;
-        reference_items: number;
-        rendered_digest: string;
-        scope_digest: string;
-        task_id: string;
-        task_revision: number;
-        work_digest: string;
-      };
-      receipts:
-        | {
-            bytes: number;
-            complete: boolean;
-            created_at: string;
-            digest: string;
-            id: string;
-            manifest_id: string;
-            offset: number;
-            ref: string;
-          }[]
-        | null;
     };
     ConversationGrant: {
       action: string;
@@ -2028,392 +1559,6 @@ export interface components {
       limitations: string[] | null;
       result: string;
     };
-    DatasetList: {
-      items:
-        | {
-            acquired_at: string;
-            available_at?: string;
-            content_digest: string;
-            created_at: string;
-            exposure_scope_digest?: string;
-            id: string;
-            location: string;
-            missing_rules: string;
-            processing_steps: string[] | null;
-            producer_attempt_id?: string;
-            revision: number;
-            schema: string;
-            source_refs: string[] | null;
-            task_id: string;
-            time_range: string;
-            visibility?: string;
-            workspace_id: string;
-          }[]
-        | null;
-    };
-    DatasetManifest: {
-      acquired_at: string;
-      available_at?: string;
-      content_digest: string;
-      created_at: string;
-      exposure_scope_digest?: string;
-      id: string;
-      location: string;
-      missing_rules: string;
-      processing_steps: string[] | null;
-      producer_attempt_id?: string;
-      revision: number;
-      schema: string;
-      source_refs: string[] | null;
-      task_id: string;
-      time_range: string;
-      visibility?: string;
-      workspace_id: string;
-    };
-    DelegationView: {
-      run: {
-        agents:
-          | {
-              aliases: string[] | null;
-              avatar?: string;
-              capabilities?: string[] | null;
-              /** @description Estimated input token budget. Empty or 0 follows the CLI's configured context window; an explicit value must be at least 1024. */
-              context_size?: number;
-              disabled: boolean;
-              display_name: string;
-              executor?: string;
-              handle: string;
-              id: string;
-              membership?: {
-                agent_id: string;
-                enabled: boolean;
-                revision: number;
-                tools: string[] | null;
-                workspace_id: string;
-              } | null;
-              model: string;
-              revision: number;
-              role_description: string;
-              thinking_level?: string;
-              tools: string[] | null;
-              workspace_id: string;
-            }[]
-          | null;
-        automatic_continuation?: boolean;
-        budget_account_id?: string;
-        budget_issue_id?: string;
-        budget_reserved?: boolean;
-        budget_started?: boolean;
-        collaboration_message_id?: string;
-        collaboration_policy?: {
-          auto_continuations: number;
-          fix_rounds: number;
-          max_handoffs: number;
-          no_progress_failures: number;
-          parallel_branches: number;
-          policy_version?: number;
-          rework_rounds: number;
-          writer_branches: number;
-        } | null;
-        context_manifest_id?: string;
-        continued_from_run_id?: string;
-        coordinator_id?: string;
-        created_at: string;
-        deadline_at?: string;
-        /** @description Authoritative final message and exact artifact version references, recorded atomically on success. Null on legacy history that never recorded a delivery; never inferred from timestamps. */
-        delivery?: components["schemas"]["Delivery"] | null;
-        effective_execution_mode?: string;
-        enforced_capabilities?: string[] | null;
-        error: string;
-        execution_policy?: {
-          first_response_ns: number;
-          run_timeout_ns: number;
-          stall_action: string;
-          stall_ns: number;
-          step_timeout_ns: number;
-        } | null;
-        execution_ref?: string;
-        execution_root?: string;
-        failure_kind?: string;
-        finished_at: string;
-        grant_actions?: string[] | null;
-        grant_snapshot_digest?: string;
-        id: string;
-        input: {
-          artifact_refs:
-            | {
-                id: string;
-                version: number;
-              }[]
-            | null;
-          message: string;
-          plan_only?: boolean;
-          research_scope: string;
-          retry_of_run_id: string;
-          source_ids: string[] | null;
-          source_urls: string[] | null;
-          targets: string[] | null;
-        };
-        input_snapshot_digest?: string;
-        method?: string;
-        output_baseline?: {
-          [key: string]: string;
-        } | null;
-        permission_epoch?: number;
-        policy_adopted_at?: string;
-        policy_version?: number;
-        progress_digest?: string;
-        progress_observed?: boolean;
-        recovered_at?: string;
-        recovery_count?: number;
-        recovery_note?: string;
-        requested_execution_mode?: string;
-        reservation_release_reason?: string;
-        retry_of_step_id?: string;
-        routing: {
-          clarification: string;
-          decision: string;
-          explanation: string;
-          targets: string[] | null;
-        };
-        skill_snapshot?: string;
-        skill_versions?: {
-          [key: string]: string;
-        } | null;
-        started_at?: string;
-        status: string;
-        structured_delivery?: {
-          commit_subject: string;
-          risks?: string[] | null;
-          step_id?: string;
-          submitted_at?: string;
-          submitted_by?: string;
-          summary_bullets: string[] | null;
-        } | null;
-        task_directory?: string;
-        task_id?: string;
-        task_intake?: boolean;
-        task_promotion_digest?: string;
-        task_promotion_step_id?: string;
-        task_revision?: number;
-        thread_id: string;
-        unenforced_constraints?: string[] | null;
-        workspace: {
-          base_branch?: string;
-          budget_override?: {
-            auto_continuations?: number | null;
-            fix_rounds?: number | null;
-            max_handoffs?: number | null;
-            no_progress_failures?: number | null;
-            parallel_branches?: number | null;
-            rework_rounds?: number | null;
-            writer_branches?: number | null;
-          } | null;
-          created_at: string;
-          description: string;
-          execution_mode?: string;
-          id: string;
-          name: string;
-          pr_custom_command?: string;
-          pr_delivery_override?: {
-            auto_push_on_qa_pass?: boolean | null;
-            merge_strategy?: string | null;
-            on_accept_action?: string | null;
-            pr_draft?: boolean | null;
-          } | null;
-          pr_provider?: string;
-          project_revision?: number;
-          repo_url?: string;
-          revision: number;
-          root: string;
-          skill_ids: string[] | null;
-        };
-        workspace_id: string;
-        write_branch?: boolean;
-      };
-      task: {
-        active_children_count?: number;
-        attention_children_count?: number;
-        budget: {
-          active_branches: number;
-          active_writers: number;
-          fix_rounds_by_issue: {
-            [key: string]: number;
-          } | null;
-          id: string;
-          no_progress_by_branch: {
-            [key: string]: number;
-          } | null;
-          policy: {
-            auto_continuations: number;
-            fix_rounds: number;
-            max_handoffs: number;
-            no_progress_failures: number;
-            parallel_branches: number;
-            policy_version?: number;
-            rework_rounds: number;
-            writer_branches: number;
-          };
-          reserved_runs: number;
-          revision: number;
-          root_task_id: string;
-          sources: {
-            auto_continuations: string;
-            fix_rounds: string;
-            max_handoffs?: string;
-            no_progress_failures: string;
-            parallel_branches: string;
-            rework_rounds?: string;
-            writer_branches: string;
-          };
-          updated_at: string;
-          used_continuations: number;
-        };
-        candidate_verification?: {
-          execution_id: string;
-          path?: string;
-          reason?: string;
-          state: string;
-        } | null;
-        completions:
-          | {
-              auto_delivery?: {
-                action?: string;
-                applied_files?: number;
-                branch_deleted?: boolean;
-                branch_name?: string;
-                commit_error?: string;
-                commit_sha?: string;
-                pr_merge_error?: string;
-                pr_merged?: boolean;
-                pr_number?: number;
-                pr_url?: string;
-                worktree_clean?: boolean;
-              } | null;
-              candidate_refs: string[] | null;
-              created_at: string;
-              evaluation_generation: number;
-              evidence_producer: string;
-              id: string;
-              input_snapshot_digest: string;
-              judge_member_id: string;
-              results:
-                | {
-                    criterion_id: string;
-                    evidence: string[] | null;
-                    limitations: string[] | null;
-                    result: string;
-                  }[]
-                | null;
-              subject_digest: string;
-              task_id: string;
-              task_revision: number;
-              unresolved: string[] | null;
-              validity: string;
-            }[]
-          | null;
-        effective_pr_policy?: {
-          auto_push_on_qa_pass: boolean;
-          merge_strategy: string;
-          on_accept_action: string;
-          pr_draft: boolean;
-        } | null;
-        last_run_error?: string;
-        last_run_failure_kind?: string;
-        last_run_finished_at?: string;
-        last_run_id?: string;
-        last_run_started_at?: string;
-        last_run_status?: string;
-        open_questions?: number;
-        pending_permissions?: number;
-        pr_mode?: boolean;
-        revision: {
-          acceptance:
-            | {
-                applicable_when?: string;
-                criterion_id: string;
-                evaluation_policy: string;
-                evidence_requirements: string[] | null;
-                kind: string;
-                required: boolean;
-                statement: string;
-              }[]
-            | null;
-          acceptance_evidence: string;
-          accepted_by: string;
-          allowed_actions: string[] | null;
-          constraint_refs: string[] | null;
-          created_at: string;
-          digest: string;
-          goal: string;
-          input_refs: string[] | null;
-          non_goals: string[] | null;
-          revision: number;
-          scope: string[] | null;
-          source_message_id: string;
-          task_id: string;
-        };
-        task: {
-          budget_account_id: string;
-          collaboration_scope_id: string;
-          created_at: string;
-          current_revision: number;
-          current_run_id?: string;
-          evaluation_generation: number;
-          evaluation_status: string;
-          id: string;
-          kind?: string;
-          owner_member_id: string;
-          owner_revision: number;
-          parent_id?: string;
-          pending_owner_id?: string;
-          pr?: {
-            base_branch?: string;
-            branch_deleted?: boolean;
-            branch_name?: string;
-            commit_count?: number;
-            create_url?: string;
-            draft?: {
-              body: string;
-              commit_subject?: string;
-              diff_stat?: string;
-              draft: boolean;
-              fallback_used?: boolean;
-              generated_at?: string;
-              hygiene_hints?: string[] | null;
-              qa_verdict?: string;
-              risks?: string[] | null;
-              summary_bullets?: string[] | null;
-              tests?: string[] | null;
-              title: string;
-              updated_at?: string;
-              user_edited?: boolean;
-            } | null;
-            head_commit_sha?: string;
-            last_error?: string;
-            pr_number?: number;
-            pr_url?: string;
-            provider?: string;
-            pushed_commit_sha?: string;
-            repo_url?: string;
-            status: string;
-            updated_at?: string;
-            worktree_cleaned?: boolean;
-          } | null;
-          priority: number;
-          root_control_epoch: number;
-          root_task_id: string;
-          status: string;
-          thread_id: string;
-          title?: string;
-          transfer_request_id?: string;
-          updated_at: string;
-          wait_generation?: number;
-          waiting_reason?: string;
-          workspace_id: string;
-        };
-      };
-    };
     DeleteReply: {
       id: string;
       purge_at?: string;
@@ -2425,32 +1570,6 @@ export interface components {
       }[];
       message_ids: string[];
     };
-    DeliveryReceipt: {
-      attempt: number;
-      detail?: string;
-      message_id: string;
-      response_ref?: string;
-      status: string;
-      target_task_id: string;
-      updated_at: string;
-    };
-    DependencyList: {
-      items:
-        | {
-            artifact_ref?: string;
-            completion_ref?: string;
-            consumed_digest: string;
-            consumed_task_revision: number;
-            consumer_task_id: string;
-            created_at: string;
-            id: string;
-            mode: string;
-            producer_task_id: string;
-            valid: boolean;
-            valid_until?: string;
-          }[]
-        | null;
-    };
     DirectoryListing: {
       items: {
         name: string;
@@ -2459,38 +1578,6 @@ export interface components {
       parent: string;
       path: string;
       truncated: boolean;
-    };
-    EffectRecord: {
-      after_digest?: string;
-      before_digest?: string;
-      created_at: string;
-      grant_epoch: number;
-      grant_id: string;
-      id: string;
-      idempotency_key: string;
-      observation: string;
-      remote_id?: string;
-      request_digest: string;
-      status: string;
-      task_id: string;
-      updated_at: string;
-    };
-    EligibleScope: {
-      collaboration_scope_id: string;
-      entries:
-        | {
-            content?: string;
-            digest: string;
-            kind: string;
-            ref: string;
-            required: boolean;
-            visibility: string;
-          }[]
-        | null;
-      grant_epoch: number;
-      task_id: string;
-      task_revision: number;
-      workspace_id: string;
     };
     EmptyInput: Record<string, never>;
     Error: {
@@ -2525,31 +1612,6 @@ export interface components {
       }[];
       next_cursor: string;
     };
-    ExecutionPolicyInput: {
-      mode: string;
-      source_message_id: string;
-    };
-    ExecutionSession: {
-      acknowledged_exposed_refs?: string[] | null;
-      acknowledgement: string;
-      adapter: string;
-      context_epoch: number;
-      created_at: string;
-      execution_branch: string;
-      exposed_refs: string[] | null;
-      exposure_scope_digest: string;
-      fingerprint: string;
-      id: string;
-      member_id: string;
-      native_session_id?: string;
-      role: string;
-      status: string;
-      task_id?: string;
-      thread_id: string;
-      updated_at: string;
-      visibility_epoch: number;
-      work_root?: string;
-    };
     ExecutorInfo: {
       adapter: string;
       capabilities?: string[] | null;
@@ -2579,41 +1641,6 @@ export interface components {
       provider?: string;
       repo_url?: string;
     };
-    Grant: {
-      actions: string[] | null;
-      created_at: string;
-      epoch: number;
-      expires_at?: string;
-      external_actions: boolean;
-      id: string;
-      mode: string;
-      resources: string[] | null;
-      revision: number;
-      revoked_at?: string;
-      source_message_id: string;
-      status: string;
-      subject_member_id: string;
-      workspace_id: string;
-    };
-    HandoffInput: {
-      expected_owner_revision: number;
-      new_owner_id: string;
-      request_id: string;
-    };
-    HandoffSummary: {
-      applicability: string;
-      author_member_id: string;
-      claim_or_result: string;
-      contradicting_refs: string[] | null;
-      exposure_scope_digest?: string;
-      limitations: string[] | null;
-      omitted_topics: string[] | null;
-      source_versions: string[] | null;
-      supporting_refs: string[] | null;
-      task_revision: number;
-      unresolved: string[] | null;
-      visibility?: string;
-    };
     InboxItem: {
       application_policy: string;
       applied_revision?: number;
@@ -2631,27 +1658,6 @@ export interface components {
       task_id: string;
       updated_at: string;
     };
-    InboxList: {
-      items:
-        | {
-            application_policy: string;
-            applied_revision?: number;
-            body: string;
-            created_at: string;
-            expected_revision: number;
-            follow_up_task_id?: string;
-            id: string;
-            idempotency_key: string;
-            kind: string;
-            request_digest: string;
-            run_id?: string;
-            source_message_id: string;
-            status: string;
-            task_id: string;
-            updated_at: string;
-          }[]
-        | null;
-    };
     Info: {
       category?: string;
       description: string;
@@ -2659,48 +1665,6 @@ export interface components {
       name: string;
       project?: boolean;
       version: string;
-    };
-    MemoryList: {
-      items:
-        | {
-            accepted_by: string;
-            claim_status: string;
-            content: string;
-            created_at: string;
-            exposure_scope_digest: string;
-            id: string;
-            kind: string;
-            producer_attempt_id?: string;
-            review_after?: string;
-            revision: number;
-            scope: string;
-            source_locator: string;
-            source_refs: string[] | null;
-            supersedes?: string;
-            valid_from: string;
-            visibility: string;
-            workspace_id: string;
-          }[]
-        | null;
-    };
-    MemoryRecord: {
-      accepted_by: string;
-      claim_status: string;
-      content: string;
-      created_at: string;
-      exposure_scope_digest: string;
-      id: string;
-      kind: string;
-      producer_attempt_id?: string;
-      review_after?: string;
-      revision: number;
-      scope: string;
-      source_locator: string;
-      source_refs: string[] | null;
-      supersedes?: string;
-      valid_from: string;
-      visibility: string;
-      workspace_id: string;
     };
     Message: {
       agent_id: string;
@@ -2730,45 +1694,6 @@ export interface components {
       message_id: string;
       next_cursor?: string;
     };
-    MessageView: {
-      message: {
-        body: string;
-        body_digest: string;
-        budget_account_id: string;
-        context_refs: string[] | null;
-        correlation_id: string;
-        created_at: string;
-        disclosure_scope: string;
-        expires_at?: string;
-        exposure_scope_digest: string;
-        id: string;
-        kind: string;
-        related_task_revision?: number;
-        reply_to?: string;
-        request_digest: string;
-        request_id: string;
-        resolved_target_member_id: string;
-        root_control_epoch: number;
-        schema_version: number;
-        sender_attempt_id?: string;
-        sender_member_id: string;
-        sender_task_id: string;
-        sender_task_revision: number;
-        target_owner_revision: number;
-        target_task_id: string;
-      };
-      receipts:
-        | {
-            attempt: number;
-            detail?: string;
-            message_id: string;
-            response_ref?: string;
-            status: string;
-            target_task_id: string;
-            updated_at: string;
-          }[]
-        | null;
-    };
     ModelOptions: {
       resolved_model: string;
       thinking_levels: string[];
@@ -2788,24 +1713,6 @@ export interface components {
             status: string;
             task_id: string;
             task_revision: number;
-          }[]
-        | null;
-      records:
-        | {
-            accepted_by: string;
-            applicability: string;
-            content: string;
-            created_at: string;
-            exposure_scope_digest: string;
-            id: string;
-            kind: string;
-            revision: number;
-            source_message_id?: string;
-            source_refs: string[] | null;
-            status: string;
-            supersedes?: string;
-            visibility: string;
-            workspace_id: string;
           }[]
         | null;
       tasks:
@@ -2944,7 +1851,6 @@ export interface components {
               owner_member_id: string;
               owner_revision: number;
               parent_id?: string;
-              pending_owner_id?: string;
               pr?: {
                 base_branch?: string;
                 branch_deleted?: boolean;
@@ -2984,7 +1890,6 @@ export interface components {
               status: string;
               thread_id: string;
               title?: string;
-              transfer_request_id?: string;
               updated_at: string;
               wait_generation?: number;
               waiting_reason?: string;
@@ -3080,22 +1985,6 @@ export interface components {
       pid: number;
       start?: string;
     };
-    ProjectRecord: {
-      accepted_by: string;
-      applicability: string;
-      content: string;
-      created_at: string;
-      exposure_scope_digest: string;
-      id: string;
-      kind: string;
-      revision: number;
-      source_message_id?: string;
-      source_refs: string[] | null;
-      status: string;
-      supersedes?: string;
-      visibility: string;
-      workspace_id: string;
-    };
     Question: {
       answer?: string;
       answer_ref?: string;
@@ -3132,16 +2021,6 @@ export interface components {
           }[]
         | null;
     };
-    ReadReceipt: {
-      bytes: number;
-      complete: boolean;
-      created_at: string;
-      digest: string;
-      id: string;
-      manifest_id: string;
-      offset: number;
-      ref: string;
-    };
     RecordCompletionInput: {
       accept_action?: string;
       candidate_refs: string[] | null;
@@ -3160,79 +2039,8 @@ export interface components {
       subject_digest: string;
       unresolved: string[] | null;
     };
-    RecordList: {
-      items:
-        | {
-            accepted_by: string;
-            applicability: string;
-            content: string;
-            created_at: string;
-            exposure_scope_digest: string;
-            id: string;
-            kind: string;
-            revision: number;
-            source_message_id?: string;
-            source_refs: string[] | null;
-            status: string;
-            supersedes?: string;
-            visibility: string;
-            workspace_id: string;
-          }[]
-        | null;
-    };
     RetryInput: {
-      step_id?: string;
-    };
-    ReviseTaskInput: {
-      acceptance:
-        | {
-            applicable_when?: string;
-            criterion_id: string;
-            evaluation_policy: string;
-            evidence_requirements: string[] | null;
-            kind: string;
-            required: boolean;
-            statement: string;
-          }[]
-        | null;
-      accepted_by: string;
-      allowed_actions: string[] | null;
-      constraint_refs: string[] | null;
-      goal: string;
-      input_refs: string[] | null;
-      non_goals: string[] | null;
-      scope: string[] | null;
-      source_message_id: string;
-    };
-    RevisionList: {
-      items:
-        | {
-            acceptance:
-              | {
-                  applicable_when?: string;
-                  criterion_id: string;
-                  evaluation_policy: string;
-                  evidence_requirements: string[] | null;
-                  kind: string;
-                  required: boolean;
-                  statement: string;
-                }[]
-              | null;
-            acceptance_evidence: string;
-            accepted_by: string;
-            allowed_actions: string[] | null;
-            constraint_refs: string[] | null;
-            created_at: string;
-            digest: string;
-            goal: string;
-            input_refs: string[] | null;
-            non_goals: string[] | null;
-            revision: number;
-            scope: string[] | null;
-            source_message_id: string;
-            task_id: string;
-          }[]
-        | null;
+      step_id: string;
     };
     Routing: {
       clarification: string;
@@ -3273,7 +2081,6 @@ export interface components {
       budget_issue_id?: string;
       budget_reserved?: boolean;
       budget_started?: boolean;
-      collaboration_message_id?: string;
       collaboration_policy?: {
         auto_continuations: number;
         fix_rounds: number;
@@ -3559,7 +2366,6 @@ export interface components {
         budget_issue_id?: string;
         budget_reserved?: boolean;
         budget_started?: boolean;
-        collaboration_message_id?: string;
         collaboration_policy?: {
           auto_continuations: number;
           fix_rounds: number;
@@ -3895,34 +2701,6 @@ export interface components {
       visibility: string;
       workspace_id: string;
     };
-    SourceImportList: {
-      items:
-        | {
-            captured_at: string;
-            content?: string;
-            content_digest?: string;
-            end_line: number;
-            file_name: string;
-            id: string;
-            kind: string;
-            media_type: string;
-            original_content?: string;
-            original_digest: string;
-            parse_error?: string;
-            parse_quality?: string;
-            parse_status: string;
-            parser_version?: string;
-            sha256: string;
-            source_locator?: string;
-            start_line: number;
-            thread_id: string;
-            title: string;
-            truncated: boolean;
-            visibility: string;
-            workspace_id: string;
-          }[]
-        | null;
-    };
     Step: {
       agent_id: string;
       agent_name: string;
@@ -4176,7 +2954,6 @@ export interface components {
       owner_member_id: string;
       owner_revision: number;
       parent_id?: string;
-      pending_owner_id?: string;
       pr?: {
         base_branch?: string;
         branch_deleted?: boolean;
@@ -4216,7 +2993,6 @@ export interface components {
       status: string;
       thread_id: string;
       title?: string;
-      transfer_request_id?: string;
       updated_at: string;
       wait_generation?: number;
       waiting_reason?: string;
@@ -4389,7 +3165,6 @@ export interface components {
               owner_member_id: string;
               owner_revision: number;
               parent_id?: string;
-              pending_owner_id?: string;
               pr?: {
                 base_branch?: string;
                 branch_deleted?: boolean;
@@ -4429,7 +3204,6 @@ export interface components {
               status: string;
               thread_id: string;
               title?: string;
-              transfer_request_id?: string;
               updated_at: string;
               wait_generation?: number;
               waiting_reason?: string;
@@ -4558,7 +3332,6 @@ export interface components {
             budget_issue_id?: string;
             budget_reserved?: boolean;
             budget_started?: boolean;
-            collaboration_message_id?: string;
             collaboration_policy?: {
               auto_continuations: number;
               fix_rounds: number;
@@ -4687,19 +3460,6 @@ export interface components {
           }[]
         | null;
       task_id: string;
-    };
-    TaskDependency: {
-      artifact_ref?: string;
-      completion_ref?: string;
-      consumed_digest: string;
-      consumed_task_revision: number;
-      consumer_task_id: string;
-      created_at: string;
-      id: string;
-      mode: string;
-      producer_task_id: string;
-      valid: boolean;
-      valid_until?: string;
     };
     TaskList: {
       items:
@@ -4838,7 +3598,6 @@ export interface components {
               owner_member_id: string;
               owner_revision: number;
               parent_id?: string;
-              pending_owner_id?: string;
               pr?: {
                 base_branch?: string;
                 branch_deleted?: boolean;
@@ -4878,7 +3637,6 @@ export interface components {
               status: string;
               thread_id: string;
               title?: string;
-              transfer_request_id?: string;
               updated_at: string;
               wait_generation?: number;
               waiting_reason?: string;
@@ -4886,32 +3644,6 @@ export interface components {
             };
           }[]
         | null;
-    };
-    TaskMessageInput: {
-      body: string;
-      context_refs: string[] | null;
-      correlation_id?: string;
-      expires_at?: string;
-      kind: string;
-      related_task_revision?: number;
-      reply_to?: string;
-      request_id: string;
-      requires_response?: boolean;
-      summary?: {
-        applicability: string;
-        author_member_id: string;
-        claim_or_result: string;
-        contradicting_refs: string[] | null;
-        exposure_scope_digest?: string;
-        limitations: string[] | null;
-        omitted_topics: string[] | null;
-        source_versions: string[] | null;
-        supporting_refs: string[] | null;
-        task_revision: number;
-        unresolved: string[] | null;
-        visibility?: string;
-      } | null;
-      target_task_id: string;
     };
     TaskPRDraft: {
       body: string;
@@ -5128,7 +3860,6 @@ export interface components {
         owner_member_id: string;
         owner_revision: number;
         parent_id?: string;
-        pending_owner_id?: string;
         pr?: {
           base_branch?: string;
           branch_deleted?: boolean;
@@ -5168,7 +3899,6 @@ export interface components {
         status: string;
         thread_id: string;
         title?: string;
-        transfer_request_id?: string;
         updated_at: string;
         wait_generation?: number;
         waiting_reason?: string;
@@ -5323,7 +4053,6 @@ export interface components {
         budget_issue_id?: string;
         budget_reserved?: boolean;
         budget_started?: boolean;
-        collaboration_message_id?: string;
         collaboration_policy?: {
           auto_continuations: number;
           fix_rounds: number;
@@ -5839,12 +4568,6 @@ export interface components {
       reported_cost_usd: number;
       total_tokens: number;
     };
-    UserDelegationInput: {
-      context_refs?: string[] | null;
-      goal: string;
-      owner_member_id: string;
-      request_id: string;
-    };
     VerifyInput: {
       /** @description Estimated input token budget. Empty or 0 follows the CLI's configured context window; an explicit value must be at least 1024. */
       context_size?: number;
@@ -5873,50 +4596,6 @@ export interface components {
       model: string;
       thinking_level?: string;
       verified_at: string;
-    };
-    WakeEventInput: {
-      event_id: string;
-      evidence_ref: string;
-      observation: string;
-      wake_source: string;
-    };
-    Wakeup: {
-      continuation_run_id?: string;
-      continued_from_run_id?: string;
-      created_at: string;
-      event_id: string;
-      id: string;
-      observation_cursor: string;
-      predicate: string;
-      satisfied_by?: string;
-      status: string;
-      task_id: string;
-      task_revision: number;
-      updated_at: string;
-      wait_generation: number;
-      wake_source: string;
-      yielded_run_id: string;
-    };
-    WakeupList: {
-      items:
-        | {
-            continuation_run_id?: string;
-            continued_from_run_id?: string;
-            created_at: string;
-            event_id: string;
-            id: string;
-            observation_cursor: string;
-            predicate: string;
-            satisfied_by?: string;
-            status: string;
-            task_id: string;
-            task_revision: number;
-            updated_at: string;
-            wait_generation: number;
-            wake_source: string;
-            yielded_run_id: string;
-          }[]
-        | null;
     };
     Workspace: {
       base_branch?: string;
@@ -6156,38 +4835,6 @@ export interface operations {
       };
     };
   };
-  artifact: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-        version: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Artifact"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
   feedback: {
     parameters: {
       query?: never;
@@ -6363,37 +5010,6 @@ export interface operations {
       };
     };
   };
-  collaborationMessage: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["MessageView"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
   directories: {
     parameters: {
       query?: {
@@ -6445,68 +5061,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["GitRepoInfo"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  effect: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["EffectRecord"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  execution: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["WorkspaceExecution"];
         };
       };
       /** @description Structured error */
@@ -6649,37 +5203,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Run"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  runContext: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ContextView"];
         };
       };
       /** @description Structured error */
@@ -6839,8 +5362,8 @@ export interface operations {
       query?: never;
       header: {
         "X-CSRF-Token": string;
-        /** @description Required when retrying a specific step; reuse the same key after a lost response. */
-        "Idempotency-Key"?: string;
+        /** @description Required when retrying a failed, canceled, or unstarted root step; reuse the same key after a lost response. */
+        "Idempotency-Key": string;
       };
       path: {
         id: string;
@@ -7298,74 +5821,6 @@ export interface operations {
       };
     };
   };
-  taskClaims: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ClaimList"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  saveTaskClaim: {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["Claim"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Claim"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
   completeProjectTask: {
     parameters: {
       query?: never;
@@ -7390,111 +5845,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["CompletionRecord"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  taskDatasets: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["DatasetList"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  saveTaskDataset: {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["DatasetManifest"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["DatasetManifest"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  delegateTask: {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["UserDelegationInput"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["DelegationView"];
         };
       };
       /** @description Structured error */
@@ -7539,142 +5889,6 @@ export interface operations {
       };
     };
   };
-  taskDependencies: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["DependencyList"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  addTaskDependency: {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["TaskDependency"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskDependency"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  handoffTask: {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["HandoffInput"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Task"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  taskInbox: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["InboxList"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
   submitTaskInbox: {
     parameters: {
       query?: never;
@@ -7699,74 +5913,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["InboxItem"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  taskMessages: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["CollaborationMessageList"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  sendTaskMessage: {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["TaskMessageInput"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["MessageView"];
         };
       };
       /** @description Structured error */
@@ -7925,75 +6071,6 @@ export interface operations {
       };
     };
   };
-  projectTaskRevisions: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["RevisionList"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  reviseProjectTask: {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-        "If-Match": string;
-      };
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["ReviseTaskInput"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskView"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
   startProjectTask: {
     parameters: {
       query?: never;
@@ -8018,37 +6095,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Run"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  taskWakeups: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["WakeupList"];
         };
       };
       /** @description Structured error */
@@ -8578,37 +6624,6 @@ export interface operations {
       };
     };
   };
-  sourceImports: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["SourceImportList"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
   importSource: {
     parameters: {
       query?: never;
@@ -8700,41 +6715,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["UsageReport"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  observeWakeEvent: {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["WakeEventInput"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Run"];
         };
       };
       /** @description Structured error */
@@ -8914,43 +6894,6 @@ export interface operations {
       };
     };
   };
-  createAgent: {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["AgentInput"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Agent"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
   linkMember: {
     parameters: {
       query?: never;
@@ -9063,74 +7006,6 @@ export interface operations {
       };
     };
   };
-  projectMemories: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["MemoryList"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  saveProjectMemory: {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["MemoryRecord"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["MemoryRecord"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
   projectOverview: {
     parameters: {
       query?: never;
@@ -9149,74 +7024,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Overview"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  projectRecords: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["RecordList"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  saveProjectRecord: {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["ProjectRecord"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ProjectRecord"];
         };
       };
       /** @description Structured error */

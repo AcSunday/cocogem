@@ -160,7 +160,7 @@ func (s *Server) queueRunInTx(tx *store.Tx, th w.Thread, in w.RunInput, route w.
 			if err := s.validateExecutor(a.Executor); err != nil {
 				return err
 			}
-			if err := w.ValidateAgent(a, nil, s.config.Models, tools.AllNames); err != nil {
+			if err := w.ValidateAgent(a, nil, s.config.Models); err != nil {
 				return err
 			}
 			if !slices.ContainsFunc(run.Agents, func(x w.Agent) bool { return x.ID == a.ID }) {
@@ -278,33 +278,6 @@ func (s *Server) run(rw http.ResponseWriter, r *http.Request) {
 	respond(rw, r, RunView{Run: run, Steps: steps, Attempts: attempts, Cursor: cursor}, err)
 }
 
-func (s *Server) runContext(rw http.ResponseWriter, r *http.Request) {
-	var view ContextView
-	err := s.store.Read(r.Context(), func(tx *store.Tx) error {
-		run, err := visibleRun(tx, r.PathValue("id"))
-		if err != nil {
-			return err
-		}
-		if run.ContextRef == "" {
-			return &RequestError{404, "context_unavailable", "该历史执行段没有项目上下文清单"}
-		}
-		view.Manifest, err = tx.ContextManifest(run.ContextRef)
-		if err != nil {
-			return err
-		}
-		if view.Manifest.TaskID != run.TaskID || view.Manifest.TaskRevision != run.TaskRevision {
-			return w.ErrConflict
-		}
-		view.Appended, err = tx.ContextScopeEntries(run.ContextRef)
-		if err != nil {
-			return err
-		}
-		view.Receipts, err = tx.ReadReceipts(run.ContextRef)
-		return err
-	})
-	respond(rw, r, view, err)
-}
-
 func (s *Server) cancel(rw http.ResponseWriter, r *http.Request) {
 	if err := s.visibleRunRead(r, r.PathValue("id")); err != nil {
 		respond(rw, r, nil, err)
@@ -334,9 +307,9 @@ func (s *Server) resume(rw http.ResponseWriter, r *http.Request) {
 	writeJSON(rw, 202, result)
 }
 
-// RetryInput selects the exact failed member step; empty keeps legacy clients compatible.
+// RetryInput selects the exact failed, canceled, or unstarted root member step.
 type RetryInput struct {
-	StepID string `json:"step_id,omitempty"`
+	StepID string `json:"step_id"`
 }
 
 // retry queues a linked execution; a member retry replaces that step's
@@ -350,13 +323,7 @@ func (s *Server) retry(rw http.ResponseWriter, r *http.Request) {
 	if !decode(rw, r, &in) {
 		return
 	}
-	var result w.Run
-	var err error
-	if in.StepID != "" {
-		result, err = s.engine.RetryStep(r.Context(), r.PathValue("id"), in.StepID, r.Header.Get("Idempotency-Key"))
-	} else {
-		result, err = s.engine.Retry(r.Context(), r.PathValue("id"))
-	}
+	result, err := s.engine.RetryStep(r.Context(), r.PathValue("id"), in.StepID, r.Header.Get("Idempotency-Key"))
 	if err != nil {
 		respond(rw, r, nil, err)
 		return

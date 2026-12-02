@@ -271,7 +271,7 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 	if got := call("GET", "/api/v1/threads/"+th.ID, nil, nil).Code; got != 404 {
 		t.Fatal("deleted thread still readable", got)
 	}
-	if got := call("GET", "/api/v1/artifacts/"+artifact.ID+"/versions/1", nil, nil).Code; got != 404 {
+	if got := call("GET", "/api/v1/artifacts/"+artifact.ID+"/versions/1/export", nil, nil).Code; got != 404 {
 		t.Fatal("deleted thread kept its artifact", got)
 	}
 	if got := call("GET", "/api/v1/runs/"+run.ID, nil, nil).Code; got != 404 {

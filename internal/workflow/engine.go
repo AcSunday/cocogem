@@ -12,6 +12,7 @@ import (
 	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/proc"
+	"github.com/AcSunday/cocogem/internal/project"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
@@ -261,6 +262,11 @@ func (e *Engine) Cancel(ctx context.Context, id string) (w.Run, error) {
 	e.mu.Unlock()
 	if cancel != nil {
 		cancel()
+	}
+	if result.Status == "canceled" && result.TaskID != "" {
+		if _, wakeErr := project.New(e.Store).OnChildTaskSettled(ctx, result.TaskID, "run:"+result.ID+":canceled"); wakeErr != nil {
+			e.report(wakeErr)
+		}
 	}
 	return result, nil
 }

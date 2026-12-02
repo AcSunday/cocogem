@@ -14,8 +14,6 @@ func (t *Tx) DeleteTaskRows(ids []string) error {
 	}
 	list := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
 	queries := []string{
-		fmt.Sprintf("DELETE FROM delivery_receipts WHERE target_task_id IN (%s) OR message_id IN (SELECT id FROM collaboration_messages WHERE sender_task_id IN (%s))", list, list),
-		fmt.Sprintf("DELETE FROM collaboration_messages WHERE sender_task_id IN (%s) OR target_task_id IN (%s)", list, list),
 		fmt.Sprintf("DELETE FROM wakeups WHERE task_id IN (%s)", list),
 		fmt.Sprintf("DELETE FROM inbox_items WHERE task_id IN (%s)", list),
 		fmt.Sprintf("DELETE FROM task_action_receipts WHERE task_id IN (%s)", list),
@@ -29,7 +27,6 @@ func (t *Tx) DeleteTaskRows(ids []string) error {
 		fmt.Sprintf("DELETE FROM read_receipts WHERE manifest_id IN (SELECT id FROM context_manifests WHERE task_id IN (%s))", list),
 		fmt.Sprintf("DELETE FROM context_scope_entries WHERE manifest_id IN (SELECT id FROM context_manifests WHERE task_id IN (%s))", list),
 		fmt.Sprintf("DELETE FROM context_manifests WHERE task_id IN (%s)", list),
-		fmt.Sprintf("DELETE FROM claims WHERE task_id IN (%s)", list),
 		fmt.Sprintf("DELETE FROM dataset_manifests WHERE task_id IN (%s)", list),
 		fmt.Sprintf("DELETE FROM task_revisions WHERE task_id IN (%s)", list),
 		fmt.Sprintf("DELETE FROM budget_accounts WHERE root_task_id IN (%s)", list),

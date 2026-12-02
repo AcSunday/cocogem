@@ -70,7 +70,12 @@ func TestRetryContextRebindsRecordsWithoutChangingObjective(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := project.New(db).SaveProjectRecord(t.Context(), w.ProjectRecord{ID: "new-decision", WorkspaceID: run.WorkspaceID, Content: "后续执行段的新有效决定", AcceptedBy: "user", Visibility: "project"}); err != nil {
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		return tx.SaveQuestion(w.Question{
+			ID: "new-decision", TaskID: created.Task.ID, TaskRevision: created.Task.CurrentRevision,
+			BlockingScope: "branch", Body: "后续执行段的新有效决定", Status: "open", CreatedAt: w.Now(),
+		})
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return prepareRetryContext(tx, &run) }); err != nil {

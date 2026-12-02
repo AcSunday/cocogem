@@ -813,47 +813,6 @@
   min-width: 180px;
   color: var(--text-2);
 }
-.composer-capsules {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-.method-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 24px;
-  padding: 1px 2px 1px 8px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-full);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-size: 12px;
-  font-weight: 600;
-}
-.method-chip-clear {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  min-width: 24px;
-  min-height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.method-chip-clear:hover:not(:disabled) {
-  background: var(--surface);
-}
-.method-chip-clear:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
 .composer-input-wrap {
   position: relative;
 }
@@ -912,29 +871,6 @@
   line-height: 1.55;
   overflow-wrap: anywhere;
   pointer-events: none;
-}
-.capsule-wrap .select-wrap {
-  width: auto;
-}
-.capsule-wrap .select {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 3px 10px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 500;
-  transition: all 0.15s ease;
-  cursor: pointer;
-}
-.capsule-wrap .select:hover {
-  background: var(--surface-3);
-  color: var(--text);
-  border-color: var(--border-strong);
 }
 /* Two classes outrank the global `textarea` / `textarea:focus` element rules
  * in every load order, so no !important is needed here. The right inset must
@@ -1143,9 +1079,6 @@
   .composer .composer-input {
     min-height: 44px;
     font-size: 16px; /* 16px keeps iOS from zooming on focus. */
-  }
-  .composer-capsules {
-    gap: 4px;
   }
   .message {
     gap: 10px;

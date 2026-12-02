@@ -195,7 +195,7 @@ func projectJourneyArtifacts(t *testing.T, api *deliveryAPI, threadID string) ([
 }
 
 func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
-	api, _, _ := startProjectJourney(t)
+	api, db, _ := startProjectJourney(t)
 	var workspace w.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "项目操作验收"}, nil, 200, &workspace)
 	firstThread := createProjectJourneyThread(t, api, workspace.ID, " Steering 与验收 ")
@@ -215,10 +215,21 @@ func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
 	if steered.Task.CurrentRevision != 2 || strings.Count(steered.Revision.Goal, "新增约束：只应用一次") != 1 {
 		t.Fatalf("steering was not applied exactly once: %+v", steered)
 	}
-	var inbox InboxList
-	api.call("GET", "/api/v1/tasks/"+created.Task.ID+"/inbox", nil, nil, 200, &inbox)
-	if len(inbox.Items) != 1 || inbox.Items[0].Status != "applied" || inbox.Items[0].AppliedRevision != 2 {
-		t.Fatalf("steering receipt = %+v", inbox.Items)
+	readInbox := func() []w.InboxItem {
+		t.Helper()
+		var items []w.InboxItem
+		if err := db.Read(t.Context(), func(tx *store.Tx) error {
+			var err error
+			items, err = tx.Inbox(created.Task.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return items
+	}
+	inboxItems := readInbox()
+	if len(inboxItems) != 1 || inboxItems[0].Status != "applied" || inboxItems[0].AppliedRevision != 2 {
+		t.Fatalf("steering receipt = %+v", inboxItems)
 	}
 
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/inbox", project.SubmitInboxInput{
@@ -226,12 +237,12 @@ func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
 		ApplicationPolicy: "follow_up", IdempotencyKey: "follow-independent",
 	}, nil, 200, &steering)
 	submitProjectJourneyRun(t, api, firstThread, "当前任务的新边界", "journey-follow-boundary")
-	api.call("GET", "/api/v1/tasks/"+created.Task.ID+"/inbox", nil, nil, 200, &inbox)
-	if len(inbox.Items) != 2 || inbox.Items[1].FollowUpTaskID == "" || inbox.Items[1].FollowUpTaskID == created.Task.ID {
-		t.Fatalf("follow-up receipt = %+v", inbox.Items)
+	inboxItems = readInbox()
+	if len(inboxItems) != 2 || inboxItems[1].FollowUpTaskID == "" || inboxItems[1].FollowUpTaskID == created.Task.ID {
+		t.Fatalf("follow-up receipt = %+v", inboxItems)
 	}
 	var follow project.TaskView
-	api.call("GET", "/api/v1/tasks/"+inbox.Items[1].FollowUpTaskID, nil, nil, 200, &follow)
+	api.call("GET", "/api/v1/tasks/"+inboxItems[1].FollowUpTaskID, nil, nil, 200, &follow)
 	if follow.Task.RootTaskID != follow.Task.ID || follow.Budget.ID == created.Budget.ID || follow.Revision.Goal != "独立后续任务" {
 		t.Fatalf("follow-up is not independent: %+v", follow)
 	}
@@ -269,7 +280,8 @@ func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
 }
 
 func TestProjectBudgetPauseAndResumeHTTPJourney(t *testing.T) {
-	api, _, engine := startProjectJourney(t)
+	api, db, engine := startProjectJourney(t)
+	service := project.New(db)
 	var workspace w.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "预算与暂停验收"}, nil, 200, &workspace)
 	thread := createProjectJourneyThread(t, api, workspace.ID, "共享预算")
@@ -288,10 +300,12 @@ func TestProjectBudgetPauseAndResumeHTTPJourney(t *testing.T) {
 	journey.started, journey.release = make(chan struct{}), make(chan struct{})
 	delegate := func(goal, requestID string) project.DelegationView {
 		t.Helper()
-		var out project.DelegationView
-		api.call("POST", "/api/v1/tasks/"+root.Task.ID+"/delegations", UserDelegationInput{
-			OwnerMemberID: thread.AgentIDs[0], Goal: goal, RequestID: requestID,
-		}, nil, 200, &out)
+		out, err := service.DelegateTaskFromUser(t.Context(), project.DelegateTaskInput{
+			ParentTaskID: root.Task.ID, OwnerMemberID: thread.AgentIDs[0], Goal: goal, RequestID: requestID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		return out
 	}
 	first := delegate("阻塞第一项预算执行", "budget-first-delegation")
@@ -359,7 +373,8 @@ func TestProjectBudgetPauseAndResumeHTTPJourney(t *testing.T) {
 }
 
 func TestProjectQuestionAnswerAndBudgetContinuationHTTPJourney(t *testing.T) {
-	api, _, engine := startProjectJourney(t)
+	api, db, engine := startProjectJourney(t)
+	service := project.New(db)
 	var workspace w.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "问题续办验收"}, nil, 200, &workspace)
 	thread := createProjectJourneyThread(t, api, workspace.ID, "回答问题后继续")
@@ -423,10 +438,12 @@ func TestProjectQuestionAnswerAndBudgetContinuationHTTPJourney(t *testing.T) {
 	adjustBudget(t, api, thread.ID, created.Task.ID, policy)
 	// Consume the sole continuation through a real child Run before answering.
 	// The subsequent answer must remain durable without bypassing this account.
-	var child project.DelegationView
-	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/delegations", UserDelegationInput{
-		OwnerMemberID: thread.AgentIDs[0], Goal: "消耗共享续办额度", RequestID: "question-budget-consumer",
-	}, nil, 200, &child)
+	child, err := service.DelegateTaskFromUser(t.Context(), project.DelegateTaskInput{
+		ParentTaskID: created.Task.ID, OwnerMemberID: thread.AgentIDs[0], Goal: "消耗共享续办额度", RequestID: "question-budget-consumer",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	deadline = time.Now().Add(5 * time.Second)
 	for {
 		var childRun RunView
@@ -454,13 +471,19 @@ func TestProjectQuestionAnswerAndBudgetContinuationHTTPJourney(t *testing.T) {
 	if created.Task.Status != "waiting" || created.Task.WaitingReason != "budget" {
 		t.Fatalf("exhausted budget hid the answered question behind a false completion: %+v", created.Task)
 	}
-	var wakeups WakeupList
-	api.call("GET", "/api/v1/tasks/"+created.Task.ID+"/wakeups", nil, nil, 200, &wakeups)
-	if len(wakeups.Items) != 1 || wakeups.Items[0].ContinuationRunID == "" {
-		t.Fatalf("answer did not create its exact continuation: %+v", wakeups.Items)
+	var wakeups []w.Wakeup
+	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		var err error
+		wakeups, err = tx.Wakeups(created.Task.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(wakeups) != 1 || wakeups[0].ContinuationRunID == "" {
+		t.Fatalf("answer did not create its exact continuation: %+v", wakeups)
 	}
 	var continuation RunView
-	api.call("GET", "/api/v1/runs/"+wakeups.Items[0].ContinuationRunID, nil, nil, 200, &continuation)
+	api.call("GET", "/api/v1/runs/"+wakeups[0].ContinuationRunID, nil, nil, 200, &continuation)
 	if continuation.Run.Status != "queued" || continuation.Run.BudgetReserved {
 		t.Fatalf("budget-exhausted continuation = %+v", continuation.Run)
 	}
@@ -490,7 +513,7 @@ func TestProjectQuestionAnswerAndBudgetContinuationHTTPJourney(t *testing.T) {
 }
 
 func TestProjectInterruptStaysPendingUntilNextBoundary(t *testing.T) {
-	api, _, engine := startProjectJourney(t)
+	api, db, engine := startProjectJourney(t)
 	var workspace w.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "打断验收"}, nil, 200, &workspace)
 	thread := createProjectJourneyThread(t, api, workspace.ID, "打断并补充")
@@ -524,17 +547,28 @@ func TestProjectInterruptStaysPendingUntilNextBoundary(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	var inbox InboxList
-	api.call("GET", "/api/v1/tasks/"+created.Task.ID+"/inbox", nil, nil, 200, &inbox)
-	if len(inbox.Items) != 1 || inbox.Items[0].Status != "pending" {
-		t.Fatalf("cancel was falsely reported as model comprehension: %+v", inbox.Items)
+	readInbox := func() []w.InboxItem {
+		t.Helper()
+		var items []w.InboxItem
+		if err := db.Read(t.Context(), func(tx *store.Tx) error {
+			var err error
+			items, err = tx.Inbox(created.Task.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return items
+	}
+	inboxItems := readInbox()
+	if len(inboxItems) != 1 || inboxItems[0].Status != "pending" {
+		t.Fatalf("cancel was falsely reported as model comprehension: %+v", inboxItems)
 	}
 	submitProjectJourneyRun(t, api, thread, "打断后的新执行边界", "interrupt-next-boundary")
 	created = projectJourneyTask(t, api, thread.ID)
-	api.call("GET", "/api/v1/tasks/"+created.Task.ID+"/inbox", nil, nil, 200, &inbox)
+	inboxItems = readInbox()
 	if created.Task.CurrentRevision != 2 || !strings.Contains(created.Revision.Goal, "立即采用新的约束") ||
-		inbox.Items[0].Status != "applied" || inbox.Items[0].AppliedRevision != 2 {
-		t.Fatalf("interrupt was not applied exactly at the next boundary: task=%+v inbox=%+v", created, inbox.Items)
+		inboxItems[0].Status != "applied" || inboxItems[0].AppliedRevision != 2 {
+		t.Fatalf("interrupt was not applied exactly at the next boundary: task=%+v inbox=%+v", created, inboxItems)
 	}
 }
 
