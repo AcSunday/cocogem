@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"github.com/AcSunday/cocogem/internal/testutil"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -19,12 +21,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/AcSunday/cocogem/internal/agent"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-	"github.com/AcSunday/cocogem/internal/model"
+
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/tools"
-	"github.com/AcSunday/cocogem/internal/workflow"
+	toolweb "github.com/AcSunday/cocogem/internal/tool/web"
 
 	// longTaskBody is streamed by the fixture CLI as one visible frame. It stays
 	// well under the 4 MiB frame limit while exceeding every old cumulative text
@@ -105,12 +106,12 @@ type longTaskModel struct {
 	calls int
 }
 
-func (m *longTaskModel) Complete(ctx context.Context, request model.Request, emit func(string) error) (model.Response, error) {
-	tool := func(name string, input any) model.Response {
+func (m *longTaskModel) Complete(ctx context.Context, request contract.Request, emit func(string) error) (contract.Response, error) {
+	tool := func(name string, input any) contract.Response {
 		raw, _ := json.Marshal(input)
 		// Each call needs a unique identity within the attempt.
 		m.calls++
-		return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: fmt.Sprintf("long-%s-%d", name, m.calls), Name: name, Input: raw}}}
+		return contract.Response{StopReason: "tool_use", Blocks: []contract.Block{{Type: "tool_use", ID: fmt.Sprintf("long-%s-%d", name, m.calls), Name: name, Input: raw}}}
 	}
 	allowed := func(name string) bool {
 		for _, def := range request.Tools {
@@ -124,7 +125,7 @@ func (m *longTaskModel) Complete(ctx context.Context, request model.Request, emi
 	case 0:
 		m.step++
 		if !allowed("read_file") {
-			return model.Response{}, errors.New("read_file was not offered")
+			return contract.Response{}, errors.New("read_file was not offered")
 		}
 		return tool("read_file", map[string]any{"path": "evidence.md"}), nil
 	case 1:
@@ -147,7 +148,7 @@ func (m *longTaskModel) Complete(ctx context.Context, request model.Request, emi
 			"limitations": []string{"合成测试资料；真实 provider 质量另行验证。"},
 		}
 		if !allowed("publish_artifact") {
-			return model.Response{}, errors.New("publish_artifact was not offered")
+			return contract.Response{}, errors.New("publish_artifact was not offered")
 		}
 		return tool("publish_artifact", payload), nil
 	}
@@ -166,17 +167,17 @@ func (m *longTaskModel) Complete(ctx context.Context, request model.Request, emi
 			}
 		}
 		if err := emit(text[:size]); err != nil {
-			return model.Response{}, err
+			return contract.Response{}, err
 		}
 		text = text[size:]
 	}
-	return model.Response{StopReason: "end_turn", Blocks: []model.Block{{Type: "text", Text: longTaskBody()}}}, nil
+	return contract.Response{StopReason: "end_turn", Blocks: []contract.Block{{Type: "text", Text: longTaskBody()}}}, nil
 }
 
 // longTaskSourceID reads the source ID from the most recent tool result. The
 // host returns exact capture identity in the tool payload, which is the only
 // authoritative source identifier available to a model.
-func longTaskSourceID(request model.Request) string {
+func longTaskSourceID(request contract.Request) string {
 	for i := len(request.Messages) - 1; i >= 0; i-- {
 		for j := len(request.Messages[i].Content) - 1; j >= 0; j-- {
 			block := request.Messages[i].Content[j]
@@ -284,13 +285,13 @@ func longTaskReadSourcePages(call func(string, any, any, string) error, sourceID
 	return body.String(), tailPage, nil
 }
 
-func longTaskHandoff(prompt string) (workflow.Handoff, error) {
-	var handoff workflow.Handoff
+func longTaskHandoff(prompt string) (appengine.Handoff, error) {
+	var handoff appengine.Handoff
 	_, rawMessages, ok := strings.Cut(prompt, "User messages and upstream evidence:\n")
 	if !ok {
 		return handoff, errors.New("structured prompt missing")
 	}
-	var messages []model.Message
+	var messages []contract.Message
 	if json.Unmarshal([]byte(rawMessages), &messages) != nil || len(messages) == 0 || len(messages[0].Content) == 0 {
 		return handoff, errors.New("invalid prompt messages")
 	}
@@ -421,7 +422,7 @@ func TestLongTaskEvidenceThroughAuthenticatedAPI(t *testing.T) {
 	defer db.Close()
 	// The scripted host loop drives this long-task acceptance through an
 	// explicit runner; the real CLI boundary is covered separately.
-	engine := &workflow.Engine{Store: db, Model: &longTaskModel{}, Runners: map[string]agent.Runner{"claude": hostRunner{}}, AllowedRoots: []string{dir}, AllowedModels: []string{"default"}, Web: tools.NewWeb("")}
+	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{"claude": hostRunner{}}, AllowedRoots: []string{dir}, AllowedModels: []string{"default"}, Web: toolweb.NewWeb("")}
 	ctx, cancel := context.WithCancel(t.Context())
 	if err := engine.Start(ctx); err != nil {
 		cancel()
@@ -688,7 +689,7 @@ func TestLongTaskEvidenceThroughAuthenticatedAPI(t *testing.T) {
 // exercises the same tool boundary without pretending to be a real CLI.
 type hostRunner struct{}
 
-func (hostRunner) Run(ctx context.Context, request model.Request, execute agent.Execute, observe agent.Observe) error {
+func (hostRunner) Run(ctx context.Context, request contract.Request, execute contract.Execute, observe contract.Observe) error {
 	model := &longTaskModel{}
-	return (agent.Loop{Model: model, MaxRounds: 200, MaxTools: 500}).Run(ctx, request, execute, observe)
+	return (testutil.Loop{Model: model, MaxRounds: 200, MaxTools: 500}).Run(ctx, request, execute, observe)
 }

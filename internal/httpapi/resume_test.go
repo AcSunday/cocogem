@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
@@ -19,7 +20,6 @@ import (
 	"github.com/AcSunday/cocogem/internal/proc"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
 )
 
 func TestRunViewAttemptsAndExplicitResume(t *testing.T) {
@@ -33,7 +33,7 @@ func TestRunViewAttemptsAndExplicitResume(t *testing.T) {
 	}
 	defer db.Close()
 	ctx, cancel := context.WithCancel(context.Background())
-	engine := &workflow.Engine{Store: db, AllowedModels: []string{"default"}, Model: testutil.Model{}, Web: testutil.Web{}}
+	engine := &appengine.Engine{Store: db, AllowedModels: []string{"default"}, Runners: map[string]contract.Runner{"": testutil.Loop{Model: testutil.Model{}}}, Web: testutil.Web{}}
 	if err := engine.Start(ctx); err != nil {
 		cancel()
 		t.Fatal(err)
@@ -148,7 +148,7 @@ func TestResumeRejectsCanceledRun(t *testing.T) {
 	}
 	defer db.Close()
 	ctx, cancel := context.WithCancel(context.Background())
-	engine := &workflow.Engine{Store: db, AllowedModels: []string{"default"}, Model: testutil.Model{}}
+	engine := &appengine.Engine{Store: db, AllowedModels: []string{"default"}, Runners: map[string]contract.Runner{"": testutil.Loop{Model: testutil.Model{}}}}
 	if err := engine.Start(ctx); err != nil {
 		cancel()
 		t.Fatal(err)
@@ -208,7 +208,7 @@ func TestDeleteRefusesAliveOwnedProcess(t *testing.T) {
 	}
 	defer db.Close()
 	ctx, cancel := context.WithCancel(context.Background())
-	engine := &workflow.Engine{Store: db, AllowedModels: []string{"default"}, Model: testutil.Model{}}
+	engine := &appengine.Engine{Store: db, AllowedModels: []string{"default"}, Runners: map[string]contract.Runner{"": testutil.Loop{Model: testutil.Model{}}}}
 	if err := engine.Start(ctx); err != nil {
 		cancel()
 		t.Fatal(err)
@@ -283,23 +283,22 @@ type blockingAdapter struct {
 	release chan struct{}
 }
 
-func (b blockingAdapter) Check(ctx context.Context, executor string) (agent.AdapterInfo, error) {
+func (b blockingAdapter) Check(ctx context.Context, executor string) (contract.AdapterInfo, error) {
 	close(b.entered)
 	select {
 	case <-b.release:
 	case <-ctx.Done():
-		return agent.AdapterInfo{}, ctx.Err()
+		return contract.AdapterInfo{}, ctx.Err()
 	}
-	return agent.AdapterInfo{ID: executor, Installed: true, Supported: true}, nil
+	return contract.AdapterInfo{ID: executor, Installed: true, Supported: true}, nil
 }
 
 // A soft delete committed after the resume visibility guard must not be
 // overwritten by the queued resume.
 func TestHTTPResumeRaceWithSoftDelete(t *testing.T) {
-	s, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	s, db, cookie, csrf := pagingServer(t, appengine.DefaultLimits())
 	blocker := blockingAdapter{entered: make(chan struct{}), release: make(chan struct{})}
-	s.engine.Model = testutil.Model{}
-	s.engine.Runners = map[string]agent.Runner{"claude": agent.Loop{Model: testutil.Model{}}}
+	s.engine.Runners = map[string]contract.Runner{"claude": testutil.Loop{Model: testutil.Model{}}}
 	s.engine.Adapters = blocker
 	ws := domws.Workspace{ID: domid.NewID(), Name: "race", Revision: 1}
 	member := domws.Agent{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: "review", Handle: "review", Executor: "claude", Model: "default", Revision: 1}

@@ -13,14 +13,15 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/model"
+
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
 )
 
 type deliveryAPI struct {
@@ -30,12 +31,12 @@ type deliveryAPI struct {
 	csrf   string
 }
 
-func newDeliveryAPI(t *testing.T, root string, db *store.Store, engine *workflow.Engine) *deliveryAPI {
+func newDeliveryAPI(t *testing.T, root string, db *store.Store, engine *appengine.Engine) *deliveryAPI {
 	t.Helper()
 	return newDeliveryAPIWithModel(t, root, db, engine, testutil.Model{})
 }
 
-func newDeliveryAPIWithModel(t *testing.T, root string, db *store.Store, engine *workflow.Engine, m model.Model) *deliveryAPI {
+func newDeliveryAPIWithModel(t *testing.T, root string, db *store.Store, engine *appengine.Engine, m contract.Model) *deliveryAPI {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(root, "index.html"), []byte("fixture"), 0600); err != nil {
 		t.Fatal(err)
@@ -145,7 +146,7 @@ func TestQueuedSubmissionRecordsExplicitDelivery(t *testing.T) {
 	defer db.Close()
 	// The engine is deliberately not started: the run must stay queued so the
 	// queued-cancellation path is exercised.
-	engine := &workflow.Engine{Store: db, Model: testutil.Model{}, Web: testutil.Web{}}
+	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{"": testutil.Loop{Model: testutil.Model{}}}, Web: testutil.Web{}}
 	api := newDeliveryAPI(t, dir, db, engine)
 
 	var ws domws.Workspace

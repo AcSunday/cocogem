@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"io"
 	"net/http"
 	"os"
@@ -13,21 +14,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AcSunday/cocogem/internal/agent"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/model"
+
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
+	"github.com/AcSunday/cocogem/internal/worktree"
 )
 
 type fileTaskRunner struct{ t *testing.T }
 
-func (runner fileTaskRunner) Run(ctx context.Context, request model.Request, execute agent.Execute, observe agent.Observe) error {
-	if slices.ContainsFunc(request.Tools, func(tool model.Tool) bool { return tool.Name == "promote_to_task" }) {
+func (runner fileTaskRunner) Run(ctx context.Context, request contract.Request, execute contract.Execute, observe contract.Observe) error {
+	if slices.ContainsFunc(request.Tools, func(tool contract.Tool) bool { return tool.Name == "promote_to_task" }) {
 		text := request.Messages[0].Content[0].Text
 		goal := strings.SplitN(strings.SplitN(text, "Original user task:\n", 2)[1], "\n", 2)[0]
 		raw, _ := json.Marshal(map[string]string{"title": "文件交付测试", "goal": goal, "evidence_quote": goal})
@@ -37,7 +37,7 @@ func (runner fileTaskRunner) Run(ctx context.Context, request model.Request, exe
 	if !request.TrustedExecution || request.WorkingDirectory == "" {
 		return fmt.Errorf("free file task did not receive trusted execution")
 	}
-	if !slices.ContainsFunc(request.Tools, func(tool model.Tool) bool { return tool.Name == "run_command" }) {
+	if !slices.ContainsFunc(request.Tools, func(tool contract.Tool) bool { return tool.Name == "run_command" }) {
 		return fmt.Errorf("command tool missing")
 	}
 	if strings.Contains(request.Messages[0].Content[0].Text, "保留报告") {
@@ -81,7 +81,7 @@ func TestFreeTaskPublishesImmutableDownloadWithoutEngineeringMode(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer db.Close()
-	engine := &workflow.Engine{Store: db, Model: testutil.Model{}, Fallback: fileTaskRunner{t}, AllowedRoots: []string{root}, AllowedModels: []string{"default"}, Executions: execution.New(db, filepath.Join(area, "executions"), "test")}
+	engine := &appengine.Engine{Store: db, Fallback: fileTaskRunner{t}, AllowedRoots: []string{root}, AllowedModels: []string{"default"}, Executions: worktree.New(db, filepath.Join(area, "executions"), "test")}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	if err := engine.Start(ctx); err != nil {

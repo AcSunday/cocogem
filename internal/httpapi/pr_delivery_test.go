@@ -13,16 +13,18 @@ import (
 	"sync"
 	"testing"
 
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	"github.com/AcSunday/cocogem/internal/codehost"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/project"
+
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
+	"github.com/AcSunday/cocogem/internal/worktree"
 )
 
 type httpPRStubProvider struct {
@@ -92,7 +94,7 @@ func (p *httpPRStubProvider) Merge(_ context.Context, req codehost.MergeRequest)
 type prHTTPFixture struct {
 	server   *Server
 	db       *store.Store
-	engine   *workflow.Engine
+	engine   *appengine.Engine
 	provider *httpPRStubProvider
 	bareDir  string
 	repoDir  string
@@ -152,10 +154,10 @@ func setupPRHTTPFixture(t *testing.T) *prHTTPFixture {
 	t.Cleanup(func() { _ = db.Close() })
 
 	provider := &httpPRStubProvider{}
-	engine := &workflow.Engine{
+	engine := &appengine.Engine{
 		Store:      db,
-		Limits:     workflow.DefaultLimits(),
-		Executions: execution.New(db, filepath.Join(dir, "executions"), "owner-http"),
+		Limits:     appengine.DefaultLimits(),
+		Executions: worktree.New(db, filepath.Join(dir, "executions"), "owner-http"),
 		PRProviderFactory: func(ws domws.Workspace) codehost.ChangeRequestProvider {
 			return provider
 		},
@@ -201,10 +203,10 @@ func setupPRHTTPFixture(t *testing.T) *prHTTPFixture {
 	}
 }
 
-func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (project.TaskView, domconv.Artifact, domexec.WorkspaceExecution) {
+func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (tasksvc.TaskView, domconv.Artifact, domexec.WorkspaceExecution) {
 	t.Helper()
-	var created project.TaskView
-	f.client.call("POST", "/api/v1/workspaces/"+f.ws.ID+"/tasks", project.CreateTaskInput{
+	var created tasksvc.TaskView
+	f.client.call("POST", "/api/v1/workspaces/"+f.ws.ID+"/tasks", tasksvc.CreateTaskInput{
 		RequestID: "req-" + suffix,
 		Title:     "实现功能 " + suffix,
 		Goal:      "实现功能并交付 PR " + suffix,
@@ -253,7 +255,7 @@ func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (projec
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft := workflow.AssemblePRDraft(created.Task, created.Revision, &domexec.StructuredDelivery{
+	draft := appengine.AssemblePRDraft(created.Task, created.Revision, &domexec.StructuredDelivery{
 		CommitSubject:  "feat: add " + suffix,
 		SummaryBullets: []string{"Implement " + suffix},
 	}, []string{"go test ./..."}, "QA approved.", commitRes.DiffStat, commitRes.ChangedPaths, nil, true, nil)
@@ -285,7 +287,7 @@ func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (projec
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var refreshed project.TaskView
+	var refreshed tasksvc.TaskView
 	f.client.call("GET", "/api/v1/tasks/"+created.Task.ID, nil, nil, 200, &refreshed)
 	return refreshed, artifact, cand
 }
@@ -294,14 +296,14 @@ func TestSettingsFieldMergeGitInfoAndWorkspacePROverride(t *testing.T) {
 	fx := setupPRHTTPFixture(t)
 
 	// 1. GET /api/v1/directories/git-info detects Git origin & base branch.
-	var gitInfo execution.GitRepoInfo
+	var gitInfo worktree.GitRepoInfo
 	fx.client.call("GET", "/api/v1/directories/git-info?path="+url.QueryEscape(fx.repoDir), nil, nil, 200, &gitInfo)
 	if !gitInfo.IsGit || !gitInfo.HasCommits || gitInfo.RepoURL != fx.bareDir || gitInfo.BaseBranch != "main" {
 		t.Fatalf("unexpected git-info: %+v", gitInfo)
 	}
 	// Non-git directory returns is_git=false cleanly.
 	nonGit := t.TempDir()
-	var nonGitInfo execution.GitRepoInfo
+	var nonGitInfo worktree.GitRepoInfo
 	fx.client.call("GET", "/api/v1/directories/git-info?path="+url.QueryEscape(nonGit), nil, nil, 200, &nonGitInfo)
 	if nonGitInfo.IsGit {
 		t.Fatalf("expected non-git directory to report is_git=false, got: %+v", nonGitInfo)
@@ -355,7 +357,7 @@ func TestSettingsFieldMergeGitInfoAndWorkspacePROverride(t *testing.T) {
 		t.Fatalf("effective PR policy merge mismatch: pr_mode=%v policy=%+v", view.PRMode, view.EffectivePRPolicy)
 	}
 
-	var board project.TaskBoard
+	var board tasksvc.TaskBoard
 	fx.client.call("GET", "/api/v1/tasks", nil, nil, 200, &board)
 	if len(board.Tasks) != 1 || !board.Tasks[0].PRMode || board.Tasks[0].Task.PR == nil || board.Tasks[0].Task.PR.Status != domtask.PRStatusDraftReady {
 		t.Fatalf("batched task board missing PR state: %+v", board.Tasks)
@@ -370,7 +372,7 @@ func TestPRDraftEditPushAndAcceptanceCleanupBoundaries(t *testing.T) {
 	// Edit draft with If-Match first.
 	var editedPR domtask.TaskPRState
 	draftFlag := true
-	fx.client.call("PATCH", "/api/v1/tasks/"+view1.Task.ID+"/pr-draft", project.UpdateTaskPRDraftInput{
+	fx.client.call("PATCH", "/api/v1/tasks/"+view1.Task.ID+"/pr-draft", tasksvc.UpdateTaskPRDraftInput{
 		Title: "feat(api): custom edited title",
 		Body:  "## Summary\n- Edited body",
 		Draft: &draftFlag,
@@ -425,7 +427,7 @@ func TestPRDraftEditPushAndAcceptanceCleanupBoundaries(t *testing.T) {
 	if comp3.AutoDelivery == nil || comp3.AutoDelivery.PRMerged || !strings.Contains(comp3.AutoDelivery.PRMergeError, "required CI status check failed") {
 		t.Fatalf("expected preserved acceptance with pr_merge_error, got: %+v", comp3.AutoDelivery)
 	}
-	var task3After project.TaskView
+	var task3After tasksvc.TaskView
 	fx.client.call("GET", "/api/v1/tasks/"+view3.Task.ID, nil, nil, 200, &task3After)
 	if task3After.Task.Status != "completed" {
 		t.Fatalf("task status must stay completed even if merge_pr fails, got %q", task3After.Task.Status)

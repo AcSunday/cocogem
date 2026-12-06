@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/project"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/workflow"
+	"github.com/AcSunday/cocogem/internal/worktree"
 
 	// TaskList and the other list contracts remain stable as project views grow.
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
@@ -20,7 +20,7 @@ import (
 )
 
 type TaskList struct {
-	Items []project.TaskView `json:"items"`
+	Items []tasksvc.TaskView `json:"items"`
 }
 
 type TaskActionInput struct {
@@ -37,22 +37,22 @@ type TaskDeleteInput struct {
 }
 
 func (s *Server) projectTaskBoard(rw http.ResponseWriter, r *http.Request) {
-	value, err := s.projects.TaskBoard(r.Context())
+	value, err := s.tasks.TaskBoard(r.Context())
 	respond(rw, r, value, err)
 }
 
 func (s *Server) projectOverview(rw http.ResponseWriter, r *http.Request) {
-	value, err := s.projects.ProjectOverview(r.Context(), r.PathValue("id"))
+	value, err := s.tasks.ProjectOverview(r.Context(), r.PathValue("id"))
 	respond(rw, r, value, err)
 }
 
 func (s *Server) projectTasks(rw http.ResponseWriter, r *http.Request) {
-	items, err := s.projects.Tasks(r.Context(), r.PathValue("id"))
+	items, err := s.tasks.Tasks(r.Context(), r.PathValue("id"))
 	respond(rw, r, TaskList{Items: items}, err)
 }
 
 func (s *Server) createProjectTask(rw http.ResponseWriter, r *http.Request) {
-	var in project.CreateTaskInput
+	var in tasksvc.CreateTaskInput
 	if !decode(rw, r, &in) {
 		return
 	}
@@ -61,12 +61,12 @@ func (s *Server) createProjectTask(rw http.ResponseWriter, r *http.Request) {
 	if in.SourceMessageID == "" {
 		in.SourceMessageID = in.RequestID
 	}
-	value, err := s.projects.CreateUserTask(r.Context(), in)
+	value, err := s.tasks.CreateUserTask(r.Context(), in)
 	respond(rw, r, value, err)
 }
 
 func (s *Server) projectTask(rw http.ResponseWriter, r *http.Request) {
-	value, err := s.projects.Task(r.Context(), r.PathValue("id"))
+	value, err := s.tasks.Task(r.Context(), r.PathValue("id"))
 	respond(rw, r, value, err)
 }
 
@@ -106,7 +106,7 @@ func (s *Server) deleteProjectTasks(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, err)
 		return
 	}
-	value, err := s.projects.PermanentDeleteTasks(r.Context(), in.TaskIDs)
+	value, err := s.tasks.PermanentDeleteTasks(r.Context(), in.TaskIDs)
 	if err == nil && s.engine != nil {
 		// A permanently deleted task must not leave a candidate directory or an
 		// exchange area behind, even though its rows are already gone.
@@ -117,7 +117,7 @@ func (s *Server) deleteProjectTasks(rw http.ResponseWriter, r *http.Request) {
 	respond(rw, r, value, err)
 }
 
-func acceptanceCommitMessage(view project.TaskView) string {
+func acceptanceCommitMessage(view tasksvc.TaskView) string {
 	subject := strings.TrimSpace(view.Task.Title)
 	if subject == "" {
 		subject = strings.TrimSpace(view.Revision.Goal)
@@ -139,19 +139,19 @@ func acceptanceCommitMessage(view project.TaskView) string {
 }
 
 func (s *Server) completeProjectTask(rw http.ResponseWriter, r *http.Request) {
-	var in project.RecordCompletionInput
+	var in tasksvc.RecordCompletionInput
 	if !decode(rw, r, &in) {
 		return
 	}
 	taskID := r.PathValue("id")
-	willAccept, view, err := s.projects.ValidateCompletion(r.Context(), taskID, in)
+	willAccept, view, err := s.tasks.ValidateCompletion(r.Context(), taskID, in)
 	if err != nil {
 		respond(rw, r, nil, err)
 		return
 	}
 	var delivery *domtask.CompletionDelivery
 	if willAccept && in.EvidenceProducer == "human_confirmed" && s.engine != nil {
-		settings, settingsErr := s.projects.Settings(r.Context())
+		settings, settingsErr := s.tasks.Settings(r.Context())
 		if settingsErr != nil {
 			respond(rw, r, nil, settingsErr)
 			return
@@ -185,7 +185,7 @@ func (s *Server) completeProjectTask(rw http.ResponseWriter, r *http.Request) {
 		} else if view.Task.ThreadID != "" && settings.EffectiveAutoApplyOnAccept() {
 			batch, applyErr := s.engine.ApplyThreadCandidates(r.Context(), view.Task.ThreadID)
 			if applyErr != nil {
-				if errors.Is(applyErr, execution.ErrApplyConflict) {
+				if errors.Is(applyErr, worktree.ErrApplyConflict) {
 					writeError(rw, r, 409, "candidate_conflict", "验收前自动应用变更失败：项目目录中的相关文件已被外部修改，请先处理冲突或导出分支后再验收："+applyErr.Error())
 					return
 				}
@@ -210,21 +210,21 @@ func (s *Server) completeProjectTask(rw http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	value, err := s.projects.RecordCompletionWithDelivery(r.Context(), taskID, in, delivery)
+	value, err := s.tasks.RecordCompletionWithDelivery(r.Context(), taskID, in, delivery)
 	respond(rw, r, value, err)
 }
 
 func (s *Server) updateTaskPRDraft(rw http.ResponseWriter, r *http.Request) {
-	expected, err := project.ParseRevision(r.Header.Get("If-Match"))
+	expected, err := tasksvc.ParseRevision(r.Header.Get("If-Match"))
 	if err != nil {
 		respond(rw, r, nil, err)
 		return
 	}
-	var in project.UpdateTaskPRDraftInput
+	var in tasksvc.UpdateTaskPRDraftInput
 	if !decode(rw, r, &in) {
 		return
 	}
-	value, err := s.projects.UpdateTaskPRDraft(r.Context(), r.PathValue("id"), expected, in)
+	value, err := s.tasks.UpdateTaskPRDraft(r.Context(), r.PathValue("id"), expected, in)
 	respond(rw, r, value, err)
 }
 
@@ -237,7 +237,7 @@ func (s *Server) pushTaskPR(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, &RequestError{Status: http.StatusServiceUnavailable, Code: "capability_unavailable", Message: "推送 PR 需要执行引擎"})
 		return
 	}
-	state, err := s.engine.PushTaskPR(r.Context(), r.PathValue("id"), &workflow.PushTaskPROptions{
+	state, err := s.engine.PushTaskPR(r.Context(), r.PathValue("id"), &engine.PushTaskPROptions{
 		Title: in.Title,
 		Body:  in.Body,
 		Draft: in.Draft,
@@ -263,11 +263,11 @@ func (s *Server) projectTaskAction(rw http.ResponseWriter, r *http.Request) {
 			respond(rw, r, nil, err)
 			return
 		}
-		value, err := s.projects.Task(r.Context(), r.PathValue("id"))
+		value, err := s.tasks.Task(r.Context(), r.PathValue("id"))
 		respond(rw, r, value.Task, err)
 		return
 	}
-	value, replayed, err := s.projects.TaskActionWithReplay(r.Context(), r.PathValue("id"), in.Action, in.RequestID)
+	value, replayed, err := s.tasks.TaskActionWithReplay(r.Context(), r.PathValue("id"), in.Action, in.RequestID)
 	if err == nil && !replayed && (in.Action == "pause" || in.Action == "cancel") && s.engine != nil {
 		// Replay of an already committed action must not stop newer work. A new
 		// pause/cancel always advances the root's control epoch.
@@ -281,12 +281,12 @@ func (s *Server) projectTaskAction(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) projectTaskBudget(rw http.ResponseWriter, r *http.Request) {
-	view, err := s.projects.Task(r.Context(), r.PathValue("id"))
+	view, err := s.tasks.Task(r.Context(), r.PathValue("id"))
 	respond(rw, r, view.Budget, err)
 }
 
 func (s *Server) adjustProjectTaskBudget(rw http.ResponseWriter, r *http.Request) {
-	expected, err := project.ParseRevision(r.Header.Get("If-Match"))
+	expected, err := tasksvc.ParseRevision(r.Header.Get("If-Match"))
 	if err != nil {
 		respond(rw, r, nil, err)
 		return
@@ -295,16 +295,16 @@ func (s *Server) adjustProjectTaskBudget(rw http.ResponseWriter, r *http.Request
 	if !decode(rw, r, &in) {
 		return
 	}
-	value, err := s.projects.AdjustBudget(r.Context(), r.PathValue("id"), expected, in.Policy)
+	value, err := s.tasks.AdjustBudget(r.Context(), r.PathValue("id"), expected, in.Policy)
 	respond(rw, r, value, err)
 }
 
 func (s *Server) submitTaskInbox(rw http.ResponseWriter, r *http.Request) {
-	var in project.SubmitInboxInput
+	var in tasksvc.SubmitInboxInput
 	if !decode(rw, r, &in) {
 		return
 	}
-	value, err := s.projects.SubmitInbox(r.Context(), r.PathValue("id"), in)
+	value, err := s.tasks.SubmitInbox(r.Context(), r.PathValue("id"), in)
 	respond(rw, r, value, err)
 }
 
@@ -318,12 +318,12 @@ type QuestionAnswerInput struct {
 }
 
 func (s *Server) taskQuestions(rw http.ResponseWriter, r *http.Request) {
-	items, err := s.projects.Questions(r.Context(), r.PathValue("id"))
+	items, err := s.tasks.Questions(r.Context(), r.PathValue("id"))
 	respond(rw, r, QuestionList{Items: items}, err)
 }
 
 func (s *Server) answerTaskQuestion(rw http.ResponseWriter, r *http.Request) {
-	expected, err := project.ParseRevision(r.Header.Get("If-Match"))
+	expected, err := tasksvc.ParseRevision(r.Header.Get("If-Match"))
 	if err != nil {
 		respond(rw, r, nil, err)
 		return
@@ -332,6 +332,6 @@ func (s *Server) answerTaskQuestion(rw http.ResponseWriter, r *http.Request) {
 	if !decode(rw, r, &in) {
 		return
 	}
-	value, err := s.projects.AnswerQuestion(r.Context(), r.PathValue("id"), r.PathValue("questionID"), in.Answer, in.AnswerRef, expected)
+	value, err := s.tasks.AnswerQuestion(r.Context(), r.PathValue("id"), r.PathValue("questionID"), in.Answer, in.AnswerRef, expected)
 	respond(rw, r, value, err)
 }

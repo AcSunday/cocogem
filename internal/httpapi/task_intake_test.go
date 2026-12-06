@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,14 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/project"
+
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
+	"github.com/AcSunday/cocogem/internal/worktree"
 
 	// This fixture chooses a tool explicitly; semantic quality is covered by the
 	// separate opt-in native-provider test, not claimed by deterministic tests.
@@ -28,9 +28,9 @@ import (
 
 type taskIntakeRunner struct{ calls atomic.Int32 }
 
-func (runner *taskIntakeRunner) Run(ctx context.Context, request model.Request, execute agent.Execute, observe agent.Observe) error {
+func (runner *taskIntakeRunner) Run(ctx context.Context, request contract.Request, execute contract.Execute, observe contract.Observe) error {
 	runner.calls.Add(1)
-	if slices.ContainsFunc(request.Tools, func(tool model.Tool) bool { return tool.Name == "promote_to_task" }) {
+	if slices.ContainsFunc(request.Tools, func(tool contract.Tool) bool { return tool.Name == "promote_to_task" }) {
 		text := request.Messages[0].Content[0].Text
 		if len(request.NativeTools) == 0 && !request.TrustedExecution {
 			if strings.Contains(text, "按方案交付报告") {
@@ -58,7 +58,7 @@ func TestChatStaysLightweightThenPromotesInPlace(t *testing.T) {
 	}
 	defer db.Close()
 	runner := &taskIntakeRunner{}
-	engine := &workflow.Engine{Store: db, Model: testutil.Model{}, Runners: map[string]agent.Runner{"claude": runner}, Executions: execution.New(db, filepath.Join(root, "executions"), "intake-fixture"), AllowedModels: []string{"default"}}
+	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{"claude": runner}, Executions: worktree.New(db, filepath.Join(root, "executions"), "intake-fixture"), AllowedModels: []string{"default"}}
 	ctx, cancel := context.WithCancel(t.Context())
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestChatStaysLightweightThenPromotesInPlace(t *testing.T) {
 	if first.TaskID != "" {
 		t.Fatal("ordinary chat created a task")
 	}
-	var board project.TaskBoard
+	var board tasksvc.TaskBoard
 	api.call("GET", "/api/v1/tasks", nil, nil, 200, &board)
 	if len(board.Tasks) != 0 {
 		t.Fatal("chat polluted task board")

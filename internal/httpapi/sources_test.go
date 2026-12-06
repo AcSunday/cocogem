@@ -8,12 +8,12 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/AcSunday/cocogem/internal/app/engine"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-	"github.com/AcSunday/cocogem/internal/workflow"
 )
 
 func TestSourceUploadAcceptsMultipartWithCSRF(t *testing.T) {
-	server, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	server, db, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 	thread, _ := seedThread(t, db)
 
 	var body bytes.Buffer

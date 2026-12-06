@@ -3,17 +3,17 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/project"
+
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/workflow"
 
 	// memberRetryWriter is a test runner that performs one real host write through
 	// the ordinary execute hook, so the retry journey proves an actual effect.
@@ -27,7 +27,7 @@ type memberRetryWriter struct {
 	target string
 }
 
-func (r memberRetryWriter) Run(ctx context.Context, request model.Request, execute agent.Execute, observe agent.Observe) error {
+func (r memberRetryWriter) Run(ctx context.Context, request contract.Request, execute contract.Execute, observe contract.Observe) error {
 	payload, _ := json.Marshal(map[string]any{"path": r.target, "content": "retry effect bytes"})
 	if _, err := execute(ctx, "write_file", payload); err != nil {
 		return err
@@ -57,7 +57,7 @@ func TestMemberRetryReauthorizesUnderLivePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	engine := &workflow.Engine{Store: db, AllowedRoots: []string{root}, AllowedModels: []string{"default"}, Limits: workflow.DefaultLimits()}
+	engine := &appengine.Engine{Store: db, AllowedRoots: []string{root}, AllowedModels: []string{"default"}, Limits: appengine.DefaultLimits()}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	if err := engine.Start(ctx); err != nil {
@@ -77,8 +77,8 @@ func TestMemberRetryReauthorizesUnderLivePolicy(t *testing.T) {
 	api.call("POST", "/api/v1/workspaces/"+workspace.ID+"/threads", domconv.Thread{Title: "重试授权会话", AgentIDs: []string{member.ID}, CoordinatorID: member.ID}, nil, 200, &thread)
 
 	// Seed an accepted Task with a real failed run, then retry that member step.
-	service := project.New(db)
-	created, err := service.CreateTask(t.Context(), project.CreateTaskInput{
+	service := tasksvc.New(db, nil)
+	created, err := service.CreateTask(t.Context(), tasksvc.CreateTaskInput{
 		WorkspaceID: workspace.ID, ThreadID: thread.ID, OwnerMemberID: member.ID,
 		Goal: "重试后写入临时文件", SourceMessageID: "retry-source", AcceptedBy: "user",
 	})
@@ -98,7 +98,7 @@ func TestMemberRetryReauthorizesUnderLivePolicy(t *testing.T) {
 			return err
 		}
 		failed.Workspace = live
-		if err := service.EnsureRunAuthorization(tx, &failed, "retry-source"); err != nil {
+		if err := service.Perms().EnsureRunAuthorization(tx, &failed, "retry-source"); err != nil {
 			return err
 		}
 		if err := tx.ReserveTaskRun(&failed); err != nil {
@@ -115,7 +115,7 @@ func TestMemberRetryReauthorizesUnderLivePolicy(t *testing.T) {
 	}
 
 	// The retry executes under the live policy with a real temporary effect.
-	engine.Runners = map[string]agent.Runner{"claude": memberRetryWriter{target: "retry-effect.txt"}}
+	engine.Runners = map[string]contract.Runner{"claude": memberRetryWriter{target: "retry-effect.txt"}}
 	engine.Fallback = memberRetryWriter{target: "retry-effect.txt"}
 	var retried domexec.Run
 	api.call("POST", "/api/v1/runs/"+failed.ID+"/retry", map[string]any{"step_id": failedStep.ID},

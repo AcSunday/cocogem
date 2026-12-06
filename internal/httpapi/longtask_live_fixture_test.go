@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-	"github.com/AcSunday/cocogem/internal/tools"
+	"github.com/AcSunday/cocogem/internal/tool"
+	toolfs "github.com/AcSunday/cocogem/internal/tool/fs"
+	"github.com/AcSunday/cocogem/internal/tool/registry"
 
 	// TestLiveLongTaskSourceFixture proves the real-CLI fixture fits the product
 	// read budget and that its tail is only reachable after the first preview page.
@@ -37,7 +39,7 @@ func TestLiveLongTaskSourceFixture(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("whole file within read budget", func(t *testing.T) {
-		source, err := tools.ReadFile(ctx, dir, "evidence.txt", 1, 0)
+		source, err := toolfs.ReadFile(ctx, dir, "evidence.txt", 1, 0)
 		if err != nil {
 			t.Fatalf("tools.ReadFile rejected the fixture: %v", err)
 		}
@@ -49,7 +51,7 @@ func TestLiveLongTaskSourceFixture(t *testing.T) {
 	t.Run("65 independent windows", func(t *testing.T) {
 		seen := map[int]bool{}
 		for start := 1; start <= liveSourceLines; start += liveWindowLines {
-			window, err := tools.ReadFile(ctx, dir, "evidence.txt", start, start+liveWindowLines-1)
+			window, err := toolfs.ReadFile(ctx, dir, "evidence.txt", start, start+liveWindowLines-1)
 			if err != nil {
 				t.Fatalf("window start_line=%d: %v", start, err)
 			}
@@ -67,7 +69,7 @@ func TestLiveLongTaskSourceFixture(t *testing.T) {
 	})
 
 	t.Run("last window capture exceeds the first preview", func(t *testing.T) {
-		capture, err := tools.ReadFile(ctx, dir, "evidence.txt", lastStart, liveSourceLines)
+		capture, err := toolfs.ReadFile(ctx, dir, "evidence.txt", lastStart, liveSourceLines)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,7 +87,7 @@ func TestLiveLongTaskSourceFixture(t *testing.T) {
 		}
 
 		var captured domconv.Source
-		observation, err := tools.Execute(ctx, "read_file", json.RawMessage(fmt.Sprintf(`{"path":"evidence.txt","start_line":%d,"end_line":%d}`, lastStart, liveSourceLines)), tools.Scope{Root: dir, Capture: func(source domconv.Source) (domconv.Source, error) {
+		observation, err := tool.Default().Execute(ctx, "read_file", json.RawMessage(fmt.Sprintf(`{"path":"evidence.txt","start_line":%d,"end_line":%d}`, lastStart, liveSourceLines)), registry.Scope{Root: dir, Capture: func(source domconv.Source) (domconv.Source, error) {
 			source.ID = "fixture-source"
 			captured = source
 			return source, nil

@@ -3,31 +3,31 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 
-	"github.com/AcSunday/cocogem/internal/agent"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/model"
+
+	"github.com/AcSunday/cocogem/internal/app/engine"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
 )
 
 type captureModel struct {
-	requests []model.Request
+	requests []contract.Request
 }
 
-func (m *captureModel) Complete(_ context.Context, request model.Request, _ func(string) error) (model.Response, error) {
+func (m *captureModel) Complete(_ context.Context, request contract.Request, _ func(string) error) (contract.Response, error) {
 	m.requests = append(m.requests, request)
-	return model.Response{StopReason: "end_turn", Blocks: []model.Block{{Type: "text", Text: "OK"}}}, nil
+	return contract.Response{StopReason: "end_turn", Blocks: []contract.Block{{Type: "text", Text: "OK"}}}, nil
 }
 
 func TestMemberExecutionOptionsCRUD(t *testing.T) {
-	s, _, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	s, _, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 	var agent domws.Agent
 	create := func(value domws.Agent, wantStatus int) {
 		t.Helper()
@@ -82,7 +82,7 @@ func TestMemberExecutionOptionsCRUD(t *testing.T) {
 }
 
 func TestVerifyForwardsExecutionOptionsAndKeysVerification(t *testing.T) {
-	s, _, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	s, _, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 	capture := &captureModel{}
 	s.config.Model = capture
 	verify := func(value VerifyInput, wantStatus int) VerifyReply {
@@ -130,9 +130,9 @@ type modelOptionsFixture struct {
 	calls int
 }
 
-func (m *modelOptionsFixture) ModelOptions(_ context.Context, executor, selected string) (agent.ModelOptions, error) {
+func (m *modelOptionsFixture) ModelOptions(_ context.Context, executor, selected string) (contract.ModelOptions, error) {
 	m.calls++
-	return agent.ModelOptions{ResolvedModel: "fixture/model", ThinkingLevels: []string{"low", "high", "custom"}}, nil
+	return contract.ModelOptions{ResolvedModel: "fixture/model", ThinkingLevels: []string{"low", "high", "custom"}}, nil
 }
 func TestModelOptionsAreAuthenticatedAndReadOnly(t *testing.T) {
 	dir := t.TempDir()

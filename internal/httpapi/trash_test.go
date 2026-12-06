@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AcSunday/cocogem/internal/app/engine"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/workflow"
 )
 
 func TestTrashLifecycleUsesConfiguredRetention(t *testing.T) {
-	s, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	s, db, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 	purgeWindow := func(purgeAt string, days int) {
 		t.Helper()
 		at, err := time.Parse(time.RFC3339Nano, purgeAt)

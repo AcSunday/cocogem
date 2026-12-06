@@ -6,10 +6,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-	"github.com/AcSunday/cocogem/internal/execution"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
+	"github.com/AcSunday/cocogem/internal/worktree"
 
 	// TestPermanentTaskDeletionReclaimsCandidateAndIO is the A29 task-deletion arm:
 	// a permanently deleted durable task leaves neither its candidate worktree nor
@@ -34,9 +35,9 @@ func TestPermanentTaskDeletionReclaimsCandidateAndIO(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	engine := &workflow.Engine{
-		Store: db, Limits: workflow.DefaultLimits(),
-		Executions: execution.New(db, filepath.Join(dir, "executions"), "owner"),
+	engine := &appengine.Engine{
+		Store: db, Limits: appengine.DefaultLimits(),
+		Executions: worktree.New(db, filepath.Join(dir, "executions"), "owner"),
 	}
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("test"), 0600); err != nil {
 		t.Fatal(err)

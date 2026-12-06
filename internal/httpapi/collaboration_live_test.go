@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/AcSunday/cocogem/internal/adapter"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -16,12 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-	"github.com/AcSunday/cocogem/internal/nativecli"
+
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/tools"
-	"github.com/AcSunday/cocogem/internal/workflow"
+	toolweb "github.com/AcSunday/cocogem/internal/tool/web"
 
 	// This opt-in acceptance uses real configured model services and only synthetic text.
 	// It never reads user project files, adds credentials, or changes native CLI settings.
@@ -36,11 +37,11 @@ func TestLiveMixedCLICollaboration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 14*time.Minute)
 	defer cancel()
-	provider := nativecli.Provider{}
+	provider := adapter.Provider{}
 	executors := []ExecutorInfo{}
 	available := []string{}
-	runners := map[string]agent.Runner{}
-	for _, info := range nativecli.Discover(ctx) {
+	runners := map[string]contract.Runner{}
+	for _, info := range adapter.Discover(ctx) {
 		executors = append(executors, ExecutorInfo{ID: info.ID, Installed: info.Installed, Supported: info.Supported, Version: info.Version, Reason: info.Reason})
 		t.Logf("CLI %s installed=%t supported=%t", info.ID, info.Installed, info.Supported)
 		if info.Installed && info.Supported {
@@ -88,7 +89,7 @@ func TestLiveMixedCLICollaboration(t *testing.T) {
 		t.Fatal("create isolated acceptance database")
 	}
 	defer db.Close()
-	engine := &workflow.Engine{Store: db, Model: provider, Runners: runners, AllowedModels: []string{"default"}, Web: tools.NewWeb("")}
+	engine := &appengine.Engine{Store: db, Runners: runners, AllowedModels: []string{"default"}, Web: toolweb.NewWeb("")}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal("start isolated scheduler")
 	}

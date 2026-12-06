@@ -3,17 +3,18 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/AcSunday/cocogem/internal/app/engine"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
 	"testing"
 )
 
 func TestThreadMessagesKeepAttemptModelAndBackfillLegacyRequestedModel(t *testing.T) {
-	server, db, cookie, _ := pagingServer(t, workflow.DefaultLimits())
+	server, db, cookie, _ := pagingServer(t, engine.DefaultLimits())
 	ws := domws.Workspace{ID: domid.NewID(), Name: "models", Revision: 1}
 	thread := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, Title: "models", Revision: 1, UpdatedAt: domid.Now()}
 	member := domws.Agent{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: "研究成员", Handle: "researcher", Model: "historical-model", Revision: 1}

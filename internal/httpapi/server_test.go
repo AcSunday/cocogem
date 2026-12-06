@@ -14,15 +14,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/project"
+
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
 )
 
 func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
@@ -34,7 +36,7 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 	}
 	defer db.Close()
 	ctx, cancel := context.WithCancel(context.Background())
-	engine := &workflow.Engine{Store: db, AllowedModels: []string{"default"}, Model: testutil.Model{}, Web: testutil.Web{}}
+	engine := &appengine.Engine{Store: db, AllowedModels: []string{"default"}, Runners: map[string]contract.Runner{"": testutil.Loop{Model: testutil.Model{}}}, Web: testutil.Web{}}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +119,7 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 		t.Fatal(rw.Body.String())
 	}
 	json.Unmarshal(rw.Body.Bytes(), &th)
-	rw = call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", project.CreateTaskInput{ThreadID: th.ID, OwnerMemberID: th.CoordinatorID, Goal: "比较协作方法", AcceptedBy: "user"}, nil)
+	rw = call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", tasksvc.CreateTaskInput{ThreadID: th.ID, OwnerMemberID: th.CoordinatorID, Goal: "比较协作方法", AcceptedBy: "user"}, nil)
 	if rw.Code != 200 {
 		t.Fatal(rw.Body.String())
 	}
@@ -317,7 +319,7 @@ func TestDeleteRefusesActiveRun(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{store: db}
+	s := &Server{store: db, tasks: tasksvc.New(db, nil)}
 	for _, path := range []string{"/api/v1/threads/" + th.ID, "/api/v1/workspaces/" + ws.ID} {
 		req := httptest.NewRequest("DELETE", path, nil)
 		rw := httptest.NewRecorder()

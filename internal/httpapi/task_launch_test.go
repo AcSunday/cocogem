@@ -5,10 +5,11 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/project"
+
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
@@ -22,8 +23,8 @@ func TestSavedTaskLaunchCreatesExactlyOneConversationAndRun(t *testing.T) {
 	api := newDeliveryAPI(t, root, db, nil)
 	var ws domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "任务驱动"}, nil, 200, &ws)
-	input := project.CreateTaskInput{RequestID: "create-task-stable", Title: "调查缓存", Goal: "对比缓存方案并交付报告"}
-	var saved, replayed project.TaskView
+	input := tasksvc.CreateTaskInput{RequestID: "create-task-stable", Title: "调查缓存", Goal: "对比缓存方案并交付报告"}
+	var saved, replayed tasksvc.TaskView
 	raw := api.call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", input, nil, 200, &saved)
 	validateResponse(t, "/api/v1/workspaces/{id}/tasks", "post", 200, raw)
 	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", input, nil, 200, &replayed)
@@ -48,8 +49,8 @@ func TestSavedTaskLaunchCreatesExactlyOneConversationAndRun(t *testing.T) {
 	if len(threads.Items) != 1 || threads.Items[0].Title != saved.Task.Title || threads.Items[0].TaskID != saved.Task.ID {
 		t.Fatalf("conversation: %+v", threads.Items)
 	}
-	var child project.TaskView
-	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", project.CreateTaskInput{RequestID: "child-stable", ParentID: saved.Task.ID, Title: "读取基准", Goal: "独立收集缓存基准"}, nil, 200, &child)
+	var child tasksvc.TaskView
+	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", tasksvc.CreateTaskInput{RequestID: "child-stable", ParentID: saved.Task.ID, Title: "读取基准", Goal: "独立收集缓存基准"}, nil, 200, &child)
 	if child.Task.ThreadID != "" || child.Budget.ID != saved.Budget.ID || child.Task.RootTaskID != saved.Task.ID {
 		t.Fatalf("child scope: %+v", child)
 	}
@@ -74,8 +75,8 @@ func TestDeletingWorkspaceAlsoRemovesUnstartedTasks(t *testing.T) {
 	api := newDeliveryAPI(t, root, db, nil)
 	var ws domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "待办清理"}, nil, 200, &ws)
-	var task project.TaskView
-	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", project.CreateTaskInput{RequestID: "unstarted", Goal: "尚未开始的任务"}, nil, 200, &task)
+	var task tasksvc.TaskView
+	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", tasksvc.CreateTaskInput{RequestID: "unstarted", Goal: "尚未开始的任务"}, nil, 200, &task)
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.DeleteWorkspace(ws.ID) }); err != nil {
 		t.Fatal(err)
 	}
@@ -105,8 +106,8 @@ func TestTaskLaunchPrioritizesExplicitRecipientOverConversationWorkflow(t *testi
 	member := members.Items[0]
 	var thread domconv.Thread
 	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", domconv.Thread{Title: "文档比较", AgentIDs: []string{member.ID}, CoordinatorID: member.ID}, nil, 200, &thread)
-	var saved project.TaskView
-	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", project.CreateTaskInput{RequestID: "explicit-task", ThreadID: thread.ID, Goal: "@" + member.Handle + " 对比两份文档的变化"}, nil, 200, &saved)
+	var saved tasksvc.TaskView
+	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", tasksvc.CreateTaskInput{RequestID: "explicit-task", ThreadID: thread.ID, Goal: "@" + member.Handle + " 对比两份文档的变化"}, nil, 200, &saved)
 	var run domexec.Run
 	api.call("POST", "/api/v1/tasks/"+saved.Task.ID+"/start", map[string]any{}, nil, 202, &run)
 	if !slices.Equal(run.Input.Targets, []string{member.ID}) {

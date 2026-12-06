@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/AcSunday/cocogem/internal/workflow"
+	"github.com/AcSunday/cocogem/internal/app/engine"
 )
 
 func TestRemovedModesCannotStartOrCreateData(t *testing.T) {
@@ -93,7 +93,7 @@ func TestLongTaskLimitsAreConfigurable(t *testing.T) {
 func TestParallelRunConfiguration(t *testing.T) {
 	t.Setenv("COCOGEM_MAX_PARALLEL_RUNS", "")
 	parallel, err := loadParallelRuns()
-	if err != nil || parallel != workflow.DefaultMaxParallelRuns {
+	if err != nil || parallel != engine.DefaultMaxParallelRuns {
 		t.Fatalf("default parallel runs = %d, %v", parallel, err)
 	}
 	t.Setenv("COCOGEM_MAX_PARALLEL_RUNS", "7")
@@ -114,7 +114,7 @@ func TestHistoryBudgetConfiguration(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	limits, err := loadHistoryLimits()
-	if err != nil || limits != workflow.DefaultHistoryLimits() {
+	if err != nil || limits != engine.DefaultHistoryLimits() {
 		t.Fatalf("default history limits = %+v, %v", limits, err)
 	}
 	t.Setenv("COCOGEM_HISTORY_MESSAGES", "320")

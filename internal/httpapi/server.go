@@ -16,13 +16,17 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"github.com/AcSunday/cocogem/internal/app/admission"
+	"github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
+	"github.com/AcSunday/cocogem/internal/app/usagesvc"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/project"
+
 	"github.com/AcSunday/cocogem/internal/skill"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/workflow"
 
 	builtinassets "github.com/AcSunday/cocogem/skills"
 )
@@ -37,19 +41,26 @@ type Config struct {
 	ModelConfigured      bool
 	SearchConfigured     bool
 	SearchProvider       string
-	Model                model.Model
+	Model                contract.Model
 	Executors            []ExecutorInfo
 	Discover             func(context.Context) []ExecutorInfo
 	DefaultRuntimePolicy domws.RuntimePolicy
 	Skills               *skill.Registry
+	Permissions          *permissionsvc.Service
+	Tasks                *tasksvc.Service
+	Usage                *usagesvc.Service
+	Admission            *admission.Service
 }
 
 // Server owns routing previews and local authentication, never provider credentials.
 type Server struct {
 	config          Config
 	store           *store.Store
-	engine          *workflow.Engine
-	projects        *project.Service
+	engine          *engine.Engine
+	perms           *permissionsvc.Service
+	tasks           *tasksvc.Service
+	usage           *usagesvc.Service
+	admission       *admission.Service
 	skills          *skill.Registry
 	auth            *authentication
 	mu              sync.Mutex
@@ -61,7 +72,7 @@ type Server struct {
 }
 
 // New validates static resources and configures the finite API surface.
-func New(config Config, db *store.Store, engine *workflow.Engine) (*Server, error) {
+func New(config Config, db *store.Store, eng *engine.Engine) (*Server, error) {
 	if _, err := os.Stat(filepath.Join(config.WebDir, "index.html")); err != nil {
 		return nil, errors.New("frontend build missing: run make build")
 	}
@@ -70,12 +81,12 @@ func New(config Config, db *store.Store, engine *workflow.Engine) (*Server, erro
 		return nil, fmt.Errorf("initialize local authentication: %w", err)
 	}
 	defaultRuntime := config.DefaultRuntimePolicy
-	if defaultRuntime.MaxParallelRuns == 0 && defaultRuntime.StallAction == "" && engine != nil {
-		defaultRuntime = engine.RuntimePolicySnapshot()
+	if defaultRuntime.MaxParallelRuns == 0 && defaultRuntime.StallAction == "" && eng != nil {
+		defaultRuntime = eng.RuntimePolicySnapshot()
 	}
 	skillReg := config.Skills
-	if skillReg == nil && engine != nil {
-		skillReg = engine.SkillRegistry()
+	if skillReg == nil && eng != nil {
+		skillReg = eng.SkillRegistry()
 	}
 	if skillReg == nil {
 		skillReg, err = skill.New(builtinassets.BuiltinFS)
@@ -83,7 +94,35 @@ func New(config Config, db *store.Store, engine *workflow.Engine) (*Server, erro
 			return nil, fmt.Errorf("initialize built-in skills: %w", err)
 		}
 	}
-	s := &Server{config: config, store: db, engine: engine, projects: project.NewWithDefaults(db, defaultRuntime), skills: skillReg, auth: auth, verified: map[string]string{}, verifiedProgram: map[string]string{}}
+	permSvc := config.Permissions
+	if permSvc == nil && eng != nil && eng.Permissions != nil {
+		permSvc = eng.Permissions
+	}
+	if permSvc == nil {
+		permSvc = permissionsvc.NewWithDefaults(db, defaultRuntime)
+	}
+	if eng != nil && eng.Permissions == nil {
+		eng.Permissions = permSvc
+	}
+	taskSvc := config.Tasks
+	if taskSvc == nil && eng != nil && eng.Tasks != nil {
+		taskSvc = eng.Tasks
+	}
+	if taskSvc == nil {
+		taskSvc = tasksvc.New(db, permSvc)
+	}
+	if eng != nil && eng.Tasks == nil {
+		eng.Tasks = taskSvc
+	}
+	usageSvc := config.Usage
+	if usageSvc == nil {
+		usageSvc = usagesvc.New(db)
+	}
+	admitSvc := config.Admission
+	if admitSvc == nil {
+		admitSvc = admission.New(db, permSvc, taskSvc, skillReg)
+	}
+	s := &Server{config: config, store: db, engine: eng, perms: permSvc, tasks: taskSvc, usage: usageSvc, admission: admitSvc, skills: skillReg, auth: auth, verified: map[string]string{}, verifiedProgram: map[string]string{}}
 	return s, nil
 }
 
@@ -230,24 +269,27 @@ func respond(rw http.ResponseWriter, r *http.Request, value any, err error) {
 		writeError(rw, r, requestError.Status, requestError.Code, requestError.Message)
 		return
 	}
-	var projectError *project.Error
-	if errors.As(err, &projectError) {
+	var coded interface {
+		error
+		ErrorCode() string
+	}
+	if errors.As(err, &coded) {
 		status := 400
-		switch projectError.Code {
+		switch coded.ErrorCode() {
 		case "not_found":
 			status = 404
-		case "revision_conflict", "dependency_cycle", "conflict", "evidence_stale", "revocation_uncertain":
+		case "revision_conflict", "dependency_cycle", "conflict", "evidence_stale", "revocation_uncertain",
+			"effect_outcome_uncertain", "avatar_in_use", "candidate_pending", "run_active",
+			"source_in_use", "task_not_ready", "routing_clarification":
 			status = 409
 		case "authority_revoked", "disclosure_denied":
 			status = 403
 		case "budget_exhausted", "queue_full":
 			status = 429
-		case "capability_unavailable", "recipient_unavailable":
+		case "capability_unavailable", "recipient_unavailable", "model_unavailable", "search_unavailable":
 			status = 503
-		case "effect_outcome_uncertain":
-			status = 409
 		}
-		writeError(rw, r, status, projectError.Code, projectError.Message)
+		writeError(rw, r, status, coded.ErrorCode(), coded.Error())
 		return
 	}
 	if errors.Is(err, store.ErrNotFound) {
@@ -256,10 +298,10 @@ func respond(rw http.ResponseWriter, r *http.Request, value any, err error) {
 	if errors.Is(err, domid.ErrConflict) {
 		status, code = 409, "conflict"
 	}
-	if errors.Is(err, workflow.ErrRecoveryUncertain) {
+	if errors.Is(err, engine.ErrRecoveryUncertain) {
 		status, code = 409, "recovery_uncertain"
 	}
-	if errors.Is(err, workflow.ErrQueueFull) {
+	if errors.Is(err, admission.ErrQueueFull) {
 		status, code = 429, "queue_full"
 	}
 	if strings.Contains(err.Error(), "capability_blocked:") {
@@ -277,7 +319,7 @@ func respond(rw http.ResponseWriter, r *http.Request, value any, err error) {
 	writeError(rw, r, status, code, err.Error())
 }
 
-var errRevision = errors.New("配置已更新，请刷新后重新编辑")
+var errRevision = tasksvc.ErrPreconditionFailed
 
 // RequestError keeps actionable API status independent of internal error strings.
 type RequestError struct {

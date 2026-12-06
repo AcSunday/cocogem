@@ -6,7 +6,6 @@ import (
 	"fmt"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
-	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"mime"
 	"net/http"
@@ -133,26 +132,7 @@ func (s *Server) feedback(rw http.ResponseWriter, r *http.Request) {
 	v, err := artifactVersion(r)
 	var a domconv.Artifact
 	if err == nil {
-		err = s.store.Write(r.Context(), func(tx *store.Tx) error {
-			var err error
-			a, err = tx.Artifact(r.PathValue("id"), v)
-			if err != nil {
-				return err
-			}
-			if _, err := tx.Thread(a.ThreadID); err != nil {
-				return err
-			}
-			if err := revision(r, a.Revision); err != nil {
-				return err
-			}
-			if !slices.Contains([]string{"unreviewed", "accepted", "dismissed"}, in.Feedback) {
-				return errors.New("无效的人工标记")
-			}
-			a.Feedback = in.Feedback
-			a.FeedbackAt = domid.Now()
-			a.Revision++
-			return tx.SaveArtifact(a)
-		})
+		a, err = s.tasks.SetArtifactFeedback(r.Context(), r.PathValue("id"), v, r.Header.Get("If-Match"), in.Feedback)
 	}
 	respond(rw, r, a, err)
 }

@@ -5,7 +5,7 @@ import (
 	"context"
 
 	"encoding/json"
-	"github.com/AcSunday/cocogem/internal/model"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"regexp"
 	"strings"
 	"time"
@@ -83,13 +83,13 @@ func fixtureWait(ctx context.Context, d time.Duration) error {
 }
 
 // Complete selects fixed tool actions based on its explicit fixture context.
-func (d Model) Complete(ctx context.Context, r model.Request, emit func(string) error) (model.Response, error) {
+func (d Model) Complete(ctx context.Context, r contract.Request, emit func(string) error) (contract.Response, error) {
 	delay := d.Delay
 	if delay == 0 {
 		delay = 70 * time.Millisecond
 	}
 	if err := fixtureWait(ctx, delay); err != nil {
-		return model.Response{}, err
+		return contract.Response{}, err
 	}
 	used := map[string]bool{}
 	sourceIDs := []string{}
@@ -108,9 +108,9 @@ func (d Model) Complete(ctx context.Context, r model.Request, emit func(string) 
 			}
 		}
 	}
-	tool := func(name string, input any) model.Response {
+	tool := func(name string, input any) contract.Response {
 		b, _ := json.Marshal(input)
-		return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: "fixture-" + name, Name: name, Input: b}}}
+		return contract.Response{StopReason: "tool_use", Blocks: []contract.Block{{Type: "tool_use", ID: "fixture-" + name, Name: name, Input: b}}}
 	}
 	allowed := func(name string) bool {
 		for _, t := range r.Tools {
@@ -163,15 +163,15 @@ func (d Model) Complete(ctx context.Context, r model.Request, emit func(string) 
 	for i := range segments {
 		chunk := string(runes[i*len(runes)/segments : (i+1)*len(runes)/segments])
 		if err := emit(chunk); err != nil {
-			return model.Response{}, err
+			return contract.Response{}, err
 		}
 		if i < segments-1 {
 			if err := fixtureWait(ctx, delay/4); err != nil {
-				return model.Response{}, err
+				return contract.Response{}, err
 			}
 		}
 	}
-	return model.Response{StopReason: "end_turn", Blocks: []model.Block{{Type: "text", Text: text}}, UsageKnown: false}, nil
+	return contract.Response{StopReason: "end_turn", Blocks: []contract.Block{{Type: "text", Text: text}}, UsageKnown: false}, nil
 }
 
 func fixtureArtifact(system string, code bool, sourceIDs []string) map[string]any {

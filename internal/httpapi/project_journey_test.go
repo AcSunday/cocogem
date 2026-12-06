@@ -10,16 +10,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/project"
+
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
 )
 
 type projectJourneyModel struct {
@@ -34,7 +35,7 @@ type projectJourneyModel struct {
 	systems []string
 }
 
-func (m *projectJourneyModel) Complete(ctx context.Context, request model.Request, emit func(string) error) (model.Response, error) {
+func (m *projectJourneyModel) Complete(ctx context.Context, request contract.Request, emit func(string) error) (contract.Response, error) {
 	inputText := request.System
 	for _, message := range request.Messages {
 		for _, block := range message.Content {
@@ -51,7 +52,7 @@ func (m *projectJourneyModel) Complete(ctx context.Context, request model.Reques
 		select {
 		case <-m.release:
 		case <-ctx.Done():
-			return model.Response{}, ctx.Err()
+			return contract.Response{}, ctx.Err()
 		}
 	}
 	used := map[string]bool{}
@@ -62,9 +63,9 @@ func (m *projectJourneyModel) Complete(ctx context.Context, request model.Reques
 			}
 		}
 	}
-	tool := func(name string, input any) (model.Response, error) {
+	tool := func(name string, input any) (contract.Response, error) {
 		raw, _ := json.Marshal(input)
-		return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: "journey-" + name, Name: name, Input: raw}}}, nil
+		return contract.Response{StopReason: "tool_use", Blocks: []contract.Block{{Type: "tool_use", ID: "journey-" + name, Name: name, Input: raw}}}, nil
 	}
 	if m.questionGoal != "" && strings.Contains(inputText, m.questionGoal) && !strings.Contains(inputText, m.questionAnswer) {
 		if !used["ask_question"] {
@@ -73,9 +74,9 @@ func (m *projectJourneyModel) Complete(ctx context.Context, request model.Reques
 			})
 		}
 		if err := emit("等待用户回答问题"); err != nil {
-			return model.Response{}, err
+			return contract.Response{}, err
 		}
-		return model.Response{StopReason: "end_turn", Blocks: []model.Block{{Type: "text", Text: "等待用户回答问题"}}}, nil
+		return contract.Response{StopReason: "end_turn", Blocks: []contract.Block{{Type: "text", Text: "等待用户回答问题"}}}, nil
 	}
 	for _, definition := range request.Tools {
 		if definition.Name == "fetch_url" && !used["fetch_url"] {
@@ -91,12 +92,12 @@ func (m *projectJourneyModel) Complete(ctx context.Context, request model.Reques
 		}
 	}
 	if err := emit("本轮执行已完成"); err != nil {
-		return model.Response{}, err
+		return contract.Response{}, err
 	}
-	return model.Response{StopReason: "end_turn", Blocks: []model.Block{{Type: "text", Text: "本轮执行已完成"}}}, nil
+	return contract.Response{StopReason: "end_turn", Blocks: []contract.Block{{Type: "text", Text: "本轮执行已完成"}}}, nil
 }
 
-func startProjectJourney(t *testing.T) (*deliveryAPI, *store.Store, *workflow.Engine) {
+func startProjectJourney(t *testing.T) (*deliveryAPI, *store.Store, *appengine.Engine) {
 	t.Helper()
 	root := t.TempDir()
 	db, err := store.Open(filepath.Join(root, "state.sqlite"))
@@ -104,7 +105,7 @@ func startProjectJourney(t *testing.T) (*deliveryAPI, *store.Store, *workflow.En
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	engine := &workflow.Engine{Store: db, AllowedModels: []string{"default"}, Model: &projectJourneyModel{}, Web: testutil.Web{}}
+	engine := &appengine.Engine{Store: db, AllowedModels: []string{"default"}, Runners: map[string]contract.Runner{"": testutil.Loop{Model: &projectJourneyModel{}}}, Web: testutil.Web{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	if err := engine.Start(ctx); err != nil {
 		cancel()
@@ -125,8 +126,8 @@ func createProjectJourneyThread(t *testing.T, api *deliveryAPI, workspaceID, tit
 	api.call("POST", "/api/v1/workspaces/"+workspaceID+"/threads", domconv.Thread{
 		Title: title, AgentIDs: []string{members.Items[0].ID}, CoordinatorID: members.Items[0].ID}, nil, 200, &thread)
 	// These journeys exercise durable control, not automatic intent detection.
-	var task project.TaskView
-	api.call("POST", "/api/v1/workspaces/"+workspaceID+"/tasks", project.CreateTaskInput{ThreadID: thread.ID, OwnerMemberID: thread.CoordinatorID, Goal: title}, nil, 200, &task)
+	var task tasksvc.TaskView
+	api.call("POST", "/api/v1/workspaces/"+workspaceID+"/tasks", tasksvc.CreateTaskInput{ThreadID: thread.ID, OwnerMemberID: thread.CoordinatorID, Goal: title}, nil, 200, &task)
 	thread.TaskID = task.Task.ID
 	return thread
 }
@@ -174,14 +175,14 @@ func adjustBudget(t *testing.T, api *deliveryAPI, threadID, taskID string, polic
 	t.Fatal("budget patch kept conflicting with a settling account")
 }
 
-func projectJourneyTask(t *testing.T, api *deliveryAPI, threadID string) project.TaskView {
+func projectJourneyTask(t *testing.T, api *deliveryAPI, threadID string) tasksvc.TaskView {
 	t.Helper()
 	var thread ThreadView
 	api.call("GET", "/api/v1/threads/"+threadID, nil, nil, 200, &thread)
 	if thread.Thread.TaskID == "" {
 		t.Fatal("run did not uplift the thread to a durable task")
 	}
-	var view project.TaskView
+	var view tasksvc.TaskView
 	api.call("GET", "/api/v1/tasks/"+thread.Thread.TaskID, nil, nil, 200, &view)
 	return view
 }
@@ -210,7 +211,7 @@ func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
 	other := projectJourneyTask(t, api, otherThread.ID)
 
 	var steering domtask.InboxItem
-	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/inbox", project.SubmitInboxInput{
+	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/inbox", tasksvc.SubmitInboxInput{
 		SourceMessageID: "steering-source", ExpectedRevision: 1, Body: "新增约束：只应用一次",
 		ApplicationPolicy: "next_boundary", IdempotencyKey: "steering-once",
 	}, nil, 200, &steering)
@@ -236,7 +237,7 @@ func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
 		t.Fatalf("steering receipt = %+v", inboxItems)
 	}
 
-	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/inbox", project.SubmitInboxInput{
+	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/inbox", tasksvc.SubmitInboxInput{
 		SourceMessageID: "follow-source", ExpectedRevision: 2, Body: "独立后续任务",
 		ApplicationPolicy: "follow_up", IdempotencyKey: "follow-independent",
 	}, nil, 200, &steering)
@@ -245,7 +246,7 @@ func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
 	if len(inboxItems) != 2 || inboxItems[1].FollowUpTaskID == "" || inboxItems[1].FollowUpTaskID == created.Task.ID {
 		t.Fatalf("follow-up receipt = %+v", inboxItems)
 	}
-	var follow project.TaskView
+	var follow tasksvc.TaskView
 	api.call("GET", "/api/v1/tasks/"+inboxItems[1].FollowUpTaskID, nil, nil, 200, &follow)
 	if follow.Task.RootTaskID != follow.Task.ID || follow.Budget.ID == created.Budget.ID || follow.Revision.Goal != "独立后续任务" {
 		t.Fatalf("follow-up is not independent: %+v", follow)
@@ -256,7 +257,7 @@ func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
 	current := projectJourneyTask(t, api, firstThread.ID)
 	candidate := "artifact:" + artifacts[len(artifacts)-1].ID + "@v1"
 	foreign := "artifact:" + otherArtifacts[0].ID + "@v1"
-	completion := project.RecordCompletionInput{
+	completion := tasksvc.RecordCompletionInput{
 		EvaluationGeneration: current.Task.EvaluationGeneration, InputSnapshotDigest: current.Revision.Digest,
 		CandidateRefs: []string{foreign}, Results: []domtask.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"source:" + sources[0].ID}}},
 		JudgeMemberID: "user", EvidenceProducer: "human_confirmed",
@@ -285,7 +286,7 @@ func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
 
 func TestProjectBudgetPauseAndResumeHTTPJourney(t *testing.T) {
 	api, db, engine := startProjectJourney(t)
-	service := project.New(db)
+	service := tasksvc.New(db, nil)
 	var workspace domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "预算与暂停验收"}, nil, 200, &workspace)
 	thread := createProjectJourneyThread(t, api, workspace.ID, "共享预算")
@@ -299,12 +300,12 @@ func TestProjectBudgetPauseAndResumeHTTPJourney(t *testing.T) {
 	policy.AutoContinuations, policy.ParallelBranches, policy.WriterBranches = 2, 1, 1
 	adjustDecimal(policy)
 
-	journey := engine.Model.(*projectJourneyModel)
+	journey := engine.Runners[""].(testutil.Loop).Model.(*projectJourneyModel)
 	journey.blockGoal = "阻塞第一项预算执行"
 	journey.started, journey.release = make(chan struct{}), make(chan struct{})
-	delegate := func(goal, requestID string) project.DelegationView {
+	delegate := func(goal, requestID string) tasksvc.DelegationView {
 		t.Helper()
-		out, err := service.DelegateTaskFromUser(t.Context(), project.DelegateTaskInput{
+		out, err := service.DelegateTaskFromUser(t.Context(), tasksvc.DelegateTaskInput{
 			ParentTaskID: root.Task.ID, OwnerMemberID: thread.AgentIDs[0], Goal: goal, RequestID: requestID,
 		})
 		if err != nil {
@@ -321,7 +322,7 @@ func TestProjectBudgetPauseAndResumeHTTPJourney(t *testing.T) {
 	second := delegate("等待预算的第二项", "budget-second-delegation")
 	policy.AutoContinuations = 1
 	adjustDecimal(policy)
-	var secondView project.TaskView
+	var secondView tasksvc.TaskView
 	api.call("GET", "/api/v1/tasks/"+second.Task.Task.ID, nil, nil, 200, &secondView)
 	if secondView.Task.Status != "waiting" || secondView.Task.WaitingReason != "budget" || second.Run.Status != "queued" {
 		t.Fatalf("lowered budget did not preserve a waiting queued run: task=%+v run=%+v", secondView.Task, second.Run)
@@ -378,17 +379,17 @@ func TestProjectBudgetPauseAndResumeHTTPJourney(t *testing.T) {
 
 func TestProjectQuestionAnswerAndBudgetContinuationHTTPJourney(t *testing.T) {
 	api, db, engine := startProjectJourney(t)
-	service := project.New(db)
+	service := tasksvc.New(db, nil)
 	var workspace domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "问题续办验收"}, nil, 200, &workspace)
 	thread := createProjectJourneyThread(t, api, workspace.ID, "回答问题后继续")
-	journey := engine.Model.(*projectJourneyModel)
+	journey := engine.Runners[""].(testutil.Loop).Model.(*projectJourneyModel)
 	journey.questionGoal = "需要用户选择格式的任务"
 	journey.questionAnswer = "用户答案标记：完整报告"
 	input := domexec.RunInput{Message: journey.questionGoal, Targets: thread.AgentIDs, ResearchScope: "given_sources", SourceURLs: testutil.Sources}
 	var initial domexec.Run
 	api.call("POST", "/api/v1/threads/"+thread.ID+"/runs", input, map[string]string{"Idempotency-Key": "question-initial-run"}, 202, &initial)
-	var created project.TaskView
+	var created tasksvc.TaskView
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		created = projectJourneyTask(t, api, thread.ID)
@@ -442,7 +443,7 @@ func TestProjectQuestionAnswerAndBudgetContinuationHTTPJourney(t *testing.T) {
 	adjustBudget(t, api, thread.ID, created.Task.ID, policy)
 	// Consume the sole continuation through a real child Run before answering.
 	// The subsequent answer must remain durable without bypassing this account.
-	child, err := service.DelegateTaskFromUser(t.Context(), project.DelegateTaskInput{
+	child, err := service.DelegateTaskFromUser(t.Context(), tasksvc.DelegateTaskInput{
 		ParentTaskID: created.Task.ID, OwnerMemberID: thread.AgentIDs[0], Goal: "消耗共享续办额度", RequestID: "question-budget-consumer",
 	})
 	if err != nil {
@@ -521,7 +522,7 @@ func TestProjectInterruptStaysPendingUntilNextBoundary(t *testing.T) {
 	var workspace domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "打断验收"}, nil, 200, &workspace)
 	thread := createProjectJourneyThread(t, api, workspace.ID, "打断并补充")
-	journey := engine.Model.(*projectJourneyModel)
+	journey := engine.Runners[""].(testutil.Loop).Model.(*projectJourneyModel)
 	journey.blockGoal = "需要打断的执行"
 	journey.started, journey.release = make(chan struct{}), make(chan struct{})
 	input := domexec.RunInput{Message: journey.blockGoal, Targets: thread.AgentIDs, ResearchScope: "given_sources", SourceURLs: testutil.Sources}
@@ -534,7 +535,7 @@ func TestProjectInterruptStaysPendingUntilNextBoundary(t *testing.T) {
 	}
 	created := projectJourneyTask(t, api, thread.ID)
 	var item domtask.InboxItem
-	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/inbox", project.SubmitInboxInput{
+	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/inbox", tasksvc.SubmitInboxInput{
 		SourceMessageID: "interrupt-source", ExpectedRevision: 1, Body: "立即采用新的约束",
 		ApplicationPolicy: "interrupt", IdempotencyKey: "interrupt-once",
 	}, nil, 200, &item)
@@ -581,7 +582,7 @@ func TestProjectControlReplayAndUnchangedModeDoNotStopNewWork(t *testing.T) {
 	var workspace domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "控制幂等验收"}, nil, 200, &workspace)
 	thread := createProjectJourneyThread(t, api, workspace.ID, "旧请求不得停止新工作")
-	journey := engine.Model.(*projectJourneyModel)
+	journey := engine.Runners[""].(testutil.Loop).Model.(*projectJourneyModel)
 	journey.blockGoal = "持续阻塞的控制测试"
 	start := func(key string) domexec.Run {
 		t.Helper()

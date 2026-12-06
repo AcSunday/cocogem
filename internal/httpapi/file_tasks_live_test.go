@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/adapter"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"image"
 	"image/color"
 	"image/png"
@@ -18,13 +20,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/nativecli"
+
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/tools"
-	"github.com/AcSunday/cocogem/internal/workflow"
+	toolweb "github.com/AcSunday/cocogem/internal/tool/web"
+
+	"github.com/AcSunday/cocogem/internal/worktree"
 
 	// This opt-in journey uses the user's configured CLI/provider and real files.
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
@@ -59,8 +61,8 @@ func liveFileTask(t *testing.T, cli string) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	provider := nativecli.Provider{}
-	engine := &workflow.Engine{Store: db, Model: provider, Runners: map[string]agent.Runner{cli: provider}, Adapters: provider, AllowedRoots: []string{root}, AllowedModels: []string{"default"}, Web: tools.NewWeb(""), Executions: execution.New(db, filepath.Join(area, "executions"), "live-files")}
+	provider := adapter.Provider{}
+	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{cli: provider}, Adapters: provider, AllowedRoots: []string{root}, AllowedModels: []string{"default"}, Web: toolweb.NewWeb(""), Executions: worktree.New(db, filepath.Join(area, "executions"), "live-files")}
 	coordinatorCLI := os.Getenv("COCOGEM_FILE_TASK_COORDINATOR")
 	if coordinatorCLI != "" {
 		engine.Runners[coordinatorCLI] = provider

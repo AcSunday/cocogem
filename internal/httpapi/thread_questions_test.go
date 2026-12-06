@@ -7,15 +7,16 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/project"
+
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/workflow"
 )
 
 func TestThreadExposesOpenQuestionsAndEmitsYieldEvents(t *testing.T) {
@@ -41,8 +42,8 @@ func TestThreadExposesOpenQuestionsAndEmitsYieldEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	svc := project.New(db)
-	created, err := svc.CreateTask(t.Context(), project.CreateTaskInput{
+	svc := tasksvc.New(db, nil)
+	created, err := svc.CreateTask(t.Context(), tasksvc.CreateTaskInput{
 		WorkspaceID: ws.ID, ThreadID: th.ID, OwnerMemberID: member.ID,
 		Title: "确认框测试任务", Goal: "验证会话内问题确认", SourceMessageID: "src-msg-1", AcceptedBy: "user",
 	})
@@ -56,14 +57,14 @@ func TestThreadExposesOpenQuestionsAndEmitsYieldEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	child, err := svc.DelegateTaskFromUser(t.Context(), project.DelegateTaskInput{
+	child, err := svc.DelegateTaskFromUser(t.Context(), tasksvc.DelegateTaskInput{
 		ParentTaskID: created.Task.ID, OwnerMemberID: member.ID, Goal: "子任务检查", RequestID: "del-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	engine := &workflow.Engine{Store: db, AllowedRoots: []string{root}, AllowedModels: []string{"default"}}
+	engine := &appengine.Engine{Store: db, AllowedRoots: []string{root}, AllowedModels: []string{"default"}}
 	api := newDeliveryAPI(t, root, db, engine)
 
 	// Start a run on the root task, ask a question, and yield the run.
@@ -155,5 +156,5 @@ func TestThreadExposesOpenQuestionsAndEmitsYieldEvents(t *testing.T) {
 
 	rawJSON, _ := json.Marshal(tv)
 	validateResponse(t, "/api/v1/threads/{id}", "get", http.StatusOK, rawJSON)
-	_ = model.Request{}
+	_ = contract.Request{}
 }

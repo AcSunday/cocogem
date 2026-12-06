@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"github.com/AcSunday/cocogem/internal/testutil"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -16,15 +18,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/model"
+
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/tools"
-	"github.com/AcSunday/cocogem/internal/workflow"
+	toolweb "github.com/AcSunday/cocogem/internal/tool/web"
 )
 
 const nativeEvidence = "Public fixture: source custody must survive an agent handoff."
@@ -241,7 +242,7 @@ func TestHostToolBoundaryPreservesSourceCustody(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	engine := &workflow.Engine{Store: db, Model: &sourceCustodyModel{}, Runners: map[string]agent.Runner{"claude": custodyRunner{}}, AllowedRoots: []string{dir}, AllowedModels: []string{"default"}, Web: tools.NewWeb("")}
+	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{"claude": custodyRunner{}}, AllowedRoots: []string{dir}, AllowedModels: []string{"default"}, Web: toolweb.NewWeb("")}
 	ctx, cancel := context.WithCancel(t.Context())
 	if err := engine.Start(ctx); err != nil {
 		cancel()
@@ -350,11 +351,11 @@ type sourceCustodyModel struct {
 	calls int
 }
 
-func (m *sourceCustodyModel) Complete(ctx context.Context, request model.Request, emit func(string) error) (model.Response, error) {
-	tool := func(name string, input any) model.Response {
+func (m *sourceCustodyModel) Complete(ctx context.Context, request contract.Request, emit func(string) error) (contract.Response, error) {
+	tool := func(name string, input any) contract.Response {
 		raw, _ := json.Marshal(input)
 		m.calls++
-		return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: fmt.Sprintf("custody-%s-%d", name, m.calls), Name: name, Input: raw}}}
+		return contract.Response{StopReason: "tool_use", Blocks: []contract.Block{{Type: "tool_use", ID: fmt.Sprintf("custody-%s-%d", name, m.calls), Name: name, Input: raw}}}
 	}
 	sourceID := ""
 	for i := len(request.Messages) - 1; i >= 0 && sourceID == ""; i-- {
@@ -383,12 +384,12 @@ func (m *sourceCustodyModel) Complete(ctx context.Context, request model.Request
 	}
 	_ = ctx
 	_ = emit
-	return model.Response{StopReason: "end_turn", Blocks: []model.Block{{Type: "text", Text: "captured evidence preserved"}}}, nil
+	return contract.Response{StopReason: "end_turn", Blocks: []contract.Block{{Type: "text", Text: "captured evidence preserved"}}}, nil
 }
 
 // custodyRunner runs the scripted custody model through the host tool loop.
 type custodyRunner struct{}
 
-func (custodyRunner) Run(ctx context.Context, request model.Request, execute agent.Execute, observe agent.Observe) error {
-	return (agent.Loop{Model: &sourceCustodyModel{}}).Run(ctx, request, execute, observe)
+func (custodyRunner) Run(ctx context.Context, request contract.Request, execute contract.Execute, observe contract.Observe) error {
+	return (testutil.Loop{Model: &sourceCustodyModel{}}).Run(ctx, request, execute, observe)
 }

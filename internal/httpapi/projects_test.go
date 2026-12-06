@@ -5,8 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-	"github.com/AcSunday/cocogem/internal/project"
+
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 
 	// TestWorkspacePolicyRoutesAreRetired pins the API收口: the old per-workspace
@@ -71,12 +72,12 @@ func TestProjectInboxHTTPReceiptAndEvidenceBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	api := newDeliveryAPI(t, root, db, nil)
-	var created project.TaskView
-	api.call("POST", "/api/v1/workspaces/project/tasks", project.CreateTaskInput{
+	var created tasksvc.TaskView
+	api.call("POST", "/api/v1/workspaces/project/tasks", tasksvc.CreateTaskInput{
 		ThreadID: "thread", OwnerMemberID: "owner", Goal: "保存持久目标",
 		SourceMessageID: "message", AcceptedBy: "user",
 	}, nil, 200, &created)
-	input := project.SubmitInboxInput{SourceMessageID: "inbox-message", ExpectedRevision: 1, Body: "补充验收条件", IdempotencyKey: "inbox-key"}
+	input := tasksvc.SubmitInboxInput{SourceMessageID: "inbox-message", ExpectedRevision: 1, Body: "补充验收条件", IdempotencyKey: "inbox-key"}
 	var first, replay domtask.InboxItem
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/inbox", input, nil, 200, &first)
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/inbox", input, nil, 200, &replay)
@@ -95,7 +96,7 @@ func TestProjectInboxHTTPReceiptAndEvidenceBoundary(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/completions", project.RecordCompletionInput{
+	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/completions", tasksvc.RecordCompletionInput{
 		EvaluationGeneration: 1, InputSnapshotDigest: created.Revision.Digest,
 		SubjectDigest: "candidate", CandidateRefs: []string{"candidate@1"},
 		Results:       []domtask.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"test@1"}}},

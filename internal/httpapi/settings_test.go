@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
@@ -109,11 +111,9 @@ func TestRuntimePolicyDefaultsHotReloadAndBudgetUnlimited(t *testing.T) {
 	envPolicy.HistoryTokens = 180000
 
 	ctx, cancel := context.WithCancel(context.Background())
-	engine := &workflow.Engine{
+	engine := &appengine.Engine{
 		Store:         db,
-		AllowedModels: []string{"default"},
-		Model:         testutil.Model{},
-		Web:           testutil.Web{},
+		AllowedModels: []string{"default"}, Runners: map[string]contract.Runner{"": testutil.Loop{Model: testutil.Model{}}}, Web: testutil.Web{},
 	}
 	engine.ApplyRuntimePolicy(envPolicy)
 	if err := engine.Start(ctx); err != nil {

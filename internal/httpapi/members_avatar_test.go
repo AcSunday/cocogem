@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/AcSunday/cocogem/internal/app/engine"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
 	"image"
 	"image/color"
 	"image/png"
@@ -27,7 +28,7 @@ func validAvatarPNG(t *testing.T) string {
 }
 
 func TestMemberAvatarUploadLegacyPreservationAndClear(t *testing.T) {
-	s, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	s, db, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 	call := func(method, path string, in, out any, revision int, want int) {
 		t.Helper()
 		var headers map[string]string
@@ -96,7 +97,7 @@ func TestMemberAvatarUploadLegacyPreservationAndClear(t *testing.T) {
 }
 
 func TestBuiltInCatAvatarUniquenessAndDefaults(t *testing.T) {
-	s, _, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	s, _, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 	call := func(method, path string, in, out any, revision int, want int) {
 		t.Helper()
 		var headers map[string]string

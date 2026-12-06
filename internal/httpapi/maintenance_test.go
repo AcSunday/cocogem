@@ -3,14 +3,13 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/AcSunday/cocogem/internal/app/engine"
 	"testing"
 	"time"
-
-	"github.com/AcSunday/cocogem/internal/workflow"
 )
 
 func TestMaintenanceWaitCoversInFlightCleanup(t *testing.T) {
-	s, _, _, _ := pagingServer(t, workflow.DefaultLimits())
+	s, _, _, _ := pagingServer(t, engine.DefaultLimits())
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	s.purgeExpired = func(ctx context.Context) (int, error) {

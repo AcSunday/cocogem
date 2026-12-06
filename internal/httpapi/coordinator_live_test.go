@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/AcSunday/cocogem/internal/adapter"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,19 +12,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/project"
+
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/tools"
-	"github.com/AcSunday/cocogem/internal/workflow"
+	toolweb "github.com/AcSunday/cocogem/internal/tool/web"
+
+	"github.com/AcSunday/cocogem/internal/worktree"
 )
 
 type liveCoordinatorProfile struct {
@@ -36,22 +37,22 @@ type liveCoordinatorProfile struct {
 
 type liveCoordinatorWorker struct{}
 
-func (liveCoordinatorWorker) Run(_ context.Context, _ model.Request, _ agent.Execute, observe agent.Observe) error {
+func (liveCoordinatorWorker) Run(_ context.Context, _ contract.Request, _ contract.Execute, observe contract.Observe) error {
 	return observe("text", map[string]any{"text": "COCOGEM_COORDINATOR_42"})
 }
 
-type liveCoordinatorAdapters struct{ nativecli.Provider }
+type liveCoordinatorAdapters struct{ adapter.Provider }
 
-func (a liveCoordinatorAdapters) Check(ctx context.Context, executor string) (agent.AdapterInfo, error) {
+func (a liveCoordinatorAdapters) Check(ctx context.Context, executor string) (contract.AdapterInfo, error) {
 	if executor == "fixture" {
-		return agent.AdapterInfo{ID: executor, Installed: true, Supported: true, Version: "fixture", Identity: "fixture"}, nil
+		return contract.AdapterInfo{ID: executor, Installed: true, Supported: true, Version: "fixture", Identity: "fixture"}, nil
 	}
 	return a.Provider.Check(ctx, executor)
 }
 
-func (a liveCoordinatorAdapters) InspectExecutionConnection(ctx context.Context, executor, selected, thinking string) (agent.ConnectionInfo, error) {
+func (a liveCoordinatorAdapters) InspectExecutionConnection(ctx context.Context, executor, selected, thinking string) (contract.ConnectionInfo, error) {
 	if executor == "fixture" {
-		return agent.ConnectionInfo{ResolvedModel: "fixture", Identity: "fixture"}, nil
+		return contract.ConnectionInfo{ResolvedModel: "fixture", Identity: "fixture"}, nil
 	}
 	return a.Provider.InspectExecutionConnection(ctx, executor, selected, thinking)
 }
@@ -127,12 +128,12 @@ func checkLiveCoordinator(t *testing.T, profile liveCoordinatorProfile) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	provider := nativecli.Provider{}
-	engine := &workflow.Engine{
-		Store: db, Model: provider, Runners: map[string]agent.Runner{profile.Executor: provider, "fixture": liveCoordinatorWorker{}},
+	provider := adapter.Provider{}
+	engine := &appengine.Engine{
+		Store: db, Runners: map[string]contract.Runner{profile.Executor: provider, "fixture": liveCoordinatorWorker{}},
 		Adapters: liveCoordinatorAdapters{provider}, AllowedRoots: []string{root}, AllowedModels: []string{profile.Model},
-		Web: tools.NewWeb(""), Executions: execution.New(db, filepath.Join(area, "executions"), "coordinator-check"),
-		Limits: workflow.Limits{FirstResponse: 90 * time.Second, Stall: 90 * time.Second, StallAction: "stop"},
+		Web: toolweb.NewWeb(""), Executions: worktree.New(db, filepath.Join(area, "executions"), "coordinator-check"),
+		Limits: appengine.Limits{FirstResponse: 90 * time.Second, Stall: 90 * time.Second, StallAction: "stop"},
 	}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -184,8 +185,8 @@ func checkLiveCoordinator(t *testing.T, profile liveCoordinatorProfile) {
 	}
 	startTask := func(th domconv.Thread, title, goal string) domexec.Run {
 		t.Helper()
-		var task project.TaskView
-		api.call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", project.CreateTaskInput{RequestID: domid.NewID(), ThreadID: th.ID, OwnerMemberID: coordinator.ID, Title: title, Goal: goal}, nil, 200, &task)
+		var task tasksvc.TaskView
+		api.call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", tasksvc.CreateTaskInput{RequestID: domid.NewID(), ThreadID: th.ID, OwnerMemberID: coordinator.ID, Title: title, Goal: goal}, nil, 200, &task)
 		var run domexec.Run
 		api.call("POST", "/api/v1/tasks/"+task.Task.ID+"/start", map[string]any{}, map[string]string{"Idempotency-Key": domid.NewID()}, 202, &run)
 		return run
@@ -255,7 +256,7 @@ func TestLiveRoutingKeepsFailureRecordsOutOfDispatch(t *testing.T) {
 			target := domws.Agent{ID: "target", DisplayName: profile.Name, Handle: "target", Executor: profile.Executor, Model: profile.Model, ThinkingLevel: profile.Thinking}
 			coordinator := domws.Agent{ID: "coordinator", DisplayName: "验收助手", Handle: "fixture-helper", Executor: "fixture", Model: "fixture"}
 			message := "帮我修一下这个 bug。\n失败成员是" + profile.Name + "，executor=" + profile.Executor + "，model=fixture/model。\n不要修改其他目录。"
-			got, err := workflow.ResolveRouting(domexec.RunInput{Message: message}, domconv.Thread{CoordinatorID: coordinator.ID, AgentIDs: []string{target.ID, coordinator.ID}}, []domws.Agent{target, coordinator})
+			got, err := appengine.ResolveRouting(domexec.RunInput{Message: message}, domconv.Thread{CoordinatorID: coordinator.ID, AgentIDs: []string{target.ID, coordinator.ID}}, []domws.Agent{target, coordinator})
 			if err != nil {
 				t.Fatalf("routing failed: %v", err)
 			}

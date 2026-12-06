@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	cliadapter "github.com/AcSunday/cocogem/internal/adapter"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -16,12 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-	"github.com/AcSunday/cocogem/internal/nativecli"
+
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/tools"
-	"github.com/AcSunday/cocogem/internal/workflow"
+	toolweb "github.com/AcSunday/cocogem/internal/tool/web"
 
 	// Live acceptance is opt-in: it spawns the user's existing native CLI and may
 	// incur provider cost. It never changes keys, endpoints, providers or models.
@@ -170,7 +171,7 @@ func TestLiveLongTaskEvidence(t *testing.T) {
 func runLiveLongTask(t *testing.T, cli string) {
 	ctx, cancel := context.WithTimeout(context.Background(), liveLongTaskTimeout)
 	defer cancel()
-	provider := nativecli.Provider{}
+	provider := cliadapter.Provider{}
 	adapter, err := provider.Check(ctx, cli)
 	if err != nil {
 		t.Fatalf("real CLI isolation check failed for %s: %v", cli, err)
@@ -191,7 +192,7 @@ func runLiveLongTask(t *testing.T, cli string) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	engine := &workflow.Engine{Store: db, Model: provider, Runners: map[string]agent.Runner{cli: provider}, Adapters: provider, AllowedRoots: []string{dir}, AllowedModels: []string{"default"}, Web: tools.NewWeb("")}
+	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{cli: provider}, Adapters: provider, AllowedRoots: []string{dir}, AllowedModels: []string{"default"}, Web: toolweb.NewWeb("")}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

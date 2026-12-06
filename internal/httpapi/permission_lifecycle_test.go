@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"testing"
@@ -142,7 +143,7 @@ func TestExpiredTrashPurgeRemovesPermissionRows(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	server := &Server{store: db}
+	server := &Server{store: db, tasks: tasksvc.New(db, nil)}
 	count, err := server.PurgeExpiredThreads(t.Context())
 	if err != nil {
 		t.Fatal(err)

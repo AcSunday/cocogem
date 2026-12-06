@@ -1,252 +1,54 @@
 package httpapi
 
 import (
-	"errors"
-	"fmt"
 	"net/http"
-	"slices"
-	"strings"
 
-	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-	"github.com/AcSunday/cocogem/internal/project"
-	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/tools"
-	"github.com/AcSunday/cocogem/internal/workflow"
-
-	// submit validates and freezes one accepted submission. Explicit @member text
-	// and the Composer's selected recipients resolve deterministically, so sending a
-	// message never waits for a slow model pre-routing round trip.
+	"github.com/AcSunday/cocogem/internal/app/admission"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
-	domid "github.com/AcSunday/cocogem/internal/domain/id"
-	domtask "github.com/AcSunday/cocogem/internal/domain/task"
-	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
+
+func (s *Server) submitOptions(executors []ExecutorInfo) admission.SubmitOptions {
+	searchEnabled := s.config.SearchConfigured
+	if s.engine != nil && s.engine.Web != nil {
+		searchEnabled = s.engine.Web.SearchEnabled()
+	}
+	maxActive := admission.MaxActiveRuns
+	var policy *domexec.ExecutionPolicy
+	if s.engine != nil {
+		maxActive = s.engine.MaxActiveRunsLimit()
+		limits := s.engine.EffectiveLimits()
+		policy = &domexec.ExecutionPolicy{
+			RunTimeout:    limits.RunTimeout,
+			StepTimeout:   limits.StepTimeout,
+			FirstResponse: limits.FirstResponse,
+			Stall:         limits.Stall,
+			StallAction:   limits.StallAction,
+		}
+	}
+	return admission.SubmitOptions{
+		ModelAvailable:   s.modelConfigured(executors),
+		SearchEnabled:    searchEnabled,
+		MaxActiveRuns:    maxActive,
+		ExecutionPolicy:  policy,
+		AllowedModels:    s.config.Models,
+		ValidateExecutor: s.validateExecutor,
+		ValidateAvatar:   ValidateAvatar,
+	}
+}
 
 func (s *Server) submit(rw http.ResponseWriter, r *http.Request) {
 	var in domexec.RunInput
 	if !decode(rw, r, &in) {
 		return
 	}
-	key := r.Header.Get("Idempotency-Key")
-	if len(key) < 16 || len(key) > 100 {
-		respond(rw, r, nil, errors.New("有效的 Idempotency-Key 是必需的"))
-		return
-	}
-	if strings.TrimSpace(in.Message) == "" || len([]rune(in.Message)) > 16000 {
-		respond(rw, r, nil, errors.New("问题必须为 1–16000 个字符"))
-		return
-	}
 	executors := s.refreshExecutors(r.Context())
-	hash := digest(in)
-	var run domexec.Run
-	err := s.store.Write(r.Context(), func(tx *store.Tx) error {
-		previous, oldHash, err := tx.Idempotent(r.PathValue("id"), key)
-		if err == nil {
-			if oldHash != hash {
-				return domid.ErrConflict
-			}
-			run = previous
-			return nil
-		}
-		if !errors.Is(err, store.ErrNotFound) {
-			return err
-		}
-		th, err := tx.Thread(r.PathValue("id"))
-		if err != nil {
-			return err
-		}
-		agents, err := tx.Agents(th.WorkspaceID)
-		if err != nil {
-			return err
-		}
-		if !s.modelConfigured(executors) {
-			return &RequestError{503, "model_unavailable", "没有可用的本机 CLI，请检查 CLI 安装和现有连接配置"}
-		}
-		route, err := workflow.ResolveRouting(in, th, agents)
-		if err != nil {
-			return err
-		}
-		if route.Decision == "clarify" {
-			return &RequestError{409, "routing_clarification", route.Clarification}
-		}
-		run, err = s.queueRunInTx(tx, th, in, route, key, hash)
-		return err
-	})
+	run, err := s.admission.SubmitThreadRun(r.Context(), r.PathValue("id"), r.Header.Get("Idempotency-Key"), in, s.submitOptions(executors))
 	if err != nil {
 		respond(rw, r, nil, err)
 		return
 	}
 	writeJSON(rw, 202, run)
-}
-
-// queueRunInTx validates and freezes one accepted submission. Its caller owns
-// the transaction so creating a conversation and queuing work commit together.
-func (s *Server) queueRunInTx(tx *store.Tx, th domconv.Thread, in domexec.RunInput, route domexec.Routing, key, hash string) (domexec.Run, error) {
-	var run domexec.Run
-	ws, err := tx.Workspace(th.WorkspaceID)
-	if err != nil {
-		return run, err
-	}
-	agents, err := tx.Agents(ws.ID)
-	if err != nil {
-		return run, err
-	}
-	err = func() error {
-		if in.ResearchScope == "web_discovery" && !s.engine.Web.SearchEnabled() {
-			return &RequestError{503, "search_unavailable", "在线搜索尚未配置"}
-		}
-		if len(in.SourceURLs) > 10 || len(in.ArtifactRefs) > 5 || len(in.SourceIDs) > 5 {
-			return errors.New("资料引用过多")
-		}
-		if err := validateSourceSelection(in.SourceIDs); err != nil {
-			return err
-		}
-		for _, id := range in.SourceIDs {
-			imported, err := tx.SourceImport(id)
-			if err != nil || imported.ThreadID != th.ID || imported.WorkspaceID != ws.ID {
-				return &RequestError{400, "invalid_source", "上传资料不属于当前会话"}
-			}
-			if imported.OriginalContent == "" {
-				return &RequestError{400, "source_unavailable", "资料原件不可用，请重新添加文件"}
-			}
-		}
-		for _, u := range in.SourceURLs {
-			if _, err := tools.ValidateURL(u); err != nil {
-				return err
-			}
-		}
-		for _, ref := range in.ArtifactRefs {
-			a, err := tx.Artifact(ref.ID, ref.Version)
-			if err != nil || a.ThreadID != th.ID {
-				return errors.New("产物引用不属于当前会话")
-			}
-		}
-		active, err := tx.Active()
-		if err != nil {
-			return err
-		}
-		maxActive := workflow.MaxActiveRuns
-		if s.engine != nil {
-			maxActive = s.engine.MaxActiveRunsLimit()
-		}
-		if len(active) >= maxActive {
-			return &RequestError{429, "queue_full", "执行队列已满"}
-		}
-		if slices.ContainsFunc(active, func(r domexec.Run) bool { return r.ThreadID == th.ID }) {
-			return domid.ErrConflict
-		}
-		in.Targets = route.Targets
-		// Ordinary single-member chats write directly to the bound project without
-		// creating a Task or deriving a Candidate worktree. Only durable Tasks
-		// (and parallel subtasks) use isolated Candidate worktrees; Plan-Only and
-		// parallel multi-member passes stay read-only.
-		writeBranch := ws.Root != "" && !in.PlanOnly && len(in.Targets) <= 1 && th.TaskID != ""
-		var policy *domexec.ExecutionPolicy
-		if s.engine != nil {
-			limits := s.engine.EffectiveLimits()
-			policy = &domexec.ExecutionPolicy{RunTimeout: limits.RunTimeout, StepTimeout: limits.StepTimeout, FirstResponse: limits.FirstResponse, Stall: limits.Stall, StallAction: limits.StallAction}
-		}
-		// A new run is explicitly under the delivery contract from acceptance,
-		// so a queued cancellation or early failure never looks like legacy
-		// history that exposes drafts. Only a successful finish fills it.
-		run = domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID, Input: in, Routing: route, ExecutionPolicy: policy, Status: "queued", CreatedAt: domid.Now(), CoordinatorID: th.CoordinatorID, SkillVersions: map[string]string{}, WriteBranch: writeBranch, Delivery: &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}}
-		snap := s.skills.Snapshot(ws.Root)
-		for _, info := range snap.List() {
-			if ws.SkillIDs == nil || slices.Contains(ws.SkillIDs, info.ID) {
-				run.SkillVersions[info.ID] = info.Version
-			}
-		}
-		steps, err := workflow.Plan(run.ID, in, agents)
-		if err != nil {
-			return err
-		}
-		for _, step := range steps {
-			a := agents[slices.IndexFunc(agents, func(a domws.Agent) bool { return a.ID == step.AgentID })]
-			if err := s.validateExecutor(a.Executor); err != nil {
-				return err
-			}
-			if err := ValidateAvatar(a.Avatar); err != nil {
-				return err
-			}
-			if err := domws.ValidateAgent(a, nil, s.config.Models); err != nil {
-				return err
-			}
-			if !slices.ContainsFunc(run.Agents, func(x domws.Agent) bool { return x.ID == a.ID }) {
-				run.Agents = append(run.Agents, a)
-			}
-			if !slices.Contains(th.AgentIDs, a.ID) {
-				th.AgentIDs = append(th.AgentIDs, a.ID)
-			}
-		}
-		if len(th.AgentIDs) > domws.MaxThreadMembers {
-			return fmt.Errorf("会话不能超过 %d 个成员", domws.MaxThreadMembers)
-		}
-		for _, a := range agents {
-			if !a.Disabled && slices.Contains(th.AgentIDs, a.ID) && !slices.ContainsFunc(run.Agents, func(x domws.Agent) bool { return x.ID == a.ID }) {
-				run.Agents = append(run.Agents, a)
-			}
-		}
-		run.SkillSnapshot, err = snap.SnapshotHash(ws.SkillIDs)
-		if err != nil {
-			return err
-		}
-		th.UpdatedAt = domid.Now()
-		th.Revision++
-		if err := tx.SaveThread(th); err != nil {
-			return err
-		}
-		messageID := domid.NewID()
-		var task project.TaskView
-		if th.TaskID != "" {
-			task, err = s.projects.BindRunTask(tx, th, in, messageID, run.ID)
-			if err != nil {
-				return err
-			}
-			run.TaskID, run.TaskRevision, run.BudgetAccountID = task.Task.ID, task.Task.CurrentRevision, task.Budget.ID
-			copied := domtask.NormalizeBudgetPolicy(task.Budget.Policy)
-			run.CollaborationPolicy = &copied
-		} else {
-			run.TaskIntake = true
-			if settings, settingsErr := tx.Settings(); settingsErr == nil {
-				copied := domtask.NormalizeBudgetPolicy(settings.CollaborationBudget)
-				run.CollaborationPolicy = &copied
-			}
-		}
-		run.PolicyVersion = 1
-		if err := s.projects.EnsureRunAuthorization(tx, &run, messageID); err != nil {
-			return err
-		}
-		// The Source foreign key needs the Run row, while the startup manifest
-		// must already include the Source. Publish and bind in this transaction.
-		if err := tx.InsertRun(run, key, hash); err != nil {
-			return err
-		}
-		if err := tx.PublishSourceImports(run, in.SourceIDs); err != nil {
-			return err
-		}
-		if run.TaskID != "" {
-			manifest, err := s.projects.PrepareContextInTx(tx, task.Task.ID, task.Task.CurrentRevision, project.ContextHostInput(run))
-			if err != nil {
-				return err
-			}
-			run.ContextRef = manifest.ID
-			run.InputDigest = project.ContextInputDigest(task, manifest, messageID, in)
-		}
-		if err := tx.SaveRun(run); err != nil {
-			return err
-		}
-		message := domconv.Message{ID: messageID, ThreadID: th.ID, RunID: run.ID, Role: "user", Content: in.Message, Status: "completed", CreatedAt: domid.Now(), AgentName: "你"}
-		if err := tx.SaveMessage(message); err != nil {
-			return err
-		}
-		for _, step := range steps {
-			if err := tx.SaveStep(step); err != nil {
-				return err
-			}
-		}
-		return tx.AppendEvent(run.ID, "", "", "run_queued", run)
-	}()
-	return run, err
 }
 
 // visibleRun keeps every child API from exposing a soft-deleted thread.

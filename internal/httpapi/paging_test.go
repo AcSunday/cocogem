@@ -6,13 +6,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,7 +24,7 @@ import (
 	"unicode/utf8"
 )
 
-func pagingServer(t *testing.T, limits workflow.Limits) (*Server, *store.Store, *http.Cookie, string) {
+func pagingServer(t *testing.T, limits appengine.Limits) (*Server, *store.Store, *http.Cookie, string) {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("test"), 0600); err != nil {
@@ -34,7 +35,7 @@ func pagingServer(t *testing.T, limits workflow.Limits) (*Server, *store.Store, 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	engine := &workflow.Engine{Store: db, Limits: limits}
+	engine := &appengine.Engine{Store: db, Limits: limits}
 	server, err := New(Config{Host: "local.test", AuthFile: filepath.Join(dir, "auth.json"), WebDir: dir, Models: []string{"default"}, ModelConfigured: true, Model: testutil.Model{}}, db, engine)
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +141,7 @@ func threadPageCursor(threadID string, position int64) string {
 }
 
 func TestMessageContentPagesChunkedAndInlineBodies(t *testing.T) {
-	server, db, cookie, _ := pagingServer(t, workflow.DefaultLimits())
+	server, db, cookie, _ := pagingServer(t, appengine.DefaultLimits())
 	thread, run := seedThread(t, db)
 
 	chunks := make([]string, 10)
@@ -212,7 +213,7 @@ func TestMessageContentPagesChunkedAndInlineBodies(t *testing.T) {
 }
 
 func TestMessageContentCarriesAuthorAndModelSnapshot(t *testing.T) {
-	server, db, cookie, _ := pagingServer(t, workflow.DefaultLimits())
+	server, db, cookie, _ := pagingServer(t, appengine.DefaultLimits())
 	thread, run := seedThread(t, db)
 	message := seedMessage(t, db, domconv.Message{
 		ID: domid.NewID(), ThreadID: thread.ID, RunID: run.ID, StepID: "step-1",
@@ -242,7 +243,7 @@ func TestMessageContentCarriesAuthorAndModelSnapshot(t *testing.T) {
 }
 
 func TestThreadTimelineBoundsLegacyInlineAndContentRestoresIt(t *testing.T) {
-	server, db, cookie, _ := pagingServer(t, workflow.DefaultLimits())
+	server, db, cookie, _ := pagingServer(t, appengine.DefaultLimits())
 	thread, run := seedThread(t, db)
 	body := strings.Repeat("中文证据", 12000)
 	message := seedMessage(t, db, domconv.Message{ID: domid.NewID(), ThreadID: thread.ID, RunID: run.ID, Role: "assistant", Content: body, Status: "completed", CreatedAt: domid.Now()})
@@ -299,7 +300,7 @@ func TestThreadTimelineBoundsLegacyInlineAndContentRestoresIt(t *testing.T) {
 }
 
 func TestMessageContentRejectsCrossRunAndInvalidCursor(t *testing.T) {
-	server, db, cookie, _ := pagingServer(t, workflow.DefaultLimits())
+	server, db, cookie, _ := pagingServer(t, appengine.DefaultLimits())
 	thread, run := seedThread(t, db)
 	otherRun := seedRun(t, db, thread)
 
@@ -345,7 +346,7 @@ func TestMessageContentRejectsCrossRunAndInvalidCursor(t *testing.T) {
 }
 
 func TestEventHistoryPagesPersistedEventsAsJSON(t *testing.T) {
-	server, db, cookie, _ := pagingServer(t, workflow.DefaultLimits())
+	server, db, cookie, _ := pagingServer(t, appengine.DefaultLimits())
 	_, run := seedThread(t, db)
 	_, otherRun := seedThread(t, db)
 	if err := db.Write(context.Background(), func(tx *store.Tx) error {
@@ -413,7 +414,7 @@ func TestEventHistoryPagesPersistedEventsAsJSON(t *testing.T) {
 }
 
 func TestRunCursorSeedsRecentEventHistory(t *testing.T) {
-	server, db, cookie, _ := pagingServer(t, workflow.DefaultLimits())
+	server, db, cookie, _ := pagingServer(t, appengine.DefaultLimits())
 	_, run := seedThread(t, db)
 	if err := db.Write(context.Background(), func(tx *store.Tx) error {
 		for i := 1; i <= 600; i++ {
@@ -453,7 +454,7 @@ func TestRunCursorSeedsRecentEventHistory(t *testing.T) {
 }
 
 func TestThreadViewPagesRecentMessagesAndOmitsSourceBodies(t *testing.T) {
-	server, db, cookie, _ := pagingServer(t, workflow.DefaultLimits())
+	server, db, cookie, _ := pagingServer(t, appengine.DefaultLimits())
 	thread, run := seedThread(t, db)
 	contents := make([]string, 35)
 	for i := range contents {
@@ -532,7 +533,7 @@ func TestThreadViewPagesRecentMessagesAndOmitsSourceBodies(t *testing.T) {
 }
 
 func TestSubmitFreezesExecutionPolicyAtEnqueue(t *testing.T) {
-	limits := workflow.Limits{RunTimeout: 90 * time.Minute, StepTimeout: 0, FirstResponse: 0, Stall: 45 * time.Minute, StallAction: "stop"}
+	limits := appengine.Limits{RunTimeout: 90 * time.Minute, StepTimeout: 0, FirstResponse: 0, Stall: 45 * time.Minute, StallAction: "stop"}
 	server, db, cookie, csrf := pagingServer(t, limits)
 	rw := apiCall(server, "POST", "/api/v1/workspaces", map[string]string{"name": "策略空间"}, cookie, csrf, nil)
 	if rw.Code != 200 {
@@ -569,7 +570,7 @@ func TestSubmitFreezesExecutionPolicyAtEnqueue(t *testing.T) {
 		t.Fatalf("frozen policy = %+v, want %+v", run.ExecutionPolicy, want)
 	}
 
-	server.engine.Limits = workflow.Limits{RunTimeout: time.Minute, FirstResponse: time.Second, StallAction: "warn"}
+	server.engine.Limits = appengine.Limits{RunTimeout: time.Minute, FirstResponse: time.Second, StallAction: "warn"}
 	rw = apiCall(server, "GET", "/api/v1/runs/"+run.ID, nil, cookie, csrf, nil)
 	if rw.Code != 200 {
 		t.Fatal(rw.Body.String())

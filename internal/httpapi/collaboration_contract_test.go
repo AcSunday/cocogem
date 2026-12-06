@@ -4,15 +4,16 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/project"
+
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
-func contractFixture(t *testing.T) (*deliveryAPI, *store.Store, *project.Service, project.TaskView) {
+func contractFixture(t *testing.T) (*deliveryAPI, *store.Store, *tasksvc.Service, tasksvc.TaskView) {
 	t.Helper()
 	root := t.TempDir()
 	db, err := store.Open(filepath.Join(root, "state.sqlite"))
@@ -29,12 +30,12 @@ func contractFixture(t *testing.T) (*deliveryAPI, *store.Store, *project.Service
 		t.Fatal(err)
 	}
 	api := newDeliveryAPI(t, root, db, nil)
-	var created project.TaskView
-	api.call("POST", "/api/v1/workspaces/project/tasks", project.CreateTaskInput{
+	var created tasksvc.TaskView
+	api.call("POST", "/api/v1/workspaces/project/tasks", tasksvc.CreateTaskInput{
 		ThreadID: "thread", OwnerMemberID: "owner", Goal: "持久目标", AllowedActions: []string{"read", "collaborate"},
 		SourceMessageID: "message", AcceptedBy: "user",
 	}, nil, 200, &created)
-	return api, db, project.New(db), created
+	return api, db, tasksvc.New(db, nil), created
 }
 
 func TestQuestionAnswerHTTPIdempotencyAndStalePersistence(t *testing.T) {
@@ -64,7 +65,7 @@ func TestQuestionAnswerHTTPIdempotencyAndStalePersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	created, err = service.ReviseTask(t.Context(), created.Task.ID, created.Task.CurrentRevision, project.ReviseTaskInput{
+	created, err = service.ReviseTask(t.Context(), created.Task.ID, created.Task.CurrentRevision, tasksvc.ReviseTaskInput{
 		Goal: "新目标", Acceptance: created.Revision.Acceptance, AllowedActions: created.Revision.AllowedActions,
 		SourceMessageID: "revision-source", AcceptedBy: "user",
 	})

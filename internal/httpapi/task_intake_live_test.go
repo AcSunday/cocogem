@@ -3,20 +3,21 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/adapter"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/project"
+
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/workflow"
 )
 
 func TestLiveTaskIntakeDecisions(t *testing.T) {
@@ -33,8 +34,8 @@ func TestLiveTaskIntakeDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	provider := nativecli.Provider{}
-	engine := &workflow.Engine{Store: db, Model: provider, Runners: map[string]agent.Runner{cli: provider}, Adapters: provider, AllowedModels: []string{"default"}}
+	provider := adapter.Provider{}
+	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{cli: provider}, Adapters: provider, AllowedModels: []string{"default"}}
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -74,7 +75,7 @@ func TestLiveTaskIntakeDecisions(t *testing.T) {
 						t.Fatalf("task=%q want created=%v", view.Run.TaskID, tc.task)
 					}
 					if tc.task {
-						var task project.TaskView
+						var task tasksvc.TaskView
 						api.call("GET", "/api/v1/tasks/"+view.Run.TaskID, nil, nil, 200, &task)
 						if task.Task.Status == "completed" {
 							t.Fatal("run success bypassed acceptance")

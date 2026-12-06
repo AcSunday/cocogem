@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
 	"path/filepath"
 	"slices"
 	"testing"
@@ -23,7 +25,7 @@ func TestSubmissionKeepsHistoricalFailureWithCoordinator(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	engine := &workflow.Engine{Store: db, Model: testutil.Model{}, Web: testutil.Web{}}
+	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{"": testutil.Loop{Model: testutil.Model{}}}, Web: testutil.Web{}}
 	api := newDeliveryAPI(t, dir, db, engine)
 	var ws domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "历史故障"}, nil, 200, &ws)

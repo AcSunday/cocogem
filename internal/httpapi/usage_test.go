@@ -9,14 +9,15 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/usagesvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/project"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
 )
 
 func TestUsageEndpointAuthValidationAndReport(t *testing.T) {
@@ -58,7 +59,7 @@ func TestUsageEndpointAuthValidationAndReport(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	engine := &workflow.Engine{Store: db, AllowedModels: []string{"default"}, Model: testutil.Model{}, Web: testutil.Web{}}
+	engine := &appengine.Engine{Store: db, AllowedModels: []string{"default"}, Runners: map[string]contract.Runner{"": testutil.Loop{Model: testutil.Model{}}}, Web: testutil.Web{}}
 	srv, err := New(Config{Host: "local.test", AuthFile: filepath.Join(dir, "auth.json"), WebDir: dir, Models: []string{"default"}, ModelConfigured: true, Model: testutil.Model{}}, db, engine)
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +114,7 @@ func TestUsageEndpointAuthValidationAndReport(t *testing.T) {
 	if okRec.Code != http.StatusOK {
 		t.Fatalf("usage status = %d: %s", okRec.Code, okRec.Body.String())
 	}
-	var report project.UsageReport
+	var report usagesvc.UsageReport
 	if err := json.Unmarshal(okRec.Body.Bytes(), &report); err != nil {
 		t.Fatal(err)
 	}

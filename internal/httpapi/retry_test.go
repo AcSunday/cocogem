@@ -3,13 +3,15 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"github.com/AcSunday/cocogem/internal/app/engine"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
 	"net/http"
 	"testing"
 )
@@ -24,7 +26,7 @@ func seedRetrySource(t *testing.T, db *store.Store, status string) (domconv.Thre
 	if status == "failed" {
 		run.Error = "protocol failure"
 	}
-	steps, err := workflow.Plan(run.ID, run.Input, run.Agents)
+	steps, err := engine.Plan(run.ID, run.Input, run.Agents)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,8 +56,8 @@ func seedRetrySource(t *testing.T, db *store.Store, status string) (domconv.Thre
 }
 
 func TestRetryEndpointQueuesLinkedRunAndIsIdempotent(t *testing.T) {
-	server, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
-	server.engine.Model = testutil.Model{}
+	server, db, cookie, csrf := pagingServer(t, engine.DefaultLimits())
+	server.engine.Runners = map[string]contract.Runner{"": testutil.Loop{Model: testutil.Model{}}}
 	server.engine.AllowedModels = []string{"test"}
 	thread, source := seedRetrySource(t, db, "failed")
 	var stepID string
@@ -116,8 +118,8 @@ func TestRetryEndpointQueuesLinkedRunAndIsIdempotent(t *testing.T) {
 }
 
 func TestRetryEndpointRejectsSuccessfulRun(t *testing.T) {
-	server, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
-	server.engine.Model = testutil.Model{}
+	server, db, cookie, csrf := pagingServer(t, engine.DefaultLimits())
+	server.engine.Runners = map[string]contract.Runner{"": testutil.Loop{Model: testutil.Model{}}}
 	_, source := seedRetrySource(t, db, "succeeded")
 	var stepID string
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
@@ -138,8 +140,8 @@ func TestRetryEndpointRejectsSuccessfulRun(t *testing.T) {
 }
 
 func TestRetryEndpointAcceptsExactFailedStepAndRequiresStableKey(t *testing.T) {
-	server, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
-	server.engine.Model = testutil.Model{}
+	server, db, cookie, csrf := pagingServer(t, engine.DefaultLimits())
+	server.engine.Runners = map[string]contract.Runner{"": testutil.Loop{Model: testutil.Model{}}}
 	server.engine.AllowedModels = []string{"test"}
 	_, source := seedRetrySource(t, db, "failed")
 	var failed domexec.Step
@@ -181,8 +183,8 @@ func TestRetryEndpointAcceptsExactFailedStepAndRequiresStableKey(t *testing.T) {
 }
 
 func TestRetryEndpointRequiresStepIDAndAllowsSkippedRootStep(t *testing.T) {
-	server, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
-	server.engine.Model = testutil.Model{}
+	server, db, cookie, csrf := pagingServer(t, engine.DefaultLimits())
+	server.engine.Runners = map[string]contract.Runner{"": testutil.Loop{Model: testutil.Model{}}}
 	server.engine.AllowedModels = []string{"test"}
 	_, source := seedRetrySource(t, db, "canceled")
 	var skipped domexec.Step

@@ -1,0 +1,82 @@
+package exec
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	"github.com/AcSunday/cocogem/internal/tool/registry"
+)
+
+// Register registers all self-contained command/test/git ToolSpecs on reg.
+func Register(reg *registry.Registry) {
+	reg.Register(registry.ToolSpec{
+		Name:         "run_command",
+		Description:  "Execute an argv command in this workspace or task working directory. Under workspace_autonomous it runs inside the host OS sandbox (allowing the bound worktree, IO exchange directories, /tmp and loopback); under full_access it runs directly with host credentials. Work on copies, preserve inputs, obey the user's objective and publish actual output files with publish_file. No shell is inserted; use an explicit shell argv only when needed. Captures exit code and bounded output. Never rerun an uncertain external write.",
+		Schema:       registry.ObjectSchema(map[string]any{"argv": map[string]any{"type": "array", "minItems": 1, "maxItems": 128, "items": registry.TextSchema("An exact argv element")}, "cwd": registry.TextSchema("Relative directory under the working directory; default ."), "timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 600}}, "argv"),
+		Action:       "execute",
+		ReadOnlySafe: false,
+		SelfBounded:  true,
+		Handler:      ExecuteCommand,
+	})
+
+	reg.Register(registry.ToolSpec{
+		Name:         "git_inspect",
+		Description:  "Deterministically inspect the bound repository without running project code: subcommand=status (working tree and branch), diff (unstaged changes), log (bounded recent history) or show (one commit). External diff drivers, textconv and repository hooks are disabled; no network remote is contacted. path is a repository-relative scope; revision is a branch, tag or commit. This tool is read-only and is available in plan-only and review steps.",
+		Schema:       registry.ObjectSchema(map[string]any{"subcommand": map[string]any{"type": "string", "enum": []string{"status", "diff", "log", "show"}}, "path": registry.TextSchema("Repository-relative path; defaults to ."), "revision": registry.TextSchema("Branch, tag or commit for log/show"), "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 200}}, "subcommand"),
+		Action:       "read",
+		ReadOnlySafe: true,
+		Handler: func(ctx context.Context, raw json.RawMessage, scope registry.Scope) (string, error) {
+			var in GitInspectInput
+			if err := registry.Decode(raw, &in); err != nil {
+				return "", err
+			}
+			return GitInspect(ctx, scope.Root, in)
+		},
+	})
+
+	reg.Register(registry.ToolSpec{
+		Name:         "run_test",
+		Description:  "Run the project's own tests, typecheck, lint or build under the host OS sandbox. No shell, network, user home or credentials are available. toolchain=auto detects the project manifest; go/npm/pnpm/yarn/pytest/cargo are explicit. kind=test verifies behaviour; typecheck/lint/build are supporting evidence only. filter selects one test (go -run or pytest -k or a package-manager script argument) and is validated to a bounded character set. target is a relative project directory. A nonzero exit is returned as a tool error with captured evidence; only exit code 0 verifies.",
+		Schema:       registry.ObjectSchema(map[string]any{"toolchain": map[string]any{"type": "string", "enum": []string{"auto", "go", "npm", "pnpm", "yarn", "pytest", "cargo"}}, "kind": map[string]any{"type": "string", "enum": []string{"test", "typecheck", "lint", "build"}}, "filter": registry.TextSchema("Single test selector, ^[A-Za-z0-9_./:-]+$, at most 240 characters"), "target": registry.TextSchema("Relative project directory; defaults to ."), "timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 600, "description": "Bounded execution limit; defaults to 120 seconds"}}, "toolchain"),
+		Action:       "execute",
+		ReadOnlySafe: false,
+		SelfBounded:  true,
+		Handler: func(ctx context.Context, raw json.RawMessage, scope registry.Scope) (string, error) {
+			var in RunTestInput
+			if err := registry.Decode(raw, &in); err != nil {
+				return "", err
+			}
+			test, err := RunTest(ctx, scope.Root, in)
+			if err != nil {
+				return "", err
+			}
+			sourceKind := "test"
+			if test.Kind != "" && test.Kind != TestKindTest {
+				sourceKind = "check"
+			}
+			source, err := scope.Capture(domconv.Source{Kind: sourceKind, Title: test.Command, Path: test.Target, SHA256: test.WorkspaceSHA256, Content: test.Output, CapturedAt: domid.Now(), Truncated: test.Truncated, ExitCode: test.ExitCode, TimedOut: test.TimedOut})
+			if err != nil {
+				return "", err
+			}
+			if !test.Passed {
+				reason := "test exited with code " + strconv.Itoa(test.ExitCode)
+				if test.TimedOut {
+					reason = "test exceeded its bounded timeout and was killed"
+				}
+				return "", fmt.Errorf("test_failed: %s; command=%s; source_id=%s; output:\n%s", reason, test.Command, source.ID, registry.UTF8Prefix(test.Output, 4096))
+			}
+			result := map[string]any{
+				"passed": true, "toolchain": test.Toolchain, "kind": test.Kind, "filter": test.Filter,
+				"target": test.Target, "command": test.Command, "exit_code": 0, "duration_ms": test.DurationMS,
+				"truncated": test.Truncated, "workspace_sha256": test.WorkspaceSHA256,
+				"workspace_changed": test.WorkspaceChanged, "evidence_reason": test.EvidenceReason,
+				"source_id": source.ID, "output_preview": registry.UTF8Prefix(test.Output, 4096),
+			}
+			return registry.MarshalObservation(result)
+		},
+	})
+}

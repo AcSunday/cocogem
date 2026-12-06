@@ -3,11 +3,12 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/AcSunday/cocogem/internal/app/engine"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,7 +19,7 @@ import (
 )
 
 func TestDeleteGlobalAgentRemovesWorkspaceLinksAtomically(t *testing.T) {
-	server, _, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	server, _, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 	var workspace domws.Workspace
 	response := apiCall(server, http.MethodPost, "/api/v1/workspaces", WorkspaceInput{Name: "删除成员"}, cookie, csrf, nil)
 	if response.Code != http.StatusOK {
@@ -175,7 +176,7 @@ func TestGlobalMembersCanBeReusedAndLocallyRestricted(t *testing.T) {
 // applies to it, and an old restricted profile keeps its history while still
 // running with the standard catalog.
 func TestMemberProfileWithoutToolsIsUsable(t *testing.T) {
-	server, _, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	server, _, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 	response := apiCall(server, http.MethodPost, "/api/v1/agents", domws.Agent{
 		DisplayName: "无工具成员", Handle: "no-tools", Aliases: []string{}, Model: "default",
 	}, cookie, csrf, nil)

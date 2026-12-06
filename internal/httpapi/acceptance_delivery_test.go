@@ -9,15 +9,17 @@ import (
 	"strings"
 	"testing"
 
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/project"
+
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
+	"github.com/AcSunday/cocogem/internal/worktree"
 
 	"net/http"
 )
@@ -42,7 +44,7 @@ func (c *acceptanceTestClient) call(method, path string, body any, headers map[s
 	}
 }
 
-func setupAcceptanceGitFixture(t *testing.T) (*Server, *store.Store, *workflow.Engine, string, *acceptanceTestClient, project.TaskView, domconv.Artifact) {
+func setupAcceptanceGitFixture(t *testing.T) (*Server, *store.Store, *appengine.Engine, string, *acceptanceTestClient, tasksvc.TaskView, domconv.Artifact) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is unavailable")
@@ -87,10 +89,10 @@ func setupAcceptanceGitFixture(t *testing.T) (*Server, *store.Store, *workflow.E
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	engine := &workflow.Engine{
+	engine := &appengine.Engine{
 		Store:      db,
-		Limits:     workflow.DefaultLimits(),
-		Executions: execution.New(db, filepath.Join(dir, "executions"), "owner"),
+		Limits:     appengine.DefaultLimits(),
+		Executions: worktree.New(db, filepath.Join(dir, "executions"), "owner"),
 	}
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("test"), 0600); err != nil {
 		t.Fatal(err)
@@ -115,8 +117,8 @@ func setupAcceptanceGitFixture(t *testing.T) (*Server, *store.Store, *workflow.E
 	var ws domws.Workspace
 	client.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "repo", Root: repo}, nil, 200, &ws)
 
-	var created project.TaskView
-	client.call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", project.CreateTaskInput{
+	var created tasksvc.TaskView
+	client.call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", tasksvc.CreateTaskInput{
 		RequestID: "req-accept-1",
 		Title:     "修复配置导出",
 		Goal:      "更新 app.txt 内容",
@@ -185,9 +187,9 @@ func setupAcceptanceGitFixture(t *testing.T) (*Server, *store.Store, *workflow.E
 	return server, db, engine, repo, client, created, artifact
 }
 
-func makePassCompletion(view project.TaskView, artifact domconv.Artifact) project.RecordCompletionInput {
+func makePassCompletion(view tasksvc.TaskView, artifact domconv.Artifact) tasksvc.RecordCompletionInput {
 	ref := fmt.Sprintf("artifact:%s@v%d", artifact.ID, artifact.Version)
-	return project.RecordCompletionInput{
+	return tasksvc.RecordCompletionInput{
 		EvaluationGeneration: view.Task.EvaluationGeneration,
 		InputSnapshotDigest:  view.Revision.Digest,
 		CandidateRefs:        []string{ref},
@@ -238,7 +240,7 @@ func TestAcceptTaskAutoAppliesAndScopedCommitsByDefault(t *testing.T) {
 	}
 
 	// Verify task completed and pending candidates cleared.
-	var after project.TaskView
+	var after tasksvc.TaskView
 	client.call("GET", "/api/v1/tasks/"+created.Task.ID, nil, nil, 200, &after)
 	if after.Task.Status != "completed" {
 		t.Fatalf("task status = %q, want completed", after.Task.Status)
@@ -261,7 +263,7 @@ func TestAcceptTaskBlocksOnAutoApplyConflict(t *testing.T) {
 	client.call("POST", "/api/v1/tasks/"+created.Task.ID+"/completions", makePassCompletion(created, artifact), nil, 409, nil)
 
 	// Task must remain uncompleted and file must not be overwritten.
-	var after project.TaskView
+	var after tasksvc.TaskView
 	client.call("GET", "/api/v1/tasks/"+created.Task.ID, nil, nil, 200, &after)
 	if after.Task.Status == "completed" {
 		t.Fatalf("task should not be marked completed when auto-apply conflicts")

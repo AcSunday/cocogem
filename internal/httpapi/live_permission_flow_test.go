@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/adapter"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -15,13 +17,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/nativecli"
+
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/tools"
-	"github.com/AcSunday/cocogem/internal/workflow"
+	toolweb "github.com/AcSunday/cocogem/internal/tool/web"
+
+	"github.com/AcSunday/cocogem/internal/worktree"
 
 	// This opt-in journey exercises the new default policy (project_autonomous) with
 	// one real installed CLI and the user's existing provider configuration. It never
@@ -75,11 +77,11 @@ func TestLivePermissionFlowDefaultAutonomous(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	provider := nativecli.Provider{}
-	engine := &workflow.Engine{
-		Store: db, Model: provider, Runners: map[string]agent.Runner{cli: provider}, Adapters: provider,
-		AllowedRoots: []string{area}, AllowedModels: []string{"default"}, Web: tools.NewWeb(""),
-		Executions: execution.New(db, filepath.Join(area, "executions"), "live-permission"),
+	provider := adapter.Provider{}
+	engine := &appengine.Engine{
+		Store: db, Runners: map[string]contract.Runner{cli: provider}, Adapters: provider,
+		AllowedRoots: []string{area}, AllowedModels: []string{"default"}, Web: toolweb.NewWeb(""),
+		Executions: worktree.New(db, filepath.Join(area, "executions"), "live-permission"),
 	}
 	ctx, cancelEngine := context.WithCancel(ctx)
 	defer cancelEngine()

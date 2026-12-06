@@ -12,13 +12,14 @@ import (
 	"strings"
 	"testing"
 
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/project"
+
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/workflow"
 )
 
 func TestThreadFileViewerLinesDiffCandidateImageAndSensitivePaths(t *testing.T) {
@@ -88,7 +89,7 @@ func TestThreadFileViewerLinesDiffCandidateImageAndSensitivePaths(t *testing.T) 
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	engine := &workflow.Engine{Store: db, AllowedRoots: []string{baseRoot}, AllowedModels: []string{"default"}}
+	engine := &appengine.Engine{Store: db, AllowedRoots: []string{baseRoot}, AllowedModels: []string{"default"}}
 	api := newDeliveryAPI(t, baseRoot, db, engine)
 
 	now := domid.Now()
@@ -214,5 +215,5 @@ func TestThreadFileViewerLinesDiffCandidateImageAndSensitivePaths(t *testing.T) 
 	validateResponse(t, "/api/v1/threads/{id}/file", "get", http.StatusOK, rawJSON)
 
 	// Silence unused import check if project isn't needed directly here.
-	_ = project.SettingsPatch{}
+	_ = permissionsvc.SettingsPatch{}
 }

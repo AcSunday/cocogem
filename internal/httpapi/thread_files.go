@@ -18,7 +18,8 @@ import (
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/tools"
+	tooldoc "github.com/AcSunday/cocogem/internal/tool/doc"
+	toolexec "github.com/AcSunday/cocogem/internal/tool/exec"
 
 	// ThreadFileView is the bounded file, line-range, image and diff payload opened
 	// from a member message or tool activity row.
@@ -351,7 +352,7 @@ func (s *Server) lookupFileDiff(ctx context.Context, target resolvedThreadTarget
 	}
 	if gitRoot != "" && rel != "" && filepath.IsLocal(rel) && !pathscope.DeniedPath(rel) {
 		for _, rev := range []string{"HEAD", ""} {
-			raw, err := tools.GitInspect(ctx, gitRoot, tools.GitInspectInput{
+			raw, err := toolexec.GitInspect(ctx, gitRoot, toolexec.GitInspectInput{
 				Subcommand: "diff",
 				Path:       rel,
 				Revision:   rev,
@@ -404,7 +405,7 @@ func (s *Server) threadFile(rw http.ResponseWriter, r *http.Request) {
 			respond(rw, r, nil, readErr)
 			return
 		}
-		media := tools.FileMediaType(target.absPath, data)
+		media := tooldoc.FileMediaType(target.absPath, data)
 		if isPreviewableImageMedia(media) {
 			diffText, diffSourceID := s.lookupFileDiff(r.Context(), target)
 			respond(rw, r, ThreadFileView{
@@ -424,7 +425,7 @@ func (s *Server) threadFile(rw http.ResponseWriter, r *http.Request) {
 			data = data[:maxThreadFileReadBytes]
 		}
 		text := ""
-		if parsed, ok, parseErr := tools.AdaptDocument(r.Context(), target.absPath, data); ok && parseErr == nil && parsed.Content != "" {
+		if parsed, ok, parseErr := tooldoc.AdaptDocument(r.Context(), target.absPath, data); ok && parseErr == nil && parsed.Content != "" {
 			text = parsed.Content
 			if parsed.Truncated {
 				fileTruncated = true
@@ -589,7 +590,7 @@ func (s *Server) threadFileRaw(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, &RequestError{413, "file_too_large", "图片文件超过 16 MiB 预览上限"})
 		return
 	}
-	media := tools.FileMediaType(target.absPath, data)
+	media := tooldoc.FileMediaType(target.absPath, data)
 	if !isPreviewableImageMedia(media) {
 		respond(rw, r, nil, &RequestError{415, "unsupported_media", "仅支持预览常见图片格式"})
 		return

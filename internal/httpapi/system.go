@@ -7,10 +7,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
-	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
+	"github.com/AcSunday/cocogem/internal/app/admission"
 )
 
 func (s *Server) system(rw http.ResponseWriter, r *http.Request) {
@@ -30,11 +31,11 @@ func (s *Server) system(rw http.ResponseWriter, r *http.Request) {
 	for k, v := range s.verified {
 		verified[k] = v
 	}
-	runtimePolicy := s.projects.DefaultRuntimePolicy()
+	runtimePolicy := s.perms.DefaultRuntimePolicy()
 	if s.engine != nil {
 		runtimePolicy = s.engine.RuntimePolicySnapshot()
 	}
-	queuedCap := max(workflow.MaxActiveRuns, runtimePolicy.MaxParallelRuns*20)
+	queuedCap := max(admission.MaxActiveRuns, runtimePolicy.MaxParallelRuns*20)
 	if s.engine != nil {
 		queuedCap = s.engine.MaxActiveRunsLimit()
 	}
@@ -110,7 +111,7 @@ func (s *Server) verify(rw http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	_, err := s.config.Model.Complete(ctx, model.Request{Executor: in.Executor, Model: in.Model, ContextSize: in.ContextSize, ThinkingLevel: in.ThinkingLevel, System: "Reply with OK only. Do not call tools.", Messages: []model.Message{{Role: "user", Content: []model.Block{{Type: "text", Text: "Connection test using public text only."}}}}, MaxTokens: 16}, func(string) error { return nil })
+	_, err := s.config.Model.Complete(ctx, contract.Request{Executor: in.Executor, Model: in.Model, ContextSize: in.ContextSize, ThinkingLevel: in.ThinkingLevel, System: "Reply with OK only. Do not call tools.", Messages: []contract.Message{{Role: "user", Content: []contract.Block{{Type: "text", Text: "Connection test using public text only."}}}}, MaxTokens: 16}, func(string) error { return nil })
 	if err != nil {
 		respond(rw, r, nil, fmt.Errorf("CLI 验证失败：%w", err))
 		return

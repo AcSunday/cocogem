@@ -1,8 +1,8 @@
 package httpapi
 
 import (
+	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	"github.com/AcSunday/cocogem/internal/httpapi/dto"
-	"github.com/AcSunday/cocogem/internal/project"
 	"github.com/AcSunday/cocogem/internal/skill"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
@@ -49,11 +49,11 @@ type (
 )
 
 // settingsInputPatch converts the wire body into the service-level field merge.
-func settingsInputPatch(in SettingsInput) project.SettingsPatch {
+func settingsInputPatch(in SettingsInput) permissionsvc.SettingsPatch {
 	if in.PermissionEpoch != nil {
-		return project.SettingsPatch{RejectEpoch: true}
+		return permissionsvc.SettingsPatch{RejectEpoch: true}
 	}
-	return project.SettingsPatch{
+	return permissionsvc.SettingsPatch{
 		DefaultCoordinatorID: in.DefaultCoordinatorID,
 		RetentionDays:        in.RetentionDays,
 		CollaborationBudget:  in.CollaborationBudget,

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"github.com/AcSunday/cocogem/internal/app/engine"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
@@ -9,12 +10,12 @@ import (
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
 	"testing"
 )
 
 func TestWorkspaceStudioSnapshotAggregatesActivityRelaysPermissionsAndArtifacts(t *testing.T) {
-	s, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	s, db, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 
 	var workspace domws.Workspace
 	rw := apiCall(s, "POST", "/api/v1/workspaces", WorkspaceInput{Name: "猫猫研发室"}, cookie, csrf, nil)
@@ -201,7 +202,7 @@ func TestWorkspaceStudioSnapshotShowsCurrentAcceptedDeliveryVersion(t *testing.T
 		{"completion belongs to a superseded evaluation", 1, 1, false},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			s, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+			s, db, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 			rw := apiCall(s, "POST", "/api/v1/workspaces", WorkspaceInput{Name: "Deliveries"}, cookie, csrf, nil)
 			if rw.Code != 200 {
 				t.Fatalf("create workspace: %d %s", rw.Code, rw.Body.String())

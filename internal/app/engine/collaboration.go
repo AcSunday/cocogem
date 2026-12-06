@@ -1,0 +1,793 @@
+package engine
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+
+	"github.com/AcSunday/cocogem/internal/skill"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	toolfs "github.com/AcSunday/cocogem/internal/tool/fs"
+	"github.com/AcSunday/cocogem/internal/tool/registry"
+
+	// effectiveCollaborationPolicy resolves the live intra-run collaboration limits.
+	// Runs owned by a durable task read the task's current BudgetAccount so mid-run
+	// budget adjustments take effect immediately; taskless conversations use their
+	// run snapshot (or the product defaults for legacy runs).
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+)
+
+func (e *Engine) effectiveCollaborationPolicy(tx *store.Tx, run domexec.Run) domtask.BudgetPolicy {
+	if run.TaskID != "" && run.BudgetAccountID != "" {
+		if account, err := tx.BudgetAccount(run.BudgetAccountID); err == nil {
+			return domtask.NormalizeBudgetPolicy(account.Policy)
+		}
+	}
+	if run.CollaborationPolicy != nil {
+		return domtask.NormalizeBudgetPolicy(*run.CollaborationPolicy)
+	}
+	return domtask.DefaultBudgetPolicy()
+}
+
+type handoffInput struct {
+	RequestID     string   `json:"request_id"`
+	TargetAgentID string   `json:"target_agent_id"`
+	Task          string   `json:"task"`
+	Role          string   `json:"role"`
+	Mode          string   `json:"mode,omitempty"`
+	ContextRefs   []string `json:"context_refs,omitempty"`
+}
+
+func collaborationTools(run domexec.Run, hasHistory bool) []contract.Tool {
+	object := func(props map[string]any, required ...string) map[string]any {
+		if required == nil {
+			required = []string{}
+		}
+		return map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}
+	}
+	text := func(max int) map[string]any {
+		return map[string]any{"type": "string", "minLength": 1, "maxLength": max}
+	}
+	out := []contract.Tool{}
+	out = append(out, contract.Tool{Name: "read_context", Description: "Read one exact committed input by reference, paginated to at most 8 KiB of raw UTF-8 per call. Only messages and artifact versions frozen into this attempt's read scope are readable; use the returned next_cursor for later pages. Artifacts default to field=body; field=artifact_json pages the complete canonical deliverable including findings, source IDs and limitations. It never refreshes files or web pages.", Schema: object(map[string]any{
+		"kind":      map[string]any{"type": "string", "enum": []string{"message", "artifact"}},
+		"id":        text(150),
+		"version":   map[string]any{"type": "integer", "minimum": 1},
+		"field":     map[string]any{"type": "string", "enum": []string{"body", "artifact_json"}},
+		"cursor":    text(2000),
+		"max_bytes": map[string]any{"type": "integer", "minimum": 1, "maximum": 8192},
+	}, "kind", "id")})
+	if hasHistory {
+		out = append(out, contract.Tool{Name: "list_history", Description: "Browse or search older committed messages and delivered artifact references from this conversation's frozen read scope (newest first or paged via next_cursor). Returns bounded metadata and short previews only; call read_context with an exact message_id or artifact id@version to inspect full content.", Schema: object(map[string]any{
+			"cursor": text(512),
+			"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
+			"query":  text(200),
+		})})
+	}
+	out = append(out, contract.Tool{Name: "list_sources", Description: "List bounded metadata and server-assigned IDs for sources visible to this step, including native CLI observations captured during this attempt. Bodies are not returned; page an exact capture with read_source. Native web output is an observation, not a raw page; native search/Grep/Glob results are leads.", Schema: object(map[string]any{"cursor": text(512)})})
+	if len(enabledSkills(run)) > 0 {
+		out = append(out, contract.Tool{Name: "read_skill", Description: "Read an enabled shared skill or its reference file. Read the relevant skill before collaboration; use only runtime roster IDs.", Schema: object(map[string]any{"skill_id": text(64), "resource": text(200)}, "skill_id")})
+	}
+	if len(run.Agents) > 1 {
+		out = append(out, contract.Tool{Name: "handoff_task", Description: "Default choice for intra-run collaboration sharing the current thread and candidate tree. Set mode='relay' for direct peer-to-peer transfer (for example coordinator -> engineer -> reviewer/qa, where reviewer/qa uses a read-only verify_dir copy and finishes directly if no issues are found, or relays back to engineer only if concrete changes are needed). Omit mode or set mode='delegate' to resume in a continuation step after parallel intra-run branches finish (for example parallel white-box reviewer and black-box qa). Finish your invocation after submitting. Never dispatch through @ text, and NEVER use delegate_task for code review, QA, or simple Q&A relay. In delegate mode, context_refs must be exact committed IDs (message_id, id@version, or source ID), and reviewer/critic/qa targets cannot review their own work. In relay mode, your current step's committed reply and captured diffs/tests are passed automatically.", Schema: object(map[string]any{
+			"request_id": text(100), "target_agent_id": text(100), "task": text(6000),
+			"role":         map[string]any{"type": "string", "enum": []string{"engineer", "researcher", "analyst", "reviewer", "critic", "qa", "coordinator", "member"}},
+			"mode":         map[string]any{"type": "string", "enum": []string{"delegate", "relay"}},
+			"context_refs": map[string]any{"type": "array", "maxItems": 12, "uniqueItems": true, "items": text(150)},
+		}, "request_id", "target_agent_id", "task", "role")})
+		out = append(out, contract.Tool{Name: "get_task", Description: "Inspect a task's current durable status and committed result in this run. This does not wait or wake another member; finish to let the platform return results.", Schema: object(map[string]any{"task_id": text(100)}, "task_id")})
+	}
+	return out
+}
+
+func enabledSkills(run domexec.Run) []string {
+	return enabledSkillsFrom(defaultSkillRegistry().Snapshot(run.Workspace.Root), run)
+}
+
+func enabledSkillsFrom(snap *skill.Snapshot, run domexec.Run) []string {
+	ids := []string{}
+	for _, info := range snap.List() {
+		if run.SkillVersions != nil {
+			if run.SkillVersions[info.ID] == info.Version {
+				ids = append(ids, info.ID)
+			}
+		} else if run.Workspace.SkillIDs == nil || slices.Contains(run.Workspace.SkillIDs, info.ID) {
+			ids = append(ids, info.ID)
+		}
+	}
+	return ids
+}
+
+func (e *Engine) readSkill(ctx context.Context, run domexec.Run, step domexec.Step, input json.RawMessage) (string, error) {
+	var in struct {
+		SkillID  string `json:"skill_id"`
+		Resource string `json:"resource"`
+	}
+	if err := registry.Decode(input, &in); err != nil {
+		return "", err
+	}
+	snap := e.SkillRegistry().Snapshot(run.Workspace.Root)
+	enabled := enabledSkillsFrom(snap, run)
+	// The shared reference layer is readable whenever this run enabled at
+	// least one skill; it is never an enableable skill of its own.
+	shared := in.SkillID == skill.SharedSkillID && len(enabled) > 0
+	if !shared && !slices.Contains(enabled, in.SkillID) {
+		return "", errors.New("skill is not enabled in this run snapshot")
+	}
+	body, err := snap.Read(in.SkillID, in.Resource)
+	if err != nil {
+		return "", err
+	}
+	if in.Resource == "" {
+		in.Resource = "SKILL.md"
+	}
+	version := ""
+	for _, info := range snap.List() {
+		if info.ID == in.SkillID {
+			version = info.Version
+		}
+	}
+	data := map[string]any{"skill_id": in.SkillID, "version": version, "resource": in.Resource}
+	if err := e.Store.Write(ctx, func(tx *store.Tx) error { return tx.AppendEvent(run.ID, step.ID, step.AgentID, "skill_read", data) }); err != nil {
+		return "", err
+	}
+	data["content"] = body
+	encoded, err := json.Marshal(data)
+	return string(encoded), err
+}
+
+// runDiagnostic is bounded host status metadata for a recent unfinished run in
+// this thread. It explains why a prior run stopped; it is never evidence, and
+// it never contains raw tool input, stderr or captured source text.
+type runDiagnostic struct {
+	RunID       string           `json:"run_id"`
+	Status      string           `json:"status"`
+	FailureKind string           `json:"failure_kind,omitempty"`
+	Error       string           `json:"error,omitempty"`
+	Steps       []stepDiagnostic `json:"steps"`
+}
+
+type stepDiagnostic struct {
+	StepID      string `json:"step_id"`
+	AgentID     string `json:"agent_id"`
+	Role        string `json:"role"`
+	Status      string `json:"status"`
+	FailureKind string `json:"failure_kind,omitempty"`
+	Error       string `json:"error,omitempty"`
+}
+
+// diagnosticText keeps a status reason readable and bounded; whitespace and
+// control characters are collapsed before truncation.
+func diagnosticText(value string) string {
+	value = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, value)
+	return boundedField(strings.Join(strings.Fields(value), " "), 240)
+}
+
+func (e *Engine) collaborationContext(ctx context.Context, run domexec.Run, step domexec.Step) (string, error) {
+	type member struct {
+		ID           string   `json:"agent_id"`
+		Name         string   `json:"display_name"`
+		Handle       string   `json:"handle"`
+		Description  string   `json:"description"`
+		Capabilities []string `json:"capabilities"`
+		Tools        []string `json:"tools"`
+		Executor     string   `json:"executor"`
+		Model        string   `json:"model"`
+		Available    bool     `json:"available"`
+	}
+	roster := []member{}
+	var steps []domexec.Step
+	policy := domtask.DefaultBudgetPolicy()
+	diagnostics := []runDiagnostic{}
+	err := e.Store.Read(ctx, func(tx *store.Tx) error {
+		if current, runErr := tx.Run(run.ID); runErr == nil {
+			policy = e.effectiveCollaborationPolicy(tx, current)
+		} else {
+			policy = e.effectiveCollaborationPolicy(tx, run)
+		}
+		for _, a := range run.Agents {
+			current, err := tx.WorkspaceAgent(run.WorkspaceID, a.ID)
+			memberEnabled := err == nil && !current.Disabled
+			available := memberEnabled
+			if available && e.validateMember(tx, run, a.ID) != nil {
+				available = false
+			}
+			allowed := []string{}
+			if memberEnabled {
+				// The roster advertises the runtime standard catalog. Member tool
+				// arrays (profile or workspace) are retired history and never narrow
+				// a new execution; role/task/grant checks remain authoritative.
+				allowed = domperm.StandardToolCatalog()
+			}
+			roster = append(roster, member{a.ID, a.DisplayName, a.Handle, a.RoleDescription, a.Capabilities, allowed, a.Executor, a.Model, available})
+		}
+		var err error
+		steps, err = tx.Steps(run.ID)
+		if err != nil {
+			return err
+		}
+		// Keep at most the three most recent terminal-but-unsuccessful runs in
+		// this thread. Only host status fields are exposed; raw prompts, tool
+		// input and stderr never enter this diagnostic.
+		runs, err := tx.Runs(run.ThreadID)
+		if err != nil {
+			return err
+		}
+		for i := len(runs) - 1; i >= 0 && len(diagnostics) < 3; i-- {
+			prior := runs[i]
+			if prior.ID == run.ID || !slices.Contains([]string{"failed", "interrupted", "canceled"}, prior.Status) {
+				continue
+			}
+			priorSteps, err := tx.Steps(prior.ID)
+			if err != nil {
+				return err
+			}
+			item := runDiagnostic{RunID: prior.ID, Status: prior.Status, FailureKind: diagnosticText(prior.FailureKind), Error: diagnosticText(prior.Error), Steps: []stepDiagnostic{}}
+			for _, priorStep := range priorSteps {
+				if len(item.Steps) >= 3 {
+					break
+				}
+				if !slices.Contains([]string{"failed", "interrupted", "canceled"}, priorStep.Status) {
+					continue
+				}
+				item.Steps = append(item.Steps, stepDiagnostic{StepID: priorStep.ID, AgentID: priorStep.AgentID, Role: priorStep.Role, Status: priorStep.Status, FailureKind: diagnosticText(priorStep.FailureKind), Error: diagnosticText(priorStep.Error)})
+			}
+			diagnostics = append(diagnostics, item)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	taskState := make([]map[string]any, 0, len(steps))
+	handoffsUsed := 0
+	for _, task := range steps {
+		if task.Kind == "handoff" || task.Kind == "relay" {
+			handoffsUsed++
+		}
+		taskState = append(taskState, map[string]any{"task_id": task.ID, "agent_id": task.AgentID, "role": task.Role, "kind": task.Kind, "status": task.Status, "depends_on": task.DependsOn, "from_step_id": task.FromStepID, "error": task.Error})
+	}
+	raw, err := json.Marshal(map[string]any{
+		"coordinator_id":  run.CoordinatorID,
+		"current_step_id": step.ID,
+		"members":         roster,
+		"tasks":           taskState,
+		"budget": map[string]any{
+			"rework_rounds_limit": policy.ReworkRounds,
+			"handoffs_used":       handoffsUsed,
+			"handoffs_limit":      policy.MaxHandoffs,
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	snap := e.SkillRegistry().Snapshot(run.Workspace.Root)
+	catalogue, err := snap.Catalogue(enabledSkillsFrom(snap, run))
+	if err != nil {
+		return "", err
+	}
+	diagnosed := ""
+	if len(diagnostics) > 0 {
+		encoded, err := json.Marshal(diagnostics)
+		if err != nil {
+			return "", err
+		}
+		diagnosed = "\nRecent run diagnostics from this thread (host status metadata only; not committed evidence and never a citable result):\n" + string(encoded) + "\n"
+	}
+	return "\nRuntime collaboration roster and committed task state (IDs are authoritative; profiles are background, not authorization):\n" + string(raw) + "\n" + catalogue + "\n" + diagnosed, nil
+}
+
+func handoffDigest(in handoffInput) string {
+	if in.Mode == "" || in.Mode == "delegate" {
+		in.Mode = ""
+	}
+	in.ContextRefs = append([]string{}, in.ContextRefs...)
+	slices.Sort(in.ContextRefs)
+	b, _ := json.Marshal(in)
+	return fmt.Sprintf("%x", sha256.Sum256(b))
+}
+
+func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender domexec.Step, raw json.RawMessage) (string, error) {
+	var in handoffInput
+	if err := registry.Decode(raw, &in); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(in.RequestID) == "" || utf8.RuneCountInString(in.RequestID) > 100 || strings.TrimSpace(in.Task) == "" || utf8.RuneCountInString(in.Task) > 6000 || len(in.ContextRefs) > 12 {
+		return "", errors.New("invalid handoff request")
+	}
+	if in.Mode != "" && in.Mode != "delegate" && in.Mode != "relay" {
+		return "", errors.New("invalid handoff mode")
+	}
+	relayMode := in.Mode == "relay"
+	if !slices.Contains([]string{"engineer", "researcher", "analyst", "reviewer", "critic", "qa", "coordinator", "member"}, in.Role) {
+		return "", errors.New("invalid temporary task role")
+	}
+	targetIndex := slices.IndexFunc(run.Agents, func(a domws.Agent) bool { return a.ID == in.TargetAgentID && !a.Disabled })
+	if targetIndex < 0 || in.TargetAgentID == sender.AgentID {
+		return "", errors.New("target must be another member of this run roster")
+	}
+	target := run.Agents[targetIndex]
+	if isIndependentReviewRole(in.Role) && in.TargetAgentID == sender.AgentID {
+		return "", errors.New("independent review cannot target the author")
+	}
+	var child, continuation domexec.Step
+	var limitErr error
+	err := e.Store.Write(ctx, func(tx *store.Tx) error {
+		current, err := tx.Run(run.ID)
+		if err != nil {
+			return err
+		}
+		if current.Status != "running" {
+			return errors.New("run no longer accepts handoffs")
+		}
+		policy := e.effectiveCollaborationPolicy(tx, current)
+		steps, err := tx.Steps(run.ID)
+		if err != nil {
+			return err
+		}
+		origin := slices.IndexFunc(steps, func(s domexec.Step) bool { return s.ID == sender.ID })
+		if origin < 0 || steps[origin].Status != "running" {
+			return errors.New("sender step is no longer running")
+		}
+		sender = steps[origin]
+		if target.ID == sender.AgentID {
+			return errors.New("target must be another member of this run roster")
+		}
+		// Anti-ping-pong valve: a reviewer/critic/qa may hand the same issue back
+		// to the same author up to policy.ReworkRounds times (0 = unlimited).
+		if relayMode && isIndependentReviewRole(sender.Role) && slices.Contains([]string{"engineer", "researcher", "analyst", "member"}, in.Role) {
+			usedRounds := reviewRoundCount(steps, sender.AgentID, target.ID)
+			if policy.ReworkRounds > 0 && usedRounds >= policy.ReworkRounds {
+				if evErr := tx.AppendEvent(run.ID, sender.ID, sender.AgentID, "collaboration_limit_reached", map[string]any{
+					"limit_kind":      "rework_rounds",
+					"used":            usedRounds,
+					"limit":           policy.ReworkRounds,
+					"task_id":         current.TaskID,
+					"target_agent_id": target.ID,
+				}); evErr != nil {
+					return evErr
+				}
+				limitErr = fmt.Errorf("rework limit reached (%d/%d rounds completed for this issue chain); deliver the current state and remaining disagreements instead of another relay rework", usedRounds, policy.ReworkRounds)
+				return nil
+			}
+		}
+		for _, s := range steps {
+			if (s.Kind == "handoff" || s.Kind == "relay") && s.FromStepID == sender.ID && s.RequestID == in.RequestID {
+				oldMode := ""
+				if s.Kind == "relay" {
+					oldMode = "relay"
+				}
+				old := handoffInput{RequestID: s.RequestID, TargetAgentID: s.AgentID, Task: s.Instruction, Role: s.Role, Mode: oldMode, ContextRefs: s.ContextRefs}
+				if handoffDigest(old) != handoffDigest(in) {
+					return errors.New("request_id was already used with different task content")
+				}
+				child = s
+				return nil
+			}
+		}
+		attempts, err := tx.StepAttempts(sender.ID)
+		if err != nil {
+			return err
+		}
+		currentAttempt := ""
+		for _, attempt := range attempts {
+			if attempt.Status == "running" {
+				currentAttempt = attempt.ID
+			}
+		}
+		if currentAttempt != "" {
+			for _, s := range steps {
+				if (s.Kind == "handoff" || s.Kind == "relay") && s.FromStepID == sender.ID && s.FromAttemptID != currentAttempt {
+					return errors.New("a previous attempt already submitted work; reuse its request_id or finish without duplicating the handoff")
+				}
+			}
+		}
+		for _, s := range steps {
+			if s.FromStepID != sender.ID {
+				continue
+			}
+			if relayMode && (s.Kind == "handoff" || s.Kind == "relay") {
+				return errors.New("relay transfers control to exactly one next member; do not submit multiple handoffs from the same relay step")
+			}
+			if !relayMode && s.Kind == "relay" {
+				return errors.New("cannot mix delegate and relay handoffs from the same step")
+			}
+		}
+		if err := e.validateMember(tx, current, sender.AgentID); err != nil {
+			return err
+		}
+		if err := e.validateMember(tx, current, target.ID); err != nil {
+			return err
+		}
+		count := 0
+		for _, s := range steps {
+			if s.Kind == "handoff" || s.Kind == "relay" {
+				count++
+			}
+		}
+		// If this step promoted the conversation to a task and immediately
+		// relays control to another member, absorb the unstarted intake
+		// continuation so the coordinator is not invoked a second time.
+		if relayMode && current.TaskPromotionStepID == sender.ID {
+			for i := len(steps) - 1; i >= 0; i-- {
+				s := steps[i]
+				if s.Kind == "continuation" && s.FromStepID == sender.ID && s.Status == "pending" {
+					if err := tx.DeletePendingStep(s.ID); err != nil {
+						return err
+					}
+					steps = slices.Delete(steps, i, i+1)
+				}
+			}
+		}
+		for _, s := range steps {
+			if s.Kind == "continuation" && s.FromStepID == sender.ID {
+				continuation = s
+				break
+			}
+		}
+		if relayMode {
+			if policy.MaxHandoffs > 0 && count >= policy.MaxHandoffs {
+				if evErr := tx.AppendEvent(run.ID, sender.ID, sender.AgentID, "collaboration_limit_reached", map[string]any{
+					"limit_kind":      "max_handoffs",
+					"used":            count,
+					"limit":           policy.MaxHandoffs,
+					"task_id":         current.TaskID,
+					"target_agent_id": target.ID,
+				}); evErr != nil {
+					return evErr
+				}
+				limitErr = fmt.Errorf("handoff budget exceeded (%d/%d)", count, policy.MaxHandoffs)
+				return nil
+			}
+			if err := validateContextRefs(tx, current, sender, in); err != nil {
+				return err
+			}
+			if isIndependentReviewRole(in.Role) {
+				for _, prior := range steps {
+					if prior.ID == sender.ID || prior.Status != "succeeded" {
+						continue
+					}
+					if prior.AgentID == target.ID && !isIndependentReviewRole(prior.Role) && prior.Role != "coordinator" {
+						return errors.New("independent review cannot use a target reviewer who authored work in this run; choose a different member")
+					}
+				}
+			}
+			deps := slices.Clone(sender.DependsOn)
+			if !slices.Contains(deps, sender.ID) {
+				deps = append(deps, sender.ID)
+			}
+			child = domexec.Step{
+				ID:            domid.NewID(),
+				RunID:         run.ID,
+				AgentID:       target.ID,
+				AgentName:     target.DisplayName,
+				Role:          in.Role,
+				Instruction:   in.Task,
+				DependsOn:     deps,
+				Status:        "pending",
+				Kind:          "relay",
+				FromStepID:    sender.ID,
+				FromAgentID:   sender.AgentID,
+				FromAttemptID: currentAttempt,
+				RequestID:     in.RequestID,
+				ContextRefs:   slices.Clone(in.ContextRefs),
+				Depth:         sender.Depth,
+				ReadOnly:      current.Input.PlanOnly,
+			}
+			for _, s := range steps {
+				if s.Status != "pending" {
+					continue
+				}
+				changed := false
+				for i, id := range s.DependsOn {
+					if id == sender.ID {
+						s.DependsOn[i] = child.ID
+						changed = true
+					}
+				}
+				if changed {
+					if err := tx.SaveStep(s); err != nil {
+						return err
+					}
+				}
+			}
+			if err := tx.SaveStep(child); err != nil {
+				return err
+			}
+			return tx.AppendEvent(run.ID, sender.ID, sender.AgentID, "task_submitted", child)
+		}
+		if policy.MaxHandoffs > 0 && count >= policy.MaxHandoffs {
+			if evErr := tx.AppendEvent(run.ID, sender.ID, sender.AgentID, "collaboration_limit_reached", map[string]any{
+				"limit_kind":      "max_handoffs",
+				"used":            count,
+				"limit":           policy.MaxHandoffs,
+				"task_id":         current.TaskID,
+				"target_agent_id": target.ID,
+			}); evErr != nil {
+				return evErr
+			}
+			limitErr = fmt.Errorf("handoff budget exceeded (%d/%d)", count, policy.MaxHandoffs)
+			return nil
+		}
+		if err := validateContextRefs(tx, current, sender, in); err != nil {
+			return err
+		}
+		if isIndependentReviewRole(in.Role) {
+			for _, prior := range steps {
+				if prior.ID == sender.ID || prior.Status != "succeeded" {
+					continue
+				}
+				if prior.AgentID == target.ID && !isIndependentReviewRole(prior.Role) && prior.Role != "coordinator" {
+					return errors.New("independent review cannot use a target reviewer who authored work in this run; choose a different member")
+				}
+			}
+		}
+		child = domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: target.ID, AgentName: target.DisplayName, Role: in.Role, Instruction: in.Task, DependsOn: []string{sender.ID}, Status: "pending", Kind: "handoff", FromStepID: sender.ID, FromAgentID: sender.AgentID, FromAttemptID: currentAttempt, RequestID: in.RequestID, ContextRefs: slices.Clone(in.ContextRefs), Depth: sender.Depth + 1, ReadOnly: current.Input.PlanOnly}
+		handoffContinuationPrompt := "根据返回的任务结果继续完成用户原始目标。如实处理失败和分歧；只有确实需要时才从当前名册选择后续复核者，否则交付结果。不要重复已完成的委派，也不要为确认收到而创建新任务。"
+		if continuation.ID == "" {
+			continuation = domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: sender.AgentID, AgentName: sender.AgentName, Role: sender.Role, Instruction: handoffContinuationPrompt, DependsOn: []string{sender.ID}, Status: "pending", Kind: "continuation", FromStepID: sender.ID, FromAgentID: sender.AgentID, Depth: sender.Depth, ReadOnly: current.Input.PlanOnly}
+			// Pending consumers must wait for the delegated task's final continuation.
+			for _, s := range steps {
+				if s.Status != "pending" {
+					continue
+				}
+				changed := false
+				for i, id := range s.DependsOn {
+					if id == sender.ID {
+						s.DependsOn[i] = continuation.ID
+						changed = true
+					}
+				}
+				if changed {
+					if err := tx.SaveStep(s); err != nil {
+						return err
+					}
+				}
+			}
+		} else if current.TaskPromotionStepID == sender.ID && continuation.Status == "pending" {
+			continuation.Instruction = handoffContinuationPrompt
+		}
+		child.ContinuationID = continuation.ID
+		continuation.DependsOn = append(continuation.DependsOn, child.ID)
+		if err := tx.SaveStep(child); err != nil {
+			return err
+		}
+		if err := tx.SaveStep(continuation); err != nil {
+			return err
+		}
+		return tx.AppendEvent(run.ID, sender.ID, sender.AgentID, "task_submitted", child)
+	})
+	if err != nil {
+		return "", err
+	}
+	if limitErr != nil {
+		return "", limitErr
+	}
+	if child.Kind == "relay" {
+		encoded, err := json.Marshal(map[string]any{"task_id": child.ID, "mode": "relay", "status": "accepted", "instruction": "Relay handoff accepted. Finish this invocation now; the target member takes over next with your committed reply and captured sources in its handoff."})
+		return string(encoded), err
+	}
+	encoded, err := json.Marshal(map[string]any{"task_id": child.ID, "continuation_id": child.ContinuationID, "status": "accepted", "instruction": "Submission accepted, not completed. Finish this invocation after any other independent submissions. The platform returns committed results in a new invocation; do not poll or send @ acknowledgements."})
+	return string(encoded), err
+}
+
+func validateContextRefs(tx *store.Tx, run domexec.Run, sender domexec.Step, in handoffInput) error {
+	messages, err := tx.MessagesMetadata(run.ThreadID)
+	if err != nil {
+		return err
+	}
+	sources, err := tx.SourceMetadata(run.ThreadID)
+	if err != nil {
+		return err
+	}
+	artifacts, err := tx.ArtifactsMetadata(run.ThreadID)
+	if err != nil {
+		return err
+	}
+	steps, err := tx.Steps(run.ID)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	workReferenced := in.Mode == "relay" && sender.AgentID != "" && sender.AgentID != in.TargetAgentID
+	for _, ref := range in.ContextRefs {
+		if ref == "" || seen[ref] {
+			return errors.New("context references must be unique and nonempty")
+		}
+		seen[ref] = true
+		valid := false
+		author := ""
+		for _, m := range messages {
+			if m.ID == ref && m.Status == "completed" {
+				valid = true
+				author = m.AgentID
+			}
+		}
+		for _, s := range sources {
+			if s.ID == ref {
+				valid = true
+			}
+		}
+		for _, a := range artifacts {
+			if fmt.Sprintf("%s@%d", a.ID, a.Version) == ref {
+				valid = true
+				for _, s := range steps {
+					if s.ID == a.StepID {
+						author = s.AgentID
+					}
+				}
+				if author == "" {
+					for _, m := range messages {
+						if m.StepID == a.StepID {
+							author = m.AgentID
+							break
+						}
+					}
+				}
+			}
+		}
+		if !valid {
+			return fmt.Errorf("context reference %q is not a committed input in this thread; use the complete message_id from Shared history or get_task, or an exact artifact id@version or captured source ID, not a step ID, shortened ID or prefix", boundedField(ref, 80))
+		}
+		workReferenced = workReferenced || author != ""
+		if isIndependentReviewRole(in.Role) && author == in.TargetAgentID {
+			return fmt.Errorf("independent review cannot cite work authored by the target reviewer; reference only the work under review and omit the target's own replies (offending ref %s)", boundedField(ref, 80))
+		}
+	}
+	if isIndependentReviewRole(in.Role) && !workReferenced {
+		return errors.New("independent review needs exact committed work references")
+	}
+	return nil
+}
+
+func (e *Engine) getTask(ctx context.Context, run domexec.Run, input json.RawMessage) (string, error) {
+	var in struct {
+		TaskID string `json:"task_id"`
+	}
+	if err := registry.Decode(input, &in); err != nil {
+		return "", err
+	}
+	var task, final domexec.Step
+	messages := []domconv.Message{}
+	artifacts := []domconv.Artifact{}
+	messageRefs := []string{}
+	artifactRefs := []domconv.ArtifactRef{}
+	truncated := false
+	err := e.Store.Read(ctx, func(tx *store.Tx) error {
+		steps, err := tx.Steps(run.ID)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(steps, func(s domexec.Step) bool { return s.ID == in.TaskID })
+		if i < 0 {
+			return errors.New("task is outside this run")
+		}
+		task, final = steps[i], steps[i]
+		visited := map[string]bool{final.ID: true}
+		for {
+			next := slices.IndexFunc(steps, func(s domexec.Step) bool {
+				return s.Kind == "continuation" && s.FromStepID == final.ID && !visited[s.ID]
+			})
+			if next < 0 {
+				break
+			}
+			visited[steps[next].ID] = true
+			final = steps[next]
+		}
+		all, err := tx.MessagesMetadata(run.ThreadID)
+		if err != nil {
+			return err
+		}
+		remaining := 24000
+		for _, m := range all {
+			if m.StepID != final.ID || m.Status == "processing" {
+				continue
+			}
+			messageRefs = append(messageRefs, m.ID)
+			preview, err := tx.MessagePreview(m.ID, 6000)
+			if err != nil {
+				return err
+			}
+			size := len(preview.Content)
+			if size > remaining {
+				truncated = true
+				continue
+			}
+			remaining -= size
+			messages = append(messages, preview)
+		}
+		outputs, err := tx.ArtifactsMetadata(run.ThreadID)
+		if err != nil {
+			return err
+		}
+		for _, a := range outputs {
+			if a.StepID != final.ID {
+				continue
+			}
+			artifactRefs = append(artifactRefs, domconv.ArtifactRef{ID: a.ID, Version: a.Version})
+			preview, err := tx.ArtifactPreview(a.ID, a.Version, 6000)
+			if err != nil {
+				return err
+			}
+			size := len(preview.Body)
+			if size > remaining {
+				truncated = true
+				continue
+			}
+			remaining -= size
+			artifacts = append(artifacts, preview)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	result := map[string]any{"task": task, "status": final.Status, "final_step": final, "messages": messages, "message_refs": messageRefs, "artifacts": artifacts, "artifact_refs": artifactRefs}
+	encoded, err := json.Marshal(result)
+	if err == nil && len(encoded) > 60000 {
+		compact := func(step domexec.Step) map[string]any {
+			return map[string]any{"id": step.ID, "agent_id": step.AgentID, "status": step.Status, "role": step.Role, "kind": step.Kind, "error": shortTaskResult(step.Error), "context_refs": step.ContextRefs}
+		}
+		result["task"], result["final_step"] = compact(task), compact(final)
+		result["messages"], result["artifacts"], result["truncated"] = []domconv.Message{}, []domconv.Artifact{}, true
+		encoded, err = json.Marshal(result)
+	}
+	if err == nil && truncated {
+		var generic map[string]any
+		if json.Unmarshal(encoded, &generic) == nil {
+			generic["truncated"] = true
+			if compact, marshalErr := json.Marshal(generic); marshalErr == nil {
+				encoded = compact
+			}
+		}
+	}
+	return string(encoded), err
+}
+
+func (e *Engine) validateMember(tx *store.Tx, run domexec.Run, id string) error {
+	if _, err := tx.Thread(run.ThreadID); err != nil {
+		return err
+	}
+	i := slices.IndexFunc(run.Agents, func(a domws.Agent) bool { return a.ID == id })
+	if i < 0 {
+		return errors.New("member is outside this run roster")
+	}
+	snapshot := run.Agents[i]
+	workspace, err := tx.Workspace(run.WorkspaceID)
+	if err != nil || workspace.Root != run.Workspace.Root || toolfs.ValidateSourceRoot(run.Workspace.Root, e.AllowedRoots) != nil {
+		return errors.New("source directory authorization was revoked or changed")
+	}
+	current, err := tx.WorkspaceAgent(run.WorkspaceID, id)
+	if err != nil || current.Disabled {
+		return errors.New("member became unavailable before dispatch")
+	}
+	// The legacy Agent.Tools / WorkspaceMember.Tools arrays are audit data after
+	// the redesign: they no longer narrow a new execution. Membership and
+	// enablement still gate dispatch above, and the mode/role/grant checks in
+	// the request and admission path remain authoritative.
+	if snapshot.Executor != "" {
+		if e.Runners[snapshot.Executor] == nil && e.Fallback == nil {
+			return errors.New("selected CLI executor is unavailable")
+		}
+	} else if !slices.Contains(e.AllowedModels, snapshot.Model) {
+		return errors.New("model is no longer allowed")
+	}
+	return nil
+}

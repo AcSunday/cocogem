@@ -4,12 +4,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/workflow"
+
 	"os"
 	"path/filepath"
 	"strconv"
@@ -47,7 +49,7 @@ func TestPurgeRollbackReturnsZero(t *testing.T) {
 	if _, err := raw.Exec(`CREATE TRIGGER review_force_rollback BEFORE DELETE ON threads WHEN OLD.id='t2' BEGIN SELECT RAISE(ABORT,'forced rollback'); END`); err != nil {
 		t.Fatal(err)
 	}
-	s := Server{store: db}
+	s := Server{store: db, tasks: tasksvc.New(db, nil)}
 	count, err := s.PurgeExpiredThreads(t.Context())
 	if err == nil {
 		t.Fatal("expected injected transaction failure")
@@ -68,7 +70,7 @@ func TestPurgeRollbackReturnsZero(t *testing.T) {
 }
 
 func TestPurgeAppliesCurrentRetentionToExistingTrash(t *testing.T) {
-	s, db, _, _ := pagingServer(t, workflow.DefaultLimits())
+	s, db, _, _ := pagingServer(t, engine.DefaultLimits())
 	thread, _ := seedThread(t, db)
 	deleted := time.Now().UTC().AddDate(0, 0, -10)
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
@@ -89,7 +91,7 @@ func TestPurgeAppliesCurrentRetentionToExistingTrash(t *testing.T) {
 }
 
 func TestPurgeKeepsActiveRunsThenRemovesExpiredTrash(t *testing.T) {
-	s, db, _, _ := pagingServer(t, workflow.DefaultLimits())
+	s, db, _, _ := pagingServer(t, engine.DefaultLimits())
 	thread, _ := seedThread(t, db)
 	active := domexec.Run{ID: domid.NewID(), WorkspaceID: thread.WorkspaceID, ThreadID: thread.ID, Status: "running", CreatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
@@ -148,7 +150,7 @@ func TestPurgeKeepsActiveRunsThenRemovesExpiredTrash(t *testing.T) {
 // A cleanup candidate scanned before its thread is restored and deleted again
 // must not use the stale expiry to purge the fresh trash entry.
 func TestPurgeSkipsRestoredAndRedeletedThread(t *testing.T) {
-	s, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	s, db, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 	thread, run := seedThread(t, db)
 	step := domexec.Step{ID: domid.NewID(), RunID: run.ID, Status: "failed"}
 	attempt := domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: step.ID, Number: 1, Status: "failed", Process: &domexec.ProcessRef{PID: 2000000000, PGID: 2000000000, Start: "test-process"}}

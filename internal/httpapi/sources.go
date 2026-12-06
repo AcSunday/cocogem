@@ -10,7 +10,7 @@ import (
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"github.com/AcSunday/cocogem/internal/tools"
+	tooldoc "github.com/AcSunday/cocogem/internal/tool/doc"
 	"io"
 	"mime"
 	"net/http"
@@ -85,13 +85,13 @@ func (s *Server) importSource(rw http.ResponseWriter, r *http.Request) {
 		writeError(rw, r, 413, "source_too_large", "资料原件不能超过 8 MiB")
 		return
 	}
-	parsed, supported, parseErr := tools.AdaptDocument(r.Context(), name, content)
+	parsed, supported, parseErr := tooldoc.AdaptDocument(r.Context(), name, content)
 	if !supported && utf8.Valid(content) && !bytes.ContainsRune(content, 0) {
 		parsed = domconv.Source{Kind: "file", MediaType: "text/plain; charset=utf-8", Content: string(content), ParseQuality: "text", ParserVersion: "utf8-v1"}
 		supported = true
 	}
 	if !supported {
-		media := tools.FileMediaType(name, content)
+		media := tooldoc.FileMediaType(name, content)
 		kind := "attachment"
 		if strings.HasPrefix(media, "image/") {
 			kind = "image"
@@ -130,17 +130,7 @@ func (s *Server) importSource(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, err)
 		return
 	}
-	err = s.store.Write(r.Context(), func(tx *store.Tx) error {
-		thread, err := tx.Thread(imported.ThreadID)
-		if err != nil {
-			return err
-		}
-		imported.WorkspaceID = thread.WorkspaceID
-		if err := r.Context().Err(); err != nil {
-			return err
-		}
-		return tx.SaveSourceImport(imported)
-	})
+	imported, err = s.tasks.SaveSourceImport(r.Context(), imported)
 	if errors.Is(err, domid.ErrConflict) {
 		writeError(rw, r, 409, "source_limit", "每个会话最多保留 100 份上传资料，请删除未使用的导入")
 		return
@@ -194,7 +184,7 @@ func (s *Server) sourceOriginal(rw http.ResponseWriter, r *http.Request) {
 	switch mediaType {
 	case "text/csv", "text/tab-separated-values", "application/pdf",
 		"image/png", "image/jpeg", "image/gif", "image/webp",
-		tools.DocxMediaType, tools.XlsxMediaType, tools.PptxMediaType,
+		tooldoc.DocxMediaType, tooldoc.XlsxMediaType, tooldoc.PptxMediaType,
 		"application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint",
 		"application/rtf", "application/vnd.oasis.opendocument.text", "application/xml", "application/webarchive":
 	default:
@@ -214,21 +204,7 @@ func (s *Server) sourceOriginal(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteSourceImport(rw http.ResponseWriter, r *http.Request) {
-	err := s.store.Write(r.Context(), func(tx *store.Tx) error {
-		imported, err := tx.SourceImport(r.PathValue("id"))
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Thread(imported.ThreadID); err != nil {
-			return err
-		}
-		if _, err := tx.Source(imported.ID); err == nil {
-			return &RequestError{409, "source_in_use", "该资料已进入任务证据链，不能删除；历史原件和解析记录会继续保留"}
-		} else if !errors.Is(err, store.ErrNotFound) {
-			return err
-		}
-		return tx.DeleteSourceImport(imported.ID)
-	})
+	err := s.tasks.DeleteSourceImport(r.Context(), r.PathValue("id"))
 	respond(rw, r, DeleteReply{ID: r.PathValue("id")}, err)
 }
 
