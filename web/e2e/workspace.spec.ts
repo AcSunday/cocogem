@@ -131,7 +131,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   const settingsDialog = page.getByRole("dialog", { name: "设置" });
   await settingsDialog.getByRole("tab", { name: "成员" }).click();
   await settingsDialog
-    .getByRole("button", { name: /布偶猫.*@ragdoll/ })
+    .getByRole("button", { name: /煤球.*@ragdoll/ })
     .click();
   await settingsDialog.getByLabel("别名（用逗号分隔）").fill("布布");
   await settingsDialog.getByRole("button", { name: "保存成员" }).click();
@@ -511,7 +511,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     .uncheck();
   await expect(
     page.getByRole("combobox", { name: "协调者", exact: true }),
-  ).toHaveText(/布偶猫/);
+  ).toHaveText(/煤球/);
   const threadSaved = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
@@ -647,7 +647,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await settingsDialog.getByRole("tab", { name: "成员" }).click();
   await settingsDialog
-    .getByRole("button", { name: /布偶猫.*@ragdoll/ })
+    .getByRole("button", { name: /煤球.*@ragdoll/ })
     .click();
   await settingsDialog.getByLabel("显示名").fill("新布偶猫");
   await settingsDialog.getByRole("button", { name: "保存成员" }).click();

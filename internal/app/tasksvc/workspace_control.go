@@ -45,6 +45,7 @@ type defaultMemberSpec struct {
 	displayName string
 	handle      string
 	avatar      string
+	aliases     []string
 	executor    string
 	role        string
 }
@@ -53,9 +54,10 @@ type defaultMemberSpec struct {
 // index 2 so thread defaults keep selecting it as the fallback coordinator.
 var defaultMembers = []defaultMemberSpec{
 	{
-		displayName: "布偶猫",
+		displayName: "煤球",
 		handle:      "ragdoll",
 		avatar:      "cat:ragdoll",
+		aliases:     []string{"布偶猫"},
 		executor:    "claude",
 		role:        "负责深度调研、架构设计与高难度方案规划，理清约束、证据与取舍；局部明确的小改动不必介入。",
 	},
@@ -104,12 +106,16 @@ func InitializeMembersInTx(tx *store.Tx, workspaceID string, executors []Executo
 			}
 		}
 		for i, spec := range defaultMembers {
+			aliases := []string{}
+			if len(spec.aliases) > 0 {
+				aliases = slices.Clone(spec.aliases)
+			}
 			agent := domws.Agent{
 				ID:              domid.NewID(),
 				DisplayName:     spec.displayName,
 				Handle:          spec.handle,
 				Avatar:          spec.avatar,
-				Aliases:         []string{},
+				Aliases:         aliases,
 				RoleDescription: spec.role,
 				Model:           "default",
 				Revision:        1,
