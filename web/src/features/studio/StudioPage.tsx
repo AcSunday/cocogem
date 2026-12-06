@@ -22,27 +22,15 @@ import {
 import { permissionPrompt } from "../permissions/PermissionQueue";
 import { Select } from "../../components/ui/Select";
 import { StudioCommand } from "./StudioCommand";
-import {
-  STUDIO_PET_EMOTES,
-  QUICK_SPOTS,
-  StudioScene,
-  poseDescription,
-  stateKind,
-  stateLabel,
-  useStudioCats,
-  type Spot,
-} from "./StudioScene";
+import { StudioScene } from "./StudioScene";
+import { getStudioLayout, type Spot } from "./studioLayout";
+import { poseDescription, stateKind, stateLabel } from "./studioState";
+import { useStudioCats } from "./useStudioCats";
+import { useStudioReactions } from "./useStudioReactions";
 
 const cx = scoped(base, controls, studio);
 
-type Emote = { id: number; text: string };
 type Permission = StudioSnapshot["pending_permissions"][number];
-
-function without<T>(record: Record<string, T>, key: string) {
-  const copy = { ...record };
-  delete copy[key];
-  return copy;
-}
 
 export function StudioPage({
   workspaces,
@@ -70,13 +58,12 @@ export function StudioPage({
   const [commandError, setCommandError] = useState("");
   const [sending, setSending] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
-  const [reacting, setReacting] = useState<Record<string, number>>({});
-  const [emotes, setEmotes] = useState<Record<string, Emote>>({});
   const [reducedMotion, setReducedMotion] = useState(
     () =>
       window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false,
   );
-  const emoteSeq = useRef(1);
+  const { reactions, petAgent, showActionEmote, resetReactions } =
+    useStudioReactions(lang);
   const loadGeneration = useRef(0);
   const loadBusy = useRef(false);
   const dispatching = useRef(false);
@@ -113,20 +100,25 @@ export function StudioPage({
         : { ...agent, state: "idle", station: "idle", activity_summary: "" },
     );
   }, [snapshot, focusedThreadID]);
-  const { placed, sendTo, reset } = useStudioCats(visibleAgents, reducedMotion);
+  const { placed, dustPuffs, expanded, sendTo, reset } = useStudioCats(
+    visibleAgents,
+    reducedMotion,
+  );
+  const { quickSpots } = getStudioLayout(expanded);
 
   useEffect(() => {
     setFocusedThreadID("");
     setSelectedAgentID("");
     setSelectedArtifact(null);
     setApproval(undefined);
+    resetReactions();
     reset();
     void load(false);
     return () => {
       loadGeneration.current++;
       loadBusy.current = false;
     };
-  }, [load, reset]);
+  }, [load, reset, resetReactions]);
 
   useEffect(() => {
     if (!workspaceID) return;
@@ -180,34 +172,14 @@ export function StudioPage({
     (agent) => stateKind(agent.state) === "active",
   ).length;
 
-  const react = useCallback(
-    (agentID: string, custom?: string) => {
-      const seq = emoteSeq.current++;
-      const pool = STUDIO_PET_EMOTES[lang === "en" ? "en" : "zh"];
-      const text = custom ?? pool[seq % pool.length];
-      setReacting((cur) => ({ ...cur, [agentID]: seq }));
-      setEmotes((cur) => ({ ...cur, [agentID]: { id: seq, text } }));
-      window.setTimeout(
-        () => setReacting((cur) => (cur[agentID] === seq ? without(cur, agentID) : cur)),
-        600,
-      );
-      window.setTimeout(
-        () => setEmotes((cur) => (cur[agentID]?.id === seq ? without(cur, agentID) : cur)),
-        1400,
-      );
-    },
-    [lang],
-  );
-
   const pick = (agentID: string) => {
     setSelectedArtifact(null);
     setSelectedAgentID(agentID);
     setPanelOpen(true);
-    react(agentID);
+    petAgent(agentID);
   };
 
-  // A click on open floor sends the selected idle cat (or the first one) there.
-  const onFloor = (spot: Spot) => {
+  const onSpotSelect = (spot: Spot) => {
     const cat =
       selectedAgent && stateKind(selectedAgent.state) === "idle"
         ? selectedAgent
@@ -257,7 +229,10 @@ export function StudioPage({
 
   const pill =
     visiblePermissions.length > 0
-      ? t(`${visiblePermissions.length} 项待审批`, `${visiblePermissions.length} pending`)
+      ? t(
+          `${visiblePermissions.length} 项待审批`,
+          `${visiblePermissions.length} pending`,
+        )
       : activeCount > 0
         ? t(`${activeCount} 只猫猫协作中`, `${activeCount} active`)
         : loading
@@ -273,7 +248,9 @@ export function StudioPage({
           <span className={cx("studio-brand-crumb")}>
             <strong>Cocogem</strong>
             <span className={cx("studio-brand-sep")}>/</span>
-            <span className={cx("studio-brand-sub")}>{t("猫猫研发室", "Studio")}</span>
+            <span className={cx("studio-brand-sub")}>
+              {t("猫猫研发室", "Studio")}
+            </span>
           </span>
           {workspaces.length > 1 && (
             <Select
@@ -320,7 +297,9 @@ export function StudioPage({
         <div className={cx("studio-topbar-right")}>
           <span className={cx("studio-live-pill")} role="status">
             <span
-              className={cx(`studio-live-dot ${visiblePermissions.length > 0 || error ? "warn" : ""}`)}
+              className={cx(
+                `studio-live-dot ${visiblePermissions.length > 0 || error ? "warn" : ""}`,
+              )}
               aria-hidden="true"
             />
             {pill}
@@ -338,7 +317,11 @@ export function StudioPage({
           <button
             type="button"
             className={cx("studio-top-icon")}
-            aria-label={panelOpen ? t("收起研发室浮窗", "Hide studio overlay") : t("展开研发室浮窗", "Show studio overlay")}
+            aria-label={
+              panelOpen
+                ? t("收起研发室浮窗", "Hide studio overlay")
+                : t("展开研发室浮窗", "Show studio overlay")
+            }
             aria-expanded={panelOpen}
             onClick={() => setPanelOpen((open) => !open)}
           >
@@ -353,7 +336,11 @@ export function StudioPage({
         </p>
       )}
 
-      <div className={cx("studio-viewport")} data-testid="studio-viewport" data-panel-open={panelOpen}>
+      <div
+        className={cx("studio-viewport")}
+        data-testid="studio-viewport"
+        data-panel-open={panelOpen}
+      >
         <div
           className={cx("studio-scene-scroll")}
           data-testid="studio-scene-scroll"
@@ -362,7 +349,10 @@ export function StudioPage({
           tabIndex={0}
         >
           <StudioScene
+            key={workspaceID}
             cats={placed}
+            dustPuffs={dustPuffs}
+            expanded={expanded}
             relays={visibleRelays}
             artifacts={visibleArtifacts}
             permission={visiblePermissions[0]}
@@ -370,8 +360,7 @@ export function StudioPage({
             selectedAgentID={selectedAgentID}
             selectedArtifactID={selectedArtifact?.id ?? ""}
             reducedMotion={reducedMotion}
-            emotes={emotes}
-            reacting={reacting}
+            reactions={reactions}
             onSelectAgent={pick}
             onSelectArtifact={(artifact) => {
               setSelectedAgentID("");
@@ -379,18 +368,22 @@ export function StudioPage({
               setPanelOpen(true);
             }}
             onReviewPermission={setApproval}
-            onFloor={onFloor}
+            onSpotSelect={onSpotSelect}
           />
         </div>
 
         {panelOpen && (
-          <aside className={cx("studio-overlay-rail")} data-testid="studio-overlay-rail">
+          <aside
+            className={cx("studio-overlay-rail")}
+            data-testid="studio-overlay-rail"
+          >
             <section className={cx("studio-card")}>
               <div className={cx("studio-card-head")}>
                 <h3>{t("研发室成员", "Crew")}</h3>
-                <span className={cx("studio-card-sub")}>{visibleAgents.length}</span>
+                <span className={cx("studio-card-sub")}>
+                  {visibleAgents.length}
+                </span>
               </div>
-              {/* SECTION: crew-list (skeleton; replaced with avatar rows) */}
               <div className={cx("studio-crew-list")}>
                 {visibleAgents.map((agent) => (
                   <button
@@ -402,12 +395,24 @@ export function StudioPage({
                   >
                     <Avatar
                       name={agent.display_name}
-                      avatar={agent.avatar || resolveStudioCat(agent.avatar, agent.handle || agent.display_name).value}
+                      avatar={
+                        agent.avatar ||
+                        resolveStudioCat(
+                          agent.avatar,
+                          agent.handle || agent.display_name,
+                        ).value
+                      }
                       executor={agent.executor}
                     />
                     <span className={cx("studio-crew-info")}>
-                      <span className={cx("studio-crew-name")}>{agent.display_name}</span>
-                      <span className={cx(`studio-state-tag ${stateKind(agent.state)}`)}>
+                      <span className={cx("studio-crew-name")}>
+                        {agent.display_name}
+                      </span>
+                      <span
+                        className={cx(
+                          `studio-state-tag ${stateKind(agent.state)}`,
+                        )}
+                      >
                         {stateLabel(agent.state)}
                       </span>
                     </span>
@@ -458,26 +463,50 @@ export function StudioPage({
                 </div>
                 <div className={cx("studio-inspector-meta")}>
                   <span className={cx("studio-inspector-sub")}>
-                    @{selectedAgent.handle} · {selectedAgent.executor || "default"} /{" "}
+                    @{selectedAgent.handle} ·{" "}
+                    {selectedAgent.executor || "default"} /{" "}
                     {selectedAgent.model}
                   </span>
                   <p className={cx("studio-inspector-summary")}>
                     {selectedAgent.activity_summary ||
                       poseDescription(
                         placed.find(
-                          (item) => item.agent.agent_id === selectedAgent.agent_id,
+                          (item) =>
+                            item.agent.agent_id === selectedAgent.agent_id,
                         )?.motion.pose,
                       )}
                   </p>
-                  {stateKind(selectedAgent.state) === "idle" && (
-                    <div className={cx("studio-action-chips")}>
-                      {(
+                  <div className={cx("studio-action-chips")}>
+                    <button
+                      type="button"
+                      className={cx("studio-action-chip")}
+                      onClick={() => petAgent(selectedAgent.agent_id)}
+                    >
+                      {t("摸一摸", "Pet")}
+                    </button>
+                    {stateKind(selectedAgent.state) === "idle" &&
+                      (
                         [
-                          { kind: "pet", label: t("摸一摸", "Pet") },
-                          { kind: "work", label: t("去办公", "Desk"), emote: "</>" },
-                          { kind: "board", label: t("画白板", "Board"), emote: "💡" },
-                          { kind: "play", label: t("玩毛线", "Play"), emote: "🧶 ♪" },
-                          { kind: "nap", label: t("打个盹", "Nap"), emote: "Zzz..." },
+                          {
+                            kind: "work",
+                            label: t("去办公", "Desk"),
+                            emote: "</>",
+                          },
+                          {
+                            kind: "board",
+                            label: t("画白板", "Board"),
+                            emote: "💡",
+                          },
+                          {
+                            kind: "play",
+                            label: t("玩毛线", "Play"),
+                            emote: "🧶 ♪",
+                          },
+                          {
+                            kind: "nap",
+                            label: t("打个盹", "Nap"),
+                            emote: "Zzz...",
+                          },
                         ] as const
                       ).map((action) => (
                         <button
@@ -485,19 +514,20 @@ export function StudioPage({
                           type="button"
                           className={cx("studio-action-chip")}
                           onClick={() => {
-                            if (action.kind === "pet") {
-                              react(selectedAgent.agent_id);
-                              return;
-                            }
-                            sendTo(selectedAgent.agent_id, QUICK_SPOTS[action.kind]);
-                            react(selectedAgent.agent_id, action.emote);
+                            sendTo(
+                              selectedAgent.agent_id,
+                              quickSpots[action.kind],
+                            );
+                            showActionEmote(
+                              selectedAgent.agent_id,
+                              action.emote,
+                            );
                           }}
                         >
                           {action.label}
                         </button>
                       ))}
-                    </div>
-                  )}
+                  </div>
                   {selectedAgent.thread_id && (
                     <button
                       type="button"
@@ -529,12 +559,19 @@ export function StudioPage({
       </div>
 
       {approval && (
-        <Modal title={t("门禁审批", "Permission request")} close={() => setApproval(undefined)}>
+        <Modal
+          title={t("门禁审批", "Permission request")}
+          close={() => setApproval(undefined)}
+        >
           <PermissionDecision
             prompt={permissionPrompt(approval.request)}
             request={approval.request}
             onDecide={async (decision, grantScope) => {
-              await submitPermissionDecision(approval.request, decision, grantScope);
+              await submitPermissionDecision(
+                approval.request,
+                decision,
+                grantScope,
+              );
               setSnapshot(
                 (current) =>
                   current && {

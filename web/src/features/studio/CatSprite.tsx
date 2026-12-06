@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 import portraitBlack from "../../assets/cats/portrait-black.png";
 import portraitBritish from "../../assets/cats/portrait-british.png";
 import portraitCalico from "../../assets/cats/portrait-calico.png";
@@ -27,7 +29,7 @@ import {
   type CatPreset,
 } from "../../lib/cats";
 
-const PORTRAIT_MAP: Record<CatBreedId, string> = {
+const PORTRAIT_MAP = {
   ragdoll: portraitRagdoll,
   siamese: portraitSiamese,
   maine: portraitMaine,
@@ -38,10 +40,9 @@ const PORTRAIT_MAP: Record<CatBreedId, string> = {
   british: portraitBritish,
   silver: portraitSilver,
   black: portraitBlack,
-};
+} satisfies Record<CatBreedId, string>;
 
-/** 5-frame horizontal sprite strips: [0: walk, 1: work, 2: board, 3: nap, 4: play]. */
-const SHEET_MAP: Record<CatBreedId, string> = {
+const SHEET_MAP = {
   ragdoll: sheetRagdoll,
   siamese: sheetSiamese,
   maine: sheetMaine,
@@ -52,22 +53,122 @@ const SHEET_MAP: Record<CatBreedId, string> = {
   british: sheetBritish,
   silver: sheetSilver,
   black: sheetBlack,
-};
+} satisfies Record<CatBreedId, string>;
 
-export type CatPose = "walk" | "work" | "board" | "nap" | "play";
+const SHEET_FRAME_COUNT = 15;
+const SHEET_FRAME_PX = 144;
+const SHEET_WIDTH_PX = SHEET_FRAME_COUNT * SHEET_FRAME_PX;
 
-const POSE_FRAME_INDEX: Record<CatPose, number> = {
-  walk: 0,
-  work: 1,
-  board: 2,
-  nap: 3,
-  play: 4,
-};
+export type CatPose =
+  | "walk"
+  | "jump"
+  | "work"
+  | "board"
+  | "alert"
+  | "nap"
+  | "play"
+  | "happy";
 
-/**
- * High-craft 32-bit pixel-art portrait of one of Cocogem's 10 built-in cat
- * breeds. Shared across member avatars, picker cards and Studio crew rows.
- */
+interface PoseAnimation {
+  readonly frames: readonly [number, ...number[]];
+  readonly intervalMs: number;
+  readonly idleIntervalMs?: number;
+}
+
+const POSE_ANIMATIONS = {
+  walk: { frames: [0, 1, 2, 3], intervalMs: 140 },
+  jump: { frames: [4], intervalMs: 0 },
+  work: { frames: [5, 6], intervalMs: 280, idleIntervalMs: 620 },
+  board: { frames: [7, 8], intervalMs: 460 },
+  alert: { frames: [9], intervalMs: 0 },
+  nap: { frames: [10, 11], intervalMs: 1350 },
+  play: { frames: [12, 13], intervalMs: 320 },
+  happy: { frames: [14], intervalMs: 0 },
+} satisfies Record<CatPose, PoseAnimation>;
+
+function resolveCatPreset(preset: CatPreset | string): CatPreset {
+  return typeof preset === "string"
+    ? (getCatPreset(preset) ?? CAT_PRESETS[0])
+    : preset;
+}
+
+type ClockListener = (nowMs: number) => void;
+
+const clockListeners = new Set<ClockListener>();
+let clockRafId: number | null = null;
+
+function tickClock(nowMs: number) {
+  clockRafId = null;
+  for (const listener of clockListeners) {
+    listener(nowMs);
+  }
+  if (clockListeners.size > 0) {
+    clockRafId = window.requestAnimationFrame(tickClock);
+  }
+}
+
+function subscribeClock(listener: ClockListener): () => void {
+  clockListeners.add(listener);
+  if (clockRafId === null) {
+    clockRafId = window.requestAnimationFrame(tickClock);
+  }
+  return () => {
+    clockListeners.delete(listener);
+    if (clockListeners.size === 0 && clockRafId !== null) {
+      window.cancelAnimationFrame(clockRafId);
+      clockRafId = null;
+    }
+  };
+}
+
+function poseIntervalMs(pose: CatPose, active: boolean): number {
+  const anim: PoseAnimation = POSE_ANIMATIONS[pose];
+  if (!active && anim.idleIntervalMs !== undefined) {
+    return anim.idleIntervalMs;
+  }
+  return anim.intervalMs;
+}
+
+function usePoseFrameIndex(options: {
+  pose: CatPose;
+  active?: boolean;
+  reducedMotion?: boolean;
+  phaseOffsetMs?: number;
+}): number {
+  const {
+    pose,
+    active = true,
+    reducedMotion = false,
+    phaseOffsetMs = 0,
+  } = options;
+  const anim = POSE_ANIMATIONS[pose];
+  const intervalMs = poseIntervalMs(pose, active);
+  const animated = !reducedMotion && anim.frames.length > 1 && intervalMs > 0;
+  const [state, setState] = useState<{ pose: CatPose; frame: number }>({
+    pose,
+    frame: anim.frames[0],
+  });
+
+  useEffect(() => {
+    if (!animated) return;
+    return subscribeClock((nowMs) => {
+      const idx =
+        Math.floor((nowMs + phaseOffsetMs) / intervalMs) % anim.frames.length;
+      const nextFrame = anim.frames[idx] ?? anim.frames[0];
+      setState((current) =>
+        current.pose === pose && current.frame === nextFrame
+          ? current
+          : { pose, frame: nextFrame },
+      );
+    });
+  }, [animated, anim, intervalMs, phaseOffsetMs, pose]);
+
+  if (!animated || state.pose !== pose) {
+    return anim.frames[0];
+  }
+  return state.frame;
+}
+
 export function CatPortrait({
   preset,
   size = 36,
@@ -77,10 +178,7 @@ export function CatPortrait({
   size?: number;
   className?: string;
 }) {
-  const cat =
-    typeof preset === "string"
-      ? (getCatPreset(preset) ?? CAT_PRESETS[0])
-      : preset;
+  const cat = resolveCatPreset(preset);
   return (
     <img
       src={PORTRAIT_MAP[cat.id]}
@@ -103,35 +201,38 @@ export function CatPortrait({
   );
 }
 
-/**
- * High-craft 32-bit multi-pose isometric pixel-art cat sprite rendered inside
- * the Pixel Cat R&D Studio. Switches instantaneously across 5 distinct poses
- * (walk, seated work, whiteboard drawing, curled nap, yarn play) from a single
- * preloaded 5-frame sprite strip per breed.
- */
 export function CatCharacter({
   preset,
   pose = "walk",
   flip = false,
+  active = true,
+  reducedMotion = false,
+  phaseOffsetMs = 0,
   size = 92,
   className,
 }: {
-  preset: CatPreset | string;
+  preset: CatPreset;
   pose?: CatPose;
   flip?: boolean;
+  active?: boolean;
+  reducedMotion?: boolean;
+  phaseOffsetMs?: number;
   size?: number | string;
   className?: string;
 }) {
-  const cat =
-    typeof preset === "string"
-      ? (getCatPreset(preset) ?? CAT_PRESETS[0])
-      : preset;
-  const frameIndex = POSE_FRAME_INDEX[pose] ?? 0;
+  const cat = preset;
+  const frameIndex = usePoseFrameIndex({
+    pose,
+    active,
+    reducedMotion,
+    phaseOffsetMs,
+  });
 
   return (
     <span
       className={className}
       data-pose={pose}
+      data-frame={frameIndex}
       style={{
         position: "relative",
         display: "inline-block",
@@ -143,18 +244,18 @@ export function CatCharacter({
     >
       <img
         src={SHEET_MAP[cat.id]}
-        width={720}
-        height={144}
+        width={SHEET_WIDTH_PX}
+        height={SHEET_FRAME_PX}
         alt=""
         aria-hidden="true"
         draggable={false}
         style={{
           display: "block",
-          width: "500%",
+          width: `${SHEET_FRAME_COUNT * 100}%`,
           height: "100%",
           maxWidth: "none",
           imageRendering: "pixelated",
-          transform: `translateX(-${frameIndex * 20}%)`,
+          transform: `translateX(-${(frameIndex * 100) / SHEET_FRAME_COUNT}%)`,
         }}
       />
     </span>
