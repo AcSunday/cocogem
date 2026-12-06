@@ -29,10 +29,10 @@ export const CAT_PRESETS: readonly CatPreset[] = [
   {
     id: "ragdoll",
     value: "cat:ragdoll",
-    zhName: "布偶猫",
-    enName: "Ragdoll",
-    zhTag: "蓝眼双色",
-    enTag: "Blue-eyed",
+    zhName: "煤球",
+    enName: "Meiqiu",
+    zhTag: "海豹手套布偶",
+    enTag: "Seal Mitted",
     bg: "#1d2738",
   },
   {
@@ -147,7 +147,13 @@ export function resolveStudioCat(
   const exact = getCatPreset(avatar);
   if (exact) return exact;
   const text = (hint ?? "").toLowerCase();
-  if (text.includes("ragdoll") || text.includes("布偶")) return CAT_PRESETS[0];
+  if (
+    text.includes("煤球") ||
+    text.includes("meiqiu") ||
+    text.includes("ragdoll") ||
+    text.includes("布偶")
+  )
+    return CAT_PRESETS[0];
   if (text.includes("siamese") || text.includes("暹罗")) return CAT_PRESETS[1];
   if (text.includes("maine") || text.includes("缅因")) return CAT_PRESETS[2];
   if (text.includes("orange") || text.includes("橘")) return CAT_PRESETS[3];

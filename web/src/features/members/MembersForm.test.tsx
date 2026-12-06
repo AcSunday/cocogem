@@ -901,7 +901,7 @@ it("offers 10 built-in cats, disables already-used breeds and auto-selects an un
   expect(options).toHaveLength(10);
 
   // Used breeds are disabled with owner labels.
-  expect(within(picker).getByRole("button", { name: /布偶猫.*布偶猫/ })).toBeDisabled();
+  expect(within(picker).getByRole("button", { name: /煤球.*布偶猫/ })).toBeDisabled();
   expect(within(picker).getByRole("button", { name: /缅因猫.*缅因猫/ })).toBeDisabled();
   expect(within(picker).getByRole("button", { name: /橘猫.*橘猫/ })).toBeDisabled();
 

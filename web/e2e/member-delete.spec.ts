@@ -29,14 +29,14 @@ test("deletes a member only after an icon-only confirmation", async ({ page }, t
   const settings = page.getByRole("dialog", { name: "设置" });
   await settings.getByRole("tab", { name: "成员", exact: true }).click();
   const remove = settings.getByRole("button", {
-    name: "删除成员 布偶猫",
+    name: "删除成员 煤球",
     exact: true,
   });
   await expect(remove).toBeVisible();
   expect(await remove.evaluate((node) => node.textContent)).toBe("");
   await remove.click();
   const confirm = page.getByRole("dialog", { name: "删除成员" });
-  await expect(confirm).toContainText("布偶猫");
+  await expect(confirm).toContainText("煤球");
   await expect(confirm).toContainText("无法撤销");
   await page.screenshot({ path: testInfo.outputPath("member-delete.png") });
   await confirm.getByRole("button", { name: "取消" }).click();
