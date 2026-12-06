@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AcSunday/cocogem/internal/model"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
@@ -190,7 +191,7 @@ func Execute(ctx context.Context, name string, raw json.RawMessage, scope Scope)
 						candidate = filepath.Join(base, candidate)
 					}
 				}
-				if resolved, err := resolveApprovedPath(candidate); err == nil {
+				if resolved, err := pathscope.ResolvePhysicalStrict(candidate); err == nil {
 					if info, statErr := os.Lstat(resolved); statErr == nil {
 						if info.IsDir() {
 							scope.Root = resolved
@@ -585,7 +586,7 @@ func rebindApprovedTarget(name string, raw *json.RawMessage, scope *Scope) bool 
 		}
 		path = filepath.Join(base, path)
 	}
-	resolved, err := resolveApprovedPath(path)
+	resolved, err := pathscope.ResolvePhysicalStrict(path)
 	if err != nil {
 		return false
 	}
@@ -606,7 +607,7 @@ func rebindApprovedTarget(name string, raw *json.RawMessage, scope *Scope) bool 
 		} else {
 			continue
 		}
-		if DeniedPath(local) {
+		if pathscope.DeniedPath(local) {
 			if !exactApproved {
 				return false
 			}
@@ -622,29 +623,4 @@ func rebindApprovedTarget(name string, raw *json.RawMessage, scope *Scope) bool 
 		return true
 	}
 	return false
-}
-
-// resolveApprovedPath resolves a path to its real location, following symlinks on
-// the deepest existing ancestor so a not-yet-created child cannot hide an escape.
-func resolveApprovedPath(path string) (string, error) {
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
-	}
-	if resolved, err := filepath.EvalSymlinks(absolute); err == nil {
-		return resolved, nil
-	}
-	remaining := []string{}
-	current := filepath.Clean(absolute)
-	for {
-		parent := filepath.Dir(current)
-		if parent == current {
-			return "", errors.New("path cannot be resolved")
-		}
-		remaining = append([]string{filepath.Base(current)}, remaining...)
-		if resolved, err := filepath.EvalSymlinks(parent); err == nil {
-			return filepath.Join(append([]string{resolved}, remaining...)...), nil
-		}
-		current = parent
-	}
 }

@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
@@ -160,7 +161,7 @@ func ViewImage(ctx context.Context, scope Scope, path string) (string, error) {
 				}
 			}
 		}
-		if resolved, err := resolveApprovedPath(candidate); err == nil {
+		if resolved, err := pathscope.ResolvePhysicalStrict(candidate); err == nil {
 			if data, readErr := ReadBinary(ctx, filepath.Dir(resolved), filepath.Base(resolved), 8<<20); readErr == nil {
 				if _, imgErr := ImageContent(data, ""); imgErr != nil {
 					return "", imgErr

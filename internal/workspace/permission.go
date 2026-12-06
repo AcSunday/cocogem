@@ -1,8 +1,6 @@
 package workspace
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -140,78 +138,6 @@ type ToolInvocationAdmission struct {
 	SettledAt           string `json:"settled_at,omitempty"`
 }
 
-// NormalizeScope produces the host-owned scope string for one candidate path.
-// The result is compared literally, so it must be the resolved real path (no
-// relative segments and no symlink). A relative target resolves against root,
-// never the server's process working directory. When the target does not exist,
-// the deepest existing ancestor is resolved (following its symlinks) and the
-// missing segments are appended, so `root/link/newdir/file` cannot keep a
-// lexical prefix that hides an escape. An empty root or path yields "".
-func NormalizeScope(root, target string) string {
-	if root == "" || target == "" {
-		return ""
-	}
-	resolvedRoot := resolveScopePath(root)
-	if resolvedRoot == "" {
-		return ""
-	}
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(resolvedRoot, target)
-	}
-	resolvedTarget := resolveScopePath(target)
-	if resolvedTarget == "" {
-		return ""
-	}
-	return filepath.Clean(resolvedTarget)
-}
-
-// resolveScopePath resolves a path to its real location, following symlinks on
-// the deepest existing ancestor and keeping the trailing segments that do not
-// exist yet. It never returns a partially lexical path that silently drops a
-// symlinked component.
-func resolveScopePath(path string) string {
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return ""
-	}
-	if resolved, err := filepath.EvalSymlinks(absolute); err == nil {
-		return filepath.Clean(resolved)
-	}
-	// Walk up to the deepest existing ancestor, resolve it, then re-append the
-	// missing segments in order.
-	remaining := []string{}
-	current := filepath.Clean(absolute)
-	for {
-		parent := filepath.Dir(current)
-		if parent == current {
-			// Reached the filesystem root without an existing ancestor: the path
-			// cannot be resolved safely.
-			return ""
-		}
-		remaining = append([]string{filepath.Base(current)}, remaining...)
-		if resolved, err := filepath.EvalSymlinks(parent); err == nil {
-			return filepath.Clean(filepath.Join(append([]string{resolved}, remaining...)...))
-		}
-		current = parent
-	}
-}
-
-// ScopeContains reports whether target is the root itself or below it. It works
-// on already normalized scopes; a string prefix is never sufficient.
-func ScopeContains(root, target string) bool {
-	if root == "" || target == "" {
-		return false
-	}
-	if root == target {
-		return true
-	}
-	rel, err := filepath.Rel(root, target)
-	if err != nil {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
 // ActionForNativeTool maps a CLI-owned tool name to the capability action used
 // in requests and grants.
 func ActionForNativeTool(name string) string {
@@ -248,33 +174,4 @@ func ActionLevel(action string) int {
 func GrantCoversAction(granted, requested string) bool {
 	grantedLevel, requestedLevel := ActionLevel(granted), ActionLevel(requested)
 	return grantedLevel > 0 && requestedLevel > 0 && grantedLevel >= requestedLevel
-}
-
-// BroadDirectoryScopes are roots a directory grant must never name: a click on
-// "the containing directory" is only meaningful for a bounded subtree.
-// Bounded subdirectories under /tmp (e.g. /tmp/ext-dir) are allowed.
-func BroadDirectoryScope(path string) bool {
-	if path == "" || path == "/" {
-		return true
-	}
-	cleaned := filepath.Clean(path)
-	if cleaned == "/" || cleaned == "/tmp" || cleaned == "/private/tmp" || cleaned == "/Users" || cleaned == "/home" {
-		return true
-	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		cleanHome := filepath.Clean(home)
-		if resolved, err := filepath.EvalSymlinks(cleanHome); err == nil {
-			cleanHome = filepath.Clean(resolved)
-		}
-		if cleaned == cleanHome || cleaned == filepath.Clean(home) {
-			return true
-		}
-	}
-	// A first-level directory under /, /Users or /home is a system root or whole
-	// user home, which is too broad; a bounded /tmp/<dir> subtree is permitted.
-	parent := filepath.Dir(cleaned)
-	if parent == "/" || parent == "/Users" || parent == "/home" {
-		return true
-	}
-	return false
 }

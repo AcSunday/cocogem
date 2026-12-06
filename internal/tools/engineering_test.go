@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
@@ -131,12 +132,12 @@ func TestWriteFileRejectsUnwritableDirectory(t *testing.T) {
 
 func TestSensitivePathIsNarrowerThanReadDeniedPath(t *testing.T) {
 	for _, path := range []string{".env", ".env.local", "sub/.git/config", "keys/server.key", "id_rsa", ".cocogem/x", "app.sqlite"} {
-		if !SensitivePath(path) {
+		if !pathscope.SensitivePath(path) {
 			t.Fatalf("%s should be sensitive", path)
 		}
 	}
 	for _, path := range []string{"node_modules/pkg/index.js", "dist/app.js", "calc.go"} {
-		if SensitivePath(path) {
+		if pathscope.SensitivePath(path) {
 			t.Fatalf("%s should remain testable", path)
 		}
 	}
@@ -146,17 +147,17 @@ func TestSensitivePathIsNarrowerThanReadDeniedPath(t *testing.T) {
 // from the OS test sandbox; only build/dependency directories may differ.
 func TestDeniedAndSensitivePathPoliciesStayConsistent(t *testing.T) {
 	for _, path := range []string{".env", ".env.local", "sub/.git/config", "secrets/x", "keys/server.key", "id_rsa", "app.sqlite", ".git-credentials", ".cocogem/x", ".ssh/id_ed25519"} {
-		if !SensitivePath(path) || !DeniedPath(path) {
+		if !pathscope.SensitivePath(path) || !pathscope.DeniedPath(path) {
 			t.Fatalf("secret %s must be both sensitive and denied", path)
 		}
 	}
 	for _, path := range []string{"node_modules/pkg/index.js", "dist/app.js", "build/out"} {
-		if SensitivePath(path) || !DeniedPath(path) {
+		if pathscope.SensitivePath(path) || !pathscope.DeniedPath(path) {
 			t.Fatalf("%s should be tool-denied but test-visible", path)
 		}
 	}
 	for _, path := range []string{"calc.go", "src/main.go"} {
-		if SensitivePath(path) || DeniedPath(path) {
+		if pathscope.SensitivePath(path) || pathscope.DeniedPath(path) {
 			t.Fatalf("%s should be allowed", path)
 		}
 	}

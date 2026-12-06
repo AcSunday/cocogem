@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/skills"
 	"github.com/AcSunday/cocogem/internal/workflow"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
@@ -59,7 +58,7 @@ func (s *Server) system(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.mu.Unlock()
-	writeJSON(rw, 200, SystemInfo{Models: append([]string{}, s.config.Models...), Roots: append([]string{}, s.config.Roots...), ModelStatus: state(s.modelConfigured(executorCopy)), SearchStatus: state(s.config.SearchConfigured), SearchProvider: s.config.SearchProvider, Verified: verified, CSRFToken: session.csrf, Limits: limits, Executors: executorCopy, Skills: skills.List()})
+	writeJSON(rw, 200, SystemInfo{Models: append([]string{}, s.config.Models...), Roots: append([]string{}, s.config.Roots...), ModelStatus: state(s.modelConfigured(executorCopy)), SearchStatus: state(s.config.SearchConfigured), SearchProvider: s.config.SearchProvider, Verified: verified, CSRFToken: session.csrf, Limits: limits, Executors: executorCopy, Skills: s.skills.List()})
 }
 
 func (s *Server) refreshExecutors(ctx context.Context) []ExecutorInfo {

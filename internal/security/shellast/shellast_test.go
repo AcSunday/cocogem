@@ -1,4 +1,4 @@
-package nativecli
+package shellast
 
 import (
 	"os"
@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// TestShellASTIgnoresClassicFalsePositives is the A10 parser regression: a
-// device redirect, a jq fallback operator and an awk regex are not path
-// arguments, so they must never become approval scopes.
 func TestShellASTIgnoresClassicFalsePositives(t *testing.T) {
 	root := t.TempDir()
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
@@ -48,11 +45,11 @@ func TestShellASTIgnoresClassicFalsePositives(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			parsed, err := parseShellCommand(test.command)
+			parsed, err := Parse(test.command)
 			if err != nil {
 				t.Fatalf("parse %q: %v", test.command, err)
 			}
-			targets := resolveShellTargets(parsed, root)
+			targets := ResolveTargets(parsed, root)
 			if len(targets) != len(test.want) {
 				t.Fatalf("%q targets = %v, want %v", test.command, targets, test.want)
 			}
@@ -70,18 +67,16 @@ func TestShellASTIgnoresClassicFalsePositives(t *testing.T) {
 	}
 }
 
-// TestShellASTDoesNotTreatProgramQuotingAsPath keeps a quoted literal that is
-// not a clean path out of the approval scope while a real quoted path stays.
 func TestShellASTDoesNotTreatProgramQuotingAsPath(t *testing.T) {
 	root := t.TempDir()
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
 		root = resolved
 	}
-	parsed, err := parseShellCommand(`jq '//' in.json && printf x > "` + filepath.Join(root, "a b.txt") + `"`)
+	parsed, err := Parse(`jq '//' in.json && printf x > "` + filepath.Join(root, "a b.txt") + `"`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	targets := resolveShellTargets(parsed, root)
+	targets := ResolveTargets(parsed, root)
 	for _, target := range targets {
 		if target == "/" || filepath.Base(target) == "//" {
 			t.Fatalf("a program literal became a path target: %v", targets)
@@ -98,10 +93,8 @@ func TestShellASTDoesNotTreatProgramQuotingAsPath(t *testing.T) {
 	}
 }
 
-// TestShellASTNetworkClassification marks a download command as a network
-// effect so the host never treats its destination as a local file scope.
 func TestShellASTNetworkClassification(t *testing.T) {
-	parsed, err := parseShellCommand(`curl -fsSL https://example.com/pkg.tgz -o pkg.tgz`)
+	parsed, err := Parse(`curl -fsSL https://example.com/pkg.tgz -o pkg.tgz`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,23 +109,17 @@ func TestShellASTNetworkClassification(t *testing.T) {
 	t.Fatalf("executables = %v", parsed.Executables)
 }
 
-// TestShellASTFallbackKeepsScanning proves an unparseable command still gets a
-// conservative token scan instead of running with no scope at all.
 func TestShellASTFallbackKeepsScanning(t *testing.T) {
-	if _, err := parseShellCommand("cat <<'EOF'"); err == nil {
+	if _, err := Parse("cat <<'EOF'"); err == nil {
 		t.Fatal("an incomplete heredoc unexpectedly parsed")
 	}
 	home, _ := os.UserHomeDir()
-	tokens := shellPathTokens("cat /tmp/secret.txt " + filepath.Join(home, ".ssh/id_ed25519"))
+	tokens := FallbackPathTokens("cat /tmp/secret.txt " + filepath.Join(home, ".ssh/id_ed25519"))
 	if len(tokens) < 2 {
 		t.Fatalf("fallback tokens = %v", tokens)
 	}
 }
 
-// TestShellASTParsesInterpreterScripts is the real-adapter regression: Codex
-// wraps every native command as `/bin/zsh -lc "<command>"`. The quoted script is
-// a command line, not one long path argument, so its redirect must become the
-// exact in-project target instead of an out-of-scope path.
 func TestShellASTParsesInterpreterScripts(t *testing.T) {
 	root := t.TempDir()
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
@@ -168,11 +155,11 @@ func TestShellASTParsesInterpreterScripts(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			parsed, err := parseShellCommand(test.command)
+			parsed, err := Parse(test.command)
 			if err != nil {
 				t.Fatalf("parse %q: %v", test.command, err)
 			}
-			targets := resolveShellTargets(parsed, root)
+			targets := ResolveTargets(parsed, root)
 			if len(targets) != len(test.want) {
 				t.Fatalf("%q targets = %v, want %v", test.command, targets, test.want)
 			}
@@ -188,18 +175,16 @@ func TestShellASTParsesInterpreterScripts(t *testing.T) {
 	}
 }
 
-// TestShellASTBoundsNestedScriptDepth keeps `sh -c "sh -c ..."` from recursing
-// without end.
 func TestShellASTBoundsNestedScriptDepth(t *testing.T) {
 	command := `printf x > ./out.txt`
 	for range 6 {
 		command = `/bin/sh -c "` + command + `"`
 	}
-	parsed, err := parseShellCommand(command)
+	parsed, err := Parse(command)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = parsed // Parsing terminates; the depth bound simply stops recursing.
+	_ = parsed
 }
 
 func TestShellASTHandlesTildeDoubleSlashWrappersAndDangerousCommands(t *testing.T) {
@@ -211,31 +196,30 @@ func TestShellASTHandlesTildeDoubleSlashWrappersAndDangerousCommands(t *testing.
 	if err := os.MkdirAll(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	// Quoted double-slash path and tilde path must resolve to real targets.
-	p1, err := parseShellCommand(`cat ~/.ssh/id_rsa`)
+	p1, err := Parse(`cat ~/.ssh/id_rsa`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t1 := resolveShellTargets(p1, root)
+	t1 := ResolveTargets(p1, root)
 	wantSSH := filepath.Join(home, ".ssh", "id_rsa")
 	if len(t1) != 1 || t1[0] != wantSSH {
 		t.Fatalf("tilde target = %v, want [%s]", t1, wantSSH)
 	}
 
-	p2, err := parseShellCommand(`cat "/Users/alice/.ssh//id_rsa"`)
+	p2, err := Parse(`cat "/Users/alice/.ssh//id_rsa"`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t2 := resolveShellTargets(p2, root)
+	t2 := ResolveTargets(p2, root)
 	if len(t2) != 1 || t2[0] != "/Users/alice/.ssh/id_rsa" {
 		t.Fatalf("double-slash target = %v, want [/Users/alice/.ssh/id_rsa]", t2)
 	}
 
-	p3, err := parseShellCommand(`env FOO=1 bash -c "cat /etc/passwd"`)
+	p3, err := Parse(`env FOO=1 bash -c "cat /etc/passwd"`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t3 := resolveShellTargets(p3, root)
+	t3 := ResolveTargets(p3, root)
 	wantEtc := "/etc/passwd"
 	if resolved, err := filepath.EvalSymlinks(wantEtc); err == nil {
 		wantEtc = resolved
@@ -244,7 +228,7 @@ func TestShellASTHandlesTildeDoubleSlashWrappersAndDangerousCommands(t *testing.
 		t.Fatalf("env-wrapped bash target = %v, want [%s]", t3, wantEtc)
 	}
 
-	p4, err := parseShellCommand(`git push origin main`)
+	p4, err := Parse(`git push origin main`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +236,7 @@ func TestShellASTHandlesTildeDoubleSlashWrappersAndDangerousCommands(t *testing.
 		t.Fatalf("git push was not classified as network: %+v", p4)
 	}
 
-	p5, err := parseShellCommand(`sudo ls /`)
+	p5, err := Parse(`sudo ls /`)
 	if err != nil {
 		t.Fatal(err)
 	}

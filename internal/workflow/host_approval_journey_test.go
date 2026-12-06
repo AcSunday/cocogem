@@ -14,6 +14,7 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/agent"
 	"github.com/AcSunday/cocogem/internal/project"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
@@ -435,7 +436,7 @@ func TestIntakeChatToolsStayReadOnlyWithoutApproval(t *testing.T) {
 	in := json.RawMessage(`{"path":"notes.txt"}`)
 	decision, err := j.service.CheckToolAccess(t.Context(), project.AccessRequest{
 		Run: run, StepID: j.step.ID, Attempt: j.attempt.ID, CallID: "intake-read",
-		Name: "read_file", Arguments: in, Scope: w.NormalizeScope(j.root, filepath.Join(j.root, "notes.txt")),
+		Name: "read_file", Arguments: in, Scope: pathscope.NormalizeScope(j.root, filepath.Join(j.root, "notes.txt")),
 	})
 	if err != nil {
 		t.Fatalf("intake read was rejected with an error: %v", err)
@@ -457,7 +458,7 @@ func TestIntakeChatToolsStayReadOnlyWithoutApproval(t *testing.T) {
 	// A write in intake must not run: the intake projection is read-only.
 	write, err := j.service.CheckToolAccess(t.Context(), project.AccessRequest{
 		Run: run, StepID: j.step.ID, Attempt: j.attempt.ID, CallID: "intake-write",
-		Name: "write_file", Arguments: json.RawMessage(`{"path":"x","content":"y"}`), Scope: w.NormalizeScope(j.root, j.root),
+		Name: "write_file", Arguments: json.RawMessage(`{"path":"x","content":"y"}`), Scope: pathscope.NormalizeScope(j.root, j.root),
 	})
 	if err != nil {
 		t.Fatalf("intake write returned an unexpected error: %v", err)

@@ -9,7 +9,6 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/proc"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/skills"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
@@ -192,7 +191,7 @@ func (e *Engine) recoverRun(ctx context.Context, id string) error {
 	} else if run.Status != "canceling" {
 		blockedReason, changes = e.checkAdapters(ctx, run, steps, attempts)
 		if blockedReason == "" && run.SkillSnapshot != "" {
-			hash, err := skills.SnapshotHashFor(run.Workspace.Root, run.Workspace.SkillIDs)
+			hash, err := e.SkillRegistry().SnapshotHashFor(run.Workspace.Root, run.Workspace.SkillIDs)
 			if err != nil || hash != run.SkillSnapshot {
 				blockedReason = "checkpoint_blocked: shared skill version changed before recovery; start a new run"
 			}

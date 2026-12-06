@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/AcSunday/cocogem/internal/model"
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 	"github.com/AcSunday/cocogem/internal/tools"
 )
 
@@ -16,7 +17,7 @@ type piNativeSession struct {
 	request  model.Request
 	gate     *bridge
 	broker   *gateBroker
-	sandbox  *nativeSandbox
+	sandbox  *sandbox.Native
 	proxy    *egressProxy
 	workdir  string
 	launch   *connectionPlan
@@ -27,26 +28,26 @@ func preparePiNativeSession(request model.Request, base, workdir string, gate *b
 	if request.WorkspaceRoot == "" {
 		return nil, errors.New("project-autonomous native execution requires a bound project root")
 	}
-	sandbox, err := newNativeSandbox(base)
+	sb, err := sandbox.NewNative(base)
 	if err != nil {
 		return nil, err
 	}
-	sandbox.readOnly = request.ReadOnly
-	sandbox.allowLoopback = true
-	sandbox.allowTmp = true
-	sandbox.addRoots(request.WorkspaceRoot, request.WorkingDirectory)
-	sandbox.addReadOnlyRoot(request.IOInputs)
+	sb.ReadOnly = request.ReadOnly
+	sb.AllowLoopback = true
+	sb.AllowTmp = true
+	sb.AddProjectRoots(request.WorkspaceRoot, request.WorkingDirectory)
+	sb.AddReadOnlyRoot(request.IOInputs)
 	if gitDir, commonGit := tools.WorktreeMeta(request.WorkspaceRoot); gitDir != "" {
-		sandbox.addRoots(gitDir)
+		sb.AddWriteRoots(gitDir)
 		if commonGit != "" {
-			sandbox.addReadOnlyRoot(commonGit)
-			sandbox.addRoots(filepath.Join(commonGit, "objects"))
+			sb.AddReadOnlyRoot(commonGit)
+			sb.AddWriteRoots(filepath.Join(commonGit, "objects"))
 		}
-		sandbox.addDenyWrites(tools.GitMetadataDenies(request.WorkspaceRoot)...)
+		sb.AddDenyWrites(tools.GitMetadataDenies(request.WorkspaceRoot)...)
 	} else if denies := tools.GitMetadataDenies(request.WorkspaceRoot); len(denies) > 0 {
-		sandbox.addDenyWrites(denies...)
+		sb.AddDenyWrites(denies...)
 	}
-	session := &piNativeSession{request: request, gate: gate, sandbox: sandbox, workdir: workdir, launch: launch, probeURL: probeURL}
+	session := &piNativeSession{request: request, gate: gate, sandbox: sb, workdir: workdir, launch: launch, probeURL: probeURL}
 	if probeURL == "" {
 		proxy, proxyErr := newEgressProxy(func(host, method string) {
 			_ = gate.notice("native_egress_blocked", "sandboxed command attempted "+method+" "+host+"; that external write was not authorized")
@@ -59,8 +60,8 @@ func preparePiNativeSession(request model.Request, base, workdir string, gate *b
 			return nil, errors.New("native upstream proxy is unavailable: " + err.Error())
 		}
 		session.proxy = proxy
-		sandbox.proxyURL, sandbox.proxyAddr = proxy.url(), proxy.addr()
-		if err := sandbox.setCA(proxy.caPEM); err != nil {
+		sb.ProxyURL, sb.ProxyAddr = proxy.url(), proxy.addr()
+		if err := sb.SetCA(proxy.caPEM); err != nil {
 			proxy.close()
 			return nil, err
 		}
@@ -70,21 +71,21 @@ func preparePiNativeSession(request model.Request, base, workdir string, gate *b
 		session.close()
 		return nil, errors.New("create private staging directory")
 	}
-	approver := newNativeApprover(gate, live, request, "pi", sandbox)
+	approver := newNativeApprover(gate, live, request, "pi", sb)
 	gate.approver = approver
-	gate.sandbox = sandbox
+	gate.sandbox = sb
 	// After the approver is bound, external mutating requests must ask the host
 	// instead of being silently blocked, matching the Claude/OpenCode behaviour.
 	wireHostEgressApproval(session.proxy, gate)
 	// Every root the sandbox can write must be scanned: an inside file whose
 	// inode also links outside would let a path rule modify the outside
 	// original. An unscanned root is unverified and fails closed.
-	scan := gateHardlinkScan(sandbox, request.WorkspaceRoot, request.WorkingDirectory)
-	if err := applyGateHardlinkPolicy(gate, approver, sandbox, scan); err != nil {
+	scan := gateHardlinkScan(sb, request.WorkspaceRoot, request.WorkingDirectory)
+	if err := applyGateHardlinkPolicy(gate, approver, sb, scan); err != nil {
 		session.close()
 		return nil, err
 	}
-	broker, err := newGateBroker(approver, sandbox, staging, request.WorkspaceRoot, "pi")
+	broker, err := newGateBroker(approver, sb, staging, request.WorkspaceRoot, "pi")
 	if err != nil {
 		session.close()
 		return nil, err

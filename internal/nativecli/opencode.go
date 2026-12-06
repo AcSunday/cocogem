@@ -104,8 +104,8 @@ func (p Provider) prepareOpenCode(ctx context.Context, request model.Request, di
 			return nil, nil, err
 		}
 		gate.modelGateway = gateway
-		gate.sandbox.setAllowedAddrs([]string{gateway.addr(), gate.addr})
-		gate.sandbox.allowInbound = true
+		gate.sandbox.SetAllowedAddrs([]string{gateway.addr(), gate.addr})
+		gate.sandbox.AllowInbound = true
 	}
 	config["mcp"] = map[string]any{"servers": map[string]any{"cocogem": map[string]any{
 		"type": "remote", "url": gate.url(), "oauth": false, "codemode": false,
@@ -126,7 +126,7 @@ func (p Provider) prepareOpenCode(ctx context.Context, request model.Request, di
 	if managedNativeSession(request) && gate.sandbox != nil {
 		if nativeRoot := nativeStateRoot("opencode"); nativeRoot != "" {
 			_ = os.MkdirAll(nativeRoot, 0700)
-			gate.sandbox.addRoots(nativeRoot)
+			gate.sandbox.AddWriteRoots(nativeRoot)
 		}
 	}
 	return args, env, nil

@@ -2,7 +2,7 @@ package httpapi
 
 import (
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/skills"
+	"github.com/AcSunday/cocogem/internal/skill"
 	"github.com/AcSunday/cocogem/internal/store"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
@@ -18,7 +18,7 @@ type SystemInfo struct {
 	CSRFToken      string            `json:"csrf_token"`
 	Limits         map[string]int    `json:"limits"`
 	Executors      []ExecutorInfo    `json:"executors,omitempty"`
-	Skills         []skills.Info     `json:"skills,omitempty"`
+	Skills         []skill.Info      `json:"skills,omitempty"`
 }
 
 // ExecutorInfo distinguishes installation, adapter/isolation, and model connection.

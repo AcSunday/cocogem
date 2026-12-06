@@ -1,19 +1,19 @@
+//go:build darwin
+
 package tools
 
 import (
-	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
 // TestDarwinProfileDeniesGitHooksAndRefs checks the compiled profile sends the
 // deny after the write allow, so it actually overrides it.
 func TestDarwinProfileDeniesGitHooksAndRefs(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("the verified sandbox profile is macOS-only")
-	}
 	denies := []string{"/repo/.git/hooks", "/repo/.git/refs/heads"}
-	profile := darwinProfile(sandboxSpec{Root: "/tmp/root", Temp: "/tmp/temp", DenyWrites: denies})
+	profile := sandbox.CompileDarwinSBPL(buildSandboxPolicy(sandboxSpec{Root: "/tmp/root", Temp: "/tmp/temp", DenyWrites: denies}))
 	writeAllow := strings.Index(profile, "(allow file-write*")
 	if writeAllow < 0 {
 		t.Fatal("no write allow in the profile")

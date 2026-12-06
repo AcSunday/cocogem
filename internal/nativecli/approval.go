@@ -14,6 +14,9 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/model"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
+	"github.com/AcSunday/cocogem/internal/security/shellast"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
@@ -30,7 +33,7 @@ type nativeApprover struct {
 	adapter  string
 	roots    []string
 	cwd      string
-	sandbox  *nativeSandbox
+	sandbox  *sandbox.Native
 
 	dangerous   map[string]bool
 	externalSeq atomic.Uint64
@@ -40,14 +43,14 @@ func (a *nativeApprover) setDangerousPaths(paths []string) {
 	a.dangerous = map[string]bool{}
 	for _, path := range paths {
 		a.dangerous[path] = true
-		a.dangerous[resolvePhysicalPath(path)] = true
+		a.dangerous[pathscope.ResolvePhysical(path)] = true
 	}
 }
 
-func newNativeApprover(gate *bridge, live *liveness, request model.Request, adapter string, sandbox *nativeSandbox) *nativeApprover {
+func newNativeApprover(gate *bridge, live *liveness, request model.Request, adapter string, sb *sandbox.Native) *nativeApprover {
 	approver := &nativeApprover{
 		gate: gate, live: live, callback: request.AuthorizeNative, mode: request.ExecutionMode,
-		adapter: adapter, sandbox: sandbox, cwd: request.WorkspaceRoot,
+		adapter: adapter, sandbox: sb, cwd: request.WorkspaceRoot,
 	}
 	for _, root := range []string{request.WorkspaceRoot, request.WorkingDirectory} {
 		if root == "" {
@@ -58,7 +61,7 @@ func newNativeApprover(gate *bridge, live *liveness, request model.Request, adap
 			continue
 		}
 		approver.roots = appendUnique(approver.roots, absolute)
-		if resolved := resolvePhysicalPath(absolute); resolved != absolute {
+		if resolved := pathscope.ResolvePhysical(absolute); resolved != "" && resolved != absolute {
 			approver.roots = appendUnique(approver.roots, resolved)
 		}
 	}
@@ -89,7 +92,7 @@ func (a *nativeApprover) authorize(ctx context.Context, callID, name string, inp
 	action, primary, targets, network := classifyNativeCall(name, input, a.cwd, a.roots)
 	if a.mode != "full_access" {
 		for _, target := range targets {
-			if a.dangerous[resolvePhysicalPath(target)] {
+			if a.dangerous[pathscope.ResolvePhysical(target)] {
 				if a.gate != nil {
 					_ = a.gate.emit("native_hardlink_denied", map[string]any{
 						"tool_call_id": callID, "name": safeToken(name), "resource": target,
@@ -167,16 +170,16 @@ func (a *nativeApprover) authorize(ctx context.Context, callID, name string, inp
 		_ = a.resolvedEvent(request, false, "approved scope is not an absolute resource")
 		return nativeAuthorization{Reason: "the host returned a non-absolute resource scope; the operation was not executed"}, nil
 	}
-	if scope != "" && resource != "network:public" && !scopeCovers(scope, resource) && !scopeCovers(resource, scope) {
+	if scope != "" && resource != "network:public" && !pathscope.ScopeCovers(scope, resource) && !pathscope.ScopeCovers(resource, scope) {
 		_ = a.resolvedEvent(request, false, "approved scope does not match the requested resource")
 		return nativeAuthorization{Reason: "the host approved a different resource; the operation was not executed"}, nil
 	}
-	if resource != "network:public" && filepath.IsAbs(resource) && !withinAnyRoot(resource, a.roots) && scope == "" {
+	if resource != "network:public" && filepath.IsAbs(resource) && !pathscope.WithinAnyRoot(resource, a.roots) && scope == "" {
 		_ = a.resolvedEvent(request, false, "outside-scope approval has no resource scope")
 		return nativeAuthorization{Reason: "the host did not return the approved resource scope; the operation was not executed"}, nil
 	}
 	authorization := nativeAuthorization{Allow: true, Decision: decision}
-	if filepath.IsAbs(scope) && !withinAnyRoot(scope, a.roots) {
+	if filepath.IsAbs(scope) && !pathscope.WithinAnyRoot(scope, a.roots) {
 		switch action {
 		case "read":
 			authorization.ReadScopes = append(authorization.ReadScopes, scope)
@@ -196,7 +199,7 @@ func firstOutside(targets, roots []string) string {
 	// gives the host the exact resource the user is asked about; a later target
 	// still has to pass the per-call sandbox and can request its own approval.
 	for _, target := range targets {
-		if withinAnyRoot(target, roots) || systemExecutable(target) {
+		if pathscope.WithinAnyRoot(target, roots) || systemExecutable(target) {
 			continue
 		}
 		return target
@@ -363,13 +366,13 @@ func classifyNativeCall(name string, input json.RawMessage, cwd string, roots []
 		if cwd == "" && len(roots) != 0 {
 			cwd = roots[0]
 		}
-		parsed, err := parseShellCommand(command)
+		parsed, err := shellast.Parse(command)
 		if err != nil {
 			// An unparseable command (for example an incomplete heredoc) falls
 			// back to the conservative token scan so it still requests its
 			// plausible targets instead of running unbounded.
-			for _, token := range shellPathTokens(command) {
-				if resolved := resolveTarget(token, cwd); resolved != "" {
+			for _, token := range shellast.FallbackPathTokens(command) {
+				if resolved := pathscope.ResolveTarget(token, cwd); resolved != "" {
 					targets = appendUnique(targets, resolved)
 				}
 			}
@@ -378,95 +381,17 @@ func classifyNativeCall(name string, input json.RawMessage, cwd string, roots []
 		// A structural classifier reads the real command/redirect targets and
 		// never treats `2>/dev/null`, `jq '//'`, an awk regex or the executable
 		// path as a data target.
-		return "execute", primary, resolveShellTargets(parsed, cwd), parsed.Network
+		return "execute", primary, shellast.ResolveTargets(parsed, cwd), parsed.Network
 	}
 	target := pick("path", "file_path", "notebook_path", "directory", "cwd",
 		"Path", "AbsolutePath", "TargetFile", "DirectoryPath", "SearchDirectory", "SearchPath")
 	if target == "" {
 		target = "."
 	}
-	resolved := resolveTarget(target, cwd)
+	resolved := pathscope.ResolveTarget(target, cwd)
 	if resolved != "" {
 		targets = append(targets, resolved)
 	}
 	primary = resolved
 	return action, primary, targets, false
-}
-
-// resolveTarget resolves one path relative to the project cwd. It never returns
-// a lexical prefix result: the deepest existing ancestor is resolved.
-func resolveTarget(target, cwd string) string {
-	target = strings.TrimSpace(target)
-	target = strings.Trim(target, `"'`)
-	if target == "" || strings.Contains(target, "://") || strings.HasPrefix(target, "git@") {
-		return ""
-	}
-	if target == "~" || strings.HasPrefix(target, "~/") {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			if target == "~" {
-				target = home
-			} else {
-				target = filepath.Join(home, strings.TrimPrefix(target, "~/"))
-			}
-		}
-	}
-	if !filepath.IsAbs(target) {
-		if cwd == "" {
-			return ""
-		}
-		target = filepath.Join(cwd, target)
-	}
-	return resolvePhysicalPath(filepath.Clean(target))
-}
-
-// shellPathTokens extracts plausible filesystem arguments from a shell command.
-// It is only used to decide which exact scope to show and to ask the host for;
-// the OS sandbox remains the authority for what actually executes.
-func shellPathTokens(command string) []string {
-	if command == "" {
-		return nil
-	}
-	replacer := strings.NewReplacer(";", " ", "|", " ", "&", " ", "<", " ", ">", " ", "\n", " ", "\t", " ", "(", " ", ")", " ", "\"", " ", "'", " ")
-	tokens := strings.Fields(replacer.Replace(command))
-	out := make([]string, 0, len(tokens))
-	for _, token := range tokens {
-		token = strings.Trim(token, `"'`)
-		if token == "" || strings.HasPrefix(token, "-") || strings.Contains(token, "=") {
-			continue
-		}
-		if strings.ContainsAny(token, "*?[]${}") {
-			continue
-		}
-		if strings.HasPrefix(token, "~") {
-			if home, err := os.UserHomeDir(); err == nil {
-				token = filepath.Join(home, strings.TrimPrefix(token, "~"))
-			}
-		}
-		if filepath.IsAbs(token) || strings.HasPrefix(token, "./") || strings.HasPrefix(token, "../") || strings.Contains(token, string(filepath.Separator)) {
-			out = appendUnique(out, token)
-		}
-		if len(out) >= 32 {
-			break
-		}
-	}
-	return out
-}
-
-func withinAnyRoot(target string, roots []string) bool {
-	for _, root := range roots {
-		if scopeCovers(root, target) {
-			return true
-		}
-	}
-	return false
-}
-
-// scopeCovers compares resolved paths, never string prefixes.
-func scopeCovers(root, target string) bool {
-	if root == "" || target == "" {
-		return false
-	}
-	root = resolvePhysicalPath(root)
-	target = resolvePhysicalPath(target)
-	return w.ScopeContains(root, target)
 }

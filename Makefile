@@ -18,7 +18,7 @@ probe-isolation:
 
 test:
 	node --test scripts/*.test.mjs
-	test -z "$$(gofmt -l $$(find cmd internal -type f -name '*.go'))"
+	test -z "$$(gofmt -l $$(find cmd internal skills -type f -name '*.go'))"
 	go vet ./...
 	go test -race -shuffle=on ./...
 	cd web && npm run lint && npm run typecheck && npm test

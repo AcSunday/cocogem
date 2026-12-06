@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
 
 // executeProjectCommand runs one argv under the OS sandbox with writes confined to
@@ -126,7 +128,7 @@ func executeProjectCommand(ctx context.Context, raw json.RawMessage, scope Scope
 			resolved = real
 		}
 		spec.ExtraWrites = append(spec.ExtraWrites, resolved)
-		if SensitivePath(resolved) || DeniedPath(resolved) {
+		if pathscope.SensitivePath(resolved) || pathscope.DeniedPath(resolved) {
 			spec.AllowSensitive = append(spec.AllowSensitive, resolved)
 		}
 	}

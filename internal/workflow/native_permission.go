@@ -10,8 +10,8 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
@@ -52,7 +52,7 @@ func (x *stepRuntime) nativeAuthorizer() func(context.Context, model.NativePermi
 		// path is never auto-allowed in autonomous mode and never gains a
 		// conversation grant; it needs one explicit high-risk approval.
 		risk := request.Risk
-		if risk == "" && run.EffectiveExecutionMode != w.ExecutionFullAccess && tools.SensitivePath(scope) {
+		if risk == "" && run.EffectiveExecutionMode != w.ExecutionFullAccess && pathscope.SensitivePath(scope) {
 			risk = "sensitive_path"
 		}
 		arguments := request.Input
@@ -221,7 +221,7 @@ func (x *stepRuntime) nativeScope(action, resource string, input []byte) string 
 	if root == "" {
 		return ""
 	}
-	return w.NormalizeScope(root, target)
+	return pathscope.NormalizeScope(root, target)
 }
 
 // nativeInputPath extracts the most probable target path from a native input

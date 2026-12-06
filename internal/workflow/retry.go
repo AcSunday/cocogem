@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/AcSunday/cocogem/internal/skills"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
@@ -219,12 +218,13 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 		if err := tx.ReserveTaskRun(&run); err != nil {
 			return err
 		}
-		for _, skill := range skills.ListFor(workspace.Root) {
-			if workspace.SkillIDs == nil || slices.Contains(workspace.SkillIDs, skill.ID) {
-				run.SkillVersions[skill.ID] = skill.Version
+		snap := e.SkillRegistry().Snapshot(workspace.Root)
+		for _, info := range snap.List() {
+			if workspace.SkillIDs == nil || slices.Contains(workspace.SkillIDs, info.ID) {
+				run.SkillVersions[info.ID] = info.Version
 			}
 		}
-		run.SkillSnapshot, err = skills.SnapshotHashFor(workspace.Root, workspace.SkillIDs)
+		run.SkillSnapshot, err = snap.SnapshotHash(workspace.SkillIDs)
 		if err != nil {
 			return err
 		}

@@ -1,4 +1,6 @@
-package nativecli
+// Package shellast parses POSIX shell command lines to extract concrete
+// filesystem targets and network intent for host approval scoping.
+package shellast
 
 import (
 	"os"
@@ -6,17 +8,19 @@ import (
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
 
-// shellCommand is the structural view of one shell command line. It is used only
-// to decide which exact scope to show and to ask the host for; the OS sandbox
-// remains the authority for what actually executes.
+// Command is the structural view of one shell command line. It is used only to
+// decide which exact scope to show and ask the host for; the OS sandbox remains
+// the authority for what actually executes.
 //
-// Parsing the POSIX shell grammar instead of splitting on whitespace removes the
-// classic false positives: `2>/dev/null` is a device redirect, `jq '.a // empty'`
-// and `awk '/ERR/'` are program literals, and the executable's own path is a
-// command rather than a data target.
-type shellCommand struct {
+// Parsing the POSIX shell grammar instead of splitting on whitespace removes
+// classic false positives: `2>/dev/null` is a device redirect,
+// `jq '.a // empty'` and `awk '/ERR/'` are program literals, and the
+// executable's own path is a command rather than a data target.
+type Command struct {
 	// Executables are command names (argv[0] of every simple command). A path
 	// here is an interpreter or tool, not an effect target.
 	Executables []string
@@ -28,8 +32,7 @@ type shellCommand struct {
 	depth int
 }
 
-// allowedDevices are data sinks a normal command may freely redirect to. They
-// are kernel devices, not user files, so they never need an approval.
+// allowedDevice reports kernel data sinks that never require user approval.
 func allowedDevice(path string) bool {
 	switch path {
 	case "/dev/null", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/stdin", "/dev/stdout", "/dev/stderr":
@@ -38,19 +41,19 @@ func allowedDevice(path string) bool {
 	return strings.HasPrefix(path, "/dev/fd/")
 }
 
-// parseShellCommand parses one command string. A parse failure is not fatal: the
-// caller falls back to a conservative token scan so an unparseable command still
-// requests its plausible targets instead of running unbounded.
-func parseShellCommand(command string) (shellCommand, error) {
-	return parseShellCommandDepth(command, 0)
+// Parse parses one shell command string. A parse failure is not fatal: callers
+// fall back to FallbackPathTokens so an unparseable command still requests its
+// plausible targets instead of running unbounded.
+func Parse(command string) (Command, error) {
+	return parseDepth(command, 0)
 }
 
-func parseShellCommandDepth(command string, depth int) (shellCommand, error) {
+func parseDepth(command string, depth int) (Command, error) {
 	f, err := syntax.NewParser(syntax.Variant(syntax.LangPOSIX)).Parse(strings.NewReader(command), "")
 	if err != nil {
-		return shellCommand{}, err
+		return Command{}, err
 	}
-	parsed := shellCommand{depth: depth}
+	parsed := Command{depth: depth}
 	syntax.Walk(f, func(node syntax.Node) bool {
 		switch value := node.(type) {
 		case *syntax.CallExpr:
@@ -64,8 +67,6 @@ func parseShellCommandDepth(command string, depth int) (shellCommand, error) {
 		}
 		return true
 	})
-	// Network commands are classified by the executable name so a curl/wget
-	// destination is handled by the external-effect path, not as a local file.
 	for _, executable := range parsed.Executables {
 		switch filepath.Base(executable) {
 		case "curl", "wget", "http", "https", "nc", "ssh", "scp", "rsync", "sudo":
@@ -80,19 +81,13 @@ var commandWrappers = map[string]bool{
 	"env": true, "nohup": true, "timeout": true, "nice": true, "command": true, "exec": true,
 }
 
-// shellInterpreters execute the command string passed to -c. Codex and other
-// adapters wrap every native command as `/bin/zsh -lc "<command>"`, so the
-// quoted script must be parsed as a command instead of being read as one long
-// path argument.
+// shellInterpreters execute the command string passed to -c.
 var shellInterpreters = map[string]bool{
 	"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true,
 	"mksh": true, "ash": true, "fish": true, "busybox": true,
 }
 
-// collectCall records argv[0] as an executable and every other path-like word as
-// a target. A shell interpreter's -c script is recursively parsed as a command,
-// so its redirects and path arguments are the real targets.
-func (c *shellCommand) collectCall(call *syntax.CallExpr) {
+func (c *Command) collectCall(call *syntax.CallExpr) {
 	if len(call.Args) == 0 {
 		return
 	}
@@ -124,7 +119,6 @@ func (c *shellCommand) collectCall(call *syntax.CallExpr) {
 				continue
 			}
 			if base == "timeout" && next == 1 {
-				// Skip duration argument (e.g. `timeout 10 bash -c ...`).
 				next++
 				continue
 			}
@@ -139,8 +133,6 @@ func (c *shellCommand) collectCall(call *syntax.CallExpr) {
 	if nameOK && name != "" {
 		c.Executables = appendUnique(c.Executables, name)
 	}
-	// Detect `git push` / `git fetch` / `git pull` / `git clone` / `git remote`
-	// network/external write operations so they are never silently auto-allowed.
 	if nameOK && filepath.Base(name) == "git" {
 		for _, word := range args[1:] {
 			tok, ok := literalWord(word)
@@ -162,9 +154,6 @@ func (c *shellCommand) collectCall(call *syntax.CallExpr) {
 			continue
 		}
 		if index-1 == scriptIndex {
-			// A -c script is a command line, never a path; parse it instead.
-			// Its text keeps `//` and other clean-visible characters because it
-			// is a program, not a filesystem path.
 			if script, ok := literalText(word); ok {
 				c.mergeScript(script)
 			}
@@ -174,8 +163,6 @@ func (c *shellCommand) collectCall(call *syntax.CallExpr) {
 		if !ok {
 			continue
 		}
-		// Extract path targets attached to flags or key=value operands such as
-		// `--file=/outside/a.tar`, `if=/etc/passwd`, `of=/tmp/x`, `-o/outside/f`.
 		if attached := attachedPathValue(value); attached != "" {
 			if expanded := expandTilde(attached); pathLikeWord(expanded) {
 				c.Targets = appendUnique(c.Targets, expanded)
@@ -221,13 +208,7 @@ func attachedPathValue(value string) string {
 func shellScriptIndex(args []*syntax.Word) int {
 	for index := 0; index < len(args); index++ {
 		value, ok := literalWord(args[index])
-		if !ok {
-			return -1
-		}
-		if value == "--" {
-			return -1
-		}
-		if !strings.HasPrefix(value, "-") || value == "-" {
+		if !ok || value == "--" || !strings.HasPrefix(value, "-") || value == "-" {
 			return -1
 		}
 		if strings.HasPrefix(value, "--") {
@@ -242,7 +223,6 @@ func shellScriptIndex(args []*syntax.Word) int {
 				return -1
 			}
 			if letter == 'o' && position == len(letters)-1 {
-				// -o takes the next word as its value; skip it.
 				index++
 				break
 			}
@@ -251,16 +231,13 @@ func shellScriptIndex(args []*syntax.Word) int {
 	return -1
 }
 
-// mergeScript folds one nested command string into this command's view. The
-// nesting depth is bounded so `sh -c "sh -c ..."` cannot recurse without end;
-// an unparseable script keeps the conservative token fallback for its targets.
-func (c *shellCommand) mergeScript(script string) {
+func (c *Command) mergeScript(script string) {
 	if c.depth >= 3 {
 		return
 	}
-	nested, err := parseShellCommandDepth(script, c.depth+1)
+	nested, err := parseDepth(script, c.depth+1)
 	if err != nil {
-		for _, token := range shellPathTokens(script) {
+		for _, token := range FallbackPathTokens(script) {
 			if pathLikeWord(token) {
 				c.Targets = appendUnique(c.Targets, token)
 			}
@@ -276,9 +253,8 @@ func (c *shellCommand) mergeScript(script string) {
 	c.Network = c.Network || nested.Network
 }
 
-func (c *shellCommand) collectRedirect(redirect *syntax.Redirect) {
+func (c *Command) collectRedirect(redirect *syntax.Redirect) {
 	if redirect.Word == nil {
-		// A here-document body is data, not a path.
 		return
 	}
 	value, ok := literalWord(redirect.Word)
@@ -294,10 +270,6 @@ func (c *shellCommand) collectRedirect(redirect *syntax.Redirect) {
 	c.Targets = appendUnique(c.Targets, value)
 }
 
-// literalWord returns the literal text of a word. Pure program expressions such
-// as `jq '.a // empty'` or `awk '/ERR/'` are filtered out, while quoted real
-// paths (including paths with `//`, `/./`, `..`, or a trailing `/`) are cleaned
-// and retained so they cannot bypass target extraction.
 func literalWord(word *syntax.Word) (string, bool) {
 	text, quoted, ok := literalParts(word)
 	if !ok {
@@ -314,16 +286,12 @@ func looksLikeProgramExpression(text string) bool {
 	if trimmed == "" {
 		return false
 	}
-	// Bare `//` or jq/awk expressions containing whitespace + operators (e.g. `.a // empty`).
 	if trimmed == "//" || strings.Contains(trimmed, " // ") || strings.Contains(trimmed, " | ") {
 		return true
 	}
-	// Awk/sed regex delimiter `/PATTERN/` (single segment enclosed in slashes,
-	// not a multi-segment absolute path like `/Users/alice/.ssh/`).
 	if len(trimmed) >= 3 && trimmed[0] == '/' && trimmed[len(trimmed)-1] == '/' {
 		inner := trimmed[1 : len(trimmed)-1]
 		if !strings.Contains(inner, "/") {
-			// A top-level directory like `/tmp/` or `/etc/` is a real path, not a regex.
 			switch inner {
 			case "tmp", "etc", "var", "usr", "bin", "sbin", "opt", "home", "Users", "Library", "System", "Volumes", "private":
 				return false
@@ -334,15 +302,11 @@ func looksLikeProgramExpression(text string) bool {
 	return false
 }
 
-// literalText returns the exact literal text of a word, without the path-clean
-// guard: it is used for command strings that are programs rather than paths.
 func literalText(word *syntax.Word) (string, bool) {
 	text, _, ok := literalParts(word)
 	return text, ok
 }
 
-// literalParts returns the exact literal text of a word and whether any part was
-// quoted. It never applies the path-clean guard.
 func literalParts(word *syntax.Word) (string, bool, bool) {
 	if word == nil || len(word.Parts) == 0 {
 		return "", false, false
@@ -352,8 +316,6 @@ func literalParts(word *syntax.Word) (string, bool, bool) {
 	for _, part := range word.Parts {
 		switch value := part.(type) {
 		case *syntax.Lit:
-			// Shell metacharacters inside an unquoted literal are grammar,
-			// already handled by the parser; the bytes are the literal text.
 			out.WriteString(value.Value)
 		case *syntax.SglQuoted:
 			quoted = true
@@ -368,17 +330,12 @@ func literalParts(word *syntax.Word) (string, bool, bool) {
 				}
 			}
 		default:
-			// Parameter expansion, command substitution and arithmetic are
-			// runtime values; their exact path is not statically knowable.
 			return "", false, false
 		}
 	}
 	return out.String(), quoted, true
 }
 
-// pathLikeWord reports whether a word plausibly names a filesystem path. Only
-// these are surfaced as approval scopes; plain flags and program arguments are
-// left to the OS boundary.
 func pathLikeWord(value string) bool {
 	if value == "" || strings.HasPrefix(value, "-") || strings.Contains(value, "=") {
 		return false
@@ -387,8 +344,6 @@ func pathLikeWord(value string) bool {
 		return false
 	}
 	if strings.ContainsAny(value, "*?[]${}") || strings.Contains(value, "...") {
-		// A glob or the Go package pattern `./...` is not one concrete path;
-		// the command's working directory stays the approval scope.
 		return false
 	}
 	if strings.HasPrefix(value, "~") {
@@ -402,12 +357,43 @@ func pathLikeWord(value string) bool {
 		strings.ContainsRune(value, filepath.Separator)
 }
 
-// resolveShellTargets maps the structural targets to real paths relative to the
-// command's working directory. Non-path words are filtered by pathLikeWord.
-func resolveShellTargets(parsed shellCommand, cwd string) []string {
+// FallbackPathTokens extracts plausible filesystem arguments when POSIX
+// parsing fails.
+func FallbackPathTokens(command string) []string {
+	if command == "" {
+		return nil
+	}
+	replacer := strings.NewReplacer(";", " ", "|", " ", "&", " ", "<", " ", ">", " ", "\n", " ", "\t", " ", "(", " ", ")", " ", "\"", " ", "'", " ")
+	tokens := strings.Fields(replacer.Replace(command))
+	out := make([]string, 0, len(tokens))
+	for _, token := range tokens {
+		token = strings.Trim(token, `"'`)
+		if token == "" || strings.HasPrefix(token, "-") || strings.Contains(token, "=") {
+			continue
+		}
+		if strings.ContainsAny(token, "*?[]${}") {
+			continue
+		}
+		if strings.HasPrefix(token, "~") {
+			if home, err := os.UserHomeDir(); err == nil {
+				token = filepath.Join(home, strings.TrimPrefix(token, "~"))
+			}
+		}
+		if filepath.IsAbs(token) || strings.HasPrefix(token, "./") || strings.HasPrefix(token, "../") || strings.Contains(token, string(filepath.Separator)) {
+			out = appendUnique(out, token)
+		}
+		if len(out) >= 32 {
+			break
+		}
+	}
+	return out
+}
+
+// ResolveTargets maps parsed structural targets to physical paths relative to cwd.
+func ResolveTargets(parsed Command, cwd string) []string {
 	out := []string{}
 	for _, target := range parsed.Targets {
-		resolved := resolveTarget(target, cwd)
+		resolved := pathscope.ResolveTarget(target, cwd)
 		if resolved == "" {
 			continue
 		}
@@ -416,41 +402,47 @@ func resolveShellTargets(parsed shellCommand, cwd string) []string {
 	return out
 }
 
-// CommandTargets exposes the structural path targets of one shell command to the
-// host permission layer. It returns the resolved real paths relative to cwd; an
-// unparseable command falls back to the conservative token scan.
+// CommandTargets returns the resolved physical path targets of one shell command.
+// Unparseable commands fall back to FallbackPathTokens.
 func CommandTargets(command, cwd string) []string {
-	parsed, err := parseShellCommand(command)
+	parsed, err := Parse(command)
 	if err != nil {
 		out := []string{}
-		for _, token := range shellPathTokens(command) {
-			if resolved := resolveTarget(token, cwd); resolved != "" {
+		for _, token := range FallbackPathTokens(command) {
+			if resolved := pathscope.ResolveTarget(token, cwd); resolved != "" {
 				out = appendUnique(out, resolved)
 			}
 		}
 		return out
 	}
-	return resolveShellTargets(parsed, cwd)
+	return ResolveTargets(parsed, cwd)
 }
 
-// CommandIsNetwork reports whether the command is a public download/fetch tool.
+// CommandIsNetwork reports whether the command invokes a network/external transfer tool.
 func CommandIsNetwork(command string) bool {
-	parsed, err := parseShellCommand(command)
+	parsed, err := Parse(command)
 	return err == nil && parsed.Network
 }
 
-// ArgvTargets returns the resolved path-like arguments of a direct argv
-// execution (no shell grammar). Flags, assignments and program arguments are not
-// targets, so an ordinary tool invocation keeps its working directory scope.
+// ArgvTargets returns resolved path-like arguments of a direct argv invocation.
 func ArgvTargets(argv []string, cwd string) []string {
 	out := []string{}
 	for index, argument := range argv {
 		if index == 0 || !pathLikeWord(argument) {
 			continue
 		}
-		if resolved := resolveTarget(argument, cwd); resolved != "" {
+		if resolved := pathscope.ResolveTarget(argument, cwd); resolved != "" {
 			out = appendUnique(out, resolved)
 		}
 	}
 	return out
+}
+
+func appendUnique(list []string, value string) []string {
+	for _, existing := range list {
+		if existing == value {
+			return list
+		}
+	}
+	return append(list, value)
 }

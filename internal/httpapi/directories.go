@@ -13,6 +13,7 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/codehost"
 	"github.com/AcSunday/cocogem/internal/execution"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	"github.com/AcSunday/cocogem/internal/tools"
 )
 
@@ -109,7 +110,7 @@ func browseDirectories(ctx context.Context, path string, allowed []string) (Dire
 		if err := ctx.Err(); err != nil {
 			return listing, err
 		}
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || tools.DeniedPath(entry.Name()) {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || pathscope.DeniedPath(entry.Name()) {
 			continue
 		}
 		child := filepath.Join(root, entry.Name())

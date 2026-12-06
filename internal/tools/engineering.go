@@ -16,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"unicode/utf8"
+
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
 
 // writeMu serializes this process's writes and evidence reads for the same
@@ -254,7 +256,7 @@ func writeFileLocked(ctx context.Context, root string, in WriteFileInput, maxByt
 // CurrentSHA256 returns the current hash of one allowed file for evidence
 // revalidation. It applies the same symlink, hard-link and regular-file rules.
 func CurrentSHA256(root, path string) (string, error) {
-	if root == "" || path == "" || !filepath.IsLocal(path) || DeniedPath(path) {
+	if root == "" || path == "" || !filepath.IsLocal(path) || pathscope.DeniedPath(path) {
 		return "", errors.New("path is outside the allowed source scope")
 	}
 	writeMu.Lock()
@@ -326,7 +328,7 @@ func WorkspaceDigest(root string) (string, error) {
 			return relErr
 		}
 		relative = filepath.ToSlash(relative)
-		if DeniedPath(relative) {
+		if pathscope.DeniedPath(relative) {
 			if item.IsDir() {
 				return fs.SkipDir
 			}
@@ -401,7 +403,7 @@ func validSHA256(value string) bool {
 // validateWritePath is the single relative-path policy for every committed
 // write; patch_file and write_file reach it through the same helpers.
 func validateWritePath(path string) (string, error) {
-	if path == "" || len(path) > 512 || !filepath.IsLocal(path) || filepath.Clean(path) == "." || strings.HasSuffix(path, "/") || DeniedPath(path) {
+	if path == "" || len(path) > 512 || !filepath.IsLocal(path) || filepath.Clean(path) == "." || strings.HasSuffix(path, "/") || pathscope.DeniedPath(path) {
 		return "", errors.New("path is outside the allowed write scope")
 	}
 	return filepath.Clean(path), nil
@@ -481,7 +483,7 @@ func checkWriteParents(r *os.Root, local string) error {
 			return errors.New("path is outside the allowed write scope")
 		}
 		current = filepath.Join(current, part)
-		if DeniedPath(current) {
+		if pathscope.DeniedPath(current) {
 			return errors.New("path is outside the allowed write scope")
 		}
 		info, err := r.Lstat(current)
@@ -501,7 +503,7 @@ func checkWriteParents(r *os.Root, local string) error {
 // readWriteTarget opens the destination without following links and returns
 // its exact bytes and mode. Missing files are a valid create precondition.
 func readWriteTarget(r *os.Root, local string, maxBytes int) ([]byte, os.FileMode, bool, error) {
-	if DeniedPath(local) {
+	if pathscope.DeniedPath(local) {
 		return nil, 0, false, errors.New("path is outside the allowed write scope")
 	}
 	info, err := r.Lstat(local)
@@ -710,20 +712,6 @@ func lineDiff(a, b []string) []diffOp {
 		ops = append(ops, diffOp{kind: '+', text: b[j]})
 	}
 	return ops
-}
-
-// SensitivePath marks project content that even the test sandbox must not
-// expose. It is intentionally narrower than DeniedPath: dependency and build
-// directories remain usable by projects' own tests. Every SensitivePath
-// component is also a DeniedPath component; the shared policy lists make that
-// structural rather than duplicated.
-func SensitivePath(path string) bool {
-	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
-		if sensitiveComponent(part) {
-			return true
-		}
-	}
-	return false
 }
 
 // nlink helpers live in engineering_unix.go / engineering_other.go.

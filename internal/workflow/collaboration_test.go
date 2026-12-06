@@ -12,10 +12,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/skills"
+	"github.com/AcSunday/cocogem/internal/skill"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/testutil"
 	w "github.com/AcSunday/cocogem/internal/workspace"
+	builtinassets "github.com/AcSunday/cocogem/skills"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -107,7 +108,7 @@ func TestReadSkillUsesSnapshotAndRecordsReceipt(t *testing.T) {
 		if wantResource == "" {
 			wantResource = "SKILL.md"
 		}
-		wantContent, _ := skills.Read("task-handoff", wantResource)
+		wantContent, _ := e.SkillRegistry().Read("task-handoff", wantResource)
 		if receipt.ID != "task-handoff" || receipt.Version != version || receipt.Resource != wantResource || receipt.Content != wantContent {
 			t.Fatalf("incorrect versioned skill receipt: %+v", receipt)
 		}
@@ -1307,7 +1308,11 @@ func collaborationEvents(t *testing.T, s *store.Store, runID string) []w.Event {
 
 func skillVersion(t *testing.T, id string) string {
 	t.Helper()
-	for _, info := range skills.List() {
+	reg, err := skill.New(builtinassets.BuiltinFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, info := range reg.List() {
 		if info.ID == id {
 			return info.Version
 		}

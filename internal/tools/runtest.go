@@ -13,12 +13,14 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/proc"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
 // ErrSandboxUnavailable means the host cannot enforce the OS test boundary.
 // The caller must report this as blocked and must never fall back to an
 // unsandboxed shell or test process.
-var ErrSandboxUnavailable = errors.New("sandbox_unavailable")
+var ErrSandboxUnavailable = sandbox.ErrUnavailable
 
 const (
 	defaultTestTimeout = 120 * time.Second
@@ -397,7 +399,7 @@ func resolveTestTarget(root, target string) (string, string, error) {
 	if target == "" {
 		target = "."
 	}
-	if len(target) > 512 || !filepath.IsLocal(target) || DeniedPath(target) {
+	if len(target) > 512 || !filepath.IsLocal(target) || pathscope.DeniedPath(target) {
 		return "", "", errors.New("test target is outside the allowed project scope")
 	}
 	local := filepath.Clean(target)
@@ -515,7 +517,55 @@ type sandboxSpec struct {
 	AllowSensitive []string
 }
 
-type sandboxPlan struct {
-	Prefix []string
-	Env    []string
+type sandboxPlan = sandbox.Plan
+
+func prepareSandbox(ctx context.Context, spec sandboxSpec) (sandboxPlan, error) {
+	return sandbox.PrepareCommand(ctx, spec.Temp, buildSandboxPolicy(spec), spec.Toolchain.Env)
+}
+
+func prepareCommandSandbox(ctx context.Context, spec sandboxSpec) (sandboxPlan, error) {
+	return prepareSandbox(ctx, spec)
+}
+
+func buildSandboxPolicy(spec sandboxSpec) sandbox.Policy {
+	readRoots := []string{spec.Toolchain.GoRoot, spec.Toolchain.GoModCache, spec.Toolchain.NPMRoot, spec.Toolchain.NodePath}
+	readRoots = append(readRoots, spec.Toolchain.ExecRoots...)
+	readRoots = append(readRoots, spec.Toolchain.ReadRoots...)
+	readRoots = append(readRoots, spec.ExtraReads...)
+	readLiterals := append([]string{}, spec.ExtraReads...)
+	readLiterals = append(readLiterals, spec.ExtraWrites...)
+	execRoots := []string{spec.Toolchain.GoRoot, spec.Toolchain.NPMRoot, spec.Toolchain.NodePath}
+	execRoots = append(execRoots, spec.Toolchain.ExecRoots...)
+	if len(spec.Toolchain.Command) > 0 {
+		readRoots = append(readRoots, spec.Toolchain.Command[0])
+		execRoots = append(execRoots, spec.Toolchain.Command[0])
+	}
+	var projectRoots []string
+	if spec.Root != "" {
+		projectRoots = []string{spec.Root}
+	}
+	var alwaysWritable []string
+	if spec.Temp != "" {
+		alwaysWritable = []string{spec.Temp}
+	}
+	allowSensitiveRead := append([]string{}, spec.AllowSensitive...)
+	var allowSensitiveWrite []string
+	if !spec.ReadOnly {
+		allowSensitiveWrite = append([]string{}, spec.AllowSensitive...)
+	}
+	return sandbox.Policy{
+		ProjectRoots:        projectRoots,
+		ReadRoots:           readRoots,
+		ReadLiterals:        readLiterals,
+		WriteRoots:          spec.ExtraWrites,
+		AlwaysWritableRoots: alwaysWritable,
+		ExecRoots:           execRoots,
+		DenyWrites:          spec.DenyWrites,
+		AllowSensitiveRead:  allowSensitiveRead,
+		AllowSensitiveWrite: allowSensitiveWrite,
+		ReadOnly:            spec.ReadOnly,
+		AllowTmp:            spec.AllowTmp,
+		AllowUserToolchains: spec.AllowUserToolchains,
+		AllowLoopback:       spec.AllowLoopback,
+	}
 }

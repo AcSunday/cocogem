@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
@@ -218,14 +218,14 @@ func (s *Service) decideInTx(tx *store.Tx, id string, expected int, in DecisionI
 			if info, statErr := os.Stat(grantTarget); statErr != nil || !info.IsDir() {
 				grantTarget = filepath.Dir(grantTarget)
 			}
-			grantTarget = w.NormalizeScope(grantTarget, grantTarget)
+			grantTarget = pathscope.NormalizeScope(grantTarget, grantTarget)
 		}
-		if tools.SensitivePath(grantTarget) {
+		if pathscope.SensitivePath(grantTarget) {
 			return request, errorf("invalid_request", "a sensitive directory cannot be stored as a conversation grant")
 		}
 		// A conversation grant is a bounded subtree decision. Refuse to store a
 		// broad root (/, $HOME, /Users, top-level /tmp) as a lasting permission.
-		if w.BroadDirectoryScope(grantTarget) {
+		if pathscope.BroadDirectoryScope(grantTarget) {
 			return request, errorf("invalid_request", "a conversation grant must name a bounded directory subtree, not a system-level root")
 		}
 		grant := w.ConversationGrant{
@@ -259,7 +259,7 @@ func (s *Service) settleSiblingsUnderGrant(tx *store.Tx, grant w.ConversationGra
 		if sibling.Risk == "sensitive_path" {
 			continue
 		}
-		if !w.GrantCoversAction(grant.Action, sibling.Action) || !w.ScopeContains(grant.NormalizedResourceScope, sibling.NormalizedResourceScope) {
+		if !w.GrantCoversAction(grant.Action, sibling.Action) || !pathscope.ScopeContains(grant.NormalizedResourceScope, sibling.NormalizedResourceScope) {
 			continue
 		}
 		// A waiting member only adopts the shared grant while its own execution is
@@ -648,10 +648,10 @@ func (s *Service) scopeInsideProject(run w.Run, scope string) bool {
 		return false
 	}
 	if run.TaskDirectory != "" {
-		roots = append(roots, w.NormalizeScope(run.TaskDirectory, run.TaskDirectory))
+		roots = append(roots, pathscope.NormalizeScope(run.TaskDirectory, run.TaskDirectory))
 	}
 	for _, root := range roots {
-		if root != "" && w.ScopeContains(root, scope) {
+		if root != "" && pathscope.ScopeContains(root, scope) {
 			return true
 		}
 	}
@@ -663,7 +663,7 @@ func normalizeRunRoot(run w.Run) string {
 	if root == "" {
 		return ""
 	}
-	return w.NormalizeScope(root, root)
+	return pathscope.NormalizeScope(root, root)
 }
 
 // isLocalPublish separates host-internal persist/deliver tools from an external
@@ -956,7 +956,7 @@ func (s *Service) grantCoversTarget(tx *store.Tx, threadID, action, target strin
 	if target == "" || target == "network:public" || strings.HasPrefix(target, "external:") || strings.HasPrefix(target, "http") {
 		requested = ""
 	} else {
-		requested = w.NormalizeScope(target, target)
+		requested = pathscope.NormalizeScope(target, target)
 	}
 	for _, grant := range grants {
 		if grant.Status != "active" || grant.PermissionEpoch != epoch {
@@ -977,7 +977,7 @@ func (s *Service) grantCoversTarget(tx *store.Tx, threadID, action, target strin
 		if requested == "" || strings.HasPrefix(scope, "external:") || strings.HasPrefix(scope, "network:") {
 			continue
 		}
-		if w.ScopeContains(w.NormalizeScope(scope, scope), requested) {
+		if pathscope.ScopeContains(pathscope.NormalizeScope(scope, scope), requested) {
 			return grant, nil
 		}
 	}

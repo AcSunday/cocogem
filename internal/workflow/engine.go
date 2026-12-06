@@ -13,9 +13,11 @@ import (
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/proc"
 	"github.com/AcSunday/cocogem/internal/project"
+	"github.com/AcSunday/cocogem/internal/skill"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
+	builtinassets "github.com/AcSunday/cocogem/skills"
 )
 
 // DefaultMaxParallelRuns bounds how many conversations execute at once. The
@@ -31,6 +33,7 @@ const maxParallelRunsCap = 32
 type Engine struct {
 	Store      *store.Store
 	Executions *execution.Manager
+	Skills     *skill.Registry
 	Model      model.Model
 	Runners    map[string]agent.Runner
 	Fallback   agent.Runner
@@ -70,6 +73,31 @@ type Engine struct {
 	mu     sync.Mutex
 	active map[string]context.CancelFunc
 	done   chan struct{}
+}
+
+var (
+	defaultSkillsOnce sync.Once
+	defaultSkillsReg  *skill.Registry
+)
+
+func defaultSkillRegistry() *skill.Registry {
+	defaultSkillsOnce.Do(func() {
+		reg, err := skill.New(builtinassets.BuiltinFS)
+		if err != nil {
+			panic("load built-in skills: " + err.Error())
+		}
+		defaultSkillsReg = reg
+	})
+	return defaultSkillsReg
+}
+
+// SkillRegistry returns the injected skill registry, lazily loading the
+// built-in skill assets when a test constructs Engine without setting Skills.
+func (e *Engine) SkillRegistry() *skill.Registry {
+	if e != nil && e.Skills != nil {
+		return e.Skills
+	}
+	return defaultSkillRegistry()
 }
 
 // ApplyRuntimePolicy hot-reloads global runtime settings without restarting the

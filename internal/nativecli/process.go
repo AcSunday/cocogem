@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/proc"
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
 type boundedBuffer struct {
@@ -90,7 +91,7 @@ const processGroupGrace = 250 * time.Millisecond
 type claudeStreamInput struct {
 	prompt   string
 	approver *nativeApprover
-	sandbox  *nativeSandbox
+	sandbox  *sandbox.Native
 	cwd      string
 }
 

@@ -18,9 +18,11 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
+	"github.com/AcSunday/cocogem/internal/skill"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/workflow"
 	w "github.com/AcSunday/cocogem/internal/workspace"
+	builtinassets "github.com/AcSunday/cocogem/skills"
 )
 
 // Config contains public capabilities and server-only dependencies.
@@ -37,6 +39,7 @@ type Config struct {
 	Executors            []ExecutorInfo
 	Discover             func(context.Context) []ExecutorInfo
 	DefaultRuntimePolicy w.RuntimePolicy
+	Skills               *skill.Registry
 }
 
 // Server owns routing previews and local authentication, never provider credentials.
@@ -45,6 +48,7 @@ type Server struct {
 	store           *store.Store
 	engine          *workflow.Engine
 	projects        *project.Service
+	skills          *skill.Registry
 	auth            *authentication
 	mu              sync.Mutex
 	verified        map[string]string
@@ -67,7 +71,17 @@ func New(config Config, db *store.Store, engine *workflow.Engine) (*Server, erro
 	if defaultRuntime.MaxParallelRuns == 0 && defaultRuntime.StallAction == "" && engine != nil {
 		defaultRuntime = engine.RuntimePolicySnapshot()
 	}
-	s := &Server{config: config, store: db, engine: engine, projects: project.NewWithDefaults(db, defaultRuntime), auth: auth, verified: map[string]string{}, verifiedProgram: map[string]string{}}
+	skillReg := config.Skills
+	if skillReg == nil && engine != nil {
+		skillReg = engine.SkillRegistry()
+	}
+	if skillReg == nil {
+		skillReg, err = skill.New(builtinassets.BuiltinFS)
+		if err != nil {
+			return nil, fmt.Errorf("initialize built-in skills: %w", err)
+		}
+	}
+	s := &Server{config: config, store: db, engine: engine, projects: project.NewWithDefaults(db, defaultRuntime), skills: skillReg, auth: auth, verified: map[string]string{}, verifiedProgram: map[string]string{}}
 	return s, nil
 }
 

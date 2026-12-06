@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/AcSunday/cocogem/internal/tools"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
 
 type agyGatePolicy struct {
@@ -91,11 +91,11 @@ func (p *agyGatePolicy) isMCPSchemaRead(args json.RawMessage, cwd string) bool {
 	if rawPath == "" {
 		return false
 	}
-	resolved := resolveTarget(rawPath, cwd)
+	resolved := pathscope.ResolveTarget(rawPath, cwd)
 	if resolved == "" || !strings.HasSuffix(strings.ToLower(resolved), ".json") {
 		return false
 	}
-	return scopeCovers(p.mcpSchemaDir, resolved)
+	return pathscope.ScopeCovers(p.mcpSchemaDir, resolved)
 }
 
 // isOwnStepOutputRead allows Antigravity CLI to read media/outputs that agy
@@ -125,14 +125,14 @@ func (p *agyGatePolicy) isOwnStepOutputRead(args json.RawMessage, cwd, conversat
 	if rawPath == "" {
 		return false
 	}
-	resolved := resolveTarget(rawPath, cwd)
+	resolved := pathscope.ResolveTarget(rawPath, cwd)
 	if resolved == "" {
 		return false
 	}
 	// mcpSchemaDir is `<agyRoot>/mcp/cocogem`; derive `<agyRoot>/brain/<convID>/.system_generated`.
 	agyRoot := filepath.Dir(filepath.Dir(p.mcpSchemaDir))
 	sysGenDir := filepath.Join(agyRoot, "brain", convID, ".system_generated")
-	return scopeCovers(sysGenDir, resolved)
+	return pathscope.ScopeCovers(sysGenDir, resolved)
 }
 
 type agyHookPayload struct {
@@ -249,7 +249,7 @@ func (b *gateBroker) serveAgyAuthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := filepath.Clean(call.Target)
-	if target == "" || !withinAnyRoot(target, b.agyPolicy.allowedRoots) || tools.DeniedPath(target) {
+	if target == "" || !pathscope.WithinAnyRoot(target, b.agyPolicy.allowedRoots) || pathscope.DeniedPath(target) {
 		writeAgyHookDeny(w, "native file path is outside the allowed step scope")
 		return
 	}

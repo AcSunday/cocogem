@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	"github.com/AcSunday/cocogem/internal/store"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
@@ -588,7 +589,7 @@ func TestConversationGrantCoversEveryFileInAnApprovedDirectory(t *testing.T) {
 		t.Fatalf("a read grant authorized a write: %+v", write)
 	}
 	// A broad root cannot be stored as a directory grant at all.
-	if !w.BroadDirectoryScope("/") || !w.BroadDirectoryScope("/Users") {
+	if !pathscope.BroadDirectoryScope("/") || !pathscope.BroadDirectoryScope("/Users") {
 		t.Fatal("broad scopes were not rejected")
 	}
 }

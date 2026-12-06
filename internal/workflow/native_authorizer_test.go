@@ -10,6 +10,7 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	"github.com/AcSunday/cocogem/internal/store"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
@@ -437,7 +438,7 @@ func TestAutonomousFreeTaskCanRequestOutsideCommand(t *testing.T) {
 	outside := filepath.Join(filepath.Dir(root), "outside-target.txt")
 	decision, err := service.CheckToolAccess(t.Context(), project.AccessRequest{
 		Run: run, StepID: "s", Attempt: "a", CallID: "cmd-call",
-		Name: "run_command", Arguments: json.RawMessage(`{"argv":["/bin/echo","hi"]}`), Scope: w.NormalizeScope(root, outside),
+		Name: "run_command", Arguments: json.RawMessage(`{"argv":["/bin/echo","hi"]}`), Scope: pathscope.NormalizeScope(root, outside),
 	})
 	if err != nil {
 		t.Fatal(err)

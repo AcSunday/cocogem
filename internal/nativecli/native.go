@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AcSunday/cocogem/internal/model"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
 
 // nativeObservationLimit bounds one captured native observation. The persisted
@@ -351,16 +352,6 @@ func claudeDenyRules(configDir string) []string {
 	return rules
 }
 
-func resolvePhysicalPath(path string) string {
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		return resolved
-	}
-	if parent, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
-		return filepath.Join(parent, filepath.Base(path))
-	}
-	return path
-}
-
 // configInsideRoot reports whether the isolated settings directory would be
 // reachable through a native file tool. The native read boundary is enforced
 // by the CLI; this guard keeps credentials out of a readable root.
@@ -379,7 +370,7 @@ func configInsideRoot(root, dir string) bool {
 	// Resolve the macOS /var -> /private/var symlink so a physically nested
 	// settings directory cannot be mistaken for an external one. A missing
 	// target still resolves through its existing parent.
-	root, dir = resolvePhysicalPath(root), resolvePhysicalPath(dir)
+	root, dir = pathscope.ResolvePhysical(root), pathscope.ResolvePhysical(dir)
 	rel, err := filepath.Rel(root, dir)
 	if err != nil {
 		return true

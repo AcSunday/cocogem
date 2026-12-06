@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
 // gateHardlinkScan merges the hardlink scan of every root the sandbox actually
@@ -14,10 +16,11 @@ import (
 //
 // A root that cannot be scanned makes the whole result unverified: callers must
 // fail closed rather than treat an unscanned root as safe.
-func gateHardlinkScan(sandbox *nativeSandbox, extraRoots ...string) hardlinkScan {
+func gateHardlinkScan(sb *sandbox.Native, extraRoots ...string) hardlinkScan {
 	roots := append([]string{}, extraRoots...)
-	if sandbox != nil {
-		roots = append(roots, sandbox.writeRoots...)
+	if sb != nil {
+		roots = append(roots, sb.ProjectRoots...)
+		roots = append(roots, sb.WriteRoots...)
 	}
 	seen := map[string]bool{}
 	result := hardlinkScan{}
@@ -59,9 +62,9 @@ func gateHardlinkScan(sandbox *nativeSandbox, extraRoots ...string) hardlinkScan
 // applyGateHardlinkPolicy wires one scan result into the approver and the
 // sandbox. An unverified scan closes native command/file effects for the
 // attempt instead of assuming the unchecked links are safe.
-func applyGateHardlinkPolicy(gate *bridge, approver *nativeApprover, sandbox *nativeSandbox, scan hardlinkScan) error {
-	if sandbox != nil {
-		sandbox.setHardlinkDenies(scan.dangerous, scan.unknown)
+func applyGateHardlinkPolicy(gate *bridge, approver *nativeApprover, sb *sandbox.Native, scan hardlinkScan) error {
+	if sb != nil {
+		sb.SetHardlinkDenies(scan.dangerous, scan.unknown)
 	}
 	if approver != nil {
 		approver.setDangerousPaths(scan.dangerous)

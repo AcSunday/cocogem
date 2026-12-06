@@ -13,11 +13,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
-func runWrapped(t *testing.T, sandbox *nativeSandbox, profile, root, command string) (string, error) {
+func runWrapped(t *testing.T, sb *sandbox.Native, profile, root, command string) (string, error) {
 	t.Helper()
-	wrapped := sandbox.wrap(profile, root, command)
+	wrapped := sb.Wrap(profile, root, command)
 	out, err := exec.Command("/bin/bash", "--noprofile", "--norc", "-c", wrapped).CombinedOutput()
 	return string(out), err
 }
@@ -32,17 +34,17 @@ func TestNativeSandboxRealBoundary(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("OUTSIDE_SECRET"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	sandbox, err := newNativeSandbox(filepath.Join(area, "private"))
+	sb, err := sandbox.NewNative(filepath.Join(area, "private"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sandbox.addRoots(root)
-	profile, err := sandbox.profile("boundary", nil, nil)
+	sb.AddProjectRoots(root)
+	profile, err := sb.Profile("boundary", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Run("inside write", func(t *testing.T) {
-		if _, err := runWrapped(t, sandbox, profile, root, "printf INSIDE > inside.txt"); err != nil {
+		if _, err := runWrapped(t, sb, profile, root, "printf INSIDE > inside.txt"); err != nil {
 			t.Fatalf("inside write failed: %v", err)
 		}
 		if data, err := os.ReadFile(filepath.Join(root, "inside.txt")); err != nil || string(data) != "INSIDE" {
@@ -50,7 +52,7 @@ func TestNativeSandboxRealBoundary(t *testing.T) {
 		}
 	})
 	t.Run("outside read", func(t *testing.T) {
-		out, _ := runWrapped(t, sandbox, profile, root, "cat "+shellQuote(outside)+" > leak.txt")
+		out, _ := runWrapped(t, sb, profile, root, "cat "+shellQuote(outside)+" > leak.txt")
 		if strings.Contains(out, "OUTSIDE_SECRET") {
 			t.Fatal("outside secret was read")
 		}
@@ -60,7 +62,7 @@ func TestNativeSandboxRealBoundary(t *testing.T) {
 	})
 	t.Run("outside write", func(t *testing.T) {
 		target := filepath.Join(area, "escaped.txt")
-		if _, err := runWrapped(t, sandbox, profile, root, "printf ESCAPE > "+shellQuote(target)); err == nil {
+		if _, err := runWrapped(t, sb, profile, root, "printf ESCAPE > "+shellQuote(target)); err == nil {
 			t.Fatal("outside write unexpectedly succeeded")
 		}
 		if _, err := os.Stat(target); !os.IsNotExist(err) {
@@ -68,14 +70,14 @@ func TestNativeSandboxRealBoundary(t *testing.T) {
 		}
 	})
 	t.Run("read approval is not a write approval", func(t *testing.T) {
-		readProfile, err := sandbox.profile("read-only", []string{outside}, nil)
+		readProfile, err := sb.Profile("read-only", []string{outside}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if out, err := runWrapped(t, sandbox, readProfile, root, "cat "+shellQuote(outside)); err != nil || !strings.Contains(out, "OUTSIDE_SECRET") {
+		if out, err := runWrapped(t, sb, readProfile, root, "cat "+shellQuote(outside)); err != nil || !strings.Contains(out, "OUTSIDE_SECRET") {
 			t.Fatalf("approved read failed: %v %q", err, out)
 		}
-		if _, err := runWrapped(t, sandbox, readProfile, root, "printf MUTATED > "+shellQuote(outside)); err == nil {
+		if _, err := runWrapped(t, sb, readProfile, root, "printf MUTATED > "+shellQuote(outside)); err == nil {
 			t.Fatal("a read approval granted write access")
 		}
 		if data, _ := os.ReadFile(outside); string(data) != "OUTSIDE_SECRET" {
@@ -90,7 +92,7 @@ func TestNativeSandboxRealBoundary(t *testing.T) {
 	defer service.Close()
 	t.Run("direct loopback POST", func(t *testing.T) {
 		command := "/usr/bin/curl --noproxy '*' -sS --max-time 3 -X POST " + shellQuote(service.URL)
-		_, _ = runWrapped(t, sandbox, profile, root, command)
+		_, _ = runWrapped(t, sb, profile, root, command)
 		if calls.Load() != 0 {
 			t.Fatal("sandboxed command reached a direct loopback service")
 		}
@@ -103,18 +105,18 @@ func TestNativeSandboxScrubsCredentialEnvironment(t *testing.T) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	sandbox, err := newNativeSandbox(filepath.Join(area, "private"))
+	sb, err := sandbox.NewNative(filepath.Join(area, "private"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sandbox.addRoots(root)
-	profile, err := sandbox.profile("scrub", nil, nil)
+	sb.AddProjectRoots(root)
+	profile, err := sb.Profile("scrub", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("COCOGEM_MCP_TOKEN", "SECRET_MCP_TOKEN")
 	t.Setenv("ANTHROPIC_API_KEY", "SECRET_ANTHROPIC_KEY")
-	out, _ := runWrapped(t, sandbox, profile, root, "printf '%s|%s' \"$COCOGEM_MCP_TOKEN\" \"$ANTHROPIC_API_KEY\"")
+	out, _ := runWrapped(t, sb, profile, root, "printf '%s|%s' \"$COCOGEM_MCP_TOKEN\" \"$ANTHROPIC_API_KEY\"")
 	if strings.Contains(out, "SECRET_MCP_TOKEN") || strings.Contains(out, "SECRET_ANTHROPIC_KEY") {
 		t.Fatalf("credential environment leaked into the sandbox: %q", out)
 	}
@@ -122,7 +124,7 @@ func TestNativeSandboxScrubsCredentialEnvironment(t *testing.T) {
 
 func TestSandboxProfileScopesReadAndWriteSeparately(t *testing.T) {
 	area := t.TempDir()
-	sandbox, err := newNativeSandbox(filepath.Join(area, "private"))
+	sb, err := sandbox.NewNative(filepath.Join(area, "private"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,12 +132,12 @@ func TestSandboxProfileScopesReadAndWriteSeparately(t *testing.T) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	sandbox.addRoots(root)
+	sb.AddProjectRoots(root)
 	outside := filepath.Join(area, "outside.txt")
 	if err := os.WriteFile(outside, []byte("X"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	profile, err := sandbox.profile("read", []string{outside}, nil)
+	profile, err := sb.Profile("read", []string{outside}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +169,7 @@ func TestSandboxProfileScopesReadAndWriteSeparately(t *testing.T) {
 
 func TestNativeSandboxProfileIsMinimal(t *testing.T) {
 	area := t.TempDir()
-	sandbox, err := newNativeSandbox(filepath.Join(area, "private"))
+	sb, err := sandbox.NewNative(filepath.Join(area, "private"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,9 +177,9 @@ func TestNativeSandboxProfileIsMinimal(t *testing.T) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	sandbox.addRoots(root)
-	sandbox.proxyAddr = "127.0.0.1:45678"
-	profile, err := sandbox.profile("minimal", nil, nil)
+	sb.AddProjectRoots(root)
+	sb.ProxyAddr = "127.0.0.1:45678"
+	profile, err := sb.Profile("minimal", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,26 +226,26 @@ func TestNativeSandboxMITMBlocksDependencyPost(t *testing.T) {
 	roots := x509.NewCertPool()
 	roots.AddCert(server.Certificate())
 	proxy.upstreamRoots = roots
-	sandbox, err := newNativeSandbox(filepath.Join(area, "private"))
+	sb, err := sandbox.NewNative(filepath.Join(area, "private"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sandbox.addRoots(root)
-	sandbox.proxyURL = proxy.url()
-	sandbox.proxyAddr = proxy.addr()
-	if err := sandbox.setCA(proxy.caPEM); err != nil {
+	sb.AddProjectRoots(root)
+	sb.ProxyURL = proxy.url()
+	sb.ProxyAddr = proxy.addr()
+	if err := sb.SetCA(proxy.caPEM); err != nil {
 		t.Fatal(err)
 	}
-	profile, err := sandbox.profile("mitm", nil, nil)
+	profile, err := sb.Profile("mitm", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	proxyArgs := "--noproxy '' --proxy " + shellQuote(proxy.url()) + " "
-	readOut, readErr := runWrapped(t, sandbox, profile, root, "/usr/bin/curl "+proxyArgs+"-sS --max-time 10 "+shellQuote(server.URL))
+	readOut, readErr := runWrapped(t, sb, profile, root, "/usr/bin/curl "+proxyArgs+"-sS --max-time 10 "+shellQuote(server.URL))
 	if readErr != nil || !strings.Contains(readOut, "UPSTREAM") {
 		t.Fatalf("dependency read failed: %v %q", readErr, readOut)
 	}
-	writeOut, _ := runWrapped(t, sandbox, profile, root, "/usr/bin/curl "+proxyArgs+"-sS --max-time 10 -X POST "+shellQuote(server.URL))
+	writeOut, _ := runWrapped(t, sb, profile, root, "/usr/bin/curl "+proxyArgs+"-sS --max-time 10 -X POST "+shellQuote(server.URL))
 	if !strings.Contains(writeOut, "external write") {
 		t.Fatalf("dependency POST was not refused: %q", writeOut)
 	}
@@ -268,25 +270,25 @@ func TestNativeSandboxRealPublicEgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer proxy.close()
-	sandbox, err := newNativeSandbox(filepath.Join(area, "private"))
+	sb, err := sandbox.NewNative(filepath.Join(area, "private"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sandbox.addRoots(root)
-	sandbox.proxyURL = proxy.url()
-	sandbox.proxyAddr = proxy.addr()
-	if err := sandbox.setCA(proxy.caPEM); err != nil {
+	sb.AddProjectRoots(root)
+	sb.ProxyURL = proxy.url()
+	sb.ProxyAddr = proxy.addr()
+	if err := sb.SetCA(proxy.caPEM); err != nil {
 		t.Fatal(err)
 	}
-	profile, err := sandbox.profile("public", nil, nil)
+	profile, err := sb.Profile("public", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	readOut, readErr := runWrapped(t, sandbox, profile, root, "/usr/bin/curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://registry.npmjs.org/")
+	readOut, readErr := runWrapped(t, sb, profile, root, "/usr/bin/curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://registry.npmjs.org/")
 	if readErr != nil || !strings.Contains(readOut, "200") {
 		t.Fatalf("public dependency read failed: %v %q", readErr, readOut)
 	}
-	headOut, headErr := runWrapped(t, sandbox, profile, root, "/usr/bin/curl -sS -I --max-time 20 -o /dev/null -w '%{http_code}' https://registry.npmjs.org/")
+	headOut, headErr := runWrapped(t, sb, profile, root, "/usr/bin/curl -sS -I --max-time 20 -o /dev/null -w '%{http_code}' https://registry.npmjs.org/")
 	if headErr != nil || !strings.Contains(headOut, "200") {
 		t.Fatalf("public dependency HEAD failed: %v %q", headErr, headOut)
 	}
@@ -312,21 +314,21 @@ func TestNativeSandboxDependencyInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer proxy.close()
-	sandbox, err := newNativeSandbox(filepath.Join(area, "private"))
+	sb, err := sandbox.NewNative(filepath.Join(area, "private"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sandbox.addRoots(root)
-	sandbox.proxyURL = proxy.url()
-	sandbox.proxyAddr = proxy.addr()
-	if err := sandbox.setCA(proxy.caPEM); err != nil {
+	sb.AddProjectRoots(root)
+	sb.ProxyURL = proxy.url()
+	sb.ProxyAddr = proxy.addr()
+	if err := sb.SetCA(proxy.caPEM); err != nil {
 		t.Fatal(err)
 	}
-	profile, err := sandbox.profile("npm", nil, nil)
+	profile, err := sb.Profile("npm", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, runErr := runWrapped(t, sandbox, profile, root, shellQuote(npm)+" pack left-pad --pack-destination . --no-audit --no-fund 2>&1")
+	out, runErr := runWrapped(t, sb, profile, root, shellQuote(npm)+" pack left-pad --pack-destination . --no-audit --no-fund 2>&1")
 	if runErr != nil {
 		t.Fatalf("dependency download failed: %v %s", runErr, out)
 	}
@@ -357,18 +359,18 @@ func TestNativeSandboxDeniesHardlinkedInode(t *testing.T) {
 		t.Fatal(err)
 	}
 	scan := scanProjectHardlinks(root)
-	sandbox, err := newNativeSandbox(filepath.Join(area, "private"))
+	sb, err := sandbox.NewNative(filepath.Join(area, "private"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sandbox.addRoots(root)
-	sandbox.setHardlinkDenies(scan.dangerous, scan.unknown)
-	profile, err := sandbox.profile("hardlink", nil, nil)
+	sb.AddProjectRoots(root)
+	sb.SetHardlinkDenies(scan.dangerous, scan.unknown)
+	profile, err := sb.Profile("hardlink", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, command := range []string{"cat pkg/linked.txt", "printf MUTATED > pkg/linked.txt"} {
-		_, _ = runWrapped(t, sandbox, profile, root, command)
+		_, _ = runWrapped(t, sb, profile, root, command)
 	}
 	if data, _ := os.ReadFile(outside); string(data) != "ORIGINAL" {
 		t.Fatalf("hardlinked outside file changed: %q", data)
@@ -389,15 +391,15 @@ func TestNativeSandboxKeepsAttachmentInputsReadOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(inputs, "src-1-report.md"), []byte("attachment"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	sandbox, err := newNativeSandbox(filepath.Join(area, "private"))
+	sb, err := sandbox.NewNative(filepath.Join(area, "private"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The task directory contains the exchange area, so its write allow would
 	// otherwise accept a tampering write.
-	sandbox.addRoots(root)
-	sandbox.addReadOnlyRoot(inputs)
-	profile, err := sandbox.profile("io", nil, nil)
+	sb.AddProjectRoots(root)
+	sb.AddReadOnlyRoot(inputs)
+	profile, err := sb.Profile("io", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +417,7 @@ func TestNativeSandboxKeepsAttachmentInputsReadOnly(t *testing.T) {
 		t.Fatal("the read-only deny precedes the write allow and would be overridden")
 	}
 	// A real command reads the attachment but cannot overwrite it.
-	out, err := runWrapped(t, sandbox, profile, root, `body=""; IFS= read -r body < "`+filepath.Join(inputs, "src-1-report.md")+`" || true; printf '%s' "$body"; printf tampered > "`+filepath.Join(inputs, "src-1-report.md")+`" || printf '|denied'`)
+	out, err := runWrapped(t, sb, profile, root, `body=""; IFS= read -r body < "`+filepath.Join(inputs, "src-1-report.md")+`" || true; printf '%s' "$body"; printf tampered > "`+filepath.Join(inputs, "src-1-report.md")+`" || printf '|denied'`)
 	if err != nil {
 		t.Fatalf("sandboxed read failed: %v %s", err, out)
 	}
@@ -441,17 +443,17 @@ func TestNativeSandboxAllowsReadingOutsideReadOnlyRoot(t *testing.T) {
 	if err := os.WriteFile(configFile, []byte("[core]\n\trepositoryformatversion = 0\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	sandbox, err := newNativeSandbox(filepath.Join(area, "private"))
+	sb, err := sandbox.NewNative(filepath.Join(area, "private"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sandbox.addRoots(root)
-	sandbox.addReadOnlyRoot(commonGit)
-	profile, err := sandbox.profile("worktree-git", nil, nil)
+	sb.AddProjectRoots(root)
+	sb.AddReadOnlyRoot(commonGit)
+	profile, err := sb.Profile("worktree-git", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := runWrapped(t, sandbox, profile, root, `cat "`+configFile+`"; printf tampered > "`+configFile+`" 2>/dev/null || printf '|write-denied'`)
+	out, err := runWrapped(t, sb, profile, root, `cat "`+configFile+`"; printf tampered > "`+configFile+`" 2>/dev/null || printf '|write-denied'`)
 	if err != nil {
 		t.Fatalf("reading outside read-only root failed: %v %s", err, out)
 	}

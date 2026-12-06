@@ -14,6 +14,7 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/nativecli"
 	"github.com/AcSunday/cocogem/internal/project"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
@@ -377,10 +378,10 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 			// or explicitly approved sensitive path only under the approved scope.
 			scope.ApprovedCommand = true
 			if authorization.scope != "" {
-				if tools.SensitivePath(authorization.scope) {
+				if pathscope.SensitivePath(authorization.scope) {
 					scope.AllowSensitive = true
 				}
-				if !x.scopeInsideProject(authorization.scope) || tools.SensitivePath(authorization.scope) {
+				if !x.scopeInsideProject(authorization.scope) || pathscope.SensitivePath(authorization.scope) {
 					scope.ApprovedRoots = []string{authorization.scope}
 				}
 			}

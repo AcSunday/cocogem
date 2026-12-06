@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/model"
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
 func TestOpenCodeGatewayUsesSelectedProvider(t *testing.T) {
@@ -60,7 +61,7 @@ func TestOpenCodeGatewayUsesSelectedProvider(t *testing.T) {
 				t.Fatal(err)
 			}
 			plan := connectionPlan{openCodeConfig: config, openCodeModel: "selected/nested/model#max", openCodeVariants: []string{"max"}}
-			gate := &bridge{sandbox: &nativeSandbox{}, addr: "127.0.0.1:1", token: "synthetic"}
+			gate := &bridge{sandbox: &sandbox.Native{}, addr: "127.0.0.1:1", token: "synthetic"}
 			t.Cleanup(func() {
 				if gate.modelGateway != nil {
 					gate.modelGateway.close()
@@ -198,7 +199,7 @@ func TestOpenCodeGatewayRejectsMissingSelectedEndpoint(t *testing.T) {
 			}
 			config[otherGroup] = map[string]any{otherID: map[string]any{otherSettings: map[string]any{"baseURL": "https://other.invalid/v1"}}}
 			plan := connectionPlan{openCodeConfig: config, openCodeModel: "selected/model#max", openCodeVariants: []string{"max"}}
-			gate := &bridge{sandbox: &nativeSandbox{}, addr: "127.0.0.1:1"}
+			gate := &bridge{sandbox: &sandbox.Native{}, addr: "127.0.0.1:1"}
 			t.Cleanup(func() {
 				if gate.modelGateway != nil {
 					gate.modelGateway.close()

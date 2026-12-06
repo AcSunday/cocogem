@@ -9,6 +9,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
 func TestDarwinProfileIsDenyDefaultWithMinimalAllowlist(t *testing.T) {
@@ -27,9 +30,9 @@ func TestDarwinProfileIsDenyDefaultWithMinimalAllowlist(t *testing.T) {
 	if err := os.WriteFile(npm, []byte("npm"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	profile := darwinProfile(sandboxSpec{Root: root, Temp: temp, Toolchain: toolchainSpec{
+	profile := sandbox.CompileDarwinSBPL(buildSandboxPolicy(sandboxSpec{Root: root, Temp: temp, Toolchain: toolchainSpec{
 		Command: []string{npm}, GoRoot: goroot, NodePath: node, NPMRoot: npmroot,
-	}})
+	}}))
 	for _, want := range []string{
 		"(deny default)",
 		"(deny network*)",
@@ -48,16 +51,16 @@ func TestDarwinProfileIsDenyDefaultWithMinimalAllowlist(t *testing.T) {
 	if strings.Contains(profile, "(allow default)") || strings.Contains(profile, "(allow process-exec)\n") {
 		t.Fatalf("profile opened an unrestricted operation:\n%s", profile)
 	}
-	for _, unwanted := range []string{"/Library", "/private/etc", "/private/var/db", "/opt/homebrew"} {
+	for _, unwanted := range []string{`"/Library"`, `"/private/etc"`, `"/private/var/db"`, `"/opt/homebrew"`} {
 		if strings.Contains(profile, unwanted) {
-			t.Fatalf("profile allows an overly broad path %q:\n%s", unwanted, profile)
+			t.Fatalf("profile allows an overly broad path %s:\n%s", unwanted, profile)
 		}
 	}
 	if got := strings.Count(profile, "global-name"); got != 2 {
 		t.Fatalf("mach-lookup allowlist has %d names, want 2:\n%s", got, profile)
 	}
 	for _, path := range []string{root, temp, goroot, npmroot, node, npm, "/usr", "/bin", "/sbin", "/System", "/dev"} {
-		if !strings.Contains(profile, sbplString(path)) {
+		if !strings.Contains(profile, `"`+path+`"`) {
 			t.Fatalf("profile is missing the exact path %q:\n%s", path, profile)
 		}
 	}
@@ -67,7 +70,7 @@ func TestDarwinSensitiveRegexMatchesSharedPolicy(t *testing.T) {
 	// Regex metacharacters in the root prove the root stays escaped while only
 	// the sensitive components are case-folded.
 	root := "/work/pro.ject+(x)[y]"
-	pattern := regexp.MustCompile(sensitiveRegex(root))
+	pattern := regexp.MustCompile(pathscope.SensitiveRegex(root))
 	for _, path := range []string{
 		".env", ".env.local", ".ENV", ".EnV.local",
 		".git/config", ".GiT/config",
@@ -80,7 +83,7 @@ func TestDarwinSensitiveRegexMatchesSharedPolicy(t *testing.T) {
 		".cocogem/x", ".CoCoGeM/x",
 		"app.sqlite", "app.SQLITE",
 	} {
-		if !SensitivePath(path) {
+		if !pathscope.SensitivePath(path) {
 			t.Fatalf("shared policy does not treat %s as sensitive", path)
 		}
 		if !pattern.MatchString(root + "/" + path) {
@@ -88,7 +91,7 @@ func TestDarwinSensitiveRegexMatchesSharedPolicy(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"calc.go", "src/main.go", "SRC/Main.GO", "node_modules/pkg/index.js", "dist/app.js", "build/out"} {
-		if SensitivePath(path) {
+		if pathscope.SensitivePath(path) {
 			t.Fatalf("%s is unexpectedly sensitive", path)
 		}
 		if pattern.MatchString(root + "/" + path) {
@@ -108,7 +111,7 @@ func TestDarwinProfileAllowsPlanOnlyAndLocalLoopback(t *testing.T) {
 		t.Skip("the verified sandbox profile is macOS-only")
 	}
 	spec := sandboxSpec{Root: "/tmp/root", Temp: "/tmp/temp"}
-	profile := darwinProfile(spec)
+	profile := sandbox.CompileDarwinSBPL(buildSandboxPolicy(spec))
 	if !strings.Contains(profile, `(subpath "/tmp/root")`) {
 		t.Fatal("the project root is not readable")
 	}

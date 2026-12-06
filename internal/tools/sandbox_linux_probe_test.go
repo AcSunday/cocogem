@@ -7,6 +7,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
 // TestLinuxBubblewrapProbeReportsHonestly is the CI regression: a probe never
@@ -15,7 +17,7 @@ import (
 func TestLinuxBubblewrapProbeReportsHonestly(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	err := probeLinuxBubblewrap(ctx)
+	err := sandbox.ProbeLinuxBubblewrap(ctx)
 	if err != nil {
 		if !errors.Is(err, ErrSandboxUnavailable) {
 			t.Fatalf("probe error is not a fail-closed capability gap: %v", err)

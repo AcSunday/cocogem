@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
 
 // PreviewInput is the deliberately narrow page probe contract. It accepts no
@@ -135,7 +137,7 @@ func ServeStaticProject(ctx context.Context, root, entry string) (origin string,
 	if len(cleanEntry) > 512 || !filepath.IsLocal(cleanEntry) {
 		return "", nil, errors.New("preview entry must be a project-relative file")
 	}
-	if DeniedPath(cleanEntry) {
+	if pathscope.DeniedPath(cleanEntry) {
 		return "", nil, errors.New("preview entry is a sensitive path")
 	}
 	// Open through os.OpenRoot(resolved) so no symlink component in cleanEntry
@@ -176,7 +178,7 @@ func ServeStaticProject(ctx context.Context, root, entry string) (origin string,
 		if requestPath == "" {
 			requestPath = filepath.Base(cleanEntry)
 		}
-		if !filepath.IsLocal(requestPath) || DeniedPath(requestPath) {
+		if !filepath.IsLocal(requestPath) || pathscope.DeniedPath(requestPath) {
 			http.NotFound(rw, r)
 			return
 		}

@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/model"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
 // gateTestRequest builds one project_autonomous request with a host callback.
@@ -30,7 +32,7 @@ func gateTestRequest(t *testing.T, root string, decide func(model.NativePermissi
 	return request
 }
 
-func gateTestBroker(t *testing.T, request model.Request) (*gateBroker, *bridge, *nativeSandbox, string) {
+func gateTestBroker(t *testing.T, request model.Request) (*gateBroker, *bridge, *sandbox.Native, string) {
 	t.Helper()
 	root := request.WorkspaceRoot
 	base := t.TempDir()
@@ -41,23 +43,23 @@ func gateTestBroker(t *testing.T, request model.Request) (*gateBroker, *bridge, 
 		t.Fatal(err)
 	}
 	t.Cleanup(gate.close)
-	sandbox, err := newNativeSandbox(base)
+	sb, err := sandbox.NewNative(base)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sandbox.addRoots(root)
+	sb.AddProjectRoots(root)
 	live := newLiveness(t.Context(), func() {}, discardObserve, 0, 0, "warn")
-	approver := newNativeApprover(gate, live, request, request.Executor, sandbox)
+	approver := newNativeApprover(gate, live, request, request.Executor, sb)
 	staging := filepath.Join(base, "staged")
 	if err := os.MkdirAll(staging, 0700); err != nil {
 		t.Fatal(err)
 	}
-	broker, err := newGateBroker(approver, sandbox, staging, root, request.Executor)
+	broker, err := newGateBroker(approver, sb, staging, root, request.Executor)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(broker.close)
-	return broker, gate, sandbox, staging
+	return broker, gate, sb, staging
 }
 
 // execShell runs one command through the host shell, returning combined output.
@@ -77,7 +79,7 @@ func execShellWithInput(command, input string) (string, error) {
 // A call the host denies must not produce any effect, and the CLI must receive a
 // denial (never an allow).
 func TestGateDenyHasNoEffect(t *testing.T) {
-	if err := sandboxExecutable(); err != nil {
+	if err := sandbox.Executable(); err != nil {
 		t.Skip("macOS seatbelt unavailable")
 	}
 	root := t.TempDir()
@@ -104,7 +106,7 @@ func TestGateDenyHasNoEffect(t *testing.T) {
 // An allow_once authorization must execute exactly once, and the command must be
 // rewritten into a per-call sandbox profile.
 func TestGateAllowOnceRunsExactlyOnce(t *testing.T) {
-	if err := sandboxExecutable(); err != nil {
+	if err := sandbox.Executable(); err != nil {
 		t.Skip("macOS seatbelt unavailable")
 	}
 	root := t.TempDir()
@@ -194,7 +196,7 @@ func TestGateInstalledPathFieldsAreResolved(t *testing.T) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	outside := resolvePhysicalPath(filepath.Join(area, "elsewhere"))
+	outside := pathscope.ResolvePhysical(filepath.Join(area, "elsewhere"))
 	if err := os.MkdirAll(outside, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +245,7 @@ func TestGateShellOutsideWorkingDirectory(t *testing.T) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	outside := resolvePhysicalPath(filepath.Join(area, "elsewhere"))
+	outside := pathscope.ResolvePhysical(filepath.Join(area, "elsewhere"))
 	if err := os.MkdirAll(outside, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +377,7 @@ func TestGateRepeatedAuthorizeIsBoundAndIdempotent(t *testing.T) {
 // Repeated finalize must not commit twice, and concurrent writes to one outside
 // file cannot both be staged.
 func TestGateFinalizeAndConcurrentWrites(t *testing.T) {
-	if err := sandboxExecutable(); err != nil {
+	if err := sandbox.Executable(); err != nil {
 		t.Skip("macOS seatbelt unavailable")
 	}
 	area := t.TempDir()
@@ -449,7 +451,7 @@ func TestGateFinalizeAndConcurrentWrites(t *testing.T) {
 // A read approval for an outside file must never become a write: the read tool
 // is served from a staged copy and no commit exists for it.
 func TestGateReadApprovalNeverCommits(t *testing.T) {
-	if err := sandboxExecutable(); err != nil {
+	if err := sandbox.Executable(); err != nil {
 		t.Skip("macOS seatbelt unavailable")
 	}
 	area := t.TempDir()
@@ -493,7 +495,7 @@ func TestGateReadApprovalNeverCommits(t *testing.T) {
 // An approved outside write commits only after the tool's real result, and a
 // failed tool leaves the outside file untouched.
 func TestGateApprovedOutsideWriteCommitsAfterResult(t *testing.T) {
-	if err := sandboxExecutable(); err != nil {
+	if err := sandbox.Executable(); err != nil {
 		t.Skip("macOS seatbelt unavailable")
 	}
 	area := t.TempDir()

@@ -14,52 +14,9 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
-
-// Sensitive path policy shared by DeniedPath, SensitivePath and the macOS
-// sandbox regex. Keeping one list prevents the write policy, read tools and OS
-// test sandbox from drifting apart.
-var (
-	sensitiveNames    = []string{".git", ".cocogem", ".ssh", ".aws", ".gnupg", ".kube", "secrets", "keychains", ".netrc", ".npmrc", "login data", "key4.db", "logins.json"}
-	sensitivePrefixes = []string{".env", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", ".git-credentials"}
-	sensitiveSuffixes = []string{".pem", ".key", ".sqlite", ".keychain", ".keychain-db"}
-)
-
-func sensitiveComponent(part string) bool {
-	p := strings.ToLower(part)
-	for _, name := range sensitiveNames {
-		if p == name {
-			return true
-		}
-	}
-	for _, prefix := range sensitivePrefixes {
-		if strings.HasPrefix(p, prefix) {
-			return true
-		}
-	}
-	for _, suffix := range sensitiveSuffixes {
-		if strings.HasSuffix(p, suffix) {
-			return true
-		}
-	}
-	return false
-}
-
-// testVisibleComponents are hidden from project tools but stay readable to the
-// project's own test process, so the OS sandbox must not mask them.
-var testVisibleComponents = map[string]bool{"node_modules": true, "dist": true, "build": true}
-
-// DeniedPath identifies known credentials and irrelevant or private directories.
-func DeniedPath(path string) bool {
-	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
-		p := strings.ToLower(part)
-		if sensitiveComponent(p) || testVisibleComponents[p] {
-			return true
-		}
-	}
-	return false
-}
 
 func openPath(root, path string) (*os.Root, string, error) {
 	return openPathWithOptions(root, path, false)
@@ -72,7 +29,7 @@ func openPathWithOptions(root, path string, allowSensitive bool) (*os.Root, stri
 	if path == "" {
 		path = "."
 	}
-	if !filepath.IsLocal(path) || (!allowSensitive && DeniedPath(path)) {
+	if !filepath.IsLocal(path) || (!allowSensitive && pathscope.DeniedPath(path)) {
 		return nil, "", errors.New("path is outside the allowed source scope")
 	}
 	r, err := os.OpenRoot(root)
@@ -245,7 +202,7 @@ func listFilesInternal(ctx context.Context, root, path string, allowSensitive bo
 		if err := ctx.Err(); err != nil {
 			return nil, false, err
 		}
-		if e.Type()&os.ModeSymlink != 0 || (!allowSensitive && DeniedPath(filepath.Join(local, e.Name()))) {
+		if e.Type()&os.ModeSymlink != 0 || (!allowSensitive && pathscope.DeniedPath(filepath.Join(local, e.Name()))) {
 			continue
 		}
 		kind := "file"
@@ -287,7 +244,7 @@ func searchContentInternal(ctx context.Context, root, path, query string, allowS
 		if walkErr != nil {
 			return walkErr
 		}
-		if !allowSensitive && DeniedPath(path) {
+		if !allowSensitive && pathscope.DeniedPath(path) {
 			if e.IsDir() {
 				return fs.SkipDir
 			}

@@ -1,10 +1,10 @@
 package nativecli
 
-import "strings"
+import "github.com/AcSunday/cocogem/internal/security/sandbox"
 
 // shellQuote is shared by every adapter that builds a private shell command.
 func shellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+	return sandbox.ShellQuote(value)
 }
 
 // appendUnique keeps ordered scope lists deterministic.

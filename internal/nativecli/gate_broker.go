@@ -15,6 +15,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
+	"github.com/AcSunday/cocogem/internal/security/shellast"
 )
 
 // gateBroker is the per-attempt loopback endpoint a CLI-owned pre-effect gate
@@ -34,7 +38,7 @@ import (
 // the same outside file cannot both hold a pending commit.
 type gateBroker struct {
 	approver *nativeApprover
-	sandbox  *nativeSandbox
+	sandbox  *sandbox.Native
 	cwd      string
 	staging  string
 	adapter  string
@@ -83,7 +87,7 @@ type gateDecision struct {
 	Action string          `json:"action,omitempty"`
 }
 
-func newGateBroker(approver *nativeApprover, sandbox *nativeSandbox, staging, cwd, adapter string) (*gateBroker, error) {
+func newGateBroker(approver *nativeApprover, sb *sandbox.Native, staging, cwd, adapter string) (*gateBroker, error) {
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {
 		return nil, errors.New("generate native gate token")
@@ -93,7 +97,7 @@ func newGateBroker(approver *nativeApprover, sandbox *nativeSandbox, staging, cw
 		return nil, errors.New("open native gate listener")
 	}
 	broker := &gateBroker{
-		approver: approver, sandbox: sandbox, staging: staging, cwd: cwd, adapter: adapter,
+		approver: approver, sandbox: sb, staging: staging, cwd: cwd, adapter: adapter,
 		listener: listener, token: hex.EncodeToString(secret[:]),
 		decided: map[string]*gateSettled{}, commits: map[string]*gateCommit{}, heldPath: map[string]string{},
 	}
@@ -308,7 +312,7 @@ func (b *gateBroker) scopeInput(ctx context.Context, request gateRequest, call g
 	if target == "" {
 		return request.Input, nil, "", nil
 	}
-	if withinAnyRoot(target, b.approver.roots) {
+	if pathscope.WithinAnyRoot(target, b.approver.roots) {
 		return request.Input, nil, "", nil
 	}
 	writable := call.Action == "write"
@@ -352,7 +356,7 @@ func (b *gateBroker) scopeCommand(ctx context.Context, request gateRequest, call
 	if b.fullAccess {
 		return request.Input, nil, "", nil
 	}
-	if b.sandbox == nil || !b.sandbox.canWrap() {
+	if b.sandbox == nil || !b.sandbox.CanWrap() {
 		return nil, nil, "the native command boundary is unavailable on this platform", nil
 	}
 	var values map[string]any
@@ -373,7 +377,7 @@ func (b *gateBroker) scopeCommand(ctx context.Context, request gateRequest, call
 	// text, so an outside `dir_path` is not part of the request the user was
 	// shown. Ask for exactly that directory as one extra single scope, in the
 	// same call, and continue only if the host approves precisely it.
-	if call.Target != "" && !withinAnyRoot(call.Target, b.approver.roots) &&
+	if call.Target != "" && !pathscope.WithinAnyRoot(call.Target, b.approver.roots) &&
 		!scopeApproved(append(append([]string{}, authorization.ReadScopes...), authorization.WriteScopes...), call.Target) {
 		directory, err := json.Marshal(map[string]any{"file_path": call.Target})
 		if err != nil {
@@ -400,12 +404,12 @@ func (b *gateBroker) scopeCommand(ctx context.Context, request gateRequest, call
 	// by this call's approved scopes, or nothing runs. The approved working
 	// directory is included because the sandbox must be able to start there.
 	approved := append(append([]string{}, authorization.ReadScopes...), authorization.WriteScopes...)
-	parsed, parseErr := parseShellCommand(command)
+	parsed, parseErr := shellast.Parse(command)
 	if parseErr == nil {
 		// The structural targets are the exact redirect destinations and path
 		// arguments; device redirects and program literals never appear here.
-		for _, target := range resolveShellTargets(parsed, cwd) {
-			if withinAnyRoot(target, b.approver.roots) {
+		for _, target := range shellast.ResolveTargets(parsed, cwd) {
+			if pathscope.WithinAnyRoot(target, b.approver.roots) {
 				continue
 			}
 			if !scopeApproved(approved, target) {
@@ -415,9 +419,9 @@ func (b *gateBroker) scopeCommand(ctx context.Context, request gateRequest, call
 	} else {
 		// An unparseable command keeps the conservative token scan so an
 		// incomplete heredoc still cannot smuggle an unapproved target.
-		for _, token := range shellPathTokens(command) {
-			target := resolveTarget(token, cwd)
-			if target == "" || withinAnyRoot(target, b.approver.roots) {
+		for _, token := range shellast.FallbackPathTokens(command) {
+			target := pathscope.ResolveTarget(token, cwd)
+			if target == "" || pathscope.WithinAnyRoot(target, b.approver.roots) {
 				continue
 			}
 			if !scopeApproved(approved, target) {
@@ -425,11 +429,11 @@ func (b *gateBroker) scopeCommand(ctx context.Context, request gateRequest, call
 			}
 		}
 	}
-	profile, err := b.sandbox.profile("gate-"+safeToken(request.CallID), authorization.ReadScopes, authorization.WriteScopes)
+	profile, err := b.sandbox.Profile("gate-"+safeToken(request.CallID), authorization.ReadScopes, authorization.WriteScopes)
 	if err != nil {
 		return nil, nil, "the per-call command boundary could not be prepared", nil
 	}
-	values[call.Spec.commandKey] = b.sandbox.wrap(profile, cwd, command)
+	values[call.Spec.commandKey] = b.sandbox.Wrap(profile, cwd, command)
 	encoded, err := json.Marshal(values)
 	if err != nil {
 		return nil, nil, "the sandboxed command could not be encoded", nil
@@ -439,7 +443,7 @@ func (b *gateBroker) scopeCommand(ctx context.Context, request gateRequest, call
 
 func scopeApproved(scopes []string, target string) bool {
 	for _, scope := range scopes {
-		if scopeCovers(scope, target) {
+		if pathscope.ScopeCovers(scope, target) {
 			return true
 		}
 	}

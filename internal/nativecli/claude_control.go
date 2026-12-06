@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
 // claudeNativeGate is the private PreToolUse hook callback id registered in the
@@ -24,7 +26,7 @@ type claudeControl struct {
 	gate     *bridge
 	approver *nativeApprover
 	live     *liveness
-	sandbox  *nativeSandbox
+	sandbox  *sandbox.Native
 	cwd      string
 	prompt   string
 
@@ -44,9 +46,9 @@ type claudeControl struct {
 	err     error
 }
 
-func newClaudeControl(stdin io.WriteCloser, gate *bridge, live *liveness, approver *nativeApprover, sandbox *nativeSandbox, cwd, prompt string) *claudeControl {
+func newClaudeControl(stdin io.WriteCloser, gate *bridge, live *liveness, approver *nativeApprover, sb *sandbox.Native, cwd, prompt string) *claudeControl {
 	return &claudeControl{
-		gate: gate, approver: approver, live: live, sandbox: sandbox, cwd: cwd, prompt: prompt,
+		gate: gate, approver: approver, live: live, sandbox: sb, cwd: cwd, prompt: prompt,
 		stdin: stdin, initID: "cocogem-init", initDone: make(chan error, 1),
 		pending: map[string]context.CancelFunc{}, denied: map[string]string{}, scopes: map[string][]string{},
 	}
@@ -377,7 +379,7 @@ func (c *claudeControl) executionInput(name string, input json.RawMessage, cwd s
 	if !strings.EqualFold(name, "Bash") {
 		return input, nil
 	}
-	if c.sandbox == nil || !c.sandbox.canWrap() {
+	if c.sandbox == nil || !c.sandbox.CanWrap() {
 		if c.approver != nil && c.approver.mode == "full_access" {
 			// Full access keeps the existing unrestricted local execution.
 			return input, nil
@@ -391,11 +393,11 @@ func (c *claudeControl) executionInput(name string, input json.RawMessage, cwd s
 	if cwd == "" {
 		cwd = c.cwd
 	}
-	profile, err := c.sandbox.profile("cmd-"+safeToken(name)+"-"+safeToken(fmt.Sprint(time.Now().UnixNano())), authorization.ReadScopes, authorization.WriteScopes)
+	profile, err := c.sandbox.Profile("cmd-"+safeToken(name)+"-"+safeToken(fmt.Sprint(time.Now().UnixNano())), authorization.ReadScopes, authorization.WriteScopes)
 	if err != nil {
 		return nil, err
 	}
-	values["command"] = c.sandbox.wrap(profile, cwd, command)
+	values["command"] = c.sandbox.Wrap(profile, cwd, command)
 	encoded, err := json.Marshal(values)
 	if err != nil {
 		return nil, errors.New("cannot encode the sandboxed command")

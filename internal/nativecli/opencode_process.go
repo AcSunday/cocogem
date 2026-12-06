@@ -43,13 +43,13 @@ func (p Provider) streamOpenCode(ctx context.Context, cmd *exec.Cmd, gate *bridg
 		})
 	}
 	if gate.sandbox != nil {
-		profile, profileErr := gate.sandbox.profile("opencode-server", nil, nil)
+		profile, profileErr := gate.sandbox.Profile("opencode-server", nil, nil)
 		if profileErr != nil {
 			return profileErr
 		}
 		server = command("sandbox-exec", "-f", profile, "--", "opencode", serveArgs[0], serveArgs[1], serveArgs[2], serveArgs[3])
 		server.Dir = cmd.Dir
-		server.Env = overrideEnv(cmd.Env, gate.sandbox.env())
+		server.Env = overrideEnv(cmd.Env, gate.sandbox.Env())
 		server.Env = overrideEnv(server.Env, map[string]string{"OPENCODE_PASSWORD": gate.token, "PWD": cmd.Dir})
 		if gate.pluginTokenFile != "" {
 			server.Env = overrideEnv(server.Env, map[string]string{

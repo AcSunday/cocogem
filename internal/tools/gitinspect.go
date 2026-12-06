@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
 
 // GitInspectInput is the deterministic read-only repository inspection. It never
@@ -47,14 +49,14 @@ func sensitiveGitExcludes() []string {
 	add := func(pattern string) {
 		excludes = append(excludes, ":(exclude,icase)"+pattern, ":(exclude,icase)**/"+pattern)
 	}
-	for _, name := range sensitiveNames {
+	for _, name := range pathscope.SensitiveNames() {
 		add(name)
 		add(name + "/**")
 	}
-	for _, prefix := range sensitivePrefixes {
+	for _, prefix := range pathscope.SensitivePrefixes() {
 		add(prefix + "*")
 	}
-	for _, suffix := range sensitiveSuffixes {
+	for _, suffix := range pathscope.SensitiveSuffixes() {
 		add("*" + suffix)
 	}
 	return excludes
@@ -136,7 +138,7 @@ func GitInspect(ctx context.Context, root string, in GitInspectInput) (string, e
 	if path != "." && (len(path) > 512 || !filepath.IsLocal(path) || strings.HasPrefix(path, "-")) {
 		return "", errors.New("path must be a repository-relative path")
 	}
-	if path != "." && (DeniedPath(path) || SensitivePath(path)) {
+	if path != "." && (pathscope.DeniedPath(path) || pathscope.SensitivePath(path)) {
 		return "", errors.New("git_inspect refuses sensitive or credential paths")
 	}
 	args, err := gitInspectArgs(in, path)

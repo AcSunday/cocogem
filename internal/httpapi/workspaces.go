@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/AcSunday/cocogem/internal/skills"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
@@ -38,7 +37,7 @@ func (s *Server) createWorkspace(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, err)
 		return
 	}
-	if _, err := skills.CatalogueFor(in.Root, in.SkillIDs); err != nil {
+	if _, err := s.skills.CatalogueFor(in.Root, in.SkillIDs); err != nil {
 		respond(rw, r, nil, err)
 		return
 	}
@@ -139,7 +138,7 @@ func (s *Server) updateWorkspace(rw http.ResponseWriter, r *http.Request) {
 		ws.PRProvider = prProvider
 		ws.PRCustomCommand = prCustomCmd
 		ws.PRDeliveryOverride = in.PRDeliveryOverride
-		if _, err := skills.CatalogueFor(in.Root, in.SkillIDs); err != nil {
+		if _, err := s.skills.CatalogueFor(in.Root, in.SkillIDs); err != nil {
 			return err
 		}
 		ws.SkillIDs = in.SkillIDs

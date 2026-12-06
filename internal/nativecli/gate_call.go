@@ -5,6 +5,8 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
 
 // Installed native tool schemas. Classification must use the exact fields the
@@ -126,7 +128,7 @@ func classifyNativeCallForGate(adapter, name string, input json.RawMessage, cwd 
 			continue
 		}
 		call.PathKey = key
-		call.Target = resolveTarget(text, cwd)
+		call.Target = pathscope.ResolveTarget(text, cwd)
 		break
 	}
 	if spec.commandKey == "" && call.Target == "" && len(spec.pathKeys) != 0 {

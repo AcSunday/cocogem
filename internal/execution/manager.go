@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
@@ -490,7 +491,7 @@ func (m *Manager) syncDirtyWorkspace(ctx context.Context, root, target string) e
 		if name == "" {
 			continue
 		}
-		if !filepath.IsLocal(name) || tools.DeniedPath(name) {
+		if !filepath.IsLocal(name) || pathscope.DeniedPath(name) {
 			continue
 		}
 		info, err := os.Lstat(filepath.Join(root, name))
@@ -1462,7 +1463,7 @@ func copyTree(ctx context.Context, source, target string) error {
 		if relative == "." {
 			return os.Mkdir(target, 0700)
 		}
-		if tools.DeniedPath(relative) {
+		if pathscope.DeniedPath(relative) {
 			if item.IsDir() {
 				return fs.SkipDir
 			}

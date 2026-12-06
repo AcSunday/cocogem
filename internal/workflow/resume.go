@@ -11,7 +11,6 @@ import (
 	"github.com/AcSunday/cocogem/internal/agent"
 	"github.com/AcSunday/cocogem/internal/nativecli"
 	"github.com/AcSunday/cocogem/internal/proc"
-	"github.com/AcSunday/cocogem/internal/skills"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
@@ -146,7 +145,7 @@ func (e *Engine) Resume(ctx context.Context, id string) (w.Run, error) {
 		}
 	}
 	if run.SkillSnapshot != "" {
-		hash, err := skills.SnapshotHashFor(run.Workspace.Root, run.Workspace.SkillIDs)
+		hash, err := e.SkillRegistry().SnapshotHashFor(run.Workspace.Root, run.Workspace.SkillIDs)
 		if err != nil || hash != run.SkillSnapshot {
 			return run, errors.New("shared skill version changed; start a new run")
 		}

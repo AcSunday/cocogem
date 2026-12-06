@@ -20,6 +20,7 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/agent"
 	"github.com/AcSunday/cocogem/internal/model"
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -59,7 +60,7 @@ type bridge struct {
 	readOnly            bool
 	live                *liveness
 	approver            *nativeApprover
-	sandbox             *nativeSandbox
+	sandbox             *sandbox.Native
 	nativeBoundary      bool
 	modelGateway        *modelGateway
 	cwd                 string

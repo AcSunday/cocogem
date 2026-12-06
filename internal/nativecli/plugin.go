@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
 
 // pluginDecision is the one-time result of an execute.before gate. The private
@@ -132,13 +134,13 @@ func (b *bridge) pluginExecute(w http.ResponseWriter, ctx context.Context, raw [
 		writePluginJSON(w, map[string]any{"ok": false, "error": "the approved command is empty"})
 		return
 	}
-	if b.sandbox != nil && b.sandbox.canWrap() {
-		profile, err := b.sandbox.profile("plugin-"+safeToken(request.ID), decision.read, decision.write)
+	if b.sandbox != nil && b.sandbox.CanWrap() {
+		profile, err := b.sandbox.Profile("plugin-"+safeToken(request.ID), decision.read, decision.write)
 		if err != nil {
 			writePluginJSON(w, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
-		command = b.sandbox.wrap(profile, cwd, command)
+		command = b.sandbox.Wrap(profile, cwd, command)
 	}
 	runCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
@@ -260,7 +262,7 @@ func (b *bridge) pluginFile(w http.ResponseWriter, _ context.Context, raw []byte
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(b.cwd, path)
 	}
-	path = resolvePhysicalPath(path)
+	path = pathscope.ResolvePhysical(path)
 	if b.approver != nil && b.approver.dangerous[path] {
 		writePluginJSON(w, map[string]any{"ok": false, "error": "the path aliases an inode linked outside the project"})
 		return
@@ -312,7 +314,7 @@ func (b *bridge) pluginFile(w http.ResponseWriter, _ context.Context, raw []byte
 }
 
 func (b *bridge) pluginPathAllowed(path string, decision *pluginDecision, write bool) bool {
-	if b.approver != nil && withinAnyRoot(path, b.approver.roots) {
+	if b.approver != nil && pathscope.WithinAnyRoot(path, b.approver.roots) {
 		return true
 	}
 	scopes := decision.read
@@ -320,7 +322,7 @@ func (b *bridge) pluginPathAllowed(path string, decision *pluginDecision, write 
 		scopes = decision.write
 	}
 	for _, scope := range scopes {
-		if scopeCovers(scope, path) {
+		if pathscope.ScopeCovers(scope, path) {
 			return true
 		}
 	}

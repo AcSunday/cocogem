@@ -11,8 +11,9 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/agent"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/nativecli"
 	"github.com/AcSunday/cocogem/internal/project"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
+	"github.com/AcSunday/cocogem/internal/security/shellast"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
@@ -80,9 +81,9 @@ func (x *stepRuntime) requestAccess(ctx context.Context, callID string, raw json
 	}
 	// The host normalizes the scope. A model-supplied relative fragment never
 	// becomes an authorization scope on its own.
-	scope := w.NormalizeScope(x.run.ProjectRoot(), in.Scope)
+	scope := pathscope.NormalizeScope(x.run.ProjectRoot(), in.Scope)
 	if scope == "" {
-		scope = w.NormalizeScope(x.run.TaskDirectory, in.Scope)
+		scope = pathscope.NormalizeScope(x.run.TaskDirectory, in.Scope)
 	}
 	if scope == "" {
 		return "", errors.New("the requested scope could not be normalized against this task")
@@ -163,7 +164,7 @@ func (x *stepRuntime) decideHostAccess(ctx context.Context, callID, name string,
 	// adapter, so a sensitive target never auto-runs and never gains a lasting
 	// conversation grant in autonomous mode.
 	risk := ""
-	if run.EffectiveExecutionMode != w.ExecutionFullAccess && (action == "read" || action == "write" || action == "execute") && tools.SensitivePath(scope) {
+	if run.EffectiveExecutionMode != w.ExecutionFullAccess && (action == "read" || action == "write" || action == "execute") && pathscope.SensitivePath(scope) {
 		risk = "sensitive_path"
 	}
 	if x.workRoot != "" && x.workRoot != run.ProjectRoot() {
@@ -335,13 +336,13 @@ func (x *stepRuntime) toolScope(name string, input json.RawMessage) string {
 		// keeps its working directory as the admitted scope.
 		command := commandText(args)
 		if command != "" {
-			for _, candidate := range nativecli.CommandTargets(command, root) {
+			for _, candidate := range shellast.CommandTargets(command, root) {
 				if candidate == "" || x.scopeInsideProject(candidate) {
 					continue
 				}
 				return candidate
 			}
-			if nativecli.CommandIsNetwork(command) {
+			if shellast.CommandIsNetwork(command) {
 				return "network:public"
 			}
 		}
@@ -354,7 +355,7 @@ func (x *stepRuntime) toolScope(name string, input json.RawMessage) string {
 					values = append(values, value)
 				}
 			}
-			for _, candidate := range nativecli.ArgvTargets(values, root) {
+			for _, candidate := range shellast.ArgvTargets(values, root) {
 				if candidate == "" || x.scopeInsideProject(candidate) {
 					continue
 				}
@@ -402,13 +403,13 @@ func (x *stepRuntime) toolScope(name string, input json.RawMessage) string {
 		return "network:public"
 	default:
 		if target == "" {
-			return w.NormalizeScope(root, root)
+			return pathscope.NormalizeScope(root, root)
 		}
 		if !filepath.IsAbs(target) {
 			target = filepath.Join(root, target)
 		}
 	}
-	return w.NormalizeScope(root, target)
+	return pathscope.NormalizeScope(root, target)
 }
 
 // reasonForTool builds the short, secret-free explanation shown with a request.
@@ -483,8 +484,8 @@ func (x *stepRuntime) scopeInsideProject(scope string) bool {
 		if root == "" {
 			continue
 		}
-		normalized := w.NormalizeScope(root, root)
-		if normalized != "" && w.ScopeContains(normalized, scope) {
+		normalized := pathscope.NormalizeScope(root, root)
+		if normalized != "" && pathscope.ScopeContains(normalized, scope) {
 			return true
 		}
 	}

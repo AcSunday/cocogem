@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/model"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
 
 // codexAppServer is the bidirectional Codex transport used for
@@ -194,7 +195,7 @@ func codexFilesystemEntries(roots, hardlinkDenies []string, readOnly bool) map[s
 	entries := map[string]any{":root": "deny", ":minimal": "read", ":workspace_roots": mode}
 	for _, path := range hardlinkDenies {
 		if path != "" {
-			entries[resolvePhysicalPath(path)] = "deny"
+			entries[pathscope.ResolvePhysical(path)] = "deny"
 		}
 	}
 	return entries
@@ -222,7 +223,7 @@ func codexPermissionProfile(profile string, roots, hardlinkDenies []string) stri
 		if path == "" {
 			continue
 		}
-		out.WriteString(quoted(resolvePhysicalPath(path)) + " = \"deny\"\n")
+		out.WriteString(quoted(pathscope.ResolvePhysical(path)) + " = \"deny\"\n")
 	}
 	out.WriteString("\n[permissions." + quoted(profile) + ".workspace_roots]\n")
 	seen := map[string]bool{}
@@ -234,7 +235,7 @@ func codexPermissionProfile(profile string, roots, hardlinkDenies []string) stri
 		if err != nil {
 			continue
 		}
-		absolute = resolvePhysicalPath(filepath.Clean(absolute))
+		absolute = pathscope.ResolvePhysical(filepath.Clean(absolute))
 		if seen[absolute] {
 			continue
 		}
@@ -307,7 +308,7 @@ func codexNativeRoots(roots ...string) []string {
 		if err != nil {
 			continue
 		}
-		absolute = resolvePhysicalPath(filepath.Clean(absolute))
+		absolute = pathscope.ResolvePhysical(filepath.Clean(absolute))
 		if seen[absolute] {
 			continue
 		}
@@ -639,11 +640,11 @@ func (s *codexAppServer) handleServerRequest(ctx context.Context, message codexM
 		if !s.gate.nativeFullAccess {
 			outside := []string{}
 			for _, path := range paths {
-				if !withinAnyRoot(path, s.roots) {
+				if !pathscope.WithinAnyRoot(path, s.roots) {
 					outside = append(outside, path)
 				}
 			}
-			if params.GrantRoot != "" && !withinAnyRoot(params.GrantRoot, s.roots) {
+			if params.GrantRoot != "" && !pathscope.WithinAnyRoot(params.GrantRoot, s.roots) {
 				outside = append(outside, params.GrantRoot)
 			}
 			if len(outside) != 0 {
@@ -658,7 +659,7 @@ func (s *codexAppServer) handleServerRequest(ctx context.Context, message codexM
 	}
 	if !s.gate.nativeFullAccess && params.Command != "" {
 		commandCWD := firstString(params.CWD, s.gate.cwd)
-		if commandCWD != "" && !withinAnyRoot(commandCWD, s.roots) {
+		if commandCWD != "" && !pathscope.WithinAnyRoot(commandCWD, s.roots) {
 			if s.gate != nil {
 				_ = s.gate.notice("codex_external_scope_unavailable", "Codex cannot authorize a native command in an outside working directory for one call; it was declined and host MCP tools remain the scoped fallback")
 			}

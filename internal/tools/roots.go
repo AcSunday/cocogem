@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
 
 // ResolveSourceRoot validates a user-selected directory against any explicit host limits.
@@ -37,7 +39,7 @@ func ResolveSourceRoot(value string, allowed []string) (string, error) {
 	if err != nil {
 		return "", errors.New("目录路径无效")
 	}
-	if DeniedPath(root) {
+	if pathscope.DeniedPath(root) {
 		return "", errors.New("不能将凭证、应用数据或忽略目录绑定为资料目录")
 	}
 	if len(allowed) > 0 {

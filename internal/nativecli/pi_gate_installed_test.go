@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/model"
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
 // piGateServer is a loopback OpenAI-compatible fixture. The first assistant
@@ -62,7 +63,7 @@ func piGateRequest(t *testing.T, root, endpoint string, decide func(model.Native
 	if _, err := exec.LookPath("pi"); err != nil {
 		t.Skip("pi CLI is not installed")
 	}
-	if err := sandboxExecutable(); err != nil {
+	if err := sandbox.Executable(); err != nil {
 		t.Skip("macOS seatbelt unavailable")
 	}
 	dir := t.TempDir()

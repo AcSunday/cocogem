@@ -15,6 +15,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
@@ -101,13 +102,13 @@ func threadFileSensitive(path string) bool {
 			if strings.EqualFold(part, ".env.example") || strings.EqualFold(part, ".env.sample") || strings.EqualFold(part, ".env.template") {
 				continue
 			}
-			if tools.SensitivePath(part) {
+			if pathscope.SensitivePath(part) {
 				return true
 			}
 		}
 		return false
 	}
-	return tools.SensitivePath(path)
+	return pathscope.SensitivePath(path)
 }
 
 func isPreviewableImageMedia(mediaType string) bool {
@@ -214,7 +215,7 @@ func (s *Server) resolveThreadFileTarget(ctx context.Context, threadID, rawPath 
 			if rootErr != nil {
 				return resolvedThreadTarget{}, false
 			}
-			if !w.ScopeContains(realRoot, realPath) {
+			if !pathscope.ScopeContains(realRoot, realPath) {
 				return resolvedThreadTarget{}, false
 			}
 			if r, relErr := filepath.Rel(realRoot, realPath); relErr == nil {
@@ -250,7 +251,7 @@ func (s *Server) resolveThreadFileTarget(ctx context.Context, threadID, rawPath 
 		// relative path first (fall back to workspace if deleted in candidate).
 		if ws.Root != "" {
 			if realWS, wsErr := filepath.EvalSymlinks(ws.Root); wsErr == nil {
-				if realTarget, tErr := filepath.EvalSymlinks(cleaned); tErr == nil && w.ScopeContains(realWS, realTarget) {
+				if realTarget, tErr := filepath.EvalSymlinks(cleaned); tErr == nil && pathscope.ScopeContains(realWS, realTarget) {
 					if rel, relErr := filepath.Rel(realWS, realTarget); relErr == nil && filepath.IsLocal(rel) {
 						for _, root := range roots {
 							if target, ok := checkRegular(filepath.Join(root.dir, rel), root.dir, root.kind); ok {
@@ -344,7 +345,7 @@ func (s *Server) lookupFileDiff(ctx context.Context, target resolvedThreadTarget
 	if target.rootKind == "candidate" && target.rootDir != "" {
 		gitRoot = target.rootDir
 	}
-	if gitRoot != "" && rel != "" && filepath.IsLocal(rel) && !tools.DeniedPath(rel) {
+	if gitRoot != "" && rel != "" && filepath.IsLocal(rel) && !pathscope.DeniedPath(rel) {
 		for _, rev := range []string{"HEAD", ""} {
 			raw, err := tools.GitInspect(ctx, gitRoot, tools.GitInspectInput{
 				Subcommand: "diff",

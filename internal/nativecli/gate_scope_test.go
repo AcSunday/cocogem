@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/model"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
 // Every root the sandbox writes must be scanned, not only the workspace root.
@@ -33,12 +35,12 @@ func TestGateHardlinkScanCoversAllSandboxRoots(t *testing.T) {
 	if err := os.Link(outside, linked); err != nil {
 		t.Skipf("hardlinks unavailable: %v", err)
 	}
-	sandbox, err := newNativeSandbox(t.TempDir())
+	sb, err := sandbox.NewNative(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	sandbox.addRoots(workspace, task)
-	scan := gateHardlinkScan(sandbox, workspace, task)
+	sb.AddProjectRoots(workspace, task)
+	scan := gateHardlinkScan(sb, workspace, task)
 	if scan.unknown {
 		t.Fatal("a readable root was reported as unverified")
 	}
@@ -65,12 +67,12 @@ func TestGateHardlinkScanUnverifiedRootFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := filepath.Join(area, "does-not-exist-and-cannot-be-scanned")
-	sandbox, err := newNativeSandbox(t.TempDir())
+	sb, err := sandbox.NewNative(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	sandbox.addRoots(workspace, missing)
-	scan := gateHardlinkScan(sandbox, workspace, missing)
+	sb.AddProjectRoots(workspace, missing)
+	scan := gateHardlinkScan(sb, workspace, missing)
 	if !scan.unknown {
 		t.Fatalf("an unscannable root was treated as verified: %+v", scan)
 	}
@@ -85,14 +87,14 @@ func TestGateHardlinkScanUnverifiedRootFailsClosed(t *testing.T) {
 	}
 	defer gate.close()
 	live := newLiveness(t.Context(), func() {}, discardObserve, 0, 0, "warn")
-	approver := newNativeApprover(gate, live, request, "agy", sandbox)
-	if err := applyGateHardlinkPolicy(gate, approver, sandbox, scan); err != nil {
+	approver := newNativeApprover(gate, live, request, "agy", sb)
+	if err := applyGateHardlinkPolicy(gate, approver, sb, scan); err != nil {
 		t.Fatalf("recording the unverified scan failed: %v", err)
 	}
-	if !sandbox.denyUnknown {
+	if !sb.DenyUnknown {
 		t.Fatal("the sandbox was not told the scan is unverified")
 	}
-	profile, err := sandbox.profile("unverified", nil, nil)
+	profile, err := sb.Profile("unverified", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +187,7 @@ func TestGateHardlinkLinkIsRefusedByApprover(t *testing.T) {
 // An approved outside working directory must run in the same call, with the
 // sandbox containing exactly that directory.
 func TestGateApprovedOutsideWorkingDirectoryRunsInSameCall(t *testing.T) {
-	if err := sandboxExecutable(); err != nil {
+	if err := sandbox.Executable(); err != nil {
 		t.Skip("macOS seatbelt unavailable")
 	}
 	area := t.TempDir()
@@ -193,7 +195,7 @@ func TestGateApprovedOutsideWorkingDirectoryRunsInSameCall(t *testing.T) {
 	if err := os.MkdirAll(workspace, 0700); err != nil {
 		t.Fatal(err)
 	}
-	outsideDir := resolvePhysicalPath(filepath.Join(area, "outside-dir"))
+	outsideDir := pathscope.ResolvePhysical(filepath.Join(area, "outside-dir"))
 	if err := os.MkdirAll(outsideDir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +244,7 @@ func TestGateDeniedOutsideWorkingDirectoryIsRefused(t *testing.T) {
 	if err := os.MkdirAll(workspace, 0700); err != nil {
 		t.Fatal(err)
 	}
-	outsideDir := resolvePhysicalPath(filepath.Join(area, "outside-dir"))
+	outsideDir := pathscope.ResolvePhysical(filepath.Join(area, "outside-dir"))
 	if err := os.MkdirAll(outsideDir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +275,7 @@ func TestGateOutsideWorkingDirectoryDoesNotWidenOtherTargets(t *testing.T) {
 	if err := os.MkdirAll(workspace, 0700); err != nil {
 		t.Fatal(err)
 	}
-	outsideDir := resolvePhysicalPath(filepath.Join(area, "outside-dir"))
+	outsideDir := pathscope.ResolvePhysical(filepath.Join(area, "outside-dir"))
 	if err := os.MkdirAll(outsideDir, 0700); err != nil {
 		t.Fatal(err)
 	}

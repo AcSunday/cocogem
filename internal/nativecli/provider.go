@@ -15,6 +15,8 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/agent"
 	"github.com/AcSunday/cocogem/internal/model"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
 )
@@ -302,7 +304,7 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 	interactive := request.Executor == "claude" && (request.ExecutionMode == "workspace_autonomous" || request.ExecutionMode == "full_access" && request.AuthorizeNative != nil)
 	boundary := (request.Executor == "claude" || request.Executor == "opencode" || request.Executor == "agy") && request.ExecutionMode == "workspace_autonomous"
 	codexAppServer := request.Executor == "codex" && (request.ExecutionMode == "workspace_autonomous" || request.ExecutionMode == "full_access") && request.AuthorizeNative != nil
-	var sandbox *nativeSandbox
+	var sb *sandbox.Native
 	var approver *nativeApprover
 	var dangerous []string
 	var codexRoots []string
@@ -343,7 +345,7 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 		if request.WorkspaceRoot == "" {
 			return errors.New("project-autonomous native execution requires a bound project root")
 		}
-		created, sandboxErr := newNativeSandbox(base)
+		created, sandboxErr := sandbox.NewNative(base)
 		if sandboxErr != nil {
 			// No proven OS boundary: keep the native catalog closed and say so.
 			// Host MCP tools remain available; this is recorded as a capability
@@ -358,24 +360,24 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 				return err
 			}
 		} else {
-			sandbox = created
-			sandbox.readOnly = request.ReadOnly
-			sandbox.allowLoopback = true
-			sandbox.allowTmp = true
-			sandbox.addRoots(request.WorkspaceRoot, request.WorkingDirectory)
+			sb = created
+			sb.ReadOnly = request.ReadOnly
+			sb.AllowLoopback = true
+			sb.AllowTmp = true
+			sb.AddProjectRoots(request.WorkspaceRoot, request.WorkingDirectory)
 			// Uploaded originals stay readable but never writable.
-			sandbox.addReadOnlyRoot(request.IOInputs)
+			sb.AddReadOnlyRoot(request.IOInputs)
 			// A candidate worktree may lock its own git index and write objects,
 			// while hooks, config, refs/heads and packed-refs stay write-denied.
 			if gitDir, commonGit := tools.WorktreeMeta(request.WorkspaceRoot); gitDir != "" {
-				sandbox.addRoots(gitDir)
+				sb.AddWriteRoots(gitDir)
 				if commonGit != "" {
-					sandbox.addReadOnlyRoot(commonGit)
-					sandbox.addRoots(filepath.Join(commonGit, "objects"))
+					sb.AddReadOnlyRoot(commonGit)
+					sb.AddWriteRoots(filepath.Join(commonGit, "objects"))
 				}
-				sandbox.addDenyWrites(tools.GitMetadataDenies(request.WorkspaceRoot)...)
+				sb.AddDenyWrites(tools.GitMetadataDenies(request.WorkspaceRoot)...)
 			} else if denies := tools.GitMetadataDenies(request.WorkspaceRoot); len(denies) > 0 {
-				sandbox.addDenyWrites(denies...)
+				sb.AddDenyWrites(denies...)
 			}
 			proxy, proxyErr := newEgressProxy(func(host, method string) {
 				_ = gate.notice("native_egress_blocked", "sandboxed command attempted "+method+" "+host+"; arbitrary external writes are not authorized")
@@ -392,15 +394,15 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 					interactive = false
 				}
 				if request.Executor == "agy" {
-					sandbox = nil
+					sb = nil
 					request.NativeTools = withoutNativeFileEffectTools(request.NativeTools)
 				}
 				if err := gate.notice("native_boundary_unavailable", "egress policy unavailable: "+proxyErr.Error()); err != nil {
 					return err
 				}
 			} else {
-				sandbox.proxyURL = proxy.url()
-				sandbox.proxyAddr = proxy.addr()
+				sb.ProxyURL = proxy.url()
+				sb.ProxyAddr = proxy.addr()
 				proxy.allowTest = options.allowLocalEgress
 				proxy.upstreamRoots = options.egressRoots
 				proxy.approve = func(ctx context.Context, method, target, digest string) (bool, string) {
@@ -409,12 +411,12 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 					}
 					return gate.approver.authorizeExternal(ctx, method, target, digest)
 				}
-				if caErr := sandbox.setCA(proxy.caPEM); caErr != nil {
+				if caErr := sb.SetCA(proxy.caPEM); caErr != nil {
 					if request.Executor == "claude" {
 						interactive = false
 					}
 					if request.Executor == "agy" {
-						sandbox = nil
+						sb = nil
 						request.NativeTools = withoutNativeFileEffectTools(request.NativeTools)
 					}
 					if err := gate.notice("native_boundary_unavailable", caErr.Error()); err != nil {
@@ -462,7 +464,7 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 		}
 	}
 	files, web := sanitizeExecutionNativeTools(request.Executor, request.NativeTools, request.WorkspaceRoot, request.ExecutionMode)
-	if sandbox != nil {
+	if sb != nil {
 		hardlinks := scanProjectHardlinks(request.WorkspaceRoot)
 		if hardlinks.unknown {
 			if err := gate.notice("native_hardlink_unverified", "the project hardlink scan could not prove that no inside file aliases an outside inode; native file and command tools are disabled for this step and host MCP tools remain available"); err != nil {
@@ -470,7 +472,7 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 			}
 			files = nil
 		} else if len(hardlinks.dangerous) != 0 {
-			sandbox.setHardlinkDenies(hardlinks.dangerous, false)
+			sb.SetHardlinkDenies(hardlinks.dangerous, false)
 			dangerous = hardlinks.dangerous
 			if err := gate.notice("native_hardlink_isolated", fmt.Sprintf("%d project file(s) link outside the project; those exact paths are denied to native commands", len(hardlinks.dangerous))); err != nil {
 				return err
@@ -528,11 +530,11 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 	live := newLiveness(ctx, cancel, observe, request.FirstResponseTimeout, request.StallTimeout, request.StallAction)
 	gate.live = live
 	if interactive {
-		approver = newNativeApprover(gate, live, request, adapter.ID, sandbox)
+		approver = newNativeApprover(gate, live, request, adapter.ID, sb)
 		approver.setDangerousPaths(dangerous)
 	}
-	if request.Executor == "agy" && ((request.ExecutionMode == "workspace_autonomous" && sandbox != nil) || (fullAccess && request.AuthorizeNative != nil)) {
-		approver = newNativeApprover(gate, live, request, adapter.ID, sandbox)
+	if request.Executor == "agy" && ((request.ExecutionMode == "workspace_autonomous" && sb != nil) || (fullAccess && request.AuthorizeNative != nil)) {
+		approver = newNativeApprover(gate, live, request, adapter.ID, sb)
 		approver.setDangerousPaths(dangerous)
 	}
 	if codexAppServer {
@@ -541,12 +543,12 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 		gate.approver = approver
 		gate.nativeBoundary = true
 	}
-	if request.Executor == "opencode" && (request.ExecutionMode == "workspace_autonomous" || request.ExecutionMode == "full_access") && request.AuthorizeNative != nil && (sandbox != nil || request.ExecutionMode == "full_access") {
-		approver = newNativeApprover(gate, live, request, adapter.ID, sandbox)
+	if request.Executor == "opencode" && (request.ExecutionMode == "workspace_autonomous" || request.ExecutionMode == "full_access") && request.AuthorizeNative != nil && (sb != nil || request.ExecutionMode == "full_access") {
+		approver = newNativeApprover(gate, live, request, adapter.ID, sb)
 		approver.setDangerousPaths(dangerous)
 		gate.nativeBoundary = true
-		if sandbox != nil {
-			gate.sandbox = sandbox
+		if sb != nil {
+			gate.sandbox = sb
 		}
 		gate.cwd = cwdDir
 		if gate.pluginTokenFile == "" {
@@ -561,8 +563,8 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 	if approver != nil {
 		gate.approver = approver
 	}
-	if sandbox != nil {
-		gate.sandbox = sandbox
+	if sb != nil {
+		gate.sandbox = sb
 		gate.cwd = cwdDir
 	}
 	if codexAppServer {
@@ -684,7 +686,7 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 				brokerCwd = absRoot
 			}
 		}
-		agyBroker, brokerErr := newGateBroker(approver, sandbox, staging, brokerCwd, "agy")
+		agyBroker, brokerErr := newGateBroker(approver, sb, staging, brokerCwd, "agy")
 		if brokerErr != nil {
 			return brokerErr
 		}
@@ -763,7 +765,7 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 	// attachments from inputs/ and write deliverables to outputs/ without
 	// polluting the code directory or worktree.
 	if request.WorkingDirectory != "" {
-		ioRoot := resolvePhysicalPath(request.WorkingDirectory)
+		ioRoot := pathscope.ResolvePhysical(request.WorkingDirectory)
 		env = mergeEnv(env, map[string]string{
 			"COCOGEM_IO_DIR":     ioRoot,
 			"COCOGEM_IO_INPUTS":  filepath.Join(ioRoot, "inputs"),
@@ -813,7 +815,7 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 		processErr = p.streamOpenCode(ctx, cmd, gate, live)
 	} else if interactive {
 		processErr = streamProcessWithClaude(ctx, request.Executor, cmd, gate, live, &claudeStreamInput{
-			prompt: inputText, approver: approver, sandbox: sandbox, cwd: cwdDir,
+			prompt: inputText, approver: approver, sandbox: sb, cwd: cwdDir,
 		})
 	} else if codexAppServer {
 		processErr = p.streamCodexAppServer(ctx, cmd, gate, live, inputText, approver, codexProfile, codexRoots, dangerous, codexThreadConfig)

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/skills"
 	"github.com/AcSunday/cocogem/internal/store"
 	"github.com/AcSunday/cocogem/internal/tools"
 	w "github.com/AcSunday/cocogem/internal/workspace"
@@ -67,7 +66,7 @@ func (e *Engine) admitRun(ctx context.Context, run w.Run) (runAdmission, error) 
 			run.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
 		}
 		if run.SkillSnapshot != "" {
-			hash, skillErr := skills.SnapshotHashFor(run.Workspace.Root, run.Workspace.SkillIDs)
+			hash, skillErr := e.SkillRegistry().SnapshotHashFor(run.Workspace.Root, run.Workspace.SkillIDs)
 			if skillErr != nil || hash != run.SkillSnapshot {
 				return errors.New("shared skill version changed before dispatch; start a new run")
 			}
