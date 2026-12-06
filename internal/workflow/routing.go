@@ -3,11 +3,12 @@ package workflow
 import (
 	"errors"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"regexp"
 	"slices"
 	"strings"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 var fenced = regexp.MustCompile("(?s)```.*?```|`[^`]*`|“[^”\\n]*”|「[^」\\n]*」|\"[^\"\\n]*\"|(?m)^\\s*>.*$")
@@ -19,15 +20,15 @@ var fenced = regexp.MustCompile("(?s)```.*?```|`[^`]*`|“[^”\\n]*”|「[^」
 var mention = regexp.MustCompile(`@([\p{L}\p{N}][\p{L}\p{N}_-]{0,31})`)
 
 // Routing is a proposed exact dispatch, not authority to execute host tools.
-type Routing = w.Routing
+type Routing = domexec.Routing
 
 // ResolveRouting is deterministic and model-free: explicit @mentions and the
 // members selected in the Composer choose the recipients, and an unaddressed
 // message goes straight to the conversation coordinator. No preset workflow or
 // slow semantic pre-routing is consulted.
-func ResolveRouting(input w.RunInput, thread w.Thread, agents []w.Agent) (Routing, error) {
-	byHandle := map[string]w.Agent{}
-	byID := map[string]w.Agent{}
+func ResolveRouting(input domexec.RunInput, thread domconv.Thread, agents []domws.Agent) (Routing, error) {
+	byHandle := map[string]domws.Agent{}
+	byID := map[string]domws.Agent{}
 	for _, a := range agents {
 		if a.Disabled {
 			continue
@@ -75,8 +76,8 @@ func ResolveRouting(input w.RunInput, thread w.Thread, agents []w.Agent) (Routin
 		return Routing{Decision: "assign", Targets: explicit, Explanation: "按用户明确指定的成员执行"}, nil
 	}
 	if len(input.Targets) > 0 {
-		if len(input.Targets) > w.MaxThreadMembers {
-			return Routing{}, fmt.Errorf("select at most %d recipients", w.MaxThreadMembers)
+		if len(input.Targets) > domws.MaxThreadMembers {
+			return Routing{}, fmt.Errorf("select at most %d recipients", domws.MaxThreadMembers)
 		}
 		seen := map[string]bool{}
 		for _, id := range input.Targets {
@@ -99,15 +100,15 @@ func ResolveRouting(input w.RunInput, thread w.Thread, agents []w.Agent) (Routin
 // A negation or condition only guards routing when it shares a clause with the
 // member (or with a pronoun bound to a mentioned member). Unrelated constraints
 // elsewhere in the message are not about the member.
-func hasNamedNegation(text string, agents []w.Agent) bool {
+func hasNamedNegation(text string, agents []domws.Agent) bool {
 	return hasMemberConstraint(text, agents, []string{"不要", "别让", "不用", "不让", "不需要", "don't", "do not", "must not"})
 }
 
-func hasNamedCondition(text string, agents []w.Agent) bool {
+func hasNamedCondition(text string, agents []domws.Agent) bool {
 	return hasMemberConstraint(text, agents, []string{"如果", "假如", "假设", "是否让", "what if"})
 }
 
-func hasMemberConstraint(text string, agents []w.Agent, markers []string) bool {
+func hasMemberConstraint(text string, agents []domws.Agent, markers []string) bool {
 	mentioned, _ := namedCandidates(text, agents)
 	clauses := strings.FieldsFunc(text, func(r rune) bool {
 		return strings.ContainsRune("\n，。；：:,;.!?？！（）()", r)
@@ -156,9 +157,9 @@ func sameIDs(a, b []string) bool {
 }
 
 // namedCandidates matches normalized names at the longest non-overlapping span.
-func namedCandidates(input string, agents []w.Agent) ([]w.Agent, bool) {
+func namedCandidates(input string, agents []domws.Agent) ([]domws.Agent, bool) {
 	text := strings.ToLower(input)
-	owners := map[string][]w.Agent{}
+	owners := map[string][]domws.Agent{}
 	for _, agent := range agents {
 		if agent.Disabled {
 			continue
@@ -168,12 +169,12 @@ func namedCandidates(input string, agents []w.Agent) ([]w.Agent, bool) {
 			if key == "" {
 				continue
 			}
-			if !slices.ContainsFunc(owners[key], func(a w.Agent) bool { return a.ID == agent.ID }) {
+			if !slices.ContainsFunc(owners[key], func(a domws.Agent) bool { return a.ID == agent.ID }) {
 				owners[key] = append(owners[key], agent)
 			}
 		}
 	}
-	candidates := []w.Agent{}
+	candidates := []domws.Agent{}
 	ambiguous := false
 	asciiWord := func(b byte) bool { return b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '_' || b == '-' }
 	for offset := 0; offset < len(text); {
@@ -200,7 +201,7 @@ func namedCandidates(input string, agents []w.Agent) ([]w.Agent, bool) {
 			ambiguous = true
 		}
 		for _, agent := range matches {
-			if !slices.ContainsFunc(candidates, func(a w.Agent) bool { return a.ID == agent.ID }) {
+			if !slices.ContainsFunc(candidates, func(a domws.Agent) bool { return a.ID == agent.ID }) {
 				candidates = append(candidates, agent)
 			}
 		}

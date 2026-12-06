@@ -11,22 +11,25 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func seedRun(t *testing.T, s *store.Store) w.Run {
+func seedRun(t *testing.T, s *store.Store) domexec.Run {
 	t.Helper()
-	ws := w.Workspace{ID: w.NewID(), Name: "test", Revision: 1}
-	agents := []w.Agent{}
+	ws := domws.Workspace{ID: domid.NewID(), Name: "test", Revision: 1}
+	agents := []domws.Agent{}
 	for _, name := range []string{"布偶猫", "缅因猫", "橘猫"} {
-		agents = append(agents, w.Agent{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: name, Handle: "cat-" + string(rune('a'+len(agents))), Model: "test", Tools: tools.Names, Revision: 1})
+		agents = append(agents, domws.Agent{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: name, Handle: "cat-" + string(rune('a'+len(agents))), Model: "test", Revision: 1})
 	}
-	th := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, Revision: 1, UpdatedAt: w.Now()}
-	run := w.Run{ID: w.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID, Status: "queued", CreatedAt: w.Now(), Agents: agents, Input: w.RunInput{Message: "比较方法", Targets: []string{agents[0].ID}, ResearchScope: "given_sources", SourceURLs: testutil.Sources}}
+	th := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, Revision: 1, UpdatedAt: domid.Now()}
+	run := domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID, Status: "queued", CreatedAt: domid.Now(), Agents: agents, Input: domexec.RunInput{Message: "比较方法", Targets: []string{agents[0].ID}, ResearchScope: "given_sources", SourceURLs: testutil.Sources}}
 	steps, err := Plan(run.ID, run.Input, agents)
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +46,7 @@ func seedRun(t *testing.T, s *store.Store) w.Run {
 		if err := tx.SaveThread(th); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(run, w.NewID(), "hash"); err != nil {
+		if err := tx.InsertRun(run, domid.NewID(), "hash"); err != nil {
 			return err
 		}
 		for _, step := range steps {
@@ -97,7 +100,7 @@ func TestDispatchRevalidatesPolicyAndBoundsHistoricalSources(t *testing.T) {
 			if tc.large {
 				if err := s.Write(context.Background(), func(tx *store.Tx) error {
 					for i := 0; i < 5; i++ {
-						if err := tx.SaveSource(w.Source{ID: w.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "web", Title: strings.Repeat("x", 120000), URL: "https://example.com/" + strings.Repeat("x", 3900), Content: strings.Repeat("x", 32768)}); err != nil {
+						if err := tx.SaveSource(domconv.Source{ID: domid.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "web", Title: strings.Repeat("x", 120000), URL: "https://example.com/" + strings.Repeat("x", 3900), Content: strings.Repeat("x", 32768)}); err != nil {
 							return err
 						}
 					}
@@ -178,12 +181,12 @@ func TestStartupRecoveryPreservesPartialEvidence(t *testing.T) {
 		if err := tx.SaveStep(steps[0]); err != nil {
 			return err
 		}
-		attempt := w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: stepID, Number: 1, Status: "running", Reason: "initial", StartedAt: w.Now(), Process: &w.ProcessRef{PID: 999999, PGID: 999999, Start: "Mon Jan  1 00:00:00 2001"}}
+		attempt := domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: stepID, Number: 1, Status: "running", Reason: "initial", StartedAt: domid.Now(), Process: &domexec.ProcessRef{PID: 999999, PGID: 999999, Start: "Mon Jan  1 00:00:00 2001"}}
 		attemptID = attempt.ID
 		if err := tx.SaveAttempt(attempt); err != nil {
 			return err
 		}
-		return tx.SaveMessage(w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: stepID, Content: "partial result", Status: "processing"})
+		return tx.SaveMessage(domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: stepID, Content: "partial result", Status: "processing"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +224,7 @@ func TestStartupRecoveryPreservesPartialEvidence(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		seen := []w.Attempt{}
+		seen := []domexec.Attempt{}
 		for _, attempt := range attempts {
 			if attempt.StepID == stepID {
 				seen = append(seen, attempt)
@@ -255,8 +258,8 @@ func TestArtifactRevisionAndRunRecovery(t *testing.T) {
 	if one.Status != "succeeded" || two.Status != "succeeded" {
 		t.Fatal("independent runs did not settle", one.Status, two.Status)
 	}
-	var original w.Artifact
-	var next w.Run
+	var original domconv.Artifact
+	var next domexec.Run
 	if err := s.Write(ctx, func(tx *store.Tx) error {
 		artifacts, err := tx.Artifacts(first.ThreadID)
 		if err != nil {
@@ -264,13 +267,13 @@ func TestArtifactRevisionAndRunRecovery(t *testing.T) {
 		}
 		original = artifacts[0]
 		next = first
-		next.ID = w.NewID()
+		next.ID = domid.NewID()
 		next.Status = "queued"
 		next.Error = ""
-		next.CreatedAt = w.Now()
+		next.CreatedAt = domid.Now()
 		next.FinishedAt = ""
-		next.Input.ArtifactRefs = []w.ArtifactRef{{ID: original.ID, Version: 1}}
-		if err := tx.InsertRun(next, w.NewID(), "next"); err != nil {
+		next.Input.ArtifactRefs = []domconv.ArtifactRef{{ID: original.ID, Version: 1}}
+		if err := tx.InsertRun(next, domid.NewID(), "next"); err != nil {
 			return err
 		}
 		steps, err := Plan(next.ID, next.Input, next.Agents)
@@ -419,17 +422,17 @@ func TestLegacyWorkspaceCanDispatchWithoutConfirmation(t *testing.T) {
 	}
 }
 
-func awaitRun(t *testing.T, s *store.Store, id string) w.Run {
+func awaitRun(t *testing.T, s *store.Store, id string) domexec.Run {
 	t.Helper()
 	deadline := time.NewTimer(30 * time.Second)
 	defer deadline.Stop()
 	for {
 		wake := s.Changed()
-		var r w.Run
+		var r domexec.Run
 		if err := s.Read(context.Background(), func(tx *store.Tx) error { var err error; r, err = tx.Run(id); return err }); err != nil {
 			t.Fatal(err)
 		}
-		if w.Terminal(r.Status) {
+		if domexec.Terminal(r.Status) {
 			return r
 		}
 		select {
@@ -518,8 +521,8 @@ func TestMessageSnapshotsAttemptModelAndSurvivesMemberEdit(t *testing.T) {
 	if result.Status != "succeeded" {
 		t.Fatalf("status=%s error=%s", result.Status, result.Error)
 	}
-	messages := func() []w.Message {
-		var items []w.Message
+	messages := func() []domconv.Message {
+		var items []domconv.Message
 		if err := s.Read(context.Background(), func(tx *store.Tx) error {
 			var err error
 			items, err = tx.Messages(run.ThreadID)
@@ -529,7 +532,7 @@ func TestMessageSnapshotsAttemptModelAndSurvivesMemberEdit(t *testing.T) {
 		}
 		return items
 	}
-	var attempts []w.Attempt
+	var attempts []domexec.Attempt
 	if err := s.Read(context.Background(), func(tx *store.Tx) error {
 		var err error
 		attempts, err = tx.Attempts(run.ID)
@@ -537,7 +540,7 @@ func TestMessageSnapshotsAttemptModelAndSurvivesMemberEdit(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	byAttempt := map[string]w.Attempt{}
+	byAttempt := map[string]domexec.Attempt{}
 	for _, attempt := range attempts {
 		byAttempt[attempt.ID] = attempt
 	}
@@ -604,12 +607,12 @@ func TestNativeStepsConsumeExactPublishedUpstreamArtifacts(t *testing.T) {
 		if err := tx.SaveStep(root); err != nil {
 			return err
 		}
-		artifact := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: root.ID, Type: "note", Title: "Structured finding", Body: "upstream-only-structured-finding", Feedback: "unreviewed"}
+		artifact := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: root.ID, Type: "note", Title: "Structured finding", Body: "upstream-only-structured-finding", Feedback: "unreviewed"}
 		artifactID = artifact.ID
 		if err := tx.SaveArtifact(artifact); err != nil {
 			return err
 		}
-		critic := w.Step{ID: w.NewID(), RunID: run.ID, AgentID: run.Agents[1].ID, AgentName: run.Agents[1].DisplayName, Role: "critic", Instruction: "Review the exact upstream result", DependsOn: []string{root.ID}, Status: "pending", Kind: "relay", FromStepID: root.ID}
+		critic := domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: run.Agents[1].ID, AgentName: run.Agents[1].DisplayName, Role: "critic", Instruction: "Review the exact upstream result", DependsOn: []string{root.ID}, Status: "pending", Kind: "relay", FromStepID: root.ID}
 		return tx.SaveStep(critic)
 	}); err != nil {
 		t.Fatal(err)

@@ -3,11 +3,11 @@ package httpapi
 import (
 	"context"
 	"errors"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"net/http"
 	"slices"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func (s *Server) settings(rw http.ResponseWriter, r *http.Request) {
@@ -25,7 +25,7 @@ func (s *Server) updateSettings(rw http.ResponseWriter, r *http.Request) {
 	if !decode(rw, r, &in) {
 		return
 	}
-	var current w.Settings
+	var current domws.Settings
 	if err := s.store.Read(r.Context(), func(tx *store.Tx) error {
 		var err error
 		current, err = tx.Settings()
@@ -38,7 +38,7 @@ func (s *Server) updateSettings(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, err)
 		return
 	}
-	change, err := s.projects.UpdateSettings(r.Context(), current.Revision, in.patch())
+	change, err := s.projects.UpdateSettings(r.Context(), current.Revision, settingsInputPatch(in))
 	if err != nil {
 		respond(rw, r, nil, err)
 		return
@@ -58,7 +58,7 @@ func (s *Server) updateSettings(rw http.ResponseWriter, r *http.Request) {
 		// mode never cancels newer work. The settings change is already
 		// committed, so a failed or uncertain stop is reported instead of being
 		// hidden behind a normal 200.
-		var workspaces []w.Workspace
+		var workspaces []domws.Workspace
 		if err := s.store.Read(r.Context(), func(tx *store.Tx) error {
 			var err error
 			workspaces, err = tx.Workspaces()
@@ -82,7 +82,7 @@ func (s *Server) updateSettings(rw http.ResponseWriter, r *http.Request) {
 // applyThreadDefaults fills an omitted coordinator from the global default and
 // then from the selected workspace members. Explicit choices win unchanged, and
 // defaults never append a member to a roster the user selected explicitly.
-func applyThreadDefaults(th *w.Thread, agents []w.Agent, settings w.Settings) {
+func applyThreadDefaults(th *domconv.Thread, agents []domws.Agent, settings domws.Settings) {
 	enabled := map[string]bool{}
 	for _, agent := range agents {
 		if !agent.Disabled {
@@ -98,8 +98,8 @@ func applyThreadDefaults(th *w.Thread, agents []w.Agent, settings w.Settings) {
 				th.AgentIDs = append(th.AgentIDs, agent.ID)
 			}
 		}
-		if len(th.AgentIDs) > w.MaxThreadMembers {
-			th.AgentIDs = th.AgentIDs[:w.MaxThreadMembers]
+		if len(th.AgentIDs) > domws.MaxThreadMembers {
+			th.AgentIDs = th.AgentIDs[:domws.MaxThreadMembers]
 		}
 	}
 	if th.CoordinatorID != "" {

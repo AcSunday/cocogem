@@ -20,16 +20,20 @@ import (
 	"unicode/utf8"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// longTaskBody is streamed by the fixture CLI as one visible frame. It stays
+	// well under the 4 MiB frame limit while exceeding every old cumulative text
+	// and preview bound.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// longTaskBody is streamed by the fixture CLI as one visible frame. It stays
-// well under the 4 MiB frame limit while exceeding every old cumulative text
-// and preview bound.
 func longTaskBody() string {
 	return longTaskStart + "\n" + strings.Repeat("合成长文证据保留原始来源与否定条件。", 5000) + "\n" + longTaskEvidence
 }
@@ -216,7 +220,7 @@ func longTaskReadContextPages(call func(string, any, any, string) error, kind, i
 		if !result.Committed || result.ID != id || (kind == "artifact" && result.Version != version) {
 			return "", -1, errors.New("read_context returned an uncommitted or mismatched version")
 		}
-		if kind == "message" && result.ContentFormat != w.ContentFormatChunksV1 {
+		if kind == "message" && result.ContentFormat != domid.ContentFormatChunksV1 {
 			return "", -1, errors.New("read_context returned an unexpected message format")
 		}
 		body.WriteString(result.Content)
@@ -470,9 +474,9 @@ func TestLongTaskEvidenceThroughAuthenticatedAPI(t *testing.T) {
 	var session SessionReply
 	call("POST", "/auth/setup", PasswordInput{Password: "long-task-password"}, nil, 200, &session)
 	csrf = session.CSRFToken
-	var ws w.Workspace
+	var ws domws.Workspace
 	call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "长任务验收", Root: dir}, nil, 200, &ws)
-	var members Page[w.Agent]
+	var members Page[domws.Agent]
 	call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, nil, 200, &members)
 	if len(members.Items) != 5 {
 		t.Fatalf("members=%+v", members.Items)
@@ -481,10 +485,10 @@ func TestLongTaskEvidenceThroughAuthenticatedAPI(t *testing.T) {
 	for _, member := range members.Items {
 		ids = append(ids, member.ID)
 	}
-	var thread w.Thread
-	call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", w.Thread{Title: "长任务证据链", AgentIDs: ids, CoordinatorID: ids[2]}, nil, 200, &thread)
-	input := w.RunInput{Message: "用给定合成资料完成长任务证据复核。", ResearchScope: "given_sources"}
-	var run w.Run
+	var thread domconv.Thread
+	call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", domconv.Thread{Title: "长任务证据链", AgentIDs: ids, CoordinatorID: ids[2]}, nil, 200, &thread)
+	input := domexec.RunInput{Message: "用给定合成资料完成长任务证据复核。", ResearchScope: "given_sources"}
+	var run domexec.Run
 	call("POST", "/api/v1/threads/"+thread.ID+"/runs", input, map[string]string{"Idempotency-Key": "long-task-evidence-chain"}, 202, &run)
 	deadline := time.NewTimer(60 * time.Second)
 	defer deadline.Stop()
@@ -492,7 +496,7 @@ func TestLongTaskEvidenceThroughAuthenticatedAPI(t *testing.T) {
 		wake := db.Changed()
 		var view RunView
 		call("GET", "/api/v1/runs/"+run.ID, nil, nil, 200, &view)
-		if w.Terminal(view.Run.Status) {
+		if domexec.Terminal(view.Run.Status) {
 			if view.Run.Status != "succeeded" || len(view.Steps) != 1 {
 				diagnostic, _ := os.ReadFile(ledger + ".error")
 				t.Fatalf("run=%+v steps=%+v fixture=%s", view.Run, view.Steps, diagnostic)
@@ -521,7 +525,7 @@ func TestLongTaskEvidenceThroughAuthenticatedAPI(t *testing.T) {
 	var threadView ThreadView
 	call("GET", "/api/v1/threads/"+thread.ID, nil, nil, 200, &threadView)
 	expected := longTaskBody()
-	var longMessage *w.Message
+	var longMessage *domconv.Message
 	for i, message := range threadView.Messages.Items {
 		if message.ContentBytes > 256<<10 && message.Role == "assistant" {
 			longMessage = &threadView.Messages.Items[i]
@@ -530,10 +534,10 @@ func TestLongTaskEvidenceThroughAuthenticatedAPI(t *testing.T) {
 	if longMessage == nil {
 		t.Fatalf("no long assistant message in timeline: %+v", threadView.Messages.Items)
 	}
-	if longMessage.Status != "completed" || longMessage.Format() != w.ContentFormatChunksV1 || !longMessage.ContentTruncated || longMessage.ContentBytes != len(expected) {
+	if longMessage.Status != "completed" || longMessage.Format() != domid.ContentFormatChunksV1 || !longMessage.ContentTruncated || longMessage.ContentBytes != len(expected) {
 		t.Fatalf("long message metadata = %+v, want %d bytes", longMessage, len(expected))
 	}
-	if len(longMessage.Content) > w.MaxMessagePreviewBytes || !utf8.ValidString(longMessage.Content) || !strings.HasPrefix(expected, longMessage.Content) {
+	if len(longMessage.Content) > domid.MaxMessagePreviewBytes || !utf8.ValidString(longMessage.Content) || !strings.HasPrefix(expected, longMessage.Content) {
 		t.Fatalf("timeline preview is not a bounded UTF-8 prefix: %d bytes", len(longMessage.Content))
 	}
 	assembled := strings.Builder{}
@@ -547,7 +551,7 @@ func TestLongTaskEvidenceThroughAuthenticatedAPI(t *testing.T) {
 		var page MessageContentPage
 		call("GET", path, nil, nil, 200, &page)
 		pages++
-		if page.ContentFormat != w.ContentFormatChunksV1 || page.ContentBytes != len(expected) || !utf8.ValidString(page.Content) {
+		if page.ContentFormat != domid.ContentFormatChunksV1 || page.ContentBytes != len(expected) || !utf8.ValidString(page.Content) {
 			t.Fatalf("content page %d = %+v", pages, page)
 		}
 		assembled.WriteString(page.Content)
@@ -569,7 +573,7 @@ func TestLongTaskEvidenceThroughAuthenticatedAPI(t *testing.T) {
 		t.Fatal("tail counter-evidence missing from the full HTTP body")
 	}
 
-	var artifacts Page[w.Artifact]
+	var artifacts Page[domconv.Artifact]
 	call("GET", "/api/v1/threads/"+thread.ID+"/artifacts", nil, nil, 200, &artifacts)
 	if len(artifacts.Items) != 1 || artifacts.Items[0].Type != "research_report" {
 		var dbg EventPage
@@ -592,7 +596,7 @@ func TestLongTaskEvidenceThroughAuthenticatedAPI(t *testing.T) {
 			t.Fatalf("final report lost evidence token %q: %s", token, reportText)
 		}
 	}
-	var source w.Source
+	var source domconv.Source
 	call("GET", "/api/v1/sources/"+report.SourceIDs[0], nil, nil, 200, &source)
 	sum := sha256.Sum256([]byte(sourceFile))
 	if source.Kind != "file" || source.Path != "evidence.md" || source.Content != longTaskSourceCapture() || source.SHA256 != hex.EncodeToString(sum[:]) || source.Truncated {
@@ -656,8 +660,8 @@ func TestLongTaskEvidenceThroughAuthenticatedAPI(t *testing.T) {
 	}
 
 	var sameParameterReads int
-	for _, event := range func() []w.Event {
-		var all []w.Event
+	for _, event := range func() []domconv.Event {
+		var all []domconv.Event
 		if err := db.Read(t.Context(), func(tx *store.Tx) error {
 			var readErr error
 			all, readErr = tx.Events(run.ID, 0)

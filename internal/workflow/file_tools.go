@@ -11,19 +11,21 @@ import (
 	"strings"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// collectOutputFiles captures the designated output directory when a native
+	// agent finishes with prose instead of calling the explicit delivery tool.
+	// collectsAutonomousOutputs reports whether a project-autonomous step may have
+	// produced real files in its task directory. The file tools are already bounded
+	// to that directory by the host and the CLI sandbox.
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 )
 
-// collectOutputFiles captures the designated output directory when a native
-// agent finishes with prose instead of calling the explicit delivery tool.
-// collectsAutonomousOutputs reports whether a project-autonomous step may have
-// produced real files in its task directory. The file tools are already bounded
-// to that directory by the host and the CLI sandbox.
 func (x *stepRuntime) collectsAutonomousOutputs() bool {
-	if x.run.EffectiveExecutionMode != w.ExecutionWorkspaceAutonomous || x.run.TaskDirectory == "" {
+	if x.run.EffectiveExecutionMode != domperm.ExecutionWorkspaceAutonomous || x.run.TaskDirectory == "" {
 		return false
 	}
 	return slices.Contains(x.allowed, "publish_file") || slices.Contains(x.allowed, "write_file")
@@ -119,7 +121,7 @@ func (x *stepRuntime) viewImage(ctx context.Context, raw json.RawMessage) (strin
 	}
 	if in.SourceID == "" {
 		workDir := ""
-		if x.run.EffectiveExecutionMode == w.ExecutionFullAccess && slices.Contains(x.allowed, "run_command") {
+		if x.run.EffectiveExecutionMode == domperm.ExecutionFullAccess && slices.Contains(x.allowed, "run_command") {
 			workDir = x.run.TaskDirectory
 		}
 		return tools.ViewImage(ctx, tools.Scope{Root: x.run.ProjectRoot(), WorkDir: workDir, ExecutionMode: x.run.EffectiveExecutionMode, Capture: x.capture}, in.Path)
@@ -131,7 +133,7 @@ func (x *stepRuntime) viewImage(ctx context.Context, raw json.RawMessage) (strin
 	if _, err := x.engine.readSourceForAttempt(ctx, x.run, snapshot, read, x.attemptSnapshot().ID); err != nil {
 		return "", err
 	}
-	var source w.Source
+	var source domconv.Source
 	if err := x.engine.Store.Read(ctx, func(tx *store.Tx) error { var err error; source, err = tx.Source(in.SourceID); return err }); err != nil {
 		return "", err
 	}
@@ -182,7 +184,7 @@ func (x *stepRuntime) publishFiles(ctx context.Context, raw json.RawMessage) (st
 	if x.run.TaskDirectory == "" {
 		return "", errors.New("task output directory is unavailable")
 	}
-	files := []w.ArtifactFile{}
+	files := []domconv.ArtifactFile{}
 	refs := []string{}
 	for _, path := range in.Paths {
 		local := path
@@ -202,7 +204,7 @@ func (x *stepRuntime) publishFiles(ctx context.Context, raw json.RawMessage) (st
 		modified, modifiedErr := time.Parse(time.RFC3339Nano, source.FileModifiedAt)
 		started, startedErr := time.Parse(time.RFC3339Nano, x.run.CreatedAt)
 		if modifiedErr == nil && startedErr == nil && modified.Before(started) {
-			index := slices.IndexFunc(known, func(previous w.Source) bool {
+			index := slices.IndexFunc(known, func(previous domconv.Source) bool {
 				return previous.Kind == "file_output" && previous.SHA256 == file.SHA256 && previous.Title == file.Name
 			})
 			if index < 0 {
@@ -236,7 +238,7 @@ func (x *stepRuntime) publishFiles(ctx context.Context, raw json.RawMessage) (st
 	if typeName == "" {
 		typeName = "note"
 	}
-	findings := []w.Finding{}
+	findings := []domconv.Finding{}
 	limitations := []string{}
 	if previous != nil {
 		typeName = previous.Type

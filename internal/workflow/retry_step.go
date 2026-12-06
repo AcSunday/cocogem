@@ -3,17 +3,19 @@ package workflow
 import (
 	"errors"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// retryOrigin follows a step back through earlier member retries to the step
+	// its retry chain started from, together with that step's run and plan. Retry
+	// runs queued before a retried step kept its place recorded it as an assigned,
+	// stand-alone repair, so what a step may do is read from its origin.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 )
 
-// retryOrigin follows a step back through earlier member retries to the step
-// its retry chain started from, together with that step's run and plan. Retry
-// runs queued before a retried step kept its place recorded it as an assigned,
-// stand-alone repair, so what a step may do is read from its origin.
-func retryOrigin(tx *store.Tx, run w.Run, steps []w.Step, step w.Step) (w.Run, []w.Step, w.Step, error) {
+func retryOrigin(tx *store.Tx, run domexec.Run, steps []domexec.Step, step domexec.Step) (domexec.Run, []domexec.Step, domexec.Step, error) {
 	visited := map[string]bool{run.ID + ":" + step.ID: true}
 	for {
 		if step.RetryOfStepID == "" || run.Input.RetryOfRunID == "" {
@@ -30,7 +32,7 @@ func retryOrigin(tx *store.Tx, run w.Run, steps []w.Step, step w.Step) (w.Run, [
 		if err != nil {
 			return run, steps, step, err
 		}
-		index := slices.IndexFunc(previousSteps, func(s w.Step) bool { return s.ID == step.RetryOfStepID })
+		index := slices.IndexFunc(previousSteps, func(s domexec.Step) bool { return s.ID == step.RetryOfStepID })
 		if index < 0 {
 			break
 		}
@@ -47,12 +49,12 @@ func retryOrigin(tx *store.Tx, run w.Run, steps []w.Step, step w.Step) (w.Run, [
 // retriesPlanningStep reports whether the failed step is, at its origin, the
 // coordinator's root step of an unaddressed run. Its retry may still organise
 // follow-up work, exactly as the step it replaces could.
-func retriesPlanningStep(tx *store.Tx, source w.Run, stepID string) (bool, error) {
+func retriesPlanningStep(tx *store.Tx, source domexec.Run, stepID string) (bool, error) {
 	steps, err := tx.Steps(source.ID)
 	if err != nil {
 		return false, err
 	}
-	index := slices.IndexFunc(steps, func(step w.Step) bool { return step.ID == stepID })
+	index := slices.IndexFunc(steps, func(step domexec.Step) bool { return step.ID == stepID })
 	if index < 0 {
 		return false, nil
 	}
@@ -65,24 +67,24 @@ func retriesPlanningStep(tx *store.Tx, source w.Run, stepID string) (bool, error
 
 // onDeliveryChain reports whether step is a member of one of its plan's
 // free-run delivery chains.
-func onDeliveryChain(steps []w.Step, step w.Step) bool {
+func onDeliveryChain(steps []domexec.Step, step domexec.Step) bool {
 	for _, root := range steps {
 		if !freeRoot(root) {
 			continue
 		}
-		if slices.ContainsFunc(deliveryChain(steps, root), func(member w.Step) bool { return member.ID == step.ID }) {
+		if slices.ContainsFunc(deliveryChain(steps, root), func(member domexec.Step) bool { return member.ID == step.ID }) {
 			return true
 		}
 	}
 	return false
 }
 
-func retryStepPlan(tx *store.Tx, runID string, source w.Run, stepID string) ([]w.Step, error) {
+func retryStepPlan(tx *store.Tx, runID string, source domexec.Run, stepID string) ([]domexec.Step, error) {
 	previous, err := tx.Steps(source.ID)
 	if err != nil {
 		return nil, err
 	}
-	byID := map[string]w.Step{}
+	byID := map[string]domexec.Step{}
 	for _, step := range previous {
 		byID[step.ID] = step
 	}
@@ -90,7 +92,7 @@ func retryStepPlan(tx *store.Tx, runID string, source w.Run, stepID string) ([]w
 	if !ok {
 		return nil, errors.New("只能重试本轮中失败、已停止或未启动的成员步骤")
 	}
-	results := map[string]w.Step{}
+	results := map[string]domexec.Step{}
 	for _, step := range previous {
 		if step.Status == "succeeded" {
 			results[step.ID] = step
@@ -130,7 +132,7 @@ func retryStepPlan(tx *store.Tx, runID string, source w.Run, stepID string) ([]w
 	default:
 		return nil, errors.New("只能重试本轮中失败、已停止或未启动的成员步骤")
 	}
-	selected := map[string]string{stepID: w.NewID()}
+	selected := map[string]string{stepID: domid.NewID()}
 	for changed := true; changed; {
 		changed = false
 		for _, step := range previous {
@@ -143,7 +145,7 @@ func retryStepPlan(tx *store.Tx, runID string, source w.Run, stepID string) ([]w
 				ready = ready && (selected[id] != "" || byID[id].Status == "succeeded")
 			}
 			if related && ready {
-				selected[step.ID], changed = w.NewID(), true
+				selected[step.ID], changed = domid.NewID(), true
 			}
 		}
 	}
@@ -155,7 +157,7 @@ func retryStepPlan(tx *store.Tx, runID string, source w.Run, stepID string) ([]w
 	if err != nil {
 		return nil, err
 	}
-	out := []w.Step{}
+	out := []domexec.Step{}
 	for _, old := range previous {
 		if selected[old.ID] == "" {
 			continue
@@ -198,10 +200,10 @@ func retryStepPlan(tx *store.Tx, runID string, source w.Run, stepID string) ([]w
 		// replanned step whose predecessor is kept as-is therefore keeps the
 		// place its origin had: a root stays a root, and any other member of a
 		// delivery chain heads the retry's chain.
-		chainMember := func(step w.Step) (w.Step, bool, error) {
+		chainMember := func(step domexec.Step) (domexec.Step, bool, error) {
 			_, originSteps, origin, err := retryOrigin(tx, source, previous, step)
 			if err != nil {
-				return w.Step{}, false, err
+				return domexec.Step{}, false, err
 			}
 			return origin, onDeliveryChain(originSteps, origin), nil
 		}
@@ -238,7 +240,7 @@ func retryStepPlan(tx *store.Tx, runID string, source w.Run, stepID string) ([]w
 	// member is still failed; it must not claim the entire workflow completed.
 	if len(finalSteps(source.Input, out)) == 0 {
 		for i := range out {
-			if !slices.ContainsFunc(out, func(s w.Step) bool { return slices.Contains(s.DependsOn, out[i].ID) }) {
+			if !slices.ContainsFunc(out, func(s domexec.Step) bool { return slices.Contains(s.DependsOn, out[i].ID) }) {
 				out[i].Kind = kindRetryResult
 			}
 		}
@@ -255,21 +257,21 @@ const repairedResultPrompt = "此前失败的成员任务已补跑并返回结�
 // when that member's continuation already settled on the failure, nothing else
 // would read the repaired result, so it goes back in a fresh continuation. A
 // continuation that never ran is replanned by the caller instead.
-func repairedResultContinuation(runID string, target w.Step, repairedID string, byID, results map[string]w.Step, chainMember func(w.Step) (w.Step, bool, error), messages []w.Message, artifacts []w.Artifact) (w.Step, bool, error) {
+func repairedResultContinuation(runID string, target domexec.Step, repairedID string, byID, results map[string]domexec.Step, chainMember func(domexec.Step) (domexec.Step, bool, error), messages []domconv.Message, artifacts []domconv.Artifact) (domexec.Step, bool, error) {
 	if target.Kind != "handoff" || target.ContinuationID == "" {
-		return w.Step{}, false, nil
+		return domexec.Step{}, false, nil
 	}
 	settled, ok := byID[target.ContinuationID]
 	if !ok || settled.Status != "succeeded" {
-		return w.Step{}, false, nil
+		return domexec.Step{}, false, nil
 	}
-	follow := w.Step{
-		ID: w.NewID(), RunID: runID, AgentID: settled.AgentID, AgentName: settled.AgentName,
+	follow := domexec.Step{
+		ID: domid.NewID(), RunID: runID, AgentID: settled.AgentID, AgentName: settled.AgentName,
 		Role: settled.Role, Instruction: repairedResultPrompt, DependsOn: []string{repairedID},
 		Status: "pending", Kind: kindRetryResult, RetryOfStepID: settled.ID, Depth: settled.Depth,
 	}
 	if _, member, err := chainMember(settled); err != nil {
-		return w.Step{}, false, err
+		return domexec.Step{}, false, err
 	} else if member {
 		follow.Kind = kindRetryRoot
 	}

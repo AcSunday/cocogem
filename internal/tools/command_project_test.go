@@ -3,13 +3,12 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // TestProjectAutonomousCommandBoundary is the real OS-boundary regression for a
@@ -29,7 +28,7 @@ func TestProjectAutonomousCommandBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scope := Scope{Root: root, WorkDir: work, ExecutionMode: w.ExecutionWorkspaceAutonomous}
+	scope := Scope{Root: root, WorkDir: work, ExecutionMode: domperm.ExecutionWorkspaceAutonomous}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +63,7 @@ func TestProjectAutonomousApprovedOutsideWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scope := Scope{Root: root, WorkDir: work, ExecutionMode: w.ExecutionWorkspaceAutonomous, ApprovedRoots: []string{outside}}
+	scope := Scope{Root: root, WorkDir: work, ExecutionMode: domperm.ExecutionWorkspaceAutonomous, ApprovedRoots: []string{outside}}
 	if _, err := ExecuteCommand(context.Background(), raw, scope); err != nil {
 		t.Fatalf("approved outside write failed: %v", err)
 	}
@@ -122,7 +121,7 @@ func TestProjectCommandReadsIOInputsAndWritesOnlyOutputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	scope := Scope{
-		Root: root, WorkDir: root, ExecutionMode: w.ExecutionWorkspaceAutonomous,
+		Root: root, WorkDir: root, ExecutionMode: domperm.ExecutionWorkspaceAutonomous,
 		IOInputs: inputs, IOOutputs: outputs,
 	}
 	// Reading the attachment and writing the deliverable both succeed. The

@@ -3,10 +3,10 @@ package workflow
 import (
 	"testing"
 
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestParallelStepsAcquireAndReleaseSharedBranchSlots(t *testing.T) {
@@ -36,7 +36,7 @@ func TestParallelStepsAcquireAndReleaseSharedBranchSlots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	steps := []w.Step{{ID: "one", RunID: run.ID}, {ID: "two", RunID: run.ID}, {ID: "three", RunID: run.ID}}
+	steps := []domexec.Step{{ID: "one", RunID: run.ID}, {ID: "two", RunID: run.ID}, {ID: "three", RunID: run.ID}}
 	branches, err := engine.acquireStepBranches(t.Context(), admission.run, []int{0, 1, 2}, steps)
 	if err != nil || len(branches) != 2 {
 		t.Fatalf("parallel admission = %+v, %v", branches, err)

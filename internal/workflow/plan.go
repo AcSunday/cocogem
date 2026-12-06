@@ -9,26 +9,30 @@ import (
 	"slices"
 	"strings"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// Plan materializes the initial steps of one run: exactly one independent
+	// responder step per addressed member. Multiple addressed members run in
+	// parallel and are read-only (a blind, independent first pass); a single
+	// addressed member may write and verify inside the project.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// Plan materializes the initial steps of one run: exactly one independent
-// responder step per addressed member. Multiple addressed members run in
-// parallel and are read-only (a blind, independent first pass); a single
-// addressed member may write and verify inside the project.
-func Plan(runID string, in w.RunInput, agents []w.Agent) ([]w.Step, error) {
-	if len(in.Targets) < 1 || len(in.Targets) > w.MaxThreadMembers {
-		return nil, fmt.Errorf("select 1–%d recipients", w.MaxThreadMembers)
+func Plan(runID string, in domexec.RunInput, agents []domws.Agent) ([]domexec.Step, error) {
+	if len(in.Targets) < 1 || len(in.Targets) > domws.MaxThreadMembers {
+		return nil, fmt.Errorf("select 1–%d recipients", domws.MaxThreadMembers)
 	}
-	byID := map[string]w.Agent{}
+	byID := map[string]domws.Agent{}
 	for _, a := range agents {
 		if !a.Disabled {
 			byID[a.ID] = a
 		}
 	}
 	seen := map[string]bool{}
-	out := make([]w.Step, 0, len(in.Targets))
+	out := make([]domexec.Step, 0, len(in.Targets))
 	// Multi-recipient fan-out and an explicit Plan-Only turn are both read-only:
 	// they inspect the bound project and cannot modify it.
 	readOnly := len(in.Targets) > 1 || in.PlanOnly
@@ -47,7 +51,7 @@ func Plan(runID string, in w.RunInput, agents []w.Agent) ([]w.Step, error) {
 		} else if in.PlanOnly {
 			instruction = "This turn is analysis-only (仅规划). Inspect the code and evidence, then answer with findings, a concrete implementation plan and the risks. This pass is read-only: file writes and side-effecting commands are refused by the host, so do not attempt them; base the plan on read evidence and name what still needs verification."
 		}
-		out = append(out, w.Step{ID: w.NewID(), RunID: runID, AgentID: id, AgentName: a.DisplayName, Role: "responder", Instruction: instruction, Status: "pending", ReadOnly: readOnly})
+		out = append(out, domexec.Step{ID: domid.NewID(), RunID: runID, AgentID: id, AgentName: a.DisplayName, Role: "responder", Instruction: instruction, Status: "pending", ReadOnly: readOnly})
 	}
 	return out, nil
 }
@@ -62,18 +66,18 @@ const (
 )
 
 // freeRoot reports whether a step starts a delivery chain.
-func freeRoot(step w.Step) bool {
+func freeRoot(step domexec.Step) bool {
 	return step.Kind == "" || step.Kind == kindRetryResult || step.Kind == kindRetryRoot
 }
 
 // deliveryChain follows one root through its continuation or relay successors
 // to the terminal member.
-func deliveryChain(steps []w.Step, root w.Step) []w.Step {
-	chain := []w.Step{root}
+func deliveryChain(steps []domexec.Step, root domexec.Step) []domexec.Step {
+	chain := []domexec.Step{root}
 	visited := map[string]bool{root.ID: true}
 	for {
 		last := chain[len(chain)-1]
-		next := slices.IndexFunc(steps, func(s w.Step) bool {
+		next := slices.IndexFunc(steps, func(s domexec.Step) bool {
 			return (s.Kind == "continuation" || s.Kind == "relay") && s.FromStepID == last.ID && !s.Converged && !visited[s.ID]
 		})
 		if next < 0 {
@@ -88,8 +92,8 @@ func deliveryChain(steps []w.Step, root w.Step) []w.Step {
 // finalSteps selects the steps whose replies form the run delivery. Every root
 // responder is delivered through its continuation or relay chain to the
 // terminal member.
-func finalSteps(in w.RunInput, steps []w.Step) []w.Step {
-	out := []w.Step{}
+func finalSteps(in domexec.RunInput, steps []domexec.Step) []domexec.Step {
+	out := []domexec.Step{}
 	for _, root := range steps {
 		if !freeRoot(root) {
 			continue
@@ -108,7 +112,7 @@ var findingStatuses = map[string][]string{
 }
 
 // ValidateArtifact verifies source custody and typed report findings.
-func ValidateArtifact(a w.Artifact, required string, sources []w.Source) error {
+func ValidateArtifact(a domconv.Artifact, required string, sources []domconv.Source) error {
 	if required == "" && a.Type != "note" && a.Type != "research_report" {
 		return errors.New("intermediate steps may publish notes or research reports only")
 	}
@@ -118,7 +122,7 @@ func ValidateArtifact(a w.Artifact, required string, sources []w.Source) error {
 	if strings.TrimSpace(a.Title) == "" || len(a.Title) > 500 || strings.TrimSpace(a.Body) == "" || len(a.Body) > 48000 {
 		return errors.New("invalid artifact title or body")
 	}
-	byID := map[string]w.Source{}
+	byID := map[string]domconv.Source{}
 	for _, s := range sources {
 		byID[s.ID] = s
 	}

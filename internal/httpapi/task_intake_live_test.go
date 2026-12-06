@@ -9,11 +9,14 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/nativecli"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestLiveTaskIntakeDecisions(t *testing.T) {
@@ -38,9 +41,9 @@ func TestLiveTaskIntakeDecisions(t *testing.T) {
 	}
 	defer func() { cancel(); engine.Wait() }()
 	api := newDeliveryAPI(t, root, db, engine)
-	var ws w.Workspace
+	var ws domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "真实意图评测"}, nil, 200, &ws)
-	var members Page[w.Agent]
+	var members Page[domws.Agent]
 	api.call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, nil, 200, &members)
 	member := members.Items[0]
 	member.Executor = cli
@@ -55,15 +58,15 @@ func TestLiveTaskIntakeDecisions(t *testing.T) {
 		{"deliverable", "请根据以下材料整理并交付一份简短报告：简单问答与持续任务应当分开；持续任务需要目标、进度和成果。报告包含结论与两条验收要求。", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var th w.Thread
-			api.call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", w.Thread{Title: tc.name, AgentIDs: []string{member.ID}, CoordinatorID: member.ID}, nil, 200, &th)
-			in := w.RunInput{Message: tc.prompt, ResearchScope: "given_sources"}
-			var run w.Run
-			api.call("POST", "/api/v1/threads/"+th.ID+"/runs", in, map[string]string{"Idempotency-Key": w.NewID()}, 202, &run)
+			var th domconv.Thread
+			api.call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", domconv.Thread{Title: tc.name, AgentIDs: []string{member.ID}, CoordinatorID: member.ID}, nil, 200, &th)
+			in := domexec.RunInput{Message: tc.prompt, ResearchScope: "given_sources"}
+			var run domexec.Run
+			api.call("POST", "/api/v1/threads/"+th.ID+"/runs", in, map[string]string{"Idempotency-Key": domid.NewID()}, 202, &run)
 			for {
 				var view RunView
 				api.call("GET", "/api/v1/runs/"+run.ID, nil, nil, 200, &view)
-				if w.Terminal(view.Run.Status) {
+				if domexec.Terminal(view.Run.Status) {
 					if view.Run.Status != "succeeded" {
 						t.Fatalf("native run failed: %s", view.Run.Error)
 					}

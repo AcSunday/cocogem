@@ -23,7 +23,6 @@ const profile = (value: Partial<Agent> & Pick<Agent, "id">): Agent => ({
   role_description: "",
   model: "default",
   executor: "claude",
-  tools: ["read_file"],
   disabled: false,
   revision: 1,
   ...value,
@@ -32,7 +31,6 @@ const profile = (value: Partial<Agent> & Pick<Agent, "id">): Agent => ({
 const member = (agent: Agent, grant: WorkspaceMember) => ({
   ...agent,
   workspace_id: "ws",
-  tools: grant.tools,
   membership: grant,
 });
 
@@ -42,7 +40,6 @@ it("keeps full member names accessible and supports keyboard selection", async (
     id: "long",
     display_name: "负责复杂需求拆解与边界复核的长名字成员",
     handle: "member-with-a-long-handle",
-    tools: ["web_search"],
   });
   render(
     <WorkspaceMembersForm
@@ -88,7 +85,6 @@ it("only shows workspace membership state without tool grants", async () => {
     workspace_id: "ws",
     agent_id: "shared",
     enabled: true,
-    tools: ["read_file", "web_search"],
     revision: 2,
   };
   const fetcher = vi.fn(async () => Response.json({}));
@@ -151,7 +147,6 @@ it("joins an existing global profile without a membership revision", async () =>
     id: "visitor",
     display_name: "访客猫",
     handle: "visitor",
-    tools: ["read_file", "web_search"],
     revision: 3,
   });
   const fetcher = vi.fn(async () => Response.json({}));
@@ -164,7 +159,6 @@ it("joins an existing global profile without a membership revision", async () =>
           workspace_id: "ws",
           agent_id: joined.id,
           enabled: true,
-          tools: ["read_file"],
           revision: 1,
         }),
       ]}
@@ -205,7 +199,6 @@ it("removes workspace membership with its current revision", async () => {
           workspace_id: "ws",
           agent_id: shared.id,
           enabled: true,
-          tools: ["read_file"],
           revision: 5,
         }),
       ]}
@@ -246,7 +239,6 @@ it("keeps the backend revision error visible without refreshing", async () => {
           workspace_id: "ws",
           agent_id: shared.id,
           enabled: true,
-          tools: ["read_file"],
           revision: 2,
         }),
       ]}

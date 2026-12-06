@@ -5,15 +5,18 @@ import (
 	"encoding/json"
 	"strings"
 
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// sessionDeltaPayload is the exact incremental input of one resumed turn. It
+	// never repeats the static system prefix and never re-sends history the native
+	// session already acknowledged, so a long conversation stays linear.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 )
 
-// sessionDeltaPayload is the exact incremental input of one resumed turn. It
-// never repeats the static system prefix and never re-sends history the native
-// session already acknowledged, so a long conversation stays linear.
 type sessionDeltaPayload struct {
 	Protocol string `json:"protocol"`
 	// ContextEpoch advances on every resumed turn of one session.
@@ -53,7 +56,7 @@ type deltaWork struct {
 // It works for a plain conversation and for a durable task: the scope is the
 // task when present and the conversation otherwise, and the acknowledged-ref
 // ledger is what decides which messages are new.
-func (e *Engine) sessionDeltaRequest(ctx context.Context, run w.Run, step w.Step, attempt w.Attempt) ([]model.Message, int, error) {
+func (e *Engine) sessionDeltaRequest(ctx context.Context, run domexec.Run, step domexec.Step, attempt domexec.Attempt) ([]model.Message, int, error) {
 	var payload sessionDeltaPayload
 	payload.Protocol = "session_delta/v1"
 	epoch := 0
@@ -116,7 +119,7 @@ func (e *Engine) sessionDeltaRequest(ctx context.Context, run w.Run, step w.Step
 // collectDeltaMessages adds only committed messages this native session has not
 // acknowledged. Its own prior replies, canceled attempts and error placeholders
 // are not re-sent.
-func collectDeltaMessages(tx *store.Tx, run w.Run, step w.Step, seen map[string]bool, payload *sessionDeltaPayload) error {
+func collectDeltaMessages(tx *store.Tx, run domexec.Run, step domexec.Step, seen map[string]bool, payload *sessionDeltaPayload) error {
 	all, err := tx.Messages(run.ThreadID)
 	if err != nil {
 		return err
@@ -146,7 +149,7 @@ func collectDeltaMessages(tx *store.Tx, run w.Run, step w.Step, seen map[string]
 }
 
 // collectDeltaWork adds context-plan items not yet acknowledged for this scope.
-func collectDeltaWork(tx *store.Tx, run w.Run, seen map[string]bool, payload *sessionDeltaPayload) error {
+func collectDeltaWork(tx *store.Tx, run domexec.Run, seen map[string]bool, payload *sessionDeltaPayload) error {
 	if run.ContextRef == "" {
 		return nil
 	}
@@ -160,14 +163,14 @@ func collectDeltaWork(tx *store.Tx, run w.Run, seen map[string]bool, payload *se
 			return err
 		}
 		if manifest.TaskID != task.ID || task.CurrentRevision != run.TaskRevision {
-			return w.ErrConflict
+			return domid.ErrConflict
 		}
 	}
 	appended, err := tx.ContextScopeEntries(run.ContextRef)
 	if err != nil {
 		return err
 	}
-	task := w.Task{}
+	task := domtask.Task{}
 	if run.TaskID != "" {
 		if task, err = tx.Task(run.TaskID); err != nil {
 			return err
@@ -175,7 +178,7 @@ func collectDeltaWork(tx *store.Tx, run w.Run, seen map[string]bool, payload *se
 	}
 	// Both the manifest's own items and the appended scope entries can be new
 	// or changed; the acknowledged-ref ledger decides which are truly new.
-	items := append(append([]w.ContextItem{}, manifest.Items...), appended...)
+	items := append(append([]domtask.ContextItem{}, manifest.Items...), appended...)
 	for _, item := range items {
 		key := item.Ref + ":" + item.Digest
 		if seen[key] {
@@ -194,7 +197,7 @@ func collectDeltaWork(tx *store.Tx, run w.Run, seen map[string]bool, payload *se
 
 // candidateSummary names the working tree a resumed member must keep building
 // on, so a fresh native session can continue instead of restarting.
-func candidateSummary(run w.Run) string {
+func candidateSummary(run domexec.Run) string {
 	root := run.ProjectRoot()
 	if root == "" {
 		return ""

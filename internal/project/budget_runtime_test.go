@@ -1,15 +1,15 @@
 package project
 
 import (
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestSettingsWritePathPreservesExplicitZeroAndRuntimeDefaults(t *testing.T) {
 	db, _, _ := setup(t)
-	startupRuntime := w.DefaultRuntimePolicy()
+	startupRuntime := domws.DefaultRuntimePolicy()
 	startupRuntime.MaxParallelRuns = 9
 	startupRuntime.RunTimeoutSeconds = 7200
 	service := NewWithDefaults(db, startupRuntime)
@@ -25,7 +25,7 @@ func TestSettingsWritePathPreservesExplicitZeroAndRuntimeDefaults(t *testing.T) 
 
 	// Client PATCH omitting policy_version with explicit 0 ("unlimited") must
 	// persist as unlimited rather than being rewritten as a legacy v1 default.
-	unlimited := w.BudgetPolicy{
+	unlimited := domtask.BudgetPolicy{
 		ReworkRounds:       0,
 		MaxHandoffs:        0,
 		AutoContinuations:  0,
@@ -40,7 +40,7 @@ func TestSettingsWritePathPreservesExplicitZeroAndRuntimeDefaults(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if changed.Settings.CollaborationBudget.PolicyVersion != w.BudgetPolicyVersion ||
+	if changed.Settings.CollaborationBudget.PolicyVersion != domtask.BudgetPolicyVersion ||
 		changed.Settings.CollaborationBudget.ReworkRounds != 0 ||
 		changed.Settings.CollaborationBudget.AutoContinuations != 0 {
 		t.Fatalf("explicit unlimited budget was overwritten: %+v", changed.Settings.CollaborationBudget)
@@ -51,7 +51,7 @@ func TestSettingsWritePathPreservesExplicitZeroAndRuntimeDefaults(t *testing.T) 
 	}
 
 	// Explicit RuntimePolicy save becomes authoritative over startup env defaults.
-	savedRuntime := w.DefaultRuntimePolicy()
+	savedRuntime := domws.DefaultRuntimePolicy()
 	savedRuntime.MaxParallelRuns = 12
 	savedRuntime.TransientRetryLimit = 0
 	savedRuntime.StallAction = "stop"
@@ -61,7 +61,7 @@ func TestSettingsWritePathPreservesExplicitZeroAndRuntimeDefaults(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !changed2.RuntimeMoved || changed2.Settings.RuntimePolicy.PolicyVersion != w.RuntimePolicyVersion ||
+	if !changed2.RuntimeMoved || changed2.Settings.RuntimePolicy.PolicyVersion != domws.RuntimePolicyVersion ||
 		changed2.Settings.RuntimePolicy.MaxParallelRuns != 12 || changed2.Settings.RuntimePolicy.TransientRetryLimit != 0 {
 		t.Fatalf("saved runtime policy = %+v", changed2.Settings.RuntimePolicy)
 	}
@@ -81,7 +81,7 @@ func TestAdjustBudgetUnlimitedLiftsWaitingReasonsAndLegacyReadNormalizes(t *test
 		if err != nil {
 			return err
 		}
-		account.Policy = w.BudgetPolicy{
+		account.Policy = domtask.BudgetPolicy{
 			AutoContinuations:  1,
 			ParallelBranches:   4,
 			WriterBranches:     2,
@@ -111,9 +111,9 @@ func TestAdjustBudgetUnlimitedLiftsWaitingReasonsAndLegacyReadNormalizes(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.Budget.Policy.PolicyVersion != w.BudgetPolicyVersion ||
-		view.Budget.Policy.ReworkRounds != w.DefaultBudgetPolicy().ReworkRounds ||
-		view.Budget.Policy.MaxHandoffs != w.DefaultBudgetPolicy().MaxHandoffs ||
+	if view.Budget.Policy.PolicyVersion != domtask.BudgetPolicyVersion ||
+		view.Budget.Policy.ReworkRounds != domtask.DefaultBudgetPolicy().ReworkRounds ||
+		view.Budget.Policy.MaxHandoffs != domtask.DefaultBudgetPolicy().MaxHandoffs ||
 		view.Budget.Policy.AutoContinuations != 1 {
 		t.Fatalf("legacy budget normalization failed: %+v", view.Budget.Policy)
 	}

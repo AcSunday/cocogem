@@ -1,15 +1,16 @@
 package project
 
 import (
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"testing"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// TestAskQuestionAtomicallyMarksTheTaskWaiting is the A21 regression: a
+	// task-blocking question writes the attention state in the same transaction,
+	// and answering the last open question restores the task to ready.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 )
 
-// TestAskQuestionAtomicallyMarksTheTaskWaiting is the A21 regression: a
-// task-blocking question writes the attention state in the same transaction,
-// and answering the last open question restores the task to ready.
 func TestAskQuestionAtomicallyMarksTheTaskWaiting(t *testing.T) {
 	_, service, th := setup(t)
 	created := create(t, service, th)
@@ -60,7 +61,7 @@ func TestAskQuestionAtomicallyMarksTheTaskWaiting(t *testing.T) {
 func TestParentTaskStaysRunningWhileChildrenAreActive(t *testing.T) {
 	db, service, th := setup(t)
 	root := create(t, service, th)
-	childThread := w.Thread{ID: "child-thread", WorkspaceID: th.WorkspaceID, Title: "child", CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: w.Now()}
+	childThread := domconv.Thread{ID: "child-thread", WorkspaceID: th.WorkspaceID, Title: "child", CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveThread(childThread) }); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestParentTaskStaysRunningWhileChildrenAreActive(t *testing.T) {
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		task := child.Task
 		task.Status = "completed"
-		task.UpdatedAt = w.Now()
+		task.UpdatedAt = domid.Now()
 		return tx.SaveTask(task, task.CurrentRevision)
 	}); err != nil {
 		t.Fatal(err)

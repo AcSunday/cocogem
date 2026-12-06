@@ -1,14 +1,15 @@
 package workflow
 
 import (
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"slices"
 	"testing"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func routingAgents() []w.Agent {
-	return []w.Agent{
+func routingAgents() []domws.Agent {
+	return []domws.Agent{
 		{ID: "a", DisplayName: "布偶猫", Handle: "ragdoll", Aliases: []string{"布布"}},
 		{ID: "b", DisplayName: "缅因猫", Handle: "maine"},
 		{ID: "c", DisplayName: "橘猫", Handle: "orange"},
@@ -20,7 +21,7 @@ func routingAgents() []w.Agent {
 // fan out to several independent members without any model call.
 func TestExplicitMentionsAddressExactlyThoseMembers(t *testing.T) {
 	agents := routingAgents()
-	thread := w.Thread{AgentIDs: []string{"a", "b", "c"}, CoordinatorID: "c"}
+	thread := domconv.Thread{AgentIDs: []string{"a", "b", "c"}, CoordinatorID: "c"}
 	cases := []struct {
 		message string
 		targets []string
@@ -31,7 +32,7 @@ func TestExplicitMentionsAddressExactlyThoseMembers(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.message, func(t *testing.T) {
-			route, err := ResolveRouting(w.RunInput{Message: tc.message}, thread, agents)
+			route, err := ResolveRouting(domexec.RunInput{Message: tc.message}, thread, agents)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -46,8 +47,8 @@ func TestExplicitMentionsAddressExactlyThoseMembers(t *testing.T) {
 // semantic pre-routing round trip: no mention means the coordinator, instantly.
 func TestUnaddressedMessageGoesToTheCoordinator(t *testing.T) {
 	agents := routingAgents()
-	thread := w.Thread{AgentIDs: []string{"a", "b", "c"}, CoordinatorID: "c"}
-	route, err := ResolveRouting(w.RunInput{Message: "帮我看看这段代码为什么慢"}, thread, agents)
+	thread := domconv.Thread{AgentIDs: []string{"a", "b", "c"}, CoordinatorID: "c"}
+	route, err := ResolveRouting(domexec.RunInput{Message: "帮我看看这段代码为什么慢"}, thread, agents)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +56,7 @@ func TestUnaddressedMessageGoesToTheCoordinator(t *testing.T) {
 		t.Fatalf("route = %+v", route)
 	}
 	// A member merely named in prose is not an assignment target.
-	named, err := ResolveRouting(w.RunInput{Message: "缅因猫上次说的不对"}, thread, agents)
+	named, err := ResolveRouting(domexec.RunInput{Message: "缅因猫上次说的不对"}, thread, agents)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,8 +68,8 @@ func TestUnaddressedMessageGoesToTheCoordinator(t *testing.T) {
 // TestSelectedRecipientsAreAuthoritative covers the Composer selection path.
 func TestSelectedRecipientsAreAuthoritative(t *testing.T) {
 	agents := routingAgents()
-	thread := w.Thread{AgentIDs: []string{"a", "b", "c"}, CoordinatorID: "c"}
-	route, err := ResolveRouting(w.RunInput{Message: "跑一下", Targets: []string{"b"}}, thread, agents)
+	thread := domconv.Thread{AgentIDs: []string{"a", "b", "c"}, CoordinatorID: "c"}
+	route, err := ResolveRouting(domexec.RunInput{Message: "跑一下", Targets: []string{"b"}}, thread, agents)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +78,7 @@ func TestSelectedRecipientsAreAuthoritative(t *testing.T) {
 	}
 	// Explicit mentions that contradict the selected members are rejected
 	// instead of silently dispatching to an unintended member.
-	if _, err := ResolveRouting(w.RunInput{Message: "@maine 跑一下", Targets: []string{"a"}}, thread, agents); err == nil {
+	if _, err := ResolveRouting(domexec.RunInput{Message: "@maine 跑一下", Targets: []string{"a"}}, thread, agents); err == nil {
 		t.Fatal("conflicting mention and selection accepted")
 	}
 }
@@ -86,14 +87,14 @@ func TestSelectedRecipientsAreAuthoritative(t *testing.T) {
 func TestRoutingRejectsUnusableRequests(t *testing.T) {
 	agents := routingAgents()
 	for name, tc := range map[string]struct {
-		in     w.RunInput
-		thread w.Thread
+		in     domexec.RunInput
+		thread domconv.Thread
 	}{
-		"unknown mention":     {w.RunInput{Message: "@nobody 看一下"}, w.Thread{CoordinatorID: "c"}},
-		"unknown selection":   {w.RunInput{Message: "x", Targets: []string{"missing"}}, w.Thread{CoordinatorID: "c"}},
-		"duplicate selection": {w.RunInput{Message: "x", Targets: []string{"a", "a"}}, w.Thread{CoordinatorID: "c"}},
-		"no coordinator":      {w.RunInput{Message: "x"}, w.Thread{}},
-		"too many":            {w.RunInput{Message: "x", Targets: []string{"a", "b", "c", "a"}}, w.Thread{CoordinatorID: "c"}},
+		"unknown mention":     {domexec.RunInput{Message: "@nobody 看一下"}, domconv.Thread{CoordinatorID: "c"}},
+		"unknown selection":   {domexec.RunInput{Message: "x", Targets: []string{"missing"}}, domconv.Thread{CoordinatorID: "c"}},
+		"duplicate selection": {domexec.RunInput{Message: "x", Targets: []string{"a", "a"}}, domconv.Thread{CoordinatorID: "c"}},
+		"no coordinator":      {domexec.RunInput{Message: "x"}, domconv.Thread{}},
+		"too many":            {domexec.RunInput{Message: "x", Targets: []string{"a", "b", "c", "a"}}, domconv.Thread{CoordinatorID: "c"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			route, err := ResolveRouting(tc.in, tc.thread, agents)
@@ -103,7 +104,7 @@ func TestRoutingRejectsUnusableRequests(t *testing.T) {
 		})
 	}
 	// A negated named member needs clarification rather than a silent dispatch.
-	route, err := ResolveRouting(w.RunInput{Message: "不要让 @maine 做这个"}, w.Thread{CoordinatorID: "c"}, agents)
+	route, err := ResolveRouting(domexec.RunInput{Message: "不要让 @maine 做这个"}, domconv.Thread{CoordinatorID: "c"}, agents)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +117,7 @@ func TestRoutingRejectsUnusableRequests(t *testing.T) {
 		"@布偶猫 不要改 schema.ts",
 		"@布偶猫 沙箱修好了：直接执行 go（不要设置 GOTOOLCHAIN=local）并跑通测试",
 	} {
-		addressed, err := ResolveRouting(w.RunInput{Message: msg}, w.Thread{CoordinatorID: "c"}, agents)
+		addressed, err := ResolveRouting(domexec.RunInput{Message: msg}, domconv.Thread{CoordinatorID: "c"}, agents)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -129,9 +130,9 @@ func TestRoutingRejectsUnusableRequests(t *testing.T) {
 // TestQuotedMentionsDoNotDispatch keeps fenced/quote text from creating work.
 func TestQuotedMentionsDoNotDispatch(t *testing.T) {
 	agents := routingAgents()
-	thread := w.Thread{AgentIDs: []string{"a", "b", "c"}, CoordinatorID: "c"}
+	thread := domconv.Thread{AgentIDs: []string{"a", "b", "c"}, CoordinatorID: "c"}
 	message := "这个报错日志说 `@maine is unavailable`，请帮我排查。"
-	route, err := ResolveRouting(w.RunInput{Message: message}, thread, agents)
+	route, err := ResolveRouting(domexec.RunInput{Message: message}, thread, agents)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,15 +3,19 @@ package project
 import (
 	"context"
 	"errors"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// DelegateTaskInput is host-bound: the model chooses only the recipient, goal,
+	// references and request ID. Parent identity, exposure and budget come from the
+	// current authorized attempt.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// DelegateTaskInput is host-bound: the model chooses only the recipient, goal,
-// references and request ID. Parent identity, exposure and budget come from the
-// current authorized attempt.
 type DelegateTaskInput struct {
 	ParentTaskID    string   `json:"parent_task_id"`
 	ParentAttemptID string   `json:"parent_attempt_id"`
@@ -22,8 +26,8 @@ type DelegateTaskInput struct {
 }
 
 type DelegationView struct {
-	Task TaskView `json:"task"`
-	Run  w.Run    `json:"run"`
+	Task TaskView    `json:"task"`
+	Run  domexec.Run `json:"run"`
 }
 
 // DelegateTask creates an attempt-bound child. Browser callers use
@@ -112,7 +116,7 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 			return errorf("authority_revoked", "delegation has no remaining authorized actions")
 		}
 		now := s.now()
-		thread := w.Thread{
+		thread := domconv.Thread{
 			ID: threadID, WorkspaceID: parent.WorkspaceID, Title: "委派任务", Internal: true,
 			AgentIDs: []string{member.ID}, CoordinatorID: member.ID, Revision: 1, UpdatedAt: now,
 		}
@@ -132,12 +136,12 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 		if err != nil {
 			return err
 		}
-		run := w.Run{
-			ID: w.NewID(), WorkspaceID: parent.WorkspaceID, Workspace: workspace,
+		run := domexec.Run{
+			ID: domid.NewID(), WorkspaceID: parent.WorkspaceID, Workspace: workspace,
 			ThreadID: thread.ID, TaskID: child.Task.ID, TaskRevision: 1,
-			Status: "queued", CreatedAt: now, Agents: []w.Agent{member}, CoordinatorID: member.ID,
-			Input:                 w.RunInput{Message: in.Goal, ResearchScope: "given_sources"},
-			Delivery:              &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}},
+			Status: "queued", CreatedAt: now, Agents: []domws.Agent{member}, CoordinatorID: member.ID,
+			Input:                 domexec.RunInput{Message: in.Goal, ResearchScope: "given_sources"},
+			Delivery:              &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}},
 			AutomaticContinuation: true,
 		}
 		if err := s.EnsureRunAuthorization(tx, &run, "delegation:"+in.RequestID); err != nil {
@@ -155,15 +159,15 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 		if err := tx.InsertRun(run, "delegation:"+in.RequestID, requestDigest); err != nil {
 			return err
 		}
-		if err := tx.SaveDependency(w.TaskDependency{
-			ID: w.NewID(), ProducerTaskID: child.Task.ID, ConsumerTaskID: parent.ID,
+		if err := tx.SaveDependency(domtask.TaskDependency{
+			ID: domid.NewID(), ProducerTaskID: child.Task.ID, ConsumerTaskID: parent.ID,
 			Mode: "latest", Valid: true, ConsumedTaskRevision: parent.CurrentRevision,
 			ConsumedDigest: revision.Digest, CreatedAt: now,
 		}); err != nil {
 			return err
 		}
-		if err := tx.SaveStep(w.Step{
-			ID: w.NewID(), RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName,
+		if err := tx.SaveStep(domexec.Step{
+			ID: domid.NewID(), RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName,
 			Role: "member", Instruction: child.Revision.Goal, Status: "pending",
 		}); err != nil {
 			return err

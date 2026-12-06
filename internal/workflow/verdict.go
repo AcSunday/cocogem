@@ -9,10 +9,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 type verdictInput struct {
@@ -22,10 +23,10 @@ type verdictInput struct {
 
 // verdictTools offers the structured review verdict to independent review
 // steps only. A responder or coordinator never reviews itself.
-func (e *Engine) verdictTools(ctx context.Context, run w.Run, step w.Step) ([]model.Tool, w.BudgetPolicy) {
-	policy := w.DefaultBudgetPolicy()
+func (e *Engine) verdictTools(ctx context.Context, run domexec.Run, step domexec.Step) ([]model.Tool, domtask.BudgetPolicy) {
+	policy := domtask.DefaultBudgetPolicy()
 	if run.CollaborationPolicy != nil {
-		policy = w.NormalizeBudgetPolicy(*run.CollaborationPolicy)
+		policy = domtask.NormalizeBudgetPolicy(*run.CollaborationPolicy)
 	}
 	if !isIndependentReview(step) {
 		return nil, policy
@@ -33,7 +34,7 @@ func (e *Engine) verdictTools(ctx context.Context, run w.Run, step w.Step) ([]mo
 	if len(step.DependsOn) == 0 && step.FromStepID == "" {
 		return nil, policy
 	}
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		current, err := tx.Run(run.ID)
 		if err == nil {
@@ -78,16 +79,16 @@ func (e *Engine) verdictTools(ctx context.Context, run w.Run, step w.Step) ([]mo
 	}}, policy
 }
 
-func canSubmitReviewVerdict(step w.Step, steps []w.Step) bool {
+func canSubmitReviewVerdict(step domexec.Step, steps []domexec.Step) bool {
 	if !isIndependentReview(step) {
 		return false
 	}
-	return slices.ContainsFunc(steps, func(s w.Step) bool { return s.ID == step.ID })
+	return slices.ContainsFunc(steps, func(s domexec.Step) bool { return s.ID == step.ID })
 }
 
 // reviewRoundCount counts the changes_requested verdicts one reviewer already
 // issued against one author in this run.
-func reviewRoundCount(steps []w.Step, reviewerID, authorID string) int {
+func reviewRoundCount(steps []domexec.Step, reviewerID, authorID string) int {
 	rounds := 0
 	for _, s := range steps {
 		if s.AgentID == reviewerID && s.FromAgentID == authorID && s.ReviewVerdict == "changes_requested" {
@@ -97,7 +98,7 @@ func reviewRoundCount(steps []w.Step, reviewerID, authorID string) int {
 	return rounds
 }
 
-func (e *Engine) submitReviewVerdict(ctx context.Context, run w.Run, sender w.Step, raw json.RawMessage) (string, error) {
+func (e *Engine) submitReviewVerdict(ctx context.Context, run domexec.Run, sender domexec.Step, raw json.RawMessage) (string, error) {
 	var in verdictInput
 	if err := tools.Decode(raw, &in); err != nil {
 		return "", err
@@ -127,7 +128,7 @@ func (e *Engine) submitReviewVerdict(ctx context.Context, run w.Run, sender w.St
 		if err != nil {
 			return err
 		}
-		idx := slices.IndexFunc(steps, func(s w.Step) bool { return s.ID == sender.ID })
+		idx := slices.IndexFunc(steps, func(s domexec.Step) bool { return s.ID == sender.ID })
 		if idx < 0 || steps[idx].Status != "running" {
 			return errors.New("reviewing step is no longer running")
 		}

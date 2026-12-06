@@ -1,10 +1,11 @@
 package project
 
 import (
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestNoProgressRequiresNewEvidenceOrVerifiedChange(t *testing.T) {
@@ -21,11 +22,11 @@ func TestNoProgressRequiresNewEvidenceOrVerifiedChange(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	runs := []w.Run{
-		{ID: "repair-root", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 1, BudgetIssueID: "repair-root", AutomaticContinuation: true, Status: "running", CreatedAt: w.Now()},
-		{ID: "repair-repeat", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 1, BudgetIssueID: "repair-root", ContinuedFromRun: "repair-root", AutomaticContinuation: true, Status: "running", CreatedAt: w.Now()},
-		{ID: "repair-evidence", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 1, BudgetIssueID: "repair-root", ContinuedFromRun: "repair-repeat", AutomaticContinuation: true, Status: "running", CreatedAt: w.Now()},
-		{ID: "repair-same-evidence", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 1, BudgetIssueID: "repair-root", ContinuedFromRun: "repair-evidence", AutomaticContinuation: true, Status: "running", CreatedAt: w.Now()},
+	runs := []domexec.Run{
+		{ID: "repair-root", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 1, BudgetIssueID: "repair-root", AutomaticContinuation: true, Status: "running", CreatedAt: domid.Now()},
+		{ID: "repair-repeat", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 1, BudgetIssueID: "repair-root", ContinuedFromRun: "repair-root", AutomaticContinuation: true, Status: "running", CreatedAt: domid.Now()},
+		{ID: "repair-evidence", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 1, BudgetIssueID: "repair-root", ContinuedFromRun: "repair-repeat", AutomaticContinuation: true, Status: "running", CreatedAt: domid.Now()},
+		{ID: "repair-same-evidence", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 1, BudgetIssueID: "repair-root", ContinuedFromRun: "repair-evidence", AutomaticContinuation: true, Status: "running", CreatedAt: domid.Now()},
 	}
 	inserted := map[int]bool{}
 	ensureRun := func(index int) {
@@ -40,7 +41,7 @@ func TestNoProgressRequiresNewEvidenceOrVerifiedChange(t *testing.T) {
 		}
 		inserted[index] = true
 	}
-	record := func(index int) w.Run {
+	record := func(index int) domexec.Run {
 		t.Helper()
 		ensureRun(index)
 		current := runs[index]
@@ -49,7 +50,7 @@ func TestNoProgressRequiresNewEvidenceOrVerifiedChange(t *testing.T) {
 				return err
 			}
 			current.Status = "failed"
-			current.FinishedAt = w.Now()
+			current.FinishedAt = domid.Now()
 			return tx.SaveRun(current)
 		}); err != nil {
 			t.Fatal(err)
@@ -59,10 +60,10 @@ func TestNoProgressRequiresNewEvidenceOrVerifiedChange(t *testing.T) {
 	record(0)
 	ensureRun(1)
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		if err := tx.SaveMessage(w.Message{ID: "summary-only", ThreadID: th.ID, RunID: runs[1].ID, Role: "assistant", Content: "a differently worded summary", Status: "completed", CreatedAt: w.Now()}); err != nil {
+		if err := tx.SaveMessage(domconv.Message{ID: "summary-only", ThreadID: th.ID, RunID: runs[1].ID, Role: "assistant", Content: "a differently worded summary", Status: "completed", CreatedAt: domid.Now()}); err != nil {
 			return err
 		}
-		return tx.SaveArtifact(w.Artifact{ID: "summary-artifact", Version: 1, Revision: 1, ThreadID: th.ID, RunID: runs[1].ID, Type: "report", Title: "rephrased", Body: "new prose without new evidence"})
+		return tx.SaveArtifact(domconv.Artifact{ID: "summary-artifact", Version: 1, Revision: 1, ThreadID: th.ID, RunID: runs[1].ID, Type: "report", Title: "rephrased", Body: "new prose without new evidence"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +82,7 @@ func TestNoProgressRequiresNewEvidenceOrVerifiedChange(t *testing.T) {
 	}
 	ensureRun(2)
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.SaveSource(w.Source{ID: "evidence-one", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RunID: runs[2].ID, Kind: "web", Content: "new primary evidence", ContentDigest: "same-evidence-digest"})
+		return tx.SaveSource(domconv.Source{ID: "evidence-one", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RunID: runs[2].ID, Kind: "web", Content: "new primary evidence", ContentDigest: "same-evidence-digest"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestNoProgressRequiresNewEvidenceOrVerifiedChange(t *testing.T) {
 	}
 	ensureRun(3)
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.SaveSource(w.Source{ID: "evidence-two-with-new-object-id", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RunID: runs[3].ID, Kind: "web", Content: "new primary evidence", ContentDigest: "same-evidence-digest"})
+		return tx.SaveSource(domconv.Source{ID: "evidence-two-with-new-object-id", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RunID: runs[3].ID, Kind: "web", Content: "new primary evidence", ContentDigest: "same-evidence-digest"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func TestFixRoundExpansionResumesSameQueuedRun(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	run := w.Run{ID: "fix-retry", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 1, BudgetIssueID: "fix-root", Input: w.RunInput{RetryOfRunID: "fix-root"}, AutomaticContinuation: true, Status: "queued", CreatedAt: w.Now()}
+	run := domexec.Run{ID: "fix-retry", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 1, BudgetIssueID: "fix-root", Input: domexec.RunInput{RetryOfRunID: "fix-root"}, AutomaticContinuation: true, Status: "queued", CreatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.InsertRun(run, "fix-retry-key", "fix-retry-digest") }); err != nil {
 		t.Fatal(err)
 	}

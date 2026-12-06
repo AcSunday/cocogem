@@ -4,9 +4,9 @@ import (
 	"context"
 	"slices"
 
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 type scheduledBranch struct {
@@ -14,7 +14,7 @@ type scheduledBranch struct {
 	writer bool
 }
 
-func (e *Engine) stepWritesCandidate(run w.Run, step w.Step) bool {
+func (e *Engine) stepWritesCandidate(run domexec.Run, step domexec.Step) bool {
 	for _, member := range run.Agents {
 		if member.ID != step.AgentID {
 			continue
@@ -28,7 +28,7 @@ func (e *Engine) stepWritesCandidate(run w.Run, step w.Step) bool {
 // acquireStepBranches dispatches a deterministic prefix of independent steps.
 // The first uses the Run's existing slot; every sibling needs its own shared
 // branch/writer reservation. Remaining steps stay pending for the next pass.
-func (e *Engine) acquireStepBranches(ctx context.Context, run w.Run, ready []int, steps []w.Step) ([]scheduledBranch, error) {
+func (e *Engine) acquireStepBranches(ctx context.Context, run domexec.Run, ready []int, steps []domexec.Step) ([]scheduledBranch, error) {
 	if len(ready) == 0 {
 		return nil, nil
 	}
@@ -64,7 +64,7 @@ func (e *Engine) acquireStepBranches(ctx context.Context, run w.Run, ready []int
 	return branches, err
 }
 
-func (e *Engine) releaseStepBranches(ctx context.Context, run w.Run, branches []scheduledBranch) error {
+func (e *Engine) releaseStepBranches(ctx context.Context, run domexec.Run, branches []scheduledBranch) error {
 	if len(branches) < 2 || run.TaskID == "" || !run.BudgetStarted {
 		return nil
 	}

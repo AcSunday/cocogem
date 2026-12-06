@@ -4,20 +4,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	"github.com/AcSunday/cocogem/internal/tools"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
-)
+	// Verification states of one candidate.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 
-// Verification states of one candidate.
-const (
 	// CandidateVerified means every changed file has diff evidence and the last
 	// successful test ran after the last write, against this exact tree.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+)
+
+const (
 	CandidateVerified = "verified"
 	// CandidateUnverifiedMutation means the tree changed without a passing check
 	// covering the change, so it must not be presented as verified work.
@@ -49,8 +52,8 @@ type CandidateVerification struct {
 // VerifyCandidate computes the settlement verdict for one execution record. It
 // never runs commands: it compares the derived snapshot with the current tree
 // and checks whether captured evidence covers every change.
-func (m *Manager) VerifyCandidate(ctx context.Context, id string, sources []w.Source) (CandidateVerification, error) {
-	var candidate w.WorkspaceExecution
+func (m *Manager) VerifyCandidate(ctx context.Context, id string, sources []domconv.Source) (CandidateVerification, error) {
+	var candidate domexec.WorkspaceExecution
 	if err := m.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		candidate, err = tx.Execution(id)
@@ -81,9 +84,9 @@ func (m *Manager) VerifyCandidate(ctx context.Context, id string, sources []w.So
 		verdict.State = CandidateUnchanged
 		return verdict, nil
 	}
-	diffByPath := map[string]w.Source{}
+	diffByPath := map[string]domconv.Source{}
 	lastWrite := ""
-	successfulTests := []w.Source{}
+	successfulTests := []domconv.Source{}
 	for _, source := range sources {
 		if source.RunID == "" {
 			continue
@@ -135,7 +138,7 @@ func (m *Manager) VerifyCandidate(ctx context.Context, id string, sources []w.So
 
 // changedPaths lists the workspace-relative paths that differ from the derived
 // snapshot, honoring the candidate kind (and surviving agent git commits).
-func (m *Manager) changedPaths(ctx context.Context, candidate w.WorkspaceExecution) ([]string, error) {
+func (m *Manager) changedPaths(ctx context.Context, candidate domexec.WorkspaceExecution) ([]string, error) {
 	if candidate.Kind == "git_worktree" {
 		return m.worktreeChangedPaths(ctx, candidate)
 	}
@@ -161,17 +164,17 @@ func dedupe(values []string) []string {
 // commit (recording round_1_oid, round_2_oid, ...) and checks out that snapshot
 // detached so multiple QA steps stay 100% parallel without branch locks and
 // follow-up rounds can inspect prevOID..currOID incremental diffs.
-func (m *Manager) VerifyTree(ctx context.Context, authorID, stepID string) (w.WorkspaceExecution, error) {
-	var author w.WorkspaceExecution
+func (m *Manager) VerifyTree(ctx context.Context, authorID, stepID string) (domexec.WorkspaceExecution, error) {
+	var author domexec.WorkspaceExecution
 	if err := m.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		author, err = tx.Execution(authorID)
 		return err
 	}); err != nil {
-		return w.WorkspaceExecution{}, err
+		return domexec.WorkspaceExecution{}, err
 	}
 	if author.Path == "" {
-		return w.WorkspaceExecution{}, errors.New("author candidate is unavailable")
+		return domexec.WorkspaceExecution{}, errors.New("author candidate is unavailable")
 	}
 	if author.Kind == "git_worktree" && author.PRMode {
 		return m.verifyPRSnapshot(ctx, author, stepID)
@@ -179,7 +182,7 @@ func (m *Manager) VerifyTree(ctx context.Context, authorID, stepID string) (w.Wo
 	return m.verifyFromRoot(ctx, author.Path, author.CanonicalRoot, author.WorkspaceID, author.ThreadID, author.TaskID, author.OwnerMemberID, author.Kind == "git_worktree", stepID)
 }
 
-func (m *Manager) verifyPRSnapshot(ctx context.Context, author w.WorkspaceExecution, stepID string) (w.WorkspaceExecution, error) {
+func (m *Manager) verifyPRSnapshot(ctx context.Context, author domexec.WorkspaceExecution, stepID string) (domexec.WorkspaceExecution, error) {
 	before, err := m.digestTree(author.Path)
 	if errors.Is(err, tools.ErrDigestTooLarge) {
 		if treeOID, treeErr := m.snapshotWorktreeTree(ctx, author.Path); treeErr == nil {
@@ -187,14 +190,14 @@ func (m *Manager) verifyPRSnapshot(ctx context.Context, author w.WorkspaceExecut
 		}
 	}
 	if err != nil {
-		return w.WorkspaceExecution{}, err
+		return domexec.WorkspaceExecution{}, err
 	}
 	path := filepath.Join(m.base, "verify-"+stepID)
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		return w.WorkspaceExecution{}, errors.New("verification directory already exists")
+		return domexec.WorkspaceExecution{}, errors.New("verification directory already exists")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return w.WorkspaceExecution{}, err
+		return domexec.WorkspaceExecution{}, err
 	}
 	parentOID := candidateBaseRef(author)
 	if len(author.SnapshotOIDs) > 0 {
@@ -202,13 +205,13 @@ func (m *Manager) verifyPRSnapshot(ctx context.Context, author w.WorkspaceExecut
 	}
 	currOID, err := m.snapshotWorktreeCommit(ctx, author.Path, parentOID)
 	if err != nil {
-		return w.WorkspaceExecution{}, fmt.Errorf("snapshot candidate for QA: %w", err)
+		return domexec.WorkspaceExecution{}, fmt.Errorf("snapshot candidate for QA: %w", err)
 	}
 	if err := m.withRepoLock(author.CanonicalRoot, func() error {
 		_, addErr := m.git(ctx, author.CanonicalRoot, "worktree", "add", "--detach", "--quiet", "--", path, currOID)
 		return addErr
 	}); err != nil {
-		return w.WorkspaceExecution{}, fmt.Errorf("derive QA snapshot worktree: %w", err)
+		return domexec.WorkspaceExecution{}, fmt.Errorf("derive QA snapshot worktree: %w", err)
 	}
 	cloneIgnoredDeps(ctx, author.CanonicalRoot, path)
 	var snapshots []string
@@ -226,10 +229,10 @@ func (m *Manager) verifyPRSnapshot(ctx context.Context, author w.WorkspaceExecut
 			_, _ = m.git(ctx, author.CanonicalRoot, "worktree", "remove", "--force", "--", path)
 			return nil
 		})
-		return w.WorkspaceExecution{}, err
+		return domexec.WorkspaceExecution{}, err
 	}
-	verification := w.WorkspaceExecution{
-		ID: w.NewID(), WorkspaceID: author.WorkspaceID, ThreadID: author.ThreadID,
+	verification := domexec.WorkspaceExecution{
+		ID: domid.NewID(), WorkspaceID: author.WorkspaceID, ThreadID: author.ThreadID,
 		TaskID: author.TaskID, Kind: "verify_dir", Path: path, CanonicalRoot: author.CanonicalRoot,
 		BaseRevision: currOID, BaseSnapshotOID: parentOID, PRMode: true,
 		BaseBranch: author.BaseBranch, SnapshotOIDs: snapshots,
@@ -244,19 +247,19 @@ func (m *Manager) verifyPRSnapshot(ctx context.Context, author w.WorkspaceExecut
 // VerifyDirectRoot materializes a disposable reviewer sandbox from a bound
 // project root directly (used when independent review runs on an ordinary
 // direct-write conversation without a Candidate worktree).
-func (m *Manager) VerifyDirectRoot(ctx context.Context, root, workspaceID, threadID, taskID, ownerMemberID, stepID string) (w.WorkspaceExecution, error) {
+func (m *Manager) VerifyDirectRoot(ctx context.Context, root, workspaceID, threadID, taskID, ownerMemberID, stepID string) (domexec.WorkspaceExecution, error) {
 	if root == "" {
-		return w.WorkspaceExecution{}, errors.New("source directory is unavailable for independent review")
+		return domexec.WorkspaceExecution{}, errors.New("source directory is unavailable for independent review")
 	}
 	resolved, err := canonical(root)
 	if err != nil {
-		return w.WorkspaceExecution{}, err
+		return domexec.WorkspaceExecution{}, err
 	}
 	isGit := isGitWorktree(ctx, resolved)
 	return m.verifyFromRoot(ctx, resolved, resolved, workspaceID, threadID, taskID, ownerMemberID, isGit, stepID)
 }
 
-func (m *Manager) verifyFromRoot(ctx context.Context, sourcePath, canonicalRoot, workspaceID, threadID, taskID, ownerMemberID string, isGit bool, stepID string) (w.WorkspaceExecution, error) {
+func (m *Manager) verifyFromRoot(ctx context.Context, sourcePath, canonicalRoot, workspaceID, threadID, taskID, ownerMemberID string, isGit bool, stepID string) (domexec.WorkspaceExecution, error) {
 	before, err := m.digestTree(sourcePath)
 	if errors.Is(err, tools.ErrDigestTooLarge) && isGit {
 		if treeOID, treeErr := m.snapshotWorktreeTree(ctx, sourcePath); treeErr == nil {
@@ -264,27 +267,27 @@ func (m *Manager) verifyFromRoot(ctx context.Context, sourcePath, canonicalRoot,
 		}
 	}
 	if err != nil {
-		return w.WorkspaceExecution{}, err
+		return domexec.WorkspaceExecution{}, err
 	}
 	path := filepath.Join(m.base, "verify-"+stepID)
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		return w.WorkspaceExecution{}, errors.New("verification directory already exists")
+		return domexec.WorkspaceExecution{}, errors.New("verification directory already exists")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return w.WorkspaceExecution{}, err
+		return domexec.WorkspaceExecution{}, err
 	}
 	baseRev := ""
 	if isGit {
 		headRev, err := m.git(ctx, sourcePath, "rev-parse", "HEAD")
 		if err != nil {
-			return w.WorkspaceExecution{}, fmt.Errorf("read reviewed HEAD: %w", err)
+			return domexec.WorkspaceExecution{}, fmt.Errorf("read reviewed HEAD: %w", err)
 		}
 		baseRev = headRev
 		if err := m.withRepoLock(canonicalRoot, func() error {
 			_, addErr := m.git(ctx, canonicalRoot, "worktree", "add", "--detach", "--quiet", "--", path, headRev)
 			return addErr
 		}); err != nil {
-			return w.WorkspaceExecution{}, fmt.Errorf("derive verification worktree: %w", err)
+			return domexec.WorkspaceExecution{}, fmt.Errorf("derive verification worktree: %w", err)
 		}
 		// Replay uncommitted tracked & untracked changes as working-tree diffs so
 		// `git status`, `git diff`, and `git_inspect` show the author's edits.
@@ -293,17 +296,17 @@ func (m *Manager) verifyFromRoot(ctx context.Context, sourcePath, canonicalRoot,
 				_, _ = m.git(ctx, canonicalRoot, "worktree", "remove", "--force", "--", path)
 				return nil
 			})
-			return w.WorkspaceExecution{}, err
+			return domexec.WorkspaceExecution{}, err
 		}
 		cloneIgnoredDeps(ctx, canonicalRoot, path)
 	} else {
 		if err := copyTree(ctx, sourcePath, path); err != nil {
 			_ = os.RemoveAll(path)
-			return w.WorkspaceExecution{}, err
+			return domexec.WorkspaceExecution{}, err
 		}
 	}
-	verification := w.WorkspaceExecution{
-		ID: w.NewID(), WorkspaceID: workspaceID, ThreadID: threadID,
+	verification := domexec.WorkspaceExecution{
+		ID: domid.NewID(), WorkspaceID: workspaceID, ThreadID: threadID,
 		TaskID: taskID, Kind: "verify_dir", Path: path, CanonicalRoot: canonicalRoot,
 		BaseRevision: baseRev, TreeDigest: before, OwnerMemberID: ownerMemberID,
 		LeaseOwner: m.owner, LeaseEpoch: 1, Status: "active",
@@ -315,7 +318,7 @@ func (m *Manager) verifyFromRoot(ctx context.Context, sourcePath, canonicalRoot,
 
 // DestroyVerifyTree removes a verification worktree (or copy) and asserts the
 // reviewed tree is byte-identical to the reviewed digest.
-func (m *Manager) DestroyVerifyTree(ctx context.Context, verification w.WorkspaceExecution, authorID string) error {
+func (m *Manager) DestroyVerifyTree(ctx context.Context, verification domexec.WorkspaceExecution, authorID string) error {
 	if verification.BaseRevision != "" && verification.CanonicalRoot != "" {
 		if err := m.withRepoLock(verification.CanonicalRoot, func() error {
 			if _, err := m.git(ctx, verification.CanonicalRoot, "worktree", "remove", "--force", "--", verification.Path); err != nil {
@@ -335,7 +338,7 @@ func (m *Manager) DestroyVerifyTree(ctx context.Context, verification w.Workspac
 	}
 	reviewedPath := verification.CanonicalRoot
 	if authorID != "" {
-		var author w.WorkspaceExecution
+		var author domexec.WorkspaceExecution
 		if err := m.store.Read(ctx, func(tx *store.Tx) error {
 			var err error
 			author, err = tx.Execution(authorID)

@@ -7,14 +7,18 @@ import (
 	"slices"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/proc"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// ErrRecoveryUncertain blocks resuming while an owned process cannot be verified.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 )
 
-// ErrRecoveryUncertain blocks resuming while an owned process cannot be verified.
 var ErrRecoveryUncertain = errors.New("recovery_uncertain_process: an owned native process could not be verified; confirm it has stopped before resuming")
 
 type attemptVerdict struct {
@@ -26,8 +30,8 @@ type attemptVerdict struct {
 
 // claim takes the durable dispatch lease for exactly one live server.
 func (e *Engine) claim(ctx context.Context, runID string) (bool, error) {
-	own := w.RunClaim{RunID: runID, OwnerID: e.InstanceID, OwnerPID: e.Owner.PID, OwnerStart: e.Owner.Start, ClaimedAt: w.Now()}
-	var existing w.RunClaim
+	own := domexec.RunClaim{RunID: runID, OwnerID: e.InstanceID, OwnerPID: e.Owner.PID, OwnerStart: e.Owner.Start, ClaimedAt: domid.Now()}
+	var existing domexec.RunClaim
 	found := false
 	err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		claim, err := tx.RunClaim(runID)
@@ -85,7 +89,7 @@ func (e *Engine) release(ctx context.Context, runID string) {
 
 // recoverActive reconciles every run that a dead server left non-terminal.
 func (e *Engine) recoverActive(ctx context.Context) error {
-	var runs []w.Run
+	var runs []domexec.Run
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		runs, err = tx.Active()
@@ -124,16 +128,16 @@ func (e *Engine) cancelOrphanedPermissionRequests(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		now := w.Now()
+		now := domid.Now()
 		for _, request := range pending {
 			run, err := tx.Run(request.RunID)
-			if err == nil && !w.Terminal(run.Status) {
+			if err == nil && !domexec.Terminal(run.Status) {
 				continue
 			}
 			if err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err
 			}
-			request.Status, request.ResolvedAt, request.Revision = w.PermissionCanceled, now, request.Revision+1
+			request.Status, request.ResolvedAt, request.Revision = domperm.PermissionCanceled, now, request.Revision+1
 			if err := tx.SavePermissionRequest(request); err != nil {
 				return err
 			}
@@ -143,10 +147,10 @@ func (e *Engine) cancelOrphanedPermissionRequests(ctx context.Context) error {
 }
 
 func (e *Engine) recoverRun(ctx context.Context, id string) error {
-	var run w.Run
-	var attempts []w.Attempt
-	var steps []w.Step
-	var messages []w.Message
+	var run domexec.Run
+	var attempts []domexec.Attempt
+	var steps []domexec.Step
+	var messages []domconv.Message
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		if run, err = tx.Run(id); err != nil {
@@ -166,7 +170,7 @@ func (e *Engine) recoverRun(ctx context.Context, id string) error {
 	}); err != nil {
 		return err
 	}
-	if w.Terminal(run.Status) {
+	if domexec.Terminal(run.Status) {
 		e.release(ctx, id)
 		return nil
 	}
@@ -186,7 +190,7 @@ func (e *Engine) recoverRun(ctx context.Context, id string) error {
 	changes := []string{}
 	if uncertain != "" {
 		blockedReason = "recovery_uncertain_process: " + uncertain
-	} else if len(attempts) == 0 && slices.ContainsFunc(steps, func(step w.Step) bool { return step.Status == "running" }) {
+	} else if len(attempts) == 0 && slices.ContainsFunc(steps, func(step domexec.Step) bool { return step.Status == "running" }) {
 		blockedReason = "recovery_uncertain_process: no execution attempt ownership was recorded; manual confirmation is required"
 	} else if run.Status != "canceling" {
 		blockedReason, changes = e.checkAdapters(ctx, run, steps, attempts)
@@ -197,13 +201,13 @@ func (e *Engine) recoverRun(ctx context.Context, id string) error {
 			}
 		}
 	}
-	var settledRun w.Run
+	var settledRun domexec.Run
 	err := e.Store.Write(ctx, func(tx *store.Tx) error {
 		current, err := tx.Run(id)
 		if err != nil {
 			return err
 		}
-		if w.Terminal(current.Status) {
+		if domexec.Terminal(current.Status) {
 			return nil
 		}
 		r := &recoveryTransaction{

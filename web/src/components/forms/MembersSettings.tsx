@@ -78,11 +78,8 @@ export function MembersSettings({
               await api(
                 `/api/v1/workspaces/${props.workspaceID}/members/${agent.id}`,
                 member ? "PATCH" : "PUT",
-                // The contract keeps `tools` required; keep the stored legacy
-                // array for an existing link and start a new link empty.
                 {
                   enabled: grant.enabled,
-                  tools: member ? (member.tools ?? []) : [],
                 },
                 member ? { "If-Match": String(member.revision) } : {},
               );

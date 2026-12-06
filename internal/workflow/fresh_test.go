@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func TestContextFreshReplayIsBlockedUntilInputsChange(t *testing.T) {
@@ -53,7 +54,7 @@ func TestContextFreshReplayIsBlockedUntilInputsChange(t *testing.T) {
 		t.Fatalf("second overflow changed the outcome: %+v", got)
 	}
 	attempts := loadAttempts(t, s, run.ID)
-	var fresh w.Attempt
+	var fresh domexec.Attempt
 	for _, attempt := range attempts {
 		if attempt.Number == 2 {
 			fresh = attempt
@@ -131,7 +132,7 @@ func TestFreshAttemptWithNewContentMayResumeAgain(t *testing.T) {
 		t.Fatalf("second overflow=%+v", got)
 	}
 	attempts := loadAttempts(t, s, run.ID)
-	var fresh w.Attempt
+	var fresh domexec.Attempt
 	for _, attempt := range attempts {
 		if attempt.Number == 2 {
 			fresh = attempt
@@ -265,7 +266,7 @@ func TestDraftArtifactSurvivesInterruptionAndCommitsOnlyOnSuccess(t *testing.T) 
 	if got.Status != "interrupted" {
 		t.Fatalf("run=%+v", got)
 	}
-	var artifacts []w.Artifact
+	var artifacts []domconv.Artifact
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var readErr error
 		artifacts, readErr = tx.Artifacts(run.ThreadID)

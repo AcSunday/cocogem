@@ -2,17 +2,17 @@ package execution
 
 import (
 	"errors"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func leaseFixture(t *testing.T) (*store.Store, string, w.Run) {
+func leaseFixture(t *testing.T) (*store.Store, string, domexec.Run) {
 	t.Helper()
 	db, root, run := executionFixture(t)
 	return db, root, run
@@ -25,7 +25,7 @@ func leaseFixture(t *testing.T) (*store.Store, string, w.Run) {
 func TestActiveCandidateIsUniquePerScopeAndRoot(t *testing.T) {
 	db, root, run := leaseFixture(t)
 	now := time.Now().UTC()
-	base := w.WorkspaceExecution{
+	base := domexec.WorkspaceExecution{
 		WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, CanonicalRoot: root,
 		LeaseOwner: "one", LeaseEpoch: 1,
 		LeaseExpiresAt: now.Add(time.Hour).Format(time.RFC3339Nano), Status: "active",
@@ -43,12 +43,12 @@ func TestActiveCandidateIsUniquePerScopeAndRoot(t *testing.T) {
 		}
 		taskDuplicate := taskScoped
 		taskDuplicate.ID = "task-duplicate"
-		if err := tx.AcquireExecution(taskDuplicate); !errors.Is(err, w.ErrConflict) {
+		if err := tx.AcquireExecution(taskDuplicate); !errors.Is(err, domid.ErrConflict) {
 			t.Fatalf("same-task candidate conflict = %v, want ErrConflict", err)
 		}
 		threadDuplicate := threadScoped
 		threadDuplicate.ID = "thread-duplicate"
-		if err := tx.AcquireExecution(threadDuplicate); !errors.Is(err, w.ErrConflict) {
+		if err := tx.AcquireExecution(threadDuplicate); !errors.Is(err, domid.ErrConflict) {
 			t.Fatalf("same-thread candidate conflict = %v, want ErrConflict", err)
 		}
 		return nil
@@ -70,7 +70,7 @@ func TestPrepareRejectsASecondLiveCandidateForOneScope(t *testing.T) {
 	}
 	// A different process owner observes the live candidate as unverified.
 	other := New(db, filepath.Join(t.TempDir(), "executions"), "other-owner")
-	if _, err := other.Prepare(t.Context(), run); !errors.Is(err, w.ErrConflict) || !strings.Contains(err.Error(), "quarantine") {
+	if _, err := other.Prepare(t.Context(), run); !errors.Is(err, domid.ErrConflict) || !strings.Contains(err.Error(), "quarantine") {
 		t.Fatalf("second live candidate = %v", err)
 	}
 	again, err := manager.Prepare(t.Context(), run)
@@ -178,7 +178,7 @@ func TestHeartbeatStopsAndRejectsStaleEpoch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stop()
-	var current w.WorkspaceExecution
+	var current domexec.WorkspaceExecution
 	deadline := time.Now().Add(2 * time.Second)
 	for current.LeaseEpoch <= candidate.LeaseEpoch && time.Now().Before(deadline) {
 		if err := db.Read(t.Context(), func(tx *store.Tx) error {
@@ -195,14 +195,14 @@ func TestHeartbeatStopsAndRejectsStaleEpoch(t *testing.T) {
 	if current.LeaseEpoch <= candidate.LeaseEpoch {
 		t.Fatal("heartbeat did not renew the lease")
 	}
-	if _, err := manager.Renew(t.Context(), candidate.ID, candidate.LeaseEpoch); !errors.Is(err, w.ErrConflict) {
+	if _, err := manager.Renew(t.Context(), candidate.ID, candidate.LeaseEpoch); !errors.Is(err, domid.ErrConflict) {
 		t.Fatalf("stale epoch renewed lease: %v", err)
 	}
 	stale := candidate
 	stale.Status = "completed"
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		return tx.SaveExecutionEpoch(stale, stale.LeaseEpoch)
-	}); !errors.Is(err, w.ErrConflict) {
+	}); !errors.Is(err, domid.ErrConflict) {
 		t.Fatalf("stale epoch wrote execution: %v", err)
 	}
 	stop()

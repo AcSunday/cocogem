@@ -3,6 +3,9 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,9 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestThreadRenameSurvivesDisabledMember(t *testing.T) {
@@ -72,24 +72,24 @@ func TestThreadRenameSurvivesDisabledMember(t *testing.T) {
 		}
 	}
 	call("POST", "/auth/setup", PasswordInput{Password: "local-thread-rename"}, nil, 0, 200)
-	var ws w.Workspace
+	var ws domws.Workspace
 	call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "rename"}, &ws, 0, 200)
-	var members struct{ Items []w.Agent }
+	var members struct{ Items []domws.Agent }
 	call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, &members, 0, 200)
 	if len(members.Items) != 5 {
 		t.Fatalf("unexpected members: %+v", members.Items)
 	}
 	ids := []string{members.Items[0].ID, members.Items[1].ID, members.Items[2].ID}
-	thread := w.Thread{Title: "旧标题", AgentIDs: ids, CoordinatorID: ids[1]}
+	thread := domconv.Thread{Title: "旧标题", AgentIDs: ids, CoordinatorID: ids[1]}
 	call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", thread, &thread, 0, 200)
 
 	// Disabling the coordinator must not block a later title-only rename.
 	memberPath := "/api/v1/workspaces/" + ws.ID + "/members/" + ids[1]
-	call("PATCH", memberPath, w.WorkspaceMember{Enabled: false, Tools: []string{}}, nil, 1, 200)
-	var beforeRename struct{ Items []w.Agent }
+	call("PATCH", memberPath, domws.WorkspaceMember{Enabled: false}, nil, 1, 200)
+	var beforeRename struct{ Items []domws.Agent }
 	call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, &beforeRename, 0, 200)
 
-	var renamed w.Thread
+	var renamed domconv.Thread
 	call("PATCH", "/api/v1/threads/"+thread.ID, map[string]string{"title": "新标题"}, &renamed, 1, 200)
 	if renamed.Title != "新标题" || renamed.Revision != 2 || !reflect.DeepEqual(renamed.AgentIDs, ids) || renamed.CoordinatorID != ids[1] {
 		t.Fatalf("title-only update changed other fields: %+v", renamed)
@@ -102,7 +102,7 @@ func TestThreadRenameSurvivesDisabledMember(t *testing.T) {
 	if view.Thread.Title != "新标题" || view.Thread.Revision != 2 || !reflect.DeepEqual(view.Thread.AgentIDs, ids) || view.Thread.CoordinatorID != ids[1] {
 		t.Fatalf("rename was not persisted with its members: %+v", view.Thread)
 	}
-	var afterRename struct{ Items []w.Agent }
+	var afterRename struct{ Items []domws.Agent }
 	call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, &afterRename, 0, 200)
 	if !reflect.DeepEqual(beforeRename.Items, afterRename.Items) {
 		t.Fatalf("rename mutated member roles or grants: %+v -> %+v", beforeRename.Items, afterRename.Items)
@@ -136,7 +136,7 @@ func TestThreadRenameSurvivesDisabledMember(t *testing.T) {
 		"agent_ids":      []string{ids[0], ids[2]},
 		"coordinator_id": ids[0],
 	}
-	var legacySaved w.Thread
+	var legacySaved domconv.Thread
 	call("PATCH", "/api/v1/threads/"+thread.ID, legacy, &legacySaved, 2, 200)
 	if legacySaved.ID != thread.ID || legacySaved.WorkspaceID != ws.ID || legacySaved.Revision != 3 || legacySaved.UpdatedAt == "2000-01-01T00:00:00Z" {
 		t.Fatalf("legacy body changed identity or version: %+v", legacySaved)
@@ -168,16 +168,16 @@ func TestNewThreadsAcceptNoWorkflowField(t *testing.T) {
 	}
 	defer db.Close()
 	api := newDeliveryAPI(t, dir, db, nil)
-	var ws w.Workspace
+	var ws domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "dynamic"}, nil, 200, &ws)
-	var members Page[w.Agent]
+	var members Page[domws.Agent]
 	api.call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, nil, 200, &members)
 	if len(members.Items) < 2 {
 		t.Fatal("expected initialized members")
 	}
 	ids := []string{members.Items[0].ID, members.Items[1].ID}
-	var th w.Thread
-	raw := api.call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", w.Thread{
+	var th domconv.Thread
+	raw := api.call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", domconv.Thread{
 		Title:         "dynamic collaboration",
 		AgentIDs:      ids,
 		CoordinatorID: ids[0],

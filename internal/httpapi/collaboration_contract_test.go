@@ -4,9 +4,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func contractFixture(t *testing.T) (*deliveryAPI, *store.Store, *project.Service, project.TaskView) {
@@ -18,10 +21,10 @@ func contractFixture(t *testing.T) (*deliveryAPI, *store.Store, *project.Service
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		if err := tx.SaveWorkspace(w.Workspace{ID: "project", Name: "项目", Revision: 1, ExecutionMode: w.ExecutionWorkspaceAutonomous}); err != nil {
+		if err := tx.SaveWorkspace(domws.Workspace{ID: "project", Name: "项目", Revision: 1}); err != nil {
 			return err
 		}
-		return tx.SaveThread(w.Thread{ID: "thread", WorkspaceID: "project", Revision: 1, UpdatedAt: w.Now(), CoordinatorID: "owner"})
+		return tx.SaveThread(domconv.Thread{ID: "thread", WorkspaceID: "project", Revision: 1, UpdatedAt: domid.Now(), CoordinatorID: "owner"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +44,7 @@ func TestQuestionAnswerHTTPIdempotencyAndStalePersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	input := QuestionAnswerInput{Answer: "二", AnswerRef: "answer-request-1"}
-	var answered, replay w.Question
+	var answered, replay domtask.Question
 	headers := map[string]string{"If-Match": "1"}
 	path := "/api/v1/tasks/" + created.Task.ID + "/questions/" + question.ID + "/answers"
 	api.call("POST", path, input, headers, 200, &answered)

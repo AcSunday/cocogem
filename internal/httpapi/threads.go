@@ -2,16 +2,19 @@ package httpapi
 
 import (
 	"errors"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"net/http"
 	"slices"
 	"strings"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func (s *Server) threads(rw http.ResponseWriter, r *http.Request) {
-	var threads []w.Thread
+	var threads []domconv.Thread
 	err := s.store.Read(r.Context(), func(tx *store.Tx) error {
 		if _, err := tx.Workspace(r.PathValue("id")); err != nil {
 			return err
@@ -35,11 +38,11 @@ func validateThreadTitle(title string) error {
 	return nil
 }
 
-func validateThread(th w.Thread, agents []w.Agent) error {
+func validateThread(th domconv.Thread, agents []domws.Agent) error {
 	if err := validateThreadTitle(th.Title); err != nil {
 		return err
 	}
-	if len(th.AgentIDs) < 1 || len(th.AgentIDs) > w.MaxThreadMembers {
+	if len(th.AgentIDs) < 1 || len(th.AgentIDs) > domws.MaxThreadMembers {
 		return errors.New("会话成员数量无效")
 	}
 	if !slices.Contains(th.AgentIDs, th.CoordinatorID) {
@@ -47,7 +50,7 @@ func validateThread(th w.Thread, agents []w.Agent) error {
 	}
 	seen := map[string]bool{}
 	for _, id := range th.AgentIDs {
-		if seen[id] || !slices.ContainsFunc(agents, func(a w.Agent) bool { return a.ID == id && !a.Disabled }) {
+		if seen[id] || !slices.ContainsFunc(agents, func(a domws.Agent) bool { return a.ID == id && !a.Disabled }) {
 			return errors.New("成员重复或不可用")
 		}
 		seen[id] = true
@@ -56,14 +59,14 @@ func validateThread(th w.Thread, agents []w.Agent) error {
 }
 
 func (s *Server) createThread(rw http.ResponseWriter, r *http.Request) {
-	var th w.Thread
+	var th domconv.Thread
 	if !decode(rw, r, &th) {
 		return
 	}
-	th.ID = w.NewID()
+	th.ID = domid.NewID()
 	th.WorkspaceID = r.PathValue("id")
 	th.Revision = 1
-	th.UpdatedAt = w.Now()
+	th.UpdatedAt = domid.Now()
 	th.DeletedAt, th.PurgeAt = "", ""
 	th.LastRunID, th.LastRunStatus, th.ActiveRunID, th.ActiveRunStatus = "", "", "", ""
 	err := s.store.Write(r.Context(), func(tx *store.Tx) error {
@@ -89,7 +92,7 @@ func (s *Server) updateThread(rw http.ResponseWriter, r *http.Request) {
 	if !decode(rw, r, &in) {
 		return
 	}
-	var th w.Thread
+	var th domconv.Thread
 	err := s.store.Write(r.Context(), func(tx *store.Tx) error {
 		var err error
 		th, err = tx.Thread(r.PathValue("id"))
@@ -121,7 +124,7 @@ func (s *Server) updateThread(rw http.ResponseWriter, r *http.Request) {
 			}
 		}
 		th.Revision++
-		th.UpdatedAt = w.Now()
+		th.UpdatedAt = domid.Now()
 		return tx.SaveThread(th)
 	})
 	respond(rw, r, th, err)
@@ -130,7 +133,7 @@ func (s *Server) updateThread(rw http.ResponseWriter, r *http.Request) {
 // backfillMessageModels exposes the requested model for legacy messages that
 // predate per-message attempt snapshots. The run roster is frozen, so this
 // never guesses a retry attempt and never claims the model was resolved.
-func backfillMessageModels(messages []w.Message, runs []w.Run) {
+func backfillMessageModels(messages []domconv.Message, runs []domexec.Run) {
 	type rosterEntry struct {
 		count int
 		model string
@@ -174,7 +177,7 @@ func (s *Server) thread(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		view.Messages = Page[w.Message]{Items: page.Items, NextCursor: page.NextCursor}
+		view.Messages = Page[domconv.Message]{Items: page.Items, NextCursor: page.NextCursor}
 		view.Runs, err = tx.Runs(view.Thread.ID)
 		if err != nil {
 			return err
@@ -194,7 +197,7 @@ func (s *Server) thread(rw http.ResponseWriter, r *http.Request) {
 	respond(rw, r, view, err)
 }
 
-func collectThreadOpenQuestions(tx *store.Tx, th w.Thread) ([]w.Question, error) {
+func collectThreadOpenQuestions(tx *store.Tx, th domconv.Thread) ([]domtask.Question, error) {
 	tasks, err := tx.Tasks(th.WorkspaceID)
 	if err != nil {
 		return nil, err
@@ -218,7 +221,7 @@ func collectThreadOpenQuestions(tx *store.Tx, th w.Thread) ([]w.Question, error)
 		return nil, nil
 	}
 	seenQ := map[string]bool{}
-	out := []w.Question{}
+	out := []domtask.Question{}
 	for _, taskID := range targetTaskIDs {
 		questions, err := tx.OpenQuestionsForTask(taskID)
 		if err != nil {

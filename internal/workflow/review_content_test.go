@@ -1,11 +1,12 @@
 package workflow
 
 import (
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"path/filepath"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestReviewCheckpointDraftIdentityDoesNotCreateProgress(t *testing.T) {
@@ -15,7 +16,7 @@ func TestReviewCheckpointDraftIdentityDoesNotCreateProgress(t *testing.T) {
 	}
 	defer s.Close()
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "researcher", Instruction: "review"}})
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		steps, err = tx.Steps(run.ID)
@@ -23,9 +24,9 @@ func TestReviewCheckpointDraftIdentityDoesNotCreateProgress(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	draft := w.Artifact{ID: w.NewID(), Version: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, Type: "note", Title: "Evidence", Body: "same content", Findings: []w.Finding{{Title: "Condition", Detail: "not yet verified", Status: "insufficient"}}}
+	draft := domconv.Artifact{ID: domid.NewID(), Version: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, Type: "note", Title: "Evidence", Body: "same content", Findings: []domconv.Finding{{Title: "Condition", Detail: "not yet verified", Status: "insufficient"}}}
 	clone := draft
-	clone.ID, clone.Version, clone.Revision, clone.CreatedAt = w.NewID(), 2, 3, w.Now()
+	clone.ID, clone.Version, clone.Revision, clone.CreatedAt = domid.NewID(), 2, 3, domid.Now()
 	var before, after string
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
@@ -54,9 +55,9 @@ func TestReviewRetainedDraftIsNotLostFromFreshCheckpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft := w.Artifact{ID: w.NewID(), Version: 1, Type: "note", Title: "Draft", Body: "saved evidence"}
+	draft := domconv.Artifact{ID: domid.NewID(), Version: 1, Type: "note", Title: "Draft", Body: "saved evidence"}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.SaveAttempt(w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "failed", DraftArtifact: &draft})
+		return tx.SaveAttempt(domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "failed", DraftArtifact: &draft})
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -8,10 +8,15 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func TestManagedSessionResumesWithExactDeltaAfterProcessRestart(t *testing.T) {
@@ -23,7 +28,7 @@ func TestManagedSessionResumesWithExactDeltaAfterProcessRestart(t *testing.T) {
 	run := seedCustomRun(t, db, []customStepSpec{{Agent: 0, Role: "developer", Instruction: "implement the accepted objective"}})
 	created := attachSessionTask(t, db, &run)
 	service := project.New(db)
-	if _, err := setGlobalMode(t, db, service, w.ExecutionFullAccess); err != nil {
+	if _, err := setGlobalMode(t, db, service, domperm.ExecutionFullAccess); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
@@ -106,10 +111,10 @@ func TestManagedSessionResumesWithExactDeltaAfterProcessRestart(t *testing.T) {
 	defer db.Close()
 	service = project.New(db)
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.SaveDataset(w.DatasetManifest{
+		return tx.SaveDataset(domtask.DatasetManifest{
 			ID: "new-runtime-constraint", WorkspaceID: run.WorkspaceID, TaskID: run.TaskID, Revision: 1,
 			SourceRefs: []string{}, Schema: "新增约束：续接必须保留现有幂等键", MissingRules: "none",
-			Visibility: "project", CreatedAt: w.Now(),
+			Visibility: "project", CreatedAt: domid.Now(),
 		})
 	}); err != nil {
 		t.Fatal(err)
@@ -117,9 +122,9 @@ func TestManagedSessionResumesWithExactDeltaAfterProcessRestart(t *testing.T) {
 	second := run
 	second.ID = "managed-resume-run"
 	second.Status = "queued"
-	second.CreatedAt = w.Now()
+	second.CreatedAt = domid.Now()
 	second.StartedAt, second.FinishedAt = "", ""
-	second.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
+	second.Delivery = &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := service.EnsureRunAuthorization(tx, &second, "resume-source"); err != nil {
 			return err
@@ -133,7 +138,7 @@ func TestManagedSessionResumesWithExactDeltaAfterProcessRestart(t *testing.T) {
 		if err := tx.InsertRun(second, "managed-resume-key", "managed-resume-hash"); err != nil {
 			return err
 		}
-		return tx.SaveStep(w.Step{ID: "managed-resume-step", RunID: second.ID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "developer", Instruction: "continue with the new accepted constraint", Status: "pending"})
+		return tx.SaveStep(domexec.Step{ID: "managed-resume-step", RunID: second.ID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "developer", Instruction: "continue with the new accepted constraint", Status: "pending"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +187,7 @@ func TestManagedSessionResumesWithExactDeltaAfterProcessRestart(t *testing.T) {
 }
 
 func TestManagedSessionReuseBoundaries(t *testing.T) {
-	session := w.ExecutionSession{ID: "managed", TaskID: "task", MemberID: "member", Role: "developer", ExecutionBranch: "branch", Fingerprint: "fingerprint", VisibilityEpoch: 3, NativeSessionID: "native", Acknowledgement: "fresh_acknowledged", Status: "active"}
+	session := domexec.ExecutionSession{ID: "managed", TaskID: "task", MemberID: "member", Role: "developer", ExecutionBranch: "branch", Fingerprint: "fingerprint", VisibilityEpoch: 3, NativeSessionID: "native", Acknowledgement: "fresh_acknowledged", Status: "active"}
 	if !sessionReuseEligible(session, session.Fingerprint, session.VisibilityEpoch) {
 		t.Fatal("acknowledged session should be eligible at the same boundary")
 	}
@@ -190,15 +195,15 @@ func TestManagedSessionReuseBoundaries(t *testing.T) {
 		name        string
 		fingerprint string
 		epoch       int
-		mutate      func(*w.ExecutionSession)
+		mutate      func(*domexec.ExecutionSession)
 	}{
 		{name: "model or task fingerprint", fingerprint: "other", epoch: 3},
 		{name: "visibility epoch", fingerprint: "fingerprint", epoch: 4},
-		{name: "role", fingerprint: "fingerprint", epoch: 3, mutate: func(s *w.ExecutionSession) { s.Role = "reviewer" }},
-		{name: "execution branch", fingerprint: "fingerprint", epoch: 3, mutate: func(s *w.ExecutionSession) { s.ExecutionBranch = "other" }},
-		{name: "member", fingerprint: "fingerprint", epoch: 3, mutate: func(s *w.ExecutionSession) { s.MemberID = "other" }},
-		{name: "unacknowledged", fingerprint: "fingerprint", epoch: 3, mutate: func(s *w.ExecutionSession) { s.Acknowledgement = "awaiting_runner_ack" }},
-		{name: "revoked", fingerprint: "fingerprint", epoch: 3, mutate: func(s *w.ExecutionSession) { s.Status = "revoked" }},
+		{name: "role", fingerprint: "fingerprint", epoch: 3, mutate: func(s *domexec.ExecutionSession) { s.Role = "reviewer" }},
+		{name: "execution branch", fingerprint: "fingerprint", epoch: 3, mutate: func(s *domexec.ExecutionSession) { s.ExecutionBranch = "other" }},
+		{name: "member", fingerprint: "fingerprint", epoch: 3, mutate: func(s *domexec.ExecutionSession) { s.MemberID = "other" }},
+		{name: "unacknowledged", fingerprint: "fingerprint", epoch: 3, mutate: func(s *domexec.ExecutionSession) { s.Acknowledgement = "awaiting_runner_ack" }},
+		{name: "revoked", fingerprint: "fingerprint", epoch: 3, mutate: func(s *domexec.ExecutionSession) { s.Status = "revoked" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			candidate := session
@@ -214,9 +219,9 @@ func TestManagedSessionReuseBoundaries(t *testing.T) {
 }
 
 // setGlobalMode changes the one global permission policy used by a Run.
-func setGlobalMode(t *testing.T, db *store.Store, service *project.Service, mode string) (w.Settings, error) {
+func setGlobalMode(t *testing.T, db *store.Store, service *project.Service, mode string) (domws.Settings, error) {
 	t.Helper()
-	var current w.Settings
+	var current domws.Settings
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		current, err = tx.Settings()

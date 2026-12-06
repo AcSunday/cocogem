@@ -1,9 +1,8 @@
 package project
 
 import (
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
 )
 
 func TestStaleAnswerPersistsSupersededQuestion(t *testing.T) {

@@ -8,22 +8,26 @@ import (
 	"testing"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
-)
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 
-// These are behavioral review regressions, intended to be copied next to
-// permissions.go after the integration APIs settle. They reuse setup from
-// service_test.go, and operate only on t.TempDir SQLite/filesystem fixtures.
-// No native CLI or real provider is invoked.
+	// These are behavioral review regressions, intended to be copied next to
+	// permissions.go after the integration APIs settle. They reuse setup from
+	// service_test.go, and operate only on t.TempDir SQLite/filesystem fixtures.
+	// No native CLI or real provider is invoked.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+)
 
 type reviewPermissionFixture struct {
 	db      *store.Store
 	service *Service
-	run     w.Run
-	step    w.Step
-	attempt w.Attempt
+	run     domexec.Run
+	step    domexec.Step
+	attempt domexec.Attempt
 	root    string
 	outside string
 }
@@ -32,10 +36,9 @@ func newReviewPermissionFixture(t *testing.T, mode string) reviewPermissionFixtu
 	t.Helper()
 	db, service, thread := setup(t)
 	root, outside := t.TempDir(), filepath.Join(t.TempDir(), "external.txt")
-	member := w.Agent{
+	member := domws.Agent{
 		ID: "owner", WorkspaceID: thread.WorkspaceID, DisplayName: "Owner",
 		Handle: "owner", Revision: 1,
-		Tools: []string{"list_files", "read_file", "write_file", "patch_file", "run_test", "run_command", "publish_artifact", "publish_file", "web_search"},
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		workspace, err := tx.Workspace(thread.WorkspaceID)
@@ -68,13 +71,13 @@ func newReviewPermissionFixture(t *testing.T, mode string) reviewPermissionFixtu
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := w.Run{
+	run := domexec.Run{
 		ID: "review-run", WorkspaceID: thread.WorkspaceID, ThreadID: thread.ID,
 		TaskID: created.Task.ID, TaskRevision: created.Task.CurrentRevision,
 		BudgetAccountID: created.Budget.ID,
-		Input:           w.RunInput{Message: "Execute the fixture inside its explicit permission boundary"},
-		Agents:          []w.Agent{member}, CoordinatorID: member.ID,
-		Status: "running", CreatedAt: w.Now(),
+		Input:           domexec.RunInput{Message: "Execute the fixture inside its explicit permission boundary"},
+		Agents:          []domws.Agent{member}, CoordinatorID: member.ID,
+		Status: "running", CreatedAt: domid.Now(),
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		workspace, err := tx.Workspace(thread.WorkspaceID)
@@ -100,10 +103,10 @@ func newReviewPermissionFixture(t *testing.T, mode string) reviewPermissionFixtu
 	return f
 }
 
-func reviewSaveStepAttempt(t *testing.T, db *store.Store, run w.Run, stepID, attemptID string, number int) (w.Step, w.Attempt) {
+func reviewSaveStepAttempt(t *testing.T, db *store.Store, run domexec.Run, stepID, attemptID string, number int) (domexec.Step, domexec.Attempt) {
 	t.Helper()
-	step := w.Step{ID: stepID, RunID: run.ID, AgentID: "owner", AgentName: "Owner", Role: "engineer", Status: "running"}
-	attempt := w.Attempt{ID: attemptID, RunID: run.ID, StepID: step.ID, Number: number, Status: "running", StartedAt: w.Now()}
+	step := domexec.Step{ID: stepID, RunID: run.ID, AgentID: "owner", AgentName: "Owner", Role: "engineer", Status: "running"}
+	attempt := domexec.Attempt{ID: attemptID, RunID: run.ID, StepID: step.ID, Number: number, Status: "running", StartedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveStep(step); err != nil {
 			return err
@@ -124,13 +127,13 @@ func (f reviewPermissionFixture) requestInput(t *testing.T) CreatePermissionRequ
 	return CreatePermissionRequestInput{
 		ThreadID: f.run.ThreadID, WorkspaceID: f.run.WorkspaceID, RunID: f.run.ID,
 		StepID: f.step.ID, AttemptID: f.attempt.ID, MemberID: "owner", MemberName: "Owner",
-		ToolCallID: "native-1", Origin: w.OriginNative, Adapter: "review-fixture",
+		ToolCallID: "native-1", Origin: domperm.OriginNative, Adapter: "review-fixture",
 		Action: "execute", ToolName: "run_command", NormalizedResourceScope: f.outside,
 		Arguments: arguments, Reason: "Explicit fixture request", RequestID: "review-origin-request-1",
 	}
 }
 
-func reviewRequest(t *testing.T, f reviewPermissionFixture, input CreatePermissionRequestInput) w.ToolPermissionRequest {
+func reviewRequest(t *testing.T, f reviewPermissionFixture, input CreatePermissionRequestInput) domperm.ToolPermissionRequest {
 	t.Helper()
 	request, err := f.service.RequestToolPermission(t.Context(), input)
 	if err != nil {
@@ -139,7 +142,7 @@ func reviewRequest(t *testing.T, f reviewPermissionFixture, input CreatePermissi
 	return request
 }
 
-func reviewApprove(t *testing.T, f reviewPermissionFixture, request w.ToolPermissionRequest, decision string) w.ToolPermissionRequest {
+func reviewApprove(t *testing.T, f reviewPermissionFixture, request domperm.ToolPermissionRequest, decision string) domperm.ToolPermissionRequest {
 	t.Helper()
 	approved, err := f.service.DecidePermissionRequest(t.Context(), request.ID, request.Revision, DecisionInput{
 		Decision: decision, RequestID: "review-decision-1",
@@ -154,7 +157,7 @@ func reviewApprove(t *testing.T, f reviewPermissionFixture, request w.ToolPermis
 // member steps in the same Run. Only the identical operation may deduplicate.
 func TestReviewPermissionRequestIdentityIncludesStepAttemptAndArguments(t *testing.T) {
 	t.Run("exact duplicate returns the original request", func(t *testing.T) {
-		f := newReviewPermissionFixture(t, w.ExecutionWorkspaceAutonomous)
+		f := newReviewPermissionFixture(t, domperm.ExecutionWorkspaceAutonomous)
 		input := f.requestInput(t)
 		first := reviewRequest(t, f, input)
 		replayed := reviewRequest(t, f, input)
@@ -164,7 +167,7 @@ func TestReviewPermissionRequestIdentityIncludesStepAttemptAndArguments(t *testi
 	})
 	for _, kind := range []string{"other step", "other attempt"} {
 		t.Run(kind, func(t *testing.T) {
-			f := newReviewPermissionFixture(t, w.ExecutionWorkspaceAutonomous)
+			f := newReviewPermissionFixture(t, domperm.ExecutionWorkspaceAutonomous)
 			input := f.requestInput(t)
 			first := reviewRequest(t, f, input)
 			if kind == "other step" {
@@ -173,7 +176,7 @@ func TestReviewPermissionRequestIdentityIncludesStepAttemptAndArguments(t *testi
 			} else {
 				if err := f.db.Write(t.Context(), func(tx *store.Tx) error {
 					ended := f.attempt
-					ended.Status, ended.FinishedAt = "canceled", w.Now()
+					ended.Status, ended.FinishedAt = "canceled", domid.Now()
 					return tx.SaveAttempt(ended)
 				}); err != nil {
 					t.Fatal(err)
@@ -189,7 +192,7 @@ func TestReviewPermissionRequestIdentityIncludesStepAttemptAndArguments(t *testi
 		})
 	}
 	t.Run("changed arguments under the same call identity conflict", func(t *testing.T) {
-		f := newReviewPermissionFixture(t, w.ExecutionWorkspaceAutonomous)
+		f := newReviewPermissionFixture(t, domperm.ExecutionWorkspaceAutonomous)
 		input := f.requestInput(t)
 		reviewRequest(t, f, input)
 		input.Arguments = json.RawMessage(`{"argv":["fixture-command","different-target"]}`)
@@ -204,8 +207,8 @@ func TestReviewPermissionRequestIdentityIncludesStepAttemptAndArguments(t *testi
 func TestReviewPermissionAllowanceCannotBeConsumedByAnotherInvocation(t *testing.T) {
 	for _, kind := range []string{"other call", "other step and attempt", "other run"} {
 		t.Run(kind, func(t *testing.T) {
-			f := newReviewPermissionFixture(t, w.ExecutionWorkspaceAutonomous)
-			request := reviewApprove(t, f, reviewRequest(t, f, f.requestInput(t)), w.DecisionAllowOnce)
+			f := newReviewPermissionFixture(t, domperm.ExecutionWorkspaceAutonomous)
+			request := reviewApprove(t, f, reviewRequest(t, f, f.requestInput(t)), domperm.DecisionAllowOnce)
 			first, created, err := f.service.ConsumeAllowance(t.Context(), request.ID, f.run, f.step.ID, f.attempt.ID, request.ToolCallID)
 			if err != nil || !created {
 				t.Fatalf("first exact operation was not admitted: created=%v err=%v", created, err)
@@ -224,7 +227,7 @@ func TestReviewPermissionAllowanceCannotBeConsumedByAnotherInvocation(t *testing
 			case "other run":
 				run.ID, run.ThreadID, run.TaskID = "review-other-run", "review-other-thread", ""
 				if err := f.db.Write(t.Context(), func(tx *store.Tx) error {
-					if err := tx.SaveThread(w.Thread{ID: run.ThreadID, WorkspaceID: run.WorkspaceID, Revision: 1, AgentIDs: []string{"owner"}, UpdatedAt: w.Now()}); err != nil {
+					if err := tx.SaveThread(domconv.Thread{ID: run.ThreadID, WorkspaceID: run.WorkspaceID, Revision: 1, AgentIDs: []string{"owner"}, UpdatedAt: domid.Now()}); err != nil {
 						return err
 					}
 					return tx.InsertRun(run, "review-other-key", "review-other-digest")
@@ -246,11 +249,11 @@ func TestReviewPermissionAllowanceCannotBeConsumedByAnotherInvocation(t *testing
 // subtree decision, covers every tool whose action level fits inside the
 // approved scope; a read grant still never admits a write.
 func TestReviewPermissionConversationGrantMatchesTheApprovedTool(t *testing.T) {
-	f := newReviewPermissionFixture(t, w.ExecutionWorkspaceAutonomous)
+	f := newReviewPermissionFixture(t, domperm.ExecutionWorkspaceAutonomous)
 	input := f.requestInput(t)
 	input.ToolName, input.Action = "write_file", "write"
 	input.Arguments = json.RawMessage(`{"path":"external.txt","content":"fixture"}`)
-	reviewApprove(t, f, reviewRequest(t, f, input), w.DecisionAllowConversation)
+	reviewApprove(t, f, reviewRequest(t, f, input), domperm.DecisionAllowConversation)
 	for _, item := range []struct {
 		name    string
 		allowed bool
@@ -279,7 +282,7 @@ func TestReviewPermissionConversationGrantMatchesTheApprovedTool(t *testing.T) {
 func TestReviewPermissionProjectOutsideReadsAndWritesRequireApproval(t *testing.T) {
 	// Only the autonomous tier can request; full access trusts the explicit
 	// local boundary and is covered by its own capability test.
-	for _, mode := range []string{w.ExecutionWorkspaceAutonomous} {
+	for _, mode := range []string{domperm.ExecutionWorkspaceAutonomous} {
 		for _, name := range []string{"read_file", "write_file", "run_test"} {
 			t.Run(mode+"/"+name, func(t *testing.T) {
 				f := newReviewPermissionFixture(t, mode)
@@ -302,8 +305,8 @@ func TestReviewPermissionProjectOutsideReadsAndWritesRequireApproval(t *testing.
 // (e) A frozen full_access Run cannot keep admitting effects after the live
 // global policy has been tightened. No real effect is needed to test admission.
 func TestReviewPermissionLiveEpochBlocksOldFullAccessRun(t *testing.T) {
-	f := newReviewPermissionFixture(t, w.ExecutionFullAccess)
-	var settings w.Settings
+	f := newReviewPermissionFixture(t, domperm.ExecutionFullAccess)
+	var settings domws.Settings
 	if err := f.db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		settings, err = tx.Settings()
@@ -311,7 +314,7 @@ func TestReviewPermissionLiveEpochBlocksOldFullAccessRun(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	mode := w.ExecutionWorkspaceAutonomous
+	mode := domperm.ExecutionWorkspaceAutonomous
 	change, err := f.service.UpdateSettings(t.Context(), settings.Revision, SettingsPatch{ExecutionMode: &mode})
 	if err != nil {
 		t.Fatal(err)
@@ -330,22 +333,22 @@ func TestReviewPermissionLiveEpochBlocksOldFullAccessRun(t *testing.T) {
 func TestReviewPermissionFinishedExecutionCannotReceiveLateApproval(t *testing.T) {
 	for _, kind := range []string{"attempt ended", "run canceled"} {
 		t.Run(kind, func(t *testing.T) {
-			f := newReviewPermissionFixture(t, w.ExecutionWorkspaceAutonomous)
+			f := newReviewPermissionFixture(t, domperm.ExecutionWorkspaceAutonomous)
 			request := reviewRequest(t, f, f.requestInput(t))
 			if err := f.db.Write(t.Context(), func(tx *store.Tx) error {
 				if kind == "run canceled" {
 					ended := f.run
-					ended.Status, ended.FinishedAt = "canceled", w.Now()
+					ended.Status, ended.FinishedAt = "canceled", domid.Now()
 					return tx.SaveRun(ended)
 				}
 				ended := f.attempt
-				ended.Status, ended.FinishedAt = "canceled", w.Now()
+				ended.Status, ended.FinishedAt = "canceled", domid.Now()
 				return tx.SaveAttempt(ended)
 			}); err != nil {
 				t.Fatal(err)
 			}
 			_, err := f.service.DecidePermissionRequest(t.Context(), request.ID, request.Revision, DecisionInput{
-				Decision: w.DecisionAllowConversation, RequestID: "review-late-decision-1",
+				Decision: domperm.DecisionAllowConversation, RequestID: "review-late-decision-1",
 			})
 			if err == nil {
 				t.Fatal("a late approval was accepted after its execution ended")
@@ -368,7 +371,7 @@ func TestReviewPermissionFinishedExecutionCannotReceiveLateApproval(t *testing.T
 // allow_conversation decision must release both without a second prompt, while a
 // different scope in another thread stays pending.
 func TestReviewPermissionSharedGrantReleasesConcurrentMember(t *testing.T) {
-	f := newReviewPermissionFixture(t, w.ExecutionWorkspaceAutonomous)
+	f := newReviewPermissionFixture(t, domperm.ExecutionWorkspaceAutonomous)
 	// Member A's request.
 	first := f.requestInput(t)
 	first.ToolName, first.Action = "write_file", "write"
@@ -378,20 +381,20 @@ func TestReviewPermissionSharedGrantReleasesConcurrentMember(t *testing.T) {
 
 	// Member B: a real second enabled workspace member with its own running step
 	// and attempt in the same run, asking for the identical tool and scope.
-	secondMember := w.Agent{ID: "second", DisplayName: "Second", Handle: "second", Model: "default", Revision: 1}
+	secondMember := domws.Agent{ID: "second", DisplayName: "Second", Handle: "second", Model: "default", Revision: 1}
 	if err := f.db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveAgent(secondMember); err != nil {
 			return err
 		}
-		return tx.SaveMember(w.WorkspaceMember{WorkspaceID: f.run.WorkspaceID, AgentID: secondMember.ID, Enabled: true, Revision: 1})
+		return tx.SaveMember(domws.WorkspaceMember{WorkspaceID: f.run.WorkspaceID, AgentID: secondMember.ID, Enabled: true, Revision: 1})
 	}); err != nil {
 		t.Fatal(err)
 	}
 	second := first
 	second.MemberID, second.MemberName = secondMember.ID, secondMember.DisplayName
 	second.RequestID = "review-origin-request-b"
-	stepB := w.Step{ID: "review-step-b", RunID: f.run.ID, AgentID: secondMember.ID, AgentName: secondMember.DisplayName, Role: "engineer", Status: "running"}
-	attemptB := w.Attempt{ID: "review-attempt-b", RunID: f.run.ID, StepID: stepB.ID, Number: 1, Status: "running", StartedAt: w.Now()}
+	stepB := domexec.Step{ID: "review-step-b", RunID: f.run.ID, AgentID: secondMember.ID, AgentName: secondMember.DisplayName, Role: "engineer", Status: "running"}
+	attemptB := domexec.Attempt{ID: "review-attempt-b", RunID: f.run.ID, StepID: stepB.ID, Number: 1, Status: "running", StartedAt: domid.Now()}
 	if err := f.db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveStep(stepB); err != nil {
 			return err
@@ -408,7 +411,7 @@ func TestReviewPermissionSharedGrantReleasesConcurrentMember(t *testing.T) {
 
 	// A is allowed for the conversation.
 	if _, err := f.service.DecidePermissionRequest(t.Context(), requestA.ID, requestA.Revision, DecisionInput{
-		Decision: w.DecisionAllowConversation, RequestID: "review-shared-decision",
+		Decision: domperm.DecisionAllowConversation, RequestID: "review-shared-decision",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +423,7 @@ func TestReviewPermissionSharedGrantReleasesConcurrentMember(t *testing.T) {
 	if released.ID != requestB.ID {
 		t.Fatalf("wait returned another request: %+v", released)
 	}
-	if released.Status != w.PermissionAllowedConversation {
+	if released.Status != domperm.PermissionAllowedConversation {
 		t.Fatalf("B status = %s", released.Status)
 	}
 	// A different scope in the same thread is still untouched and needs its own
@@ -431,7 +434,7 @@ func TestReviewPermissionSharedGrantReleasesConcurrentMember(t *testing.T) {
 	other.StepID, other.AttemptID = stepB.ID, attemptB.ID
 	other.RequestID = "review-origin-request-c"
 	requestC := reviewRequest(t, f, other)
-	var pending []w.ToolPermissionRequest
+	var pending []domperm.ToolPermissionRequest
 	if err := f.db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		pending, err = tx.PendingPreApprovalsOrRequests(f.run.ThreadID)
@@ -441,7 +444,7 @@ func TestReviewPermissionSharedGrantReleasesConcurrentMember(t *testing.T) {
 	}
 	found := false
 	for _, item := range pending {
-		if item.ID == requestC.ID && item.Status == w.PermissionPending {
+		if item.ID == requestC.ID && item.Status == domperm.PermissionPending {
 			found = true
 		}
 	}
@@ -456,7 +459,7 @@ func TestReviewPermissionSharedGrantReleasesConcurrentMember(t *testing.T) {
 // waiting request.
 func TestReviewPermissionSharedGrantRejectsEndedOrRevokedExecution(t *testing.T) {
 	t.Run("attempt ended before release", func(t *testing.T) {
-		f := newReviewPermissionFixture(t, w.ExecutionWorkspaceAutonomous)
+		f := newReviewPermissionFixture(t, domperm.ExecutionWorkspaceAutonomous)
 		first := f.requestInput(t)
 		first.ToolName, first.Action = "write_file", "write"
 		first.ToolCallID = "native-1"
@@ -471,13 +474,13 @@ func TestReviewPermissionSharedGrantRejectsEndedOrRevokedExecution(t *testing.T)
 		// The waiting attempt ends before the shared decision is granted.
 		if err := f.db.Write(t.Context(), func(tx *store.Tx) error {
 			ended := attemptB
-			ended.Status, ended.FinishedAt = "canceled", w.Now()
+			ended.Status, ended.FinishedAt = "canceled", domid.Now()
 			return tx.SaveAttempt(ended)
 		}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := f.service.DecidePermissionRequest(t.Context(), requestA.ID, requestA.Revision, DecisionInput{
-			Decision: w.DecisionAllowConversation, RequestID: "review-shared-decision-b2",
+			Decision: domperm.DecisionAllowConversation, RequestID: "review-shared-decision-b2",
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -485,22 +488,22 @@ func TestReviewPermissionSharedGrantRejectsEndedOrRevokedExecution(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if settled.Status == w.PermissionAllowedConversation {
+		if settled.Status == domperm.PermissionAllowedConversation {
 			t.Fatalf("an ended attempt adopted the grant: %+v", settled)
 		}
-		if settled.Status != w.PermissionCanceled {
+		if settled.Status != domperm.PermissionCanceled {
 			t.Fatalf("ended attempt settlement = %s", settled.Status)
 		}
 	})
 	t.Run("revoked grant never releases a later waiting member", func(t *testing.T) {
-		f := newReviewPermissionFixture(t, w.ExecutionWorkspaceAutonomous)
+		f := newReviewPermissionFixture(t, domperm.ExecutionWorkspaceAutonomous)
 		first := f.requestInput(t)
 		first.ToolName, first.Action = "write_file", "write"
 		first.ToolCallID = "native-1"
 		first.Arguments = json.RawMessage(`{"path":"shared.txt","content":"x"}`)
 		requestA := reviewRequest(t, f, first)
 		if _, err := f.service.DecidePermissionRequest(t.Context(), requestA.ID, requestA.Revision, DecisionInput{
-			Decision: w.DecisionAllowConversation, RequestID: "review-shared-decision-b3",
+			Decision: domperm.DecisionAllowConversation, RequestID: "review-shared-decision-b3",
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -521,7 +524,7 @@ func TestReviewPermissionSharedGrantRejectsEndedOrRevokedExecution(t *testing.T)
 		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 		defer cancel()
 		settled, err := f.service.WaitForDecision(ctx, requestB.ID, 20*time.Millisecond)
-		if err == nil && settled.Status == w.PermissionAllowedConversation {
+		if err == nil && settled.Status == domperm.PermissionAllowedConversation {
 			t.Fatalf("a revoked grant released the request: %+v", settled)
 		}
 	})
@@ -532,7 +535,7 @@ func TestReviewPermissionSharedGrantRejectsEndedOrRevokedExecution(t *testing.T)
 // file in that subtree is admitted without asking again, while a sibling
 // directory outside it still requests its own decision.
 func TestConversationGrantCoversEveryFileInAnApprovedDirectory(t *testing.T) {
-	f := newReviewPermissionFixture(t, w.ExecutionWorkspaceAutonomous)
+	f := newReviewPermissionFixture(t, domperm.ExecutionWorkspaceAutonomous)
 	extDir := filepath.Join(filepath.Dir(f.outside), "ext-dir")
 	if err := os.MkdirAll(extDir, 0700); err != nil {
 		t.Fatal(err)
@@ -545,7 +548,7 @@ func TestConversationGrantCoversEveryFileInAnApprovedDirectory(t *testing.T) {
 	input.ToolName, input.Action = "write_file", "write"
 	input.NormalizedResourceScope = resolved
 	input.Arguments = json.RawMessage(`{"path":"` + resolved + `/one.txt","content":"fixture"}`)
-	reviewApprove(t, f, reviewRequest(t, f, input), w.DecisionAllowConversation)
+	reviewApprove(t, f, reviewRequest(t, f, input), domperm.DecisionAllowConversation)
 
 	// A new file in the same approved directory is admitted.
 	second := filepath.Join(resolved, "two.txt")
@@ -572,12 +575,12 @@ func TestConversationGrantCoversEveryFileInAnApprovedDirectory(t *testing.T) {
 		t.Fatalf("a sibling subtree reused the directory grant: %+v", decision)
 	}
 	// A read grant never authorizes a write in the same directory.
-	f2 := newReviewPermissionFixture(t, w.ExecutionWorkspaceAutonomous)
+	f2 := newReviewPermissionFixture(t, domperm.ExecutionWorkspaceAutonomous)
 	readInput := f2.requestInput(t)
 	readInput.ToolName, readInput.Action = "read_file", "read"
 	readInput.NormalizedResourceScope = resolved
 	readInput.Arguments = json.RawMessage(`{"path":"` + filepath.Join(resolved, "one.txt") + `"}`)
-	reviewApprove(t, f2, reviewRequest(t, f2, readInput), w.DecisionAllowConversation)
+	reviewApprove(t, f2, reviewRequest(t, f2, readInput), domperm.DecisionAllowConversation)
 	write, err := f2.service.CheckToolAccess(t.Context(), AccessRequest{
 		Run: f2.run, StepID: f2.step.ID, Attempt: f2.attempt.ID, CallID: "read-grant-write",
 		Name: "write_file", Arguments: json.RawMessage(`{"path":"` + second + `","content":"x"}`), Scope: second,
@@ -598,7 +601,7 @@ func TestConversationGrantCoversEveryFileInAnApprovedDirectory(t *testing.T) {
 // regression: a credential target that the host graded as sensitive can be
 // allowed once, but a conversation grant is rejected outright.
 func TestSensitivePathNeverGainsAConversationGrant(t *testing.T) {
-	f := newReviewPermissionFixture(t, w.ExecutionWorkspaceAutonomous)
+	f := newReviewPermissionFixture(t, domperm.ExecutionWorkspaceAutonomous)
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Skip("no home directory")
@@ -611,20 +614,20 @@ func TestSensitivePathNeverGainsAConversationGrant(t *testing.T) {
 	input.Risk = "sensitive_path"
 	request := reviewRequest(t, f, input)
 	if _, err := f.service.DecidePermissionRequest(t.Context(), request.ID, request.Revision, DecisionInput{
-		Decision: w.DecisionAllowConversation, RequestID: "sensitive-conversation",
+		Decision: domperm.DecisionAllowConversation, RequestID: "sensitive-conversation",
 	}); !IsCode(err, "invalid_request") {
 		t.Fatalf("sensitive-path conversation grant error = %v", err)
 	}
 	// The one-time decision still works for exactly that call.
 	if _, err := f.service.DecidePermissionRequest(t.Context(), request.ID, request.Revision, DecisionInput{
-		Decision: w.DecisionAllowOnce, RequestID: "sensitive-once",
+		Decision: domperm.DecisionAllowOnce, RequestID: "sensitive-once",
 	}); err != nil {
 		t.Fatalf("sensitive-path one-time decision failed: %v", err)
 	}
 }
 
 func TestThreeTierActionLevelsAndDirectoryGrantScope(t *testing.T) {
-	f := newReviewPermissionFixture(t, w.ExecutionWorkspaceAutonomous)
+	f := newReviewPermissionFixture(t, domperm.ExecutionWorkspaceAutonomous)
 	outside := filepath.Join(t.TempDir(), "docs")
 	if err := os.MkdirAll(outside, 0700); err != nil {
 		t.Fatal(err)
@@ -644,7 +647,7 @@ func TestThreeTierActionLevelsAndDirectoryGrantScope(t *testing.T) {
 	in.Arguments = json.RawMessage(`{"path":"` + fileA + `","content":"x"}`)
 	req := reviewRequest(t, f, in)
 	if _, err := f.service.DecidePermissionRequest(t.Context(), req.ID, req.Revision, DecisionInput{
-		Decision: w.DecisionAllowConversation, RequestID: "dir-grant-decision", GrantScope: "directory",
+		Decision: domperm.DecisionAllowConversation, RequestID: "dir-grant-decision", GrantScope: "directory",
 	}); err != nil {
 		t.Fatal(err)
 	}

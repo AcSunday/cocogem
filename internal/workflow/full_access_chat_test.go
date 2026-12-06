@@ -9,10 +9,14 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestFullAccessOrdinaryChatAdmitsRunCommandAndNativeTools(t *testing.T) {
@@ -38,18 +42,17 @@ func TestFullAccessOrdinaryChatAdmitsRunCommandAndNativeTools(t *testing.T) {
 	}
 
 	service := project.New(db)
-	if _, err := setGlobalMode(t, db, service, w.ExecutionFullAccess); err != nil {
+	if _, err := setGlobalMode(t, db, service, domperm.ExecutionFullAccess); err != nil {
 		t.Fatal(err)
 	}
 
-	ws := w.Workspace{ID: "ws-full", Name: "FullRepo", Root: root, Revision: 1, CreatedAt: w.Now()}
-	unboundWS := w.Workspace{ID: "ws-unbound", Name: "General", Root: "", Revision: 1, CreatedAt: w.Now()}
-	member := w.Agent{
+	ws := domws.Workspace{ID: "ws-full", Name: "FullRepo", Root: root, Revision: 1, CreatedAt: domid.Now()}
+	unboundWS := domws.Workspace{ID: "ws-unbound", Name: "General", Root: "", Revision: 1, CreatedAt: domid.Now()}
+	member := domws.Agent{
 		ID: "member-full", WorkspaceID: ws.ID, DisplayName: "全权助手", Handle: "helper",
 		Model: "gpt-5", Revision: 1,
-		Tools: []string{"read_file", "write_file", "run_command", "run_test", "publish_artifact"},
 	}
-	th := w.Thread{ID: "th-full", WorkspaceID: ws.ID, Title: "普通对话查资料", CoordinatorID: member.ID, AgentIDs: []string{member.ID}, Revision: 1, UpdatedAt: w.Now()}
+	th := domconv.Thread{ID: "th-full", WorkspaceID: ws.ID, Title: "普通对话查资料", CoordinatorID: member.ID, AgentIDs: []string{member.ID}, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -60,10 +63,10 @@ func TestFullAccessOrdinaryChatAdmitsRunCommandAndNativeTools(t *testing.T) {
 		if err := tx.SaveAgent(member); err != nil {
 			return err
 		}
-		if err := tx.SaveMember(w.WorkspaceMember{WorkspaceID: ws.ID, AgentID: member.ID, Enabled: true, Tools: member.Tools, Revision: 1}); err != nil {
+		if err := tx.SaveMember(domws.WorkspaceMember{WorkspaceID: ws.ID, AgentID: member.ID, Enabled: true, Revision: 1}); err != nil {
 			return err
 		}
-		if err := tx.SaveMember(w.WorkspaceMember{WorkspaceID: unboundWS.ID, AgentID: member.ID, Enabled: true, Tools: member.Tools, Revision: 1}); err != nil {
+		if err := tx.SaveMember(domws.WorkspaceMember{WorkspaceID: unboundWS.ID, AgentID: member.ID, Enabled: true, Revision: 1}); err != nil {
 			return err
 		}
 		return tx.SaveThread(th)
@@ -72,17 +75,17 @@ func TestFullAccessOrdinaryChatAdmitsRunCommandAndNativeTools(t *testing.T) {
 	}
 
 	// 1. Ordinary chat (TaskIntake: true, TaskID: "") in full_access receives full actions, not read-only.
-	run := w.Run{
+	run := domexec.Run{
 		ID: "run-chat-full", WorkspaceID: ws.ID, ThreadID: th.ID,
 		TaskIntake:             true,
-		RequestedExecutionMode: w.ExecutionFullAccess,
-		EffectiveExecutionMode: w.ExecutionFullAccess,
-		Input:                  w.RunInput{Message: "查一下环境配置并跑个命令"},
-		Agents:                 []w.Agent{member},
+		RequestedExecutionMode: domperm.ExecutionFullAccess,
+		EffectiveExecutionMode: domperm.ExecutionFullAccess,
+		Input:                  domexec.RunInput{Message: "查一下环境配置并跑个命令"},
+		Agents:                 []domws.Agent{member},
 		CoordinatorID:          member.ID,
 		Workspace:              ws,
 		Status:                 "running",
-		CreatedAt:              w.Now(),
+		CreatedAt:              domid.Now(),
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		return service.EnsureRunAuthorization(tx, &run, "user-msg-1")
@@ -98,14 +101,14 @@ func TestFullAccessOrdinaryChatAdmitsRunCommandAndNativeTools(t *testing.T) {
 	// Native capabilities are preserved in ordinary full_access chat (unless step.ReadOnly is set).
 	codexMember := member
 	codexMember.Executor = "codex"
-	step := w.Step{ID: "step-chat", RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "responder", Instruction: "check", Status: "running"}
-	attempt := w.Attempt{ID: "att-chat", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: w.Now()}
+	step := domexec.Step{ID: "step-chat", RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "responder", Instruction: "check", Status: "running"}
+	attempt := domexec.Attempt{ID: "att-chat", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: domid.Now()}
 	engine := &Engine{Store: db, AllowedRoots: []string{root}, AllowedModels: []string{"gpt-5"}}
 	allowedTools := []string{"read_file", "write_file", "run_command", "run_test"}
 	req, err := engine.buildRequest(
 		t.Context(), run, step, codexMember, allowedTools, "",
 		agent.ConnectionInfo{}, agent.AdapterInfo{},
-		w.Message{ID: w.NewID(), RunID: run.ID, StepID: step.ID},
+		domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: step.ID},
 		Handoff{}, nil, nil, nil, nil, nil, attempt,
 	)
 	if err != nil {
@@ -119,11 +122,11 @@ func TestFullAccessOrdinaryChatAdmitsRunCommandAndNativeTools(t *testing.T) {
 	readOnlyStep := step
 	readOnlyStep.ID = "step-ro"
 	readOnlyStep.ReadOnly = true
-	roAttempt := w.Attempt{ID: "att-ro", RunID: run.ID, StepID: readOnlyStep.ID, Number: 1, Status: "running", StartedAt: w.Now()}
+	roAttempt := domexec.Attempt{ID: "att-ro", RunID: run.ID, StepID: readOnlyStep.ID, Number: 1, Status: "running", StartedAt: domid.Now()}
 	roReq, err := engine.buildRequest(
 		t.Context(), run, readOnlyStep, codexMember, []string{"read_file"}, "",
 		agent.ConnectionInfo{}, agent.AdapterInfo{},
-		w.Message{ID: w.NewID(), RunID: run.ID, StepID: readOnlyStep.ID},
+		domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: readOnlyStep.ID},
 		Handoff{}, nil, nil, nil, nil, nil, roAttempt,
 	)
 	if err != nil {
@@ -139,7 +142,7 @@ func TestFullAccessOrdinaryChatAdmitsRunCommandAndNativeTools(t *testing.T) {
 	planRun.TaskID = ""
 	planRun.TaskRevision = 0
 	planRun.GrantActions = nil
-	planRun.Input = w.RunInput{Message: "只做方案", PlanOnly: true}
+	planRun.Input = domexec.RunInput{Message: "只做方案", PlanOnly: true}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		return service.EnsureRunAuthorization(tx, &planRun, "user-msg-plan")
 	}); err != nil {
@@ -151,15 +154,15 @@ func TestFullAccessOrdinaryChatAdmitsRunCommandAndNativeTools(t *testing.T) {
 
 	// 3. Unbound workspace (ws.Root == "") falls back to run.TaskDirectory for run_command and executes in outside CWD.
 	taskDir := t.TempDir()
-	unboundRun := w.Run{
+	unboundRun := domexec.Run{
 		ID: "run-unbound", WorkspaceID: unboundWS.ID, ThreadID: th.ID,
 		TaskIntake: true, TaskDirectory: taskDir,
-		RequestedExecutionMode: w.ExecutionFullAccess, EffectiveExecutionMode: w.ExecutionFullAccess,
-		Input: w.RunInput{Message: "run pwd in external dir"}, Agents: []w.Agent{member}, CoordinatorID: member.ID,
-		Workspace: unboundWS, Status: "running", CreatedAt: w.Now(),
+		RequestedExecutionMode: domperm.ExecutionFullAccess, EffectiveExecutionMode: domperm.ExecutionFullAccess,
+		Input: domexec.RunInput{Message: "run pwd in external dir"}, Agents: []domws.Agent{member}, CoordinatorID: member.ID,
+		Workspace: unboundWS, Status: "running", CreatedAt: domid.Now(),
 	}
-	unboundStep := w.Step{ID: "step-unbound", RunID: unboundRun.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "responder", Instruction: "check", Status: "running"}
-	unboundAttempt := w.Attempt{ID: "att-unbound", RunID: unboundRun.ID, StepID: unboundStep.ID, Number: 1, Status: "running", StartedAt: w.Now()}
+	unboundStep := domexec.Step{ID: "step-unbound", RunID: unboundRun.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "responder", Instruction: "check", Status: "running"}
+	unboundAttempt := domexec.Attempt{ID: "att-unbound", RunID: unboundRun.ID, StepID: unboundStep.ID, Number: 1, Status: "running", StartedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := service.EnsureRunAuthorization(tx, &unboundRun, "user-msg-unbound"); err != nil {
 			return err
@@ -219,8 +222,8 @@ func TestFullAccessOrdinaryChatAdmitsRunCommandAndNativeTools(t *testing.T) {
 
 	// 5. Direct ReadFile via Execute on .env.example under ExecutionFullAccess.
 	res, err := tools.Execute(t.Context(), "read_file", json.RawMessage(`{"path":".env.example"}`), tools.Scope{
-		Root: root, ExecutionMode: w.ExecutionFullAccess,
-		Capture: func(s w.Source) (w.Source, error) { return s, nil },
+		Root: root, ExecutionMode: domperm.ExecutionFullAccess,
+		Capture: func(s domconv.Source) (domconv.Source, error) { return s, nil },
 	})
 	if err != nil || !strings.Contains(res, "PORT=3000") {
 		t.Fatalf("expected .env.example readable under ExecutionFullAccess, err=%v res=%q", err, res)

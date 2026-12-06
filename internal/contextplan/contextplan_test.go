@@ -1,14 +1,13 @@
 package contextplan
 
 import (
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	"strings"
 	"testing"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func scope() w.EligibleScope {
-	return w.EligibleScope{WorkspaceID: "ws", TaskID: "task", TaskRevision: 20, CollaborationScopeID: "scope", Entries: []w.ContextEntry{
+func scope() domtask.EligibleScope {
+	return domtask.EligibleScope{WorkspaceID: "ws", TaskID: "task", TaskRevision: 20, CollaborationScopeID: "scope", Entries: []domtask.ContextEntry{
 		{Ref: "task@20", Kind: "task", Digest: "current", Required: true, Content: "当前约束：不得新增 Redis"},
 		{Ref: "source@1", Kind: "source", Digest: "source-digest"},
 		{Ref: "task@1", Kind: "task", Digest: "old", Content: "旧约束：可以使用 Redis"},
@@ -16,7 +15,7 @@ func scope() w.EligibleScope {
 }
 
 func TestBuildKeepsCurrentRequirementsAndExactOriginalEntry(t *testing.T) {
-	manifest, err := Build(scope(), w.ContextBudget{HostInput: 1000})
+	manifest, err := Build(scope(), domtask.ContextBudget{HostInput: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,16 +33,16 @@ func TestBuildKeepsCurrentRequirementsAndExactOriginalEntry(t *testing.T) {
 func TestMinimumStateAndKnownWindowFailClosed(t *testing.T) {
 	tooSmall := scope()
 	tooSmall.Entries[0].Content = strings.Repeat("必须完整保留", 100)
-	if _, err := Build(tooSmall, w.ContextBudget{HostInput: 20}); !IsCode(err, "context_budget_exhausted") {
+	if _, err := Build(tooSmall, domtask.ContextBudget{HostInput: 20}); !IsCode(err, "context_budget_exhausted") {
 		t.Fatalf("required state was silently truncated: %v", err)
 	}
-	if _, err := Build(scope(), w.ContextBudget{HostInput: 1000, KnownModelWindow: 1100, OutputReserve: 200}); !IsCode(err, "context_budget_exhausted") {
+	if _, err := Build(scope(), domtask.ContextBudget{HostInput: 1000, KnownModelWindow: 1100, OutputReserve: 200}); !IsCode(err, "context_budget_exhausted") {
 		t.Fatalf("known native window was ignored: %v", err)
 	}
 }
 
 func TestReadPageBindsScopeDigestAndRecordsOnlyDeliveredBytes(t *testing.T) {
-	manifest, err := Build(scope(), w.ContextBudget{})
+	manifest, err := Build(scope(), domtask.ContextBudget{})
 	if err != nil {
 		t.Fatal(err)
 	}

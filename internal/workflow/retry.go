@@ -4,31 +4,36 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	"github.com/AcSunday/cocogem/internal/tools"
 	"slices"
 	"strings"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// MaxActiveRuns is the baseline queue capacity ceiling; Engine.MaxActiveRunsLimit
+	// scales it upward when cross-conversation concurrency is increased.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+
+	// ErrQueueFull lets the HTTP boundary keep queue exhaustion distinct from
+	// other retry validation failures.
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// MaxActiveRuns is the baseline queue capacity ceiling; Engine.MaxActiveRunsLimit
-// scales it upward when cross-conversation concurrency is increased.
 const MaxActiveRuns = 200
 
-// ErrQueueFull lets the HTTP boundary keep queue exhaustion distinct from
-// other retry validation failures.
 var ErrQueueFull = errors.New("执行队列已满")
 
 // RetryStep retries one failed, canceled, or unstarted ready member step,
 // preserving successful upstream work and replacing that member's unfinished
 // reply in the conversation. A stable request key deduplicates responses lost
 // after execution settled.
-func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (w.Run, error) {
+func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (domexec.Run, error) {
 	if stepID == "" || len(requestKey) < 16 || len(requestKey) > 100 {
-		return w.Run{}, errors.New("a failed step and a stable retry request key are required")
+		return domexec.Run{}, errors.New("a failed step and a stable retry request key are required")
 	}
-	var source w.Run
+	var source domexec.Run
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		source, err = tx.Run(id)
@@ -41,14 +46,14 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 		return source, err
 	}
 	if source.Status != "failed" && source.Status != "canceled" {
-		return source, w.ErrConflict
+		return source, domid.ErrConflict
 	}
 	if e.Model == nil && len(e.Runners) == 0 && e.Fallback == nil {
 		return source, errors.New("model is unavailable; cannot retry")
 	}
 	requestHash := contentDigest(id + ":" + stepID)
 
-	var retried w.Run
+	var retried domexec.Run
 	err := e.Store.Write(ctx, func(tx *store.Tx) error {
 		current, err := tx.Run(id)
 		if err != nil {
@@ -60,7 +65,7 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 		previous, hash, err := tx.Idempotent(current.ThreadID, "member-retry-"+requestKey)
 		if err == nil {
 			if hash != requestHash {
-				return w.ErrConflict
+				return domid.ErrConflict
 			}
 			retried = previous
 			return nil
@@ -69,7 +74,7 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 			return err
 		}
 		if current.Status != "failed" && current.Status != "canceled" {
-			return w.ErrConflict
+			return domid.ErrConflict
 		}
 		thread, err := tx.Thread(current.ThreadID)
 		if err != nil {
@@ -103,7 +108,7 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 				retried = other
 				return nil
 			}
-			return w.ErrConflict
+			return domid.ErrConflict
 		}
 		if len(active) >= e.MaxActiveRunsLimit() {
 			return ErrQueueFull
@@ -131,7 +136,7 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 				return errors.New("产物引用不属于当前会话")
 			}
 		}
-		runID := w.NewID()
+		runID := domid.NewID()
 		planningRetry, err := retriesPlanningStep(tx, current, stepID)
 		if err != nil {
 			return err
@@ -153,13 +158,13 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 			return err
 		}
 		policy := e.EffectiveLimits()
-		var collabPolicy *w.BudgetPolicy
+		var collabPolicy *domtask.BudgetPolicy
 		if current.CollaborationPolicy != nil {
-			copied := w.NormalizeBudgetPolicy(*current.CollaborationPolicy)
+			copied := domtask.NormalizeBudgetPolicy(*current.CollaborationPolicy)
 			collabPolicy = &copied
 		} else if current.TaskID == "" {
 			if settings, settingsErr := tx.Settings(); settingsErr == nil {
-				copied := w.NormalizeBudgetPolicy(settings.CollaborationBudget)
+				copied := domtask.NormalizeBudgetPolicy(settings.CollaborationBudget)
 				collabPolicy = &copied
 			}
 		}
@@ -171,7 +176,7 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 		if issueID == "" {
 			issueID = current.ID
 		}
-		run := w.Run{
+		run := domexec.Run{
 			ID:               runID,
 			WorkspaceID:      workspace.ID,
 			Workspace:        workspace,
@@ -180,7 +185,7 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 			Routing:          current.Routing,
 			RetryOfStepID:    stepID,
 			Status:           "queued",
-			CreatedAt:        w.Now(),
+			CreatedAt:        domid.Now(),
 			CoordinatorID:    coordinatorID,
 			SkillVersions:    map[string]string{},
 			TaskID:           current.TaskID,
@@ -198,8 +203,8 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 			// the host starts by itself.
 			AutomaticContinuation: false,
 			WriteBranch:           current.WriteBranch,
-			Delivery:              &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}},
-			ExecutionPolicy: &w.ExecutionPolicy{
+			Delivery:              &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}},
+			ExecutionPolicy: &domexec.ExecutionPolicy{
 				RunTimeout:    policy.RunTimeout,
 				StepTimeout:   policy.StepTimeout,
 				FirstResponse: policy.FirstResponse,
@@ -229,12 +234,12 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 			return err
 		}
 		for _, step := range steps {
-			index := slices.IndexFunc(agents, func(agent w.Agent) bool { return agent.ID == step.AgentID })
+			index := slices.IndexFunc(agents, func(agent domws.Agent) bool { return agent.ID == step.AgentID })
 			if index < 0 {
 				return errors.New("selected member is unavailable")
 			}
 			member := agents[index]
-			if !slices.ContainsFunc(run.Agents, func(agent w.Agent) bool { return agent.ID == member.ID }) {
+			if !slices.ContainsFunc(run.Agents, func(agent domws.Agent) bool { return agent.ID == member.ID }) {
 				run.Agents = append(run.Agents, member)
 			}
 			if !slices.Contains(thread.AgentIDs, member.ID) {
@@ -244,14 +249,14 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 		// A run reaches teammates through handoffs, so its retry needs the whole
 		// conversation roster a new submission would get.
 		for _, member := range agents {
-			if !member.Disabled && slices.Contains(thread.AgentIDs, member.ID) && !slices.ContainsFunc(run.Agents, func(agent w.Agent) bool { return agent.ID == member.ID }) {
+			if !member.Disabled && slices.Contains(thread.AgentIDs, member.ID) && !slices.ContainsFunc(run.Agents, func(agent domws.Agent) bool { return agent.ID == member.ID }) {
 				run.Agents = append(run.Agents, member)
 			}
 		}
-		if len(thread.AgentIDs) > w.MaxThreadMembers {
-			return fmt.Errorf("会话不能超过 %d 个成员", w.MaxThreadMembers)
+		if len(thread.AgentIDs) > domws.MaxThreadMembers {
+			return fmt.Errorf("会话不能超过 %d 个成员", domws.MaxThreadMembers)
 		}
-		thread.UpdatedAt = w.Now()
+		thread.UpdatedAt = domid.Now()
 		thread.Revision++
 		if err := tx.SaveThread(thread); err != nil {
 			return err

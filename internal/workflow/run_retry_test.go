@@ -3,13 +3,14 @@ package workflow
 import (
 	"context"
 	"errors"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	"github.com/AcSunday/cocogem/internal/testutil"
 	"path/filepath"
 	"slices"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/testutil"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func firstStepID(t *testing.T, s *store.Store, runID string) string {
@@ -28,7 +29,7 @@ func firstStepID(t *testing.T, s *store.Store, runID string) string {
 	return stepID
 }
 
-func markRunStatus(t *testing.T, s *store.Store, run w.Run, status, message string) {
+func markRunStatus(t *testing.T, s *store.Store, run domexec.Run, status, message string) {
 	t.Helper()
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		current, err := tx.Run(run.ID)
@@ -37,9 +38,9 @@ func markRunStatus(t *testing.T, s *store.Store, run w.Run, status, message stri
 		}
 		current.Status = status
 		current.Error = message
-		current.FinishedAt = w.Now()
+		current.FinishedAt = domid.Now()
 		if status == "succeeded" {
-			current.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
+			current.Delivery = &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}
 		}
 		if err := tx.SaveRun(current); err != nil {
 			return err
@@ -73,7 +74,7 @@ func TestRetryFailedRunCreatesLinkedQueuedRun(t *testing.T) {
 	source := seedRun(t, s)
 	markRunStatus(t, s, source, "failed", "provider failure")
 	stepID := firstStepID(t, s, source.ID)
-	var before []w.Message
+	var before []domconv.Message
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		before, err = tx.Messages(source.ThreadID)
@@ -155,21 +156,21 @@ func TestRetryRejectsSettledSuccessAndActiveConversation(t *testing.T) {
 	succeeded := seedRun(t, s)
 	markRunStatus(t, s, succeeded, "succeeded", "")
 	e := Engine{Store: s, Model: testutil.Model{}, AllowedModels: []string{"test"}}
-	if _, err := e.RetryStep(t.Context(), succeeded.ID, firstStepID(t, s, succeeded.ID), "retry-succeeded-key-0001"); !errors.Is(err, w.ErrConflict) {
+	if _, err := e.RetryStep(t.Context(), succeeded.ID, firstStepID(t, s, succeeded.ID), "retry-succeeded-key-0001"); !errors.Is(err, domid.ErrConflict) {
 		t.Fatalf("successful run retry error = %v, want conflict", err)
 	}
 
 	source := seedRun(t, s)
 	markRunStatus(t, s, source, "failed", "protocol failure")
 	active := source
-	active.ID = w.NewID()
+	active.ID = domid.NewID()
 	active.Input.Message = "a different active submission"
 	active.Status = "queued"
-	active.CreatedAt = w.Now()
-	if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.InsertRun(active, w.NewID(), "active") }); err != nil {
+	active.CreatedAt = domid.Now()
+	if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.InsertRun(active, domid.NewID(), "active") }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.RetryStep(t.Context(), source.ID, firstStepID(t, s, source.ID), "retry-active-key-0001"); !errors.Is(err, w.ErrConflict) {
+	if _, err := e.RetryStep(t.Context(), source.ID, firstStepID(t, s, source.ID), "retry-active-key-0001"); !errors.Is(err, domid.ErrConflict) {
 		t.Fatalf("active conversation retry error = %v, want conflict", err)
 	}
 }
@@ -189,7 +190,7 @@ func TestRetryFreezesTheAcceptedRecipients(t *testing.T) {
 			return err
 		}
 		current.Input.Targets = []string{current.Agents[0].ID}
-		current.Status, current.FinishedAt = "failed", w.Now()
+		current.Status, current.FinishedAt = "failed", domid.Now()
 		if err := tx.SaveRun(current); err != nil {
 			return err
 		}
@@ -247,7 +248,7 @@ func TestRetryStepAllowsSkippedRootStepOnFailedAndCanceledRuns(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					current.Status, current.Error, current.FinishedAt = "failed", "pre-start error", w.Now()
+					current.Status, current.Error, current.FinishedAt = "failed", "pre-start error", domid.Now()
 					if err := settlePending(tx, current.ID, "pre-start error"); err != nil {
 						return err
 					}
@@ -295,13 +296,13 @@ func TestRetryStepRejectsSkippedDownstreamStepWithFailedDependency(t *testing.T)
 	defer s.Close()
 	source := seedRun(t, s)
 	rootID := firstStepID(t, s, source.ID)
-	downstreamID := w.NewID()
+	downstreamID := domid.NewID()
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		current, err := tx.Run(source.ID)
 		if err != nil {
 			return err
 		}
-		current.Status, current.Error, current.FinishedAt = "failed", "upstream failed", w.Now()
+		current.Status, current.Error, current.FinishedAt = "failed", "upstream failed", domid.Now()
 		if err := tx.SaveRun(current); err != nil {
 			return err
 		}
@@ -313,7 +314,7 @@ func TestRetryStepRejectsSkippedDownstreamStepWithFailedDependency(t *testing.T)
 		if err := tx.SaveStep(steps[0]); err != nil {
 			return err
 		}
-		return tx.SaveStep(w.Step{
+		return tx.SaveStep(domexec.Step{
 			ID: downstreamID, RunID: source.ID, AgentID: source.Agents[0].ID, AgentName: source.Agents[0].DisplayName,
 			Role: "reviewer", Instruction: "review", DependsOn: []string{rootID}, Status: "skipped",
 		})

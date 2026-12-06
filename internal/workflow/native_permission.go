@@ -8,20 +8,22 @@ import (
 	"strings"
 	"time"
 
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// nativeAuthorizer binds one step's native approval callback. It is the single
+	// host path a CLI adapter may use before a native effect.
+	//
+	// The callback never trusts the adapter's raw resource: it normalizes the target
+	// to a real path (or the fixed network token) and asks the live permission
+	// service with the exact run/step/attempt/call identity. A decision is bound to
+	// that identity; the returned ResourceScope is the only scope native may use.
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 )
 
-// nativeAuthorizer binds one step's native approval callback. It is the single
-// host path a CLI adapter may use before a native effect.
-//
-// The callback never trusts the adapter's raw resource: it normalizes the target
-// to a real path (or the fixed network token) and asks the live permission
-// service with the exact run/step/attempt/call identity. A decision is bound to
-// that identity; the returned ResourceScope is the only scope native may use.
 func (x *stepRuntime) nativeAuthorizer() func(context.Context, model.NativePermissionRequest) (model.NativePermissionDecision, error) {
 	return func(ctx context.Context, request model.NativePermissionRequest) (model.NativePermissionDecision, error) {
 		deny := model.NativePermissionDecision{Allow: false, Scope: model.NativeScopeDeny}
@@ -35,7 +37,7 @@ func (x *stepRuntime) nativeAuthorizer() func(context.Context, model.NativePermi
 		}
 		action := request.Action
 		if action == "" {
-			action = w.ActionForNativeTool(name)
+			action = domperm.ActionForNativeTool(name)
 		}
 		// A read-only turn (Plan-Only or parallel blind pass) never writes or runs
 		// commands and never pops an approval card.
@@ -52,7 +54,7 @@ func (x *stepRuntime) nativeAuthorizer() func(context.Context, model.NativePermi
 		// path is never auto-allowed in autonomous mode and never gains a
 		// conversation grant; it needs one explicit high-risk approval.
 		risk := request.Risk
-		if risk == "" && run.EffectiveExecutionMode != w.ExecutionFullAccess && pathscope.SensitivePath(scope) {
+		if risk == "" && run.EffectiveExecutionMode != domperm.ExecutionFullAccess && pathscope.SensitivePath(scope) {
 			risk = "sensitive_path"
 		}
 		arguments := request.Input
@@ -106,7 +108,7 @@ func (x *stepRuntime) nativeAuthorizer() func(context.Context, model.NativePermi
 		created, err := service.RequestToolPermission(context.WithoutCancel(ctx), project.CreatePermissionRequestInput{
 			ThreadID: run.ThreadID, WorkspaceID: run.WorkspaceID, RunID: run.ID,
 			StepID: x.step.ID, AttemptID: x.attemptSnapshot().ID, MemberID: x.agent.ID, MemberName: x.agent.DisplayName,
-			ToolCallID: callID, Origin: w.OriginNative, Adapter: request.Adapter,
+			ToolCallID: callID, Origin: domperm.OriginNative, Adapter: request.Adapter,
 			Action: action, ToolName: nativeAccessName(action, name), NormalizedResourceScope: scope,
 			Arguments: arguments, Reason: reason, Risk: risk,
 		})
@@ -114,7 +116,7 @@ func (x *stepRuntime) nativeAuthorizer() func(context.Context, model.NativePermi
 			return deny, err
 		}
 		if err := x.observeEvent("tool_finished", map[string]any{
-			"tool_call_id": callID, "name": name, "origin": w.OriginNative,
+			"tool_call_id": callID, "name": name, "origin": domperm.OriginNative,
 			"status": "awaiting_permission", "permission_request_id": created.ID,
 		}); err != nil {
 			return deny, err
@@ -125,7 +127,7 @@ func (x *stepRuntime) nativeAuthorizer() func(context.Context, model.NativePermi
 
 // awaitNativeDecision suspends only this call until the user decides, then
 // consumes a one-time allowance exactly once before authorizing the effect.
-func (x *stepRuntime) awaitNativeDecision(ctx context.Context, service *project.Service, request w.ToolPermissionRequest, scope string) (model.NativePermissionDecision, error) {
+func (x *stepRuntime) awaitNativeDecision(ctx context.Context, service *project.Service, request domperm.ToolPermissionRequest, scope string) (model.NativePermissionDecision, error) {
 	deny := model.NativePermissionDecision{Allow: false, Scope: model.NativeScopeDeny}
 	x.noteAwaitingPermission(request.ToolCallID)
 	defer x.clearAwaitingPermission(request.ToolCallID)
@@ -142,12 +144,12 @@ func (x *stepRuntime) awaitNativeDecision(ctx context.Context, service *project.
 		return deny, err
 	}
 	switch decided.Status {
-	case w.PermissionAllowedConversation:
+	case domperm.PermissionAllowedConversation:
 		// The adapter is still told to allow exactly this call once; the durable
 		// conversation grant is the host's own ledger for later matching calls.
 		return model.NativePermissionDecision{Allow: true, Scope: model.NativeScopeConversation, ResourceScope: scope,
 			AcknowledgedRisk: decided.Risk != ""}, nil
-	case w.PermissionAllowedOnce:
+	case domperm.PermissionAllowedOnce:
 		run := x.snapshotRun()
 		reserved, created, err := service.ConsumeAllowance(ctx, decided.ID, run, x.step.ID, x.attemptSnapshot().ID, request.ToolCallID)
 		if err != nil {
@@ -170,9 +172,9 @@ func (x *stepRuntime) awaitNativeDecision(ctx context.Context, service *project.
 		x.mu.Unlock()
 		return model.NativePermissionDecision{Allow: true, Scope: model.NativeScopeOnce, ResourceScope: scope,
 			AcknowledgedRisk: decided.Risk != ""}, nil
-	case w.PermissionDenied:
+	case domperm.PermissionDenied:
 		return model.NativePermissionDecision{Allow: false, Scope: model.NativeScopeDeny, Reason: "the user denied this operation"}, nil
-	case w.PermissionExpired:
+	case domperm.PermissionExpired:
 		return model.NativePermissionDecision{Allow: false, Scope: model.NativeScopeDeny, Reason: "permission mode changed; the request must be re-evaluated"}, nil
 	default:
 		return model.NativePermissionDecision{Allow: false, Scope: model.NativeScopeDeny, Reason: "the request is no longer actionable"}, nil
@@ -283,7 +285,7 @@ func nativeAccessName(action, _ string) string {
 
 // snapshotRun re-reads the live run so the callback never authorizes against a
 // stale in-memory copy (status, epoch and task revision can change meanwhile).
-func (x *stepRuntime) snapshotRun() w.Run {
+func (x *stepRuntime) snapshotRun() domexec.Run {
 	run := x.run
 	if x.engine == nil || x.engine.Store == nil {
 		return run
@@ -329,14 +331,14 @@ func (x *stepRuntime) settleNativeAdmission(callID, status string) {
 	if id == "" {
 		return
 	}
-	settled := w.AdmissionCompleted
+	settled := domperm.AdmissionCompleted
 	switch status {
 	case "denied", "canceled":
-		settled = w.AdmissionFailed
+		settled = domperm.AdmissionFailed
 	case "failed", "error":
-		settled = w.AdmissionFailed
+		settled = domperm.AdmissionFailed
 	case "unknown":
-		settled = w.AdmissionUnknown
+		settled = domperm.AdmissionUnknown
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(x.baseContext()), 5*time.Second)
 	defer cancel()

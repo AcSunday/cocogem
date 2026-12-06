@@ -11,11 +11,16 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/skill"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
 	builtinassets "github.com/AcSunday/cocogem/skills"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -37,7 +42,7 @@ func TestCollaborationTools(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			run := w.Run{Agents: make([]w.Agent, tt.members), Workspace: w.Workspace{SkillIDs: tt.skillIDs}}
+			run := domexec.Run{Agents: make([]domws.Agent, tt.members), Workspace: domws.Workspace{SkillIDs: tt.skillIDs}}
 			defs := collaborationTools(run, tt.hasHistory)
 			names := []string{}
 			for _, def := range defs {
@@ -48,7 +53,7 @@ func TestCollaborationTools(t *testing.T) {
 			}
 		})
 	}
-	defs := collaborationTools(w.Run{Agents: make([]w.Agent, 2)}, true)
+	defs := collaborationTools(domexec.Run{Agents: make([]domws.Agent, 2)}, true)
 	for _, def := range defs {
 		t.Run("schema/"+def.Name, func(t *testing.T) {
 			t.Parallel()
@@ -56,15 +61,15 @@ func TestCollaborationTools(t *testing.T) {
 			var valid map[string]any
 			switch def.Name {
 			case "read_context":
-				valid = map[string]any{"kind": "artifact", "id": w.NewID(), "version": 1}
+				valid = map[string]any{"kind": "artifact", "id": domid.NewID(), "version": 1}
 			case "list_history":
 				valid = map[string]any{"limit": 10, "query": "budget"}
 			case "read_skill":
 				valid = map[string]any{"skill_id": "task-handoff"}
 			case "handoff_task":
-				valid = map[string]any{"request_id": "research-1", "target_agent_id": w.NewID(), "task": "Compare the allowed sources", "role": "researcher"}
+				valid = map[string]any{"request_id": "research-1", "target_agent_id": domid.NewID(), "task": "Compare the allowed sources", "role": "researcher"}
 			case "get_task":
-				valid = map[string]any{"task_id": w.NewID()}
+				valid = map[string]any{"task_id": domid.NewID()}
 			case "list_sources":
 				valid = map[string]any{}
 			}
@@ -128,7 +133,7 @@ func TestReadSkillUsesSnapshotAndRecordsReceipt(t *testing.T) {
 	}
 	for _, tt := range []struct {
 		name string
-		run  w.Run
+		run  domexec.Run
 		raw  json.RawMessage
 	}{
 		{name: "disabled by snapshot", run: run, raw: collaborationJSON(t, map[string]any{"skill_id": "independent-review"})},
@@ -233,8 +238,8 @@ func TestSubmitHandoffRetryPreservesReceiptAfterRevocationAndBudget(t *testing.T
 				return err
 			}
 		}
-		for i := 1; i < w.DefaultBudgetPolicy().MaxHandoffs; i++ {
-			if err := tx.SaveStep(w.Step{ID: w.NewID(), RunID: run.ID, Status: "succeeded", Kind: "handoff", AgentID: in.TargetAgentID, RequestID: fmt.Sprintf("old-%d", i)}); err != nil {
+		for i := 1; i < domtask.DefaultBudgetPolicy().MaxHandoffs; i++ {
+			if err := tx.SaveStep(domexec.Step{ID: domid.NewID(), RunID: run.ID, Status: "succeeded", Kind: "handoff", AgentID: in.TargetAgentID, RequestID: fmt.Sprintf("old-%d", i)}); err != nil {
 				return err
 			}
 		}
@@ -264,34 +269,40 @@ func TestSubmitHandoffRejectsInvalidTargetsAndInput(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name   string
-		mutate func(*testing.T, *Engine, *w.Run, *w.Step, *handoffInput)
+		mutate func(*testing.T, *Engine, *domexec.Run, *domexec.Step, *handoffInput)
 	}{
-		{name: "unknown target", mutate: func(_ *testing.T, _ *Engine, _ *w.Run, _ *w.Step, in *handoffInput) { in.TargetAgentID = w.NewID() }},
-		{name: "self target", mutate: func(_ *testing.T, _ *Engine, _ *w.Run, sender *w.Step, in *handoffInput) {
+		{name: "unknown target", mutate: func(_ *testing.T, _ *Engine, _ *domexec.Run, _ *domexec.Step, in *handoffInput) {
+			in.TargetAgentID = domid.NewID()
+		}},
+		{name: "self target", mutate: func(_ *testing.T, _ *Engine, _ *domexec.Run, sender *domexec.Step, in *handoffInput) {
 			in.TargetAgentID = sender.AgentID
 		}},
-		{name: "display name instead of ID", mutate: func(_ *testing.T, _ *Engine, run *w.Run, _ *w.Step, in *handoffInput) {
+		{name: "display name instead of ID", mutate: func(_ *testing.T, _ *Engine, run *domexec.Run, _ *domexec.Step, in *handoffInput) {
 			in.TargetAgentID = run.Agents[1].DisplayName
 		}},
-		{name: "disabled in snapshot", mutate: func(_ *testing.T, _ *Engine, run *w.Run, _ *w.Step, _ *handoffInput) { run.Agents[1].Disabled = true }},
-		{name: "workspace member outside run roster", mutate: func(t *testing.T, e *Engine, run *w.Run, _ *w.Step, in *handoffInput) {
+		{name: "disabled in snapshot", mutate: func(_ *testing.T, _ *Engine, run *domexec.Run, _ *domexec.Step, _ *handoffInput) {
+			run.Agents[1].Disabled = true
+		}},
+		{name: "workspace member outside run roster", mutate: func(t *testing.T, e *Engine, run *domexec.Run, _ *domexec.Step, in *handoffInput) {
 			outside := run.Agents[2]
 			run.Agents = run.Agents[:2]
 			in.TargetAgentID = outside.ID
 		}},
-		{name: "empty request ID", mutate: func(_ *testing.T, _ *Engine, _ *w.Run, _ *w.Step, in *handoffInput) { in.RequestID = " " }},
-		{name: "oversized request ID", mutate: func(_ *testing.T, _ *Engine, _ *w.Run, _ *w.Step, in *handoffInput) {
+		{name: "empty request ID", mutate: func(_ *testing.T, _ *Engine, _ *domexec.Run, _ *domexec.Step, in *handoffInput) { in.RequestID = " " }},
+		{name: "oversized request ID", mutate: func(_ *testing.T, _ *Engine, _ *domexec.Run, _ *domexec.Step, in *handoffInput) {
 			in.RequestID = strings.Repeat("r", 101)
 		}},
-		{name: "empty task", mutate: func(_ *testing.T, _ *Engine, _ *w.Run, _ *w.Step, in *handoffInput) { in.Task = "\n " }},
-		{name: "oversized task", mutate: func(_ *testing.T, _ *Engine, _ *w.Run, _ *w.Step, in *handoffInput) {
+		{name: "empty task", mutate: func(_ *testing.T, _ *Engine, _ *domexec.Run, _ *domexec.Step, in *handoffInput) { in.Task = "\n " }},
+		{name: "oversized task", mutate: func(_ *testing.T, _ *Engine, _ *domexec.Run, _ *domexec.Step, in *handoffInput) {
 			in.Task = strings.Repeat("t", 6001)
 		}},
-		{name: "unknown role", mutate: func(_ *testing.T, _ *Engine, _ *w.Run, _ *w.Step, in *handoffInput) { in.Role = "administrator" }},
-		{name: "canceled run", mutate: func(t *testing.T, e *Engine, run *w.Run, _ *w.Step, _ *handoffInput) {
+		{name: "unknown role", mutate: func(_ *testing.T, _ *Engine, _ *domexec.Run, _ *domexec.Step, in *handoffInput) {
+			in.Role = "administrator"
+		}},
+		{name: "canceled run", mutate: func(t *testing.T, e *Engine, run *domexec.Run, _ *domexec.Step, _ *handoffInput) {
 			collaborationWrite(t, e.Store, func(tx *store.Tx) error { copy := *run; copy.Status = "canceling"; return tx.SaveRun(copy) })
 		}},
-		{name: "sender no longer running", mutate: func(t *testing.T, e *Engine, _ *w.Run, sender *w.Step, _ *handoffInput) {
+		{name: "sender no longer running", mutate: func(t *testing.T, e *Engine, _ *domexec.Run, sender *domexec.Step, _ *handoffInput) {
 			collaborationWrite(t, e.Store, func(tx *store.Tx) error { copy := *sender; copy.Status = "succeeded"; return tx.SaveStep(copy) })
 		}},
 	} {
@@ -325,17 +336,13 @@ func TestSubmitHandoffRechecksCurrentGrants(t *testing.T) {
 				}
 				collaborationWrite(t, e.Store, func(tx *store.Tx) error {
 					switch change {
-					case "profile disabled", "global tool revoked":
+					case "profile disabled":
 						current, err := tx.Agent(id)
 						if err != nil {
 							return err
 						}
 						current.Revision++
-						if change == "profile disabled" {
-							current.Disabled = true
-						} else {
-							current.Tools = []string{"read_source"}
-						}
+						current.Disabled = true
 						return tx.SaveAgent(current)
 					case "membership removed":
 						return tx.DeleteMember(run.WorkspaceID, id)
@@ -345,11 +352,7 @@ func TestSubmitHandoffRechecksCurrentGrants(t *testing.T) {
 							return err
 						}
 						member.Revision++
-						if change == "membership disabled" {
-							member.Enabled = false
-						} else {
-							member.Tools = []string{"read_source"}
-						}
+						member.Enabled = false
 						return tx.SaveMember(member)
 					}
 				})
@@ -369,22 +372,22 @@ func TestSubmitHandoffRequiresExactCommittedReferences(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name string
-		refs func(w.Message, w.Source, w.Artifact) []string
+		refs func(domconv.Message, domconv.Source, domconv.Artifact) []string
 		bad  bool
 	}{
-		{name: "committed message", refs: func(m w.Message, _ w.Source, _ w.Artifact) []string { return []string{m.ID} }},
-		{name: "captured source", refs: func(_ w.Message, s w.Source, _ w.Artifact) []string { return []string{s.ID} }},
-		{name: "exact artifact version", refs: func(_ w.Message, _ w.Source, a w.Artifact) []string {
+		{name: "committed message", refs: func(m domconv.Message, _ domconv.Source, _ domconv.Artifact) []string { return []string{m.ID} }},
+		{name: "captured source", refs: func(_ domconv.Message, s domconv.Source, _ domconv.Artifact) []string { return []string{s.ID} }},
+		{name: "exact artifact version", refs: func(_ domconv.Message, _ domconv.Source, a domconv.Artifact) []string {
 			return []string{fmt.Sprintf("%s@%d", a.ID, a.Version)}
 		}},
-		{name: "unknown reference", bad: true, refs: func(w.Message, w.Source, w.Artifact) []string { return []string{w.NewID()} }},
-		{name: "artifact without version", bad: true, refs: func(_ w.Message, _ w.Source, a w.Artifact) []string { return []string{a.ID} }},
-		{name: "wrong artifact version", bad: true, refs: func(_ w.Message, _ w.Source, a w.Artifact) []string {
+		{name: "unknown reference", bad: true, refs: func(domconv.Message, domconv.Source, domconv.Artifact) []string { return []string{domid.NewID()} }},
+		{name: "artifact without version", bad: true, refs: func(_ domconv.Message, _ domconv.Source, a domconv.Artifact) []string { return []string{a.ID} }},
+		{name: "wrong artifact version", bad: true, refs: func(_ domconv.Message, _ domconv.Source, a domconv.Artifact) []string {
 			return []string{fmt.Sprintf("%s@%d", a.ID, a.Version+1)}
 		}},
-		{name: "empty reference", bad: true, refs: func(w.Message, w.Source, w.Artifact) []string { return []string{""} }},
-		{name: "duplicate reference", bad: true, refs: func(m w.Message, _ w.Source, _ w.Artifact) []string { return []string{m.ID, m.ID} }},
-		{name: "too many references", bad: true, refs: func(m w.Message, _ w.Source, _ w.Artifact) []string {
+		{name: "empty reference", bad: true, refs: func(domconv.Message, domconv.Source, domconv.Artifact) []string { return []string{""} }},
+		{name: "duplicate reference", bad: true, refs: func(m domconv.Message, _ domconv.Source, _ domconv.Artifact) []string { return []string{m.ID, m.ID} }},
+		{name: "too many references", bad: true, refs: func(m domconv.Message, _ domconv.Source, _ domconv.Artifact) []string {
 			out := make([]string, 13)
 			for i := range out {
 				out[i] = m.ID
@@ -494,7 +497,7 @@ func TestSubmitHandoffReusesContinuationAcrossManySteps(t *testing.T) {
 			return err
 		}
 		for len(steps) < 40 {
-			step := w.Step{ID: w.NewID(), RunID: run.ID, Status: "succeeded", AgentID: run.Agents[1].ID}
+			step := domexec.Step{ID: domid.NewID(), RunID: run.ID, Status: "succeeded", AgentID: run.Agents[1].ID}
 			if err := tx.SaveStep(step); err != nil {
 				return err
 			}
@@ -512,7 +515,7 @@ func intPtr(v int) *int { return &v }
 
 func TestSubmitHandoffEnforcesBudgets(t *testing.T) {
 	t.Parallel()
-	defaultHandoffs := w.DefaultBudgetPolicy().MaxHandoffs
+	defaultHandoffs := domtask.DefaultBudgetPolicy().MaxHandoffs
 	for _, tt := range []struct {
 		name        string
 		maxHandoffs *int
@@ -533,7 +536,7 @@ func TestSubmitHandoffEnforcesBudgets(t *testing.T) {
 			sender.Depth = tt.depth
 			collaborationWrite(t, e.Store, func(tx *store.Tx) error {
 				if tt.maxHandoffs != nil {
-					p := w.DefaultBudgetPolicy()
+					p := domtask.DefaultBudgetPolicy()
 					p.MaxHandoffs = *tt.maxHandoffs
 					run.CollaborationPolicy = &p
 					if err := tx.SaveRun(run); err != nil {
@@ -544,7 +547,7 @@ func TestSubmitHandoffEnforcesBudgets(t *testing.T) {
 					return err
 				}
 				for i := 0; i < tt.handoffs; i++ {
-					if err := tx.SaveStep(w.Step{ID: w.NewID(), RunID: run.ID, Status: "succeeded", Kind: "handoff", AgentID: run.Agents[1].ID, RequestID: fmt.Sprintf("old-%d", i)}); err != nil {
+					if err := tx.SaveStep(domexec.Step{ID: domid.NewID(), RunID: run.ID, Status: "succeeded", Kind: "handoff", AgentID: run.Agents[1].ID, RequestID: fmt.Sprintf("old-%d", i)}); err != nil {
 						return err
 					}
 				}
@@ -553,7 +556,7 @@ func TestSubmitHandoffEnforcesBudgets(t *testing.T) {
 					return err
 				}
 				for len(steps) < tt.stepCount {
-					step := w.Step{ID: w.NewID(), RunID: run.ID, Status: "succeeded", AgentID: run.Agents[1].ID}
+					step := domexec.Step{ID: domid.NewID(), RunID: run.ID, Status: "succeeded", AgentID: run.Agents[1].ID}
 					if err := tx.SaveStep(step); err != nil {
 						return err
 					}
@@ -627,14 +630,6 @@ func TestCollaborationContextReportsCurrentAvailabilityAndGrants(t *testing.T) {
 	run.CoordinatorID = sender.AgentID
 	run.Agents[1].Capabilities = []string{"source-verification"}
 	collaborationWrite(t, e.Store, func(tx *store.Tx) error {
-		member, err := tx.Member(run.WorkspaceID, run.Agents[1].ID)
-		if err != nil {
-			return err
-		}
-		member.Tools = []string{"read_source"}
-		if err := tx.SaveMember(member); err != nil {
-			return err
-		}
 		return tx.DeleteMember(run.WorkspaceID, run.Agents[2].ID)
 	})
 	text, err := e.collaborationContext(t.Context(), run, sender)
@@ -650,7 +645,7 @@ func TestCollaborationContextReportsCurrentAvailabilityAndGrants(t *testing.T) {
 			Tools        []string `json:"tools"`
 			Capabilities []string `json:"capabilities"`
 		} `json:"members"`
-		Tasks []w.Step `json:"tasks"`
+		Tasks []domexec.Step `json:"tasks"`
 	}
 	start := strings.Index(text, "{")
 	if start < 0 {
@@ -684,9 +679,9 @@ func TestGetTaskIsRunScopedAndReturnsCommittedOutputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	var result struct {
-		Task      w.Step       `json:"task"`
-		Messages  []w.Message  `json:"messages"`
-		Artifacts []w.Artifact `json:"artifacts"`
+		Task      domexec.Step       `json:"task"`
+		Messages  []domconv.Message  `json:"messages"`
+		Artifacts []domconv.Artifact `json:"artifacts"`
 	}
 	if err := json.Unmarshal([]byte(response), &result); err != nil {
 		t.Fatal(err)
@@ -696,7 +691,7 @@ func TestGetTaskIsRunScopedAndReturnsCommittedOutputs(t *testing.T) {
 	}
 	other := seedRun(t, e.Store)
 	foreign := collaborationSteps(t, e.Store, other.ID)[0]
-	for _, id := range []string{foreign.ID, w.NewID()} {
+	for _, id := range []string{foreign.ID, domid.NewID()} {
 		if response, err := e.getTask(t.Context(), run, collaborationJSON(t, map[string]any{"task_id": id})); err == nil || response != "" {
 			t.Fatalf("out-of-run task returned %q, %v", response, err)
 		}
@@ -707,14 +702,14 @@ func TestHandoffDeliversExactHistoricalInputs(t *testing.T) {
 	t.Parallel()
 	e, run, sender := collaborationFixture(t)
 	oldRun := run
-	oldRun.ID, oldRun.Status = w.NewID(), "succeeded"
-	oldStep := w.Step{ID: w.NewID(), RunID: oldRun.ID, AgentID: sender.AgentID, Status: "succeeded"}
-	m := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: oldRun.ID, StepID: oldStep.ID, AgentID: sender.AgentID, Role: "assistant", Status: "completed", Content: "historical-exact-message"}
-	a := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: oldRun.ID, StepID: oldStep.ID, Type: "note", Title: "Old finding", Body: "historical-exact-artifact-v1"}
+	oldRun.ID, oldRun.Status = domid.NewID(), "succeeded"
+	oldStep := domexec.Step{ID: domid.NewID(), RunID: oldRun.ID, AgentID: sender.AgentID, Status: "succeeded"}
+	m := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: oldRun.ID, StepID: oldStep.ID, AgentID: sender.AgentID, Role: "assistant", Status: "completed", Content: "historical-exact-message"}
+	a := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: oldRun.ID, StepID: oldStep.ID, Type: "note", Title: "Old finding", Body: "historical-exact-artifact-v1"}
 	newer := a
 	newer.Version, newer.Body = 2, "do-not-substitute-newer-artifact-v2"
 	collaborationWrite(t, e.Store, func(tx *store.Tx) error {
-		if err := tx.InsertRun(oldRun, w.NewID(), "history"); err != nil {
+		if err := tx.InsertRun(oldRun, domid.NewID(), "history"); err != nil {
 			return err
 		}
 		if err := tx.SaveStep(oldStep); err != nil {
@@ -773,7 +768,7 @@ func TestGetTaskTracksOwnNestedFinalState(t *testing.T) {
 		if err := tx.SaveStep(worker); err != nil {
 			return err
 		}
-		return tx.SaveMessage(w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: worker.ID, AgentID: worker.AgentID, Status: "completed", Content: "Only a submission acknowledgement"})
+		return tx.SaveMessage(domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: worker.ID, AgentID: worker.AgentID, Status: "completed", Content: "Only a submission acknowledgement"})
 	})
 	for _, status := range []string{"pending", "running", "failed", "succeeded"} {
 		t.Run(status, func(t *testing.T) {
@@ -788,7 +783,7 @@ func TestGetTaskTracksOwnNestedFinalState(t *testing.T) {
 					return err
 				}
 				if status == "succeeded" {
-					return tx.SaveMessage(w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: final.ID, AgentID: final.AgentID, Status: "completed", Content: "Final nested result"})
+					return tx.SaveMessage(domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: final.ID, AgentID: final.AgentID, Status: "completed", Content: "Final nested result"})
 				}
 				return nil
 			})
@@ -797,10 +792,10 @@ func TestGetTaskTracksOwnNestedFinalState(t *testing.T) {
 				t.Fatal(err)
 			}
 			var result struct {
-				Task     w.Step      `json:"task"`
-				Status   string      `json:"status"`
-				Final    w.Step      `json:"final_step"`
-				Messages []w.Message `json:"messages"`
+				Task     domexec.Step      `json:"task"`
+				Status   string            `json:"status"`
+				Final    domexec.Step      `json:"final_step"`
+				Messages []domconv.Message `json:"messages"`
 			}
 			if err := json.Unmarshal([]byte(response), &result); err != nil {
 				t.Fatal(err)
@@ -823,11 +818,11 @@ func TestGetTaskBoundsWholeResponseIncludingFindings(t *testing.T) {
 	t.Parallel()
 	e, run, sender := collaborationFixture(t)
 	sender.Instruction = strings.Repeat("t", 6000)
-	findings := []w.Finding{}
+	findings := []domconv.Finding{}
 	for i := 0; i < 50; i++ {
-		findings = append(findings, w.Finding{Title: fmt.Sprintf("Finding %d", i), Detail: strings.Repeat("d", 950), Status: "insufficient_evidence", SourceIDs: []string{}})
+		findings = append(findings, domconv.Finding{Title: fmt.Sprintf("Finding %d", i), Detail: strings.Repeat("d", 950), Status: "insufficient_evidence", SourceIDs: []string{}})
 	}
-	a := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: sender.ID, Type: "note", Title: "Large valid report", Body: strings.Repeat("b", 6000), Findings: findings, SourceIDs: []string{}, Limitations: []string{}}
+	a := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: sender.ID, Type: "note", Title: "Large valid report", Body: strings.Repeat("b", 6000), Findings: findings, SourceIDs: []string{}, Limitations: []string{}}
 	publication := collaborationJSON(t, map[string]any{"type": a.Type, "title": a.Title, "body": a.Body, "findings": a.Findings, "source_ids": a.SourceIDs, "limitations": a.Limitations})
 	if len(publication) > 65536 {
 		t.Fatalf("fixture exceeds accepted tool input budget: %d", len(publication))
@@ -839,7 +834,7 @@ func TestGetTaskBoundsWholeResponseIncludingFindings(t *testing.T) {
 		if err := tx.SaveStep(sender); err != nil {
 			return err
 		}
-		if err := tx.SaveMessage(w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: sender.ID, AgentID: sender.AgentID, Status: "completed", Content: strings.Repeat("m", 20000)}); err != nil {
+		if err := tx.SaveMessage(domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: sender.ID, AgentID: sender.AgentID, Status: "completed", Content: strings.Repeat("m", 20000)}); err != nil {
 			return err
 		}
 		return tx.SaveArtifact(a)
@@ -982,14 +977,14 @@ func TestNestedReturnFailureIsDeliveredToOuterCaller(t *testing.T) {
 		if err := json.NewDecoder(strings.NewReader(text[start:])).Decode(&roster); err != nil {
 			return model.Response{}, err
 		}
-		var steps []w.Step
+		var steps []domexec.Step
 		if err := s.Read(ctx, func(tx *store.Tx) error { var err error; steps, err = tx.Steps(run.ID); return err }); err != nil {
 			return model.Response{}, err
 		}
 		step := collaborationStep(t, steps, roster.CurrentStepID)
 		call := func(target, task string) (model.Response, error) {
 			in := handoffInput{RequestID: task, TargetAgentID: target, Task: task, Role: "member"}
-			return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: w.NewID(), Name: "handoff_task", Input: collaborationJSON(t, in)}}}, nil
+			return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: domid.NewID(), Name: "handoff_task", Input: collaborationJSON(t, in)}}}, nil
 		}
 		switch {
 		case step.Kind == "":
@@ -1049,7 +1044,7 @@ func TestRestartInterruptsDynamicChildrenAndContinuations(t *testing.T) {
 	receipt := submitCollaboration(t, &e, run, sender, handoffInput{RequestID: "before-restart", TargetAgentID: run.Agents[1].ID, Task: "Read sources", Role: "member"})
 	worker := collaborationStep(t, collaborationSteps(t, s, run.ID), receipt.TaskID)
 	worker.Status = "running"
-	partial := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: worker.ID, AgentID: worker.AgentID, Status: "processing", Content: "Preserved partial result"}
+	partial := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: worker.ID, AgentID: worker.AgentID, Status: "processing", Content: "Preserved partial result"}
 	collaborationWrite(t, s, func(tx *store.Tx) error {
 		sender.Status = "succeeded"
 		if err := tx.SaveStep(sender); err != nil {
@@ -1058,7 +1053,7 @@ func TestRestartInterruptsDynamicChildrenAndContinuations(t *testing.T) {
 		if err := tx.SaveStep(worker); err != nil {
 			return err
 		}
-		if err := tx.SaveAttempt(w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: worker.ID, Number: 1, Status: "running", Reason: "initial", StartedAt: w.Now(), Process: &w.ProcessRef{PID: 999999, PGID: 999999, Start: "Mon Jan  1 00:00:00 2001"}}); err != nil {
+		if err := tx.SaveAttempt(domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: worker.ID, Number: 1, Status: "running", Reason: "initial", StartedAt: domid.Now(), Process: &domexec.ProcessRef{PID: 999999, PGID: 999999, Start: "Mon Jan  1 00:00:00 2001"}}); err != nil {
 			return err
 		}
 		return tx.SaveMessage(partial)
@@ -1180,7 +1175,7 @@ func TestIndependentReviewRejectsTheTargetsOwnReferences(t *testing.T) {
 	}
 }
 
-func collaborationFixture(t *testing.T) (*Engine, w.Run, w.Step) {
+func collaborationFixture(t *testing.T) (*Engine, domexec.Run, domexec.Step) {
 	t.Helper()
 	s, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {
@@ -1192,9 +1187,9 @@ func collaborationFixture(t *testing.T) (*Engine, w.Run, w.Step) {
 		}
 	})
 	run := seedRun(t, s)
-	run.Input = w.RunInput{Message: "Compare the available evidence", Targets: []string{run.Agents[0].ID}}
+	run.Input = domexec.RunInput{Message: "Compare the available evidence", Targets: []string{run.Agents[0].ID}}
 	run.Status = "running"
-	var sender w.Step
+	var sender domexec.Step
 	collaborationWrite(t, s, func(tx *store.Tx) error {
 		if err := tx.SaveRun(run); err != nil {
 			return err
@@ -1210,7 +1205,7 @@ func collaborationFixture(t *testing.T) (*Engine, w.Run, w.Step) {
 	return &Engine{Store: s, AllowedModels: []string{"test"}}, run, sender
 }
 
-func collaborationEvidence(t *testing.T, s *store.Store, run w.Run, authorID string) (w.Message, w.Source, w.Artifact) {
+func collaborationEvidence(t *testing.T, s *store.Store, run domexec.Run, authorID string) (domconv.Message, domconv.Source, domconv.Artifact) {
 	t.Helper()
 	stepID := ""
 	for _, step := range collaborationSteps(t, s, run.ID) {
@@ -1222,17 +1217,17 @@ func collaborationEvidence(t *testing.T, s *store.Store, run w.Run, authorID str
 	if stepID == "" {
 		// One addressed member per run means a seeded run may have no step for the
 		// author under test; give the author a completed step of its own.
-		author := w.Agent{ID: authorID}
-		if index := slices.IndexFunc(run.Agents, func(a w.Agent) bool { return a.ID == authorID }); index >= 0 {
+		author := domws.Agent{ID: authorID}
+		if index := slices.IndexFunc(run.Agents, func(a domws.Agent) bool { return a.ID == authorID }); index >= 0 {
 			author = run.Agents[index]
 		}
-		stepID = w.NewID()
-		created := w.Step{ID: stepID, RunID: run.ID, AgentID: authorID, AgentName: author.DisplayName, Role: "responder", Instruction: "produce evidence", Status: "succeeded"}
+		stepID = domid.NewID()
+		created := domexec.Step{ID: stepID, RunID: run.ID, AgentID: authorID, AgentName: author.DisplayName, Role: "responder", Instruction: "produce evidence", Status: "succeeded"}
 		collaborationWrite(t, s, func(tx *store.Tx) error { return tx.SaveStep(created) })
 	}
-	m := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: stepID, AgentID: authorID, Role: "assistant", Content: "Evidence-based finding", Status: "completed"}
-	source := w.Source{ID: w.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "web", Content: "Captured evidence"}
-	a := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: stepID, Type: "note", Title: "Finding", Body: "Evidence-based finding"}
+	m := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: stepID, AgentID: authorID, Role: "assistant", Content: "Evidence-based finding", Status: "completed"}
+	source := domconv.Source{ID: domid.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "web", Content: "Captured evidence"}
+	a := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: stepID, Type: "note", Title: "Finding", Body: "Evidence-based finding"}
 	collaborationWrite(t, s, func(tx *store.Tx) error {
 		if err := tx.SaveMessage(m); err != nil {
 			return err
@@ -1245,7 +1240,7 @@ func collaborationEvidence(t *testing.T, s *store.Store, run w.Run, authorID str
 	return m, source, a
 }
 
-func submitCollaboration(t *testing.T, e *Engine, run w.Run, sender w.Step, in handoffInput) collaborationReceipt {
+func submitCollaboration(t *testing.T, e *Engine, run domexec.Run, sender domexec.Step, in handoffInput) collaborationReceipt {
 	t.Helper()
 	response, err := e.submitHandoff(t.Context(), run, sender, collaborationJSON(t, in))
 	if err != nil {
@@ -1277,16 +1272,16 @@ func collaborationWrite(t *testing.T, s *store.Store, fn func(*store.Tx) error) 
 	}
 }
 
-func collaborationSteps(t *testing.T, s *store.Store, runID string) []w.Step {
+func collaborationSteps(t *testing.T, s *store.Store, runID string) []domexec.Step {
 	t.Helper()
-	var result []w.Step
+	var result []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; result, err = tx.Steps(runID); return err }); err != nil {
 		t.Fatal(err)
 	}
 	return result
 }
 
-func collaborationStep(t *testing.T, steps []w.Step, id string) w.Step {
+func collaborationStep(t *testing.T, steps []domexec.Step, id string) domexec.Step {
 	t.Helper()
 	for _, step := range steps {
 		if step.ID == id {
@@ -1294,12 +1289,12 @@ func collaborationStep(t *testing.T, steps []w.Step, id string) w.Step {
 		}
 	}
 	t.Fatalf("step %s missing", id)
-	return w.Step{}
+	return domexec.Step{}
 }
 
-func collaborationEvents(t *testing.T, s *store.Store, runID string) []w.Event {
+func collaborationEvents(t *testing.T, s *store.Store, runID string) []domconv.Event {
 	t.Helper()
-	var result []w.Event
+	var result []domconv.Event
 	if err := s.Read(context.Background(), func(tx *store.Tx) error { var err error; result, err = tx.Events(runID, 0); return err }); err != nil {
 		t.Fatal(err)
 	}

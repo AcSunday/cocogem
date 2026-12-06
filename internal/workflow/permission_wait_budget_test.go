@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 // shortToolBudget is the test counterpart of the native bridge's pausable
@@ -86,7 +86,7 @@ func decideOldestAfter(j *hostApprovalJourney, delay time.Duration) <-chan error
 	go func() {
 		deadline := time.Now().Add(15 * time.Second)
 		for time.Now().Before(deadline) {
-			var pending []w.ToolPermissionRequest
+			var pending []domperm.ToolPermissionRequest
 			_ = j.db.Read(context.Background(), func(tx *store.Tx) error {
 				var err error
 				pending, err = tx.PendingPreApprovalsOrRequests(j.run.ThreadID)
@@ -99,7 +99,7 @@ func decideOldestAfter(j *hostApprovalJourney, delay time.Duration) <-chan error
 			request := pending[0]
 			time.Sleep(delay)
 			_, err := j.service.DecidePermissionRequest(context.Background(), request.ID, request.Revision, project.DecisionInput{
-				Decision: w.DecisionAllowOnce, RequestID: "budget-decision-" + request.ID[:8],
+				Decision: domperm.DecisionAllowOnce, RequestID: "budget-decision-" + request.ID[:8],
 			})
 			done <- err
 			return
@@ -182,7 +182,7 @@ func TestNativePermissionWaitOutlivesTheHostToolDeadline(t *testing.T) {
 	}
 	decision, err := j.runtime.nativeAuthorizer()(budget.ctx, model.NativePermissionRequest{
 		CallID: "deadline-native", Name: "Write", Input: input, Resource: j.outside,
-		Origin: w.OriginNative, Adapter: "fixture", Action: "write",
+		Origin: domperm.OriginNative, Adapter: "fixture", Action: "write",
 	})
 	if err != nil {
 		t.Fatalf("a human wait longer than the native call budget ended the callback: %v", err)

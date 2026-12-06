@@ -2,15 +2,18 @@ package main
 
 import (
 	"encoding/json"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/httpapi"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
 	"os"
 	"reflect"
 	"testing"
 )
 
 func TestWireSchemaMatchesRunFields(t *testing.T) {
-	s := schema(reflect.TypeFor[w.Run]())
+	s := schema(reflect.TypeFor[domexec.Run]())
 	props := s["properties"].(map[string]any)
 	for _, name := range []string{"id", "workspace_id", "thread_id", "input", "status"} {
 		if _, ok := props[name]; !ok {
@@ -27,7 +30,7 @@ func TestWireSchemaMatchesRunFields(t *testing.T) {
 }
 
 func TestSchemasExcludeRemovedMode(t *testing.T) {
-	for _, typ := range []reflect.Type{reflect.TypeFor[w.Run](), reflect.TypeFor[w.Artifact](), reflect.TypeFor[httpapi.SystemInfo]()} {
+	for _, typ := range []reflect.Type{reflect.TypeFor[domexec.Run](), reflect.TypeFor[domconv.Artifact](), reflect.TypeFor[httpapi.SystemInfo]()} {
 		if _, exists := schema(typ)["properties"].(map[string]any)["demo"]; exists {
 			t.Fatalf("%s still exposes the removed mode", typ.Name())
 		}
@@ -35,7 +38,7 @@ func TestSchemasExcludeRemovedMode(t *testing.T) {
 }
 
 func TestWorkspaceContractExcludesConfirmation(t *testing.T) {
-	for _, typ := range []reflect.Type{reflect.TypeFor[w.Workspace](), reflect.TypeFor[httpapi.WorkspaceInput]()} {
+	for _, typ := range []reflect.Type{reflect.TypeFor[domws.Workspace](), reflect.TypeFor[httpapi.WorkspaceInput]()} {
 		if _, exists := schema(typ)["properties"].(map[string]any)["consent_version"]; exists {
 			t.Fatalf("%s still requires retired confirmation", typ.Name())
 		}
@@ -92,19 +95,19 @@ func TestOpenAPIDeclaresBoundedHistoryReads(t *testing.T) {
 			t.Fatalf("%s errors are not JSON", name)
 		}
 	}
-	run := schema(reflect.TypeFor[w.Run]())["properties"].(map[string]any)
+	run := schema(reflect.TypeFor[domexec.Run]())["properties"].(map[string]any)
 	for _, name := range []string{"execution_policy", "started_at", "deadline_at", "policy_adopted_at"} {
 		if _, ok := run[name]; !ok {
 			t.Fatalf("Run schema is missing %s", name)
 		}
 	}
-	attempt := schema(reflect.TypeFor[w.Attempt]())["properties"].(map[string]any)
+	attempt := schema(reflect.TypeFor[domexec.Attempt]())["properties"].(map[string]any)
 	for _, name := range []string{"failure_kind", "usage_known", "input_tokens", "output_tokens"} {
 		if _, ok := attempt[name]; !ok {
 			t.Fatalf("Attempt schema is missing %s", name)
 		}
 	}
-	message := schema(reflect.TypeFor[w.Message]())["properties"].(map[string]any)
+	message := schema(reflect.TypeFor[domconv.Message]())["properties"].(map[string]any)
 	for _, name := range []string{"content_format", "content_bytes", "content_truncated"} {
 		if _, ok := message[name]; !ok {
 			t.Fatalf("Message schema is missing %s", name)

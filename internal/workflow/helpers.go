@@ -2,10 +2,9 @@ package workflow
 
 import (
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"strings"
 	"unicode/utf8"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // shortTaskResult bounds a committed body for an inline preview. It keeps both
@@ -80,7 +79,7 @@ func floatValue(value any) float64 {
 
 // sourceIDs snapshots the exact source authority an attempt was dispatched
 // with; later sibling captures cannot enter its plan or checkpoint.
-func sourceIDs(sources []w.Source) []string {
+func sourceIDs(sources []domconv.Source) []string {
 	ids := make([]string, 0, len(sources))
 	for _, source := range sources {
 		ids = append(ids, source.ID)

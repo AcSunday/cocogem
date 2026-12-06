@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"io"
 	"path/filepath"
 	"regexp"
@@ -18,15 +19,15 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// AdaptDocument extracts readable text from the document families the host can
+	// understand. It is deliberately a dispatch over formats, not one special case
+	// per extension: OOXML covers DOCX/XLSX/PPTX through one bounded ZIP/XML path,
+	// PDF/CSV/HTML have native parsers, and legacy formats use a host converter
+	// when one is available. Unknown UTF-8 files remain the caller's text fallback.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 )
 
-// AdaptDocument extracts readable text from the document families the host can
-// understand. It is deliberately a dispatch over formats, not one special case
-// per extension: OOXML covers DOCX/XLSX/PPTX through one bounded ZIP/XML path,
-// PDF/CSV/HTML have native parsers, and legacy formats use a host converter
-// when one is available. Unknown UTF-8 files remain the caller's text fallback.
-func AdaptDocument(ctx context.Context, path string, content []byte) (w.Source, bool, error) {
+func AdaptDocument(ctx context.Context, path string, content []byte) (domconv.Source, bool, error) {
 	switch documentFormat(path, content) {
 	case "csv":
 		source, err := parseDelimitedDocument(content, ',')
@@ -53,9 +54,9 @@ func AdaptDocument(ctx context.Context, path string, content []byte) (w.Source, 
 		source, err := convertLegacyDocument(ctx, path, content)
 		return source, true, err
 	case "archive":
-		return w.Source{}, true, errors.New("ZIP archive is not a supported document; extract the needed file or convert it to text, PDF, or OOXML")
+		return domconv.Source{}, true, errors.New("ZIP archive is not a supported document; extract the needed file or convert it to text, PDF, or OOXML")
 	default:
-		return w.Source{}, false, nil
+		return domconv.Source{}, false, nil
 	}
 }
 
@@ -130,21 +131,21 @@ func sniffOOXML(content []byte) (string, error) {
 	}
 }
 
-func parseHTMLDocument(content []byte) (w.Source, error) {
+func parseHTMLDocument(content []byte) (domconv.Source, error) {
 	original := content
 	decoded := decodeTextContent(content)
 	if decoded == nil {
-		return w.Source{}, errors.New("HTML document must be UTF-8 or UTF-16 text")
+		return domconv.Source{}, errors.New("HTML document must be UTF-8 or UTF-16 text")
 	}
 	_, text, err := extractHTML(string(decoded))
 	if err != nil {
-		return w.Source{}, errors.New("HTML document could not be parsed")
+		return domconv.Source{}, errors.New("HTML document could not be parsed")
 	}
 	text = strings.Join(strings.Fields(text), " ")
 	if text == "" {
-		return w.Source{}, errors.New("HTML document contains no readable text")
+		return domconv.Source{}, errors.New("HTML document contains no readable text")
 	}
-	source := w.Source{
+	source := domconv.Source{
 		Kind: "html", MediaType: "text/html", Content: text, ParseQuality: "text_only",
 		ParserVersion: "html-text-v1", SourceLocator: "text", SHA256: sha256Hex(original),
 	}
@@ -183,16 +184,16 @@ func decodeUTF16(content []byte, littleEndian bool) []byte {
 	return []byte(string(utf16.Decode(values)))
 }
 
-func originalDocument(source w.Source, content []byte) w.Source {
+func originalDocument(source domconv.Source, content []byte) domconv.Source {
 	source.OriginalContent = base64.StdEncoding.EncodeToString(content)
 	source.OriginalDigest = sha256Hex(content)
 	source.ParseStatus = "parsed"
 	source.Visibility = "task_chain"
-	source.CapturedAt = w.Now()
+	source.CapturedAt = domid.Now()
 	return source
 }
 
-func parseDelimitedDocument(content []byte, comma rune) (w.Source, error) {
+func parseDelimitedDocument(content []byte, comma rune) (domconv.Source, error) {
 	kind, mediaType, parser := "csv", "text/csv", "csv-v1"
 	label := "CSV"
 	if comma == '\t' {
@@ -200,7 +201,7 @@ func parseDelimitedDocument(content []byte, comma rune) (w.Source, error) {
 	}
 	original := content
 	if decoded := decodeTextContent(content); decoded == nil {
-		return w.Source{}, fmt.Errorf("%s must be UTF-8 or UTF-16 text", label)
+		return domconv.Source{}, fmt.Errorf("%s must be UTF-8 or UTF-16 text", label)
 	} else {
 		content = decoded
 	}
@@ -215,15 +216,15 @@ func parseDelimitedDocument(content []byte, comma rune) (w.Source, error) {
 			break
 		}
 		if err != nil {
-			return w.Source{}, fmt.Errorf("parse %s: %w", label, err)
+			return domconv.Source{}, fmt.Errorf("parse %s: %w", label, err)
 		}
 		rows++
 		if rows > 5000 {
-			return w.Source{}, fmt.Errorf("%s exceeds 5000-row parse budget", label)
+			return domconv.Source{}, fmt.Errorf("%s exceeds 5000-row parse budget", label)
 		}
 		for i, value := range record {
 			if len(value) > 32768 {
-				return w.Source{}, fmt.Errorf("%s cell exceeds 32 KiB parse budget", label)
+				return domconv.Source{}, fmt.Errorf("%s cell exceeds 32 KiB parse budget", label)
 			}
 			if i > 0 {
 				out.WriteString(" | ")
@@ -233,9 +234,9 @@ func parseDelimitedDocument(content []byte, comma rune) (w.Source, error) {
 		out.WriteByte('\n')
 	}
 	if rows == 0 {
-		return w.Source{}, fmt.Errorf("%s contains no records", label)
+		return domconv.Source{}, fmt.Errorf("%s contains no records", label)
 	}
-	source := w.Source{
+	source := domconv.Source{
 		Kind: kind, MediaType: mediaType, Content: out.String(),
 		ParseQuality: "rows_and_columns", ParserVersion: parser, SourceLocator: "row:N; column:M",
 		SHA256: sha256Hex(original),
@@ -248,19 +249,19 @@ var (
 	pdfStreamPattern = regexp.MustCompile(`(?s)stream\r?\n(.*?)\r?\nendstream`)
 )
 
-func parsePDFDocument(content []byte) (w.Source, error) {
+func parsePDFDocument(content []byte) (domconv.Source, error) {
 	if !bytes.HasPrefix(content, []byte("%PDF-")) {
-		return w.Source{}, errors.New("invalid PDF header")
+		return domconv.Source{}, errors.New("invalid PDF header")
 	}
 	if bytes.Contains(content, []byte("/Encrypt")) {
-		return w.Source{}, errors.New("encrypted PDF is unsupported")
+		return domconv.Source{}, errors.New("encrypted PDF is unsupported")
 	}
 	if bytes.Contains(content, []byte("/ObjStm")) {
-		return w.Source{}, errors.New("PDF object streams are unsupported by the text parser")
+		return domconv.Source{}, errors.New("PDF object streams are unsupported by the text parser")
 	}
 	pages := len(pdfPagePattern.FindAll(content, -1))
 	if pages != 1 {
-		return w.Source{}, fmt.Errorf("text PDF parser supports exactly one page, found %d", pages)
+		return domconv.Source{}, fmt.Errorf("text PDF parser supports exactly one page, found %d", pages)
 	}
 	streams := pdfStreamPattern.FindAllSubmatch(content, -1)
 	var out strings.Builder
@@ -272,7 +273,7 @@ func parsePDFDocument(content []byte) (w.Source, error) {
 			decoded, err := io.ReadAll(io.LimitReader(reader, 4<<20+1))
 			closeErr := reader.Close()
 			if err != nil || closeErr != nil || len(decoded) > 4<<20 {
-				return w.Source{}, errors.New("invalid or oversized PDF Flate stream")
+				return domconv.Source{}, errors.New("invalid or oversized PDF Flate stream")
 			}
 			stream = decoded
 		}
@@ -286,13 +287,13 @@ func parsePDFDocument(content []byte) (w.Source, error) {
 	}
 	text := strings.TrimSpace(out.String())
 	if text == "" {
-		return w.Source{}, errors.New("PDF contains no supported text; OCR and complex layouts are unavailable")
+		return domconv.Source{}, errors.New("PDF contains no supported text; OCR and complex layouts are unavailable")
 	}
 	truncated := out.Len() > 32768
 	if truncated {
 		text = string([]rune(text)[:min(len([]rune(text)), 10000)])
 	}
-	source := w.Source{
+	source := domconv.Source{
 		Kind: "pdf", MediaType: "application/pdf", Content: text, Truncated: truncated,
 		ParseQuality: "single_page_text", ParserVersion: "pdf-text-v1", SourceLocator: "page:1",
 		StartLine: 1, EndLine: 1, SHA256: sha256Hex(content),

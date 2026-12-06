@@ -24,7 +24,6 @@ const agents: Agent[] = [
     role_description: "",
     executor: "claude",
     model: "default",
-    tools: [],
     disabled: false,
     revision: 1,
   },

@@ -11,14 +11,18 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/nativecli"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 type liveCoordinatorProfile struct {
@@ -95,11 +99,11 @@ func checkLiveCoordinator(t *testing.T, profile liveCoordinatorProfile) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	ws := w.Workspace{ID: w.NewID(), Name: "isolated coordinator check", Root: root, Revision: 1}
-	coordinator := w.Agent{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: profile.Name, Handle: "coordinator", Executor: profile.Executor, Model: profile.Model, ThinkingLevel: profile.Thinking, RoleDescription: profile.Description, Capabilities: profile.Capabilities, Revision: 1}
-	worker := w.Agent{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: "验收助手", Handle: "fixture-helper", RoleDescription: "只回复给定的验收标记", Executor: "fixture", Model: "fixture", Revision: 1}
-	thread := func(title string, members []string) w.Thread {
-		return w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, Title: title, AgentIDs: members, CoordinatorID: coordinator.ID, Revision: 1, UpdatedAt: w.Now()}
+	ws := domws.Workspace{ID: domid.NewID(), Name: "isolated coordinator check", Root: root, Revision: 1}
+	coordinator := domws.Agent{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: profile.Name, Handle: "coordinator", Executor: profile.Executor, Model: profile.Model, ThinkingLevel: profile.Thinking, RoleDescription: profile.Description, Capabilities: profile.Capabilities, Revision: 1}
+	worker := domws.Agent{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: "验收助手", Handle: "fixture-helper", RoleDescription: "只回复给定的验收标记", Executor: "fixture", Model: "fixture", Revision: 1}
+	thread := func(title string, members []string) domconv.Thread {
+		return domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, Title: title, AgentIDs: members, CoordinatorID: coordinator.ID, Revision: 1, UpdatedAt: domid.Now()}
 	}
 	chatThread := thread("isolated chat", []string{coordinator.ID})
 	taskThread := thread("isolated task", []string{coordinator.ID})
@@ -109,12 +113,12 @@ func checkLiveCoordinator(t *testing.T, profile liveCoordinatorProfile) {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
 		}
-		for _, member := range []w.Agent{coordinator, worker} {
+		for _, member := range []domws.Agent{coordinator, worker} {
 			if err := tx.SaveAgent(member); err != nil {
 				return err
 			}
 		}
-		for _, th := range []w.Thread{chatThread, taskThread, handoffThread, writeThread} {
+		for _, th := range []domconv.Thread{chatThread, taskThread, handoffThread, writeThread} {
 			if err := tx.SaveThread(th); err != nil {
 				return err
 			}
@@ -135,21 +139,21 @@ func checkLiveCoordinator(t *testing.T, profile liveCoordinatorProfile) {
 	}
 	defer func() { cancel(); engine.Wait() }()
 	api := newDeliveryAPIWithModel(t, area, db, engine, provider)
-	var settings w.Settings
+	var settings domws.Settings
 	api.call("GET", "/api/v1/settings", nil, nil, 200, &settings)
-	if settings.ExecutionMode != w.ExecutionWorkspaceAutonomous {
+	if settings.ExecutionMode != domperm.ExecutionWorkspaceAutonomous {
 		t.Fatalf("expected project-autonomous execution, got %q", settings.ExecutionMode)
 	}
-	wait := func(run w.Run, phase string) []w.Step {
+	wait := func(run domexec.Run, phase string) []domexec.Step {
 		t.Helper()
 		for {
 			var view RunView
 			api.call("GET", "/api/v1/runs/"+run.ID, nil, nil, 200, &view)
-			if w.Terminal(view.Run.Status) {
+			if domexec.Terminal(view.Run.Status) {
 				if view.Run.Status != "succeeded" {
 					t.Fatalf("%s failed: kind=%s error=%s", phase, view.Run.FailureKind, view.Run.Error)
 				}
-				var messages []w.Message
+				var messages []domconv.Message
 				if err := db.Read(ctx, func(tx *store.Tx) error { var err error; messages, err = tx.Messages(view.Run.ThreadID); return err }); err != nil {
 					t.Fatal(err)
 				}
@@ -173,17 +177,17 @@ func checkLiveCoordinator(t *testing.T, profile liveCoordinatorProfile) {
 		}
 	}
 	if os.Getenv("COCOGEM_LIVE_COORDINATOR_PHASE") != "handoff" {
-		input := w.RunInput{Message: "隔离验收：只回复 COCOGEM_COORDINATOR_42，不使用工具、不创建任务。", ResearchScope: "given_sources"}
-		var chat w.Run
-		api.call("POST", "/api/v1/threads/"+chatThread.ID+"/runs", input, map[string]string{"Idempotency-Key": w.NewID()}, 202, &chat)
+		input := domexec.RunInput{Message: "隔离验收：只回复 COCOGEM_COORDINATOR_42，不使用工具、不创建任务。", ResearchScope: "given_sources"}
+		var chat domexec.Run
+		api.call("POST", "/api/v1/threads/"+chatThread.ID+"/runs", input, map[string]string{"Idempotency-Key": domid.NewID()}, 202, &chat)
 		wait(chat, "chat")
 	}
-	startTask := func(th w.Thread, title, goal string) w.Run {
+	startTask := func(th domconv.Thread, title, goal string) domexec.Run {
 		t.Helper()
 		var task project.TaskView
-		api.call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", project.CreateTaskInput{RequestID: w.NewID(), ThreadID: th.ID, OwnerMemberID: coordinator.ID, Title: title, Goal: goal}, nil, 200, &task)
-		var run w.Run
-		api.call("POST", "/api/v1/tasks/"+task.Task.ID+"/start", map[string]any{}, map[string]string{"Idempotency-Key": w.NewID()}, 202, &run)
+		api.call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", project.CreateTaskInput{RequestID: domid.NewID(), ThreadID: th.ID, OwnerMemberID: coordinator.ID, Title: title, Goal: goal}, nil, 200, &task)
+		var run domexec.Run
+		api.call("POST", "/api/v1/tasks/"+task.Task.ID+"/start", map[string]any{}, map[string]string{"Idempotency-Key": domid.NewID()}, 202, &run)
 		return run
 	}
 	if os.Getenv("COCOGEM_LIVE_COORDINATOR_PHASE") != "handoff" {
@@ -201,7 +205,7 @@ func checkLiveCoordinator(t *testing.T, profile liveCoordinatorProfile) {
 	if !handedOff || !resumed {
 		t.Fatalf("coordinator did not hand off and resume: handoff=%v continuation=%v", handedOff, resumed)
 	}
-	var handoffMessages []w.Message
+	var handoffMessages []domconv.Message
 	if err := db.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		handoffMessages, err = tx.Messages(handoffThread.ID)
@@ -248,10 +252,10 @@ func TestLiveRoutingKeepsFailureRecordsOutOfDispatch(t *testing.T) {
 		}
 		t.Run(profile.Name, func(t *testing.T) {
 			t.Parallel()
-			target := w.Agent{ID: "target", DisplayName: profile.Name, Handle: "target", Executor: profile.Executor, Model: profile.Model, ThinkingLevel: profile.Thinking}
-			coordinator := w.Agent{ID: "coordinator", DisplayName: "验收助手", Handle: "fixture-helper", Executor: "fixture", Model: "fixture"}
+			target := domws.Agent{ID: "target", DisplayName: profile.Name, Handle: "target", Executor: profile.Executor, Model: profile.Model, ThinkingLevel: profile.Thinking}
+			coordinator := domws.Agent{ID: "coordinator", DisplayName: "验收助手", Handle: "fixture-helper", Executor: "fixture", Model: "fixture"}
 			message := "帮我修一下这个 bug。\n失败成员是" + profile.Name + "，executor=" + profile.Executor + "，model=fixture/model。\n不要修改其他目录。"
-			got, err := workflow.ResolveRouting(w.RunInput{Message: message}, w.Thread{CoordinatorID: coordinator.ID, AgentIDs: []string{target.ID, coordinator.ID}}, []w.Agent{target, coordinator})
+			got, err := workflow.ResolveRouting(domexec.RunInput{Message: message}, domconv.Thread{CoordinatorID: coordinator.ID, AgentIDs: []string{target.ID, coordinator.ID}}, []domws.Agent{target, coordinator})
 			if err != nil {
 				t.Fatalf("routing failed: %v", err)
 			}

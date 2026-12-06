@@ -16,12 +16,14 @@ import (
 	"strings"
 	"sync"
 
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
 	"github.com/AcSunday/cocogem/internal/skill"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
 	builtinassets "github.com/AcSunday/cocogem/skills"
 )
 
@@ -38,7 +40,7 @@ type Config struct {
 	Model                model.Model
 	Executors            []ExecutorInfo
 	Discover             func(context.Context) []ExecutorInfo
-	DefaultRuntimePolicy w.RuntimePolicy
+	DefaultRuntimePolicy domws.RuntimePolicy
 	Skills               *skill.Registry
 }
 
@@ -190,7 +192,7 @@ func writeJSON(rw http.ResponseWriter, status int, value any) {
 }
 
 func writeError(rw http.ResponseWriter, r *http.Request, status int, code, message string) {
-	writeJSON(rw, status, map[string]any{"error": map[string]any{"code": code, "message": message, "request_id": w.NewID(), "details": map[string]any{}}})
+	writeJSON(rw, status, map[string]any{"error": map[string]any{"code": code, "message": message, "request_id": domid.NewID(), "details": map[string]any{}}})
 }
 
 func decode(rw http.ResponseWriter, r *http.Request, out any) bool {
@@ -251,7 +253,7 @@ func respond(rw http.ResponseWriter, r *http.Request, value any, err error) {
 	if errors.Is(err, store.ErrNotFound) {
 		status, code = 404, "not_found"
 	}
-	if errors.Is(err, w.ErrConflict) {
+	if errors.Is(err, domid.ErrConflict) {
 		status, code = 409, "conflict"
 	}
 	if errors.Is(err, workflow.ErrRecoveryUncertain) {

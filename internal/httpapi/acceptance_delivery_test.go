@@ -9,11 +9,16 @@ import (
 	"strings"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
 	"net/http"
 )
 
@@ -37,7 +42,7 @@ func (c *acceptanceTestClient) call(method, path string, body any, headers map[s
 	}
 }
 
-func setupAcceptanceGitFixture(t *testing.T) (*Server, *store.Store, *workflow.Engine, string, *acceptanceTestClient, project.TaskView, w.Artifact) {
+func setupAcceptanceGitFixture(t *testing.T) (*Server, *store.Store, *workflow.Engine, string, *acceptanceTestClient, project.TaskView, domconv.Artifact) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is unavailable")
@@ -107,7 +112,7 @@ func setupAcceptanceGitFixture(t *testing.T) (*Server, *store.Store, *workflow.E
 	}
 	client := &acceptanceTestClient{t: t, server: server, cookie: auth.Result().Cookies()[0], csrf: session.CSRFToken}
 
-	var ws w.Workspace
+	var ws domws.Workspace
 	client.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "repo", Root: repo}, nil, 200, &ws)
 
 	var created project.TaskView
@@ -115,16 +120,16 @@ func setupAcceptanceGitFixture(t *testing.T) (*Server, *store.Store, *workflow.E
 		RequestID: "req-accept-1",
 		Title:     "修复配置导出",
 		Goal:      "更新 app.txt 内容",
-		Acceptance: []w.AcceptanceCriterion{
+		Acceptance: []domtask.AcceptanceCriterion{
 			{CriterionID: "outcome", Statement: "更新 app.txt 内容", Required: true},
 		},
 	}, nil, 200, &created)
 
 	// Ensure the task has a bound thread (tasks start without one until first run).
 	if created.Task.ThreadID == "" {
-		th := w.Thread{
+		th := domconv.Thread{
 			ID: "th-accept-1", WorkspaceID: ws.ID, TaskID: created.Task.ID,
-			Title: created.Task.Title, Revision: 1, UpdatedAt: w.Now(),
+			Title: created.Task.Title, Revision: 1, UpdatedAt: domid.Now(),
 		}
 		if err := db.Write(t.Context(), func(tx *store.Tx) error {
 			if err := tx.SaveThread(th); err != nil {
@@ -143,12 +148,12 @@ func setupAcceptanceGitFixture(t *testing.T) (*Server, *store.Store, *workflow.E
 	}
 
 	// Prepare an isolated candidate worktree and mutate app.txt inside it.
-	run := w.Run{
+	run := domexec.Run{
 		ID: "run-accept-1", WorkspaceID: ws.ID, ThreadID: created.Task.ThreadID,
 		TaskID: created.Task.ID, TaskRevision: created.Task.CurrentRevision,
 		Workspace: ws, Status: "succeeded", WriteBranch: true,
-		Delivery:  &w.Delivery{ArtifactRefs: []w.ArtifactRef{{ID: "art-accept-1", Version: 1}}},
-		CreatedAt: w.Now(),
+		Delivery:  &domconv.Delivery{ArtifactRefs: []domconv.ArtifactRef{{ID: "art-accept-1", Version: 1}}},
+		CreatedAt: domid.Now(),
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		return tx.InsertRun(run, "idem-accept-1", "hash-accept-1")
@@ -167,9 +172,9 @@ func setupAcceptanceGitFixture(t *testing.T) (*Server, *store.Store, *workflow.E
 	}
 
 	// Publish an exact artifact deliverable to serve as acceptance evidence.
-	artifact := w.Artifact{
+	artifact := domconv.Artifact{
 		ID: "art-accept-1", Version: 1, ThreadID: created.Task.ThreadID, RunID: run.ID,
-		Type: "report", Title: "交付说明", Body: "已完成修改", Revision: 1, CreatedAt: w.Now(),
+		Type: "report", Title: "交付说明", Body: "已完成修改", Revision: 1, CreatedAt: domid.Now(),
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		return tx.SaveArtifact(artifact)
@@ -180,13 +185,13 @@ func setupAcceptanceGitFixture(t *testing.T) (*Server, *store.Store, *workflow.E
 	return server, db, engine, repo, client, created, artifact
 }
 
-func makePassCompletion(view project.TaskView, artifact w.Artifact) project.RecordCompletionInput {
+func makePassCompletion(view project.TaskView, artifact domconv.Artifact) project.RecordCompletionInput {
 	ref := fmt.Sprintf("artifact:%s@v%d", artifact.ID, artifact.Version)
 	return project.RecordCompletionInput{
 		EvaluationGeneration: view.Task.EvaluationGeneration,
 		InputSnapshotDigest:  view.Revision.Digest,
 		CandidateRefs:        []string{ref},
-		Results: []w.CriterionResult{
+		Results: []domtask.CriterionResult{
 			{CriterionID: "outcome", Result: "passed", Evidence: []string{ref}},
 		},
 		JudgeMemberID:    "user",
@@ -199,7 +204,7 @@ func TestAcceptTaskAutoAppliesAndScopedCommitsByDefault(t *testing.T) {
 	_, _, _, repo, client, created, artifact := setupAcceptanceGitFixture(t)
 
 	// Confirm global defaults are both true.
-	var settings w.Settings
+	var settings domws.Settings
 	client.call("GET", "/api/v1/settings", nil, nil, 200, &settings)
 	if !settings.EffectiveAutoApplyOnAccept() || !settings.EffectiveAutoCommitOnAccept() {
 		t.Fatalf("expected auto-apply and auto-commit on by default: %+v", settings)
@@ -210,7 +215,7 @@ func TestAcceptTaskAutoAppliesAndScopedCommitsByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var record w.CompletionRecord
+	var record domtask.CompletionRecord
 	client.call("POST", "/api/v1/tasks/"+created.Task.ID+"/completions", makePassCompletion(created, artifact), nil, 200, &record)
 	if record.AutoDelivery == nil || record.AutoDelivery.AppliedFiles != 1 || record.AutoDelivery.CommitSHA == "" || record.AutoDelivery.CommitError != "" {
 		t.Fatalf("unexpected auto_delivery = %+v", record.AutoDelivery)
@@ -270,7 +275,7 @@ func TestAcceptTaskBlocksOnAutoApplyConflict(t *testing.T) {
 func TestAcceptTaskRespectsAutoApplyAndAutoCommitSwitches(t *testing.T) {
 	t.Run("auto_apply_off_skips_apply_and_commit", func(t *testing.T) {
 		_, _, _, repo, client, created, artifact := setupAcceptanceGitFixture(t)
-		var settings w.Settings
+		var settings domws.Settings
 		client.call("GET", "/api/v1/settings", nil, nil, 200, &settings)
 		off := false
 		client.call("PATCH", "/api/v1/settings", SettingsInput{AutoApplyOnAccept: &off}, map[string]string{"If-Match": fmt.Sprint(settings.Revision)}, 200, &settings)
@@ -278,7 +283,7 @@ func TestAcceptTaskRespectsAutoApplyAndAutoCommitSwitches(t *testing.T) {
 			t.Fatalf("expected both effective flags false: %+v", settings)
 		}
 
-		var record w.CompletionRecord
+		var record domtask.CompletionRecord
 		client.call("POST", "/api/v1/tasks/"+created.Task.ID+"/completions", makePassCompletion(created, artifact), nil, 200, &record)
 		if record.AutoDelivery != nil {
 			t.Fatalf("expected no auto_delivery when auto_apply is off, got %+v", record.AutoDelivery)
@@ -295,12 +300,12 @@ func TestAcceptTaskRespectsAutoApplyAndAutoCommitSwitches(t *testing.T) {
 		headBeforeCmd.Dir = repo
 		headBefore, _ := headBeforeCmd.CombinedOutput()
 
-		var settings w.Settings
+		var settings domws.Settings
 		client.call("GET", "/api/v1/settings", nil, nil, 200, &settings)
 		off := false
 		client.call("PATCH", "/api/v1/settings", SettingsInput{AutoCommitOnAccept: &off}, map[string]string{"If-Match": fmt.Sprint(settings.Revision)}, 200, &settings)
 
-		var record w.CompletionRecord
+		var record domtask.CompletionRecord
 		client.call("POST", "/api/v1/tasks/"+created.Task.ID+"/completions", makePassCompletion(created, artifact), nil, 200, &record)
 		if record.AutoDelivery == nil || record.AutoDelivery.AppliedFiles != 1 || record.AutoDelivery.CommitSHA != "" {
 			t.Fatalf("unexpected auto_delivery with auto_commit=false: %+v", record.AutoDelivery)

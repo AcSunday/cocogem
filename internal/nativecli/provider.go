@@ -14,11 +14,11 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	"github.com/AcSunday/cocogem/internal/security/sandbox"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // Provider delegates the tool loop to the native CLI. Its zero value is ready.
@@ -188,7 +188,7 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 			return p.RunPiNative(ctx, request, execute, observe)
 		}
 	}
-	if err := w.ValidateExecutionOptions(request.Executor, request.ContextSize, request.ThinkingLevel); err != nil {
+	if err := domws.ValidateExecutionOptions(request.Executor, request.ContextSize, request.ThinkingLevel); err != nil {
 		return err
 	}
 	adapter := options.adapter

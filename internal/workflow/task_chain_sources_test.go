@@ -6,9 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func TestTaskChainSourcesAllowOnlyAuthorizedInternalThreads(t *testing.T) {
@@ -17,8 +20,8 @@ func TestTaskChainSourcesAllowOnlyAuthorizedInternalThreads(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	workspace := w.Workspace{ID: "source-workspace", Name: "sources", Revision: 1}
-	rootThread := w.Thread{ID: "source-root-thread", WorkspaceID: workspace.ID, CoordinatorID: "owner", Revision: 1, UpdatedAt: w.Now()}
+	workspace := domws.Workspace{ID: "source-workspace", Name: "sources", Revision: 1}
+	rootThread := domconv.Thread{ID: "source-root-thread", WorkspaceID: workspace.ID, CoordinatorID: "owner", Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(workspace); err != nil {
 			return err
@@ -35,11 +38,11 @@ func TestTaskChainSourcesAllowOnlyAuthorizedInternalThreads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	childThread := w.Thread{ID: "source-child-thread", WorkspaceID: workspace.ID, CoordinatorID: "owner", Internal: true, Revision: 1, UpdatedAt: w.Now()}
-	otherThread := w.Thread{ID: "source-other-thread", WorkspaceID: workspace.ID, CoordinatorID: "owner", Internal: true, Revision: 1, UpdatedAt: w.Now()}
-	plainThread := w.Thread{ID: "source-plain-thread", WorkspaceID: workspace.ID, CoordinatorID: "owner", Revision: 1, UpdatedAt: w.Now()}
+	childThread := domconv.Thread{ID: "source-child-thread", WorkspaceID: workspace.ID, CoordinatorID: "owner", Internal: true, Revision: 1, UpdatedAt: domid.Now()}
+	otherThread := domconv.Thread{ID: "source-other-thread", WorkspaceID: workspace.ID, CoordinatorID: "owner", Internal: true, Revision: 1, UpdatedAt: domid.Now()}
+	plainThread := domconv.Thread{ID: "source-plain-thread", WorkspaceID: workspace.ID, CoordinatorID: "owner", Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		for _, thread := range []w.Thread{childThread, otherThread, plainThread} {
+		for _, thread := range []domconv.Thread{childThread, otherThread, plainThread} {
 			if err := tx.SaveThread(thread); err != nil {
 				return err
 			}
@@ -69,19 +72,19 @@ func TestTaskChainSourcesAllowOnlyAuthorizedInternalThreads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	childRun := w.Run{ID: "source-child-run", WorkspaceID: workspace.ID, ThreadID: childThread.ID, TaskID: child.Task.ID, Status: "succeeded", CreatedAt: w.Now()}
-	otherRun := w.Run{ID: "source-other-run", WorkspaceID: workspace.ID, ThreadID: otherThread.ID, TaskID: other.Task.ID, Status: "succeeded", CreatedAt: w.Now()}
-	plainRun := w.Run{ID: "source-plain-run", WorkspaceID: workspace.ID, ThreadID: plainThread.ID, TaskID: plain.Task.ID, Status: "succeeded", CreatedAt: w.Now()}
-	childSource := w.Source{ID: "child-source", WorkspaceID: workspace.ID, ThreadID: childThread.ID, RunID: childRun.ID, Kind: "file", Title: "child", Content: "cross-thread original"}
-	otherSource := w.Source{ID: "other-source", WorkspaceID: workspace.ID, ThreadID: otherThread.ID, RunID: otherRun.ID, Kind: "file", Title: "secret", Content: "unrelated secret"}
-	plainSource := w.Source{ID: "plain-source", WorkspaceID: workspace.ID, ThreadID: plainThread.ID, RunID: plainRun.ID, Kind: "file", Title: "plain", Content: "non-internal secret"}
+	childRun := domexec.Run{ID: "source-child-run", WorkspaceID: workspace.ID, ThreadID: childThread.ID, TaskID: child.Task.ID, Status: "succeeded", CreatedAt: domid.Now()}
+	otherRun := domexec.Run{ID: "source-other-run", WorkspaceID: workspace.ID, ThreadID: otherThread.ID, TaskID: other.Task.ID, Status: "succeeded", CreatedAt: domid.Now()}
+	plainRun := domexec.Run{ID: "source-plain-run", WorkspaceID: workspace.ID, ThreadID: plainThread.ID, TaskID: plain.Task.ID, Status: "succeeded", CreatedAt: domid.Now()}
+	childSource := domconv.Source{ID: "child-source", WorkspaceID: workspace.ID, ThreadID: childThread.ID, RunID: childRun.ID, Kind: "file", Title: "child", Content: "cross-thread original"}
+	otherSource := domconv.Source{ID: "other-source", WorkspaceID: workspace.ID, ThreadID: otherThread.ID, RunID: otherRun.ID, Kind: "file", Title: "secret", Content: "unrelated secret"}
+	plainSource := domconv.Source{ID: "plain-source", WorkspaceID: workspace.ID, ThreadID: plainThread.ID, RunID: plainRun.ID, Kind: "file", Title: "plain", Content: "non-internal secret"}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		for _, run := range []w.Run{childRun, otherRun, plainRun} {
+		for _, run := range []domexec.Run{childRun, otherRun, plainRun} {
 			if err := tx.InsertRun(run, "key-"+run.ID, "hash-"+run.ID); err != nil {
 				return err
 			}
 		}
-		for _, source := range []w.Source{childSource, otherSource, plainSource} {
+		for _, source := range []domconv.Source{childSource, otherSource, plainSource} {
 			if err := tx.SaveSource(source); err != nil {
 				return err
 			}
@@ -91,8 +94,8 @@ func TestTaskChainSourcesAllowOnlyAuthorizedInternalThreads(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	run := w.Run{ID: "source-root-run", WorkspaceID: workspace.ID, ThreadID: rootThread.ID, TaskID: root.Task.ID}
-	var visible []w.Source
+	run := domexec.Run{ID: "source-root-run", WorkspaceID: workspace.ID, ThreadID: rootThread.ID, TaskID: root.Task.ID}
+	var visible []domconv.Source
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		visible, err = taskChainSources(tx, run)
@@ -112,8 +115,8 @@ func TestTaskChainSourcesAllowOnlyAuthorizedInternalThreads(t *testing.T) {
 	if err != nil || !strings.Contains(listed, childSource.ID) || strings.Contains(listed, otherSource.ID) {
 		t.Fatalf("task-chain source list = %s, %v", listed, err)
 	}
-	for _, source := range []w.Source{otherSource, plainSource} {
-		if _, err := engine.readSource(t.Context(), run, []w.Source{source}, json.RawMessage(`{"source_id":"`+source.ID+`"}`)); err == nil {
+	for _, source := range []domconv.Source{otherSource, plainSource} {
+		if _, err := engine.readSource(t.Context(), run, []domconv.Source{source}, json.RawMessage(`{"source_id":"`+source.ID+`"}`)); err == nil {
 			t.Fatalf("unauthorized source %s was readable", source.ID)
 		}
 	}

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // Machine-readable run/step failure kinds. Human text stays in Error.
@@ -330,12 +330,12 @@ func classifyStepError(err error, ctxErr error, checkpointed, internal bool, run
 
 // aggregateSteps reports the deterministic run outcome. A real failed Step
 // outranks recoverable interruptions; a run deadline outranks both.
-func aggregateSteps(steps []w.Step, runTimedOut bool) (string, string, string) {
+func aggregateSteps(steps []domexec.Step, runTimedOut bool) (string, string, string) {
 	if runTimedOut {
 		return "failed", "run_timeout: the frozen run deadline elapsed before the run completed", failureRunTimeout
 	}
-	failed := []w.Step{}
-	interrupted := []w.Step{}
+	failed := []domexec.Step{}
+	interrupted := []domexec.Step{}
 	for _, step := range steps {
 		switch step.Status {
 		case "failed":

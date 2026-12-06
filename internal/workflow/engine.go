@@ -9,20 +9,24 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/agent"
 	"github.com/AcSunday/cocogem/internal/codehost"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/proc"
 	"github.com/AcSunday/cocogem/internal/project"
 	"github.com/AcSunday/cocogem/internal/skill"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// DefaultMaxParallelRuns bounds how many conversations execute at once. The
+	// database keeps at most one active run per conversation, so this only controls
+	// independent conversations; steps inside one plan already run in parallel.
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+
 	builtinassets "github.com/AcSunday/cocogem/skills"
 )
 
-// DefaultMaxParallelRuns bounds how many conversations execute at once. The
-// database keeps at most one active run per conversation, so this only controls
-// independent conversations; steps inside one plan already run in parallel.
 const DefaultMaxParallelRuns = 8
 
 // maxParallelRunsCap matches workspace.ValidateRuntimePolicy's upper bound so
@@ -44,7 +48,7 @@ type Engine struct {
 	Egress tools.Egress
 	// PRProviderFactory optionally overrides cross-platform PR provider resolution
 	// (used by tests to inject deterministic code-host stubs).
-	PRProviderFactory func(ws w.Workspace) codehost.ChangeRequestProvider
+	PRProviderFactory func(ws domws.Workspace) codehost.ChangeRequestProvider
 	NativeProxy       string
 	// NativeSessionRoot is the private, server-owned parent for resumable CLI
 	// state. It never points at a user's terminal history.
@@ -67,7 +71,7 @@ type Engine struct {
 
 	runtimeMu         sync.RWMutex
 	runtimeConfigured bool
-	runtime           w.RuntimePolicy
+	runtime           domws.RuntimePolicy
 	runtimeWake       chan struct{}
 
 	mu     sync.Mutex
@@ -102,7 +106,7 @@ func (e *Engine) SkillRegistry() *skill.Registry {
 
 // ApplyRuntimePolicy hot-reloads global runtime settings without restarting the
 // server and wakes the scheduler immediately if concurrency increased.
-func (e *Engine) ApplyRuntimePolicy(p w.RuntimePolicy) {
+func (e *Engine) ApplyRuntimePolicy(p domws.RuntimePolicy) {
 	e.runtimeMu.Lock()
 	e.runtime = p
 	e.runtimeConfigured = true
@@ -175,7 +179,7 @@ func (e *Engine) MaxActiveRunsLimit() int {
 }
 
 // RuntimePolicySnapshot returns the engine's live runtime settings snapshot.
-func (e *Engine) RuntimePolicySnapshot() w.RuntimePolicy {
+func (e *Engine) RuntimePolicySnapshot() domws.RuntimePolicy {
 	e.runtimeMu.RLock()
 	configured, p := e.runtimeConfigured, e.runtime
 	e.runtimeMu.RUnlock()
@@ -188,7 +192,7 @@ func (e *Engine) RuntimePolicySnapshot() w.RuntimePolicy {
 		stallAction = "warn"
 	}
 	history := e.History.normalized()
-	return w.RuntimePolicy{
+	return domws.RuntimePolicy{
 		MaxParallelRuns:             e.MaxParallelRunsLimit(),
 		TransientRetryLimit:         autoRetryLimit,
 		FirstResponseTimeoutSeconds: int(limits.FirstResponse.Seconds()),
@@ -217,7 +221,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	e.Errors = make(chan error, 1)
 	_ = e.runtimeWakeChannel()
 	if e.InstanceID == "" {
-		e.InstanceID = w.NewID()
+		e.InstanceID = domid.NewID()
 	}
 	if e.Owner.PID == 0 {
 		owner, err := proc.Self()
@@ -249,20 +253,20 @@ func (e *Engine) Wait() {
 }
 
 // Cancel persists intent before signaling the exact live execution.
-func (e *Engine) Cancel(ctx context.Context, id string) (w.Run, error) {
-	var result w.Run
+func (e *Engine) Cancel(ctx context.Context, id string) (domexec.Run, error) {
+	var result domexec.Run
 	err := e.Store.Write(ctx, func(tx *store.Tx) error {
 		run, err := tx.Run(id)
 		if err != nil {
 			return err
 		}
 		result = run
-		if w.Terminal(run.Status) {
+		if domexec.Terminal(run.Status) {
 			return nil
 		}
 		if run.Status == "queued" {
 			run.Status = "canceled"
-			run.FinishedAt = w.Now()
+			run.FinishedAt = domid.Now()
 			if err := settlePending(tx, run.ID, "canceled before dispatch"); err != nil {
 				return err
 			}
@@ -271,6 +275,11 @@ func (e *Engine) Cancel(ctx context.Context, id string) (w.Run, error) {
 		}
 		if err := tx.SaveRun(run); err != nil {
 			return err
+		}
+		if domexec.Terminal(run.Status) {
+			if err := tx.TaskRunFinished(run); err != nil {
+				return err
+			}
 		}
 		kind := "run_canceling"
 		if run.Status == "canceled" {
@@ -322,7 +331,7 @@ func (e *Engine) CancelMember(ctx context.Context, workspaceID, agentID string) 
 			if err != nil {
 				return err
 			}
-			if slices.ContainsFunc(steps, func(step w.Step) bool { return step.AgentID == agentID && step.Status == "running" }) {
+			if slices.ContainsFunc(steps, func(step domexec.Step) bool { return step.AgentID == agentID && step.Status == "running" }) {
 				ids = append(ids, run.ID)
 			}
 		}

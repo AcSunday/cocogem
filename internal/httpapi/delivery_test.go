@@ -13,11 +13,14 @@ import (
 	"slices"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 type deliveryAPI struct {
@@ -145,16 +148,16 @@ func TestQueuedSubmissionRecordsExplicitDelivery(t *testing.T) {
 	engine := &workflow.Engine{Store: db, Model: testutil.Model{}, Web: testutil.Web{}}
 	api := newDeliveryAPI(t, dir, db, engine)
 
-	var ws w.Workspace
+	var ws domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "交付契约", Root: dir}, nil, 200, &ws)
-	var members Page[w.Agent]
+	var members Page[domws.Agent]
 	api.call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, nil, 200, &members)
 	if len(members.Items) == 0 {
 		t.Fatal("no workspace member")
 	}
-	var thread w.Thread
-	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", w.Thread{Title: "排队取消", AgentIDs: []string{members.Items[0].ID}, CoordinatorID: members.Items[0].ID}, nil, 200, &thread)
-	input := w.RunInput{Message: "排队后取消，草稿不得成为正式产物", Targets: []string{members.Items[0].ID}}
+	var thread domconv.Thread
+	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", domconv.Thread{Title: "排队取消", AgentIDs: []string{members.Items[0].ID}, CoordinatorID: members.Items[0].ID}, nil, 200, &thread)
+	input := domexec.RunInput{Message: "排队后取消，草稿不得成为正式产物", Targets: []string{members.Items[0].ID}}
 	submitted := api.call("POST", "/api/v1/threads/"+thread.ID+"/runs", input, map[string]string{"Idempotency-Key": "delivery-queued-cancel"}, 202, nil)
 	validateResponse(t, "/api/v1/threads/{id}/runs", "post", 202, submitted)
 	var accepted map[string]any
@@ -178,7 +181,7 @@ func TestQueuedSubmissionRecordsExplicitDelivery(t *testing.T) {
 	api.call("POST", "/api/v1/runs/"+runID+"/cancel", nil, map[string]string{"csrf": "not-the-session-token"}, 403, nil)
 	canceled := api.call("POST", "/api/v1/runs/"+runID+"/cancel", nil, nil, 200, nil)
 	validateResponse(t, "/api/v1/runs/{id}/cancel", "post", 200, canceled)
-	var run w.Run
+	var run domexec.Run
 	if err := json.Unmarshal(canceled, &run); err != nil {
 		t.Fatal(err)
 	}
@@ -195,13 +198,13 @@ func TestQueuedSubmissionRecordsExplicitDelivery(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	draft := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: thread.ID, RunID: run.ID, StepID: stepID, Type: "note", Title: "草稿", Body: "canceled draft body", Feedback: "unreviewed"}
+	draft := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: thread.ID, RunID: run.ID, StepID: stepID, Type: "note", Title: "草稿", Body: "canceled draft body", Feedback: "unreviewed"}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveArtifact(draft) }); err != nil {
 		t.Fatal(err)
 	}
 	listed := api.call("GET", "/api/v1/threads/"+thread.ID+"/artifacts", nil, nil, 200, nil)
 	validateResponse(t, "/api/v1/threads/{id}/artifacts", "get", 200, listed)
-	var artifacts Page[w.Artifact]
+	var artifacts Page[domconv.Artifact]
 	if err := json.Unmarshal(listed, &artifacts); err != nil {
 		t.Fatal(err)
 	}
@@ -225,26 +228,26 @@ func TestThreadArtifactsFollowRunDelivery(t *testing.T) {
 	defer db.Close()
 	api := newDeliveryAPI(t, t.TempDir(), db, nil)
 
-	ws := w.Workspace{ID: w.NewID(), Name: "交付过滤", Revision: 1, CreatedAt: w.Now()}
-	thread := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, Title: "交付过滤", Revision: 1, UpdatedAt: w.Now()}
-	finalMessage := w.Message{ID: w.NewID(), ThreadID: thread.ID, RunID: "run-succeeded", Role: "assistant", Content: "最终交付", Status: "completed", CreatedAt: w.Now()}
-	intermediateMessage := w.Message{ID: w.NewID(), ThreadID: thread.ID, RunID: "run-succeeded", Role: "assistant", Content: "中间结果", Status: "completed", CreatedAt: w.Now()}
-	run := func(id, status string, delivery *w.Delivery) w.Run {
-		return w.Run{ID: id, WorkspaceID: ws.ID, ThreadID: thread.ID, Status: status, CreatedAt: w.Now(), Input: w.RunInput{Message: "问题"}, Delivery: delivery}
+	ws := domws.Workspace{ID: domid.NewID(), Name: "交付过滤", Revision: 1, CreatedAt: domid.Now()}
+	thread := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, Title: "交付过滤", Revision: 1, UpdatedAt: domid.Now()}
+	finalMessage := domconv.Message{ID: domid.NewID(), ThreadID: thread.ID, RunID: "run-succeeded", Role: "assistant", Content: "最终交付", Status: "completed", CreatedAt: domid.Now()}
+	intermediateMessage := domconv.Message{ID: domid.NewID(), ThreadID: thread.ID, RunID: "run-succeeded", Role: "assistant", Content: "中间结果", Status: "completed", CreatedAt: domid.Now()}
+	run := func(id, status string, delivery *domconv.Delivery) domexec.Run {
+		return domexec.Run{ID: id, WorkspaceID: ws.ID, ThreadID: thread.ID, Status: status, CreatedAt: domid.Now(), Input: domexec.RunInput{Message: "问题"}, Delivery: delivery}
 	}
-	runs := []w.Run{
-		run("run-running", "running", &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}),
-		run("run-failed", "failed", &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}),
-		run("run-canceled", "canceled", &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}),
-		run("run-succeeded", "succeeded", &w.Delivery{MessageIDs: []string{finalMessage.ID}, ArtifactRefs: []w.ArtifactRef{{ID: "artifact-final", Version: 2}}}),
+	runs := []domexec.Run{
+		run("run-running", "running", &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}),
+		run("run-failed", "failed", &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}),
+		run("run-canceled", "canceled", &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}),
+		run("run-succeeded", "succeeded", &domconv.Delivery{MessageIDs: []string{finalMessage.ID}, ArtifactRefs: []domconv.ArtifactRef{{ID: "artifact-final", Version: 2}}}),
 		run("run-legacy", "succeeded", nil),
 		run("run-legacy-failed", "failed", nil),
 		run("run-legacy-canceled", "canceled", nil),
 	}
-	artifact := func(id, runID string, version int, body string) w.Artifact {
-		return w.Artifact{ID: id, Version: version, Revision: 1, ThreadID: thread.ID, RunID: runID, StepID: "step-" + runID, Type: "note", Title: id, Body: body, Feedback: "unreviewed", CreatedAt: w.Now()}
+	artifact := func(id, runID string, version int, body string) domconv.Artifact {
+		return domconv.Artifact{ID: id, Version: version, Revision: 1, ThreadID: thread.ID, RunID: runID, StepID: "step-" + runID, Type: "note", Title: id, Body: body, Feedback: "unreviewed", CreatedAt: domid.Now()}
 	}
-	artifacts := []w.Artifact{
+	artifacts := []domconv.Artifact{
 		artifact("artifact-running", "run-running", 1, "running draft"),
 		artifact("artifact-failed", "run-failed", 1, "failed draft"),
 		artifact("artifact-canceled", "run-canceled", 1, "canceled draft"),
@@ -266,7 +269,7 @@ func TestThreadArtifactsFollowRunDelivery(t *testing.T) {
 				return err
 			}
 		}
-		for _, message := range []w.Message{intermediateMessage, finalMessage} {
+		for _, message := range []domconv.Message{intermediateMessage, finalMessage} {
 			if err := tx.SaveMessage(message); err != nil {
 				return err
 			}
@@ -283,7 +286,7 @@ func TestThreadArtifactsFollowRunDelivery(t *testing.T) {
 
 	listed := api.call("GET", "/api/v1/threads/"+thread.ID+"/artifacts", nil, nil, 200, nil)
 	validateResponse(t, "/api/v1/threads/{id}/artifacts", "get", 200, listed)
-	var page Page[w.Artifact]
+	var page Page[domconv.Artifact]
 	if err := json.Unmarshal(listed, &page); err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +327,7 @@ func TestThreadArtifactsFollowRunDelivery(t *testing.T) {
 	if view.Run.Delivery == nil || len(view.Run.Delivery.MessageIDs) != 1 || view.Run.Delivery.MessageIDs[0] != finalMessage.ID {
 		t.Fatalf("delivery message IDs are ambiguous: %+v", view.Run.Delivery)
 	}
-	if len(view.Run.Delivery.ArtifactRefs) != 1 || view.Run.Delivery.ArtifactRefs[0] != (w.ArtifactRef{ID: "artifact-final", Version: 2}) {
+	if len(view.Run.Delivery.ArtifactRefs) != 1 || view.Run.Delivery.ArtifactRefs[0] != (domconv.ArtifactRef{ID: "artifact-final", Version: 2}) {
 		t.Fatalf("delivery artifact refs = %+v", view.Run.Delivery.ArtifactRefs)
 	}
 

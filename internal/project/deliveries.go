@@ -2,26 +2,28 @@ package project
 
 import (
 	"context"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"strconv"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// TaskDeliveries is the narrow, source-free projection TaskDetail needs. It
+	// carries this task's runs plus exactly the artifacts and messages a successful
+	// delivery named, so the detail page never loads a full ThreadView (and its
+	// sources) just to show acceptance candidates.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 )
 
-// TaskDeliveries is the narrow, source-free projection TaskDetail needs. It
-// carries this task's runs plus exactly the artifacts and messages a successful
-// delivery named, so the detail page never loads a full ThreadView (and its
-// sources) just to show acceptance candidates.
 type TaskDeliveries struct {
-	TaskID    string       `json:"task_id"`
-	Runs      []w.Run      `json:"runs"`
-	Artifacts []w.Artifact `json:"artifacts"`
-	Messages  []w.Message  `json:"messages"`
+	TaskID    string             `json:"task_id"`
+	Runs      []domexec.Run      `json:"runs"`
+	Artifacts []domconv.Artifact `json:"artifacts"`
+	Messages  []domconv.Message  `json:"messages"`
 }
 
 // Deliveries projects one task's runs and the exact delivered versions.
 func (s *Service) Deliveries(ctx context.Context, taskID string) (TaskDeliveries, error) {
-	out := TaskDeliveries{TaskID: taskID, Runs: []w.Run{}, Artifacts: []w.Artifact{}, Messages: []w.Message{}}
+	out := TaskDeliveries{TaskID: taskID, Runs: []domexec.Run{}, Artifacts: []domconv.Artifact{}, Messages: []domconv.Message{}}
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
 		task, err := tx.Task(taskID)
 		if err != nil {
@@ -33,8 +35,8 @@ func (s *Service) Deliveries(ctx context.Context, taskID string) (TaskDeliveries
 	return out, err
 }
 
-func (s *Service) deliveriesInTx(tx *store.Tx, task w.Task) (TaskDeliveries, error) {
-	out := TaskDeliveries{TaskID: task.ID, Runs: []w.Run{}, Artifacts: []w.Artifact{}, Messages: []w.Message{}}
+func (s *Service) deliveriesInTx(tx *store.Tx, task domtask.Task) (TaskDeliveries, error) {
+	out := TaskDeliveries{TaskID: task.ID, Runs: []domexec.Run{}, Artifacts: []domconv.Artifact{}, Messages: []domconv.Message{}}
 	runs, err := tx.TaskRuns(task.ID)
 	if err != nil {
 		return out, err

@@ -3,14 +3,14 @@ package tools
 import (
 	"bytes"
 	"encoding/json"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestTaskCommandHelper(t *testing.T) {
@@ -26,13 +26,17 @@ func TestTaskCommandHelper(t *testing.T) {
 func TestTaskCommandAndArbitraryFileSnapshot(t *testing.T) {
 	t.Setenv("COCOGEM_TASK_COMMAND_HELPER", "1")
 	root := t.TempDir()
-	var captured []w.Source
-	scope := Scope{Root: root, WorkDir: root, Capture: func(s w.Source) (w.Source, error) { s.ID = "captured"; captured = append(captured, s); return s, nil }}
+	var captured []domconv.Source
+	scope := Scope{Root: root, WorkDir: root, Capture: func(s domconv.Source) (domconv.Source, error) {
+		s.ID = "captured"
+		captured = append(captured, s)
+		return s, nil
+	}}
 	raw, _ := json.Marshal(map[string]any{"argv": []string{os.Args[0], "-test.run=^TestTaskCommandHelper$"}})
 	if _, err := ExecuteCommand(t.Context(), raw, scope); err == nil {
 		t.Fatal("controlled execution ran a command")
 	}
-	scope.ExecutionMode = w.ExecutionFullAccess
+	scope.ExecutionMode = domperm.ExecutionFullAccess
 	result, err := ExecuteCommand(t.Context(), raw, scope)
 	if err != nil {
 		t.Fatal(err)

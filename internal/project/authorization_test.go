@@ -2,28 +2,29 @@ package project
 
 import (
 	"context"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func authorizationFixture(t *testing.T) (*store.Store, *Service, TaskView, w.Run) {
+func authorizationFixture(t *testing.T) (*store.Store, *Service, TaskView, domexec.Run) {
 	t.Helper()
 	db, service, th := setup(t)
-	member := w.Agent{ID: "owner", WorkspaceID: th.WorkspaceID, DisplayName: "Owner", Handle: "owner", Revision: 1,
-		Tools: []string{"read_file", "write_file", "patch_file", "run_test", "publish_artifact", "web_search", "handoff_task"}}
+	member := domws.Agent{ID: "owner", WorkspaceID: th.WorkspaceID, DisplayName: "Owner", Handle: "owner", Revision: 1}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveAgent(member); err != nil {
 			return err
 		}
-		return tx.SaveMember(w.WorkspaceMember{WorkspaceID: th.WorkspaceID, AgentID: member.ID, Enabled: true, Tools: member.Tools, Revision: 1})
+		return tx.SaveMember(domws.WorkspaceMember{WorkspaceID: th.WorkspaceID, AgentID: member.ID, Enabled: true, Revision: 1})
 	}); err != nil {
 		t.Fatal(err)
 	}
 	created := create(t, service, th)
-	run := w.Run{ID: "authorized-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID,
-		TaskRevision: 1, Agents: []w.Agent{member}, Status: "queued", CreatedAt: w.Now()}
+	run := domexec.Run{ID: "authorized-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID,
+		TaskRevision: 1, Agents: []domws.Agent{member}, Status: "queued", CreatedAt: domid.Now()}
 	return db, service, created, run
 }
 
@@ -38,13 +39,13 @@ func TestLiveAdmissionIsGovernedByEnablementAndEpoch(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if run.GrantSnapshot == "" || run.EffectiveExecutionMode != w.ExecutionWorkspaceAutonomous || run.PermissionEpoch != 1 {
+	if run.GrantSnapshot == "" || run.EffectiveExecutionMode != domperm.ExecutionWorkspaceAutonomous || run.PermissionEpoch != 1 {
 		t.Fatalf("unexpected authorization snapshot: %+v", run)
 	}
 	if allowed, err := readAuthorizedTools(db, service, run, []string{"read_file"}); err != nil || len(allowed) != 1 {
 		t.Fatalf("baseline step was rejected: %v %v", allowed, err)
 	}
-	if _, err := setGlobalMode(t, service, w.ExecutionFullAccess); err != nil {
+	if _, err := setGlobalMode(t, service, domperm.ExecutionFullAccess); err != nil {
 		t.Fatal(err)
 	}
 	fresh := run
@@ -54,7 +55,7 @@ func TestLiveAdmissionIsGovernedByEnablementAndEpoch(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if fresh.GrantSnapshot == "" || fresh.GrantSnapshot == run.GrantSnapshot || fresh.EffectiveExecutionMode != w.ExecutionFullAccess || fresh.PermissionEpoch != 2 {
+	if fresh.GrantSnapshot == "" || fresh.GrantSnapshot == run.GrantSnapshot || fresh.EffectiveExecutionMode != domperm.ExecutionFullAccess || fresh.PermissionEpoch != 2 {
 		t.Fatalf("global policy change did not update authorization snapshot: %+v", fresh)
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
@@ -72,7 +73,7 @@ func TestLiveAdmissionIsGovernedByEnablementAndEpoch(t *testing.T) {
 	}
 }
 
-func readAuthorizedTools(db *store.Store, service *Service, run w.Run, names []string) ([]string, error) {
+func readAuthorizedTools(db *store.Store, service *Service, run domexec.Run, names []string) ([]string, error) {
 	var allowed []string
 	err := db.Read(context.Background(), func(tx *store.Tx) error {
 		var err error
@@ -84,9 +85,9 @@ func readAuthorizedTools(db *store.Store, service *Service, run w.Run, names []s
 
 // setGlobalMode changes the single global permission policy through the same
 // service entry HTTP uses.
-func setGlobalMode(t *testing.T, service *Service, mode string) (w.Settings, error) {
+func setGlobalMode(t *testing.T, service *Service, mode string) (domws.Settings, error) {
 	t.Helper()
-	var current w.Settings
+	var current domws.Settings
 	if err := service.store.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		current, err = tx.Settings()

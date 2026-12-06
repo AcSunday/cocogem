@@ -2,14 +2,16 @@ package execution
 
 import (
 	"errors"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func gitRepo(t *testing.T) (string, func(dir string, args ...string) string) {
@@ -36,7 +38,7 @@ func gitRepo(t *testing.T) (string, func(dir string, args ...string) string) {
 	return root, run
 }
 
-func gitExecutionFixture(t *testing.T) (*store.Store, string, w.Run, func(dir string, args ...string) string) {
+func gitExecutionFixture(t *testing.T) (*store.Store, string, domexec.Run, func(dir string, args ...string) string) {
 	t.Helper()
 	root, git := gitRepo(t)
 	if err := os.WriteFile(filepath.Join(root, "main.txt"), []byte("baseline\n"), 0600); err != nil {
@@ -51,8 +53,8 @@ func gitExecutionFixture(t *testing.T) (*store.Store, string, w.Run, func(dir st
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	ws := w.Workspace{ID: "ws", Root: root, Revision: 1, CreatedAt: w.Now()}
-	th := w.Thread{ID: "th", WorkspaceID: ws.ID, Revision: 1, UpdatedAt: w.Now()}
+	ws := domws.Workspace{ID: "ws", Root: root, Revision: 1, CreatedAt: domid.Now()}
+	th := domconv.Thread{ID: "th", WorkspaceID: ws.ID, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -61,7 +63,7 @@ func gitExecutionFixture(t *testing.T) (*store.Store, string, w.Run, func(dir st
 	}); err != nil {
 		t.Fatal(err)
 	}
-	run := w.Run{ID: "run", WorkspaceID: ws.ID, ThreadID: th.ID, Workspace: ws, WriteBranch: true}
+	run := domexec.Run{ID: "run", WorkspaceID: ws.ID, ThreadID: th.ID, Workspace: ws, WriteBranch: true}
 	return db, root, run, git
 }
 
@@ -158,7 +160,7 @@ func TestPruneKeepsCompletedCandidatesAwaitingApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The test is only meaningful if Finish really left the candidate completed.
-	var settled w.WorkspaceExecution
+	var settled domexec.WorkspaceExecution
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		settled, err = tx.Execution(candidate.ID)
@@ -268,7 +270,7 @@ func TestVerifyCandidateNeedsACoveringTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sources := []w.Source{
+	sources := []domconv.Source{
 		{ID: "diff-1", RunID: run.ID, Kind: "diff", Path: "main.txt", SHA256: "diff-digest", CapturedAt: "2026-11-16T10:00:00Z"},
 		{ID: "test-1", RunID: run.ID, Kind: "test", ExitCode: 0, SHA256: digest, CapturedAt: "2026-11-16T10:01:00Z"},
 	}
@@ -341,7 +343,7 @@ func TestParallelNonOverlappingCandidatesApplyCleanlyAndExternalDeleteConflicts(
 	runGit(project, "add", "a.txt", "b.txt")
 	runGit(project, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "seed a and b")
 
-	threadB := w.Thread{ID: "thread-b", WorkspaceID: runA.WorkspaceID, Title: "b", Revision: 1, UpdatedAt: w.Now()}
+	threadB := domconv.Thread{ID: "thread-b", WorkspaceID: runA.WorkspaceID, Title: "b", Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveThread(threadB) }); err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-// Command contract regenerates the OpenAPI contract from shared Go wire objects.
+// Command contract regenerates the OpenAPI contract exclusively from internal/httpapi/dto.
 package main
 
 import (
@@ -7,13 +7,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/httpapi"
-	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/skill"
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	"github.com/AcSunday/cocogem/internal/httpapi/dto"
 )
 
 func schema(t reflect.Type) map[string]any {
@@ -53,20 +47,47 @@ func schema(t reflect.Type) map[string]any {
 	}
 	return map[string]any{}
 }
+
 func ref(name string) map[string]any { return map[string]any{"$ref": "#/components/schemas/" + name} }
+
 func main() {
 	schemas := map[string]any{}
-	for _, value := range []any{w.Workspace{}, w.Agent{}, w.WorkspaceMember{}, w.Settings{}, w.PRDeliveryPolicy{}, w.PRDeliveryPolicyOverride{}, w.StructuredDelivery{}, w.TaskPRDraft{}, w.TaskPRState{}, w.Thread{}, w.RunInput{}, w.Run{}, w.Delivery{}, w.Step{}, w.Attempt{}, w.ProcessRef{}, w.Message{}, w.Source{}, w.SourceImport{}, w.Artifact{}, w.Event{}, w.Finding{}, w.ArtifactRef{}, w.ArtifactFile{}, skill.Info{}, httpapi.SystemInfo{}, httpapi.ThreadView{}, httpapi.RunView{}, httpapi.RetryInput{}, httpapi.WorkspaceInput{}, httpapi.SettingsInput{}, httpapi.TaskPRPushInput{}, httpapi.ThreadUpdate{}, httpapi.AuthStatus{}, httpapi.PasswordInput{}, httpapi.SessionReply{}, httpapi.FeedbackInput{}, httpapi.VerifyReply{}, httpapi.VerifyInput{}, httpapi.ExecutorInfo{}, httpapi.DeleteReply{}, httpapi.TrashItem{}, httpapi.TrashList{}, httpapi.DirectoryListing{}, execution.GitRepoInfo{}, httpapi.StudioSnapshot{}, httpapi.StudioThread{}, httpapi.StudioAgentActivity{}, httpapi.StudioRelay{}, httpapi.StudioPermission{}, httpapi.StudioArtifact{}, workflow.Routing{}, store.MessageContentPage{}, store.EventPage{}, w.BudgetPolicy{}, w.RuntimePolicy{}, w.BudgetPolicyOverride{}, w.BudgetSources{}, w.BudgetAccount{}, w.AcceptanceCriterion{}, w.TaskRevision{}, w.Task{}, w.CriterionResult{}, w.CompletionDelivery{}, w.CompletionRecord{}, w.ToolPermissionRequest{}, w.ConversationGrant{}, w.ToolInvocationAdmission{}, project.TaskDeliveries{}, project.UpdateTaskPRDraftInput{}, httpapi.PermissionRequestList{}, httpapi.ConversationGrantList{}, httpapi.PermissionDecisionInput{}, project.SettingsPatch{}, w.WorkspaceExecution{}, w.InboxItem{}, w.Question{}, project.TaskView{}, project.Overview{}, project.TaskBoardMember{}, project.TaskBoard{}, project.TaskDeletion{}, project.UsageTotals{}, project.UsageBucket{}, project.UsageBreakdown{}, project.UsageTarget{}, project.UsageEntry{}, project.UsageReport{}, project.CreateTaskInput{}, project.RecordCompletionInput{}, project.SubmitInboxInput{}, httpapi.TaskList{}, httpapi.TaskActionInput{}, httpapi.TaskBudgetInput{}, httpapi.TaskDeleteInput{}, httpapi.QuestionList{}, httpapi.QuestionAnswerInput{}, httpapi.CandidateList{}, httpapi.CandidateDiffReply{}, httpapi.CandidateBranchReply{}, httpapi.ThreadFileView{}, execution.CandidateVerification{}, httpapi.BootstrapInput{}, httpapi.BootstrapReply{}} {
+	for _, value := range []any{
+		dto.Workspace{}, dto.Agent{}, dto.WorkspaceMember{}, dto.Settings{},
+		dto.PRDeliveryPolicy{}, dto.PRDeliveryPolicyOverride{}, dto.StructuredDelivery{},
+		dto.TaskPRDraft{}, dto.TaskPRState{}, dto.Thread{}, dto.RunInput{}, dto.Run{},
+		dto.Delivery{}, dto.Step{}, dto.Attempt{}, dto.ProcessRef{}, dto.Message{},
+		dto.Source{}, dto.SourceImport{}, dto.Artifact{}, dto.Event{}, dto.Finding{},
+		dto.ArtifactRef{}, dto.ArtifactFile{}, dto.Info{}, dto.SystemInfo{}, dto.ThreadView{},
+		dto.RunView{}, dto.RetryInput{}, dto.WorkspaceInput{}, dto.SettingsInput{},
+		dto.TaskPRPushInput{}, dto.ThreadUpdate{}, dto.AuthStatus{}, dto.PasswordInput{},
+		dto.SessionReply{}, dto.FeedbackInput{}, dto.VerifyReply{}, dto.VerifyInput{},
+		dto.ExecutorInfo{}, dto.DeleteReply{}, dto.TrashItem{}, dto.TrashList{},
+		dto.DirectoryListing{}, dto.GitRepoInfo{}, dto.StudioSnapshot{}, dto.StudioThread{},
+		dto.StudioAgentActivity{}, dto.StudioRelay{}, dto.StudioPermission{}, dto.StudioArtifact{},
+		dto.Routing{}, dto.MessageContentPage{}, dto.EventPage{}, dto.BudgetPolicy{},
+		dto.RuntimePolicy{}, dto.BudgetSources{}, dto.BudgetAccount{}, dto.AcceptanceCriterion{},
+		dto.TaskRevision{}, dto.Task{}, dto.CriterionResult{}, dto.CompletionDelivery{},
+		dto.CompletionRecord{}, dto.ToolPermissionRequest{}, dto.ConversationGrant{},
+		dto.ToolInvocationAdmission{}, dto.TaskDeliveries{}, dto.UpdateTaskPRDraftInput{},
+		dto.PermissionRequestList{}, dto.ConversationGrantList{}, dto.PermissionDecisionInput{},
+		dto.SettingsPatch{}, dto.WorkspaceExecution{}, dto.InboxItem{}, dto.Question{},
+		dto.TaskView{}, dto.Overview{}, dto.TaskBoardMember{}, dto.TaskBoard{}, dto.TaskDeletion{},
+		dto.UsageTotals{}, dto.UsageBucket{}, dto.UsageBreakdown{}, dto.UsageTarget{},
+		dto.UsageEntry{}, dto.UsageReport{}, dto.CreateTaskInput{}, dto.RecordCompletionInput{},
+		dto.SubmitInboxInput{}, dto.TaskList{}, dto.TaskActionInput{}, dto.TaskBudgetInput{},
+		dto.TaskDeleteInput{}, dto.QuestionList{}, dto.QuestionAnswerInput{}, dto.CandidateList{},
+		dto.CandidateDiffReply{}, dto.CandidateBranchReply{}, dto.ThreadFileView{},
+		dto.CandidateVerification{}, dto.BootstrapInput{}, dto.BootstrapReply{},
+	} {
 		t := reflect.TypeOf(value)
 		schemas[t.Name()] = schema(t)
 	}
-	schemas["ModelOptions"] = schema(reflect.TypeFor[httpapi.ModelOptions]())
+	schemas["ModelOptions"] = schema(reflect.TypeFor[dto.ModelOptions]())
 	schemas["ModelOptions"].(map[string]any)["properties"].(map[string]any)["thinking_levels"].(map[string]any)["type"] = "array"
 	schemas["PasswordInput"].(map[string]any)["properties"].(map[string]any)["password"] = map[string]any{"type": "string", "minLength": 12, "maxLength": 128, "writeOnly": true}
 	schemas["Event"].(map[string]any)["description"] = "Persisted per-run event. seq is strictly increasing; clients deduplicate (run_id,seq)."
 	props := func(name string) map[string]any { return schemas[name].(map[string]any)["properties"].(map[string]any) }
-	// A content page reuses the Message entity for author/model snapshots;
-	// reference it instead of inlining a second copy of the same schema.
 	props("MessageContentPage")["message"] = ref("Message")
 	for name, description := range map[string]string{
 		"id":           "Accepted for compatibility; ignored. The path id is authoritative.",
@@ -93,8 +114,6 @@ func main() {
 	for _, name := range []string{"message_ids", "artifact_refs"} {
 		props("Delivery")[name].(map[string]any)["type"] = "array"
 	}
-	// Run is inlined inside RunView and ThreadView; point every copy at the one
-	// named Delivery schema so clients do not get incompatible duplicate types.
 	var normalizeDelivery func(any)
 	normalizeDelivery = func(value any) {
 		switch node := value.(type) {
@@ -153,7 +172,7 @@ func main() {
 		schemas[name] = map[string]any{"type": "object", "required": []string{"items"}, "properties": map[string]any{"items": map[string]any{"type": []string{"array", "null"}, "items": ref(item)}, "next_cursor": map[string]any{"type": "string"}}, "additionalProperties": false}
 	}
 	schemas["EmptyInput"] = map[string]any{"type": "object", "additionalProperties": false}
-	schemas["RunRequest"] = schema(reflect.TypeFor[w.RunInput]())
+	schemas["RunRequest"] = schema(reflect.TypeFor[dto.RunInput]())
 	schemas["RunRequest"].(map[string]any)["required"] = []string{"message"}
 	for _, properties := range []map[string]any{
 		props("RunInput"), props("RunRequest"),
@@ -162,13 +181,11 @@ func main() {
 		properties["research_scope"].(map[string]any)["description"] = "auto: research proactively with granted tools as needed, including URLs in the message; given_sources: supplied URLs, bound files and captured sources only; web_discovery: explicitly require online search. Empty retains legacy given-source behavior."
 	}
 	schemas["WorkspaceInput"].(map[string]any)["required"] = []string{"name"}
-	schemas["AgentInput"] = schema(reflect.TypeFor[w.Agent]())
-	// Member tool configuration is retired input: a new profile is valid without
-	// any tool array, and a legacy array is only preserved history.
+	schemas["AgentInput"] = schema(reflect.TypeFor[dto.Agent]())
 	schemas["AgentInput"].(map[string]any)["required"] = []string{"display_name", "handle", "model"}
-	schemas["WorkspaceMemberInput"] = schema(reflect.TypeFor[w.WorkspaceMember]())
+	schemas["WorkspaceMemberInput"] = schema(reflect.TypeFor[dto.WorkspaceMember]())
 	schemas["WorkspaceMemberInput"].(map[string]any)["required"] = []string{"enabled"}
-	schemas["ThreadInput"] = schema(reflect.TypeFor[w.Thread]())
+	schemas["ThreadInput"] = schema(reflect.TypeFor[dto.Thread]())
 	schemas["ThreadInput"].(map[string]any)["required"] = []string{"title"}
 	for _, endpoint := range [][5]string{
 		{"/api/v1/system/model-options", "get", "modelOptions", "ModelOptions", ""},
@@ -268,8 +285,6 @@ func main() {
 	}
 	stream := paths["/api/v1/runs/{id}/events"].(map[string]any)["get"].(map[string]any)
 	stream["responses"].(map[string]any)["200"] = map[string]any{"description": "SSE: each data field is an Event JSON object; id is seq. Heartbeats carry no business sequence.", "content": map[string]any{"text/event-stream": map[string]any{"schema": ref("Event")}}}
-	// context_size is a member-facing token budget, not a byte limit. The same
-	// property appears in agents, run/thread snapshots and verification inputs.
 	var describeContextSize func(any)
 	describeContextSize = func(value any) {
 		switch node := value.(type) {

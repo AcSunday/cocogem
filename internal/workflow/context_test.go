@@ -3,16 +3,17 @@ package workflow
 import (
 	"encoding/json"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"slices"
 	"strings"
 	"testing"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestRecentHistoryPrefersWholeLatestRounds(t *testing.T) {
-	round := func(id, text string) []w.Message {
-		return []w.Message{{ID: id + "-user", RunID: id, Role: "user", Content: text, Status: "completed"}, {ID: id + "-reply", RunID: id, Role: "assistant", Content: "answer", Status: "completed"}}
+	round := func(id, text string) []domconv.Message {
+		return []domconv.Message{{ID: id + "-user", RunID: id, Role: "user", Content: text, Status: "completed"}, {ID: id + "-reply", RunID: id, Role: "assistant", Content: "answer", Status: "completed"}}
 	}
 	history := append(round("old", strings.Repeat("a", 16000)), round("new", "latest correction")...)
 	history = append(history, round("current", "current question")...)
@@ -54,7 +55,7 @@ func TestRecentHistoryPrefersWholeLatestRounds(t *testing.T) {
 }
 
 func TestRecentHistoryKeepsCommittedContextFromLatestFailedRound(t *testing.T) {
-	history := []w.Message{
+	history := []domconv.Message{
 		{ID: "old-user", RunID: "old", Role: "user", Content: "earlier question", Status: "completed"},
 		{ID: "old-reply", RunID: "old", Role: "assistant", Content: "earlier answer", Status: "completed"},
 		{ID: "failed-user", RunID: "failed", Role: "user", Content: "discussion question", Status: "completed"},
@@ -75,7 +76,7 @@ func TestRecentHistoryKeepsCommittedContextFromLatestFailedRound(t *testing.T) {
 }
 
 func TestOlderIncompleteRoundsDoNotCrowdOutCommittedRounds(t *testing.T) {
-	history := []w.Message{
+	history := []domconv.Message{
 		{ID: "old-user", RunID: "old", Role: "user", Content: "old question", Status: "completed"},
 		{ID: "old-reply", RunID: "old", Role: "assistant", Content: "old answer", Status: "completed"},
 		{ID: "older-failed-view", RunID: "older-failed", Role: "assistant", Content: "older failed attempt", Status: "completed"},
@@ -95,34 +96,34 @@ func TestOlderIncompleteRoundsDoNotCrowdOutCommittedRounds(t *testing.T) {
 
 func TestHistoryLimitsScaleWithMemberContextAndStayBounded(t *testing.T) {
 	e := Engine{}
-	fallback := e.historyLimitsFor(w.Agent{})
+	fallback := e.historyLimitsFor(domws.Agent{})
 	if fallback != DefaultHistoryLimits() || fallback.Messages != 256 || fallback.Tokens != 120000 {
 		t.Fatalf("fallback history limits = %+v", fallback)
 	}
 	if preview := fallback.previewBytes(); preview != 30000 {
 		t.Fatalf("fallback preview = %d, want 30000", preview)
 	}
-	small := e.historyLimitsFor(w.Agent{ContextSize: 100000})
+	small := e.historyLimitsFor(domws.Agent{ContextSize: 100000})
 	if small.Tokens != 60000 {
 		t.Fatalf("small member history tokens = %d, want 60000", small.Tokens)
 	}
-	large := e.historyLimitsFor(w.Agent{ContextSize: 4_000_000})
+	large := e.historyLimitsFor(domws.Agent{ContextSize: 4_000_000})
 	if large.Tokens != 2_400_000 {
 		t.Fatalf("large member history tokens = %d, want 2400000", large.Tokens)
 	}
 	if preview := large.previewBytes(); preview != 128000 {
 		t.Fatalf("large member preview = %d, want capped 128000", preview)
 	}
-	run := w.Run{Agents: []w.Agent{{ContextSize: 100000}, {ContextSize: 4_000_000}}}
+	run := domexec.Run{Agents: []domws.Agent{{ContextSize: 100000}, {ContextSize: 4_000_000}}}
 	if preview := e.historyPreviewBytes(run); preview != 128000 {
 		t.Fatalf("run preview = %d, want largest member preview 128000", preview)
 	}
 }
 
 func TestFullDiscussionRoundFitsSharedHistory(t *testing.T) {
-	history := []w.Message{{ID: "task", RunID: "discussion", Role: "user", Content: "原问题", Status: "completed"}}
+	history := []domconv.Message{{ID: "task", RunID: "discussion", Role: "user", Content: "原问题", Status: "completed"}}
 	for i := 0; i < 14; i++ {
-		history = append(history, w.Message{ID: fmt.Sprintf("reply-%02d", i), RunID: "discussion", Role: "assistant", Content: strings.Repeat("观", 500), Status: "completed"})
+		history = append(history, domconv.Message{ID: fmt.Sprintf("reply-%02d", i), RunID: "discussion", Role: "assistant", Content: strings.Repeat("观", 500), Status: "completed"})
 	}
 	selected := recentHistory(history, "follow-up", historyMessages, historyTokens)
 	if len(selected) != len(history) {
@@ -131,9 +132,9 @@ func TestFullDiscussionRoundFitsSharedHistory(t *testing.T) {
 }
 
 func TestLatestOverBudgetHistoryRoundKeepsFinalReplyAndRealIDs(t *testing.T) {
-	history := []w.Message{{ID: "latest-user", RunID: "previous-research", Role: "user", Status: "completed", Content: "研究问题"}}
+	history := []domconv.Message{{ID: "latest-user", RunID: "previous-research", Role: "user", Status: "completed", Content: "研究问题"}}
 	for _, id := range []string{"research", "critique", "response", "recheck", "final"} {
-		history = append(history, w.Message{ID: id, RunID: "previous-research", Role: "assistant", Status: "completed", Content: strings.Repeat("e", 4000)})
+		history = append(history, domconv.Message{ID: id, RunID: "previous-research", Role: "assistant", Status: "completed", Content: strings.Repeat("e", 4000)})
 	}
 	selected := recentHistory(history, "follow-up", 12, 2000)
 	if len(selected) != len(history) {
@@ -161,9 +162,9 @@ func TestLatestOverBudgetHistoryRoundKeepsFinalReplyAndRealIDs(t *testing.T) {
 }
 
 func TestLatestHistoryRoundCountCutKeepsOriginalTaskAndFinalReply(t *testing.T) {
-	history := []w.Message{{ID: "task", RunID: "discussion", Role: "user", Status: "completed", Content: "original task"}}
+	history := []domconv.Message{{ID: "task", RunID: "discussion", Role: "user", Status: "completed", Content: "original task"}}
 	for i := 0; i < 14; i++ {
-		history = append(history, w.Message{ID: fmt.Sprintf("reply-%02d", i), RunID: "discussion", Role: "assistant", Status: "completed", Content: "reply"})
+		history = append(history, domconv.Message{ID: fmt.Sprintf("reply-%02d", i), RunID: "discussion", Role: "assistant", Status: "completed", Content: "reply"})
 	}
 	selected := recentHistory(history, "follow-up", 12, 16000)
 	if len(selected) != 12 {
@@ -175,18 +176,18 @@ func TestLatestHistoryRoundCountCutKeepsOriginalTaskAndFinalReply(t *testing.T) 
 }
 
 func TestHandoffRetainsExactMessagesArtifactsAndSources(t *testing.T) {
-	step := w.Step{ID: "review", RunID: "run", AgentID: "critic", Instruction: "Challenge the findings", DependsOn: []string{"research"}}
-	messages := []w.Message{
+	step := domexec.Step{ID: "review", RunID: "run", AgentID: "critic", Instruction: "Challenge the findings", DependsOn: []string{"research"}}
+	messages := []domconv.Message{
 		{ID: "upstream-message", RunID: "run", StepID: "research", Status: "completed", Content: "See the structured report"},
 		{ID: "incomplete", RunID: "run", StepID: "research", Status: "processing"},
 		{ID: "sibling", RunID: "run", StepID: "independent", Status: "completed"},
 		{ID: "other-run", RunID: "another", StepID: "research", Status: "completed"},
 	}
-	artifacts := []w.Artifact{
-		{ID: "report", Version: 2, RunID: "run", StepID: "research", Body: "Exact captured body", Findings: []w.Finding{{Title: "Disputed claim", Status: "disputed", SourceIDs: []string{"source"}}}, Limitations: []string{"Limited evidence"}, SourceIDs: []string{"source"}},
+	artifacts := []domconv.Artifact{
+		{ID: "report", Version: 2, RunID: "run", StepID: "research", Body: "Exact captured body", Findings: []domconv.Finding{{Title: "Disputed claim", Status: "disputed", SourceIDs: []string{"source"}}}, Limitations: []string{"Limited evidence"}, SourceIDs: []string{"source"}},
 		{ID: "other-report", Version: 1, RunID: "another", StepID: "research"},
 	}
-	handoff := prepareHandoff(step, "Compare alternatives", messages, artifacts, []w.Source{{ID: "source"}, {ID: "source"}})
+	handoff := prepareHandoff(step, "Compare alternatives", messages, artifacts, []domconv.Source{{ID: "source"}, {ID: "source"}})
 	encoded, err := json.Marshal(handoff)
 	if err != nil {
 		t.Fatal(err)

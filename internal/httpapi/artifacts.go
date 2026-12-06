@@ -4,20 +4,21 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"mime"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func (s *Server) artifactFile(rw http.ResponseWriter, r *http.Request) {
 	version, err := artifactVersion(r)
-	var file w.ArtifactFile
-	var source w.Source
+	var file domconv.ArtifactFile
+	var source domconv.Source
 	if err == nil {
 		err = s.store.Read(r.Context(), func(tx *store.Tx) error {
 			artifact, err := tx.Artifact(r.PathValue("id"), version)
@@ -31,10 +32,10 @@ func (s *Server) artifactFile(rw http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			if !w.IsDeliveredArtifact(run, artifact) {
+			if !domexec.IsDeliveredArtifact(run, artifact) {
 				return store.ErrNotFound
 			}
-			index := slices.IndexFunc(artifact.Files, func(f w.ArtifactFile) bool { return f.SourceID == r.PathValue("sourceID") })
+			index := slices.IndexFunc(artifact.Files, func(f domconv.ArtifactFile) bool { return f.SourceID == r.PathValue("sourceID") })
 			if index < 0 {
 				return store.ErrNotFound
 			}
@@ -71,7 +72,7 @@ func (s *Server) artifactFile(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) source(rw http.ResponseWriter, r *http.Request) {
-	var source w.Source
+	var source domconv.Source
 	err := s.store.Read(r.Context(), func(tx *store.Tx) error {
 		var err error
 		source, err = tx.Source(r.PathValue("id"))
@@ -85,7 +86,7 @@ func (s *Server) source(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) artifacts(rw http.ResponseWriter, r *http.Request) {
-	var artifacts []w.Artifact
+	var artifacts []domconv.Artifact
 	err := s.store.Read(r.Context(), func(tx *store.Tx) error {
 		if _, err := tx.Thread(r.PathValue("id")); err != nil {
 			return err
@@ -99,15 +100,15 @@ func (s *Server) artifacts(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		byRun := make(map[string]w.Run, len(runs))
+		byRun := make(map[string]domexec.Run, len(runs))
 		for _, run := range runs {
 			byRun[run.ID] = run
 		}
 		// Only the run's authoritative delivery is a formal artifact. Drafts
 		// stay reachable through the exact id/version endpoint and run events.
-		artifacts = slices.DeleteFunc(artifacts, func(artifact w.Artifact) bool {
+		artifacts = slices.DeleteFunc(artifacts, func(artifact domconv.Artifact) bool {
 			run, ok := byRun[artifact.RunID]
-			return !ok || !w.IsDeliveredArtifact(run, artifact)
+			return !ok || !domexec.IsDeliveredArtifact(run, artifact)
 		})
 		return nil
 	})
@@ -130,7 +131,7 @@ func (s *Server) feedback(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := artifactVersion(r)
-	var a w.Artifact
+	var a domconv.Artifact
 	if err == nil {
 		err = s.store.Write(r.Context(), func(tx *store.Tx) error {
 			var err error
@@ -148,7 +149,7 @@ func (s *Server) feedback(rw http.ResponseWriter, r *http.Request) {
 				return errors.New("无效的人工标记")
 			}
 			a.Feedback = in.Feedback
-			a.FeedbackAt = w.Now()
+			a.FeedbackAt = domid.Now()
 			a.Revision++
 			return tx.SaveArtifact(a)
 		})
@@ -158,9 +159,9 @@ func (s *Server) feedback(rw http.ResponseWriter, r *http.Request) {
 
 func (s *Server) export(rw http.ResponseWriter, r *http.Request) {
 	v, err := artifactVersion(r)
-	var a w.Artifact
-	var sources []w.Source
-	var run w.Run
+	var a domconv.Artifact
+	var sources []domconv.Source
+	var run domexec.Run
 	if err == nil {
 		err = s.store.Read(r.Context(), func(tx *store.Tx) error {
 			var err error

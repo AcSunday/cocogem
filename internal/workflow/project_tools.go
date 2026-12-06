@@ -6,14 +6,14 @@ import (
 	"errors"
 	"slices"
 
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func projectTools(run w.Run) []model.Tool {
+func projectTools(run domexec.Run) []model.Tool {
 	if run.TaskID == "" {
 		return nil
 	}

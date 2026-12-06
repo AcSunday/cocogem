@@ -5,23 +5,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // Legacy document conversion is intentionally a host fallback, not another
 // hand-written parser per vendor. It keeps the same bounded invocation and
 // explicit failure model as the native document path.
-func convertLegacyDocument(ctx context.Context, path string, content []byte) (w.Source, error) {
+func convertLegacyDocument(ctx context.Context, path string, content []byte) (domconv.Source, error) {
 	ext := strings.ToLower(filepath.Ext(path))
 	if !slicesContains([]string{".doc", ".xls", ".ppt", ".rtf", ".odt", ".wordml", ".webarchive"}, ext) {
-		return w.Source{}, fmt.Errorf("legacy document type %s is unsupported", ext)
+		return domconv.Source{}, fmt.Errorf("legacy document type %s is unsupported", ext)
 	}
 	var text string
 	var truncated bool
@@ -47,15 +46,15 @@ func convertLegacyDocument(ctx context.Context, path string, content []byte) (w.
 	}
 	if text == "" {
 		if lastErr != nil {
-			return w.Source{}, fmt.Errorf("legacy %s document could not be converted: %w", ext, lastErr)
+			return domconv.Source{}, fmt.Errorf("legacy %s document could not be converted: %w", ext, lastErr)
 		}
-		return w.Source{}, fmt.Errorf("legacy %s document is unsupported on this host; install textutil or pandoc, or save it as .docx/PDF", ext)
+		return domconv.Source{}, fmt.Errorf("legacy %s document is unsupported on this host; install textutil or pandoc, or save it as .docx/PDF", ext)
 	}
 	text = normalizeExtractedText(text)
 	if text == "" {
-		return w.Source{}, fmt.Errorf("legacy %s document contains no readable text", ext)
+		return domconv.Source{}, fmt.Errorf("legacy %s document contains no readable text", ext)
 	}
-	source := w.Source{
+	source := domconv.Source{
 		Kind: strings.TrimPrefix(ext, "."), MediaType: legacyMediaType(ext), Content: text,
 		Truncated: truncated, ParseQuality: "host_converter_text", ParserVersion: parser,
 		SourceLocator: "text", SHA256: sha256Hex(content),

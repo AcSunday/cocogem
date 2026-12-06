@@ -10,27 +10,33 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/skill"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// effectiveCollaborationPolicy resolves the live intra-run collaboration limits.
+	// Runs owned by a durable task read the task's current BudgetAccount so mid-run
+	// budget adjustments take effect immediately; taskless conversations use their
+	// run snapshot (or the product defaults for legacy runs).
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// effectiveCollaborationPolicy resolves the live intra-run collaboration limits.
-// Runs owned by a durable task read the task's current BudgetAccount so mid-run
-// budget adjustments take effect immediately; taskless conversations use their
-// run snapshot (or the product defaults for legacy runs).
-func (e *Engine) effectiveCollaborationPolicy(tx *store.Tx, run w.Run) w.BudgetPolicy {
+func (e *Engine) effectiveCollaborationPolicy(tx *store.Tx, run domexec.Run) domtask.BudgetPolicy {
 	if run.TaskID != "" && run.BudgetAccountID != "" {
 		if account, err := tx.BudgetAccount(run.BudgetAccountID); err == nil {
-			return w.NormalizeBudgetPolicy(account.Policy)
+			return domtask.NormalizeBudgetPolicy(account.Policy)
 		}
 	}
 	if run.CollaborationPolicy != nil {
-		return w.NormalizeBudgetPolicy(*run.CollaborationPolicy)
+		return domtask.NormalizeBudgetPolicy(*run.CollaborationPolicy)
 	}
-	return w.DefaultBudgetPolicy()
+	return domtask.DefaultBudgetPolicy()
 }
 
 type handoffInput struct {
@@ -42,7 +48,7 @@ type handoffInput struct {
 	ContextRefs   []string `json:"context_refs,omitempty"`
 }
 
-func collaborationTools(run w.Run, hasHistory bool) []model.Tool {
+func collaborationTools(run domexec.Run, hasHistory bool) []model.Tool {
 	object := func(props map[string]any, required ...string) map[string]any {
 		if required == nil {
 			required = []string{}
@@ -84,11 +90,11 @@ func collaborationTools(run w.Run, hasHistory bool) []model.Tool {
 	return out
 }
 
-func enabledSkills(run w.Run) []string {
+func enabledSkills(run domexec.Run) []string {
 	return enabledSkillsFrom(defaultSkillRegistry().Snapshot(run.Workspace.Root), run)
 }
 
-func enabledSkillsFrom(snap *skill.Snapshot, run w.Run) []string {
+func enabledSkillsFrom(snap *skill.Snapshot, run domexec.Run) []string {
 	ids := []string{}
 	for _, info := range snap.List() {
 		if run.SkillVersions != nil {
@@ -102,7 +108,7 @@ func enabledSkillsFrom(snap *skill.Snapshot, run w.Run) []string {
 	return ids
 }
 
-func (e *Engine) readSkill(ctx context.Context, run w.Run, step w.Step, input json.RawMessage) (string, error) {
+func (e *Engine) readSkill(ctx context.Context, run domexec.Run, step domexec.Step, input json.RawMessage) (string, error) {
 	var in struct {
 		SkillID  string `json:"skill_id"`
 		Resource string `json:"resource"`
@@ -172,7 +178,7 @@ func diagnosticText(value string) string {
 	return boundedField(strings.Join(strings.Fields(value), " "), 240)
 }
 
-func (e *Engine) collaborationContext(ctx context.Context, run w.Run, step w.Step) (string, error) {
+func (e *Engine) collaborationContext(ctx context.Context, run domexec.Run, step domexec.Step) (string, error) {
 	type member struct {
 		ID           string   `json:"agent_id"`
 		Name         string   `json:"display_name"`
@@ -185,8 +191,8 @@ func (e *Engine) collaborationContext(ctx context.Context, run w.Run, step w.Ste
 		Available    bool     `json:"available"`
 	}
 	roster := []member{}
-	var steps []w.Step
-	policy := w.DefaultBudgetPolicy()
+	var steps []domexec.Step
+	policy := domtask.DefaultBudgetPolicy()
 	diagnostics := []runDiagnostic{}
 	err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		if current, runErr := tx.Run(run.ID); runErr == nil {
@@ -206,7 +212,7 @@ func (e *Engine) collaborationContext(ctx context.Context, run w.Run, step w.Ste
 				// The roster advertises the runtime standard catalog. Member tool
 				// arrays (profile or workspace) are retired history and never narrow
 				// a new execution; role/task/grant checks remain authoritative.
-				allowed = w.StandardToolCatalog()
+				allowed = domperm.StandardToolCatalog()
 			}
 			roster = append(roster, member{a.ID, a.DisplayName, a.Handle, a.RoleDescription, a.Capabilities, allowed, a.Executor, a.Model, available})
 		}
@@ -296,7 +302,7 @@ func handoffDigest(in handoffInput) string {
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
-func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, raw json.RawMessage) (string, error) {
+func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender domexec.Step, raw json.RawMessage) (string, error) {
 	var in handoffInput
 	if err := tools.Decode(raw, &in); err != nil {
 		return "", err
@@ -311,7 +317,7 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 	if !slices.Contains([]string{"engineer", "researcher", "analyst", "reviewer", "critic", "qa", "coordinator", "member"}, in.Role) {
 		return "", errors.New("invalid temporary task role")
 	}
-	targetIndex := slices.IndexFunc(run.Agents, func(a w.Agent) bool { return a.ID == in.TargetAgentID && !a.Disabled })
+	targetIndex := slices.IndexFunc(run.Agents, func(a domws.Agent) bool { return a.ID == in.TargetAgentID && !a.Disabled })
 	if targetIndex < 0 || in.TargetAgentID == sender.AgentID {
 		return "", errors.New("target must be another member of this run roster")
 	}
@@ -319,7 +325,7 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 	if isIndependentReviewRole(in.Role) && in.TargetAgentID == sender.AgentID {
 		return "", errors.New("independent review cannot target the author")
 	}
-	var child, continuation w.Step
+	var child, continuation domexec.Step
 	var limitErr error
 	err := e.Store.Write(ctx, func(tx *store.Tx) error {
 		current, err := tx.Run(run.ID)
@@ -334,7 +340,7 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 		if err != nil {
 			return err
 		}
-		origin := slices.IndexFunc(steps, func(s w.Step) bool { return s.ID == sender.ID })
+		origin := slices.IndexFunc(steps, func(s domexec.Step) bool { return s.ID == sender.ID })
 		if origin < 0 || steps[origin].Status != "running" {
 			return errors.New("sender step is no longer running")
 		}
@@ -465,8 +471,8 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 			if !slices.Contains(deps, sender.ID) {
 				deps = append(deps, sender.ID)
 			}
-			child = w.Step{
-				ID:            w.NewID(),
+			child = domexec.Step{
+				ID:            domid.NewID(),
 				RunID:         run.ID,
 				AgentID:       target.ID,
 				AgentName:     target.DisplayName,
@@ -531,10 +537,10 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 				}
 			}
 		}
-		child = w.Step{ID: w.NewID(), RunID: run.ID, AgentID: target.ID, AgentName: target.DisplayName, Role: in.Role, Instruction: in.Task, DependsOn: []string{sender.ID}, Status: "pending", Kind: "handoff", FromStepID: sender.ID, FromAgentID: sender.AgentID, FromAttemptID: currentAttempt, RequestID: in.RequestID, ContextRefs: slices.Clone(in.ContextRefs), Depth: sender.Depth + 1, ReadOnly: current.Input.PlanOnly}
+		child = domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: target.ID, AgentName: target.DisplayName, Role: in.Role, Instruction: in.Task, DependsOn: []string{sender.ID}, Status: "pending", Kind: "handoff", FromStepID: sender.ID, FromAgentID: sender.AgentID, FromAttemptID: currentAttempt, RequestID: in.RequestID, ContextRefs: slices.Clone(in.ContextRefs), Depth: sender.Depth + 1, ReadOnly: current.Input.PlanOnly}
 		handoffContinuationPrompt := "根据返回的任务结果继续完成用户原始目标。如实处理失败和分歧；只有确实需要时才从当前名册选择后续复核者，否则交付结果。不要重复已完成的委派，也不要为确认收到而创建新任务。"
 		if continuation.ID == "" {
-			continuation = w.Step{ID: w.NewID(), RunID: run.ID, AgentID: sender.AgentID, AgentName: sender.AgentName, Role: sender.Role, Instruction: handoffContinuationPrompt, DependsOn: []string{sender.ID}, Status: "pending", Kind: "continuation", FromStepID: sender.ID, FromAgentID: sender.AgentID, Depth: sender.Depth, ReadOnly: current.Input.PlanOnly}
+			continuation = domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: sender.AgentID, AgentName: sender.AgentName, Role: sender.Role, Instruction: handoffContinuationPrompt, DependsOn: []string{sender.ID}, Status: "pending", Kind: "continuation", FromStepID: sender.ID, FromAgentID: sender.AgentID, Depth: sender.Depth, ReadOnly: current.Input.PlanOnly}
 			// Pending consumers must wait for the delegated task's final continuation.
 			for _, s := range steps {
 				if s.Status != "pending" {
@@ -580,7 +586,7 @@ func (e *Engine) submitHandoff(ctx context.Context, run w.Run, sender w.Step, ra
 	return string(encoded), err
 }
 
-func validateContextRefs(tx *store.Tx, run w.Run, sender w.Step, in handoffInput) error {
+func validateContextRefs(tx *store.Tx, run domexec.Run, sender domexec.Step, in handoffInput) error {
 	messages, err := tx.MessagesMetadata(run.ThreadID)
 	if err != nil {
 		return err
@@ -649,32 +655,32 @@ func validateContextRefs(tx *store.Tx, run w.Run, sender w.Step, in handoffInput
 	return nil
 }
 
-func (e *Engine) getTask(ctx context.Context, run w.Run, input json.RawMessage) (string, error) {
+func (e *Engine) getTask(ctx context.Context, run domexec.Run, input json.RawMessage) (string, error) {
 	var in struct {
 		TaskID string `json:"task_id"`
 	}
 	if err := tools.Decode(input, &in); err != nil {
 		return "", err
 	}
-	var task, final w.Step
-	messages := []w.Message{}
-	artifacts := []w.Artifact{}
+	var task, final domexec.Step
+	messages := []domconv.Message{}
+	artifacts := []domconv.Artifact{}
 	messageRefs := []string{}
-	artifactRefs := []w.ArtifactRef{}
+	artifactRefs := []domconv.ArtifactRef{}
 	truncated := false
 	err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		steps, err := tx.Steps(run.ID)
 		if err != nil {
 			return err
 		}
-		i := slices.IndexFunc(steps, func(s w.Step) bool { return s.ID == in.TaskID })
+		i := slices.IndexFunc(steps, func(s domexec.Step) bool { return s.ID == in.TaskID })
 		if i < 0 {
 			return errors.New("task is outside this run")
 		}
 		task, final = steps[i], steps[i]
 		visited := map[string]bool{final.ID: true}
 		for {
-			next := slices.IndexFunc(steps, func(s w.Step) bool {
+			next := slices.IndexFunc(steps, func(s domexec.Step) bool {
 				return s.Kind == "continuation" && s.FromStepID == final.ID && !visited[s.ID]
 			})
 			if next < 0 {
@@ -713,7 +719,7 @@ func (e *Engine) getTask(ctx context.Context, run w.Run, input json.RawMessage) 
 			if a.StepID != final.ID {
 				continue
 			}
-			artifactRefs = append(artifactRefs, w.ArtifactRef{ID: a.ID, Version: a.Version})
+			artifactRefs = append(artifactRefs, domconv.ArtifactRef{ID: a.ID, Version: a.Version})
 			preview, err := tx.ArtifactPreview(a.ID, a.Version, 6000)
 			if err != nil {
 				return err
@@ -734,11 +740,11 @@ func (e *Engine) getTask(ctx context.Context, run w.Run, input json.RawMessage) 
 	result := map[string]any{"task": task, "status": final.Status, "final_step": final, "messages": messages, "message_refs": messageRefs, "artifacts": artifacts, "artifact_refs": artifactRefs}
 	encoded, err := json.Marshal(result)
 	if err == nil && len(encoded) > 60000 {
-		compact := func(step w.Step) map[string]any {
+		compact := func(step domexec.Step) map[string]any {
 			return map[string]any{"id": step.ID, "agent_id": step.AgentID, "status": step.Status, "role": step.Role, "kind": step.Kind, "error": shortTaskResult(step.Error), "context_refs": step.ContextRefs}
 		}
 		result["task"], result["final_step"] = compact(task), compact(final)
-		result["messages"], result["artifacts"], result["truncated"] = []w.Message{}, []w.Artifact{}, true
+		result["messages"], result["artifacts"], result["truncated"] = []domconv.Message{}, []domconv.Artifact{}, true
 		encoded, err = json.Marshal(result)
 	}
 	if err == nil && truncated {
@@ -753,11 +759,11 @@ func (e *Engine) getTask(ctx context.Context, run w.Run, input json.RawMessage) 
 	return string(encoded), err
 }
 
-func (e *Engine) validateMember(tx *store.Tx, run w.Run, id string) error {
+func (e *Engine) validateMember(tx *store.Tx, run domexec.Run, id string) error {
 	if _, err := tx.Thread(run.ThreadID); err != nil {
 		return err
 	}
-	i := slices.IndexFunc(run.Agents, func(a w.Agent) bool { return a.ID == id })
+	i := slices.IndexFunc(run.Agents, func(a domws.Agent) bool { return a.ID == id })
 	if i < 0 {
 		return errors.New("member is outside this run roster")
 	}

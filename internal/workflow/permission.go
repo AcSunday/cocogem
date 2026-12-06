@@ -10,17 +10,19 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	"github.com/AcSunday/cocogem/internal/security/shellast"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// permissionWaitInterval is the bounded poll the waiter uses. It holds no
+	// database transaction and does not count as CLI silence.
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 )
 
-// permissionWaitInterval is the bounded poll the waiter uses. It holds no
-// database transaction and does not count as CLI silence.
 const permissionWaitInterval = 150 * time.Millisecond
 
 // requestAccessToolInput is the discoverable request path. It carries the exact
@@ -101,7 +103,7 @@ func (x *stepRuntime) requestAccess(ctx context.Context, callID string, raw json
 	request, err := service.RequestToolPermission(context.WithoutCancel(ctx), project.CreatePermissionRequestInput{
 		ThreadID: run.ThreadID, WorkspaceID: run.WorkspaceID, RunID: run.ID,
 		StepID: x.step.ID, AttemptID: x.attemptSnapshot().ID, MemberID: x.agent.ID, MemberName: x.agent.DisplayName,
-		ToolCallID: callID, Origin: w.OriginHost, Adapter: x.agent.Executor,
+		ToolCallID: callID, Origin: domperm.OriginHost, Adapter: x.agent.Executor,
 		Action: in.Action, ToolName: in.ToolName, NormalizedResourceScope: scope,
 		Arguments: arguments, Reason: reason, PreApproval: true,
 	})
@@ -109,7 +111,7 @@ func (x *stepRuntime) requestAccess(ctx context.Context, callID string, raw json
 		return "", err
 	}
 	if err := x.observeEvent("tool_finished", map[string]any{
-		"tool_call_id": callID, "name": "request_tool_access", "origin": w.OriginHost,
+		"tool_call_id": callID, "name": "request_tool_access", "origin": domperm.OriginHost,
 		"status": "awaiting_permission", "permission_request_id": request.ID,
 	}); err != nil {
 		return "", err
@@ -126,11 +128,11 @@ func (x *stepRuntime) requestAccess(ctx context.Context, callID string, raw json
 		return "", err
 	}
 	switch decided.Status {
-	case w.PermissionAllowedOnce, w.PermissionAllowedConversation:
+	case domperm.PermissionAllowedOnce, domperm.PermissionAllowedConversation:
 		// The allowance stays unconsumed until the real call arrives, so one
 		// decision produces exactly one effect on the matching operation.
 		return fmt.Sprintf(`{"decision":%q,"tool_name":%q,"action":%q,"scope":%q,"instruction":"Call %s now with exactly these arguments. The approval is consumed by that call and cannot authorize a different operation."}`, decided.Status, in.ToolName, in.Action, scope, in.ToolName), nil
-	case w.PermissionDenied:
+	case domperm.PermissionDenied:
 		return fmt.Sprintf(`{"decision":"denied","tool_name":%q,"instruction":"The user denied this request. Do not retry the same effect; choose an alternative or finish with an explicit limitation."}`, in.ToolName), nil
 	default:
 		return fmt.Sprintf(`{"decision":%q,"instruction":"The request is no longer actionable. Do not retry it automatically; choose an alternative or finish with an explicit limitation."}`, decided.Status), nil
@@ -149,10 +151,10 @@ func hostToolAction(name string, input json.RawMessage) string {
 			return "execute"
 		}
 	}
-	return w.ActionForTool(name)
+	return domperm.ActionForTool(name)
 }
 
-func (x *stepRuntime) decideHostAccess(ctx context.Context, callID, name string, input json.RawMessage) (*w.ToolInvocationAdmission, string, bool, error) {
+func (x *stepRuntime) decideHostAccess(ctx context.Context, callID, name string, input json.RawMessage) (*domperm.ToolInvocationAdmission, string, bool, error) {
 	action := hostToolAction(name, input)
 	if action == "" {
 		return nil, "", false, nil
@@ -164,7 +166,7 @@ func (x *stepRuntime) decideHostAccess(ctx context.Context, callID, name string,
 	// adapter, so a sensitive target never auto-runs and never gains a lasting
 	// conversation grant in autonomous mode.
 	risk := ""
-	if run.EffectiveExecutionMode != w.ExecutionFullAccess && (action == "read" || action == "write" || action == "execute") && pathscope.SensitivePath(scope) {
+	if run.EffectiveExecutionMode != domperm.ExecutionFullAccess && (action == "read" || action == "write" || action == "execute") && pathscope.SensitivePath(scope) {
 		risk = "sensitive_path"
 	}
 	if x.workRoot != "" && x.workRoot != run.ProjectRoot() {
@@ -198,7 +200,7 @@ func (x *stepRuntime) decideHostAccess(ctx context.Context, callID, name string,
 	request, err := service.RequestToolPermission(context.WithoutCancel(ctx), project.CreatePermissionRequestInput{
 		ThreadID: run.ThreadID, WorkspaceID: run.WorkspaceID, RunID: run.ID,
 		StepID: x.step.ID, AttemptID: x.attemptSnapshot().ID, MemberID: x.agent.ID, MemberName: x.agent.DisplayName,
-		ToolCallID: callID, Origin: w.OriginHost, Adapter: x.agent.Executor,
+		ToolCallID: callID, Origin: domperm.OriginHost, Adapter: x.agent.Executor,
 		Action: action, ToolName: name, NormalizedResourceScope: scope,
 		Arguments: input, Reason: reasonForTool(name, scope), Risk: risk,
 		OperationSummary: operationSummary(name, input, scope),
@@ -207,7 +209,7 @@ func (x *stepRuntime) decideHostAccess(ctx context.Context, callID, name string,
 		return nil, "", false, err
 	}
 	if err := x.observeEvent("tool_finished", map[string]any{
-		"tool_call_id": callID, "name": name, "origin": w.OriginHost,
+		"tool_call_id": callID, "name": name, "origin": domperm.OriginHost,
 		"status": "awaiting_permission", "permission_request_id": request.ID,
 	}); err != nil {
 		return nil, "", false, err
@@ -218,7 +220,7 @@ func (x *stepRuntime) decideHostAccess(ctx context.Context, callID, name string,
 
 // awaitDecision blocks on the user's decision, then consumes a one-time
 // allowance exactly once before returning.
-func (x *stepRuntime) awaitDecision(ctx context.Context, service *project.Service, request w.ToolPermissionRequest, callID string, run w.Run, action, name, scope string, arguments json.RawMessage) (*w.ToolInvocationAdmission, string, error) {
+func (x *stepRuntime) awaitDecision(ctx context.Context, service *project.Service, request domperm.ToolPermissionRequest, callID string, run domexec.Run, action, name, scope string, arguments json.RawMessage) (*domperm.ToolInvocationAdmission, string, error) {
 	x.noteAwaitingPermission(callID)
 	defer x.clearAwaitingPermission(callID)
 	// A human decision is not execution time. Pause the executing tool's bounded
@@ -232,10 +234,10 @@ func (x *stepRuntime) awaitDecision(ctx context.Context, service *project.Servic
 		return nil, "", err
 	}
 	switch decided.Status {
-	case w.PermissionAllowedConversation:
+	case domperm.PermissionAllowedConversation:
 		return nil, scope, nil
-	case w.PermissionAllowedOnce:
-		var admission w.ToolInvocationAdmission
+	case domperm.PermissionAllowedOnce:
+		var admission domperm.ToolInvocationAdmission
 		var created bool
 		var err error
 		if decided.PreApproval {
@@ -255,9 +257,9 @@ func (x *stepRuntime) awaitDecision(ctx context.Context, service *project.Servic
 			return nil, "", err
 		}
 		return &admission, scope, nil
-	case w.PermissionDenied:
+	case domperm.PermissionDenied:
 		return nil, "", errors.New("permission_denied: the user denied this operation; do not retry it, choose an alternative or finish with an explicit limitation")
-	case w.PermissionExpired:
+	case domperm.PermissionExpired:
 		return nil, "", errors.New("permission_expired: the permission mode changed while this request was pending; it must be re-evaluated")
 	default:
 		return nil, "", fmt.Errorf("permission_%s: the request is no longer actionable", decided.Status)
@@ -267,16 +269,16 @@ func (x *stepRuntime) awaitDecision(ctx context.Context, service *project.Servic
 // settleAdmission records the real outcome of a consumed allowance. A denied or
 // failed call never settles as success, and a canceled/uncertain effect is
 // recorded as unknown so it is never replayed automatically.
-func (x *stepRuntime) settleAdmission(ctx context.Context, admission *w.ToolInvocationAdmission, output string, callErr error) {
+func (x *stepRuntime) settleAdmission(ctx context.Context, admission *domperm.ToolInvocationAdmission, output string, callErr error) {
 	if admission == nil {
 		return
 	}
-	status := w.AdmissionCompleted
+	status := domperm.AdmissionCompleted
 	switch {
 	case callErr != nil && ctx.Err() != nil:
-		status = w.AdmissionUnknown
+		status = domperm.AdmissionUnknown
 	case callErr != nil:
-		status = w.AdmissionFailed
+		status = domperm.AdmissionFailed
 	}
 	resultRef := ""
 	if callErr != nil {

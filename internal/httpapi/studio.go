@@ -3,16 +3,19 @@ package httpapi
 import (
 	"errors"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"net/http"
 	"sort"
 	"strings"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// StudioSnapshot aggregates live workspace activity for the Pixel Cat R&D
+	// Studio view in a single consistent read transaction.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 )
 
-// StudioSnapshot aggregates live workspace activity for the Pixel Cat R&D
-// Studio view in a single consistent read transaction.
 type StudioSnapshot struct {
 	WorkspaceID        string                `json:"workspace_id"`
 	WorkspaceName      string                `json:"workspace_name"`
@@ -68,9 +71,9 @@ type StudioRelay struct {
 
 // StudioPermission pairs a pending permission request with display metadata.
 type StudioPermission struct {
-	Request     w.ToolPermissionRequest `json:"request"`
-	ThreadTitle string                  `json:"thread_title"`
-	AgentName   string                  `json:"agent_name"`
+	Request     domperm.ToolPermissionRequest `json:"request"`
+	ThreadTitle string                        `json:"thread_title"`
+	AgentName   string                        `json:"agent_name"`
 }
 
 // StudioArtifact summarizes an exact accepted workspace deliverable.
@@ -138,7 +141,7 @@ func summarizeInstruction(text string) string {
 	return clean
 }
 
-func studioArtifacts(tx *store.Tx, workspaceID string, threads map[string]w.Thread, runs []w.Run) ([]StudioArtifact, error) {
+func studioArtifacts(tx *store.Tx, workspaceID string, threads map[string]domconv.Thread, runs []domexec.Run) ([]StudioArtifact, error) {
 	judgments, err := tx.WorkspaceCompletedTaskJudgments(workspaceID)
 	if err != nil {
 		return nil, err
@@ -220,14 +223,14 @@ func (s *Server) workspaceStudio(rw http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
-		threadByID := make(map[string]w.Thread, len(threads))
+		threadByID := make(map[string]domconv.Thread, len(threads))
 		for _, th := range threads {
 			threadByID[th.ID] = th
 		}
 
 		// Map latest run and active run per thread.
-		latestRunByThread := make(map[string]w.Run, len(threads))
-		activeRuns := make([]w.Run, 0)
+		latestRunByThread := make(map[string]domexec.Run, len(threads))
+		activeRuns := make([]domexec.Run, 0)
 		for _, run := range runs {
 			if _, ok := threadByID[run.ThreadID]; !ok {
 				continue
@@ -252,7 +255,7 @@ func (s *Server) workspaceStudio(rw http.ResponseWriter, r *http.Request) {
 
 		// Inspect active runs plus the most recent run of up to 12 threads so
 		// recently completed handoffs and pending approvals remain visible.
-		inspectedRuns := map[string]w.Run{}
+		inspectedRuns := map[string]domexec.Run{}
 		for _, run := range activeRuns {
 			inspectedRuns[run.ID] = run
 		}
@@ -267,7 +270,7 @@ func (s *Server) workspaceStudio(rw http.ResponseWriter, r *http.Request) {
 		}
 
 		// Keep deterministic order (newest run first).
-		runList := make([]w.Run, 0, len(inspectedRuns))
+		runList := make([]domexec.Run, 0, len(inspectedRuns))
 		for _, run := range inspectedRuns {
 			runList = append(runList, run)
 		}
@@ -454,7 +457,7 @@ func (s *Server) workspaceStudio(rw http.ResponseWriter, r *http.Request) {
 		snapshot = StudioSnapshot{
 			WorkspaceID:        ws.ID,
 			WorkspaceName:      ws.Name,
-			UpdatedAt:          w.Now(),
+			UpdatedAt:          domid.Now(),
 			Threads:            studioThreads,
 			Agents:             studioAgents,
 			Relays:             relays,

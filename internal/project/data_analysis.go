@@ -10,19 +10,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"html"
 	"io"
 	"math"
 	"strconv"
 	"strings"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// AnalyzeCSVInput binds a deterministic computation to one execution segment.
+	// The original filesystem path is deliberately absent: analysis consumes only
+	// the content-addressed capture already authorized for this attempt.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 )
 
-// AnalyzeCSVInput binds a deterministic computation to one execution segment.
-// The original filesystem path is deliberately absent: analysis consumes only
-// the content-addressed capture already authorized for this attempt.
 type AnalyzeCSVInput struct {
 	TaskID    string
 	RunID     string
@@ -50,10 +53,10 @@ type CSVStatistics struct {
 }
 
 type CSVAnalysisView struct {
-	Execution  w.WorkspaceExecution `json:"execution"`
-	Dataset    w.DatasetManifest    `json:"dataset"`
-	Statistics w.Source             `json:"statistics"`
-	Chart      w.Artifact           `json:"chart"`
+	Execution  domexec.WorkspaceExecution `json:"execution"`
+	Dataset    domtask.DatasetManifest    `json:"dataset"`
+	Statistics domconv.Source             `json:"statistics"`
+	Chart      domconv.Artifact           `json:"chart"`
 }
 
 // AnalyzeCSV performs bounded, in-process computation without a shell, network,
@@ -64,8 +67,8 @@ func (s *Service) AnalyzeCSV(ctx context.Context, in AnalyzeCSVInput) (CSVAnalys
 	if in.TaskID == "" || in.RunID == "" || in.SourceID == "" || in.Column == "" || in.RequestID == "" || len(in.Column) > 256 {
 		return out, errorf("invalid_request", "CSV analysis requires task, run, source, bounded column and request ID")
 	}
-	var source w.Source
-	var run w.Run
+	var source domconv.Source
+	var run domexec.Run
 	if err := s.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		source, err = tx.Source(in.SourceID)
@@ -153,7 +156,7 @@ func (s *Service) AnalyzeCSV(ctx context.Context, in AnalyzeCSVInput) (CSVAnalys
 		if err != nil {
 			return err
 		}
-		statistics := w.Source{
+		statistics := domconv.Source{
 			ID: statsID, WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID,
 			Kind: "analysis", Title: "CSV statistics: " + in.Column, Content: string(encoded), ContentDigest: Digest(string(encoded)),
 			CaptureStepID: in.StepID, CapturedAt: now, ParseStatus: "parsed", ParseQuality: "deterministic_statistics",
@@ -163,10 +166,10 @@ func (s *Service) AnalyzeCSV(ctx context.Context, in AnalyzeCSVInput) (CSVAnalys
 		if err := tx.SaveSource(statistics); err != nil {
 			return err
 		}
-		chart := w.Artifact{
+		chart := domconv.Artifact{
 			ID: chartID, Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: in.StepID,
 			Type: "data_chart", Title: "CSV chart: " + in.Column, Body: csvChartSVG(in.Column, stats, values),
-			Findings: []w.Finding{}, SourceIDs: []string{source.ID, statistics.ID},
+			Findings: []domconv.Finding{}, SourceIDs: []string{source.ID, statistics.ID},
 			Limitations: []string{fmt.Sprintf("statistics include all %d data rows; chart plots at most 100 numeric values", stats.Rows), "missing and non-numeric cells are excluded from numeric aggregates and counted separately"},
 			Visibility:  visibility, ExposureDigest: exposure, CreatedAt: now,
 		}
@@ -177,7 +180,7 @@ func (s *Service) AnalyzeCSV(ctx context.Context, in AnalyzeCSVInput) (CSVAnalys
 		if err != nil {
 			return err
 		}
-		execution := w.WorkspaceExecution{
+		execution := domexec.WorkspaceExecution{
 			ID: executionID, WorkspaceID: run.WorkspaceID, TaskID: task.ID, Kind: "isolated_csv_v1",
 			CanonicalRoot: "research://" + task.ID + "/" + in.RequestID, OwnerMemberID: run.CoordinatorID,
 			LeaseOwner: in.AttemptID, LeaseEpoch: 1, Status: "released",
@@ -193,7 +196,7 @@ func (s *Service) AnalyzeCSV(ctx context.Context, in AnalyzeCSVInput) (CSVAnalys
 	return out, err
 }
 
-func csvSourceVisibleToTask(tx *store.Tx, task w.Task, source w.Source) error {
+func csvSourceVisibleToTask(tx *store.Tx, task domtask.Task, source domconv.Source) error {
 	sourceRun, err := tx.Run(source.RunID)
 	if err != nil || sourceRun.TaskID == "" {
 		return errorf("disclosure_denied", "CSV capture has no verifiable task scope")
@@ -219,20 +222,20 @@ func csvSourceVisibleToTask(tx *store.Tx, task w.Task, source w.Source) error {
 	return errorf("disclosure_denied", "CSV capture visibility does not permit this analysis")
 }
 
-func analysisDisclosure(tx *store.Tx, run w.Run, attemptID string, source w.Source) (string, string, error) {
+func analysisDisclosure(tx *store.Tx, run domexec.Run, attemptID string, source domconv.Source) (string, string, error) {
 	if attemptID == "" {
-		visibility, exposure := w.DisclosureForSources([]w.Source{source})
+		visibility, exposure := domconv.DisclosureForSources([]domconv.Source{source})
 		return visibility, exposure, nil
 	}
-	return InheritAttemptDisclosure(tx, run, attemptID, []w.Source{source})
+	return InheritAttemptDisclosure(tx, run, attemptID, []domconv.Source{source})
 }
 
-func latestCSVDataset(tx *store.Tx, taskID, id string) (w.DatasetManifest, error) {
+func latestCSVDataset(tx *store.Tx, taskID, id string) (domtask.DatasetManifest, error) {
 	items, err := tx.Datasets(taskID)
 	if err != nil {
-		return w.DatasetManifest{}, err
+		return domtask.DatasetManifest{}, err
 	}
-	latest := w.DatasetManifest{}
+	latest := domtask.DatasetManifest{}
 	for _, item := range items {
 		if item.ID == id && item.Revision > latest.Revision {
 			latest = item
@@ -244,7 +247,7 @@ func latestCSVDataset(tx *store.Tx, taskID, id string) (w.DatasetManifest, error
 	return latest, nil
 }
 
-func nextCSVDataset(tx *store.Tx, taskID string, run w.Run, source, statistics w.Source, now string) (w.DatasetManifest, error) {
+func nextCSVDataset(tx *store.Tx, taskID string, run domexec.Run, source, statistics domconv.Source, now string) (domtask.DatasetManifest, error) {
 	dataset, ok := datasetForSource(run, source)
 	if !ok {
 		return dataset, errorf("invalid_request", "CSV source has no dataset manifest")
@@ -264,26 +267,26 @@ func nextCSVDataset(tx *store.Tx, taskID string, run w.Run, source, statistics w
 	return dataset, tx.SaveDataset(dataset)
 }
 
-func datasetForSource(run w.Run, source w.Source) (w.DatasetManifest, bool) {
+func datasetForSource(run domexec.Run, source domconv.Source) (domtask.DatasetManifest, bool) {
 	if run.TaskID == "" || source.Kind != "csv" {
-		return w.DatasetManifest{}, false
+		return domtask.DatasetManifest{}, false
 	}
-	visibility, exposure := w.DisclosureForSources([]w.Source{source})
+	visibility, exposure := domconv.DisclosureForSources([]domconv.Source{source})
 	schema := ""
 	if line, _, ok := strings.Cut(source.Content, "\n"); ok {
 		schema = line
 	}
-	return w.DatasetManifest{
+	return domtask.DatasetManifest{
 		ID: source.ID + "-dataset", WorkspaceID: run.WorkspaceID, TaskID: run.TaskID, Revision: 1,
 		SourceRefs: []string{source.ID}, Schema: schema, AcquiredAt: source.CapturedAt,
 		ProcessingSteps: []string{source.ParserVersion}, MissingRules: "not_observed",
 		ContentDigest: source.SHA256, Location: source.Path, Visibility: visibility, ExposureDigest: exposure,
-		CreatedAt: w.Now(),
+		CreatedAt: domid.Now(),
 	}, true
 }
 
 // SaveDatasetForSource records the real CSV capture in the same transaction.
-func SaveDatasetForSource(tx *store.Tx, run w.Run, source w.Source) error {
+func SaveDatasetForSource(tx *store.Tx, run domexec.Run, source domconv.Source) error {
 	dataset, ok := datasetForSource(run, source)
 	if !ok {
 		return nil

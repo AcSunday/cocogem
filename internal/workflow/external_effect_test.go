@@ -8,17 +8,21 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// mockEgress records exactly which external operations were forwarded. It never
+	// touches the public network: the functional journey proves the approval gate,
+	// not an integration with a real service.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// mockEgress records exactly which external operations were forwarded. It never
-// touches the public network: the functional journey proves the approval gate,
-// not an integration with a real service.
 type mockEgress struct {
 	mu      sync.Mutex
 	flights []tools.ExternalRequest
@@ -46,8 +50,8 @@ func (m *mockEgress) count() int {
 func externalJourney(t *testing.T, egress tools.Egress) (*hostApprovalJourney, *stepRuntime, *mockEgress) {
 	t.Helper()
 	db, service, th, member, root := newFreeTaskFixture(t)
-	mode := w.ExecutionWorkspaceAutonomous
-	var current w.Settings
+	mode := domperm.ExecutionWorkspaceAutonomous
+	var current domws.Settings
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		current, err = tx.Settings()
@@ -65,14 +69,14 @@ func externalJourney(t *testing.T, egress tools.Egress) (*hostApprovalJourney, *
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := w.Run{
+	run := domexec.Run{
 		ID: "external-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID,
 		TaskRevision: created.Task.CurrentRevision, BudgetAccountID: created.Budget.ID,
-		Input:  w.RunInput{Message: "发布外部版本", Targets: []string{member.ID}},
-		Agents: []w.Agent{member}, CoordinatorID: member.ID, Status: "running", CreatedAt: w.Now(),
+		Input:  domexec.RunInput{Message: "发布外部版本", Targets: []string{member.ID}},
+		Agents: []domws.Agent{member}, CoordinatorID: member.ID, Status: "running", CreatedAt: domid.Now(),
 	}
-	step := w.Step{ID: "external-step", RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "responder", Status: "running"}
-	attempt := w.Attempt{ID: "external-attempt", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: w.Now()}
+	step := domexec.Step{ID: "external-step", RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "responder", Status: "running"}
+	attempt := domexec.Attempt{ID: "external-attempt", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		live, err := tx.Workspace(th.WorkspaceID)
 		if err != nil {
@@ -105,7 +109,7 @@ func externalJourney(t *testing.T, egress tools.Egress) (*hostApprovalJourney, *
 	engine.Runners = map[string]agent.Runner{"claude": runner}
 	engine.Fallback = runner
 	runtime := &stepRuntime{ctx: t.Context(), engine: engine, run: run, step: step, agent: member, attempt: attempt,
-		allowed: w.StandardToolCatalog(), nativeCaptured: map[string]bool{}}
+		allowed: domperm.StandardToolCatalog(), nativeCaptured: map[string]bool{}}
 	j := &hostApprovalJourney{db: db, service: service, run: run, step: step, attempt: attempt, root: root}
 	return j, runtime, egress.(*mockEgress)
 }
@@ -129,7 +133,7 @@ func TestExternalPublishWaitsForApprovalAndRunsOnce(t *testing.T) {
 	payload := externalPayload(t, "https://deploy.example.test/v1/release", `{"version":"1.2.3"}`)
 
 	// Deny: no external effect.
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	if _, err := runtime.executeTool(agent.WithToolCall(t.Context(), "ext-deny"), "external_publish", payload); err == nil {
 		t.Fatal("a denied external publish still forwarded")
 	}
@@ -138,7 +142,7 @@ func TestExternalPublishWaitsForApprovalAndRunsOnce(t *testing.T) {
 	}
 
 	// Allow once: exactly one forwarded request, with the exact method/target/body.
-	j.queueDecision(w.DecisionAllowOnce)
+	j.queueDecision(domperm.DecisionAllowOnce)
 	output, err := runtime.executeTool(agent.WithToolCall(t.Context(), "ext-allow"), "external_publish", payload)
 	if err != nil {
 		t.Fatalf("approved external publish failed: %v", err)
@@ -158,7 +162,7 @@ func TestExternalPublishWaitsForApprovalAndRunsOnce(t *testing.T) {
 		t.Fatalf("receipt = %s", output)
 	}
 	// The one-time approval is spent: the same operation asks again and is denied.
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	if _, err := runtime.executeTool(agent.WithToolCall(t.Context(), "ext-replay"), "external_publish", payload); err == nil {
 		t.Fatal("a second external publish reused the one-time approval")
 	}
@@ -174,12 +178,12 @@ func TestExternalPublishDifferentBodyNeedsNewApproval(t *testing.T) {
 	j, runtime, mock := externalJourney(t, egress)
 	j.startClicker(t)
 	first := externalPayload(t, "https://deploy.example.test/v1/release", `{"version":"1.0.0"}`)
-	j.queueDecision(w.DecisionAllowOnce)
+	j.queueDecision(domperm.DecisionAllowOnce)
 	if _, err := runtime.executeTool(agent.WithToolCall(t.Context(), "ext-a"), "external_publish", first); err != nil {
 		t.Fatal(err)
 	}
 	second := externalPayload(t, "https://deploy.example.test/v1/release", `{"version":"2.0.0"}`)
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	if _, err := runtime.executeTool(agent.WithToolCall(t.Context(), "ext-b"), "external_publish", second); err == nil {
 		t.Fatal("a different body was forwarded under the earlier approval")
 	}
@@ -197,11 +201,11 @@ func TestExternalOperationSummaryIsReviewable(t *testing.T) {
 	payload := externalPayload(t, "https://deploy.example.test/v1/release", `{"version":"3.1.4"}`)
 	// Deny after the request is created, then inspect the persisted request.
 	j.startClicker(t)
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	if _, err := runtime.executeTool(agent.WithToolCall(t.Context(), "ext-summary"), "external_publish", payload); err == nil {
 		t.Fatal("denied publish returned no error")
 	}
-	var pending []w.ToolPermissionRequest
+	var pending []domperm.ToolPermissionRequest
 	if err := j.db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		pending, err = tx.PendingPreApprovalsOrRequests(j.run.ThreadID)
@@ -210,7 +214,7 @@ func TestExternalOperationSummaryIsReviewable(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Settled requests are not pending; read the settled row directly.
-	var settled w.ToolPermissionRequest
+	var settled domperm.ToolPermissionRequest
 	if err := j.db.Read(t.Context(), func(tx *store.Tx) error {
 		items, err := tx.PermissionRequestsByRunCall(j.run.ID, "ext-summary")
 		if err != nil {
@@ -224,7 +228,7 @@ func TestExternalOperationSummaryIsReviewable(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if settled.Status != w.PermissionDenied {
+	if settled.Status != domperm.PermissionDenied {
 		t.Fatalf("request status = %s", settled.Status)
 	}
 	if settled.OperationSummary == "" || !jsonContainsString(settled.OperationSummary, "publish") || !jsonContainsString(settled.OperationSummary, "deploy.example.test") {

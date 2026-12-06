@@ -2,11 +2,10 @@ package workflow
 
 import (
 	"context"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 	"strings"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // recordAttemptExposure appends only after the host successfully produced the
@@ -25,13 +24,13 @@ func (e *Engine) recordAttemptExposure(ctx context.Context, attemptID string, re
 			return err
 		}
 		if session.Status == "revoked" || session.Status == "quarantined" {
-			return w.ErrConflict
+			return domid.ErrConflict
 		}
 		session.ExposedRefs = append(session.ExposedRefs, refs...)
 		slices.Sort(session.ExposedRefs)
 		session.ExposedRefs = slices.Compact(session.ExposedRefs)
 		session.ExposureDigest = contentDigest(strings.Join(session.ExposedRefs, "\n"))
-		session.UpdatedAt = w.Now()
+		session.UpdatedAt = domid.Now()
 		return tx.SaveSession(session)
 	})
 }

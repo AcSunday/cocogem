@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestReviewIndependentFailureAfterSiblingCheckpoint(t *testing.T) {
@@ -26,7 +26,7 @@ func TestReviewIndependentFailureAfterSiblingCheckpoint(t *testing.T) {
 }
 
 func TestReviewMultipleSameKindFailuresRetainAllDetails(t *testing.T) {
-	steps := []w.Step{
+	steps := []domexec.Step{
 		{ID: "first-step", Status: "failed", FailureKind: failureStepTimeout, Error: "first timeout"},
 		{ID: "second-step", Status: "failed", FailureKind: failureStepTimeout, Error: "second timeout"},
 	}

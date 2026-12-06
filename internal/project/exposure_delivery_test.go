@@ -2,10 +2,11 @@ package project
 
 import (
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestDerivedBodyInheritsReadMessageAndArtifactExposure(t *testing.T) {
@@ -13,24 +14,24 @@ func TestDerivedBodyInheritsReadMessageAndArtifactExposure(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			db, service, th := setup(t)
 			sender := create(t, service, th)
-			originalRun := w.Run{ID: "read-original-run-" + kind, WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: sender.Task.ID, TaskRevision: 1, Status: "succeeded", CreatedAt: w.Now()}
-			originalSession := w.ExecutionSession{ID: "read-original-session-" + kind, TaskID: sender.Task.ID, MemberID: "owner", VisibilityEpoch: 1, Status: "fresh_only", ExposedRefs: []string{"source_id:read-private-" + kind + ":digest"}, CreatedAt: w.Now(), UpdatedAt: w.Now()}
+			originalRun := domexec.Run{ID: "read-original-run-" + kind, WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: sender.Task.ID, TaskRevision: 1, Status: "succeeded", CreatedAt: domid.Now()}
+			originalSession := domexec.ExecutionSession{ID: "read-original-session-" + kind, TaskID: sender.Task.ID, MemberID: "owner", VisibilityEpoch: 1, Status: "fresh_only", ExposedRefs: []string{"source_id:read-private-" + kind + ":digest"}, CreatedAt: domid.Now(), UpdatedAt: domid.Now()}
 			originalSession.ExposureDigest = exposureRefsDigest(originalSession.ExposedRefs)
-			originalAttempt := w.Attempt{ID: "read-original-attempt-" + kind, RunID: originalRun.ID, StepID: "read-original-step-" + kind, Number: 1, Status: "succeeded", ExecutionSessionRef: originalSession.ID}
-			message := w.Message{ID: "read-private-message-" + kind, ThreadID: th.ID, RunID: originalRun.ID, StepID: originalAttempt.StepID, AttemptID: originalAttempt.ID, AgentID: "owner", Role: "assistant", Content: "private result", Status: "completed", CreatedAt: w.Now()}
-			artifact := w.Artifact{ID: "read-private-artifact-" + kind, Version: 1, Revision: 1, ThreadID: th.ID, RunID: originalRun.ID, StepID: originalAttempt.StepID, Type: "note", Title: "apparently public", Body: "private result", Visibility: "project", SourceIDs: []string{}, Limitations: []string{}}
-			currentRun := w.Run{ID: "read-current-run-" + kind, WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: sender.Task.ID, TaskRevision: 1, Status: "succeeded", CreatedAt: w.Now()}
-			currentAttempt := w.Attempt{ID: "read-current-attempt-" + kind, RunID: currentRun.ID, StepID: "read-current-step-" + kind, Number: 1, Status: "succeeded", ExecutionSessionRef: "read-current-session-" + kind}
+			originalAttempt := domexec.Attempt{ID: "read-original-attempt-" + kind, RunID: originalRun.ID, StepID: "read-original-step-" + kind, Number: 1, Status: "succeeded", ExecutionSessionRef: originalSession.ID}
+			message := domconv.Message{ID: "read-private-message-" + kind, ThreadID: th.ID, RunID: originalRun.ID, StepID: originalAttempt.StepID, AttemptID: originalAttempt.ID, AgentID: "owner", Role: "assistant", Content: "private result", Status: "completed", CreatedAt: domid.Now()}
+			artifact := domconv.Artifact{ID: "read-private-artifact-" + kind, Version: 1, Revision: 1, ThreadID: th.ID, RunID: originalRun.ID, StepID: originalAttempt.StepID, Type: "note", Title: "apparently public", Body: "private result", Visibility: "project", SourceIDs: []string{}, Limitations: []string{}}
+			currentRun := domexec.Run{ID: "read-current-run-" + kind, WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: sender.Task.ID, TaskRevision: 1, Status: "succeeded", CreatedAt: domid.Now()}
+			currentAttempt := domexec.Attempt{ID: "read-current-attempt-" + kind, RunID: currentRun.ID, StepID: "read-current-step-" + kind, Number: 1, Status: "succeeded", ExecutionSessionRef: "read-current-session-" + kind}
 			if err := db.Write(t.Context(), func(tx *store.Tx) error {
-				for _, run := range []w.Run{originalRun, currentRun} {
+				for _, run := range []domexec.Run{originalRun, currentRun} {
 					if err := tx.InsertRun(run, run.ID, run.ID+"-digest"); err != nil {
 						return err
 					}
 				}
-				if err := tx.SaveSource(w.Source{ID: "read-private-" + kind, WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RunID: originalRun.ID, Kind: "file", Content: "secret", Visibility: "private"}); err != nil {
+				if err := tx.SaveSource(domconv.Source{ID: "read-private-" + kind, WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RunID: originalRun.ID, Kind: "file", Content: "secret", Visibility: "private"}); err != nil {
 					return err
 				}
-				if err := tx.SaveStep(w.Step{ID: originalAttempt.StepID, RunID: originalRun.ID, AgentID: "owner", Status: "succeeded"}); err != nil {
+				if err := tx.SaveStep(domexec.Step{ID: originalAttempt.StepID, RunID: originalRun.ID, AgentID: "owner", Status: "succeeded"}); err != nil {
 					return err
 				}
 				if err := tx.SaveSession(originalSession); err != nil {
@@ -45,7 +46,7 @@ func TestDerivedBodyInheritsReadMessageAndArtifactExposure(t *testing.T) {
 				if err := tx.SaveArtifact(artifact); err != nil {
 					return err
 				}
-				return tx.SaveStep(w.Step{ID: currentAttempt.StepID, RunID: currentRun.ID, AgentID: "owner", Status: "succeeded"})
+				return tx.SaveStep(domexec.Step{ID: currentAttempt.StepID, RunID: currentRun.ID, AgentID: "owner", Status: "succeeded"})
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -61,7 +62,7 @@ func TestDerivedBodyInheritsReadMessageAndArtifactExposure(t *testing.T) {
 			} else if kind == "artifact" {
 				exposed = fmt.Sprintf("artifact:%s@1:artifact-digest", artifact.ID)
 			}
-			currentSession := w.ExecutionSession{ID: currentAttempt.ExecutionSessionRef, TaskID: sender.Task.ID, MemberID: "owner", VisibilityEpoch: 1, Status: "fresh_only", ExposedRefs: []string{exposed}, CreatedAt: w.Now(), UpdatedAt: w.Now()}
+			currentSession := domexec.ExecutionSession{ID: currentAttempt.ExecutionSessionRef, TaskID: sender.Task.ID, MemberID: "owner", VisibilityEpoch: 1, Status: "fresh_only", ExposedRefs: []string{exposed}, CreatedAt: domid.Now(), UpdatedAt: domid.Now()}
 			currentSession.ExposureDigest = exposureRefsDigest(currentSession.ExposedRefs)
 			if err := db.Write(t.Context(), func(tx *store.Tx) error {
 				if err := tx.SaveSession(currentSession); err != nil {
@@ -74,7 +75,7 @@ func TestDerivedBodyInheritsReadMessageAndArtifactExposure(t *testing.T) {
 			var visibility string
 			if err := db.Read(t.Context(), func(tx *store.Tx) error {
 				var inheritErr error
-				visibility, _, inheritErr = InheritAttemptDisclosure(tx, currentRun, currentAttempt.ID, []w.Source{{ID: "public-cite", Visibility: "project"}})
+				visibility, _, inheritErr = InheritAttemptDisclosure(tx, currentRun, currentAttempt.ID, []domconv.Source{{ID: "public-cite", Visibility: "project"}})
 				return inheritErr
 			}); err != nil {
 				t.Fatal(err)

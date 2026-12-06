@@ -42,7 +42,6 @@ const agent: Agent = {
   aliases: [],
   role_description: "",
   model: "default",
-  tools: [],
   disabled: false,
   revision: 1,
 };

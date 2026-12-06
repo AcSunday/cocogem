@@ -4,11 +4,10 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/AcSunday/cocogem/internal/store"
 )
 
 const (
@@ -191,39 +190,36 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 		Executors:   []string{},
 	}
 
+	filter := store.UsageAttemptFilter{
+		WorkspaceID: query.WorkspaceID,
+		Executor:    query.Executor,
+		AgentID:     query.AgentID,
+	}
+	if hasCutoff {
+		// Conservative UTC lower bound so SQL indexes prune old attempts while
+		// preserving exact client-timezone filtering across any RFC3339 offset.
+		filter.Since = cutoff.UTC().Add(-15 * time.Hour).Format(time.RFC3339)
+	}
+
 	var rows []store.UsageAttemptRow
 	if err := s.store.Read(ctx, func(tx *store.Tx) error {
-		workspaces, err := tx.Workspaces()
+		catalog, err := tx.UsageMetadata()
 		if err != nil {
 			return err
 		}
-		for _, ws := range workspaces {
-			report.Workspaces[ws.ID] = ws.Name
-		}
-		agents, err := tx.GlobalAgents()
-		if err != nil {
-			return err
-		}
-		for _, a := range agents {
-			report.Members[a.ID] = a.DisplayName
-		}
-		rows, err = tx.UsageAttempts()
+		report.Workspaces = catalog.Workspaces
+		report.Members = catalog.Members
+		report.Executors = catalog.Executors
+		rows, err = tx.UsageAttempts(filter)
 		return err
 	}); err != nil {
 		return UsageReport{}, err
 	}
 
-	execSet := map[string]struct{}{}
 	for _, row := range rows {
-		if row.Executor != "" {
-			execSet[row.Executor] = struct{}{}
-		}
 		if row.AgentID != "" && report.Members[row.AgentID] == "" && row.AgentName != "" {
 			report.Members[row.AgentID] = row.AgentName
 		}
-	}
-	for execName := range execSet {
-		report.Executors = append(report.Executors, execName)
 	}
 	slices.Sort(report.Executors)
 

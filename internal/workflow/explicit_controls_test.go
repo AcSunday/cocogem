@@ -10,11 +10,15 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestReworkLimitLiveTaskBudgetAdjustmentAndUnlimited(t *testing.T) {
@@ -40,14 +44,14 @@ func TestReworkLimitLiveTaskBudgetAdjustmentAndUnlimited(t *testing.T) {
 
 	author := run.Agents[1]
 	reviewer := run.Agents[2]
-	reviewerStep := w.Step{
-		ID:          w.NewID(),
+	reviewerStep := domexec.Step{
+		ID:          domid.NewID(),
 		RunID:       run.ID,
 		AgentID:     reviewer.ID,
 		AgentName:   reviewer.DisplayName,
 		Role:        "reviewer",
 		Kind:        "relay",
-		FromStepID:  w.NewID(),
+		FromStepID:  domid.NewID(),
 		FromAgentID: author.ID,
 		Status:      "running",
 	}
@@ -58,8 +62,8 @@ func TestReworkLimitLiveTaskBudgetAdjustmentAndUnlimited(t *testing.T) {
 			return err
 		}
 		// One previous changes_requested round already recorded.
-		if err := tx.SaveStep(w.Step{
-			ID:            w.NewID(),
+		if err := tx.SaveStep(domexec.Step{
+			ID:            domid.NewID(),
 			RunID:         run.ID,
 			AgentID:       reviewer.ID,
 			AgentName:     reviewer.DisplayName,
@@ -137,7 +141,7 @@ func TestRuntimePolicyHotReloadsParallelRunsAndTransientRetries(t *testing.T) {
 		})},
 		RetryBackoff: time.Millisecond,
 	}
-	rp := w.DefaultRuntimePolicy()
+	rp := domws.DefaultRuntimePolicy()
 	rp.TransientRetryLimit = 0
 	zeroEngine.ApplyRuntimePolicy(rp)
 	_ = runStep(t, &zeroEngine, run1, step1)
@@ -151,7 +155,7 @@ func TestRuntimePolicyHotReloadsParallelRunsAndTransientRetries(t *testing.T) {
 	r1 := seedRun(t, db2)
 	r2 := seedRun(t, db2)
 	collaborationWrite(t, db2, func(tx *store.Tx) error {
-		for _, r := range []*w.Run{&r1, &r2} {
+		for _, r := range []*domexec.Run{&r1, &r2} {
 			for i := range r.Agents {
 				r.Agents[i].Executor = "claude"
 			}
@@ -174,7 +178,7 @@ func TestRuntimePolicyHotReloadsParallelRunsAndTransientRetries(t *testing.T) {
 		Fallback: gateRunner,
 		Web:      testutil.Web{},
 	}
-	p := w.DefaultRuntimePolicy()
+	p := domws.DefaultRuntimePolicy()
 	p.MaxParallelRuns = 1
 	e.ApplyRuntimePolicy(p)
 	cancel, wait := startEngine(t, &e)
@@ -215,15 +219,15 @@ func TestArchivedHistoryListAndLazyReadScope(t *testing.T) {
 	var oldUserID, oldReplyID, oldArtifactID, promoMsgID, recentUserID, recentReplyID string
 	collaborationWrite(t, db, func(tx *store.Tx) error {
 		// Prior succeeded run #1 (will slide out of tiny inline history window).
-		oldRunID := w.NewID()
-		oldPromoStepID := w.NewID()
-		oldReplyStepID := w.NewID()
-		oldUserID = w.NewID()
-		oldReplyID = w.NewID()
-		promoMsgID = w.NewID()
-		oldArtifactID = w.NewID()
+		oldRunID := domid.NewID()
+		oldPromoStepID := domid.NewID()
+		oldReplyStepID := domid.NewID()
+		oldUserID = domid.NewID()
+		oldReplyID = domid.NewID()
+		promoMsgID = domid.NewID()
+		oldArtifactID = domid.NewID()
 
-		oldRun := w.Run{
+		oldRun := domexec.Run{
 			ID:                  oldRunID,
 			WorkspaceID:         run.WorkspaceID,
 			Workspace:           run.Workspace,
@@ -232,24 +236,24 @@ func TestArchivedHistoryListAndLazyReadScope(t *testing.T) {
 			TaskPromotionStepID: oldPromoStepID,
 			CreatedAt:           "2026-01-01T00:00:00Z",
 			FinishedAt:          "2026-01-01T00:01:00Z",
-			Delivery: &w.Delivery{
+			Delivery: &domconv.Delivery{
 				MessageIDs:   []string{oldReplyID},
-				ArtifactRefs: []w.ArtifactRef{{ID: oldArtifactID, Version: 1}},
+				ArtifactRefs: []domconv.ArtifactRef{{ID: oldArtifactID, Version: 1}},
 			},
 		}
 		if err := tx.InsertRun(oldRun, "old-run-key", "old-hash"); err != nil {
 			return err
 		}
-		if err := tx.SaveMessage(w.Message{ID: oldUserID, ThreadID: run.ThreadID, RunID: oldRunID, Role: "user", Content: "调查早期性能瓶颈 ALPHA_TOKEN", Status: "completed", CreatedAt: "2026-01-01T00:00:01Z"}); err != nil {
+		if err := tx.SaveMessage(domconv.Message{ID: oldUserID, ThreadID: run.ThreadID, RunID: oldRunID, Role: "user", Content: "调查早期性能瓶颈 ALPHA_TOKEN", Status: "completed", CreatedAt: "2026-01-01T00:00:01Z"}); err != nil {
 			return err
 		}
-		if err := tx.SaveMessage(w.Message{ID: promoMsgID, ThreadID: run.ThreadID, RunID: oldRunID, StepID: oldPromoStepID, AgentID: agentA.ID, AgentName: agentA.DisplayName, Role: "assistant", Content: "内部推广指令不应暴露", Status: "completed", CreatedAt: "2026-01-01T00:00:02Z"}); err != nil {
+		if err := tx.SaveMessage(domconv.Message{ID: promoMsgID, ThreadID: run.ThreadID, RunID: oldRunID, StepID: oldPromoStepID, AgentID: agentA.ID, AgentName: agentA.DisplayName, Role: "assistant", Content: "内部推广指令不应暴露", Status: "completed", CreatedAt: "2026-01-01T00:00:02Z"}); err != nil {
 			return err
 		}
-		if err := tx.SaveMessage(w.Message{ID: oldReplyID, ThreadID: run.ThreadID, RunID: oldRunID, StepID: oldReplyStepID, AgentID: agentA.ID, AgentName: agentA.DisplayName, Role: "assistant", Content: "早期结论：ALPHA_TOKEN 根因在锁竞争。", Status: "completed", CreatedAt: "2026-01-01T00:00:03Z"}); err != nil {
+		if err := tx.SaveMessage(domconv.Message{ID: oldReplyID, ThreadID: run.ThreadID, RunID: oldRunID, StepID: oldReplyStepID, AgentID: agentA.ID, AgentName: agentA.DisplayName, Role: "assistant", Content: "早期结论：ALPHA_TOKEN 根因在锁竞争。", Status: "completed", CreatedAt: "2026-01-01T00:00:03Z"}); err != nil {
 			return err
 		}
-		if err := tx.SaveArtifact(w.Artifact{
+		if err := tx.SaveArtifact(domconv.Artifact{
 			ID: oldArtifactID, Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: oldRunID, StepID: oldReplyStepID,
 			Type: "note", Title: "早期性能报告", Body: "完整归档正文：ALPHA_ARTIFACT_DETAIL", CreatedAt: "2026-01-01T00:00:04Z",
 		}); err != nil {
@@ -257,10 +261,10 @@ func TestArchivedHistoryListAndLazyReadScope(t *testing.T) {
 		}
 
 		// Prior succeeded run #2 (stays in tiny inline history window).
-		recentRunID := w.NewID()
-		recentUserID = w.NewID()
-		recentReplyID = w.NewID()
-		recentRun := w.Run{
+		recentRunID := domid.NewID()
+		recentUserID = domid.NewID()
+		recentReplyID = domid.NewID()
+		recentRun := domexec.Run{
 			ID:          recentRunID,
 			WorkspaceID: run.WorkspaceID,
 			Workspace:   run.Workspace,
@@ -268,25 +272,25 @@ func TestArchivedHistoryListAndLazyReadScope(t *testing.T) {
 			Status:      "succeeded",
 			CreatedAt:   "2026-01-02T00:00:00Z",
 			FinishedAt:  "2026-01-02T00:01:00Z",
-			Delivery:    &w.Delivery{MessageIDs: []string{recentReplyID}},
+			Delivery:    &domconv.Delivery{MessageIDs: []string{recentReplyID}},
 		}
 		if err := tx.InsertRun(recentRun, "recent-run-key", "recent-hash"); err != nil {
 			return err
 		}
-		if err := tx.SaveMessage(w.Message{ID: recentUserID, ThreadID: run.ThreadID, RunID: recentRunID, Role: "user", Content: "最近的问题", Status: "completed", CreatedAt: "2026-01-02T00:00:01Z"}); err != nil {
+		if err := tx.SaveMessage(domconv.Message{ID: recentUserID, ThreadID: run.ThreadID, RunID: recentRunID, Role: "user", Content: "最近的问题", Status: "completed", CreatedAt: "2026-01-02T00:00:01Z"}); err != nil {
 			return err
 		}
-		return tx.SaveMessage(w.Message{ID: recentReplyID, ThreadID: run.ThreadID, RunID: recentRunID, StepID: w.NewID(), AgentID: agentA.ID, AgentName: agentA.DisplayName, Role: "assistant", Content: "最近的回答", Status: "completed", CreatedAt: "2026-01-02T00:00:02Z"})
+		return tx.SaveMessage(domconv.Message{ID: recentReplyID, ThreadID: run.ThreadID, RunID: recentRunID, StepID: domid.NewID(), AgentID: agentA.ID, AgentName: agentA.DisplayName, Role: "assistant", Content: "最近的回答", Status: "completed", CreatedAt: "2026-01-02T00:00:02Z"})
 	})
 
 	e := &Engine{Store: db, AllowedModels: []string{"default", agentA.Model}, Web: testutil.Web{}}
-	rp := w.DefaultRuntimePolicy()
+	rp := domws.DefaultRuntimePolicy()
 	rp.HistoryMessages = 2 // Only recent run fits inline; old run slides out!
 	rp.HistoryTokens = 10000
 	e.ApplyRuntimePolicy(rp)
 
-	var steps []w.Step
-	var previews []w.Message
+	var steps []domexec.Step
+	var previews []domconv.Message
 	var scope *readScope
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
@@ -362,8 +366,8 @@ func TestQARoleUsesIndependentVerifyIsolationAndVerdict(t *testing.T) {
 	author := run.Agents[1]
 	qaMember := run.Agents[2]
 
-	authorStep := w.Step{
-		ID:          w.NewID(),
+	authorStep := domexec.Step{
+		ID:          domid.NewID(),
 		RunID:       run.ID,
 		AgentID:     author.ID,
 		AgentName:   author.DisplayName,
@@ -372,8 +376,8 @@ func TestQARoleUsesIndependentVerifyIsolationAndVerdict(t *testing.T) {
 		FromAgentID: coord.ID,
 		Status:      "running",
 	}
-	priorAuthoredStep := w.Step{
-		ID:          w.NewID(),
+	priorAuthoredStep := domexec.Step{
+		ID:          domid.NewID(),
 		RunID:       run.ID,
 		AgentID:     author.ID,
 		AgentName:   author.DisplayName,
@@ -382,8 +386,8 @@ func TestQARoleUsesIndependentVerifyIsolationAndVerdict(t *testing.T) {
 		FromAgentID: coord.ID,
 		Status:      "succeeded",
 	}
-	coordStep := w.Step{
-		ID:        w.NewID(),
+	coordStep := domexec.Step{
+		ID:        domid.NewID(),
 		RunID:     run.ID,
 		AgentID:   coord.ID,
 		AgentName: coord.DisplayName,
@@ -402,7 +406,7 @@ func TestQARoleUsesIndependentVerifyIsolationAndVerdict(t *testing.T) {
 	})
 
 	// Independent isolation helper covers qa identically to reviewer/critic.
-	if !isIndependentReview(w.Step{Role: "qa"}) {
+	if !isIndependentReview(domexec.Step{Role: "qa"}) {
 		t.Fatal("expected qa role to use independent verify_dir isolation")
 	}
 
@@ -438,7 +442,7 @@ func TestQARoleUsesIndependentVerifyIsolationAndVerdict(t *testing.T) {
 	}
 
 	// QA step gets submit_review_verdict and respects rework_rounds when relaying back.
-	qaStep := w.Step{
+	qaStep := domexec.Step{
 		ID:          accepted.TaskID,
 		RunID:       run.ID,
 		AgentID:     qaMember.ID,
@@ -449,7 +453,7 @@ func TestQARoleUsesIndependentVerifyIsolationAndVerdict(t *testing.T) {
 		FromAgentID: author.ID,
 		Status:      "running",
 	}
-	tight := w.DefaultBudgetPolicy()
+	tight := domtask.DefaultBudgetPolicy()
 	tight.ReworkRounds = 1
 	run.CollaborationPolicy = &tight
 	collaborationWrite(t, e.Store, func(tx *store.Tx) error {
@@ -459,8 +463,8 @@ func TestQARoleUsesIndependentVerifyIsolationAndVerdict(t *testing.T) {
 		if err := tx.SaveStep(qaStep); err != nil {
 			return err
 		}
-		return tx.SaveStep(w.Step{
-			ID:            w.NewID(),
+		return tx.SaveStep(domexec.Step{
+			ID:            domid.NewID(),
 			RunID:         run.ID,
 			AgentID:       qaMember.ID,
 			AgentName:     qaMember.DisplayName,

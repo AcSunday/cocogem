@@ -10,10 +10,13 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func TestAcceptedPublishIsPersistedBeforeStepCompletion(t *testing.T) {
@@ -57,7 +60,7 @@ func TestAcceptedPublishIsPersistedBeforeStepCompletion(t *testing.T) {
 	if attempt.DraftArtifact == nil || attempt.DraftArtifact.Title != "Immediate" || attempt.DraftArtifact.Body != "accepted body" {
 		t.Fatalf("accepted payload was not persisted immediately: %+v", attempt.DraftArtifact)
 	}
-	var artifacts []w.Artifact
+	var artifacts []domconv.Artifact
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		artifacts, err = tx.Artifacts(run.ThreadID)
@@ -93,7 +96,7 @@ func TestResumePlanDigestFailureIsFailClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := w.Now()
+	now := domid.Now()
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.Status = "interrupted"
 		run.FinishedAt = now
@@ -104,7 +107,7 @@ func TestResumePlanDigestFailureIsFailClosed(t *testing.T) {
 		if err := tx.SaveStep(steps[0]); err != nil {
 			return err
 		}
-		return tx.SaveAttempt(w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "failed", FailureKind: string(nativecli.FailureContextOverflow), Recovery: "context_fresh", CheckpointStart: "same", CheckpointDigest: "same", InputPlanDigest: "plan", SourceIDs: []string{"missing-source"}, StartedAt: now, FinishedAt: now})
+		return tx.SaveAttempt(domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "failed", FailureKind: string(nativecli.FailureContextOverflow), Recovery: "context_fresh", CheckpointStart: "same", CheckpointDigest: "same", InputPlanDigest: "plan", SourceIDs: []string{"missing-source"}, StartedAt: now, FinishedAt: now})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +137,7 @@ func TestConcurrentResumeCreatesOneDispatch(t *testing.T) {
 	}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.Status = "interrupted"
-		run.FinishedAt = w.Now()
+		run.FinishedAt = domid.Now()
 		if err := tx.SaveRun(run); err != nil {
 			return err
 		}
@@ -192,8 +195,8 @@ func TestRunSettlementAndRecoveryCancelPendingPermissionRequests(t *testing.T) {
 	defer s.Close()
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "fail"}})
 	// Seed a pending permission request bound to this active run.
-	reqLive := w.ToolPermissionRequest{
-		ID:                      w.NewID(),
+	reqLive := domperm.ToolPermissionRequest{
+		ID:                      domid.NewID(),
 		ThreadID:                run.ThreadID,
 		WorkspaceID:             run.WorkspaceID,
 		RunID:                   run.ID,
@@ -204,19 +207,19 @@ func TestRunSettlementAndRecoveryCancelPendingPermissionRequests(t *testing.T) {
 		Action:                  "execute",
 		ToolName:                "run_command",
 		NormalizedResourceScope: "/tmp",
-		Status:                  w.PermissionPending,
+		Status:                  domperm.PermissionPending,
 		PermissionEpoch:         1,
-		CreatedAt:               w.Now(),
+		CreatedAt:               domid.Now(),
 		Revision:                1,
 	}
 	// Seed a second already-terminal run that still has a leftover pending
 	// permission request (mimicking pre-fix zombie requests on restart).
 	deadRun := run
-	deadRun.ID = w.NewID()
+	deadRun.ID = domid.NewID()
 	deadRun.Status = "failed"
-	deadRun.FinishedAt = w.Now()
+	deadRun.FinishedAt = domid.Now()
 	reqOrphan := reqLive
-	reqOrphan.ID = w.NewID()
+	reqOrphan.ID = domid.NewID()
 	reqOrphan.RunID = deadRun.ID
 	reqOrphan.ToolCallID = "call-orphan"
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
@@ -234,7 +237,7 @@ func TestRunSettlementAndRecoveryCancelPendingPermissionRequests(t *testing.T) {
 	e := Engine{Store: s}
 	// 1. Settling a run atomically cancels its pending permission requests.
 	e.finish(t.Context(), run, "failed", context.DeadlineExceeded)
-	var afterFinish w.ToolPermissionRequest
+	var afterFinish domperm.ToolPermissionRequest
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		afterFinish, err = tx.PermissionRequest(reqLive.ID)
@@ -242,15 +245,15 @@ func TestRunSettlementAndRecoveryCancelPendingPermissionRequests(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if afterFinish.Status != w.PermissionCanceled {
-		t.Fatalf("live run permission status after finish = %q, want %q", afterFinish.Status, w.PermissionCanceled)
+	if afterFinish.Status != domperm.PermissionCanceled {
+		t.Fatalf("live run permission status after finish = %q, want %q", afterFinish.Status, domperm.PermissionCanceled)
 	}
 
 	// 2. Startup recovery sweeps orphaned pending permission requests whose runs are gone/terminal.
 	if err := e.recoverActive(t.Context()); err != nil {
 		t.Fatalf("recoverActive: %v", err)
 	}
-	var afterRecover w.ToolPermissionRequest
+	var afterRecover domperm.ToolPermissionRequest
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		afterRecover, err = tx.PermissionRequest(reqOrphan.ID)
@@ -258,7 +261,7 @@ func TestRunSettlementAndRecoveryCancelPendingPermissionRequests(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if afterRecover.Status != w.PermissionCanceled {
-		t.Fatalf("orphaned permission status after recoverActive = %q, want %q", afterRecover.Status, w.PermissionCanceled)
+	if afterRecover.Status != domperm.PermissionCanceled {
+		t.Fatalf("orphaned permission status after recoverActive = %q, want %q", afterRecover.Status, domperm.PermissionCanceled)
 	}
 }

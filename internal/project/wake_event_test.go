@@ -1,11 +1,11 @@
 package project
 
 import (
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"path/filepath"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestWakeEventArrivingBeforeYieldIsNotLost(t *testing.T) {
@@ -81,7 +81,7 @@ func TestWakeDueUsesDurableDeadlineAndDoesNotDuplicate(t *testing.T) {
 func TestYieldRejectsConcurrentBranches(t *testing.T) {
 	db, service, _, original := setupRunningForYield(t)
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.SaveStep(w.Step{ID: "second-running-branch", RunID: original.ID, AgentID: "owner", Status: "running"})
+		return tx.SaveStep(domexec.Step{ID: "second-running-branch", RunID: original.ID, AgentID: "owner", Status: "running"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestYieldRejectsConcurrentBranches(t *testing.T) {
 	}
 }
 
-func setupRunningForYield(t *testing.T) (*store.Store, *Service, w.Thread, w.Run) {
+func setupRunningForYield(t *testing.T) (*store.Store, *Service, domconv.Thread, domexec.Run) {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {

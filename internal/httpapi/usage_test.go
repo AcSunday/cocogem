@@ -9,11 +9,14 @@ import (
 	"path/filepath"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestUsageEndpointAuthValidationAndReport(t *testing.T) {
@@ -28,28 +31,28 @@ func TestUsageEndpointAuthValidationAndReport(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		if err := tx.SaveWorkspace(w.Workspace{ID: "ws-u", Name: "UsageProj", Revision: 1, CreatedAt: w.Now()}); err != nil {
+		if err := tx.SaveWorkspace(domws.Workspace{ID: "ws-u", Name: "UsageProj", Revision: 1, CreatedAt: domid.Now()}); err != nil {
 			return err
 		}
-		if err := tx.SaveAgent(w.Agent{ID: "ag-u", DisplayName: "Coder", Handle: "coder", Executor: "claude", Model: "claude-sonnet-4-6", Revision: 1}); err != nil {
+		if err := tx.SaveAgent(domws.Agent{ID: "ag-u", DisplayName: "Coder", Handle: "coder", Executor: "claude", Model: "claude-sonnet-4-6", Revision: 1}); err != nil {
 			return err
 		}
-		if err := tx.SaveThread(w.Thread{ID: "th-u", WorkspaceID: "ws-u", Title: "Token audit", CoordinatorID: "ag-u", AgentIDs: []string{"ag-u"}, Revision: 1, UpdatedAt: w.Now()}); err != nil {
+		if err := tx.SaveThread(domconv.Thread{ID: "th-u", WorkspaceID: "ws-u", Title: "Token audit", CoordinatorID: "ag-u", AgentIDs: []string{"ag-u"}, Revision: 1, UpdatedAt: domid.Now()}); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(w.Run{ID: "run-u", WorkspaceID: "ws-u", ThreadID: "th-u", Status: "succeeded", CreatedAt: w.Now()}, "k-u", "h-u"); err != nil {
+		if err := tx.InsertRun(domexec.Run{ID: "run-u", WorkspaceID: "ws-u", ThreadID: "th-u", Status: "succeeded", CreatedAt: domid.Now()}, "k-u", "h-u"); err != nil {
 			return err
 		}
-		if err := tx.SaveStep(w.Step{ID: "step-u", RunID: "run-u", AgentID: "ag-u", AgentName: "Coder", Status: "succeeded"}); err != nil {
+		if err := tx.SaveStep(domexec.Step{ID: "step-u", RunID: "run-u", AgentID: "ag-u", AgentName: "Coder", Status: "succeeded"}); err != nil {
 			return err
 		}
-		return tx.SaveAttempt(w.Attempt{
+		return tx.SaveAttempt(domexec.Attempt{
 			ID: "att-u", RunID: "run-u", StepID: "step-u", Number: 1, Status: "succeeded",
 			Executor: "claude", Model: "claude-sonnet-4-6", ResolvedModel: "claude-sonnet-4-6",
 			UsageKnown: true, UsageCompleteness: "known",
 			InputTokens: 120, OutputTokens: 80, CacheReadTokens: 1000, CacheCreationTokens: 200,
 			ReportedCostUSD: 0.005, CostKnown: true,
-			StartedAt: w.Now(), FinishedAt: w.Now(),
+			StartedAt: domid.Now(), FinishedAt: domid.Now(),
 		})
 	}); err != nil {
 		t.Fatal(err)

@@ -1,27 +1,31 @@
 package project
 
 import (
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"testing"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// TestSettingsFieldMergeKeepsUnrelatedFields is the A03 regression: PATCHing only
+	// the permission must not clear assignments, retention or budget, and saving
+	// collaboration must not reset the permission. The epoch advances only for a real
+	// permission change.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// TestSettingsFieldMergeKeepsUnrelatedFields is the A03 regression: PATCHing only
-// the permission must not clear assignments, retention or budget, and saving
-// collaboration must not reset the permission. The epoch advances only for a real
-// permission change.
 func TestSettingsFieldMergeKeepsUnrelatedFields(t *testing.T) {
 	db, service, _ := setup(t)
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.SaveAgent(w.Agent{ID: "owner", DisplayName: "Owner", Handle: "owner", Model: "default", Tools: []string{"publish_artifact"}, Revision: 1})
+		return tx.SaveAgent(domws.Agent{ID: "owner", DisplayName: "Owner", Handle: "owner", Model: "default", Revision: 1})
 	}); err != nil {
 		t.Fatal(err)
 	}
 	// Seed collaboration, defaults and retention.
-	mode := w.ExecutionWorkspaceAutonomous
+	mode := domperm.ExecutionWorkspaceAutonomous
 	days := 14
-	budget := w.BudgetPolicy{AutoContinuations: 9, ParallelBranches: 3, WriterBranches: 1, FixRounds: 2, NoProgressFailures: 2}
+	budget := domtask.BudgetPolicy{AutoContinuations: 9, ParallelBranches: 3, WriterBranches: 1, FixRounds: 2, NoProgressFailures: 2}
 	seeded, err := service.UpdateSettings(t.Context(), 1, SettingsPatch{
 		DefaultCoordinatorID: ptrString("owner"),
 		RetentionDays:        &days, CollaborationBudget: &budget, ExecutionMode: &mode,
@@ -30,14 +34,14 @@ func TestSettingsFieldMergeKeepsUnrelatedFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := seeded.Settings
-	if current.ExecutionMode != w.ExecutionWorkspaceAutonomous {
+	if current.ExecutionMode != domperm.ExecutionWorkspaceAutonomous {
 		t.Fatalf("seed = %+v", current)
 	}
 	epoch := current.PermissionEpoch
 	// 1. Only the permission changes: unrelated fields survive. The two-tier
 	// policy means the real transition is autonomous -> full access.
-	autonomous := w.ExecutionWorkspaceAutonomous
-	full := w.ExecutionFullAccess
+	autonomous := domperm.ExecutionWorkspaceAutonomous
+	full := domperm.ExecutionFullAccess
 	onlyPermission, err := service.UpdateSettings(t.Context(), current.Revision, SettingsPatch{ExecutionMode: &full})
 	if err != nil {
 		t.Fatal(err)
@@ -53,12 +57,12 @@ func TestSettingsFieldMergeKeepsUnrelatedFields(t *testing.T) {
 		t.Fatal("permission change was not reported")
 	}
 	// 2. Only collaboration changes: permission and epoch survive.
-	newBudget := w.BudgetPolicy{AutoContinuations: 21, ParallelBranches: 5, WriterBranches: 2, FixRounds: 4, NoProgressFailures: 3}
+	newBudget := domtask.BudgetPolicy{AutoContinuations: 21, ParallelBranches: 5, WriterBranches: 2, FixRounds: 4, NoProgressFailures: 3}
 	onlyBudget, err := service.UpdateSettings(t.Context(), got.Revision, SettingsPatch{CollaborationBudget: &newBudget})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if onlyBudget.Settings.ExecutionMode != w.ExecutionFullAccess || onlyBudget.Settings.PermissionEpoch != got.PermissionEpoch {
+	if onlyBudget.Settings.ExecutionMode != domperm.ExecutionFullAccess || onlyBudget.Settings.PermissionEpoch != got.PermissionEpoch {
 		t.Fatalf("collaboration save reset the permission: %+v", onlyBudget.Settings)
 	}
 	if onlyBudget.PermissionMoved {
@@ -92,19 +96,19 @@ func TestSettingsFieldMergeKeepsUnrelatedFields(t *testing.T) {
 func TestPermissionEpochBumpExpiresPendingRequestsAndGrants(t *testing.T) {
 	db, service, th := setup(t)
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.InsertRun(w.Run{ID: "run", ThreadID: th.ID, WorkspaceID: th.WorkspaceID, Status: "running", CreatedAt: w.Now()}, "key", "hash")
+		return tx.InsertRun(domexec.Run{ID: "run", ThreadID: th.ID, WorkspaceID: th.WorkspaceID, Status: "running", CreatedAt: domid.Now()}, "key", "hash")
 	}); err != nil {
 		t.Fatal(err)
 	}
-	request := w.ToolPermissionRequest{
+	request := domperm.ToolPermissionRequest{
 		ID: "pending", ThreadID: th.ID, WorkspaceID: th.WorkspaceID, RunID: "run",
 		StepID: "step", AttemptID: "attempt", MemberID: "owner", ToolCallID: "call",
-		Origin: w.OriginHost, Action: "write", ToolName: "write_file",
+		Origin: domperm.OriginHost, Action: "write", ToolName: "write_file",
 		NormalizedResourceScope: "/tmp/outside", ArgumentsDigest: "digest",
-		PermissionEpoch: 1, Status: w.PermissionPending, Revision: 1, CreatedAt: w.Now(),
+		PermissionEpoch: 1, Status: domperm.PermissionPending, Revision: 1, CreatedAt: domid.Now(),
 	}
-	grant := w.ConversationGrant{ID: "grant", ThreadID: th.ID, Action: "write", ToolMatcher: "write_file",
-		NormalizedResourceScope: "/tmp/outside", PermissionEpoch: 1, SourceRequestID: "x", Status: "active", CreatedAt: w.Now()}
+	grant := domperm.ConversationGrant{ID: "grant", ThreadID: th.ID, Action: "write", ToolMatcher: "write_file",
+		NormalizedResourceScope: "/tmp/outside", PermissionEpoch: 1, SourceRequestID: "x", Status: "active", CreatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SavePermissionRequest(request); err != nil {
 			return err
@@ -113,7 +117,7 @@ func TestPermissionEpochBumpExpiresPendingRequestsAndGrants(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var current w.Settings
+	var current domws.Settings
 	if err := service.store.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		current, err = tx.Settings()
@@ -121,7 +125,7 @@ func TestPermissionEpochBumpExpiresPendingRequestsAndGrants(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	mode := w.ExecutionFullAccess
+	mode := domperm.ExecutionFullAccess
 	change, err := service.UpdateSettings(t.Context(), current.Revision, SettingsPatch{ExecutionMode: &mode})
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +137,7 @@ func TestPermissionEpochBumpExpiresPendingRequestsAndGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(requests) != 1 || requests[0].Status != w.PermissionExpired {
+	if len(requests) != 1 || requests[0].Status != domperm.PermissionExpired {
 		t.Fatalf("pending request survived the epoch change: %+v", requests)
 	}
 	grants, err := service.ThreadConversationGrants(t.Context(), th.ID)

@@ -1,11 +1,13 @@
 package project
 
 import (
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"path/filepath"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestInboxPersistsIdempotentReceipt(t *testing.T) {
@@ -42,8 +44,8 @@ func TestInboxRestartAndControlRejection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws := w.Workspace{ID: "restart-ws", Name: "重启项目", Revision: 1, CreatedAt: w.Now()}
-	th := w.Thread{ID: "restart-thread", WorkspaceID: ws.ID, Revision: 1, UpdatedAt: w.Now(), CoordinatorID: "owner"}
+	ws := domws.Workspace{ID: "restart-ws", Name: "重启项目", Revision: 1, CreatedAt: domid.Now()}
+	th := domconv.Thread{ID: "restart-thread", WorkspaceID: ws.ID, Revision: 1, UpdatedAt: domid.Now(), CoordinatorID: "owner"}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -105,7 +107,7 @@ func TestHundredthRevisionUsesOnlyCurrentRequirements(t *testing.T) {
 	if err != nil || len(revisions) != 100 || revisions[0].Revision != 100 || revisions[99].Goal != created.Revision.Goal {
 		t.Fatalf("immutable revision history was lost: len=%d err=%v", len(revisions), err)
 	}
-	otherThread := w.Thread{ID: "another-session", WorkspaceID: th.WorkspaceID, Revision: 1, UpdatedAt: w.Now()}
+	otherThread := domconv.Thread{ID: "another-session", WorkspaceID: th.WorkspaceID, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveThread(otherThread) }); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +124,7 @@ func TestExternalCompletionCannotForgeHostObservation(t *testing.T) {
 	_, err := service.RecordCompletion(t.Context(), created.Task.ID, RecordCompletionInput{
 		EvaluationGeneration: 1, InputSnapshotDigest: created.Revision.Digest,
 		SubjectDigest: "candidate", CandidateRefs: []string{"candidate@1"},
-		Results:       []w.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"test@1"}}},
+		Results:       []domtask.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"test@1"}}},
 		JudgeMemberID: "reviewer", EvidenceProducer: "host_observed",
 	})
 	if !IsCode(err, "invalid_request") {

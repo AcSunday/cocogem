@@ -13,7 +13,6 @@ afterEach(cleanup);it("shows the committed upstream replies, exact artifact vers
     aliases: [],
     role_description: "",
     model: "default",
-    tools: [],
     disabled: false,
     revision: 1,
   };
@@ -66,7 +65,6 @@ const member: Agent = {
   aliases: [],
   role_description: "",
   model: "default",
-  tools: [],
   disabled: false,
   revision: 1,
 };

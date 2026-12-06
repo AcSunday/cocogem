@@ -2,19 +2,20 @@ package workflow
 
 import (
 	"context"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	"github.com/AcSunday/cocogem/internal/testutil"
 	"path/filepath"
-	"slices"
 	"testing"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// TestDeliveredChainPublishesOnlyTheTerminalArtifact is the delivery-contract
+	// regression for the dynamic kernel: an addressed member's reply is delivered,
+	// and no report template is required for success.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// TestDeliveredChainPublishesOnlyTheTerminalArtifact is the delivery-contract
-// regression for the dynamic kernel: an addressed member's reply is delivered,
-// and no report template is required for success.
 func TestDeliveredChainPublishesOnlyTheTerminalArtifact(t *testing.T) {
 	s, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {
@@ -25,14 +26,14 @@ func TestDeliveredChainPublishesOnlyTheTerminalArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws := w.Workspace{ID: w.NewID(), Name: "delivery", Root: root, Revision: 1}
-	agents := []w.Agent{}
+	ws := domws.Workspace{ID: domid.NewID(), Name: "delivery", Root: root, Revision: 1}
+	agents := []domws.Agent{}
 	for i, name := range []string{"甲", "乙", "丙"} {
-		agents = append(agents, w.Agent{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: name, Handle: "member-" + string(rune('a'+i)), Model: "test", Tools: slices.Clone(tools.Names), Revision: 1})
+		agents = append(agents, domws.Agent{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: name, Handle: "member-" + string(rune('a'+i)), Model: "test", Revision: 1})
 	}
-	thread := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, AgentIDs: []string{agents[0].ID, agents[1].ID, agents[2].ID}, CoordinatorID: agents[2].ID, Revision: 1, UpdatedAt: w.Now()}
-	input := w.RunInput{Message: "Review the synthetic file", Targets: []string{agents[0].ID}, ResearchScope: "given_sources"}
-	run := w.Run{ID: w.NewID(), WorkspaceID: ws.ID, ThreadID: thread.ID, Workspace: ws, Agents: agents, CoordinatorID: agents[2].ID, Input: input, Status: "queued", CreatedAt: w.Now(), Delivery: &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}}
+	thread := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, AgentIDs: []string{agents[0].ID, agents[1].ID, agents[2].ID}, CoordinatorID: agents[2].ID, Revision: 1, UpdatedAt: domid.Now()}
+	input := domexec.RunInput{Message: "Review the synthetic file", Targets: []string{agents[0].ID}, ResearchScope: "given_sources"}
+	run := domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, ThreadID: thread.ID, Workspace: ws, Agents: agents, CoordinatorID: agents[2].ID, Input: input, Status: "queued", CreatedAt: domid.Now(), Delivery: &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}}
 	steps, err := Plan(run.ID, input, agents)
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +50,7 @@ func TestDeliveredChainPublishesOnlyTheTerminalArtifact(t *testing.T) {
 		if err := tx.SaveThread(thread); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(run, w.NewID(), run.ID); err != nil {
+		if err := tx.InsertRun(run, domid.NewID(), run.ID); err != nil {
 			return err
 		}
 		for _, step := range steps {
@@ -72,7 +73,7 @@ func TestDeliveredChainPublishesOnlyTheTerminalArtifact(t *testing.T) {
 	if got.Status != "succeeded" {
 		t.Fatalf("run failed: %s", got.Error)
 	}
-	var storedSteps []w.Step
+	var storedSteps []domexec.Step
 	if err := s.Read(ctx, func(tx *store.Tx) error {
 		var readErr error
 		storedSteps, readErr = tx.Steps(run.ID)

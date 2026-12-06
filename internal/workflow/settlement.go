@@ -8,12 +8,14 @@ import (
 	"strings"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
-func (e *Engine) finish(parent context.Context, run w.Run, status string, cause error) {
+func (e *Engine) finish(parent context.Context, run domexec.Run, status string, cause error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
 	defer cancel()
 	err := e.Store.Write(ctx, func(tx *store.Tx) error {
@@ -21,7 +23,7 @@ func (e *Engine) finish(parent context.Context, run w.Run, status string, cause 
 		if err != nil {
 			return err
 		}
-		if w.Terminal(current.Status) {
+		if domexec.Terminal(current.Status) {
 			return nil
 		}
 		if current.Status == "canceling" {
@@ -95,7 +97,7 @@ func (e *Engine) finish(parent context.Context, run w.Run, status string, cause 
 				attempt.Status = "failed"
 			}
 			attempt.Error = "attempt ended without a committed completion"
-			attempt.FinishedAt = w.Now()
+			attempt.FinishedAt = domid.Now()
 			if err := tx.SaveAttempt(attempt); err != nil {
 				return err
 			}
@@ -138,7 +140,7 @@ func (e *Engine) finish(parent context.Context, run w.Run, status string, cause 
 		}
 		current.Status = status
 		current.FailureKind = kind
-		current.FinishedAt = w.Now()
+		current.FinishedAt = domid.Now()
 		if cause != nil && (status == "failed" || status == "interrupted") {
 			current.Error = cause.Error()
 		} else {
@@ -156,7 +158,7 @@ func (e *Engine) finish(parent context.Context, run w.Run, status string, cause 
 				current.FailureKind = failureArtifactContract
 				current.Error = "final delivery is incomplete: " + deliveryErr.Error()
 				if current.Delivery == nil {
-					current.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
+					current.Delivery = &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}
 				}
 			} else {
 				current.Delivery = delivery
@@ -170,6 +172,9 @@ func (e *Engine) finish(parent context.Context, run w.Run, status string, cause 
 			return err
 		}
 		if err := tx.SaveRun(current); err != nil {
+			return err
+		}
+		if err := tx.TaskRunFinished(current); err != nil {
 			return err
 		}
 		if status == "succeeded" {
@@ -226,7 +231,7 @@ func transitionMessages(tx *store.Tx, runID, threadID string, from map[string]bo
 // called only inside the transaction that commits a successful run. Every
 // designated final target must be complete and contribute at least one actual
 // committed reference; an incomplete delivery is an error, never a nil success.
-func buildDelivery(tx *store.Tx, run w.Run) (*w.Delivery, error) {
+func buildDelivery(tx *store.Tx, run domexec.Run) (*domconv.Delivery, error) {
 	steps, err := tx.Steps(run.ID)
 	if err != nil {
 		return nil, err
@@ -243,7 +248,7 @@ func buildDelivery(tx *store.Tx, run w.Run) (*w.Delivery, error) {
 	if err != nil {
 		return nil, err
 	}
-	delivery := &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
+	delivery := &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}
 	for _, step := range finals {
 		if step.Status != "succeeded" {
 			return nil, fmt.Errorf("final target %s (%s) is %s", step.AgentName, step.Role, step.Status)
@@ -270,7 +275,7 @@ func buildDelivery(tx *store.Tx, run w.Run) (*w.Delivery, error) {
 		}
 		for _, artifact := range artifacts {
 			if artifact.RunID == run.ID && artifact.StepID == step.ID {
-				delivery.ArtifactRefs = append(delivery.ArtifactRefs, w.ArtifactRef{ID: artifact.ID, Version: artifact.Version})
+				delivery.ArtifactRefs = append(delivery.ArtifactRefs, domconv.ArtifactRef{ID: artifact.ID, Version: artifact.Version})
 				committed++
 			}
 		}
@@ -285,7 +290,7 @@ func buildDelivery(tx *store.Tx, run w.Run) (*w.Delivery, error) {
 // one non-whitespace byte. The metadata projection never includes the body, so
 // a bounded preview decides the common case and paging handles a body whose
 // visible text starts after the preview.
-func messageHasVisibleText(tx *store.Tx, message w.Message) (bool, error) {
+func messageHasVisibleText(tx *store.Tx, message domconv.Message) (bool, error) {
 	preview, err := tx.MessagePreview(message.ID, 6000)
 	if err != nil {
 		return false, err
@@ -318,7 +323,7 @@ func messageHasVisibleText(tx *store.Tx, message w.Message) (bool, error) {
 	return false, nil
 }
 
-func (e *Engine) saveStep(ctx context.Context, s w.Step, kind string) error {
+func (e *Engine) saveStep(ctx context.Context, s domexec.Step, kind string) error {
 	return e.Store.Write(ctx, func(tx *store.Tx) error {
 		if err := tx.SaveStep(s); err != nil {
 			return err

@@ -99,15 +99,6 @@
                   "revision": {
                     "type": "integer"
                   },
-                  "tools": {
-                    "items": {
-                      "type": "string"
-                    },
-                    "type": [
-                      "array",
-                      "null"
-                    ]
-                  },
                   "workspace_id": {
                     "type": "string"
                   }
@@ -116,7 +107,6 @@
                   "workspace_id",
                   "agent_id",
                   "enabled",
-                  "tools",
                   "revision"
                 ],
                 "type": "object"
@@ -138,15 +128,6 @@
           "thinking_level": {
             "type": "string"
           },
-          "tools": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
           "workspace_id": {
             "type": "string"
           }
@@ -159,7 +140,6 @@
           "aliases",
           "role_description",
           "model",
-          "tools",
           "disabled",
           "revision"
         ],
@@ -222,15 +202,6 @@
                   "revision": {
                     "type": "integer"
                   },
-                  "tools": {
-                    "items": {
-                      "type": "string"
-                    },
-                    "type": [
-                      "array",
-                      "null"
-                    ]
-                  },
                   "workspace_id": {
                     "type": "string"
                   }
@@ -239,7 +210,6 @@
                   "workspace_id",
                   "agent_id",
                   "enabled",
-                  "tools",
                   "revision"
                 ],
                 "type": "object"
@@ -260,15 +230,6 @@
           },
           "thinking_level": {
             "type": "string"
-          },
-          "tools": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
           },
           "workspace_id": {
             "type": "string"
@@ -972,15 +933,6 @@
                         "revision": {
                           "type": "integer"
                         },
-                        "tools": {
-                          "items": {
-                            "type": "string"
-                          },
-                          "type": [
-                            "array",
-                            "null"
-                          ]
-                        },
                         "workspace_id": {
                           "type": "string"
                         }
@@ -989,7 +941,6 @@
                         "workspace_id",
                         "agent_id",
                         "enabled",
-                        "tools",
                         "revision"
                       ],
                       "type": "object"
@@ -1011,15 +962,6 @@
                 "thinking_level": {
                   "type": "string"
                 },
-                "tools": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": [
-                    "array",
-                    "null"
-                  ]
-                },
                 "workspace_id": {
                   "type": "string"
                 }
@@ -1032,7 +974,6 @@
                 "aliases",
                 "role_description",
                 "model",
-                "tools",
                 "disabled",
                 "revision"
               ],
@@ -1127,97 +1068,10 @@
               "base_branch": {
                 "type": "string"
               },
-              "budget_override": {
-                "anyOf": [
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "auto_continuations": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "fix_rounds": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "max_handoffs": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "no_progress_failures": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "parallel_branches": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "rework_rounds": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "writer_branches": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      }
-                    },
-                    "required": [],
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "created_at": {
                 "type": "string"
               },
               "description": {
-                "type": "string"
-              },
-              "execution_mode": {
                 "type": "string"
               },
               "id": {
@@ -1285,9 +1139,6 @@
               },
               "pr_provider": {
                 "type": "string"
-              },
-              "project_revision": {
-                "type": "integer"
               },
               "repo_url": {
                 "type": "string"
@@ -1499,83 +1350,6 @@
           "fix_rounds",
           "no_progress_failures"
         ],
-        "type": "object"
-      },
-      "BudgetPolicyOverride": {
-        "additionalProperties": false,
-        "properties": {
-          "auto_continuations": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "fix_rounds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "max_handoffs": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "no_progress_failures": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "parallel_branches": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "rework_rounds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "writer_branches": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [],
         "type": "object"
       },
       "BudgetSources": {
@@ -3781,97 +3555,10 @@
               "base_branch": {
                 "type": "string"
               },
-              "budget_override": {
-                "anyOf": [
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "auto_continuations": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "fix_rounds": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "max_handoffs": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "no_progress_failures": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "parallel_branches": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "rework_rounds": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "writer_branches": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      }
-                    },
-                    "required": [],
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "created_at": {
                 "type": "string"
               },
               "description": {
-                "type": "string"
-              },
-              "execution_mode": {
                 "type": "string"
               },
               "id": {
@@ -3939,9 +3626,6 @@
               },
               "pr_provider": {
                 "type": "string"
-              },
-              "project_revision": {
-                "type": "integer"
               },
               "repo_url": {
                 "type": "string"
@@ -4568,15 +4252,6 @@
                         "revision": {
                           "type": "integer"
                         },
-                        "tools": {
-                          "items": {
-                            "type": "string"
-                          },
-                          "type": [
-                            "array",
-                            "null"
-                          ]
-                        },
                         "workspace_id": {
                           "type": "string"
                         }
@@ -4585,7 +4260,6 @@
                         "workspace_id",
                         "agent_id",
                         "enabled",
-                        "tools",
                         "revision"
                       ],
                       "type": "object"
@@ -4607,15 +4281,6 @@
                 "thinking_level": {
                   "type": "string"
                 },
-                "tools": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": [
-                    "array",
-                    "null"
-                  ]
-                },
                 "workspace_id": {
                   "type": "string"
                 }
@@ -4628,7 +4293,6 @@
                 "aliases",
                 "role_description",
                 "model",
-                "tools",
                 "disabled",
                 "revision"
               ],
@@ -5059,97 +4723,10 @@
               "base_branch": {
                 "type": "string"
               },
-              "budget_override": {
-                "anyOf": [
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "auto_continuations": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "fix_rounds": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "max_handoffs": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "no_progress_failures": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "parallel_branches": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "rework_rounds": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "writer_branches": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      }
-                    },
-                    "required": [],
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "created_at": {
                 "type": "string"
               },
               "description": {
-                "type": "string"
-              },
-              "execution_mode": {
                 "type": "string"
               },
               "id": {
@@ -5217,9 +4794,6 @@
               },
               "pr_provider": {
                 "type": "string"
-              },
-              "project_revision": {
-                "type": "integer"
               },
               "repo_url": {
                 "type": "string"
@@ -5855,15 +5429,6 @@
                             "revision": {
                               "type": "integer"
                             },
-                            "tools": {
-                              "items": {
-                                "type": "string"
-                              },
-                              "type": [
-                                "array",
-                                "null"
-                              ]
-                            },
                             "workspace_id": {
                               "type": "string"
                             }
@@ -5872,7 +5437,6 @@
                             "workspace_id",
                             "agent_id",
                             "enabled",
-                            "tools",
                             "revision"
                           ],
                           "type": "object"
@@ -5894,15 +5458,6 @@
                     "thinking_level": {
                       "type": "string"
                     },
-                    "tools": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": [
-                        "array",
-                        "null"
-                      ]
-                    },
                     "workspace_id": {
                       "type": "string"
                     }
@@ -5915,7 +5470,6 @@
                     "aliases",
                     "role_description",
                     "model",
-                    "tools",
                     "disabled",
                     "revision"
                   ],
@@ -6345,97 +5899,10 @@
                   "base_branch": {
                     "type": "string"
                   },
-                  "budget_override": {
-                    "anyOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "auto_continuations": {
-                            "anyOf": [
-                              {
-                                "type": "integer"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "fix_rounds": {
-                            "anyOf": [
-                              {
-                                "type": "integer"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "max_handoffs": {
-                            "anyOf": [
-                              {
-                                "type": "integer"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "no_progress_failures": {
-                            "anyOf": [
-                              {
-                                "type": "integer"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "parallel_branches": {
-                            "anyOf": [
-                              {
-                                "type": "integer"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "rework_rounds": {
-                            "anyOf": [
-                              {
-                                "type": "integer"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "writer_branches": {
-                            "anyOf": [
-                              {
-                                "type": "integer"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          }
-                        },
-                        "required": [],
-                        "type": "object"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "created_at": {
                     "type": "string"
                   },
                   "description": {
-                    "type": "string"
-                  },
-                  "execution_mode": {
                     "type": "string"
                   },
                   "id": {
@@ -6503,9 +5970,6 @@
                   },
                   "pr_provider": {
                     "type": "string"
-                  },
-                  "project_revision": {
-                    "type": "integer"
                   },
                   "repo_url": {
                     "type": "string"
@@ -9993,15 +9457,6 @@
                               "revision": {
                                 "type": "integer"
                               },
-                              "tools": {
-                                "items": {
-                                  "type": "string"
-                                },
-                                "type": [
-                                  "array",
-                                  "null"
-                                ]
-                              },
                               "workspace_id": {
                                 "type": "string"
                               }
@@ -10010,7 +9465,6 @@
                               "workspace_id",
                               "agent_id",
                               "enabled",
-                              "tools",
                               "revision"
                             ],
                             "type": "object"
@@ -10032,15 +9486,6 @@
                       "thinking_level": {
                         "type": "string"
                       },
-                      "tools": {
-                        "items": {
-                          "type": "string"
-                        },
-                        "type": [
-                          "array",
-                          "null"
-                        ]
-                      },
                       "workspace_id": {
                         "type": "string"
                       }
@@ -10053,7 +9498,6 @@
                       "aliases",
                       "role_description",
                       "model",
-                      "tools",
                       "disabled",
                       "revision"
                     ],
@@ -10483,97 +9927,10 @@
                     "base_branch": {
                       "type": "string"
                     },
-                    "budget_override": {
-                      "anyOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "auto_continuations": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "fix_rounds": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "max_handoffs": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "no_progress_failures": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "parallel_branches": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "rework_rounds": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "writer_branches": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            }
-                          },
-                          "required": [],
-                          "type": "object"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
                     "created_at": {
                       "type": "string"
                     },
                     "description": {
-                      "type": "string"
-                    },
-                    "execution_mode": {
                       "type": "string"
                     },
                     "id": {
@@ -10641,9 +9998,6 @@
                     },
                     "pr_provider": {
                       "type": "string"
-                    },
-                    "project_revision": {
-                      "type": "integer"
                     },
                     "repo_url": {
                       "type": "string"
@@ -13160,15 +12514,6 @@
                               "revision": {
                                 "type": "integer"
                               },
-                              "tools": {
-                                "items": {
-                                  "type": "string"
-                                },
-                                "type": [
-                                  "array",
-                                  "null"
-                                ]
-                              },
                               "workspace_id": {
                                 "type": "string"
                               }
@@ -13177,7 +12522,6 @@
                               "workspace_id",
                               "agent_id",
                               "enabled",
-                              "tools",
                               "revision"
                             ],
                             "type": "object"
@@ -13199,15 +12543,6 @@
                       "thinking_level": {
                         "type": "string"
                       },
-                      "tools": {
-                        "items": {
-                          "type": "string"
-                        },
-                        "type": [
-                          "array",
-                          "null"
-                        ]
-                      },
                       "workspace_id": {
                         "type": "string"
                       }
@@ -13220,7 +12555,6 @@
                       "aliases",
                       "role_description",
                       "model",
-                      "tools",
                       "disabled",
                       "revision"
                     ],
@@ -13650,97 +12984,10 @@
                     "base_branch": {
                       "type": "string"
                     },
-                    "budget_override": {
-                      "anyOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "auto_continuations": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "fix_rounds": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "max_handoffs": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "no_progress_failures": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "parallel_branches": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "rework_rounds": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "writer_branches": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            }
-                          },
-                          "required": [],
-                          "type": "object"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
                     "created_at": {
                       "type": "string"
                     },
                     "description": {
-                      "type": "string"
-                    },
-                    "execution_mode": {
                       "type": "string"
                     },
                     "id": {
@@ -13808,9 +13055,6 @@
                     },
                     "pr_provider": {
                       "type": "string"
-                    },
-                    "project_revision": {
-                      "type": "integer"
                     },
                     "repo_url": {
                       "type": "string"
@@ -15476,97 +14720,10 @@
           "base_branch": {
             "type": "string"
           },
-          "budget_override": {
-            "anyOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "auto_continuations": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "fix_rounds": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "max_handoffs": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "no_progress_failures": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "parallel_branches": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "rework_rounds": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "writer_branches": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [],
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "created_at": {
             "type": "string"
           },
           "description": {
-            "type": "string"
-          },
-          "execution_mode": {
             "type": "string"
           },
           "id": {
@@ -15634,9 +14791,6 @@
           },
           "pr_provider": {
             "type": "string"
-          },
-          "project_revision": {
-            "type": "integer"
           },
           "repo_url": {
             "type": "string"
@@ -15905,15 +15059,6 @@
           "revision": {
             "type": "integer"
           },
-          "tools": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
           "workspace_id": {
             "type": "string"
           }
@@ -15922,7 +15067,6 @@
           "workspace_id",
           "agent_id",
           "enabled",
-          "tools",
           "revision"
         ],
         "type": "object"
@@ -15938,15 +15082,6 @@
           },
           "revision": {
             "type": "integer"
-          },
-          "tools": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
           },
           "workspace_id": {
             "type": "string"

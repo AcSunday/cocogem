@@ -7,18 +7,23 @@ import (
 	"slices"
 	"strings"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// submit validates and freezes one accepted submission. Explicit @member text
+	// and the Composer's selected recipients resolve deterministically, so sending a
+	// message never waits for a slow model pre-routing round trip.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// submit validates and freezes one accepted submission. Explicit @member text
-// and the Composer's selected recipients resolve deterministically, so sending a
-// message never waits for a slow model pre-routing round trip.
 func (s *Server) submit(rw http.ResponseWriter, r *http.Request) {
-	var in w.RunInput
+	var in domexec.RunInput
 	if !decode(rw, r, &in) {
 		return
 	}
@@ -33,12 +38,12 @@ func (s *Server) submit(rw http.ResponseWriter, r *http.Request) {
 	}
 	executors := s.refreshExecutors(r.Context())
 	hash := digest(in)
-	var run w.Run
+	var run domexec.Run
 	err := s.store.Write(r.Context(), func(tx *store.Tx) error {
 		previous, oldHash, err := tx.Idempotent(r.PathValue("id"), key)
 		if err == nil {
 			if oldHash != hash {
-				return w.ErrConflict
+				return domid.ErrConflict
 			}
 			run = previous
 			return nil
@@ -76,8 +81,8 @@ func (s *Server) submit(rw http.ResponseWriter, r *http.Request) {
 
 // queueRunInTx validates and freezes one accepted submission. Its caller owns
 // the transaction so creating a conversation and queuing work commit together.
-func (s *Server) queueRunInTx(tx *store.Tx, th w.Thread, in w.RunInput, route w.Routing, key, hash string) (w.Run, error) {
-	var run w.Run
+func (s *Server) queueRunInTx(tx *store.Tx, th domconv.Thread, in domexec.RunInput, route domexec.Routing, key, hash string) (domexec.Run, error) {
+	var run domexec.Run
 	ws, err := tx.Workspace(th.WorkspaceID)
 	if err != nil {
 		return run, err
@@ -127,8 +132,8 @@ func (s *Server) queueRunInTx(tx *store.Tx, th w.Thread, in w.RunInput, route w.
 		if len(active) >= maxActive {
 			return &RequestError{429, "queue_full", "执行队列已满"}
 		}
-		if slices.ContainsFunc(active, func(r w.Run) bool { return r.ThreadID == th.ID }) {
-			return w.ErrConflict
+		if slices.ContainsFunc(active, func(r domexec.Run) bool { return r.ThreadID == th.ID }) {
+			return domid.ErrConflict
 		}
 		in.Targets = route.Targets
 		// Ordinary single-member chats write directly to the bound project without
@@ -136,15 +141,15 @@ func (s *Server) queueRunInTx(tx *store.Tx, th w.Thread, in w.RunInput, route w.
 		// (and parallel subtasks) use isolated Candidate worktrees; Plan-Only and
 		// parallel multi-member passes stay read-only.
 		writeBranch := ws.Root != "" && !in.PlanOnly && len(in.Targets) <= 1 && th.TaskID != ""
-		var policy *w.ExecutionPolicy
+		var policy *domexec.ExecutionPolicy
 		if s.engine != nil {
 			limits := s.engine.EffectiveLimits()
-			policy = &w.ExecutionPolicy{RunTimeout: limits.RunTimeout, StepTimeout: limits.StepTimeout, FirstResponse: limits.FirstResponse, Stall: limits.Stall, StallAction: limits.StallAction}
+			policy = &domexec.ExecutionPolicy{RunTimeout: limits.RunTimeout, StepTimeout: limits.StepTimeout, FirstResponse: limits.FirstResponse, Stall: limits.Stall, StallAction: limits.StallAction}
 		}
 		// A new run is explicitly under the delivery contract from acceptance,
 		// so a queued cancellation or early failure never looks like legacy
 		// history that exposes drafts. Only a successful finish fills it.
-		run = w.Run{ID: w.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID, Input: in, Routing: route, ExecutionPolicy: policy, Status: "queued", CreatedAt: w.Now(), CoordinatorID: th.CoordinatorID, SkillVersions: map[string]string{}, WriteBranch: writeBranch, Delivery: &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}}
+		run = domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID, Input: in, Routing: route, ExecutionPolicy: policy, Status: "queued", CreatedAt: domid.Now(), CoordinatorID: th.CoordinatorID, SkillVersions: map[string]string{}, WriteBranch: writeBranch, Delivery: &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}}
 		snap := s.skills.Snapshot(ws.Root)
 		for _, info := range snap.List() {
 			if ws.SkillIDs == nil || slices.Contains(ws.SkillIDs, info.ID) {
@@ -156,25 +161,28 @@ func (s *Server) queueRunInTx(tx *store.Tx, th w.Thread, in w.RunInput, route w.
 			return err
 		}
 		for _, step := range steps {
-			a := agents[slices.IndexFunc(agents, func(a w.Agent) bool { return a.ID == step.AgentID })]
+			a := agents[slices.IndexFunc(agents, func(a domws.Agent) bool { return a.ID == step.AgentID })]
 			if err := s.validateExecutor(a.Executor); err != nil {
 				return err
 			}
-			if err := w.ValidateAgent(a, nil, s.config.Models); err != nil {
+			if err := ValidateAvatar(a.Avatar); err != nil {
 				return err
 			}
-			if !slices.ContainsFunc(run.Agents, func(x w.Agent) bool { return x.ID == a.ID }) {
+			if err := domws.ValidateAgent(a, nil, s.config.Models); err != nil {
+				return err
+			}
+			if !slices.ContainsFunc(run.Agents, func(x domws.Agent) bool { return x.ID == a.ID }) {
 				run.Agents = append(run.Agents, a)
 			}
 			if !slices.Contains(th.AgentIDs, a.ID) {
 				th.AgentIDs = append(th.AgentIDs, a.ID)
 			}
 		}
-		if len(th.AgentIDs) > w.MaxThreadMembers {
-			return fmt.Errorf("会话不能超过 %d 个成员", w.MaxThreadMembers)
+		if len(th.AgentIDs) > domws.MaxThreadMembers {
+			return fmt.Errorf("会话不能超过 %d 个成员", domws.MaxThreadMembers)
 		}
 		for _, a := range agents {
-			if !a.Disabled && slices.Contains(th.AgentIDs, a.ID) && !slices.ContainsFunc(run.Agents, func(x w.Agent) bool { return x.ID == a.ID }) {
+			if !a.Disabled && slices.Contains(th.AgentIDs, a.ID) && !slices.ContainsFunc(run.Agents, func(x domws.Agent) bool { return x.ID == a.ID }) {
 				run.Agents = append(run.Agents, a)
 			}
 		}
@@ -182,12 +190,12 @@ func (s *Server) queueRunInTx(tx *store.Tx, th w.Thread, in w.RunInput, route w.
 		if err != nil {
 			return err
 		}
-		th.UpdatedAt = w.Now()
+		th.UpdatedAt = domid.Now()
 		th.Revision++
 		if err := tx.SaveThread(th); err != nil {
 			return err
 		}
-		messageID := w.NewID()
+		messageID := domid.NewID()
 		var task project.TaskView
 		if th.TaskID != "" {
 			task, err = s.projects.BindRunTask(tx, th, in, messageID, run.ID)
@@ -195,12 +203,12 @@ func (s *Server) queueRunInTx(tx *store.Tx, th w.Thread, in w.RunInput, route w.
 				return err
 			}
 			run.TaskID, run.TaskRevision, run.BudgetAccountID = task.Task.ID, task.Task.CurrentRevision, task.Budget.ID
-			copied := w.NormalizeBudgetPolicy(task.Budget.Policy)
+			copied := domtask.NormalizeBudgetPolicy(task.Budget.Policy)
 			run.CollaborationPolicy = &copied
 		} else {
 			run.TaskIntake = true
 			if settings, settingsErr := tx.Settings(); settingsErr == nil {
-				copied := w.NormalizeBudgetPolicy(settings.CollaborationBudget)
+				copied := domtask.NormalizeBudgetPolicy(settings.CollaborationBudget)
 				run.CollaborationPolicy = &copied
 			}
 		}
@@ -227,7 +235,7 @@ func (s *Server) queueRunInTx(tx *store.Tx, th w.Thread, in w.RunInput, route w.
 		if err := tx.SaveRun(run); err != nil {
 			return err
 		}
-		message := w.Message{ID: messageID, ThreadID: th.ID, RunID: run.ID, Role: "user", Content: in.Message, Status: "completed", CreatedAt: w.Now(), AgentName: "你"}
+		message := domconv.Message{ID: messageID, ThreadID: th.ID, RunID: run.ID, Role: "user", Content: in.Message, Status: "completed", CreatedAt: domid.Now(), AgentName: "你"}
 		if err := tx.SaveMessage(message); err != nil {
 			return err
 		}
@@ -242,21 +250,21 @@ func (s *Server) queueRunInTx(tx *store.Tx, th w.Thread, in w.RunInput, route w.
 }
 
 // visibleRun keeps every child API from exposing a soft-deleted thread.
-func visibleRun(tx *store.Tx, id string) (w.Run, error) {
+func visibleRun(tx *store.Tx, id string) (domexec.Run, error) {
 	run, err := tx.Run(id)
 	if err != nil {
 		return run, err
 	}
 	if _, err := tx.Thread(run.ThreadID); err != nil {
-		return w.Run{}, err
+		return domexec.Run{}, err
 	}
 	return run, nil
 }
 
 func (s *Server) run(rw http.ResponseWriter, r *http.Request) {
-	var run w.Run
-	var steps []w.Step
-	var attempts []w.Attempt
+	var run domexec.Run
+	var steps []domexec.Step
+	var attempts []domexec.Attempt
 	var cursor int64
 	err := s.store.Read(r.Context(), func(tx *store.Tx) error {
 		var err error

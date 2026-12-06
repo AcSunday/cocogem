@@ -7,23 +7,27 @@ import (
 	"strings"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// stepSettlement carries the state produced by one attempt into the single
+	// place that classifies, validates and persists the final step outcome.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// stepSettlement carries the state produced by one attempt into the single
-// place that classifies, validates and persists the final step outcome.
 type stepSettlement struct {
-	run             w.Run
-	step            w.Step
-	agent           w.Agent
+	run             domexec.Run
+	step            domexec.Step
+	agent           domws.Agent
 	required        string
-	attempt         w.Attempt
-	message         w.Message
-	published       *w.Artifact
+	attempt         domexec.Attempt
+	message         domconv.Message
+	published       *domconv.Artifact
 	delegated       bool
-	sources         []w.Source
+	sources         []domconv.Source
 	stepCtx         context.Context
 	stepDeadline    time.Time
 	checkpoint      *checkpointState
@@ -33,17 +37,17 @@ type stepSettlement struct {
 
 // stepCompletion is the immutable input of the final persistence transaction.
 type stepCompletion struct {
-	run       w.Run
-	step      w.Step
+	run       domexec.Run
+	step      domexec.Step
 	agentID   string
 	required  string
-	attempt   w.Attempt
-	message   w.Message
-	published *w.Artifact
-	sources   []w.Source
+	attempt   domexec.Attempt
+	message   domconv.Message
+	published *domconv.Artifact
+	sources   []domconv.Source
 }
 
-func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (w.Step, w.Attempt, error) {
+func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (domexec.Step, domexec.Attempt, error) {
 	step, attempt, message := s.step, s.attempt, s.message
 	published := s.published
 	_ = e.Store.Read(context.WithoutCancel(ctx), func(tx *store.Tx) error {
@@ -51,7 +55,7 @@ func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (w.Step, w.At
 		if err != nil {
 			return err
 		}
-		if idx := slices.IndexFunc(steps, func(item w.Step) bool { return item.ID == step.ID }); idx >= 0 {
+		if idx := slices.IndexFunc(steps, func(item domexec.Step) bool { return item.ID == step.ID }); idx >= 0 {
 			step.Role = steps[idx].Role
 			step.ReviewVerdict = steps[idx].ReviewVerdict
 			s.required = ""
@@ -91,7 +95,7 @@ func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (w.Step, w.At
 	if outcome.recovery != "" {
 		attempt.Recovery = outcome.recovery
 	}
-	attempt.FinishedAt = w.Now()
+	attempt.FinishedAt = domid.Now()
 	if step.Status != "succeeded" && published != nil {
 		draft := *published
 		attempt.DraftArtifact = &draft
@@ -150,7 +154,7 @@ func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (w.Step, w.At
 			stored.Status = "failed"
 			stored.Error = saveErr.Error()
 			stored.FailureKind = failureUnknown
-			stored.FinishedAt = w.Now()
+			stored.FinishedAt = domid.Now()
 			if err := tx.SaveAttempt(stored); err != nil {
 				return err
 			}
@@ -165,7 +169,7 @@ func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (w.Step, w.At
 
 // persistStepCompletion writes the artifact, attempt, message and step together
 // with the terminal events. The caller commits the outcome only once.
-func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (w.Attempt, error) {
+func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (domexec.Attempt, error) {
 	attempt := c.attempt
 	message := c.message
 	step := c.step
@@ -186,7 +190,7 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (w
 		}
 		if current.TaskPromotionStepID == step.ID {
 			step.Role = "task_intake"
-			dispatchedInPlace := slices.ContainsFunc(steps, func(s w.Step) bool {
+			dispatchedInPlace := slices.ContainsFunc(steps, func(s domexec.Step) bool {
 				return (s.Kind == "handoff" || s.Kind == "relay") && s.FromStepID == step.ID
 			})
 			if !dispatchedInPlace || strings.TrimSpace(message.Content) == "" {

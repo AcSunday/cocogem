@@ -10,11 +10,11 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 type captureModel struct {
@@ -28,8 +28,8 @@ func (m *captureModel) Complete(_ context.Context, request model.Request, _ func
 
 func TestMemberExecutionOptionsCRUD(t *testing.T) {
 	s, _, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
-	var agent w.Agent
-	create := func(value w.Agent, wantStatus int) {
+	var agent domws.Agent
+	create := func(value domws.Agent, wantStatus int) {
 		t.Helper()
 		rw := apiCall(s, "POST", "/api/v1/agents", value, cookie, csrf, nil)
 		if rw.Code != wantStatus {
@@ -41,21 +41,21 @@ func TestMemberExecutionOptionsCRUD(t *testing.T) {
 			}
 		}
 	}
-	create(w.Agent{DisplayName: "options", Handle: "options", Executor: "codex", Model: "default", ContextSize: 2500, ThinkingLevel: "ultra", Tools: []string{}}, 200)
+	create(domws.Agent{DisplayName: "options", Handle: "options", Executor: "codex", Model: "default", ContextSize: 2500, ThinkingLevel: "ultra"}, 200)
 	if agent.ContextSize != 2500 || agent.ThinkingLevel != "ultra" {
 		t.Fatalf("execution options were not persisted: %+v", agent)
 	}
-	create(w.Agent{DisplayName: "low", Handle: "low", Executor: "claude", Model: "default", ContextSize: w.MinContextTokens - 1, Tools: []string{}}, 400)
-	create(w.Agent{DisplayName: "bad", Handle: "bad", Executor: "claude", Model: "default", ThinkingLevel: "ultra", Tools: []string{}}, 400)
-	create(w.Agent{DisplayName: "pi", Handle: "pi-agent", Executor: "pi", Model: "default", ThinkingLevel: "high", Tools: []string{}}, 200)
-	create(w.Agent{DisplayName: "pi-bad", Handle: "pi-bad", Executor: "pi", Model: "default", ThinkingLevel: "ultra", Tools: []string{}}, 400)
+	create(domws.Agent{DisplayName: "low", Handle: "low", Executor: "claude", Model: "default", ContextSize: domws.MinContextTokens - 1}, 400)
+	create(domws.Agent{DisplayName: "bad", Handle: "bad", Executor: "claude", Model: "default", ThinkingLevel: "ultra"}, 400)
+	create(domws.Agent{DisplayName: "pi", Handle: "pi-agent", Executor: "pi", Model: "default", ThinkingLevel: "high"}, 200)
+	create(domws.Agent{DisplayName: "pi-bad", Handle: "pi-bad", Executor: "pi", Model: "default", ThinkingLevel: "ultra"}, 400)
 
 	agent.ContextSize, agent.ThinkingLevel = 4096, "low"
 	rw := apiCall(s, "PATCH", "/api/v1/agents/"+agent.ID, agent, cookie, csrf, map[string]string{"If-Match": strconv.Itoa(agent.Revision)})
 	if rw.Code != 200 {
 		t.Fatalf("update got %d: %s", rw.Code, rw.Body.String())
 	}
-	var updated w.Agent
+	var updated domws.Agent
 	if err := json.Unmarshal(rw.Body.Bytes(), &updated); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestMemberExecutionOptionsCRUD(t *testing.T) {
 	if rw.Code != 200 {
 		t.Fatalf("clearing options got %d: %s", rw.Code, rw.Body.String())
 	}
-	var cleared w.Agent
+	var cleared domws.Agent
 	if err := json.Unmarshal(rw.Body.Bytes(), &cleared); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestMemberExecutionOptionsCRUD(t *testing.T) {
 		t.Fatalf("options were not cleared: %+v", cleared)
 	}
 	// No legacy 100000 ceiling: an explicit member budget may exceed it.
-	create(w.Agent{DisplayName: "large", Handle: "large", Executor: "claude", Model: "default", ContextSize: 500000, Tools: []string{}}, 200)
+	create(domws.Agent{DisplayName: "large", Handle: "large", Executor: "claude", Model: "default", ContextSize: 500000}, 200)
 	if agent.ContextSize != 500000 {
 		t.Fatalf("large context limit was not persisted: %+v", agent)
 	}

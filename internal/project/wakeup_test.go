@@ -1,18 +1,20 @@
 package project
 
 import (
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"path/filepath"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func runningTaskFixture(t *testing.T, db *store.Store) (*Service, w.Thread, TaskView, w.Run) {
+func runningTaskFixture(t *testing.T, db *store.Store) (*Service, domconv.Thread, TaskView, domexec.Run) {
 	t.Helper()
 	service := New(db)
-	ws := w.Workspace{ID: "wake-ws", Name: "wake", Revision: 1, CreatedAt: w.Now(), ExecutionMode: w.ExecutionWorkspaceAutonomous}
-	th := w.Thread{ID: "wake-thread", WorkspaceID: ws.ID, CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: w.Now()}
+	ws := domws.Workspace{ID: "wake-ws", Name: "wake", Revision: 1, CreatedAt: domid.Now()}
+	th := domconv.Thread{ID: "wake-thread", WorkspaceID: ws.ID, CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -28,15 +30,15 @@ func runningTaskFixture(t *testing.T, db *store.Store) (*Service, w.Thread, Task
 	if err != nil {
 		t.Fatal(err)
 	}
-	member := w.Agent{ID: "owner", DisplayName: "owner", Executor: "claude", Model: "default"}
-	run := w.Run{
+	member := domws.Agent{ID: "owner", DisplayName: "owner", Executor: "claude", Model: "default"}
+	run := domexec.Run{
 		ID: "wake-original-run", WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID,
-		TaskID: created.Task.ID, TaskRevision: 1, Status: "queued", CreatedAt: w.Now(),
-		Agents: []w.Agent{member}, CoordinatorID: member.ID, AutomaticContinuation: true,
-		Input:        w.RunInput{Message: "wait and resume"},
+		TaskID: created.Task.ID, TaskRevision: 1, Status: "queued", CreatedAt: domid.Now(),
+		Agents: []domws.Agent{member}, CoordinatorID: member.ID, AutomaticContinuation: true,
+		Input:        domexec.RunInput{Message: "wait and resume"},
 		ExecutionRef: "old-execution", ExecutionRoot: "/old/candidate",
 	}
-	attempt := w.Attempt{ID: "wake-attempt", RunID: run.ID, StepID: "wake-step", Number: 1, Status: "running", StartedAt: w.Now()}
+	attempt := domexec.Attempt{ID: "wake-attempt", RunID: run.ID, StepID: "wake-step", Number: 1, Status: "running", StartedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := service.EnsureRunAuthorization(tx, &run, "wake-create"); err != nil {
 			return err
@@ -47,13 +49,13 @@ func runningTaskFixture(t *testing.T, db *store.Store) (*Service, w.Thread, Task
 		if err := tx.InsertRun(run, "wake-original", "wake-original-digest"); err != nil {
 			return err
 		}
-		if err := tx.SaveStep(w.Step{ID: attempt.StepID, RunID: run.ID, AgentID: member.ID, Status: "running"}); err != nil {
+		if err := tx.SaveStep(domexec.Step{ID: attempt.StepID, RunID: run.ID, AgentID: member.ID, Status: "running"}); err != nil {
 			return err
 		}
 		if err := tx.SaveAttempt(attempt); err != nil {
 			return err
 		}
-		if err := tx.SaveMessage(w.Message{ID: "wake-message", ThreadID: th.ID, RunID: run.ID, StepID: attempt.StepID, Status: "processing", Content: "partial"}); err != nil {
+		if err := tx.SaveMessage(domconv.Message{ID: "wake-message", ThreadID: th.ID, RunID: run.ID, StepID: attempt.StepID, Status: "processing", Content: "partial"}); err != nil {
 			return err
 		}
 		run.Status = "running"
@@ -159,8 +161,8 @@ func TestWakeupUsesExactYieldedRunAfterRestartAndIsIdempotent(t *testing.T) {
 func TestWakeupRejectsStaleGeneration(t *testing.T) {
 	db, service, th := setup(t)
 	created := create(t, service, th)
-	member := w.Agent{ID: "owner", DisplayName: "owner"}
-	run := w.Run{ID: "stale-wake-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 1, Status: "queued", CreatedAt: w.Now(), Agents: []w.Agent{member}, CoordinatorID: member.ID, AutomaticContinuation: true}
+	member := domws.Agent{ID: "owner", DisplayName: "owner"}
+	run := domexec.Run{ID: "stale-wake-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 1, Status: "queued", CreatedAt: domid.Now(), Agents: []domws.Agent{member}, CoordinatorID: member.ID, AutomaticContinuation: true}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := service.EnsureRunAuthorization(tx, &run, "stale-wake"); err != nil {
 			return err
@@ -171,7 +173,7 @@ func TestWakeupRejectsStaleGeneration(t *testing.T) {
 		if err := tx.InsertRun(run, "stale-wake", "stale-wake-digest"); err != nil {
 			return err
 		}
-		if err := tx.SaveStep(w.Step{ID: "stale-wake-step", RunID: run.ID, AgentID: member.ID, Status: "running"}); err != nil {
+		if err := tx.SaveStep(domexec.Step{ID: "stale-wake-step", RunID: run.ID, AgentID: member.ID, Status: "running"}); err != nil {
 			return err
 		}
 		run.Status = "running"

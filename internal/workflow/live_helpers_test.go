@@ -1,12 +1,12 @@
 package workflow
 
 import (
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"regexp"
 	"strings"
 	"testing"
 	"unicode/utf8"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 var (
@@ -56,7 +56,7 @@ func liveReviewedText(value string) string {
 }
 
 // logVisibleSteps prints the synthetic step replies a live probe observed.
-func logVisibleSteps(t *testing.T, steps []w.Step, messages []w.Message) {
+func logVisibleSteps(t *testing.T, steps []domexec.Step, messages []domconv.Message) {
 	t.Helper()
 	for _, step := range steps {
 		for _, message := range messages {
@@ -69,7 +69,7 @@ func logVisibleSteps(t *testing.T, steps []w.Step, messages []w.Message) {
 }
 
 // logFinalArtifact prints the exact synthetic deliverable that was published.
-func logFinalArtifact(t *testing.T, artifact w.Artifact) {
+func logFinalArtifact(t *testing.T, artifact domconv.Artifact) {
 	t.Helper()
 	t.Logf("final artifact type=%s title=%q id=%s version=%d source_ids=%d findings=%d limitations=%d body:\n%s", artifact.Type, liveSafeError(artifact.Title), liveSafeError(artifact.ID), artifact.Version, len(artifact.SourceIDs), len(artifact.Findings), len(artifact.Limitations), liveReviewedText(artifact.Body))
 	for _, finding := range artifact.Findings {

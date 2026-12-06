@@ -1,12 +1,13 @@
 package project
 
 import (
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"math"
 	"path/filepath"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestUsageReportAggregatesTokensCacheCostFiltersAndBoundedQueries(t *testing.T) {
@@ -20,37 +21,37 @@ func TestUsageReportAggregatesTokensCacheCostFiltersAndBoundedQueries(t *testing
 	// Fixed clock: 2026-11-22 10:30:00 +08:00 (02:30:00Z)
 	svc.now = func() string { return "2026-11-22T02:30:00Z" }
 
-	ws1 := w.Workspace{ID: "ws-1", Name: "Alpha", Revision: 1, CreatedAt: "2026-11-01T00:00:00Z"}
-	ws2 := w.Workspace{ID: "ws-2", Name: "Beta", Revision: 1, CreatedAt: "2026-11-01T00:00:00Z"}
-	ag1 := w.Agent{ID: "ag-1", DisplayName: "Architect", Handle: "architect", Executor: "claude", Model: "claude-sonnet-4-6", Revision: 1}
-	ag2 := w.Agent{ID: "ag-2", DisplayName: "Builder", Handle: "builder", Executor: "codex", Model: "gpt-5.4", Revision: 1}
-	th1 := w.Thread{ID: "th-1", WorkspaceID: "ws-1", Title: "Refactor auth", CoordinatorID: "ag-1", AgentIDs: []string{"ag-1"}, Revision: 1, UpdatedAt: "2026-11-22T02:00:00Z"}
-	th2 := w.Thread{ID: "th-2", WorkspaceID: "ws-2", Title: "Deleted experiment", CoordinatorID: "ag-2", AgentIDs: []string{"ag-2"}, Revision: 1, UpdatedAt: "2026-11-20T05:00:00Z", DeletedAt: "2026-11-21T00:00:00Z"}
+	ws1 := domws.Workspace{ID: "ws-1", Name: "Alpha", Revision: 1, CreatedAt: "2026-11-01T00:00:00Z"}
+	ws2 := domws.Workspace{ID: "ws-2", Name: "Beta", Revision: 1, CreatedAt: "2026-11-01T00:00:00Z"}
+	ag1 := domws.Agent{ID: "ag-1", DisplayName: "Architect", Handle: "architect", Executor: "claude", Model: "claude-sonnet-4-6", Revision: 1}
+	ag2 := domws.Agent{ID: "ag-2", DisplayName: "Builder", Handle: "builder", Executor: "codex", Model: "gpt-5.4", Revision: 1}
+	th1 := domconv.Thread{ID: "th-1", WorkspaceID: "ws-1", Title: "Refactor auth", CoordinatorID: "ag-1", AgentIDs: []string{"ag-1"}, Revision: 1, UpdatedAt: "2026-11-22T02:00:00Z"}
+	th2 := domconv.Thread{ID: "th-2", WorkspaceID: "ws-2", Title: "Deleted experiment", CoordinatorID: "ag-2", AgentIDs: []string{"ag-2"}, Revision: 1, UpdatedAt: "2026-11-20T05:00:00Z", DeletedAt: "2026-11-21T00:00:00Z"}
 
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		for _, ws := range []w.Workspace{ws1, ws2} {
+		for _, ws := range []domws.Workspace{ws1, ws2} {
 			if err := tx.SaveWorkspace(ws); err != nil {
 				return err
 			}
 		}
-		for _, ag := range []w.Agent{ag1, ag2} {
+		for _, ag := range []domws.Agent{ag1, ag2} {
 			if err := tx.SaveAgent(ag); err != nil {
 				return err
 			}
 		}
-		for _, th := range []w.Thread{th1, th2} {
+		for _, th := range []domconv.Thread{th1, th2} {
 			if err := tx.SaveThread(th); err != nil {
 				return err
 			}
 		}
 		// Run 1 (today 09:15 +08:00 = 01:15Z): Claude succeeded with cache + reported cost.
-		if err := tx.InsertRun(w.Run{ID: "run-1", WorkspaceID: "ws-1", ThreadID: "th-1", Status: "succeeded", CreatedAt: "2026-11-22T01:15:00Z"}, "k1", "h1"); err != nil {
+		if err := tx.InsertRun(domexec.Run{ID: "run-1", WorkspaceID: "ws-1", ThreadID: "th-1", Status: "succeeded", CreatedAt: "2026-11-22T01:15:00Z"}, "k1", "h1"); err != nil {
 			return err
 		}
-		if err := tx.SaveStep(w.Step{ID: "step-1", RunID: "run-1", AgentID: "ag-1", AgentName: "Architect", Status: "succeeded"}); err != nil {
+		if err := tx.SaveStep(domexec.Step{ID: "step-1", RunID: "run-1", AgentID: "ag-1", AgentName: "Architect", Status: "succeeded"}); err != nil {
 			return err
 		}
-		if err := tx.SaveAttempt(w.Attempt{
+		if err := tx.SaveAttempt(domexec.Attempt{
 			ID: "att-1", RunID: "run-1", StepID: "step-1", Number: 1, Status: "succeeded",
 			Executor: "claude", Model: "claude-sonnet-4-6", ResolvedModel: "claude-sonnet-4-6",
 			UsageKnown: true, UsageCompleteness: "known",
@@ -61,7 +62,7 @@ func TestUsageReportAggregatesTokensCacheCostFiltersAndBoundedQueries(t *testing
 			return err
 		}
 		// Attempt 2 on Run 1 (today 10:05 +08:00 = 02:05Z): failed attempt with unknown usage.
-		if err := tx.SaveAttempt(w.Attempt{
+		if err := tx.SaveAttempt(domexec.Attempt{
 			ID: "att-2", RunID: "run-1", StepID: "step-1", Number: 2, Status: "failed",
 			Executor: "claude", Model: "claude-sonnet-4-6",
 			UsageKnown: false, UsageCompleteness: "unknown",
@@ -70,13 +71,13 @@ func TestUsageReportAggregatesTokensCacheCostFiltersAndBoundedQueries(t *testing
 			return err
 		}
 		// Run 2 (2 days ago, in trashed thread th-2): Codex failed attempt that still consumed tokens (no USD cost).
-		if err := tx.InsertRun(w.Run{ID: "run-2", WorkspaceID: "ws-2", ThreadID: "th-2", Status: "failed", CreatedAt: "2026-11-20T05:00:00Z"}, "k2", "h2"); err != nil {
+		if err := tx.InsertRun(domexec.Run{ID: "run-2", WorkspaceID: "ws-2", ThreadID: "th-2", Status: "failed", CreatedAt: "2026-11-20T05:00:00Z"}, "k2", "h2"); err != nil {
 			return err
 		}
-		if err := tx.SaveStep(w.Step{ID: "step-2", RunID: "run-2", AgentID: "ag-2", AgentName: "Builder", Status: "failed"}); err != nil {
+		if err := tx.SaveStep(domexec.Step{ID: "step-2", RunID: "run-2", AgentID: "ag-2", AgentName: "Builder", Status: "failed"}); err != nil {
 			return err
 		}
-		if err := tx.SaveAttempt(w.Attempt{
+		if err := tx.SaveAttempt(domexec.Attempt{
 			ID: "att-3", RunID: "run-2", StepID: "step-2", Number: 1, Status: "failed",
 			Executor: "codex", Model: "gpt-5.4", ResolvedModel: "gpt-5.4",
 			UsageKnown: true, UsageCompleteness: "known",
@@ -86,13 +87,13 @@ func TestUsageReportAggregatesTokensCacheCostFiltersAndBoundedQueries(t *testing
 			return err
 		}
 		// Run 3 (40 days ago): outside 7d and 30d, visible in "all".
-		if err := tx.InsertRun(w.Run{ID: "run-3", WorkspaceID: "ws-1", ThreadID: "th-1", Status: "succeeded", CreatedAt: "2026-10-10T01:00:00Z"}, "k3", "h3"); err != nil {
+		if err := tx.InsertRun(domexec.Run{ID: "run-3", WorkspaceID: "ws-1", ThreadID: "th-1", Status: "succeeded", CreatedAt: "2026-10-10T01:00:00Z"}, "k3", "h3"); err != nil {
 			return err
 		}
-		if err := tx.SaveStep(w.Step{ID: "step-3", RunID: "run-3", AgentID: "ag-1", AgentName: "Architect", Status: "succeeded"}); err != nil {
+		if err := tx.SaveStep(domexec.Step{ID: "step-3", RunID: "run-3", AgentID: "ag-1", AgentName: "Architect", Status: "succeeded"}); err != nil {
 			return err
 		}
-		return tx.SaveAttempt(w.Attempt{
+		return tx.SaveAttempt(domexec.Attempt{
 			ID: "att-4", RunID: "run-3", StepID: "step-3", Number: 1, Status: "succeeded",
 			Executor: "claude", Model: "claude-sonnet-4-6",
 			UsageKnown: true, UsageCompleteness: "known",
@@ -181,9 +182,9 @@ func TestUsageReportEstimatesAgyDisplayModelsAndSkipsUnspecifiedOrchestrator(t *
 	svc := New(db)
 	svc.now = func() string { return "2026-11-30T10:00:00Z" }
 
-	ws := w.Workspace{ID: "ws-agy", Name: "AgyLab", Revision: 1, CreatedAt: "2026-11-01T00:00:00Z"}
-	ag := w.Agent{ID: "ag-agy", DisplayName: "Orange", Handle: "orange", Executor: "agy", Model: "default", Revision: 1}
-	th := w.Thread{ID: "th-agy", WorkspaceID: "ws-agy", Title: "Agy pricing check", CoordinatorID: "ag-agy", AgentIDs: []string{"ag-agy"}, Revision: 1, UpdatedAt: "2026-11-30T09:00:00Z"}
+	ws := domws.Workspace{ID: "ws-agy", Name: "AgyLab", Revision: 1, CreatedAt: "2026-11-01T00:00:00Z"}
+	ag := domws.Agent{ID: "ag-agy", DisplayName: "Orange", Handle: "orange", Executor: "agy", Model: "default", Revision: 1}
+	th := domconv.Thread{ID: "th-agy", WorkspaceID: "ws-agy", Title: "Agy pricing check", CoordinatorID: "ag-agy", AgentIDs: []string{"ag-agy"}, Revision: 1, UpdatedAt: "2026-11-30T09:00:00Z"}
 
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
@@ -195,13 +196,13 @@ func TestUsageReportEstimatesAgyDisplayModelsAndSkipsUnspecifiedOrchestrator(t *
 		if err := tx.SaveThread(th); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(w.Run{ID: "run-agy", WorkspaceID: "ws-agy", ThreadID: "th-agy", Status: "succeeded", CreatedAt: "2026-11-30T09:00:00Z"}, "ka", "ha"); err != nil {
+		if err := tx.InsertRun(domexec.Run{ID: "run-agy", WorkspaceID: "ws-agy", ThreadID: "th-agy", Status: "succeeded", CreatedAt: "2026-11-30T09:00:00Z"}, "ka", "ha"); err != nil {
 			return err
 		}
-		if err := tx.SaveStep(w.Step{ID: "step-agy", RunID: "run-agy", AgentID: "ag-agy", AgentName: "Orange", Status: "succeeded"}); err != nil {
+		if err := tx.SaveStep(domexec.Step{ID: "step-agy", RunID: "run-agy", AgentID: "ag-agy", AgentName: "Orange", Status: "succeeded"}); err != nil {
 			return err
 		}
-		attempts := []w.Attempt{
+		attempts := []domexec.Attempt{
 			{
 				ID: "att-neon", RunID: "run-agy", StepID: "step-agy", Number: 1, Status: "succeeded",
 				Executor: "agy", Model: "default", ResolvedModel: "Gemini 4 Neon (High)",
@@ -260,9 +261,9 @@ func TestUsageReportMergesModelThinkingTiers(t *testing.T) {
 	svc := New(db)
 	svc.now = func() string { return "2026-11-30T10:00:00Z" }
 
-	ws := w.Workspace{ID: "ws-tier", Name: "TierLab", Revision: 1, CreatedAt: "2026-11-01T00:00:00Z"}
-	ag := w.Agent{ID: "ag-tier", DisplayName: "Orange", Handle: "orange", Executor: "agy", Model: "default", Revision: 1}
-	th := w.Thread{ID: "th-tier", WorkspaceID: "ws-tier", Title: "Tier merge check", CoordinatorID: "ag-tier", AgentIDs: []string{"ag-tier"}, Revision: 1, UpdatedAt: "2026-11-30T09:00:00Z"}
+	ws := domws.Workspace{ID: "ws-tier", Name: "TierLab", Revision: 1, CreatedAt: "2026-11-01T00:00:00Z"}
+	ag := domws.Agent{ID: "ag-tier", DisplayName: "Orange", Handle: "orange", Executor: "agy", Model: "default", Revision: 1}
+	th := domconv.Thread{ID: "th-tier", WorkspaceID: "ws-tier", Title: "Tier merge check", CoordinatorID: "ag-tier", AgentIDs: []string{"ag-tier"}, Revision: 1, UpdatedAt: "2026-11-30T09:00:00Z"}
 
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
@@ -274,13 +275,13 @@ func TestUsageReportMergesModelThinkingTiers(t *testing.T) {
 		if err := tx.SaveThread(th); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(w.Run{ID: "run-tier", WorkspaceID: "ws-tier", ThreadID: "th-tier", Status: "succeeded", CreatedAt: "2026-11-30T09:00:00Z"}, "kt", "ht"); err != nil {
+		if err := tx.InsertRun(domexec.Run{ID: "run-tier", WorkspaceID: "ws-tier", ThreadID: "th-tier", Status: "succeeded", CreatedAt: "2026-11-30T09:00:00Z"}, "kt", "ht"); err != nil {
 			return err
 		}
-		if err := tx.SaveStep(w.Step{ID: "step-tier", RunID: "run-tier", AgentID: "ag-tier", AgentName: "Orange", Status: "succeeded"}); err != nil {
+		if err := tx.SaveStep(domexec.Step{ID: "step-tier", RunID: "run-tier", AgentID: "ag-tier", AgentName: "Orange", Status: "succeeded"}); err != nil {
 			return err
 		}
-		attempts := []w.Attempt{
+		attempts := []domexec.Attempt{
 			{
 				ID: "att-1", RunID: "run-tier", StepID: "step-tier", Number: 1, Status: "succeeded",
 				Executor: "agy", Model: "default", ResolvedModel: "gemini-4-neon-low",

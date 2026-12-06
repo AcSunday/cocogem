@@ -2,10 +2,11 @@ package project
 
 import (
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestBudgetReductionReallocatesQueuedReservations(t *testing.T) {
@@ -24,7 +25,7 @@ func TestBudgetReductionReallocatesQueuedReservations(t *testing.T) {
 	}
 	children := make([]TaskView, 5)
 	for i := range children {
-		thread := w.Thread{ID: fmt.Sprintf("budget-child-thread-%d", i), WorkspaceID: rootThread.WorkspaceID, CoordinatorID: "owner", Internal: true, Revision: 1, UpdatedAt: w.Now()}
+		thread := domconv.Thread{ID: fmt.Sprintf("budget-child-thread-%d", i), WorkspaceID: rootThread.WorkspaceID, CoordinatorID: "owner", Internal: true, Revision: 1, UpdatedAt: domid.Now()}
 		if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveThread(thread) }); err != nil {
 			t.Fatal(err)
 		}
@@ -36,7 +37,7 @@ func TestBudgetReductionReallocatesQueuedReservations(t *testing.T) {
 			t.Fatal(err)
 		}
 		children[i] = child
-		run := w.Run{ID: fmt.Sprintf("budget-rebalance-run-%d", i), WorkspaceID: rootThread.WorkspaceID, ThreadID: thread.ID, TaskID: child.Task.ID, TaskRevision: 1, Status: "queued", CreatedAt: fmt.Sprintf("2026-11-04T00:00:0%dZ", i), AutomaticContinuation: true}
+		run := domexec.Run{ID: fmt.Sprintf("budget-rebalance-run-%d", i), WorkspaceID: rootThread.WorkspaceID, ThreadID: thread.ID, TaskID: child.Task.ID, TaskRevision: 1, Status: "queued", CreatedAt: fmt.Sprintf("2026-11-04T00:00:0%dZ", i), AutomaticContinuation: true}
 		if err := db.Write(t.Context(), func(tx *store.Tx) error {
 			if err := tx.ReserveTaskRun(&run); err != nil {
 				return err

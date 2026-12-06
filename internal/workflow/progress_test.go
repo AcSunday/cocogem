@@ -9,14 +9,15 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
-func readAttempt(t *testing.T, ctx context.Context, s *store.Store, runID string) w.Attempt {
+func readAttempt(t *testing.T, ctx context.Context, s *store.Store, runID string) domexec.Attempt {
 	t.Helper()
-	var attempts []w.Attempt
+	var attempts []domexec.Attempt
 	if err := s.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		attempts, err = tx.Attempts(runID)
@@ -236,9 +237,9 @@ func TestWhitespaceTextIsSavedWithoutActivity(t *testing.T) {
 	}
 }
 
-func previewsOf(t *testing.T, s *store.Store, threadID string) ([]w.Message, error) {
+func previewsOf(t *testing.T, s *store.Store, threadID string) ([]domconv.Message, error) {
 	t.Helper()
-	var previews []w.Message
+	var previews []domconv.Message
 	err := s.Read(t.Context(), func(tx *store.Tx) error {
 		messages, err := tx.MessagesMetadata(threadID)
 		if err != nil {

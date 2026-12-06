@@ -2,12 +2,12 @@ package codehost
 
 import (
 	"context"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestParseRepoHostAndDetectKind(t *testing.T) {
@@ -172,7 +172,7 @@ esac
 	if err != nil {
 		t.Fatalf("Create failed: %v", err)
 	}
-	if cr.Number != 42 || cr.URL != "https://github.corp.example/org/repo/pull/42" || cr.State != w.PRStatusDraft {
+	if cr.Number != 42 || cr.URL != "https://github.corp.example/org/repo/pull/42" || cr.State != domtask.PRStatusDraft {
 		t.Fatalf("unexpected Create result: %+v", cr)
 	}
 
@@ -189,7 +189,7 @@ esac
 	if err != nil {
 		t.Fatalf("idempotent Create failed: %v", err)
 	}
-	if cr2.Number != 42 || cr2.State != w.PRStatusOpen {
+	if cr2.Number != 42 || cr2.State != domtask.PRStatusOpen {
 		t.Fatalf("unexpected idempotent Create result: %+v", cr2)
 	}
 
@@ -200,9 +200,9 @@ esac
 	}
 
 	merged, err := p.Merge(ctx, MergeRequest{
-		WorkDir: t.TempDir(), Number: 42, URL: cr.URL, Strategy: w.PRMergeStrategySquash,
+		WorkDir: t.TempDir(), Number: 42, URL: cr.URL, Strategy: domws.PRMergeStrategySquash,
 	})
-	if err != nil || merged.State != w.PRStatusMerged {
+	if err != nil || merged.State != domtask.PRStatusMerged {
 		t.Fatalf("Merge failed: %+v, err=%v", merged, err)
 	}
 
@@ -213,9 +213,9 @@ echo "Pull request #42 was already merged" >&2
 exit 1
 `)}
 	merged2, err := alreadyProvider.Merge(ctx, MergeRequest{
-		WorkDir: t.TempDir(), Number: 42, URL: cr.URL, Strategy: w.PRMergeStrategyRebase,
+		WorkDir: t.TempDir(), Number: 42, URL: cr.URL, Strategy: domws.PRMergeStrategyRebase,
 	})
-	if err != nil || merged2.State != w.PRStatusMerged {
+	if err != nil || merged2.State != domtask.PRStatusMerged {
 		t.Fatalf("already-merged should succeed: %+v, err=%v", merged2, err)
 	}
 
@@ -277,12 +277,12 @@ func TestGitLabPushOptionsAndProvider(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GitLab Create from push output failed: %v", err)
 	}
-	if cr.Number != 19 || cr.URL != "https://gitlab.com/org/repo/-/merge_requests/19" || cr.State != w.PRStatusDraft {
+	if cr.Number != 19 || cr.URL != "https://gitlab.com/org/repo/-/merge_requests/19" || cr.State != domtask.PRStatusDraft {
 		t.Fatalf("unexpected GitLab Create result: %+v", cr)
 	}
 
 	// Merge without glab returns a clear actionable error (never panics).
-	if _, err := noGLab.Merge(ctx, MergeRequest{Number: 19, URL: cr.URL, Strategy: w.PRMergeStrategySquash}); err == nil {
+	if _, err := noGLab.Merge(ctx, MergeRequest{Number: 19, URL: cr.URL, Strategy: domws.PRMergeStrategySquash}); err == nil {
 		t.Fatalf("expected error when merging GitLab MR without glab CLI")
 	}
 
@@ -299,8 +299,8 @@ echo "ok"
 	if err := withGLab.Comment(ctx, CommentRequest{WorkDir: t.TempDir(), Number: 19, Body: "rework pushed"}); err != nil {
 		t.Fatalf("GitLab Comment with glab failed: %v", err)
 	}
-	merged, err := withGLab.Merge(ctx, MergeRequest{WorkDir: t.TempDir(), Number: 19, URL: cr.URL, Strategy: w.PRMergeStrategySquash})
-	if err != nil || merged.State != w.PRStatusMerged {
+	merged, err := withGLab.Merge(ctx, MergeRequest{WorkDir: t.TempDir(), Number: 19, URL: cr.URL, Strategy: domws.PRMergeStrategySquash})
+	if err != nil || merged.State != domtask.PRStatusMerged {
 		t.Fatalf("GitLab Merge with glab failed: %+v, err=%v", merged, err)
 	}
 	rawLog, _ := os.ReadFile(glabLog)
@@ -320,7 +320,7 @@ func TestGenericGitAndCustomHookProviders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenericGit Create failed: %v", err)
 	}
-	if cr.State != w.PRStatusPushed || cr.CreateURL != "https://gitee.com/org/repo/pull/new/cocogem/task-999" {
+	if cr.State != domtask.PRStatusPushed || cr.CreateURL != "https://gitee.com/org/repo/pull/new/cocogem/task-999" {
 		t.Fatalf("unexpected GenericGit Create result: %+v", cr)
 	}
 	if _, err := generic.Merge(ctx, MergeRequest{URL: cr.CreateURL}); err == nil {
@@ -365,13 +365,13 @@ esac
 	if err != nil {
 		t.Fatalf("CustomHook Create failed: %v", err)
 	}
-	if created.Number != 77 || created.URL != "https://code.internal/org/repo/pulls/77" || created.State != w.PRStatusDraft {
+	if created.Number != 77 || created.URL != "https://code.internal/org/repo/pulls/77" || created.State != domtask.PRStatusDraft {
 		t.Fatalf("unexpected CustomHook Create result: %+v", created)
 	}
 	updated, err := custom.Update(ctx, UpdateRequest{
 		WorkDir: t.TempDir(), Number: 77, URL: created.URL, HeadBranch: "cocogem/task-custom1", Title: "updated", Draft: false,
 	})
-	if err != nil || updated.State != w.PRStatusOpen {
+	if err != nil || updated.State != domtask.PRStatusOpen {
 		t.Fatalf("CustomHook Update failed: %+v, err=%v", updated, err)
 	}
 	if err := custom.Comment(ctx, CommentRequest{
@@ -380,9 +380,9 @@ esac
 		t.Fatalf("CustomHook Comment failed: %v", err)
 	}
 	merged, err := custom.Merge(ctx, MergeRequest{
-		WorkDir: t.TempDir(), Number: 77, URL: created.URL, HeadBranch: "cocogem/task-custom1", Strategy: w.PRMergeStrategySquash,
+		WorkDir: t.TempDir(), Number: 77, URL: created.URL, HeadBranch: "cocogem/task-custom1", Strategy: domws.PRMergeStrategySquash,
 	})
-	if err != nil || merged.State != w.PRStatusMerged {
+	if err != nil || merged.State != domtask.PRStatusMerged {
 		t.Fatalf("CustomHook Merge failed: %+v, err=%v", merged, err)
 	}
 	seen, _ := os.ReadFile(seenFile)

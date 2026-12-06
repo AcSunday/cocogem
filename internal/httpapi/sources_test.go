@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestSourceUploadAcceptsMultipartWithCSRF(t *testing.T) {
@@ -38,7 +38,7 @@ func TestSourceUploadAcceptsMultipartWithCSRF(t *testing.T) {
 	if recorder.Code != http.StatusCreated {
 		t.Fatalf("source upload = %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var imported w.SourceImport
+	var imported domconv.SourceImport
 	if err := json.Unmarshal(recorder.Body.Bytes(), &imported); err != nil {
 		t.Fatal(err)
 	}

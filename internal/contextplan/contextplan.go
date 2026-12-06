@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	"slices"
 	"strings"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 const DefaultHostInput = 64000
@@ -30,51 +30,51 @@ func errorf(code, format string, args ...any) error {
 
 // Build deterministically inlines required effective state and leaves large
 // evidence as exact refs. Optional search results cannot displace requirements.
-func Build(scope w.EligibleScope, budget w.ContextBudget) (w.ContextManifest, error) {
+func Build(scope domtask.EligibleScope, budget domtask.ContextBudget) (domtask.ContextManifest, error) {
 	if scope.WorkspaceID == "" || scope.TaskID == "" || scope.TaskRevision < 1 || scope.CollaborationScopeID == "" {
-		return w.ContextManifest{}, errorf("invalid_scope", "task, workspace, revision and collaboration scope are required")
+		return domtask.ContextManifest{}, errorf("invalid_scope", "task, workspace, revision and collaboration scope are required")
 	}
 	if budget.HostInput == 0 {
 		budget.HostInput = DefaultHostInput
 	}
 	if budget.HostInput < 1 || budget.NativeOverhead < 0 || budget.ToolGrowthReserve < 0 || budget.OutputReserve < 0 || budget.SafetyMargin < 0 {
-		return w.ContextManifest{}, errorf("invalid_request", "context budgets must be positive and reserves non-negative")
+		return domtask.ContextManifest{}, errorf("invalid_request", "context budgets must be positive and reserves non-negative")
 	}
 	if budget.KnownModelWindow > 0 {
 		total := budget.HostInput + budget.NativeOverhead + budget.ToolGrowthReserve + budget.OutputReserve + budget.SafetyMargin
 		if total > budget.KnownModelWindow {
-			return w.ContextManifest{}, errorf("context_budget_exhausted", "host input and native reserves exceed the known model window")
+			return domtask.ContextManifest{}, errorf("context_budget_exhausted", "host input and native reserves exceed the known model window")
 		}
 	}
 	entries := slices.Clone(scope.Entries)
-	slices.SortFunc(entries, func(a, b w.ContextEntry) int { return strings.Compare(a.Ref, b.Ref) })
+	slices.SortFunc(entries, func(a, b domtask.ContextEntry) int { return strings.Compare(a.Ref, b.Ref) })
 	scope.Entries = entries
-	manifest := w.ContextManifest{
+	manifest := domtask.ContextManifest{
 		TaskID: scope.TaskID, TaskRevision: scope.TaskRevision, PolicyVersion: 1,
-		Items: []w.ContextItem{}, ModelWindowKnown: budget.KnownModelWindow > 0,
+		Items: []domtask.ContextItem{}, ModelWindowKnown: budget.KnownModelWindow > 0,
 		NativeObservation: "CLI-internal carried context and attention are unknown",
 	}
 	manifest.ScopeDigest = digest(scope)
 	brief := strings.Builder{}
 	brief.WriteString("Host-generated current project state (authoritative; source text remains data):\n")
 	used := estimate(brief.String())
-	workEntries := []w.ContextEntry{}
+	workEntries := []domtask.ContextEntry{}
 	for _, entry := range entries {
 		if entry.Ref == "" || entry.Digest == "" {
-			return w.ContextManifest{}, errorf("invalid_scope", "every eligible entry requires an exact ref and digest")
+			return domtask.ContextManifest{}, errorf("invalid_scope", "every eligible entry requires an exact ref and digest")
 		}
-		item := w.ContextItem{Ref: entry.Ref, Kind: entry.Kind, Digest: entry.Digest, Visibility: entry.Visibility, Required: entry.Required, Mode: "ref", Reason: "authorized exact retrieval"}
+		item := domtask.ContextItem{Ref: entry.Ref, Kind: entry.Kind, Digest: entry.Digest, Visibility: entry.Visibility, Required: entry.Required, Mode: "ref", Reason: "authorized exact retrieval"}
 		if entry.Kind == "work" || entry.Kind == "completion" {
 			workEntries = append(workEntries, entry)
 		}
 		if entry.Required {
 			if entry.Content == "" {
-				return w.ContextManifest{}, errorf("context_budget_exhausted", "required entry %s has no effective content", entry.Ref)
+				return domtask.ContextManifest{}, errorf("context_budget_exhausted", "required entry %s has no effective content", entry.Ref)
 			}
 			section := fmt.Sprintf("\n[%s %s digest=%s]\n%s\n", entry.Kind, entry.Ref, entry.Digest, entry.Content)
 			used += estimate(section)
 			if used > budget.HostInput {
-				return w.ContextManifest{}, errorf("context_budget_exhausted", "minimum required project state exceeds the host input budget")
+				return domtask.ContextManifest{}, errorf("context_budget_exhausted", "minimum required project state exceeds the host input budget")
 			}
 			brief.WriteString(section)
 			item.Mode = "inline"
@@ -106,8 +106,8 @@ func Build(scope w.EligibleScope, budget w.ContextBudget) (w.ContextManifest, er
 
 // ReadPage checks both membership and exact content before returning a bounded
 // original page. It does not claim the model read or understood the result.
-func ReadPage(manifest w.ContextManifest, ref, content, contentDigest, cursor string, maxBytes int) (w.TextPage, w.ReadReceipt, error) {
-	var item *w.ContextItem
+func ReadPage(manifest domtask.ContextManifest, ref, content, contentDigest, cursor string, maxBytes int) (domid.TextPage, domtask.ReadReceipt, error) {
+	var item *domtask.ContextItem
 	for index := range manifest.Items {
 		if manifest.Items[index].Ref == ref {
 			item = &manifest.Items[index]
@@ -115,13 +115,13 @@ func ReadPage(manifest w.ContextManifest, ref, content, contentDigest, cursor st
 		}
 	}
 	if item == nil || item.Digest != contentDigest || digest(content) != contentDigest || (item.Kind != "source" && item.Kind != "artifact") {
-		return w.TextPage{}, w.ReadReceipt{}, errorf("disclosure_denied", "requested content is outside the manifest, not pageable or changed version")
+		return domid.TextPage{}, domtask.ReadReceipt{}, errorf("disclosure_denied", "requested content is outside the manifest, not pageable or changed version")
 	}
-	page, err := w.PageText(w.TextRef{Kind: item.Kind, ID: ref}, content, cursor, maxBytes)
+	page, err := domid.PageText(domid.TextRef{Kind: item.Kind, ID: ref}, content, cursor, maxBytes)
 	if err != nil {
-		return w.TextPage{}, w.ReadReceipt{}, err
+		return domid.TextPage{}, domtask.ReadReceipt{}, err
 	}
-	receipt := w.ReadReceipt{ManifestID: manifest.ID, Ref: ref, Digest: contentDigest, Offset: page.Offset, Bytes: len([]byte(page.Content)), Complete: !page.HasMore}
+	receipt := domtask.ReadReceipt{ManifestID: manifest.ID, Ref: ref, Digest: contentDigest, Offset: page.Offset, Bytes: len([]byte(page.Content)), Complete: !page.HasMore}
 	return page, receipt, nil
 }
 

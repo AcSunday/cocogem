@@ -6,15 +6,20 @@ import (
 	"path/filepath"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// TestPermanentTaskDeletionReclaimsCandidateAndIO is the A29 task-deletion arm:
+	// a permanently deleted durable task leaves neither its candidate worktree nor
+	// its file exchange area on disk, and the bound project stays untouched.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// TestPermanentTaskDeletionReclaimsCandidateAndIO is the A29 task-deletion arm:
-// a permanently deleted durable task leaves neither its candidate worktree nor
-// its file exchange area on disk, and the bound project stays untouched.
 func TestPermanentTaskDeletionReclaimsCandidateAndIO(t *testing.T) {
 	dir := t.TempDir()
 	project := filepath.Join(dir, "project")
@@ -52,10 +57,10 @@ func TestPermanentTaskDeletionReclaimsCandidateAndIO(t *testing.T) {
 	if err := json.Unmarshal(auth.Body.Bytes(), &session); err != nil {
 		t.Fatal(err)
 	}
-	ws := w.Workspace{ID: "ws", Name: "task", Root: project, Revision: 1, CreatedAt: w.Now()}
-	thread := w.Thread{ID: "thread", WorkspaceID: ws.ID, Title: "task", Revision: 1, UpdatedAt: w.Now()}
-	now := w.Now()
-	task := w.Task{
+	ws := domws.Workspace{ID: "ws", Name: "task", Root: project, Revision: 1, CreatedAt: domid.Now()}
+	thread := domconv.Thread{ID: "thread", WorkspaceID: ws.ID, Title: "task", Revision: 1, UpdatedAt: domid.Now()}
+	now := domid.Now()
+	task := domtask.Task{
 		ID: "task", WorkspaceID: ws.ID, ThreadID: thread.ID, RootTaskID: "task",
 		BudgetAccountID: "budget", CurrentRevision: 1, Status: "completed",
 		CreatedAt: now, UpdatedAt: now,
@@ -71,19 +76,19 @@ func TestPermanentTaskDeletionReclaimsCandidateAndIO(t *testing.T) {
 			return err
 		}
 		// The ledger references the task row, so it is inserted after it.
-		if err := tx.InsertBudgetAccount(w.BudgetAccount{
+		if err := tx.InsertBudgetAccount(domtask.BudgetAccount{
 			ID: "budget", RootTaskID: task.ID, Revision: 1,
-			Policy: w.DefaultBudgetPolicy(), UpdatedAt: now,
+			Policy: domtask.DefaultBudgetPolicy(), UpdatedAt: now,
 		}); err != nil {
 			return err
 		}
-		return tx.InsertTaskRevision(w.TaskRevision{
+		return tx.InsertTaskRevision(domtask.TaskRevision{
 			TaskID: task.ID, Revision: 1, Goal: "deliver", Digest: "digest", CreatedAt: now,
 		})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	run := w.Run{
+	run := domexec.Run{
 		ID: "run", WorkspaceID: ws.ID, ThreadID: thread.ID, TaskID: task.ID,
 		Workspace: ws, WriteBranch: true,
 	}

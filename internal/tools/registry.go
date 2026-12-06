@@ -15,14 +15,17 @@ import (
 	"time"
 	"unicode/utf8"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// Names is the default read-only vocabulary for new members, including the
+	// workflow-owned publisher. Engineering write/test tools are deliberately not
+	// default grants, so adding them cannot expand existing or new-install rights.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 )
 
-// Names is the default read-only vocabulary for new members, including the
-// workflow-owned publisher. Engineering write/test tools are deliberately not
-// default grants, so adding them cannot expand existing or new-install rights.
 var Names = []string{"list_files", "read_file", "view_image", "search_content", "web_search", "fetch_url", "read_source", "publish_artifact", "publish_file"}
 
 // EngineeringNames are writable/executable host tools. They are valid grants,
@@ -48,7 +51,7 @@ func Definitions(names []string) []model.Tool {
 		"run_command":    {Name: "run_command", Description: "Execute an argv command in this workspace or task working directory. Under workspace_autonomous it runs inside the host OS sandbox (allowing the bound worktree, IO exchange directories, /tmp and loopback); under full_access it runs directly with host credentials. Work on copies, preserve inputs, obey the user's objective and publish actual output files with publish_file. No shell is inserted; use an explicit shell argv only when needed. Captures exit code and bounded output. Never rerun an uncertain external write.", Schema: object(map[string]any{"argv": map[string]any{"type": "array", "minItems": 1, "maxItems": 128, "items": text("An exact argv element")}, "cwd": text("Relative directory under the working directory; default ."), "timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 600}}, "argv")},
 		"view_image":     {Name: "view_image", Description: "Return actual image pixels to the model, with a captured source ID. Supply either a path in the bound project/task directory or an authorized image source_id. Do not infer image contents from filenames. PNG, JPEG and GIF are decoded; use available conversion tools for other image formats.", Schema: object(map[string]any{"path": text("Relative image path, or an absolute path inside this task/project"), "source_id": text("Authorized image source ID")})},
 		"publish_file":   {Name: "publish_file", Description: "Deliver real files created in this task's working directory. The host snapshots the bytes, computes hashes and adds download links to the final deliverable. Accepts any file format; a filename alone is not a delivery. Verify the file opens and the requested content/format is correct before publication. Intermediate authors leave files in the task directory and return exact paths to the final publisher.", Schema: object(map[string]any{"paths": map[string]any{"type": "array", "minItems": 1, "maxItems": 10, "items": text("Relative output file path under the task working directory")}, "title": text("Deliverable title"), "body": text("What was delivered, checks and remaining limitations")}, "paths", "title", "body")},
-		"read_source":    {Name: "read_source", Description: "Page an exact captured source visible in this step's input snapshot. Does not refresh the original.", Schema: object(map[string]any{"source_id": text("Captured source UUID"), "cursor": text("Opaque next_cursor from the previous page"), "max_bytes": map[string]any{"type": "integer", "minimum": 1, "maximum": w.MaxTextPageBytes}}, "source_id")},
+		"read_source":    {Name: "read_source", Description: "Page an exact captured source visible in this step's input snapshot. Does not refresh the original.", Schema: object(map[string]any{"source_id": text("Captured source UUID"), "cursor": text("Opaque next_cursor from the previous page"), "max_bytes": map[string]any{"type": "integer", "minimum": 1, "maximum": domid.MaxTextPageBytes}}, "source_id")},
 		"list_files":     {Name: "list_files", Description: "List files in the bound source directory; symbolic links and secrets are excluded.", Schema: object(map[string]any{"path": text("Relative directory; defaults to .")})},
 		"read_file":      {Name: "read_file", Description: "Read a bounded, line-numbered text excerpt and obtain a captured source ID. Text files, CSV/TSV, HTML, text PDF, and DOCX/XLSX/PPTX are extracted on the host; legacy .doc, RTF and ODT use an installed host converter. Images, OCR, encrypted files and unsupported formats return a specific error. The returned sha256 is the SHA-256 of the complete file, not just the excerpt, so it can be passed as expected_sha256 to patch_file or write_file.", Schema: object(map[string]any{"path": text("Relative file path"), "start_line": map[string]any{"type": "integer", "minimum": 1}, "end_line": map[string]any{"type": "integer", "minimum": 1}}, "path")},
 		"search_content": {Name: "search_content", Description: "Search literal text in allowed source files; results are navigation hints, not read-file evidence.", Schema: object(map[string]any{"path": text("Relative directory"), "query": text("Literal search text")}, "query")},
@@ -95,8 +98,8 @@ func Decode(raw json.RawMessage, out any) error {
 // WebClient supplies source capture and search to the host's tool boundary.
 type WebClient interface {
 	SearchEnabled() bool
-	Fetch(context.Context, string) (w.Source, error)
-	Search(context.Context, string) ([]w.Source, error)
+	Fetch(context.Context, string) (domconv.Source, error)
+	Search(context.Context, string) ([]domconv.Source, error)
 }
 
 // toolBudget is the generic read-tool budget. Tools that validate and apply
@@ -116,7 +119,7 @@ type Scope struct {
 	WorkDir       string
 	ExecutionMode string
 	Web           WebClient
-	Capture       func(w.Source) (w.Source, error)
+	Capture       func(domconv.Source) (domconv.Source, error)
 	// ApprovedRoots are exact, host-normalized targets the user approved for this
 	// one call (a file or a directory outside the workspace). A tool may resolve
 	// its target under one of them and nowhere else. They never widen the
@@ -149,7 +152,7 @@ func Execute(ctx context.Context, name string, raw json.RawMessage, scope Scope)
 	if len(scope.ApprovedRoots) > 0 && rebindApprovedTarget(name, &raw, &scope) {
 		// The scope now points at exactly the approved location.
 	} else if name == "read_file" || name == "list_files" || name == "search_content" {
-		if scope.ExecutionMode == w.ExecutionFullAccess {
+		if scope.ExecutionMode == domperm.ExecutionFullAccess {
 			scope.AllowSensitive = true
 		}
 		var args map[string]json.RawMessage
@@ -180,7 +183,7 @@ func Execute(ctx context.Context, name string, raw json.RawMessage, scope Scope)
 				bound = true
 				break
 			}
-			if !bound && scope.ExecutionMode == w.ExecutionFullAccess && path != "" {
+			if !bound && scope.ExecutionMode == domperm.ExecutionFullAccess && path != "" {
 				candidate := path
 				if !filepath.IsAbs(candidate) {
 					base := scope.Root
@@ -252,7 +255,7 @@ func Execute(ctx context.Context, name string, raw json.RawMessage, scope Scope)
 		if scope.ReadOnly && strings.EqualFold(strings.TrimSpace(in.Mode), "command") {
 			return "", errors.New("read_only_step: a command-mode preview starts project code; use mode=static in a read-only turn")
 		}
-		in.TrustedCommand = scope.ExecutionMode == w.ExecutionFullAccess
+		in.TrustedCommand = scope.ExecutionMode == domperm.ExecutionFullAccess
 		preview, err := RunPreview(ctx, scope.Root, in)
 		if err != nil {
 			return "", err
@@ -275,12 +278,12 @@ func Execute(ctx context.Context, name string, raw json.RawMessage, scope Scope)
 		}
 		var sourceID string
 		if scope.Capture != nil {
-			image, captureErr := scope.Capture(w.Source{
+			image, captureErr := scope.Capture(domconv.Source{
 				Kind: "image", Title: "页面预览 " + preview.Title, URL: preview.Origin,
 				Content:         base64.StdEncoding.EncodeToString(preview.ScreenshotPNG),
 				OriginalContent: base64.StdEncoding.EncodeToString(preview.ScreenshotPNG),
 				MediaType:       "image/png", FileSize: len(preview.ScreenshotPNG),
-				SHA256: sha256Hex(preview.ScreenshotPNG), CapturedAt: w.Now(),
+				SHA256: sha256Hex(preview.ScreenshotPNG), CapturedAt: domid.Now(),
 				ParseStatus: "parsed", ParseQuality: "browser_render",
 			})
 			if captureErr != nil {
@@ -316,7 +319,7 @@ func Execute(ctx context.Context, name string, raw json.RawMessage, scope Scope)
 		if test.Kind != "" && test.Kind != TestKindTest {
 			sourceKind = "check"
 		}
-		source, err := scope.Capture(w.Source{Kind: sourceKind, Title: test.Command, Path: test.Target, SHA256: test.WorkspaceSHA256, Content: test.Output, CapturedAt: w.Now(), Truncated: test.Truncated, ExitCode: test.ExitCode, TimedOut: test.TimedOut})
+		source, err := scope.Capture(domconv.Source{Kind: sourceKind, Title: test.Command, Path: test.Target, SHA256: test.WorkspaceSHA256, Content: test.Output, CapturedAt: domid.Now(), Truncated: test.Truncated, ExitCode: test.ExitCode, TimedOut: test.TimedOut})
 		if err != nil {
 			return "", err
 		}
@@ -360,7 +363,7 @@ func Execute(ctx context.Context, name string, raw json.RawMessage, scope Scope)
 		if in.Path == "" {
 			return "", errors.New("path is required")
 		}
-		var source w.Source
+		var source domconv.Source
 		var err error
 		if scope.AllowSensitive {
 			source, err = ReadFileApproved(ctx, scope.Root, in.Path, in.Start, in.End)
@@ -374,7 +377,7 @@ func Execute(ctx context.Context, name string, raw json.RawMessage, scope Scope)
 		if err != nil {
 			return "", err
 		}
-		result = previewSource(source, w.MaxTextPageBytes)
+		result = previewSource(source, domid.MaxTextPageBytes)
 	case "search_content":
 		var in struct {
 			Path  string `json:"path"`
@@ -410,7 +413,7 @@ func Execute(ctx context.Context, name string, raw json.RawMessage, scope Scope)
 		if err != nil {
 			return "", err
 		}
-		result = previewSource(source, w.MaxTextPageBytes)
+		result = previewSource(source, domid.MaxTextPageBytes)
 	case "web_search":
 		var in struct {
 			Query string `json:"query"`
@@ -448,7 +451,7 @@ func observeWrite(scope Scope, write WriteResult) (string, error) {
 		observation["reason"] = reason
 		return marshalObservation(observation)
 	}
-	source, err := scope.Capture(w.Source{Kind: "diff", Title: write.Path, Path: write.Path, SHA256: write.SHA256, Content: write.Diff, CapturedAt: w.Now(), Truncated: write.DiffTruncated})
+	source, err := scope.Capture(domconv.Source{Kind: "diff", Title: write.Path, Path: write.Path, SHA256: write.SHA256, Content: write.Diff, CapturedAt: domid.Now(), Truncated: write.DiffTruncated})
 	if err != nil {
 		return "", err
 	}
@@ -487,18 +490,18 @@ func utf8Prefix(value string, maxBytes int) string {
 
 // sourceValue flattens capture metadata so a caller can still decode the
 // legacy w.Source shape while extra bounded-preview fields stay explicit.
-func sourceValue(source w.Source) map[string]any {
+func sourceValue(source domconv.Source) map[string]any {
 	return map[string]any{"id": source.ID, "workspace_id": source.WorkspaceID, "thread_id": source.ThreadID, "run_id": source.RunID, "kind": source.Kind, "title": source.Title, "url": source.URL, "path": source.Path, "start_line": source.StartLine, "end_line": source.EndLine, "sha256": source.SHA256, "captured_at": source.CapturedAt, "truncated": source.Truncated, "content": ""}
 }
 
 // previewSource returns one legal JSON observation: a bounded UTF-8 preview,
 // the exact source ID, and a cursor for read_source. source_truncated is the
 // capture's own limit; preview_truncated only means this page is smaller.
-func previewSource(source w.Source, maxBytes int) map[string]any {
+func previewSource(source domconv.Source, maxBytes int) map[string]any {
 	value := sourceValue(source)
 	value["source_id"] = source.ID
 	value["source_truncated"] = source.Truncated
-	page, err := w.PageText(w.TextRef{Kind: "source", ID: source.ID}, source.Content, "", maxBytes)
+	page, err := domid.PageText(domid.TextRef{Kind: "source", ID: source.ID}, source.Content, "", maxBytes)
 	if err != nil {
 		preview := source.Content
 		if len(preview) > maxBytes {
@@ -526,8 +529,8 @@ func previewSource(source w.Source, maxBytes int) map[string]any {
 
 // searchPreview keeps the aggregate observation under the MCP wire budget by
 // shrinking per-source previews structurally, never by cutting serialized JSON.
-func searchPreview(sources []w.Source) map[string]any {
-	budget := w.MaxTextPageBytes
+func searchPreview(sources []domconv.Source) map[string]any {
+	budget := domid.MaxTextPageBytes
 	for {
 		entries := make([]map[string]any, 0, len(sources))
 		truncated := false

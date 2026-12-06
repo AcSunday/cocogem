@@ -4,32 +4,32 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 type previewWeb struct{}
 
 func (previewWeb) SearchEnabled() bool { return true }
-func (previewWeb) Fetch(context.Context, string) (w.Source, error) {
-	return w.Source{Kind: "web", Title: "Fetched", URL: "https://example.org/page", Content: strings.Repeat("page text ", 1200), CapturedAt: w.Now()}, nil
+func (previewWeb) Fetch(context.Context, string) (domconv.Source, error) {
+	return domconv.Source{Kind: "web", Title: "Fetched", URL: "https://example.org/page", Content: strings.Repeat("page text ", 1200), CapturedAt: domid.Now()}, nil
 }
-func (previewWeb) Search(context.Context, string) ([]w.Source, error) {
-	out := []w.Source{}
+func (previewWeb) Search(context.Context, string) ([]domconv.Source, error) {
+	out := []domconv.Source{}
 	for i := 0; i < 10; i++ {
-		out = append(out, w.Source{Kind: "search_snippet", Title: fmt.Sprintf("Result %d", i), URL: "https://example.org/" + strings.Repeat("u", 3500), Content: strings.Repeat("搜", 3000), CapturedAt: w.Now()})
+		out = append(out, domconv.Source{Kind: "search_snippet", Title: fmt.Sprintf("Result %d", i), URL: "https://example.org/" + strings.Repeat("u", 3500), Content: strings.Repeat("搜", 3000), CapturedAt: domid.Now()})
 	}
 	return out, nil
 }
 
 func previewScope(root string, web WebClient) Scope {
-	return Scope{Root: root, Web: web, Capture: func(source w.Source) (w.Source, error) {
+	return Scope{Root: root, Web: web, Capture: func(source domconv.Source) (domconv.Source, error) {
 		if source.ID == "" {
-			source.ID = w.NewID()
+			source.ID = domid.NewID()
 		}
 		return source, nil
 	}}
@@ -58,7 +58,7 @@ func TestWebSearchAggregateStaysLegalAndUnderWireBudget(t *testing.T) {
 			t.Fatalf("source identity missing: %+v", source)
 		}
 		content, _ := source["content"].(string)
-		if len(content) > w.MaxTextPageBytes {
+		if len(content) > domid.MaxTextPageBytes {
 			t.Fatalf("per-source preview unbounded: %d", len(content))
 		}
 		if source["has_more"] == nil {
@@ -106,7 +106,7 @@ func TestFetchAndReadFileReturnPreviewEnvelope(t *testing.T) {
 				t.Fatalf("large preview has no cursor: %+v", value)
 			}
 			content, _ := value["content"].(string)
-			if content == "" || len(content) > w.MaxTextPageBytes {
+			if content == "" || len(content) > domid.MaxTextPageBytes {
 				t.Fatalf("bounded content missing: %d", len(content))
 			}
 		})

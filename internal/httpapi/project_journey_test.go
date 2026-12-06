@@ -10,12 +10,16 @@ import (
 	"testing"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 type projectJourneyModel struct {
@@ -110,15 +114,15 @@ func startProjectJourney(t *testing.T) (*deliveryAPI, *store.Store, *workflow.En
 	return newDeliveryAPI(t, root, db, engine), db, engine
 }
 
-func createProjectJourneyThread(t *testing.T, api *deliveryAPI, workspaceID, title string) w.Thread {
+func createProjectJourneyThread(t *testing.T, api *deliveryAPI, workspaceID, title string) domconv.Thread {
 	t.Helper()
-	var members Page[w.Agent]
+	var members Page[domws.Agent]
 	api.call("GET", "/api/v1/workspaces/"+workspaceID+"/agents", nil, nil, 200, &members)
 	if len(members.Items) == 0 {
 		t.Fatal("project journey has no member")
 	}
-	var thread w.Thread
-	api.call("POST", "/api/v1/workspaces/"+workspaceID+"/threads", w.Thread{
+	var thread domconv.Thread
+	api.call("POST", "/api/v1/workspaces/"+workspaceID+"/threads", domconv.Thread{
 		Title: title, AgentIDs: []string{members.Items[0].ID}, CoordinatorID: members.Items[0].ID}, nil, 200, &thread)
 	// These journeys exercise durable control, not automatic intent detection.
 	var task project.TaskView
@@ -127,10 +131,10 @@ func createProjectJourneyThread(t *testing.T, api *deliveryAPI, workspaceID, tit
 	return thread
 }
 
-func submitProjectJourneyRun(t *testing.T, api *deliveryAPI, thread w.Thread, goal, key string) w.Run {
+func submitProjectJourneyRun(t *testing.T, api *deliveryAPI, thread domconv.Thread, goal, key string) domexec.Run {
 	t.Helper()
-	input := w.RunInput{Message: goal, Targets: thread.AgentIDs, ResearchScope: "given_sources", SourceURLs: testutil.Sources}
-	var run w.Run
+	input := domexec.RunInput{Message: goal, Targets: thread.AgentIDs, ResearchScope: "given_sources", SourceURLs: testutil.Sources}
+	var run domexec.Run
 	api.call("POST", "/api/v1/threads/"+thread.ID+"/runs", input, map[string]string{"Idempotency-Key": key + "-project-journey"}, 202, &run)
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
@@ -139,20 +143,20 @@ func submitProjectJourneyRun(t *testing.T, api *deliveryAPI, thread w.Thread, go
 		if view.Run.Status == "succeeded" {
 			return view.Run
 		}
-		if w.Terminal(view.Run.Status) {
+		if domexec.Terminal(view.Run.Status) {
 			t.Fatalf("journey run settled as %s: %s", view.Run.Status, view.Run.Error)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("journey run did not finish: %s", run.ID)
-	return w.Run{}
+	return domexec.Run{}
 }
 
 // adjustBudget applies one policy change against the current budget revision.
 // A yielded run settles its account concurrently with the PATCH, so a 409 is the
 // designed optimistic-concurrency answer and the caller simply reloads and
 // retries with the revision it just read.
-func adjustBudget(t *testing.T, api *deliveryAPI, threadID, taskID string, policy w.BudgetPolicy) {
+func adjustBudget(t *testing.T, api *deliveryAPI, threadID, taskID string, policy domtask.BudgetPolicy) {
 	t.Helper()
 	for attempt := 0; attempt < 20; attempt++ {
 		current := projectJourneyTask(t, api, threadID)
@@ -182,9 +186,9 @@ func projectJourneyTask(t *testing.T, api *deliveryAPI, threadID string) project
 	return view
 }
 
-func projectJourneyArtifacts(t *testing.T, api *deliveryAPI, threadID string) ([]w.Artifact, []w.Source) {
+func projectJourneyArtifacts(t *testing.T, api *deliveryAPI, threadID string) ([]domconv.Artifact, []domconv.Source) {
 	t.Helper()
-	var artifacts Page[w.Artifact]
+	var artifacts Page[domconv.Artifact]
 	api.call("GET", "/api/v1/threads/"+threadID+"/artifacts", nil, nil, 200, &artifacts)
 	var thread ThreadView
 	api.call("GET", "/api/v1/threads/"+threadID, nil, nil, 200, &thread)
@@ -196,7 +200,7 @@ func projectJourneyArtifacts(t *testing.T, api *deliveryAPI, threadID string) ([
 
 func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
 	api, db, _ := startProjectJourney(t)
-	var workspace w.Workspace
+	var workspace domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "项目操作验收"}, nil, 200, &workspace)
 	firstThread := createProjectJourneyThread(t, api, workspace.ID, " Steering 与验收 ")
 	otherThread := createProjectJourneyThread(t, api, workspace.ID, "跨任务证据")
@@ -205,7 +209,7 @@ func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
 	created := projectJourneyTask(t, api, firstThread.ID)
 	other := projectJourneyTask(t, api, otherThread.ID)
 
-	var steering w.InboxItem
+	var steering domtask.InboxItem
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/inbox", project.SubmitInboxInput{
 		SourceMessageID: "steering-source", ExpectedRevision: 1, Body: "新增约束：只应用一次",
 		ApplicationPolicy: "next_boundary", IdempotencyKey: "steering-once",
@@ -215,9 +219,9 @@ func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
 	if steered.Task.CurrentRevision != 2 || strings.Count(steered.Revision.Goal, "新增约束：只应用一次") != 1 {
 		t.Fatalf("steering was not applied exactly once: %+v", steered)
 	}
-	readInbox := func() []w.InboxItem {
+	readInbox := func() []domtask.InboxItem {
 		t.Helper()
-		var items []w.InboxItem
+		var items []domtask.InboxItem
 		if err := db.Read(t.Context(), func(tx *store.Tx) error {
 			var err error
 			items, err = tx.Inbox(created.Task.ID)
@@ -254,7 +258,7 @@ func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
 	foreign := "artifact:" + otherArtifacts[0].ID + "@v1"
 	completion := project.RecordCompletionInput{
 		EvaluationGeneration: current.Task.EvaluationGeneration, InputSnapshotDigest: current.Revision.Digest,
-		CandidateRefs: []string{foreign}, Results: []w.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"source:" + sources[0].ID}}},
+		CandidateRefs: []string{foreign}, Results: []domtask.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"source:" + sources[0].ID}}},
 		JudgeMemberID: "user", EvidenceProducer: "human_confirmed",
 	}
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/completions", completion, nil, 400, nil)
@@ -268,7 +272,7 @@ func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
 	completion.EvidenceProducer = "human_confirmed"
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/completions", completion, nil, 400, nil)
 	completion.Results[0].Evidence = []string{candidate}
-	var record w.CompletionRecord
+	var record domtask.CompletionRecord
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/completions", completion, nil, 200, &record)
 	if record.SubjectDigest == "browser-forged-digest" || record.SubjectDigest == "" {
 		t.Fatalf("completion accepted a browser subject digest: %+v", record)
@@ -282,12 +286,12 @@ func TestProjectSteeringAndCompletionHTTPJourney(t *testing.T) {
 func TestProjectBudgetPauseAndResumeHTTPJourney(t *testing.T) {
 	api, db, engine := startProjectJourney(t)
 	service := project.New(db)
-	var workspace w.Workspace
+	var workspace domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "预算与暂停验收"}, nil, 200, &workspace)
 	thread := createProjectJourneyThread(t, api, workspace.ID, "共享预算")
 	submitProjectJourneyRun(t, api, thread, "建立根预算账户", "budget-initial")
 	root := projectJourneyTask(t, api, thread.ID)
-	adjustDecimal := func(policy w.BudgetPolicy) {
+	adjustDecimal := func(policy domtask.BudgetPolicy) {
 		t.Helper()
 		adjustBudget(t, api, thread.ID, root.Task.ID, policy)
 	}
@@ -361,7 +365,7 @@ func TestProjectBudgetPauseAndResumeHTTPJourney(t *testing.T) {
 		if queued.Run.Status == "succeeded" {
 			break
 		}
-		if w.Terminal(queued.Run.Status) || time.Now().After(deadline) {
+		if domexec.Terminal(queued.Run.Status) || time.Now().After(deadline) {
 			t.Fatalf("resumed queued run did not continue: %+v", queued.Run)
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -375,14 +379,14 @@ func TestProjectBudgetPauseAndResumeHTTPJourney(t *testing.T) {
 func TestProjectQuestionAnswerAndBudgetContinuationHTTPJourney(t *testing.T) {
 	api, db, engine := startProjectJourney(t)
 	service := project.New(db)
-	var workspace w.Workspace
+	var workspace domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "问题续办验收"}, nil, 200, &workspace)
 	thread := createProjectJourneyThread(t, api, workspace.ID, "回答问题后继续")
 	journey := engine.Model.(*projectJourneyModel)
 	journey.questionGoal = "需要用户选择格式的任务"
 	journey.questionAnswer = "用户答案标记：完整报告"
-	input := w.RunInput{Message: journey.questionGoal, Targets: thread.AgentIDs, ResearchScope: "given_sources", SourceURLs: testutil.Sources}
-	var initial w.Run
+	input := domexec.RunInput{Message: journey.questionGoal, Targets: thread.AgentIDs, ResearchScope: "given_sources", SourceURLs: testutil.Sources}
+	var initial domexec.Run
 	api.call("POST", "/api/v1/threads/"+thread.ID+"/runs", input, map[string]string{"Idempotency-Key": "question-initial-run"}, 202, &initial)
 	var created project.TaskView
 	deadline := time.Now().Add(5 * time.Second)
@@ -406,7 +410,7 @@ func TestProjectQuestionAnswerAndBudgetContinuationHTTPJourney(t *testing.T) {
 			// treating a durable yield as a premature terminal state.
 			continue
 		}
-		if w.Terminal(current.Run.Status) {
+		if domexec.Terminal(current.Run.Status) {
 			var events EventPage
 			api.call("GET", "/api/v1/runs/"+initial.ID+"/event-history", nil, nil, 200, &events)
 			details := []string{}
@@ -451,7 +455,7 @@ func TestProjectQuestionAnswerAndBudgetContinuationHTTPJourney(t *testing.T) {
 		if childRun.Run.Status == "succeeded" {
 			break
 		}
-		if w.Terminal(childRun.Run.Status) || time.Now().After(deadline) {
+		if domexec.Terminal(childRun.Run.Status) || time.Now().After(deadline) {
 			t.Fatalf("budget consumer did not finish: %+v", childRun.Run)
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -460,7 +464,7 @@ func TestProjectQuestionAnswerAndBudgetContinuationHTTPJourney(t *testing.T) {
 	if created.Budget.UsedContinuations != 1 || created.Budget.RemainingContinuations() != 0 {
 		t.Fatalf("shared budget was not exhausted by real work: %+v", created.Budget)
 	}
-	var answered w.Question
+	var answered domtask.Question
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/questions/"+questions.Items[0].ID+"/answers", QuestionAnswerInput{
 		Answer: journey.questionAnswer, AnswerRef: "question-answer-receipt",
 	}, map[string]string{"If-Match": "1"}, 200, &answered)
@@ -471,7 +475,7 @@ func TestProjectQuestionAnswerAndBudgetContinuationHTTPJourney(t *testing.T) {
 	if created.Task.Status != "waiting" || created.Task.WaitingReason != "budget" {
 		t.Fatalf("exhausted budget hid the answered question behind a false completion: %+v", created.Task)
 	}
-	var wakeups []w.Wakeup
+	var wakeups []domtask.Wakeup
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		wakeups, err = tx.Wakeups(created.Task.ID)
@@ -495,7 +499,7 @@ func TestProjectQuestionAnswerAndBudgetContinuationHTTPJourney(t *testing.T) {
 		if continuation.Run.Status == "succeeded" {
 			break
 		}
-		if w.Terminal(continuation.Run.Status) || time.Now().After(deadline) {
+		if domexec.Terminal(continuation.Run.Status) || time.Now().After(deadline) {
 			t.Fatalf("answer continuation did not resume after budget expansion: %+v", continuation.Run)
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -514,14 +518,14 @@ func TestProjectQuestionAnswerAndBudgetContinuationHTTPJourney(t *testing.T) {
 
 func TestProjectInterruptStaysPendingUntilNextBoundary(t *testing.T) {
 	api, db, engine := startProjectJourney(t)
-	var workspace w.Workspace
+	var workspace domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "打断验收"}, nil, 200, &workspace)
 	thread := createProjectJourneyThread(t, api, workspace.ID, "打断并补充")
 	journey := engine.Model.(*projectJourneyModel)
 	journey.blockGoal = "需要打断的执行"
 	journey.started, journey.release = make(chan struct{}), make(chan struct{})
-	input := w.RunInput{Message: journey.blockGoal, Targets: thread.AgentIDs, ResearchScope: "given_sources", SourceURLs: testutil.Sources}
-	var initial w.Run
+	input := domexec.RunInput{Message: journey.blockGoal, Targets: thread.AgentIDs, ResearchScope: "given_sources", SourceURLs: testutil.Sources}
+	var initial domexec.Run
 	api.call("POST", "/api/v1/threads/"+thread.ID+"/runs", input, map[string]string{"Idempotency-Key": "interrupt-initial-run"}, 202, &initial)
 	select {
 	case <-journey.started:
@@ -529,7 +533,7 @@ func TestProjectInterruptStaysPendingUntilNextBoundary(t *testing.T) {
 		t.Fatal("interruptible run did not start")
 	}
 	created := projectJourneyTask(t, api, thread.ID)
-	var item w.InboxItem
+	var item domtask.InboxItem
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/inbox", project.SubmitInboxInput{
 		SourceMessageID: "interrupt-source", ExpectedRevision: 1, Body: "立即采用新的约束",
 		ApplicationPolicy: "interrupt", IdempotencyKey: "interrupt-once",
@@ -539,7 +543,7 @@ func TestProjectInterruptStaysPendingUntilNextBoundary(t *testing.T) {
 	for {
 		var current RunView
 		api.call("GET", "/api/v1/runs/"+initial.ID, nil, nil, 200, &current)
-		if w.Terminal(current.Run.Status) {
+		if domexec.Terminal(current.Run.Status) {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -547,9 +551,9 @@ func TestProjectInterruptStaysPendingUntilNextBoundary(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	readInbox := func() []w.InboxItem {
+	readInbox := func() []domtask.InboxItem {
 		t.Helper()
-		var items []w.InboxItem
+		var items []domtask.InboxItem
 		if err := db.Read(t.Context(), func(tx *store.Tx) error {
 			var err error
 			items, err = tx.Inbox(created.Task.ID)
@@ -574,16 +578,16 @@ func TestProjectInterruptStaysPendingUntilNextBoundary(t *testing.T) {
 
 func TestProjectControlReplayAndUnchangedModeDoNotStopNewWork(t *testing.T) {
 	api, _, engine := startProjectJourney(t)
-	var workspace w.Workspace
+	var workspace domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "控制幂等验收"}, nil, 200, &workspace)
 	thread := createProjectJourneyThread(t, api, workspace.ID, "旧请求不得停止新工作")
 	journey := engine.Model.(*projectJourneyModel)
 	journey.blockGoal = "持续阻塞的控制测试"
-	start := func(key string) w.Run {
+	start := func(key string) domexec.Run {
 		t.Helper()
 		journey.started, journey.release, journey.once = make(chan struct{}), make(chan struct{}), sync.Once{}
-		input := w.RunInput{Message: journey.blockGoal, Targets: thread.AgentIDs, ResearchScope: "given_sources"}
-		var run w.Run
+		input := domexec.RunInput{Message: journey.blockGoal, Targets: thread.AgentIDs, ResearchScope: "given_sources"}
+		var run domexec.Run
 		api.call("POST", "/api/v1/threads/"+thread.ID+"/runs", input, map[string]string{"Idempotency-Key": key}, 202, &run)
 		select {
 		case <-journey.started:
@@ -598,7 +602,7 @@ func TestProjectControlReplayAndUnchangedModeDoNotStopNewWork(t *testing.T) {
 		for {
 			var view RunView
 			api.call("GET", "/api/v1/runs/"+id, nil, nil, 200, &view)
-			if w.Terminal(view.Run.Status) {
+			if domexec.Terminal(view.Run.Status) {
 				return
 			}
 			if time.Now().After(deadline) {
@@ -616,17 +620,17 @@ func TestProjectControlReplayAndUnchangedModeDoNotStopNewWork(t *testing.T) {
 	second := start("control-replay-second")
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/actions", action, nil, 200, nil)
 	// Re-saving the current global mode must not stop new work.
-	var currentSettings w.Settings
+	var currentSettings domws.Settings
 	api.call("GET", "/api/v1/settings", nil, nil, 200, &currentSettings)
 	api.call("PATCH", "/api/v1/settings", SettingsInput{ExecutionMode: ptr(currentSettings.ExecutionMode)}, map[string]string{"If-Match": fmt.Sprint(currentSettings.Revision)}, 200, nil)
 	var current RunView
 	api.call("GET", "/api/v1/runs/"+second.ID, nil, nil, 200, &current)
-	if w.Terminal(current.Run.Status) || current.Run.Status == "canceling" {
+	if domexec.Terminal(current.Run.Status) || current.Run.Status == "canceling" {
 		t.Fatalf("replayed pause or unchanged mode stopped new work: %+v", current.Run)
 	}
 	// A real tier change (not a replay of the current value) advances the epoch
 	// and ends the blocked run; the two-tier policy has full access as the
 	// other side of that boundary.
-	api.call("PATCH", "/api/v1/settings", SettingsInput{ExecutionMode: ptr(w.ExecutionFullAccess)}, map[string]string{"If-Match": fmt.Sprint(currentSettings.Revision + 1)}, 200, nil)
+	api.call("PATCH", "/api/v1/settings", SettingsInput{ExecutionMode: ptr(domperm.ExecutionFullAccess)}, map[string]string{"If-Match": fmt.Sprint(currentSettings.Revision + 1)}, 200, nil)
 	awaitStop(second.ID)
 }

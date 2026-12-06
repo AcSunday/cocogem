@@ -2,11 +2,10 @@ package project
 
 import (
 	"context"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // UpdateTaskPRDraftInput edits a task's PR draft title, body, and draft flag.
@@ -18,18 +17,18 @@ type UpdateTaskPRDraftInput struct {
 
 // UpdateTaskPRDraft updates the user-editable PR draft on a task under task
 // revision CAS without advancing the goal revision.
-func (s *Service) UpdateTaskPRDraft(ctx context.Context, taskID string, expectedRevision int, in UpdateTaskPRDraftInput) (w.TaskPRState, error) {
+func (s *Service) UpdateTaskPRDraft(ctx context.Context, taskID string, expectedRevision int, in UpdateTaskPRDraftInput) (domtask.TaskPRState, error) {
 	if strings.ContainsAny(in.Title, "\r\n") {
-		return w.TaskPRState{}, errorf("invalid_request", "PR title must be single-line without newlines")
+		return domtask.TaskPRState{}, errorf("invalid_request", "PR title must be single-line without newlines")
 	}
 	title := strings.TrimSpace(in.Title)
 	if title == "" || utf8.RuneCountInString(title) > 200 {
-		return w.TaskPRState{}, errorf("invalid_request", "PR title must contain 1 to 200 characters")
+		return domtask.TaskPRState{}, errorf("invalid_request", "PR title must contain 1 to 200 characters")
 	}
 	if len(in.Body) > 64<<10 {
-		return w.TaskPRState{}, errorf("invalid_request", "PR body exceeds 64 KiB limit")
+		return domtask.TaskPRState{}, errorf("invalid_request", "PR body exceeds 64 KiB limit")
 	}
-	var result w.TaskPRState
+	var result domtask.TaskPRState
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
 		task, err := tx.Task(taskID)
 		if err != nil {
@@ -41,12 +40,12 @@ func (s *Service) UpdateTaskPRDraft(ctx context.Context, taskID string, expected
 		if task.PR == nil {
 			return errorf("conflict", "task has no PR draft yet")
 		}
-		if task.PR.Status == w.PRStatusMerged {
+		if task.PR.Status == domtask.PRStatusMerged {
 			return errorf("conflict", "merged PR draft cannot be edited")
 		}
 		now := s.now()
 		if task.PR.Draft == nil {
-			task.PR.Draft = &w.TaskPRDraft{GeneratedAt: now}
+			task.PR.Draft = &domtask.TaskPRDraft{GeneratedAt: now}
 		}
 		task.PR.Draft.Title = title
 		task.PR.Draft.Body = in.Body

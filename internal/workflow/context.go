@@ -5,15 +5,18 @@ import (
 	"fmt"
 	"slices"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// Shared-history budgets are measured in estimated tokens over stored previews.
+	// The defaults cover several full discussion rounds on modern CLI context
+	// windows; a member with an explicit context_size scales the window, while the
+	// server environment can raise the fallback for models with very large context.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// Shared-history budgets are measured in estimated tokens over stored previews.
-// The defaults cover several full discussion rounds on modern CLI context
-// windows; a member with an explicit context_size scales the window, while the
-// server environment can raise the fallback for models with very large context.
 const (
 	defaultHistoryMessages = 256
 	defaultHistoryTokens   = 120000
@@ -71,7 +74,7 @@ func (h HistoryLimits) previewBytes() int {
 // is reserved for conversation history; the rest stays available for the
 // current task, role instructions, upstream handoff, source pointers and tool
 // schemas. A member without context_size follows the server fallback.
-func (e *Engine) historyLimitsFor(member w.Agent) HistoryLimits {
+func (e *Engine) historyLimitsFor(member domws.Agent) HistoryLimits {
 	limits := e.EffectiveHistoryLimits()
 	if member.ContextSize > 0 {
 		limits.Tokens = member.ContextSize * 3 / 5
@@ -84,7 +87,7 @@ func (e *Engine) historyLimitsFor(member w.Agent) HistoryLimits {
 
 // historyPreviewBytes loads enough of each message for the largest explicit
 // member window in this run. Selection later applies each member's own limits.
-func (e *Engine) historyPreviewBytes(run w.Run) int {
+func (e *Engine) historyPreviewBytes(run domexec.Run) int {
 	preview := e.EffectiveHistoryLimits().previewBytes()
 	for _, member := range run.Agents {
 		if member.ContextSize <= 0 {
@@ -97,7 +100,7 @@ func (e *Engine) historyPreviewBytes(run w.Run) int {
 	return preview
 }
 
-func messageTokens(message w.Message) int {
+func messageTokens(message domconv.Message) int {
 	return model.EstimateTokens(message.Content)
 }
 
@@ -131,7 +134,7 @@ func trimToTokens(value string, maxTokens int) string {
 
 // recentHistory selects whole completed rounds, preferring the newest within
 // both budgets.
-func recentHistory(messages []w.Message, excludeRunID string, maxMessages, maxTokens int) []w.Message {
+func recentHistory(messages []domconv.Message, excludeRunID string, maxMessages, maxTokens int) []domconv.Message {
 	selected, _, _ := recentHistoryWithStats(messages, excludeRunID, maxMessages, maxTokens)
 	return selected
 }
@@ -139,8 +142,8 @@ func recentHistory(messages []w.Message, excludeRunID string, maxMessages, maxTo
 // recentHistoryWithStats selects whole completed rounds within both budgets and
 // reports how many earlier committed historical messages/rounds were omitted
 // from the inline window (and remain retrievable via list_history + read_context).
-func recentHistoryWithStats(messages []w.Message, excludeRunID string, maxMessages, maxTokens int) ([]w.Message, int, int) {
-	selected := []w.Message{}
+func recentHistoryWithStats(messages []domconv.Message, excludeRunID string, maxMessages, maxTokens int) ([]domconv.Message, int, int) {
+	selected := []domconv.Message{}
 	tokens := 0
 	latest := true
 	omittedMessages := 0
@@ -157,7 +160,7 @@ func recentHistoryWithStats(messages []w.Message, excludeRunID string, maxMessag
 			continue
 		}
 		complete, hasReply := true, false
-		committed := make([]w.Message, 0, len(round))
+		committed := make([]domconv.Message, 0, len(round))
 		roundTokens := 0
 		for _, message := range round {
 			if message.Status != "completed" {
@@ -207,7 +210,7 @@ func recentHistoryWithStats(messages []w.Message, excludeRunID string, maxMessag
 // history budgets. A count cut preserves the original task and final reply; a
 // token cut gives every kept message a fair share, so the last reply is never
 // the only survivor of a truncated preview.
-func boundedRoundPreview(round []w.Message, maxMessages, maxTokens int) []w.Message {
+func boundedRoundPreview(round []domconv.Message, maxMessages, maxTokens int) []domconv.Message {
 	if len(round) == 0 || maxMessages <= 0 || maxTokens < 0 {
 		return nil
 	}
@@ -244,11 +247,11 @@ type Handoff struct {
 	ToAgentID    string                       `json:"to_agent_id"`
 	Instruction  string                       `json:"instruction"`
 	OriginalTask string                       `json:"original_task"`
-	Messages     []w.Message                  `json:"messages"`
-	Artifacts    []w.Artifact                 `json:"artifacts"`
+	Messages     []domconv.Message            `json:"messages"`
+	Artifacts    []domconv.Artifact           `json:"artifacts"`
 	SourceIDs    []string                     `json:"source_ids"`
 	MessageRefs  []string                     `json:"message_refs,omitempty"`
-	ArtifactRefs []w.ArtifactRef              `json:"artifact_refs,omitempty"`
+	ArtifactRefs []domconv.ArtifactRef        `json:"artifact_refs,omitempty"`
 	Digests      map[string]string            `json:"digests,omitempty"`
 	Structured   map[string]structuredPreview `json:"structured_previews,omitempty"`
 }
@@ -270,7 +273,7 @@ type structuredPreview struct {
 	Retrieve         string `json:"retrieve"`
 }
 
-func boundHandoffArtifact(artifact w.Artifact) (w.Artifact, *structuredPreview) {
+func boundHandoffArtifact(artifact domconv.Artifact) (domconv.Artifact, *structuredPreview) {
 	preview := artifact
 	preview.Body = shortTaskResult(artifact.Body)
 	preview.Findings, preview.Limitations, preview.SourceIDs = nil, nil, nil
@@ -343,7 +346,7 @@ func boundHandoffArtifact(artifact w.Artifact) (w.Artifact, *structuredPreview) 
 	return preview, &marker
 }
 
-func addHandoffArtifact(handoff *Handoff, artifact w.Artifact) {
+func addHandoffArtifact(handoff *Handoff, artifact domconv.Artifact) {
 	preview, marker := boundHandoffArtifact(artifact)
 	handoff.Artifacts = append(handoff.Artifacts, preview)
 	if marker == nil {
@@ -355,8 +358,8 @@ func addHandoffArtifact(handoff *Handoff, artifact w.Artifact) {
 	handoff.Structured[fmt.Sprintf("%s@%d", artifact.ID, artifact.Version)] = *marker
 }
 
-func prepareHandoff(step w.Step, task string, messages []w.Message, artifacts []w.Artifact, sources []w.Source) Handoff {
-	h := Handoff{FromSteps: slices.Clone(step.DependsOn), ToStep: step.ID, ToAgentID: step.AgentID, Instruction: step.Instruction, OriginalTask: task, Messages: []w.Message{}, Artifacts: []w.Artifact{}, SourceIDs: []string{}}
+func prepareHandoff(step domexec.Step, task string, messages []domconv.Message, artifacts []domconv.Artifact, sources []domconv.Source) Handoff {
+	h := Handoff{FromSteps: slices.Clone(step.DependsOn), ToStep: step.ID, ToAgentID: step.AgentID, Instruction: step.Instruction, OriginalTask: task, Messages: []domconv.Message{}, Artifacts: []domconv.Artifact{}, SourceIDs: []string{}}
 	for _, message := range messages {
 		if message.RunID == step.RunID && message.Status == "completed" && slices.Contains(step.DependsOn, message.StepID) {
 			message.Content = shortTaskResult(message.Content)
@@ -377,7 +380,7 @@ func prepareHandoff(step w.Step, task string, messages []w.Message, artifacts []
 }
 
 // addReferencedInputs preserves exact explicitly selected inputs beyond the recent history window.
-func addReferencedInputs(tx *store.Tx, step w.Step, threadID string, handoff *Handoff) error {
+func addReferencedInputs(tx *store.Tx, step domexec.Step, threadID string, handoff *Handoff) error {
 	if len(step.ContextRefs) == 0 {
 		return nil
 	}
@@ -406,7 +409,7 @@ func addReferencedInputs(tx *store.Tx, step w.Step, threadID string, handoff *Ha
 				return err
 			}
 			found = true
-			if !slices.ContainsFunc(handoff.Messages, func(old w.Message) bool { return old.ID == preview.ID }) {
+			if !slices.ContainsFunc(handoff.Messages, func(old domconv.Message) bool { return old.ID == preview.ID }) {
 				handoff.Messages = append(handoff.Messages, preview)
 			}
 		}
@@ -420,7 +423,7 @@ func addReferencedInputs(tx *store.Tx, step w.Step, threadID string, handoff *Ha
 					return err
 				}
 				found = true
-				if !slices.ContainsFunc(handoff.Artifacts, func(old w.Artifact) bool { return old.ID == exact.ID && old.Version == exact.Version }) {
+				if !slices.ContainsFunc(handoff.Artifacts, func(old domconv.Artifact) bool { return old.ID == exact.ID && old.Version == exact.Version }) {
 					addHandoffArtifact(handoff, exact)
 				}
 			}

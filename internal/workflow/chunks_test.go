@@ -12,9 +12,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func readWholeMessage(t *testing.T, s *store.Store, id string) (string, store.MessageContentPage) {
@@ -101,7 +102,7 @@ func TestChunkedStreamPreservesLargeUTF8AndSnapshots(t *testing.T) {
 		t.Fatalf("streamed run failed: %+v", got)
 	}
 	full := payload + "tail-before-wait"
-	var stored w.Message
+	var stored domconv.Message
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		messages, err := tx.Messages(run.ThreadID)
 		if err != nil {
@@ -116,13 +117,13 @@ func TestChunkedStreamPreservesLargeUTF8AndSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if stored.ID == "" || stored.Status != "completed" || stored.Format() != w.ContentFormatChunksV1 {
+	if stored.ID == "" || stored.Status != "completed" || stored.Format() != domid.ContentFormatChunksV1 {
 		t.Fatalf("message was not a completed chunked message: %+v", stored)
 	}
 	if stored.ContentBytes != len(full) || !stored.ContentTruncated {
 		t.Fatalf("content metadata lost byte length/truncation: bytes=%d want=%d truncated=%v", stored.ContentBytes, len(full), stored.ContentTruncated)
 	}
-	if len(stored.Content) > w.MaxMessagePreviewBytes || !utf8.ValidString(stored.Content) {
+	if len(stored.Content) > domid.MaxMessagePreviewBytes || !utf8.ValidString(stored.Content) {
 		t.Fatalf("preview is unbounded or invalid: %d", len(stored.Content))
 	}
 	if !strings.HasPrefix(full, stored.Content) {
@@ -137,7 +138,7 @@ func TestChunkedStreamPreservesLargeUTF8AndSnapshots(t *testing.T) {
 	if reconstructed != full {
 		t.Fatalf("chunked body did not round-trip: got=%d want=%d", len(reconstructed), len(full))
 	}
-	if page.ContentFormat != w.ContentFormatChunksV1 || page.ContentBytes != len(full) {
+	if page.ContentFormat != domid.ContentFormatChunksV1 || page.ContentBytes != len(full) {
 		t.Fatalf("paged metadata disagrees: %+v", page)
 	}
 	var deltas int
@@ -157,9 +158,9 @@ func TestChunkedStreamPreservesLargeUTF8AndSnapshots(t *testing.T) {
 			}
 			deltas++
 			var data struct {
-				MessageID string    `json:"message_id"`
-				Mode      string    `json:"mode"`
-				Message   w.Message `json:"message"`
+				MessageID string          `json:"message_id"`
+				Mode      string          `json:"mode"`
+				Message   domconv.Message `json:"message"`
 			}
 			if err := json.Unmarshal(event.Data, &data); err != nil {
 				return err
@@ -167,7 +168,7 @@ func TestChunkedStreamPreservesLargeUTF8AndSnapshots(t *testing.T) {
 			if data.MessageID != stored.ID || data.Mode != "snapshot" {
 				return errors.New("message_delta is not a bounded snapshot")
 			}
-			if len(data.Message.Content) > w.MaxMessagePreviewBytes || data.Message.ContentBytes > len(full) {
+			if len(data.Message.Content) > domid.MaxMessagePreviewBytes || data.Message.ContentBytes > len(full) {
 				return errors.New("snapshot carried an unbounded body")
 			}
 		}
@@ -202,7 +203,7 @@ func TestChunkWriterFlushesPartialBodyOnFailure(t *testing.T) {
 	if got.Status != "failed" {
 		t.Fatalf("runner error was hidden: %+v", got)
 	}
-	var stored w.Message
+	var stored domconv.Message
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		messages, err := tx.Messages(run.ThreadID)
 		if err != nil {
@@ -432,14 +433,14 @@ func TestMessageWindowPagesLargeChunks(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.Repeat("窗口", 70000) // 420000 bytes
-	message := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: stepID, Role: "assistant", Status: "completed", ContentFormat: w.ContentFormatChunksV1, ContentBytes: len(text), CreatedAt: w.Now()}
+	message := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: stepID, Role: "assistant", Status: "completed", ContentFormat: domid.ContentFormatChunksV1, ContentBytes: len(text), CreatedAt: domid.Now()}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveMessage(message); err != nil {
 			return err
 		}
 		seq := 0
 		for offset := 0; offset < len(text); {
-			end := min(offset+w.MaxMessageChunkBytes, len(text))
+			end := min(offset+domid.MaxMessageChunkBytes, len(text))
 			for end > offset && end < len(text) && !utf8.RuneStart(text[end]) {
 				end--
 			}
@@ -461,12 +462,12 @@ func TestMessageWindowPagesLargeChunks(t *testing.T) {
 		var more bool
 		if err := s.Read(t.Context(), func(tx *store.Tx) error {
 			var err error
-			content, nextSeq, nextOffset, absolute, more, err = tx.MessageWindow(message.ID, seq, offset, w.MaxTextPageBytes)
+			content, nextSeq, nextOffset, absolute, more, err = tx.MessageWindow(message.ID, seq, offset, domid.MaxTextPageBytes)
 			return err
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if len(content) > w.MaxTextPageBytes || absolute != built.Len() {
+		if len(content) > domid.MaxTextPageBytes || absolute != built.Len() {
 			t.Fatalf("window is not bounded or not contiguous: len=%d offset=%d want=%d", len(content), absolute, built.Len())
 		}
 		built.WriteString(content)

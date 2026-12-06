@@ -12,10 +12,13 @@ import (
 	"strings"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestThreadFileViewerLinesDiffCandidateImageAndSensitivePaths(t *testing.T) {
@@ -88,16 +91,16 @@ func TestThreadFileViewerLinesDiffCandidateImageAndSensitivePaths(t *testing.T) 
 	engine := &workflow.Engine{Store: db, AllowedRoots: []string{baseRoot}, AllowedModels: []string{"default"}}
 	api := newDeliveryAPI(t, baseRoot, db, engine)
 
-	now := w.Now()
-	ws := w.Workspace{ID: "ws-files", Name: "FilesRepo", Root: wsRoot, Revision: 1, CreatedAt: now}
-	member := w.Agent{ID: "coder", WorkspaceID: ws.ID, DisplayName: "Coder", Handle: "coder", Model: "default", Revision: 1}
-	th := w.Thread{ID: "th-files", WorkspaceID: ws.ID, Title: "Inspect files", CoordinatorID: member.ID, AgentIDs: []string{member.ID}, Revision: 1, UpdatedAt: now}
-	imgSrc := w.Source{
+	now := domid.Now()
+	ws := domws.Workspace{ID: "ws-files", Name: "FilesRepo", Root: wsRoot, Revision: 1, CreatedAt: now}
+	member := domws.Agent{ID: "coder", WorkspaceID: ws.ID, DisplayName: "Coder", Handle: "coder", Model: "default", Revision: 1}
+	th := domconv.Thread{ID: "th-files", WorkspaceID: ws.ID, Title: "Inspect files", CoordinatorID: member.ID, AgentIDs: []string{member.ID}, Revision: 1, UpdatedAt: now}
+	imgSrc := domconv.Source{
 		ID: "src-img-1", WorkspaceID: ws.ID, ThreadID: th.ID, RunID: "run-1",
 		Kind: "image", Title: "page_preview.png", Path: "captures/page_preview.png",
 		MediaType: "image/png", OriginalContent: base64.StdEncoding.EncodeToString(pngBytes),
 	}
-	diffSrc := w.Source{
+	diffSrc := domconv.Source{
 		ID: "src-diff-1", WorkspaceID: ws.ID, ThreadID: th.ID, RunID: "run-1",
 		Kind: "diff", Title: "src/app.go", Path: "src/app.go",
 		Content: "--- a/src/app.go\n+++ b/src/app.go\n@@ -3,3 +3,4 @@\n+\t// line 4\n",
@@ -112,7 +115,7 @@ func TestThreadFileViewerLinesDiffCandidateImageAndSensitivePaths(t *testing.T) 
 		if err := tx.SaveThread(th); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(w.Run{
+		if err := tx.InsertRun(domexec.Run{
 			ID: "run-1", WorkspaceID: ws.ID, ThreadID: th.ID, Status: "succeeded", CreatedAt: now,
 		}, "run-1-key", "run-1-digest"); err != nil {
 			return err
@@ -142,7 +145,7 @@ func TestThreadFileViewerLinesDiffCandidateImageAndSensitivePaths(t *testing.T) 
 	}
 
 	// 2. When an active candidate worktree exists, prefer candidate content.
-	cand := w.WorkspaceExecution{
+	cand := domexec.WorkspaceExecution{
 		ID: "cand-1", WorkspaceID: ws.ID, ThreadID: th.ID, Kind: "copy",
 		Path: candRoot, CanonicalRoot: wsRoot, Status: "active", LeaseEpoch: 1,
 		CreatedAt: now, UpdatedAt: now,

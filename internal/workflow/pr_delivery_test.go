@@ -12,9 +12,13 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/codehost"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 type stubPRProvider struct {
@@ -54,9 +58,9 @@ func (p *stubPRProvider) Create(_ context.Context, req codehost.CreateRequest) (
 	if num == 0 {
 		num = 42
 	}
-	state := w.PRStatusOpen
+	state := domtask.PRStatusOpen
 	if req.Draft {
-		state = w.PRStatusDraft
+		state = domtask.PRStatusDraft
 	}
 	return codehost.ChangeRequest{
 		Number: num,
@@ -72,9 +76,9 @@ func (p *stubPRProvider) Update(_ context.Context, req codehost.UpdateRequest) (
 	if p.updateErr != nil {
 		return codehost.ChangeRequest{}, p.updateErr
 	}
-	state := w.PRStatusOpen
+	state := domtask.PRStatusOpen
 	if req.Draft {
-		state = w.PRStatusDraft
+		state = domtask.PRStatusDraft
 	}
 	return codehost.ChangeRequest{
 		Number: req.Number,
@@ -99,7 +103,7 @@ func (p *stubPRProvider) Merge(_ context.Context, req codehost.MergeRequest) (co
 	return codehost.ChangeRequest{
 		Number: req.Number,
 		URL:    req.URL,
-		State:  w.PRStatusMerged,
+		State:  domtask.PRStatusMerged,
 	}, nil
 }
 
@@ -118,49 +122,49 @@ func itoa(n int) string {
 }
 
 func TestDeliveryToolMountingAndPromptZeroOverhead(t *testing.T) {
-	prWS := w.Workspace{ID: "ws-pr", Root: "/tmp/repo", RepoURL: "https://github.com/org/repo.git"}
-	localWS := w.Workspace{ID: "ws-local", Root: "/tmp/repo"}
+	prWS := domws.Workspace{ID: "ws-pr", Root: "/tmp/repo", RepoURL: "https://github.com/org/repo.git"}
+	localWS := domws.Workspace{ID: "ws-local", Root: "/tmp/repo"}
 
 	cases := []struct {
 		name      string
-		run       w.Run
-		step      w.Step
+		run       domexec.Run
+		step      domexec.Step
 		wantMount bool
 	}{
 		{
 			name:      "PR-mode writable code task step mounts submit_delivery",
-			run:       w.Run{TaskID: "task-1", WriteBranch: true, Workspace: prWS},
-			step:      w.Step{Kind: "member", ReadOnly: false},
+			run:       domexec.Run{TaskID: "task-1", WriteBranch: true, Workspace: prWS},
+			step:      domexec.Step{Kind: "member", ReadOnly: false},
 			wantMount: true,
 		},
 		{
 			name:      "unpromoted single chat (TaskID empty) does NOT mount",
-			run:       w.Run{TaskID: "", WriteBranch: true, Workspace: prWS},
-			step:      w.Step{Kind: "member", ReadOnly: false},
+			run:       domexec.Run{TaskID: "", WriteBranch: true, Workspace: prWS},
+			step:      domexec.Step{Kind: "member", ReadOnly: false},
 			wantMount: false,
 		},
 		{
 			name:      "pure local project (RepoURL empty) does NOT mount",
-			run:       w.Run{TaskID: "task-1", WriteBranch: true, Workspace: localWS},
-			step:      w.Step{Kind: "member", ReadOnly: false},
+			run:       domexec.Run{TaskID: "task-1", WriteBranch: true, Workspace: localWS},
+			step:      domexec.Step{Kind: "member", ReadOnly: false},
 			wantMount: false,
 		},
 		{
 			name:      "PlanOnly (!WriteBranch) does NOT mount",
-			run:       w.Run{TaskID: "task-1", WriteBranch: false, Workspace: prWS},
-			step:      w.Step{Kind: "member", ReadOnly: false},
+			run:       domexec.Run{TaskID: "task-1", WriteBranch: false, Workspace: prWS},
+			step:      domexec.Step{Kind: "member", ReadOnly: false},
 			wantMount: false,
 		},
 		{
 			name:      "ReadOnly step does NOT mount",
-			run:       w.Run{TaskID: "task-1", WriteBranch: true, Workspace: prWS},
-			step:      w.Step{Kind: "member", ReadOnly: true},
+			run:       domexec.Run{TaskID: "task-1", WriteBranch: true, Workspace: prWS},
+			step:      domexec.Step{Kind: "member", ReadOnly: true},
 			wantMount: false,
 		},
 		{
 			name:      "independent QA/review step does NOT mount",
-			run:       w.Run{TaskID: "task-1", WriteBranch: true, Workspace: prWS},
-			step:      w.Step{Kind: "member", Role: "qa", ReadOnly: false},
+			run:       domexec.Run{TaskID: "task-1", WriteBranch: true, Workspace: prWS},
+			step:      domexec.Step{Kind: "member", Role: "qa", ReadOnly: false},
 			wantMount: false,
 		},
 	}
@@ -189,21 +193,21 @@ func TestSubmitDeliveryHardValidationNoTruncation(t *testing.T) {
 	}
 	defer db.Close()
 
-	run := w.Run{
+	run := domexec.Run{
 		ID:          "run-val",
 		WorkspaceID: "ws-1",
 		ThreadID:    "th-1",
 		TaskID:      "task-val",
 		Status:      "running",
 		WriteBranch: true,
-		Workspace:   w.Workspace{ID: "ws-1", Name: "test", Root: "/tmp/repo", RepoURL: "https://github.com/org/repo.git", Revision: 1, CreatedAt: w.Now()},
-		CreatedAt:   w.Now(),
+		Workspace:   domws.Workspace{ID: "ws-1", Name: "test", Root: "/tmp/repo", RepoURL: "https://github.com/org/repo.git", Revision: 1, CreatedAt: domid.Now()},
+		CreatedAt:   domid.Now(),
 	}
 	if err := db.Write(context.Background(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(run.Workspace); err != nil {
 			return err
 		}
-		if err := tx.SaveThread(w.Thread{ID: run.ThreadID, WorkspaceID: run.WorkspaceID, Revision: 1, UpdatedAt: w.Now()}); err != nil {
+		if err := tx.SaveThread(domconv.Thread{ID: run.ThreadID, WorkspaceID: run.WorkspaceID, Revision: 1, UpdatedAt: domid.Now()}); err != nil {
 			return err
 		}
 		return tx.InsertRun(run, "req-val", "hash-val")
@@ -211,7 +215,7 @@ func TestSubmitDeliveryHardValidationNoTruncation(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &Engine{Store: db}
-	step := w.Step{ID: "step-1", RunID: run.ID, AgentID: "agent-dev"}
+	step := domexec.Step{ID: "step-1", RunID: run.ID, AgentID: "agent-dev"}
 
 	invoke := func(payload map[string]any) (bool, string) {
 		raw, _ := json.Marshal(payload)
@@ -288,7 +292,7 @@ func TestSubmitDeliveryHardValidationNoTruncation(t *testing.T) {
 	if !ok || msg != "" {
 		t.Fatalf("valid submit_delivery failed: ok=%v msg=%q", ok, msg)
 	}
-	var saved w.Run
+	var saved domexec.Run
 	if err := db.Read(context.Background(), func(tx *store.Tx) error {
 		var rErr error
 		saved, rErr = tx.Run(run.ID)
@@ -302,9 +306,9 @@ func TestSubmitDeliveryHardValidationNoTruncation(t *testing.T) {
 }
 
 func TestAssemblePRDraftFactsFallbackAndUserEditedPreservation(t *testing.T) {
-	task := w.Task{ID: "task-12345678", Title: "实现 PR 交付闭环"}
-	rev := w.TaskRevision{TaskID: task.ID, Revision: 1, Goal: "实现完整 PR 工作流"}
-	delivery := &w.StructuredDelivery{
+	task := domtask.Task{ID: "task-12345678", Title: "实现 PR 交付闭环"}
+	rev := domtask.TaskRevision{TaskID: task.ID, Revision: 1, Goal: "实现完整 PR 工作流"}
+	delivery := &domexec.StructuredDelivery{
 		CommitSubject:  "feat(pr): add structured PR delivery",
 		SummaryBullets: []string{"Isolate PR worktree from dirty main dir", "Assemble zero-noise PR draft"},
 		Risks:          []string{"Custom hook relies on local executable PATH"},
@@ -351,7 +355,7 @@ func TestAssemblePRDraftFactsFallbackAndUserEditedPreservation(t *testing.T) {
 	}
 
 	// 3. User-edited draft title/body/draft flag are preserved across re-assembly.
-	edited := &w.TaskPRDraft{
+	edited := &domtask.TaskPRDraft{
 		Title:      "custom user title",
 		Body:       "custom user body",
 		Draft:      false,
@@ -415,24 +419,24 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	engine := &Engine{
 		Store:      db,
 		Executions: mgr,
-		PRProviderFactory: func(ws w.Workspace) codehost.ChangeRequestProvider {
+		PRProviderFactory: func(ws domws.Workspace) codehost.ChangeRequestProvider {
 			return provider
 		},
 	}
 
 	ctx := context.Background()
-	ws := w.Workspace{
+	ws := domws.Workspace{
 		ID:         "ws-wf",
 		Name:       "Repo",
 		Root:       repoRoot,
 		RepoURL:    "https://github.com/org/repo.git",
 		BaseBranch: "main",
-		PRProvider: w.PRProviderGitHub,
+		PRProvider: domws.PRProviderGitHub,
 		Revision:   1,
-		CreatedAt:  w.Now(),
+		CreatedAt:  domid.Now(),
 	}
-	th := w.Thread{ID: "th-wf", WorkspaceID: ws.ID, TaskID: "task-wf-1", Revision: 1, UpdatedAt: w.Now()}
-	task := w.Task{
+	th := domconv.Thread{ID: "th-wf", WorkspaceID: ws.ID, TaskID: "task-wf-1", Revision: 1, UpdatedAt: domid.Now()}
+	task := domtask.Task{
 		ID:                   "task-wf-1",
 		WorkspaceID:          ws.ID,
 		ThreadID:             th.ID,
@@ -442,10 +446,10 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		CollaborationScopeID: "scope-wf-1",
 		CurrentRevision:      1,
 		Status:               "active",
-		CreatedAt:            w.Now(),
-		UpdatedAt:            w.Now(),
+		CreatedAt:            domid.Now(),
+		UpdatedAt:            domid.Now(),
 	}
-	rev := w.TaskRevision{TaskID: task.ID, Revision: 1, Goal: "升级服务版本号至 v2", Digest: "d1", CreatedAt: w.Now()}
+	rev := domtask.TaskRevision{TaskID: task.ID, Revision: 1, Goal: "升级服务版本号至 v2", Digest: "d1", CreatedAt: domid.Now()}
 	if err := db.Write(ctx, func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -459,13 +463,13 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		if err := tx.InsertTaskRevision(rev); err != nil {
 			return err
 		}
-		return tx.InsertBudgetAccount(w.BudgetAccount{ID: task.BudgetAccountID, RootTaskID: task.ID, Revision: 1, Policy: w.DefaultBudgetPolicy(), UpdatedAt: w.Now()})
+		return tx.InsertBudgetAccount(domtask.BudgetAccount{ID: task.BudgetAccountID, RootTaskID: task.ID, Revision: 1, Policy: domtask.DefaultBudgetPolicy(), UpdatedAt: domid.Now()})
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	// --- Run 1: dev edits -> QA changes_requested (snapshot 1) -> rework -> QA approved (snapshot 2) -> finalizePRDelivery ---
-	run1 := w.Run{
+	run1 := domexec.Run{
 		ID:          "run-wf-1",
 		WorkspaceID: ws.ID,
 		ThreadID:    th.ID,
@@ -473,7 +477,7 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		Status:      "running",
 		WriteBranch: true,
 		Workspace:   ws,
-		CreatedAt:   w.Now(),
+		CreatedAt:   domid.Now(),
 	}
 	cand1, err := mgr.Prepare(ctx, run1)
 	if err != nil {
@@ -485,20 +489,20 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 			return err
 		}
 		// Record one failing test (must be excluded) and one passing test (must appear).
-		if err := tx.SaveSource(w.Source{
+		if err := tx.SaveSource(domconv.Source{
 			ID: "src-test-fail", WorkspaceID: ws.ID, ThreadID: th.ID, RunID: run1.ID,
 			Kind: "test", Title: "go test ./broken", ExitCode: 1,
 		}); err != nil {
 			return err
 		}
-		if err := tx.SaveSource(w.Source{
+		if err := tx.SaveSource(domconv.Source{
 			ID: "src-test-pass", WorkspaceID: ws.ID, ThreadID: th.ID, RunID: run1.ID,
 			Kind: "test", Title: "go test ./...", ExitCode: 0,
 		}); err != nil {
 			return err
 		}
 		// Record QA round 1 (changes_requested — must be discarded!) and QA round 2 (approved — must appear!).
-		if err := tx.SaveStep(w.Step{
+		if err := tx.SaveStep(domexec.Step{
 			ID: "step-qa-1", RunID: run1.ID, AgentID: "qa", Role: "qa",
 			Status: "succeeded", ReviewVerdict: "changes_requested",
 		}); err != nil {
@@ -509,7 +513,7 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		}); err != nil {
 			return err
 		}
-		if err := tx.SaveStep(w.Step{
+		if err := tx.SaveStep(domexec.Step{
 			ID: "step-qa-2", RunID: run1.ID, AgentID: "qa", Role: "qa",
 			Status: "succeeded", ReviewVerdict: "approved",
 		}); err != nil {
@@ -540,7 +544,7 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	_ = v1
 
 	// Dev calls submit_delivery with valid structured summary.
-	if _, err := engine.submitDelivery(ctx, run1, w.Step{ID: "step-dev", RunID: run1.ID, AgentID: "dev"}, json.RawMessage(`{"commit_subject":"feat(svc): bump service version to v2","summary_bullets":["Update service Name() return value to v2"]}`)); err != nil {
+	if _, err := engine.submitDelivery(ctx, run1, domexec.Step{ID: "step-dev", RunID: run1.ID, AgentID: "dev"}, json.RawMessage(`{"commit_subject":"feat(svc): bump service version to v2","summary_bullets":["Update service Name() return value to v2"]}`)); err != nil {
 		t.Fatalf("submitDelivery failed: %v", err)
 	}
 
@@ -557,12 +561,12 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		t.Fatal(err)
 	}
 
-	var afterRun1 w.Task
+	var afterRun1 domtask.Task
 	_ = db.Read(ctx, func(tx *store.Tx) error {
 		afterRun1, _ = tx.Task(task.ID)
 		return nil
 	})
-	if afterRun1.PR == nil || afterRun1.PR.Status != w.PRStatusDraftReady || afterRun1.PR.CommitCount != 1 {
+	if afterRun1.PR == nil || afterRun1.PR.Status != domtask.PRStatusDraftReady || afterRun1.PR.CommitCount != 1 {
 		t.Fatalf("expected draft_ready with 1 commit after Run 1, got: %+v", afterRun1.PR)
 	}
 	if len(provider.createCalls) != 0 {
@@ -581,7 +585,7 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	if err != nil {
 		t.Fatalf("first PushTaskPR failed: %v", err)
 	}
-	if prState1.PRNumber != 42 || prState1.Status != w.PRStatusDraft || prState1.PushedCommitSHA != prState1.HeadCommitSHA {
+	if prState1.PRNumber != 42 || prState1.Status != domtask.PRStatusDraft || prState1.PushedCommitSHA != prState1.HeadCommitSHA {
 		t.Fatalf("unexpected pushed PR state: %+v", prState1)
 	}
 	if len(provider.createCalls) != 1 || !provider.createCalls[0].Draft {
@@ -589,7 +593,7 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	}
 
 	// --- Run 2: Post-PR rework appends 2nd commit, reuses EXACT same PR #42 + appends update comment ---
-	run2 := w.Run{
+	run2 := domexec.Run{
 		ID:           "run-wf-2",
 		WorkspaceID:  ws.ID,
 		ThreadID:     th.ID,
@@ -598,7 +602,7 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		WriteBranch:  true,
 		Workspace:    ws,
 		ExecutionRef: cand1.ID,
-		CreatedAt:    w.Now(),
+		CreatedAt:    domid.Now(),
 	}
 	if err := db.Write(ctx, func(tx *store.Tx) error {
 		return tx.InsertRun(run2, "req-r2", "hash-r2")
@@ -606,7 +610,7 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		t.Fatal(err)
 	}
 	_ = os.WriteFile(filepath.Join(cand1.Path, "service.go"), []byte("package svc\n\nfunc Name() string { return \"v2.1\" }\n"), 0o600)
-	if _, err := engine.submitDelivery(ctx, run2, w.Step{ID: "step-dev-2", RunID: run2.ID, AgentID: "dev"}, json.RawMessage(`{"commit_subject":"fix(svc): refine version string to v2.1","summary_bullets":["Adjust version to v2.1 per PR review"]}`)); err != nil {
+	if _, err := engine.submitDelivery(ctx, run2, domexec.Step{ID: "step-dev-2", RunID: run2.ID, AgentID: "dev"}, json.RawMessage(`{"commit_subject":"fix(svc): refine version string to v2.1","summary_bullets":["Adjust version to v2.1 per PR review"]}`)); err != nil {
 		t.Fatalf("submitDelivery round 2 failed: %v", err)
 	}
 	engine.finalizePRDelivery(ctx, run2)
@@ -636,7 +640,7 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	}
 
 	// --- Scenario A2: After PR #42 is merged and task reopens at rev 2, finalizePRDelivery starts a fresh PR branch ---
-	if _, err := engine.FinalizeAcceptedPR(ctx, task.ID, w.PROnAcceptMergePR, w.PRMergeStrategySquash); err != nil {
+	if _, err := engine.FinalizeAcceptedPR(ctx, task.ID, domws.PROnAcceptMergePR, domws.PRMergeStrategySquash); err != nil {
 		t.Fatalf("FinalizeAcceptedPR merge failed: %v", err)
 	}
 	if err := db.Write(ctx, func(tx *store.Tx) error {
@@ -646,14 +650,14 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		}
 		cur.CurrentRevision = 2
 		cur.Status = "active"
-		if err := tx.InsertTaskRevision(w.TaskRevision{TaskID: task.ID, Revision: 2, Goal: "升级至 v3", Digest: "d2", CreatedAt: w.Now()}); err != nil {
+		if err := tx.InsertTaskRevision(domtask.TaskRevision{TaskID: task.ID, Revision: 2, Goal: "升级至 v3", Digest: "d2", CreatedAt: domid.Now()}); err != nil {
 			return err
 		}
 		return tx.SaveTask(cur, 1)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	run3 := w.Run{ID: "run-wf-3", WorkspaceID: ws.ID, ThreadID: th.ID, TaskID: task.ID, TaskRevision: 2, Status: "running", WriteBranch: true, Workspace: ws, CreatedAt: w.Now()}
+	run3 := domexec.Run{ID: "run-wf-3", WorkspaceID: ws.ID, ThreadID: th.ID, TaskID: task.ID, TaskRevision: 2, Status: "running", WriteBranch: true, Workspace: ws, CreatedAt: domid.Now()}
 	cand3, err := mgr.Prepare(ctx, run3)
 	if err != nil {
 		t.Fatalf("Prepare after merge failed: %v", err)
@@ -664,12 +668,12 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	}
 	_ = os.WriteFile(filepath.Join(cand3.Path, "service.go"), []byte("package svc\n\nfunc Name() string { return \"v3\" }\n"), 0o600)
 	engine.finalizePRDelivery(ctx, run3)
-	var afterReopen w.Task
+	var afterReopen domtask.Task
 	_ = db.Read(ctx, func(tx *store.Tx) error {
 		afterReopen, _ = tx.Task(task.ID)
 		return nil
 	})
-	if afterReopen.PR == nil || afterReopen.PR.Status != w.PRStatusDraftReady || afterReopen.PR.PRNumber != 0 || afterReopen.PR.BranchName == prState2.BranchName {
+	if afterReopen.PR == nil || afterReopen.PR.Status != domtask.PRStatusDraftReady || afterReopen.PR.PRNumber != 0 || afterReopen.PR.BranchName == prState2.BranchName {
 		t.Fatalf("reopened task after merge must start fresh PR branch, got: %+v", afterReopen.PR)
 	}
 
@@ -677,23 +681,23 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	autoPush := true
 	ws2 := ws
 	ws2.ID = "ws-auto"
-	ws2.PRDeliveryOverride = &w.PRDeliveryPolicyOverride{AutoPushOnQAPass: &autoPush}
-	th2 := w.Thread{ID: "th-auto", WorkspaceID: ws2.ID, TaskID: "task-auto-1", Revision: 1, UpdatedAt: w.Now()}
-	task2 := w.Task{
+	ws2.PRDeliveryOverride = &domws.PRDeliveryPolicyOverride{AutoPushOnQAPass: &autoPush}
+	th2 := domconv.Thread{ID: "th-auto", WorkspaceID: ws2.ID, TaskID: "task-auto-1", Revision: 1, UpdatedAt: domid.Now()}
+	task2 := domtask.Task{
 		ID: "task-auto-1", WorkspaceID: ws2.ID, ThreadID: th2.ID, RootTaskID: "task-auto-1",
 		Title: "自动推送降级测试", BudgetAccountID: "budget-auto-1", CollaborationScopeID: "scope-auto-1",
-		CurrentRevision: 1, Status: "active", CreatedAt: w.Now(), UpdatedAt: w.Now(),
+		CurrentRevision: 1, Status: "active", CreatedAt: domid.Now(), UpdatedAt: domid.Now(),
 	}
 	if err := db.Write(ctx, func(tx *store.Tx) error {
 		_ = tx.SaveWorkspace(ws2)
 		_ = tx.SaveThread(th2)
 		_ = tx.InsertTask(task2)
-		_ = tx.InsertTaskRevision(w.TaskRevision{TaskID: task2.ID, Revision: 1, Goal: "test degradation", Digest: "da", CreatedAt: w.Now()})
-		return tx.InsertBudgetAccount(w.BudgetAccount{ID: task2.BudgetAccountID, RootTaskID: task2.ID, Revision: 1, Policy: w.DefaultBudgetPolicy(), UpdatedAt: w.Now()})
+		_ = tx.InsertTaskRevision(domtask.TaskRevision{TaskID: task2.ID, Revision: 1, Goal: "test degradation", Digest: "da", CreatedAt: domid.Now()})
+		return tx.InsertBudgetAccount(domtask.BudgetAccount{ID: task2.BudgetAccountID, RootTaskID: task2.ID, Revision: 1, Policy: domtask.DefaultBudgetPolicy(), UpdatedAt: domid.Now()})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	runAuto := w.Run{ID: "run-auto-1", WorkspaceID: ws2.ID, ThreadID: th2.ID, TaskID: task2.ID, Status: "running", WriteBranch: true, Workspace: ws2, CreatedAt: w.Now()}
+	runAuto := domexec.Run{ID: "run-auto-1", WorkspaceID: ws2.ID, ThreadID: th2.ID, TaskID: task2.ID, Status: "running", WriteBranch: true, Workspace: ws2, CreatedAt: domid.Now()}
 	candAuto, err := mgr.Prepare(ctx, runAuto)
 	if err != nil {
 		t.Fatal(err)
@@ -712,12 +716,12 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		return tx.SaveRun(r)
 	})
 
-	var failedTask w.Task
+	var failedTask domtask.Task
 	_ = db.Read(ctx, func(tx *store.Tx) error {
 		failedTask, _ = tx.Task(task2.ID)
 		return nil
 	})
-	if failedTask.PR == nil || failedTask.PR.Status != w.PRStatusPushFailed || !strings.Contains(failedTask.PR.LastError, "gh auth failed") {
+	if failedTask.PR == nil || failedTask.PR.Status != domtask.PRStatusPushFailed || !strings.Contains(failedTask.PR.LastError, "gh auth failed") {
 		t.Fatalf("expected graceful push_failed state, got: %+v", failedTask.PR)
 	}
 	// Worktree and local branch MUST still exist after failure!
@@ -734,7 +738,7 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	if err != nil {
 		t.Fatalf("retry PushTaskPR failed: %v", err)
 	}
-	if retried.Status != w.PRStatusDraft || retried.PRNumber != 99 || retried.LastError != "" {
+	if retried.Status != domtask.PRStatusDraft || retried.PRNumber != 99 || retried.LastError != "" {
 		t.Fatalf("expected clean recovery on retry, got: %+v", retried)
 	}
 }

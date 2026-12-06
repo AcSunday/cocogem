@@ -6,17 +6,20 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/nativecli"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// TestContextOverflowSealsTheNativeSession is the A28 regression: an
+	// overflowing native context is retired for good, so the fresh continuation can
+	// never resume the exact session that overflowed, while the sealed row and its
+	// exposure evidence stay readable.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 )
 
-// TestContextOverflowSealsTheNativeSession is the A28 regression: an
-// overflowing native context is retired for good, so the fresh continuation can
-// never resume the exact session that overflowed, while the sealed row and its
-// exposure evidence stay readable.
 func TestContextOverflowSealsTheNativeSession(t *testing.T) {
 	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {
@@ -26,7 +29,7 @@ func TestContextOverflowSealsTheNativeSession(t *testing.T) {
 	run := seedCustomRun(t, db, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "answer"}})
 	attachSessionTask(t, db, &run)
 	service := project.New(db)
-	if _, err := setGlobalMode(t, db, service, w.ExecutionFullAccess); err != nil {
+	if _, err := setGlobalMode(t, db, service, domperm.ExecutionFullAccess); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
@@ -76,7 +79,7 @@ func TestContextOverflowSealsTheNativeSession(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		var sealed, replacement *w.ExecutionSession
+		var sealed, replacement *domexec.ExecutionSession
 		for index := range sessions {
 			switch sessions[index].NativeSessionID {
 			case "session-overflowing":
@@ -107,7 +110,7 @@ func TestResumedFailureAutoSealsAndOpensFreshSession(t *testing.T) {
 	}
 	defer db.Close()
 	service := project.New(db)
-	if _, err := setGlobalMode(t, db, service, w.ExecutionFullAccess); err != nil {
+	if _, err := setGlobalMode(t, db, service, domperm.ExecutionFullAccess); err != nil {
 		t.Fatal(err)
 	}
 	run1 := seedCustomRun(t, db, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "first"}})
@@ -158,21 +161,21 @@ func TestResumedFailureAutoSealsAndOpensFreshSession(t *testing.T) {
 	}
 
 	run2 := run1
-	run2.ID = w.NewID()
+	run2.ID = domid.NewID()
 	run2.Status = "queued"
 	run2.Error = ""
 	run2.FailureKind = ""
-	run2.CreatedAt = w.Now()
+	run2.CreatedAt = domid.Now()
 	run2.StartedAt = ""
 	run2.FinishedAt = ""
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := service.EnsureRunAuthorization(tx, &run2, "seal-source-2"); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(run2, w.NewID(), "seal-resume-hash"); err != nil {
+		if err := tx.InsertRun(run2, domid.NewID(), "seal-resume-hash"); err != nil {
 			return err
 		}
-		return tx.SaveStep(w.Step{ID: w.NewID(), RunID: run2.ID, AgentID: run2.Agents[0].ID, AgentName: run2.Agents[0].DisplayName, Role: "responder", Instruction: "resume and recover", Status: "pending"})
+		return tx.SaveStep(domexec.Step{ID: domid.NewID(), RunID: run2.ID, AgentID: run2.Agents[0].ID, AgentName: run2.Agents[0].DisplayName, Role: "responder", Instruction: "resume and recover", Status: "pending"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +192,7 @@ func TestResumedFailureAutoSealsAndOpensFreshSession(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		var sealed, replacement *w.ExecutionSession
+		var sealed, replacement *domexec.ExecutionSession
 		for index := range sessions {
 			switch sessions[index].NativeSessionID {
 			case brokenSessionID:

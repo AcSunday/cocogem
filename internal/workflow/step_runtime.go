@@ -12,19 +12,24 @@ import (
 	"sync/atomic"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/nativecli"
 	"github.com/AcSunday/cocogem/internal/project"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// stepRuntime owns the mutable state shared by one step's tool handler, event
+	// observer and settlement. Keeping it in one place makes the locking rules and
+	// the lifetime of an attempt explicit instead of relying on closure capture.
+	// stepRoot is the root this step may read and write: its own sandbox copy for a
+	// reviewer, otherwise the run's project or candidate root.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// stepRuntime owns the mutable state shared by one step's tool handler, event
-// observer and settlement. Keeping it in one place makes the locking rules and
-// the lifetime of an attempt explicit instead of relying on closure capture.
-// stepRoot is the root this step may read and write: its own sandbox copy for a
-// reviewer, otherwise the run's project or candidate root.
 func (x *stepRuntime) stepRoot() string {
 	if x.workRoot != "" {
 		return x.workRoot
@@ -37,9 +42,9 @@ type stepRuntime struct {
 	stepCtx context.Context
 	engine  *Engine
 
-	run   w.Run
-	step  w.Step
-	agent w.Agent
+	run   domexec.Run
+	step  domexec.Step
+	agent domws.Agent
 
 	allowed  []string
 	required string
@@ -51,10 +56,10 @@ type stepRuntime struct {
 	mu               sync.Mutex
 	writer           *messageWriter
 	thinking         *thinkingWriter
-	attempt          w.Attempt
-	sources          []w.Source
+	attempt          domexec.Attempt
+	sources          []domconv.Source
 	nativeCaptured   map[string]bool
-	published        *w.Artifact
+	published        *domconv.Artifact
 	publishCount     int
 	yieldRequest     *yieldToolInput
 	delegated        bool
@@ -87,8 +92,8 @@ type stepRuntime struct {
 	retiredSession string
 }
 
-func (x *stepRuntime) capture(source w.Source) (w.Source, error) {
-	source.ID = w.NewID()
+func (x *stepRuntime) capture(source domconv.Source) (domconv.Source, error) {
+	source.ID = domid.NewID()
 	source.WorkspaceID = x.run.WorkspaceID
 	source.ThreadID = x.run.ThreadID
 	source.RunID = x.run.ID
@@ -97,7 +102,7 @@ func (x *stepRuntime) capture(source w.Source) (w.Source, error) {
 	if source.Visibility == "" {
 		source.Visibility = "task_chain"
 	}
-	_, source.ExposureDigest = w.DisclosureForSources([]w.Source{source})
+	_, source.ExposureDigest = domconv.DisclosureForSources([]domconv.Source{source})
 	metadata := source
 	metadata.Content = ""
 	metadata.OriginalContent = ""
@@ -132,14 +137,14 @@ func (x *stepRuntime) capture(source w.Source) (w.Source, error) {
 // attemptSnapshot returns a consistent copy of the attempt record. Concurrent
 // native tool hooks may run while the event observer updates it, so callers must
 // never read the field directly outside the runtime mutex.
-func (x *stepRuntime) attemptSnapshot() w.Attempt {
+func (x *stepRuntime) attemptSnapshot() domexec.Attempt {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	return x.attempt
 }
 
 // setDraftArtifact records the unpublished draft on the runtime copy.
-func (x *stepRuntime) setDraftArtifact(value *w.Artifact) {
+func (x *stepRuntime) setDraftArtifact(value *domconv.Artifact) {
 	x.mu.Lock()
 	x.attempt.DraftArtifact = value
 	x.mu.Unlock()
@@ -199,7 +204,7 @@ func (x *stepRuntime) executeTool(callCtx context.Context, name string, input js
 // callAuthorization carries the result of the pre-execution permission check for
 // exactly one call.
 type callAuthorization struct {
-	admission *w.ToolInvocationAdmission
+	admission *domperm.ToolInvocationAdmission
 	// scope is the host-normalized target the user approved, empty when the call
 	// was admitted by mode/role without a decision.
 	scope string
@@ -343,7 +348,7 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 		x.mu.Lock()
 		snapshot := slices.Clone(x.sources)
 		x.mu.Unlock()
-		if !slices.Contains(x.run.Input.SourceURLs, in.URL) && !slices.ContainsFunc(snapshot, func(s w.Source) bool { return s.URL == in.URL }) {
+		if !slices.Contains(x.run.Input.SourceURLs, in.URL) && !slices.ContainsFunc(snapshot, func(s domconv.Source) bool { return s.URL == in.URL }) {
 			return "", errors.New("URL is outside the selected given-source research scope")
 		}
 	}
@@ -411,18 +416,18 @@ func (x *stepRuntime) acceptArtifact(callCtx context.Context, input json.RawMess
 	x.publishCount++
 	x.mu.Unlock()
 	var payload struct {
-		Type        string           `json:"type"`
-		Title       string           `json:"title"`
-		Body        string           `json:"body"`
-		Findings    []w.Finding      `json:"findings"`
-		SourceIDs   []string         `json:"source_ids"`
-		Limitations []string         `json:"limitations"`
-		Files       []w.ArtifactFile `json:"files,omitempty"`
+		Type        string                 `json:"type"`
+		Title       string                 `json:"title"`
+		Body        string                 `json:"body"`
+		Findings    []domconv.Finding      `json:"findings"`
+		SourceIDs   []string               `json:"source_ids"`
+		Limitations []string               `json:"limitations"`
+		Files       []domconv.ArtifactFile `json:"files,omitempty"`
 	}
 	if err := tools.Decode(input, &payload); err != nil {
 		return "", err
 	}
-	artifact := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: x.run.ThreadID, RunID: x.run.ID, StepID: x.step.ID, Type: payload.Type, Title: payload.Title, Body: payload.Body, Findings: payload.Findings, SourceIDs: payload.SourceIDs, Limitations: payload.Limitations, Feedback: "unreviewed", CreatedAt: w.Now()}
+	artifact := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: x.run.ThreadID, RunID: x.run.ID, StepID: x.step.ID, Type: payload.Type, Title: payload.Title, Body: payload.Body, Findings: payload.Findings, SourceIDs: payload.SourceIDs, Limitations: payload.Limitations, Feedback: "unreviewed", CreatedAt: domid.Now()}
 	artifact.Files = payload.Files
 	x.mu.Lock()
 	knownSources := slices.Clone(x.sources)
@@ -556,7 +561,7 @@ func (x *stepRuntime) observeEvent(kind string, data map[string]any) error {
 		}
 		return x.engine.Store.Write(x.ctx, func(tx *store.Tx) error {
 			if strings.TrimSpace(text) != "" {
-				if err := touchAttempt(tx, x.attempt.ID, w.Now()); err != nil {
+				if err := touchAttempt(tx, x.attempt.ID, domid.Now()); err != nil {
 					return err
 				}
 			}
@@ -576,19 +581,19 @@ func (x *stepRuntime) observeEvent(kind string, data map[string]any) error {
 			return errors.New("native_activity kind must be reasoning, text_delta or permission_wait")
 		}
 		return x.engine.Store.Write(x.ctx, func(tx *store.Tx) error {
-			if err := touchAttempt(tx, x.attempt.ID, w.Now()); err != nil {
+			if err := touchAttempt(tx, x.attempt.ID, domid.Now()); err != nil {
 				return err
 			}
 			return tx.AppendEvent(x.run.ID, x.step.ID, x.agent.ID, "native_activity", map[string]any{"kind": activityKind})
 		})
 	case "liveness_warning":
-		warning := &w.LivenessWarning{
+		warning := &domexec.LivenessWarning{
 			State:          stringValue(data["state"]),
 			SilenceSeconds: max(0, intValue(data["silence_seconds"])),
 			LastEventType:  stringValue(data["last_event_type"]),
 			ProcessAlive:   boolValue(data["process_alive"]),
 			ToolActive:     boolValue(data["tool_active"]),
-			ObservedAt:     w.Now(),
+			ObservedAt:     domid.Now(),
 		}
 		return x.engine.Store.Write(x.ctx, func(tx *store.Tx) error {
 			current, err := tx.Attempt(x.attempt.ID)
@@ -714,10 +719,10 @@ func (x *stepRuntime) observeEvent(kind string, data map[string]any) error {
 				current.SessionID = session
 				current.SessionMode = mode
 			case "native_process":
-				current.Process = &w.ProcessRef{PID: intValue(data["pid"]), PGID: intValue(data["pgid"]), Start: stringValue(data["start"]), Executable: stringValue(data["executable"])}
+				current.Process = &domexec.ProcessRef{PID: intValue(data["pid"]), PGID: intValue(data["pgid"]), Start: stringValue(data["start"]), Executable: stringValue(data["executable"])}
 			}
 			if kind == "tool_started" || kind == "tool_finished" {
-				current.LastProgress = w.Now()
+				current.LastProgress = domid.Now()
 				current.LivenessWarning = nil
 			}
 			if err := tx.SaveAttempt(current); err != nil {

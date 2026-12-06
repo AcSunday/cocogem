@@ -10,12 +10,14 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 type customStepSpec struct {
@@ -26,18 +28,18 @@ type customStepSpec struct {
 	Kind        string
 }
 
-func seedCustomRun(t *testing.T, s *store.Store, specs []customStepSpec) w.Run {
+func seedCustomRun(t *testing.T, s *store.Store, specs []customStepSpec) domexec.Run {
 	t.Helper()
-	ws := w.Workspace{ID: w.NewID(), Name: "custom", Revision: 1}
-	agents := []w.Agent{}
+	ws := domws.Workspace{ID: domid.NewID(), Name: "custom", Revision: 1}
+	agents := []domws.Agent{}
 	for i, name := range []string{"A", "B", "C"} {
-		agents = append(agents, w.Agent{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: name, Handle: "custom-" + string(rune('a'+i)), Model: "default", Executor: "claude", Tools: tools.Names, Revision: 1})
+		agents = append(agents, domws.Agent{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: name, Handle: "custom-" + string(rune('a'+i)), Model: "default", Executor: "claude", Revision: 1})
 	}
-	th := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, Revision: 1, UpdatedAt: w.Now()}
-	run := w.Run{ID: w.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID, Status: "queued", CreatedAt: w.Now(), Agents: agents, Input: w.RunInput{Message: "custom long task", ResearchScope: "given_sources"}}
-	steps := make([]w.Step, len(specs))
+	th := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, Revision: 1, UpdatedAt: domid.Now()}
+	run := domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID, Status: "queued", CreatedAt: domid.Now(), Agents: agents, Input: domexec.RunInput{Message: "custom long task", ResearchScope: "given_sources"}}
+	steps := make([]domexec.Step, len(specs))
 	for i, spec := range specs {
-		steps[i] = w.Step{ID: w.NewID(), RunID: run.ID, AgentID: agents[spec.Agent].ID, AgentName: agents[spec.Agent].DisplayName, Role: spec.Role, Instruction: spec.Instruction, Status: "pending", Kind: spec.Kind}
+		steps[i] = domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: agents[spec.Agent].ID, AgentName: agents[spec.Agent].DisplayName, Role: spec.Role, Instruction: spec.Instruction, Status: "pending", Kind: spec.Kind}
 	}
 	for i, spec := range specs {
 		for _, dep := range spec.DependsOn {
@@ -56,7 +58,7 @@ func seedCustomRun(t *testing.T, s *store.Store, specs []customStepSpec) w.Run {
 		if err := tx.SaveThread(th); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(run, w.NewID(), "custom"); err != nil {
+		if err := tx.InsertRun(run, domid.NewID(), "custom"); err != nil {
 			return err
 		}
 		for _, step := range steps {
@@ -81,9 +83,9 @@ func startEngine(t *testing.T, e *Engine) (context.CancelFunc, func()) {
 	return cancel, func() { cancel(); e.Wait() }
 }
 
-func loadAttempts(t *testing.T, s *store.Store, runID string) []w.Attempt {
+func loadAttempts(t *testing.T, s *store.Store, runID string) []domexec.Attempt {
 	t.Helper()
-	var attempts []w.Attempt
+	var attempts []domexec.Attempt
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		attempts, err = tx.Attempts(runID)
@@ -101,7 +103,7 @@ func TestFrozenPolicyIsUsedInsteadOfCurrentLimits(t *testing.T) {
 	}
 	defer s.Close()
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "answer"}})
-	policy := w.ExecutionPolicy{RunTimeout: 0, StepTimeout: 0, FirstResponse: 2 * time.Second, Stall: 3 * time.Second, StallAction: "stop"}
+	policy := domexec.ExecutionPolicy{RunTimeout: 0, StepTimeout: 0, FirstResponse: 2 * time.Second, Stall: 3 * time.Second, StallAction: "stop"}
 	run.ExecutionPolicy = &policy
 	if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveRun(run) }); err != nil {
 		t.Fatal(err)
@@ -162,7 +164,7 @@ func TestLegacyPolicyAdoptedOnceFromEarliestAttempt(t *testing.T) {
 		if err := tx.SaveStep(steps[0]); err != nil {
 			return err
 		}
-		return tx.SaveAttempt(w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: stepID, Number: 1, Status: "running", StartedAt: started, Process: &w.ProcessRef{PID: 999999, PGID: 999999, Start: "Mon Jan  1 00:00:00 2001"}})
+		return tx.SaveAttempt(domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: stepID, Number: 1, Status: "running", StartedAt: started, Process: &domexec.ProcessRef{PID: 999999, PGID: 999999, Start: "Mon Jan  1 00:00:00 2001"}})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -212,10 +214,10 @@ func TestExpiredDeadlinesRefuseResume(t *testing.T) {
 			defer s.Close()
 			run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "answer"}})
 			past := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339Nano)
-			policy := w.ExecutionPolicy{RunTimeout: 10 * time.Second, StepTimeout: 10 * time.Second}
+			policy := domexec.ExecutionPolicy{RunTimeout: 10 * time.Second, StepTimeout: 10 * time.Second}
 			if err := s.Write(t.Context(), func(tx *store.Tx) error {
 				run.Status = "interrupted"
-				run.FinishedAt = w.Now()
+				run.FinishedAt = domid.Now()
 				run.ExecutionPolicy = &policy
 				run.StartedAt = past
 				if target == "run" {
@@ -271,7 +273,7 @@ func TestQueuedDispatchRespectsPersistedDeadline(t *testing.T) {
 	defer s.Close()
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "answer"}})
 	past := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339Nano)
-	policy := w.ExecutionPolicy{RunTimeout: 10 * time.Second}
+	policy := domexec.ExecutionPolicy{RunTimeout: 10 * time.Second}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.ExecutionPolicy = &policy
 		run.StartedAt = past
@@ -308,7 +310,7 @@ func TestExpiredStepDeadlineSkipsModel(t *testing.T) {
 	defer s.Close()
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "answer"}})
 	past := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339Nano)
-	policy := w.ExecutionPolicy{StepTimeout: 10 * time.Second}
+	policy := domexec.ExecutionPolicy{StepTimeout: 10 * time.Second}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.ExecutionPolicy = &policy
 		if err := tx.SaveRun(run); err != nil {
@@ -395,7 +397,7 @@ func TestResumeIsIdempotent(t *testing.T) {
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "answer"}})
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.Status = "interrupted"
-		run.FinishedAt = w.Now()
+		run.FinishedAt = domid.Now()
 		if err := tx.SaveRun(run); err != nil {
 			return err
 		}
@@ -497,7 +499,7 @@ func TestCheckpointInterruptsSiblingAndKeepsPending(t *testing.T) {
 		t.Fatalf("checkpoint was not a recoverable interruption: %+v", got)
 	}
 	steps, _ := loadSteps(t, s, run.ID)
-	byRole := map[string]w.Step{}
+	byRole := map[string]domexec.Step{}
 	for _, step := range steps {
 		byRole[step.Role] = step
 	}
@@ -615,7 +617,7 @@ func TestContextOverflowKeepsStepInterruptedThenFreshResume(t *testing.T) {
 		t.Fatalf("fresh resume did not continue: %+v calls=%d", got, researcherCalls)
 	}
 	attempts = loadAttempts(t, s, run.ID)
-	var fresh w.Attempt
+	var fresh domexec.Attempt
 	for _, attempt := range attempts {
 		if attempt.StepID == steps[0].ID && attempt.Number > 1 {
 			fresh = attempt
@@ -629,9 +631,9 @@ func TestContextOverflowKeepsStepInterruptedThenFreshResume(t *testing.T) {
 	}
 }
 
-func loadSteps(t *testing.T, s *store.Store, runID string) ([]w.Step, error) {
+func loadSteps(t *testing.T, s *store.Store, runID string) ([]domexec.Step, error) {
 	t.Helper()
-	var steps []w.Step
+	var steps []domexec.Step
 	err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var readErr error
 		steps, readErr = tx.Steps(runID)
@@ -649,7 +651,7 @@ func TestManualInterruptedCheckpointDoesNotRestartAfterServiceBoot(t *testing.T)
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "answer"}})
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.Status = "interrupted"
-		run.FinishedAt = w.Now()
+		run.FinishedAt = domid.Now()
 		if err := tx.SaveRun(run); err != nil {
 			return err
 		}
@@ -696,7 +698,7 @@ func TestLongRunningClocksAreNotImplicitlyCapped(t *testing.T) {
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "long"}})
 	now := time.Now().UTC()
 	startedRun := now.Add(-2 * time.Hour)
-	policy := w.ExecutionPolicy{RunTimeout: 6 * time.Hour, StepTimeout: 2 * time.Hour}
+	policy := domexec.ExecutionPolicy{RunTimeout: 6 * time.Hour, StepTimeout: 2 * time.Hour}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.ExecutionPolicy = &policy
 		run.StartedAt = startedRun.Format(time.RFC3339Nano)
@@ -783,7 +785,7 @@ func TestLegacyResumeAdoptsPolicyFromAdoptionNotHistoricalAttempt(t *testing.T) 
 	}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.Status = "interrupted"
-		run.FinishedAt = w.Now()
+		run.FinishedAt = domid.Now()
 		if err := tx.SaveRun(run); err != nil {
 			return err
 		}
@@ -795,7 +797,7 @@ func TestLegacyResumeAdoptsPolicyFromAdoptionNotHistoricalAttempt(t *testing.T) 
 		if err := tx.SaveStep(steps[0]); err != nil {
 			return err
 		}
-		return tx.SaveAttempt(w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: stepID, Number: 1, Status: "interrupted", StartedAt: old, FinishedAt: old})
+		return tx.SaveAttempt(domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: stepID, Number: 1, Status: "interrupted", StartedAt: old, FinishedAt: old})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -892,7 +894,7 @@ func TestLegacyResumeKeepsKnownDeadlineAndFailsOnce(t *testing.T) {
 			}
 			if err := s.Write(t.Context(), func(tx *store.Tx) error {
 				run.Status = "interrupted"
-				run.FinishedAt = w.Now()
+				run.FinishedAt = domid.Now()
 				run.StartedAt = old
 				if target == "run" {
 					run.DeadlineAt = old
@@ -912,7 +914,7 @@ func TestLegacyResumeKeepsKnownDeadlineAndFailsOnce(t *testing.T) {
 				if err := tx.SaveStep(steps[0]); err != nil {
 					return err
 				}
-				return tx.SaveAttempt(w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: stepID, Number: 1, Status: "interrupted", StartedAt: old, FinishedAt: old})
+				return tx.SaveAttempt(domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: stepID, Number: 1, Status: "interrupted", StartedAt: old, FinishedAt: old})
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -948,7 +950,7 @@ func TestLegacyResumeKeepsKnownDeadlineAndFailsOnce(t *testing.T) {
 			if target == "step" && steps[0].DeadlineAt != old {
 				t.Fatalf("known step deadline was extended: %+v", steps[0])
 			}
-			if _, err := e.Resume(t.Context(), run.ID); !errors.Is(err, w.ErrConflict) {
+			if _, err := e.Resume(t.Context(), run.ID); !errors.Is(err, domid.ErrConflict) {
 				t.Fatalf("a failed legacy deadline was resumable again: %v", err)
 			}
 			again, err := loadRun(t, s, run.ID)
@@ -982,7 +984,7 @@ func TestLegacyPolicyZeroTimeoutStaysUnlimited(t *testing.T) {
 	}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.Status = "interrupted"
-		run.FinishedAt = w.Now()
+		run.FinishedAt = domid.Now()
 		if err := tx.SaveRun(run); err != nil {
 			return err
 		}
@@ -994,7 +996,7 @@ func TestLegacyPolicyZeroTimeoutStaysUnlimited(t *testing.T) {
 		if err := tx.SaveStep(steps[0]); err != nil {
 			return err
 		}
-		return tx.SaveAttempt(w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: stepID, Number: 1, Status: "interrupted", StartedAt: old, FinishedAt: old})
+		return tx.SaveAttempt(domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: stepID, Number: 1, Status: "interrupted", StartedAt: old, FinishedAt: old})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1038,9 +1040,9 @@ func TestLegacyPolicyZeroTimeoutStaysUnlimited(t *testing.T) {
 func TestLegacyStepClockWaitsForFirstDispatch(t *testing.T) {
 	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
 	blockedAt := now.Add(-time.Hour).Format(time.RFC3339Nano)
-	policy := w.ExecutionPolicy{StepTimeout: time.Minute}
-	steps := []w.Step{{ID: "step", Status: "pending"}}
-	attempts := []w.Attempt{{ID: "blocked", StepID: "step", Status: "blocked", StartedAt: blockedAt}}
+	policy := domexec.ExecutionPolicy{StepTimeout: time.Minute}
+	steps := []domexec.Step{{ID: "step", Status: "pending"}}
+	attempts := []domexec.Attempt{{ID: "blocked", StepID: "step", Status: "blocked", StartedAt: blockedAt}}
 	if adoptStepClocks(steps, attempts, policy, now) {
 		t.Fatalf("blocked preflight started the legacy clock: %+v", steps[0])
 	}

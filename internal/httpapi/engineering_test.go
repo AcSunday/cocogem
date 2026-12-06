@@ -3,6 +3,8 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,13 +13,14 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// TestDynamicDispatchWithoutPresetWorkflow is the A01/A05 API regression: sending
+	// a message resolves recipients deterministically, with no routing-preview round
+	// trip and no preset workflow on either the request or the persisted run.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// TestDynamicDispatchWithoutPresetWorkflow is the A01/A05 API regression: sending
-// a message resolves recipients deterministically, with no routing-preview round
-// trip and no preset workflow on either the request or the persisted run.
 func TestDynamicDispatchWithoutPresetWorkflow(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("test"), 0600); err != nil {
@@ -74,19 +77,19 @@ func TestDynamicDispatchWithoutPresetWorkflow(t *testing.T) {
 		}
 	}
 	call("POST", "/auth/setup", PasswordInput{Password: "engineering-api-test"}, nil, 0, 200)
-	var ws w.Workspace
+	var ws domws.Workspace
 	call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "engineering", Root: root}, &ws, 0, 200)
-	var agents struct{ Items []w.Agent }
+	var agents struct{ Items []domws.Agent }
 	call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, &agents, 0, 200)
 	if len(agents.Items) < 2 {
 		t.Fatal("expected initialized members")
 	}
-	var thread w.Thread
-	call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", w.Thread{Title: "协作", AgentIDs: []string{agents.Items[0].ID, agents.Items[1].ID}, CoordinatorID: agents.Items[1].ID}, &thread, 0, 200)
+	var thread domconv.Thread
+	call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", domconv.Thread{Title: "协作", AgentIDs: []string{agents.Items[0].ID, agents.Items[1].ID}, CoordinatorID: agents.Items[1].ID}, &thread, 0, 200)
 
 	// A single explicit recipient produces one writable step.
-	var single w.Run
-	postRun := func(input w.RunInput, out any) {
+	var single domexec.Run
+	postRun := func(input domexec.RunInput, out any) {
 		t.Helper()
 		b, err := json.Marshal(input)
 		if err != nil {
@@ -94,7 +97,7 @@ func TestDynamicDispatchWithoutPresetWorkflow(t *testing.T) {
 		}
 		req := httptest.NewRequest("POST", "http://local.test/api/v1/threads/"+thread.ID+"/runs", bytes.NewReader(b))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Idempotency-Key", "dynamic-dispatch-"+w.NewID())
+		req.Header.Set("Idempotency-Key", "dynamic-dispatch-"+domid.NewID())
 		req.AddCookie(cookie)
 		req.Header.Set("X-CSRF-Token", csrf)
 		rw := httptest.NewRecorder()
@@ -108,7 +111,7 @@ func TestDynamicDispatchWithoutPresetWorkflow(t *testing.T) {
 			}
 		}
 	}
-	postRun(w.RunInput{Message: "@" + agents.Items[0].Handle + " 修复 Add 并运行测试", ResearchScope: "given_sources"}, &single)
+	postRun(domexec.RunInput{Message: "@" + agents.Items[0].Handle + " 修复 Add 并运行测试", ResearchScope: "given_sources"}, &single)
 	if len(single.Input.Targets) != 1 || single.Input.Targets[0] != agents.Items[0].ID {
 		t.Fatalf("explicit recipient was not resolved deterministically: %+v", single.Input)
 	}
@@ -130,10 +133,10 @@ func TestDynamicDispatchWithoutPresetWorkflow(t *testing.T) {
 
 	// Two explicit recipients fan out to two independent read-only steps on a
 	// second conversation (one active run per conversation).
-	var secondThread w.Thread
-	call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", w.Thread{Title: "并行", AgentIDs: []string{agents.Items[0].ID, agents.Items[1].ID}, CoordinatorID: agents.Items[1].ID}, &secondThread, 0, 200)
-	var parallel w.Run
-	postParallel := func(input w.RunInput, out any) {
+	var secondThread domconv.Thread
+	call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", domconv.Thread{Title: "并行", AgentIDs: []string{agents.Items[0].ID, agents.Items[1].ID}, CoordinatorID: agents.Items[1].ID}, &secondThread, 0, 200)
+	var parallel domexec.Run
+	postParallel := func(input domexec.RunInput, out any) {
 		t.Helper()
 		b, err := json.Marshal(input)
 		if err != nil {
@@ -141,7 +144,7 @@ func TestDynamicDispatchWithoutPresetWorkflow(t *testing.T) {
 		}
 		req := httptest.NewRequest("POST", "http://local.test/api/v1/threads/"+secondThread.ID+"/runs", bytes.NewReader(b))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Idempotency-Key", "dynamic-dispatch-"+w.NewID())
+		req.Header.Set("Idempotency-Key", "dynamic-dispatch-"+domid.NewID())
 		req.AddCookie(cookie)
 		req.Header.Set("X-CSRF-Token", csrf)
 		rw := httptest.NewRecorder()
@@ -155,7 +158,7 @@ func TestDynamicDispatchWithoutPresetWorkflow(t *testing.T) {
 			}
 		}
 	}
-	postParallel(w.RunInput{Message: "@" + agents.Items[0].Handle + " @" + agents.Items[1].Handle + " 各自评估", ResearchScope: "given_sources"}, &parallel)
+	postParallel(domexec.RunInput{Message: "@" + agents.Items[0].Handle + " @" + agents.Items[1].Handle + " 各自评估", ResearchScope: "given_sources"}, &parallel)
 	var parallelView RunView
 	call("GET", "/api/v1/runs/"+parallel.ID, nil, &parallelView, 0, 200)
 	if len(parallelView.Steps) != 2 {
@@ -166,7 +169,7 @@ func TestDynamicDispatchWithoutPresetWorkflow(t *testing.T) {
 			t.Fatalf("parallel blind step = %+v", step)
 		}
 	}
-	if !slices.ContainsFunc(agents.Items, func(a w.Agent) bool { return a.ID == parallelView.Steps[0].AgentID }) {
+	if !slices.ContainsFunc(agents.Items, func(a domws.Agent) bool { return a.ID == parallelView.Steps[0].AgentID }) {
 		t.Fatalf("unknown step member: %+v", parallelView.Steps[0])
 	}
 }

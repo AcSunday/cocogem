@@ -5,12 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestAnalyzeCSVUsesImmutableCaptureAndPublishesVersionedResults(t *testing.T) {
@@ -19,27 +20,27 @@ func TestAnalyzeCSVUsesImmutableCaptureAndPublishesVersionedResults(t *testing.T
 	raw := []byte("name,amount\nalpha,2\nbeta,4\nmissing,\ninvalid,nope\n")
 	digest := sha256.Sum256(raw)
 	originalDigest := hex.EncodeToString(digest[:])
-	run := w.Run{
+	run := domexec.Run{
 		ID: "csv-analysis-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID,
 		TaskID: created.Task.ID, TaskRevision: created.Task.CurrentRevision,
-		CoordinatorID: "owner", Status: "running", CreatedAt: w.Now(),
+		CoordinatorID: "owner", Status: "running", CreatedAt: domid.Now(),
 	}
-	step := w.Step{ID: "csv-analysis-step", RunID: run.ID, AgentID: "owner", Role: "responder", Status: "running"}
-	source := w.Source{
+	step := domexec.Step{ID: "csv-analysis-step", RunID: run.ID, AgentID: "owner", Role: "responder", Status: "running"}
+	source := domconv.Source{
 		ID: "csv-analysis-source", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RunID: run.ID,
 		Kind: "csv", Path: "/a/path/that/does/not/exist.csv", OriginalContent: base64.StdEncoding.EncodeToString(raw),
 		OriginalDigest: originalDigest, SHA256: originalDigest, ParseStatus: "parsed", ParseQuality: "complete",
 		ParserVersion: "csv-v1", SourceLocator: "row:N; column:M", CaptureStepID: step.ID,
-		Visibility: "project", CapturedAt: w.Now(),
+		Visibility: "project", CapturedAt: domid.Now(),
 	}
-	session := w.ExecutionSession{
+	session := domexec.ExecutionSession{
 		ID: "csv-analysis-session", TaskID: created.Task.ID, MemberID: "owner", VisibilityEpoch: 1, Status: "fresh_only",
-		ExposedRefs: []string{}, CreatedAt: w.Now(), UpdatedAt: w.Now(),
+		ExposedRefs: []string{}, CreatedAt: domid.Now(), UpdatedAt: domid.Now(),
 	}
 	session.ExposureDigest = exposureRefsDigest(session.ExposedRefs)
-	attempt := w.Attempt{
+	attempt := domexec.Attempt{
 		ID: "csv-analysis-attempt", RunID: run.ID, StepID: step.ID, Number: 1,
-		Status: "running", ExecutionSessionRef: session.ID, StartedAt: w.Now(),
+		Status: "running", ExecutionSessionRef: session.ID, StartedAt: domid.Now(),
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.InsertRun(run, "csv-analysis-run-key", "csv-analysis-run-digest"); err != nil {
@@ -122,7 +123,7 @@ func TestAnalyzeCSVUsesImmutableCaptureAndPublishesVersionedResults(t *testing.T
 		t.Fatal(err)
 	}
 
-	otherThread := w.Thread{ID: "csv-other-thread", WorkspaceID: th.WorkspaceID, CoordinatorID: "owner", Revision: 1, UpdatedAt: w.Now()}
+	otherThread := domconv.Thread{ID: "csv-other-thread", WorkspaceID: th.WorkspaceID, CoordinatorID: "owner", Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveThread(otherThread) }); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +134,7 @@ func TestAnalyzeCSVUsesImmutableCaptureAndPublishesVersionedResults(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherRun := w.Run{ID: "csv-other-run", WorkspaceID: th.WorkspaceID, ThreadID: otherThread.ID, TaskID: other.Task.ID, TaskRevision: 1, Status: "succeeded", CreatedAt: w.Now()}
+	otherRun := domexec.Run{ID: "csv-other-run", WorkspaceID: th.WorkspaceID, ThreadID: otherThread.ID, TaskID: other.Task.ID, TaskRevision: 1, Status: "succeeded", CreatedAt: domid.Now()}
 	privateSource := source
 	privateSource.ID = "csv-private-other-scope"
 	privateSource.RunID = otherRun.ID

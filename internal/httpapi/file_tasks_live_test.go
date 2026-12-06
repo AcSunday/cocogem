@@ -19,15 +19,19 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// This opt-in journey uses the user's configured CLI/provider and real files.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// This opt-in journey uses the user's configured CLI/provider and real files.
 func TestLiveGeneralFileTasks(t *testing.T) {
 	if os.Getenv("COCOGEM_CHECK_LIVE_FILE_TASKS") != "1" {
 		t.Skip("set COCOGEM_CHECK_LIVE_FILE_TASKS=1 for real provider file acceptance")
@@ -66,28 +70,26 @@ func liveFileTask(t *testing.T, cli string) {
 	}
 	defer func() { cancel(); engine.Wait() }()
 	api := newDeliveryAPI(t, area, db, engine)
-	var workspace w.Workspace
+	var workspace domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "真实文件任务", Root: root}, nil, 200, &workspace)
-	setGlobalMode(t, api, w.ExecutionFullAccess)
-	var members Page[w.Agent]
+	setGlobalMode(t, api, domperm.ExecutionFullAccess)
+	var members Page[domws.Agent]
 	api.call("GET", "/api/v1/workspaces/"+workspace.ID+"/agents", nil, nil, 200, &members)
 	author := members.Items[0]
 	author.Executor = cli
 	author.Model = "default"
-	author.Tools = tools.AllNames
 	api.call("PATCH", "/api/v1/agents/"+author.ID, author, map[string]string{"If-Match": fmt.Sprint(author.Revision)}, 200, &author)
 	ids := []string{author.ID}
 	coordinatorID := author.ID
 	if coordinatorCLI != "" {
 		coordinator := members.Items[1]
 		coordinator.Executor = coordinatorCLI
-		coordinator.Tools = tools.AllNames
 		api.call("PATCH", "/api/v1/agents/"+coordinator.ID, coordinator, map[string]string{"If-Match": fmt.Sprint(coordinator.Revision)}, 200, &coordinator)
 		ids = append(ids, coordinator.ID)
 		coordinatorID = coordinator.ID
 	}
-	var thread w.Thread
-	api.call("POST", "/api/v1/workspaces/"+workspace.ID+"/threads", w.Thread{Title: "文件交付验收", AgentIDs: ids, CoordinatorID: coordinatorID}, nil, 200, &thread)
+	var thread domconv.Thread
+	api.call("POST", "/api/v1/workspaces/"+workspace.ID+"/threads", domconv.Thread{Title: "文件交付验收", AgentIDs: ids, CoordinatorID: coordinatorID}, nil, 200, &thread)
 	paper := os.Getenv("COCOGEM_FILE_TASK_PAPER")
 	if paper != "" {
 		data, err := os.ReadFile(paper)
@@ -203,7 +205,7 @@ func liveFileTask(t *testing.T, cli string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var uploaded w.SourceImport
+	var uploaded domconv.SourceImport
 	err = json.NewDecoder(response.Body).Decode(&uploaded)
 	response.Body.Close()
 	if err != nil || response.StatusCode != http.StatusCreated {
@@ -228,11 +230,11 @@ type downloadedFile struct {
 	data []byte
 }
 
-func liveSubmitFileTask(t *testing.T, api *deliveryAPI, thread w.Thread, prompt, key string, sourceIDs ...string) []downloadedFile {
+func liveSubmitFileTask(t *testing.T, api *deliveryAPI, thread domconv.Thread, prompt, key string, sourceIDs ...string) []downloadedFile {
 	t.Helper()
-	in := w.RunInput{Message: prompt, Targets: []string{thread.CoordinatorID}, ResearchScope: "auto"}
+	in := domexec.RunInput{Message: prompt, Targets: []string{thread.CoordinatorID}, ResearchScope: "auto"}
 	in.SourceIDs = sourceIDs
-	var run w.Run
+	var run domexec.Run
 	api.call("POST", "/api/v1/threads/"+thread.ID+"/runs", in, map[string]string{"Idempotency-Key": "live-file-acceptance-" + key}, 202, &run)
 	deadline := time.NewTimer(30 * time.Minute)
 	defer deadline.Stop()
@@ -246,7 +248,7 @@ func liveSubmitFileTask(t *testing.T, api *deliveryAPI, thread w.Thread, prompt,
 		}
 		var view RunView
 		api.call("GET", "/api/v1/runs/"+run.ID, nil, nil, 200, &view)
-		if !w.Terminal(view.Run.Status) {
+		if !domexec.Terminal(view.Run.Status) {
 			continue
 		}
 		if view.Run.Status != "succeeded" {
@@ -259,7 +261,7 @@ func liveSubmitFileTask(t *testing.T, api *deliveryAPI, thread w.Thread, prompt,
 			}
 			t.Fatalf("real task status=%s error=%s", view.Run.Status, view.Run.Error)
 		}
-		var artifacts Page[w.Artifact]
+		var artifacts Page[domconv.Artifact]
 		api.call("GET", "/api/v1/threads/"+thread.ID+"/artifacts", nil, nil, 200, &artifacts)
 		out := []downloadedFile{}
 		for _, artifact := range artifacts.Items {

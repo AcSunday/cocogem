@@ -6,6 +6,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	"github.com/AcSunday/cocogem/internal/tools"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,10 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 const defaultFetchWindow = 30 * time.Second
@@ -271,7 +270,7 @@ func (m *Manager) SnapshotIncrementalDiff(ctx context.Context, dir, prevOID, cur
 // CandidateDiffStat returns the bounded `git diff --stat` between a candidate's
 // base revision and its current working tree snapshot.
 func (m *Manager) CandidateDiffStat(ctx context.Context, executionID string) (string, error) {
-	var candidate w.WorkspaceExecution
+	var candidate domexec.WorkspaceExecution
 	if err := m.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		candidate, err = tx.Execution(executionID)
@@ -302,7 +301,7 @@ func (m *Manager) CandidateDiffStat(ctx context.Context, executionID string) (st
 // formal commit before push) or appends a new independent commit on top of the
 // pushed branch HEAD (rework after push). Zero net changes never create a branch.
 func (m *Manager) CommitPRCandidate(ctx context.Context, executionID, taskID, commitMessage string, alreadyPushed bool) (CommitPRResult, error) {
-	var candidate w.WorkspaceExecution
+	var candidate domexec.WorkspaceExecution
 	if err := m.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		candidate, err = tx.Execution(executionID)
@@ -493,7 +492,7 @@ func (m *Manager) PushBranch(ctx context.Context, canonicalRoot, workDir, branch
 // When requireClean is true (mark_complete_only), any uncommitted change inside
 // the worktree prevents deletion so unpushed/unsaved work is never lost.
 func (m *Manager) CleanupPRWorktree(ctx context.Context, executionID, canonicalRoot, branchName string, requireClean, deleteLocalBranch bool) (cleanedWorktree bool, deletedBranch bool, err error) {
-	var candidate w.WorkspaceExecution
+	var candidate domexec.WorkspaceExecution
 	if executionID != "" {
 		if readErr := m.store.Read(ctx, func(tx *store.Tx) error {
 			var getErr error

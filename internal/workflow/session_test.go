@@ -7,10 +7,14 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 type sessionChecker struct {
@@ -26,7 +30,7 @@ func (c sessionChecker) InspectExecutionConnection(context.Context, string, stri
 	return c.connection, nil
 }
 
-func attachSessionTask(t *testing.T, db *store.Store, run *w.Run) project.TaskView {
+func attachSessionTask(t *testing.T, db *store.Store, run *domexec.Run) project.TaskView {
 	t.Helper()
 	service := project.New(db)
 	created, err := service.CreateTask(t.Context(), project.CreateTaskInput{
@@ -93,8 +97,8 @@ func TestAttemptRecordsFreshSessionFingerprintAndExposure(t *testing.T) {
 	if attempt.ExecutionSessionRef == "" || attempt.SessionFingerprint == "" || attempt.SessionMode != "fresh" {
 		t.Fatalf("attempt session identity = %+v", attempt)
 	}
-	var session w.ExecutionSession
-	var steps []w.Step
+	var session domexec.ExecutionSession
+	var steps []domexec.Step
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		session, err = tx.Session(attempt.ExecutionSessionRef)
@@ -173,22 +177,22 @@ func TestTaskColdStartAcrossThreadMemberAndCLI(t *testing.T) {
 	firstCancel()
 	firstWait()
 	firstAttempt := loadAttempts(t, db, run.ID)[0]
-	firstEvidence := w.Source{ID: "first-work-evidence", WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "file", Content: "durable work evidence"}
+	firstEvidence := domconv.Source{ID: "first-work-evidence", WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "file", Content: "durable work evidence"}
 	newMember := run.Agents[0]
 	newMember.ID = "codex-member"
 	newMember.Handle = "codex-member"
 	newMember.Aliases = nil
 	newMember.Executor = "codex"
-	newThread := w.Thread{ID: "cold-start-thread", WorkspaceID: run.WorkspaceID, TaskID: run.TaskID, AgentIDs: []string{newMember.ID}, CoordinatorID: newMember.ID, Internal: true, Revision: 1, UpdatedAt: w.Now()}
+	newThread := domconv.Thread{ID: "cold-start-thread", WorkspaceID: run.WorkspaceID, TaskID: run.TaskID, AgentIDs: []string{newMember.ID}, CoordinatorID: newMember.ID, Internal: true, Revision: 1, UpdatedAt: domid.Now()}
 	second := run
 	second.ID = "cold-start-run"
 	second.ThreadID = newThread.ID
 	second.Status = "queued"
-	second.CreatedAt = w.Now()
+	second.CreatedAt = domid.Now()
 	second.StartedAt = ""
 	second.FinishedAt = ""
-	second.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
-	second.Agents = []w.Agent{newMember}
+	second.Delivery = &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}
+	second.Agents = []domws.Agent{newMember}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveSource(firstEvidence); err != nil {
 			return err
@@ -211,7 +215,7 @@ func TestTaskColdStartAcrossThreadMemberAndCLI(t *testing.T) {
 		if err := tx.InsertRun(second, "cold-start-key", "cold-start-hash"); err != nil {
 			return err
 		}
-		return tx.SaveStep(w.Step{ID: "cold-start-step", RunID: second.ID, AgentID: newMember.ID, AgentName: newMember.DisplayName, Role: "responder", Instruction: "continue from the exact work record", Status: "pending"})
+		return tx.SaveStep(domexec.Step{ID: "cold-start-step", RunID: second.ID, AgentID: newMember.ID, AgentName: newMember.DisplayName, Role: "responder", Instruction: "continue from the exact work record", Status: "pending"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +277,7 @@ func TestPermissionEpochChangeInvalidatesResumableSession(t *testing.T) {
 	attachSessionTask(t, db, &run)
 	adapter := agent.AdapterInfo{ID: "claude", Installed: true, Supported: true, Version: "2.1.0", Program: "/usr/local/bin/claude", Identity: "cli-v1", Adapter: "claude-stream-json", Capabilities: []string{"session_resume_ack=supported"}}
 	connection := agent.ConnectionInfo{ResolvedModel: "claude-actual", Identity: "provider-account-v1"}
-	steps := []w.Step{{ID: "session-step", RunID: run.ID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "responder", Status: "running"}}
+	steps := []domexec.Step{{ID: "session-step", RunID: run.ID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "responder", Status: "running"}}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		for _, step := range steps {
 			if err := tx.SaveStep(step); err != nil {
@@ -284,9 +288,9 @@ func TestPermissionEpochChangeInvalidatesResumableSession(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	run.EffectiveExecutionMode = w.ExecutionFullAccess
-	run.RequestedExecutionMode = w.ExecutionFullAccess
-	var live w.Settings
+	run.EffectiveExecutionMode = domperm.ExecutionFullAccess
+	run.RequestedExecutionMode = domperm.ExecutionFullAccess
+	var live domws.Settings
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		live, err = tx.Settings()
@@ -295,17 +299,17 @@ func TestPermissionEpochChangeInvalidatesResumableSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	run.PermissionEpoch = live.PermissionEpoch
-	first := w.ExecutionSession{
+	first := domexec.ExecutionSession{
 		ID: "old-session", TaskID: run.TaskID, MemberID: run.Agents[0].ID, Role: steps[0].Role,
 		Fingerprint: "fingerprint-v1", VisibilityEpoch: live.PermissionEpoch, Status: "active",
 		Acknowledgement: "resume_acknowledged", NativeSessionID: "native-old",
-		CreatedAt: w.Now(), UpdatedAt: w.Now(),
+		CreatedAt: domid.Now(), UpdatedAt: domid.Now(),
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveSession(first) }); err != nil {
 		t.Fatal(err)
 	}
-	base := sessionInput{run: run, step: steps[0], member: run.Agents[0], adapter: adapter, connection: connection, attempt: w.Attempt{ID: "a1", RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "running", StartedAt: w.Now()}}
-	var before, after w.ExecutionSession
+	base := sessionInput{run: run, step: steps[0], member: run.Agents[0], adapter: adapter, connection: connection, attempt: domexec.Attempt{ID: "a1", RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "running", StartedAt: domid.Now()}}
+	var before, after domexec.ExecutionSession
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		before, err = prepareExecutionSession(tx, base)
@@ -319,12 +323,12 @@ func TestPermissionEpochChangeInvalidatesResumableSession(t *testing.T) {
 	// Permission tightened and later restored: the live epoch is now 5.
 	tightened := base
 	tightened.run.PermissionEpoch = live.PermissionEpoch + 1
-	tightened.run.EffectiveExecutionMode = w.ExecutionWorkspaceAutonomous
-	tightened.run.RequestedExecutionMode = w.ExecutionWorkspaceAutonomous
+	tightened.run.EffectiveExecutionMode = domperm.ExecutionWorkspaceAutonomous
+	tightened.run.RequestedExecutionMode = domperm.ExecutionWorkspaceAutonomous
 	restored := base
 	restored.run.PermissionEpoch = live.PermissionEpoch + 2
-	restored.run.EffectiveExecutionMode = w.ExecutionFullAccess
-	restored.run.RequestedExecutionMode = w.ExecutionFullAccess
+	restored.run.EffectiveExecutionMode = domperm.ExecutionFullAccess
+	restored.run.RequestedExecutionMode = domperm.ExecutionFullAccess
 	for _, input := range []sessionInput{tightened, restored} {
 		if err := db.Read(t.Context(), func(tx *store.Tx) error {
 			var err error

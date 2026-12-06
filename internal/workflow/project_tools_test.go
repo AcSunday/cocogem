@@ -9,9 +9,11 @@ import (
 	"slices"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func TestAnalyzeCSVProjectToolUsesHostBoundAttempt(t *testing.T) {
@@ -22,7 +24,7 @@ func TestAnalyzeCSVProjectToolUsesHostBoundAttempt(t *testing.T) {
 	defer db.Close()
 	run := seedCustomRun(t, db, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "analyze the captured CSV"}})
 	created := attachSessionTask(t, db, &run)
-	var step w.Step
+	var step domexec.Step
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		steps, err := tx.Steps(run.ID)
 		if err == nil && len(steps) == 1 {
@@ -49,15 +51,15 @@ func TestAnalyzeCSVProjectToolUsesHostBoundAttempt(t *testing.T) {
 	raw := []byte("name,amount\nalpha,2\nbeta,6\n")
 	digest := sha256.Sum256(raw)
 	hash := hex.EncodeToString(digest[:])
-	source := w.Source{
+	source := domconv.Source{
 		ID: "workflow-csv-source", WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID,
 		Kind: "csv", OriginalContent: base64.StdEncoding.EncodeToString(raw), OriginalDigest: hash, SHA256: hash,
 		ParseStatus: "parsed", ParserVersion: "csv-v1", SourceLocator: "row:N; column:M",
-		CaptureStepID: step.ID, Visibility: "project", CapturedAt: w.Now(),
+		CaptureStepID: step.ID, Visibility: "project", CapturedAt: domid.Now(),
 	}
-	session := w.ExecutionSession{
+	session := domexec.ExecutionSession{
 		ID: "workflow-csv-session", TaskID: created.Task.ID, MemberID: step.AgentID, Status: "fresh_only",
-		VisibilityEpoch: 1, ExposedRefs: []string{}, CreatedAt: w.Now(), UpdatedAt: w.Now(),
+		VisibilityEpoch: 1, ExposedRefs: []string{}, CreatedAt: domid.Now(), UpdatedAt: domid.Now(),
 	}
 	emptyExposureDigest := sha256.Sum256([]byte(""))
 	session.ExposureDigest = hex.EncodeToString(emptyExposureDigest[:])
@@ -72,9 +74,9 @@ func TestAnalyzeCSVProjectToolUsesHostBoundAttempt(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	attempt := w.Attempt{
+	attempt := domexec.Attempt{
 		ID: "workflow-csv-attempt", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running",
-		ExecutionSessionRef: session.ID, StartedAt: w.Now(),
+		ExecutionSessionRef: session.ID, StartedAt: domid.Now(),
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveAttempt(attempt) }); err != nil {
 		t.Fatal(err)

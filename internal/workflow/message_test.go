@@ -2,30 +2,31 @@ package workflow
 
 import (
 	"encoding/json"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func newTestWriter(t *testing.T, s *store.Store, run w.Run) *messageWriter {
+func newTestWriter(t *testing.T, s *store.Store, run domexec.Run) *messageWriter {
 	t.Helper()
 	steps, err := loadSteps(t, s, run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	message := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "assistant", Status: "processing", ContentFormat: w.ContentFormatChunksV1, CreatedAt: w.Now()}
+	message := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "assistant", Status: "processing", ContentFormat: domid.ContentFormatChunksV1, CreatedAt: domid.Now()}
 	return newMessageWriter(s, t.Context(), time.Hour, run.ID, steps[0].ID, run.Agents[0].ID, "", message, 0, nil)
 }
 
-func storedChunkBytes(t *testing.T, s *store.Store, id string) (w.Message, int) {
+func storedChunkBytes(t *testing.T, s *store.Store, id string) (domconv.Message, int) {
 	t.Helper()
-	var message w.Message
+	var message domconv.Message
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		message, err = tx.Message(id)
@@ -47,11 +48,11 @@ func TestMessageWriterMetadataTracksCommittedChunksOnly(t *testing.T) {
 	writer := newTestWriter(t, s, run)
 	// One byte more than a chunk: the whole-chunk flush commits 8192 bytes,
 	// while the last byte stays pending and must not be claimed yet.
-	if err := writer.Append(strings.Repeat("x", w.MaxMessageChunkBytes+1)); err != nil {
+	if err := writer.Append(strings.Repeat("x", domid.MaxMessageChunkBytes+1)); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := writer.Snapshot()
-	if snapshot.ContentBytes != w.MaxMessageChunkBytes || len(snapshot.Content) != w.MaxMessageChunkBytes {
+	if snapshot.ContentBytes != domid.MaxMessageChunkBytes || len(snapshot.Content) != domid.MaxMessageChunkBytes {
 		t.Fatalf("snapshot claimed an uncommitted tail: bytes=%d preview=%d", snapshot.ContentBytes, len(snapshot.Content))
 	}
 	message, chunks := storedChunkBytes(t, s, snapshot.ID)
@@ -62,11 +63,11 @@ func TestMessageWriterMetadataTracksCommittedChunksOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	closed := writer.Snapshot()
-	if closed.ContentBytes != w.MaxMessageChunkBytes+1 {
+	if closed.ContentBytes != domid.MaxMessageChunkBytes+1 {
 		t.Fatalf("terminal snapshot lost the committed tail: %d", closed.ContentBytes)
 	}
 	message, chunks = storedChunkBytes(t, s, snapshot.ID)
-	if message.ContentBytes != w.MaxMessageChunkBytes+1 || chunks != w.MaxMessageChunkBytes+1 {
+	if message.ContentBytes != domid.MaxMessageChunkBytes+1 || chunks != domid.MaxMessageChunkBytes+1 {
 		t.Fatalf("terminal flush left gaps: metadata=%d chunks=%d", message.ContentBytes, chunks)
 	}
 	if err := writer.Close(); err != nil {
@@ -115,14 +116,14 @@ func TestMessageWriterRejectsInvalidUTF8AndStopsPreviewAtRuneBoundary(t *testing
 	if message.ContentBytes != len("valid")+len(text) {
 		t.Fatalf("content bytes lost bytes: %d", message.ContentBytes)
 	}
-	if !utf8.ValidString(message.Content) || len(message.Content) > w.MaxMessagePreviewBytes {
+	if !utf8.ValidString(message.Content) || len(message.Content) > domid.MaxMessagePreviewBytes {
 		t.Fatalf("preview is invalid or unbounded: %d", len(message.Content))
 	}
 	if !strings.HasPrefix("valid"+text, message.Content) {
 		t.Fatal("preview is not a prefix after a rune crossed the preview budget")
 	}
-	if len(message.Content) < w.MaxMessagePreviewBytes-utf8.UTFMax {
-		t.Fatalf("preview stopped too early at %d of %d", len(message.Content), w.MaxMessagePreviewBytes)
+	if len(message.Content) < domid.MaxMessagePreviewBytes-utf8.UTFMax {
+		t.Fatalf("preview stopped too early at %d of %d", len(message.Content), domid.MaxMessagePreviewBytes)
 	}
 }
 
@@ -138,12 +139,12 @@ func TestMessageWriterSnapshotActivityMatchesPersistedProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := "2000-01-01T00:00:00Z"
-	attempt := w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "running", StartedAt: old, LastProgress: old}
+	attempt := domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "running", StartedAt: old, LastProgress: old}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveAttempt(attempt) }); err != nil {
 		t.Fatal(err)
 	}
 	write := func(duplicate, real bool) {
-		message := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, AgentID: run.Agents[0].ID, Role: "assistant", Status: "processing", ContentFormat: w.ContentFormatChunksV1, CreatedAt: w.Now()}
+		message := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, AgentID: run.Agents[0].ID, Role: "assistant", Status: "processing", ContentFormat: domid.ContentFormatChunksV1, CreatedAt: domid.Now()}
 		writer := newMessageWriter(s, t.Context(), time.Hour, run.ID, steps[0].ID, run.Agents[0].ID, attempt.ID, message, 0, nil)
 		if duplicate {
 			if err := writer.AppendDuplicate("quiet text"); err != nil {
@@ -188,7 +189,7 @@ func TestMessageWriterSnapshotActivityMatchesPersistedProgress(t *testing.T) {
 		return *activity, true
 	}
 	progress := func() string {
-		var stored w.Attempt
+		var stored domexec.Attempt
 		if err := s.Read(t.Context(), func(tx *store.Tx) error {
 			var err error
 			stored, err = tx.Attempt(attempt.ID)

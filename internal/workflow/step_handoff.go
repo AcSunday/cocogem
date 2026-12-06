@@ -1,21 +1,22 @@
 package workflow
 
 import (
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// prepareStepHandoff freezes the exact upstream inputs a dependent step may
+	// read. The planning root remains a scheduling dependency only.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 )
 
-// prepareStepHandoff freezes the exact upstream inputs a dependent step may
-// read. The planning root remains a scheduling dependency only.
 func prepareStepHandoff(
 	tx *store.Tx,
-	run w.Run,
-	step w.Step,
+	run domexec.Run,
+	step domexec.Step,
 	agentID string,
-	all []w.Message,
-	sourceSnapshot []w.Source,
+	all []domconv.Message,
+	sourceSnapshot []domconv.Source,
 ) (Handoff, error) {
 	if len(step.DependsOn) == 0 && len(step.ContextRefs) == 0 {
 		return Handoff{}, nil
@@ -27,7 +28,7 @@ func prepareStepHandoff(
 	// The task-promotion step is a scheduling dependency only. Its message and
 	// artifacts are withheld from the handoff.
 	planningRoot := run.TaskPromotionStepID
-	dependentArtifacts := []w.Artifact{}
+	dependentArtifacts := []domconv.Artifact{}
 	for _, artifact := range artifacts {
 		if artifact.RunID != run.ID || artifact.StepID == planningRoot || artifact.StepID == run.TaskPromotionStepID || !slices.Contains(step.DependsOn, artifact.StepID) {
 			continue
@@ -40,7 +41,7 @@ func prepareStepHandoff(
 	}
 	messages := all
 	if planningRoot != "" {
-		messages = slices.DeleteFunc(slices.Clone(all), func(m w.Message) bool { return m.StepID == planningRoot || m.StepID == run.TaskPromotionStepID })
+		messages = slices.DeleteFunc(slices.Clone(all), func(m domconv.Message) bool { return m.StepID == planningRoot || m.StepID == run.TaskPromotionStepID })
 	}
 	handoff := prepareHandoff(step, run.Input.Message, messages, dependentArtifacts, sourceSnapshot)
 	if err := addReferencedInputs(tx, step, run.ThreadID, &handoff); err != nil {

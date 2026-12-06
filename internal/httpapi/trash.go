@@ -8,12 +8,16 @@ import (
 	"slices"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// errRunActive keeps deletion from racing a queued or running collaboration.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// errRunActive keeps deletion from racing a queued or running collaboration.
 var errRunActive = &RequestError{409, "run_active", "有协作正在进行，请先停止再删除"}
 
 // errOwnedProcess keeps a recorded child's ownership evidence until it is settled.
@@ -48,7 +52,7 @@ func (s *Server) deleteThread(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(active, func(run w.Run) bool { return run.ThreadID == id }) {
+		if slices.ContainsFunc(active, func(run domexec.Run) bool { return run.ThreadID == id }) {
 			return errRunActive
 		}
 		settings, err := tx.Settings()
@@ -57,7 +61,7 @@ func (s *Server) deleteThread(rw http.ResponseWriter, r *http.Request) {
 		}
 		now := time.Now().UTC()
 		thread.DeletedAt = now.Format(time.RFC3339Nano)
-		thread.PurgeAt = now.AddDate(0, 0, w.EffectiveRetentionDays(settings.RetentionDays)).Format(time.RFC3339Nano)
+		thread.PurgeAt = now.AddDate(0, 0, domws.EffectiveRetentionDays(settings.RetentionDays)).Format(time.RFC3339Nano)
 		thread.Revision++
 		// Moving a conversation to the trash ends its execution authorization but
 		// keeps unapplied candidate worktrees and the IO area frozen on disk, so a
@@ -103,7 +107,7 @@ func (s *Server) trash(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) restoreThread(rw http.ResponseWriter, r *http.Request) {
-	var restored w.Thread
+	var restored domconv.Thread
 	err := s.store.Write(r.Context(), func(tx *store.Tx) error {
 		thread, err := tx.ThreadAny(r.PathValue("id"))
 		if err != nil {
@@ -120,7 +124,7 @@ func (s *Server) restoreThread(rw http.ResponseWriter, r *http.Request) {
 		}
 		thread.DeletedAt, thread.PurgeAt = "", ""
 		thread.Revision++
-		thread.UpdatedAt = w.Now()
+		thread.UpdatedAt = domid.Now()
 		restored = thread
 		return tx.SaveThread(thread)
 	})
@@ -130,7 +134,7 @@ func (s *Server) restoreThread(rw http.ResponseWriter, r *http.Request) {
 func (s *Server) permanentDeleteThread(rw http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var (
-		candidates []w.WorkspaceExecution
+		candidates []domexec.WorkspaceExecution
 		ioScopes   []string
 		roots      []string
 	)
@@ -163,7 +167,7 @@ func (s *Server) permanentDeleteThread(rw http.ResponseWriter, r *http.Request) 
 	respond(rw, r, DeleteReply{ID: id}, err)
 }
 
-func captureThreadCleanup(tx *store.Tx, thread w.Thread) ([]w.WorkspaceExecution, []string, []string, error) {
+func captureThreadCleanup(tx *store.Tx, thread domconv.Thread) ([]domexec.WorkspaceExecution, []string, []string, error) {
 	items, err := tx.ThreadExecutions(thread.ID)
 	if err != nil {
 		return nil, nil, nil, err
@@ -226,15 +230,15 @@ func (s *Server) PurgeExpiredThreads(ctx context.Context) (int, error) {
 	cutoff := time.Now().UTC()
 	// Owned child processes are checked outside the serialized store
 	// transactions; the final transaction rechecks active runs and visibility.
-	var expired []w.Thread
+	var expired []domconv.Thread
 	if err := s.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
-		expired, err = tx.ExpiredThreads(w.Now())
+		expired, err = tx.ExpiredThreads(domid.Now())
 		return err
 	}); err != nil {
 		return 0, err
 	}
-	candidates := make([]w.Thread, 0, len(expired))
+	candidates := make([]domconv.Thread, 0, len(expired))
 	for _, thread := range expired {
 		if s.engine != nil {
 			live, err := s.engine.OwnedProcessAlive(ctx, thread.ID)
@@ -249,7 +253,7 @@ func (s *Server) PurgeExpiredThreads(ctx context.Context) (int, error) {
 	}
 	type purgedCleanup struct {
 		threadID   string
-		candidates []w.WorkspaceExecution
+		candidates []domexec.WorkspaceExecution
 		ioScopes   []string
 		roots      []string
 	}

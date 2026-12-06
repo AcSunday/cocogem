@@ -3,19 +3,21 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	"testing"
 )
 
 func TestThreadMessagesKeepAttemptModelAndBackfillLegacyRequestedModel(t *testing.T) {
 	server, db, cookie, _ := pagingServer(t, workflow.DefaultLimits())
-	ws := w.Workspace{ID: w.NewID(), Name: "models", Revision: 1}
-	thread := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, Title: "models", Revision: 1, UpdatedAt: w.Now()}
-	member := w.Agent{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: "研究成员", Handle: "researcher", Model: "historical-model", Revision: 1}
-	run := w.Run{ID: w.NewID(), WorkspaceID: ws.ID, ThreadID: thread.ID, Status: "succeeded", CreatedAt: w.Now(), Agents: []w.Agent{member}}
+	ws := domws.Workspace{ID: domid.NewID(), Name: "models", Revision: 1}
+	thread := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, Title: "models", Revision: 1, UpdatedAt: domid.Now()}
+	member := domws.Agent{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: "研究成员", Handle: "researcher", Model: "historical-model", Revision: 1}
+	run := domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, ThreadID: thread.ID, Status: "succeeded", CreatedAt: domid.Now(), Agents: []domws.Agent{member}}
 	if err := db.Write(context.Background(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -23,24 +25,24 @@ func TestThreadMessagesKeepAttemptModelAndBackfillLegacyRequestedModel(t *testin
 		if err := tx.SaveThread(thread); err != nil {
 			return err
 		}
-		return tx.InsertRun(run, w.NewID(), "hash")
+		return tx.InsertRun(run, domid.NewID(), "hash")
 	}); err != nil {
 		t.Fatal(err)
 	}
-	stepID := w.NewID()
-	save := func(message w.Message) {
-		message.ID, message.ThreadID, message.RunID, message.StepID = w.NewID(), thread.ID, run.ID, stepID
-		message.Status, message.CreatedAt = "completed", w.Now()
+	stepID := domid.NewID()
+	save := func(message domconv.Message) {
+		message.ID, message.ThreadID, message.RunID, message.StepID = domid.NewID(), thread.ID, run.ID, stepID
+		message.Status, message.CreatedAt = "completed", domid.Now()
 		if err := db.Write(context.Background(), func(tx *store.Tx) error { return tx.SaveMessage(message) }); err != nil {
 			t.Fatal(err)
 		}
 	}
-	attemptID := w.NewID()
-	save(w.Message{AttemptID: attemptID, AgentID: member.ID, AgentName: member.DisplayName, Role: "assistant", Model: "requested", ResolvedModel: "resolved", Content: "snapshot"})
-	save(w.Message{AgentID: member.ID, AgentName: member.DisplayName, Role: "assistant", Content: "legacy-first-attempt"})
-	save(w.Message{AgentID: member.ID, AgentName: member.DisplayName, Role: "assistant", Content: "legacy-retry"})
-	save(w.Message{AgentID: member.ID, AgentName: member.DisplayName, Role: "user", Content: "user-question"})
-	save(w.Message{AgentID: w.NewID(), AgentName: "unknown", Role: "assistant", Content: "unknown-member"})
+	attemptID := domid.NewID()
+	save(domconv.Message{AttemptID: attemptID, AgentID: member.ID, AgentName: member.DisplayName, Role: "assistant", Model: "requested", ResolvedModel: "resolved", Content: "snapshot"})
+	save(domconv.Message{AgentID: member.ID, AgentName: member.DisplayName, Role: "assistant", Content: "legacy-first-attempt"})
+	save(domconv.Message{AgentID: member.ID, AgentName: member.DisplayName, Role: "assistant", Content: "legacy-retry"})
+	save(domconv.Message{AgentID: member.ID, AgentName: member.DisplayName, Role: "user", Content: "user-question"})
+	save(domconv.Message{AgentID: domid.NewID(), AgentName: "unknown", Role: "assistant", Content: "unknown-member"})
 
 	rw := authCall(server, "GET", "/api/v1/threads/"+thread.ID, nil, cookie, "")
 	if rw.Code != 200 {
@@ -51,7 +53,7 @@ func TestThreadMessagesKeepAttemptModelAndBackfillLegacyRequestedModel(t *testin
 	if err := json.Unmarshal(rw.Body.Bytes(), &view); err != nil {
 		t.Fatal(err)
 	}
-	byContent := map[string]w.Message{}
+	byContent := map[string]domconv.Message{}
 	for _, message := range view.Messages.Items {
 		byContent[message.Content] = message
 	}

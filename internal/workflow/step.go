@@ -8,17 +8,19 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/nativecli"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
-func (e *Engine) executeStep(ctx context.Context, run w.Run, step w.Step, history, all []w.Message, sourceSnapshot []w.Source) w.Step {
+func (e *Engine) executeStep(ctx context.Context, run domexec.Run, step domexec.Step, history, all []domconv.Message, sourceSnapshot []domconv.Source) domexec.Step {
 	return e.executeStepWith(ctx, run, step, history, all, sourceSnapshot, nil)
 }
 
-func (e *Engine) executeStepWith(ctx context.Context, run w.Run, step w.Step, history, all []w.Message, sourceSnapshot []w.Source, checkpoint *checkpointState) w.Step {
+func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step domexec.Step, history, all []domconv.Message, sourceSnapshot []domconv.Source, checkpoint *checkpointState) domexec.Step {
 	prep := e.prepareStepAttempt(ctx, run, step, history, all, sourceSnapshot)
 	if prep.stopped {
 		return prep.step
@@ -305,8 +307,8 @@ func shouldAutoSealResumeError(err error) bool {
 	return false
 }
 
-func (e *Engine) sealAndResetFreshAttempt(ctx context.Context, run w.Run, step w.Step, a w.Agent, adapter agent.AdapterInfo, connection agent.ConnectionInfo, sourceSnapshot []w.Source, attemptID, fallbackSessionID string) (w.Attempt, string, error) {
-	var updated w.Attempt
+func (e *Engine) sealAndResetFreshAttempt(ctx context.Context, run domexec.Run, step domexec.Step, a domws.Agent, adapter agent.AdapterInfo, connection agent.ConnectionInfo, sourceSnapshot []domconv.Source, attemptID, fallbackSessionID string) (domexec.Attempt, string, error) {
+	var updated domexec.Attempt
 	var retiredNativeSession string
 	err := e.Store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
 		current, err := tx.Attempt(attemptID)

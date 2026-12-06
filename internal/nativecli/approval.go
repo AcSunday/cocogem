@@ -13,11 +13,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	"github.com/AcSunday/cocogem/internal/security/sandbox"
 	"github.com/AcSunday/cocogem/internal/security/shellast"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // nativeApprover sits between a CLI-owned tool call and the host's durable
@@ -109,7 +109,7 @@ func (a *nativeApprover) authorize(ctx context.Context, callID, name string, inp
 		}
 		request := model.NativePermissionRequest{
 			CallID: callID, Name: name, Input: append(json.RawMessage{}, input...), Resource: firstRoot(a.roots),
-			Reason: reason, Origin: w.OriginNative, Adapter: a.adapter, Action: action,
+			Reason: reason, Origin: domperm.OriginNative, Adapter: a.adapter, Action: action,
 		}
 		_ = a.pendingEvent(request, targets)
 		decision, err := a.callback(ctx, request)
@@ -145,7 +145,7 @@ func (a *nativeApprover) authorize(ctx context.Context, callID, name string, inp
 	}
 	request := model.NativePermissionRequest{
 		CallID: callID, Name: name, Input: append(json.RawMessage{}, input...), Resource: resource,
-		Reason: reason, Origin: w.OriginNative, Adapter: a.adapter, Action: action,
+		Reason: reason, Origin: domperm.OriginNative, Adapter: a.adapter, Action: action,
 	}
 	if err := a.pendingEvent(request, targets); err != nil {
 		return nativeAuthorization{}, err
@@ -245,7 +245,7 @@ func (a *nativeApprover) authorizeExternal(ctx context.Context, method, target, 
 		// conversation grant cannot match a different external destination; the
 		// real method, URL and body digest remain in Input and Reason.
 		CallID: callID, Name: "external_http", Input: input, Resource: externalResourceScope(target),
-		Reason: method + " " + target, Origin: w.OriginNative, Adapter: a.adapter, Action: "execute",
+		Reason: method + " " + target, Origin: domperm.OriginNative, Adapter: a.adapter, Action: "execute",
 	}
 	_ = a.pendingEvent(request, nil)
 	decision, err := a.callback(ctx, request)
@@ -319,7 +319,7 @@ func (a *nativeApprover) pendingEvent(request model.NativePermissionRequest, tar
 		return nil
 	}
 	data := map[string]any{
-		"tool_call_id": request.CallID, "name": request.Name, "origin": w.OriginNative,
+		"tool_call_id": request.CallID, "name": request.Name, "origin": domperm.OriginNative,
 		"status": "awaiting_permission", "action": request.Action, "resource": request.Resource,
 		"reason": request.Reason, "adapter": request.Adapter, "targets": targets,
 	}
@@ -331,7 +331,7 @@ func (a *nativeApprover) resolvedEvent(request model.NativePermissionRequest, al
 		return nil
 	}
 	return a.gate.emit("native_permission_resolved", map[string]any{
-		"tool_call_id": request.CallID, "name": request.Name, "origin": w.OriginNative,
+		"tool_call_id": request.CallID, "name": request.Name, "origin": domperm.OriginNative,
 		"allowed": allowed, "detail": detail,
 	})
 }
@@ -346,7 +346,7 @@ func firstRoot(roots []string) string {
 // classifyNativeCall returns the workspace action, a display resource, the
 // resolved path targets and whether this is a public-network tool.
 func classifyNativeCall(name string, input json.RawMessage, cwd string, roots []string) (action, primary string, targets []string, network bool) {
-	action = w.ActionForNativeTool(name)
+	action = domperm.ActionForNativeTool(name)
 	var args map[string]any
 	_ = json.Unmarshal(input, &args)
 	pick := func(keys ...string) string {

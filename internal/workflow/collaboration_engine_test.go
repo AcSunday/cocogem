@@ -13,17 +13,19 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 type collaborationModel struct {
 	t               *testing.T
 	store           *store.Store
-	run             w.Run
+	run             domexec.Run
 	mu              sync.Mutex
 	parallel        int
 	maxParallel     int
@@ -49,11 +51,11 @@ func (m *collaborationModel) Complete(ctx context.Context, r model.Request, emit
 	if len(r.Messages) > 1 && r.Messages[len(r.Messages)-1].Role == "user" && len(r.Messages[len(r.Messages)-1].Content) > 0 && r.Messages[len(r.Messages)-1].Content[0].Type == "tool_result" {
 		return answer("任务已提交，等待平台回传。")
 	}
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := m.store.Read(ctx, func(tx *store.Tx) error { var err error; steps, err = tx.Steps(m.run.ID); return err }); err != nil {
 		return model.Response{}, err
 	}
-	var step w.Step
+	var step domexec.Step
 	for _, s := range steps {
 		if s.Status == "running" && strings.Contains(r.System, "You are "+s.AgentName+" (") {
 			step = s
@@ -68,7 +70,7 @@ func (m *collaborationModel) Complete(ctx context.Context, r model.Request, emit
 	}
 	call := func(in handoffInput) model.Response {
 		raw, _ := json.Marshal(in)
-		return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: w.NewID(), Name: "handoff_task", Input: raw}}}
+		return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: domid.NewID(), Name: "handoff_task", Input: raw}}}
 	}
 	if step.Kind == "" {
 		if m.parallelWorkers {
@@ -123,15 +125,15 @@ func (m *collaborationModel) Complete(ctx context.Context, r model.Request, emit
 	return model.Response{}, errors.New("unexpected task")
 }
 
-func seedFreeRun(t *testing.T, s *store.Store) w.Run {
+func seedFreeRun(t *testing.T, s *store.Store) domexec.Run {
 	t.Helper()
-	ws := w.Workspace{ID: w.NewID(), Name: "collaboration", Revision: 1}
-	agents := []w.Agent{}
+	ws := domws.Workspace{ID: domid.NewID(), Name: "collaboration", Revision: 1}
+	agents := []domws.Agent{}
 	for _, name := range []string{"研究协调者", "资料分析员", "独立复核员"} {
-		agents = append(agents, w.Agent{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: name, Handle: "member-" + string(rune('a'+len(agents))), Model: "test", Tools: tools.Names, Revision: 1})
+		agents = append(agents, domws.Agent{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: name, Handle: "member-" + string(rune('a'+len(agents))), Model: "test", Revision: 1})
 	}
-	th := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, AgentIDs: []string{agents[0].ID, agents[1].ID, agents[2].ID}, CoordinatorID: agents[0].ID, Revision: 1, UpdatedAt: w.Now()}
-	run := w.Run{ID: w.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID, Status: "queued", CreatedAt: w.Now(), Agents: agents, CoordinatorID: agents[0].ID, Input: w.RunInput{Message: "请研究给定材料并协作完成", Targets: []string{agents[0].ID}, ResearchScope: "given_sources"}}
+	th := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, AgentIDs: []string{agents[0].ID, agents[1].ID, agents[2].ID}, CoordinatorID: agents[0].ID, Revision: 1, UpdatedAt: domid.Now()}
+	run := domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID, Status: "queued", CreatedAt: domid.Now(), Agents: agents, CoordinatorID: agents[0].ID, Input: domexec.RunInput{Message: "请研究给定材料并协作完成", Targets: []string{agents[0].ID}, ResearchScope: "given_sources"}}
 	if err := s.Write(context.Background(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -144,10 +146,10 @@ func seedFreeRun(t *testing.T, s *store.Store) w.Run {
 		if err := tx.SaveThread(th); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(run, w.NewID(), "hash"); err != nil {
+		if err := tx.InsertRun(run, domid.NewID(), "hash"); err != nil {
 			return err
 		}
-		return tx.SaveStep(w.Step{ID: w.NewID(), RunID: run.ID, AgentID: agents[0].ID, AgentName: agents[0].DisplayName, Role: "responder", Instruction: "Complete original task using team when relevant", Status: "pending"})
+		return tx.SaveStep(domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: agents[0].ID, AgentName: agents[0].DisplayName, Role: "responder", Instruction: "Complete original task using team when relevant", Status: "pending"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +193,7 @@ func TestDynamicCollaborationReturnsCommittedResults(t *testing.T) {
 				if tc.fail {
 					needle = "研究任务失败"
 				}
-				if !slices.ContainsFunc(messages, func(m w.Message) bool { return m.Status == "completed" && strings.Contains(m.Content, needle) }) {
+				if !slices.ContainsFunc(messages, func(m domconv.Message) bool { return m.Status == "completed" && strings.Contains(m.Content, needle) }) {
 					t.Fatalf("missing final callback: %+v", messages)
 				}
 				steps, err := tx.Steps(run.ID)

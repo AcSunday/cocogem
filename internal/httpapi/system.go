@@ -7,9 +7,10 @@ import (
 	"strings"
 	"time"
 
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func (s *Server) system(rw http.ResponseWriter, r *http.Request) {
@@ -40,7 +41,7 @@ func (s *Server) system(rw http.ResponseWriter, r *http.Request) {
 	limits := map[string]int{
 		"parallel_runs":          runtimePolicy.MaxParallelRuns,
 		"queued_runs":            queuedCap,
-		"thread_members":         w.MaxThreadMembers,
+		"thread_members":         domws.MaxThreadMembers,
 		"run_seconds":            runtimePolicy.RunTimeoutSeconds,
 		"step_seconds":           runtimePolicy.StepTimeoutSeconds,
 		"first_response_seconds": runtimePolicy.FirstResponseTimeoutSeconds,
@@ -96,7 +97,7 @@ func (s *Server) verify(rw http.ResponseWriter, r *http.Request) {
 	if in.Model == "" {
 		in.Model = "default"
 	}
-	if err := w.ValidateExecutionOptions(in.Executor, in.ContextSize, in.ThinkingLevel); err != nil {
+	if err := domws.ValidateExecutionOptions(in.Executor, in.ContextSize, in.ThinkingLevel); err != nil {
 		respond(rw, r, nil, err)
 		return
 	}
@@ -118,7 +119,7 @@ func (s *Server) verify(rw http.ResponseWriter, r *http.Request) {
 	if in.Executor == "" {
 		key = "model"
 	}
-	at := w.Now()
+	at := domid.Now()
 	s.mu.Lock()
 	if s.verified == nil {
 		s.verified = map[string]string{}

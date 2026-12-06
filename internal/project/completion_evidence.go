@@ -1,18 +1,19 @@
 package project
 
 import (
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// externalSubjectDigest resolves browser/provider supplied references against
+	// the task's own immutable thread records. The caller's digest is deliberately
+	// ignored: candidates must resolve to exact artifacts or successful task
+	// deliveries, each proved by task identity + successful run + exact version.
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 )
 
-// externalSubjectDigest resolves browser/provider supplied references against
-// the task's own immutable thread records. The caller's digest is deliberately
-// ignored: candidates must resolve to exact artifacts or successful task
-// deliveries, each proved by task identity + successful run + exact version.
 func externalSubjectDigest(tx *store.Tx, view TaskView, in RecordCompletionInput) (string, error) {
 	candidates := make([]any, 0, len(in.CandidateRefs))
 	seenCandidates := map[string]bool{}
@@ -68,7 +69,7 @@ func externalSubjectDigest(tx *store.Tx, view TaskView, in RecordCompletionInput
 
 // Only an exact final delivery from this task is an acceptance candidate.
 // Discussion before promotion and partial/failed attempts remain history.
-func completionMessage(tx *store.Tx, task w.Task, ref string) (any, error) {
+func completionMessage(tx *store.Tx, task domtask.Task, ref string) (any, error) {
 	id := strings.TrimPrefix(ref, "message:")
 	message, err := tx.MessageMeta(id)
 	if err != nil || message.ThreadID != task.ThreadID || message.Status != "completed" || message.Role != "assistant" {
@@ -92,29 +93,29 @@ func completionMessage(tx *store.Tx, task w.Task, ref string) (any, error) {
 // successful run of this task. Checking only the thread would accept artifacts
 // from before the task existed, from another task in the same thread, from a
 // failed run, or an undelivered version — all of which are rejected here.
-func completionArtifact(tx *store.Tx, task w.Task, ref string) (w.Artifact, error) {
+func completionArtifact(tx *store.Tx, task domtask.Task, ref string) (domconv.Artifact, error) {
 	if !strings.HasPrefix(ref, "artifact:") {
-		return w.Artifact{}, errorf("invalid_request", "external completion requires an exact artifact or source reference")
+		return domconv.Artifact{}, errorf("invalid_request", "external completion requires an exact artifact or source reference")
 	}
 	identity := strings.TrimPrefix(ref, "artifact:")
 	id, versionText, found := strings.Cut(identity, "@v")
 	version, err := strconv.Atoi(versionText)
 	if !found || id == "" || versionText == "" || err != nil || version < 1 || strings.Contains(versionText, "+") {
-		return w.Artifact{}, errorf("invalid_request", "artifact reference must be artifact:<id>@v<positive-version>")
+		return domconv.Artifact{}, errorf("invalid_request", "artifact reference must be artifact:<id>@v<positive-version>")
 	}
 	artifact, err := tx.Artifact(id, version)
 	if err != nil || artifact.ThreadID != task.ThreadID {
-		return w.Artifact{}, errorf("invalid_request", "candidate artifact does not belong to the task thread")
+		return domconv.Artifact{}, errorf("invalid_request", "candidate artifact does not belong to the task thread")
 	}
 	run, err := tx.Run(artifact.RunID)
 	if err != nil || run.TaskID != task.ID {
-		return w.Artifact{}, errorf("invalid_request", "candidate artifact was not produced by this task")
+		return domconv.Artifact{}, errorf("invalid_request", "candidate artifact was not produced by this task")
 	}
 	if run.Status != "succeeded" || run.Delivery == nil {
-		return w.Artifact{}, errorf("invalid_request", "candidate artifact was not produced by a successful run of this task")
+		return domconv.Artifact{}, errorf("invalid_request", "candidate artifact was not produced by a successful run of this task")
 	}
-	if !slices.Contains(run.Delivery.ArtifactRefs, w.ArtifactRef{ID: artifact.ID, Version: artifact.Version}) {
-		return w.Artifact{}, errorf("invalid_request", "candidate artifact version was not delivered by this task")
+	if !slices.Contains(run.Delivery.ArtifactRefs, domconv.ArtifactRef{ID: artifact.ID, Version: artifact.Version}) {
+		return domconv.Artifact{}, errorf("invalid_request", "candidate artifact version was not delivered by this task")
 	}
 	return artifact, nil
 }

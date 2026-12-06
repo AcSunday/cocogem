@@ -5,18 +5,18 @@ import (
 	"net/http"
 	"strconv"
 
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	"github.com/AcSunday/cocogem/internal/project"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // PermissionRequestList keeps pending requests first, then bounded history.
 type PermissionRequestList struct {
-	Items []w.ToolPermissionRequest `json:"items"`
+	Items []domperm.ToolPermissionRequest `json:"items"`
 }
 
 // ConversationGrantList returns a thread's conversation-scoped grants.
 type ConversationGrantList struct {
-	Items []w.ConversationGrant `json:"items"`
+	Items []domperm.ConversationGrant `json:"items"`
 }
 
 // PermissionDecisionInput is the fixed three-way decision. GrantScope optionally

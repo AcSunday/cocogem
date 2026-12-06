@@ -10,7 +10,7 @@ import (
 	"github.com/AcSunday/cocogem/internal/agent"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func TestReviewResumeDoesNotPublishPreviousDraftWithoutResubmission(t *testing.T) {

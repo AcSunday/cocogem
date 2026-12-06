@@ -1,22 +1,26 @@
 package project
 
 import (
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"path/filepath"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func setup(t *testing.T) (*store.Store, *Service, w.Thread) {
+func setup(t *testing.T) (*store.Store, *Service, domconv.Thread) {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	ws := w.Workspace{ID: "ws", Name: "项目", Revision: 1, CreatedAt: w.Now(), ExecutionMode: w.ExecutionWorkspaceAutonomous}
-	th := w.Thread{ID: "th", WorkspaceID: ws.ID, Title: "任务", CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: w.Now()}
+	ws := domws.Workspace{ID: "ws", Name: "项目", Revision: 1, CreatedAt: domid.Now()}
+	th := domconv.Thread{ID: "th", WorkspaceID: ws.ID, Title: "任务", CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -28,7 +32,7 @@ func setup(t *testing.T) (*store.Store, *Service, w.Thread) {
 	return db, New(db), th
 }
 
-func create(t *testing.T, service *Service, th w.Thread) TaskView {
+func create(t *testing.T, service *Service, th domconv.Thread) TaskView {
 	t.Helper()
 	view, err := service.CreateTask(t.Context(), CreateTaskInput{
 		WorkspaceID: th.WorkspaceID, ThreadID: th.ID, OwnerMemberID: "owner",
@@ -44,7 +48,7 @@ func create(t *testing.T, service *Service, th w.Thread) TaskView {
 func TestTaskRevisionKeepsHistoryAndRejectsStaleCompletion(t *testing.T) {
 	_, service, th := setup(t)
 	created := create(t, service, th)
-	if created.Budget.Policy != w.DefaultBudgetPolicy() {
+	if created.Budget.Policy != domtask.DefaultBudgetPolicy() {
 		t.Fatalf("budget defaults = %+v", created.Budget.Policy)
 	}
 	revised, err := service.ReviseTask(t.Context(), created.Task.ID, 1, ReviseTaskInput{
@@ -67,7 +71,7 @@ func TestTaskRevisionKeepsHistoryAndRejectsStaleCompletion(t *testing.T) {
 	}
 	_, err = service.RecordCompletion(t.Context(), created.Task.ID, RecordCompletionInput{
 		EvaluationGeneration: 1, InputSnapshotDigest: created.Revision.Digest,
-		Results:       []w.CriterionResult{{CriterionID: "outcome", Result: "passed"}},
+		Results:       []domtask.CriterionResult{{CriterionID: "outcome", Result: "passed"}},
 		JudgeMemberID: "reviewer", EvidenceProducer: "host_observed",
 	})
 	if !IsCode(err, "evidence_stale") {
@@ -78,8 +82,8 @@ func TestTaskRevisionKeepsHistoryAndRejectsStaleCompletion(t *testing.T) {
 func TestTaskBoardSpansWorkspaces(t *testing.T) {
 	db, service, th := setup(t)
 	create(t, service, th)
-	secondWS := w.Workspace{ID: "ws-two", Name: "第二个项目", Revision: 1, CreatedAt: w.Now(), ExecutionMode: w.ExecutionWorkspaceAutonomous}
-	secondThread := w.Thread{ID: "th-two", WorkspaceID: secondWS.ID, Title: "另一任务", CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: w.Now()}
+	secondWS := domws.Workspace{ID: "ws-two", Name: "第二个项目", Revision: 1, CreatedAt: domid.Now()}
+	secondThread := domconv.Thread{ID: "th-two", WorkspaceID: secondWS.ID, Title: "另一任务", CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(secondWS); err != nil {
 			return err
@@ -107,7 +111,7 @@ func TestCompletionIsSeparateFromRunDelivery(t *testing.T) {
 	record, err := service.RecordHostCompletion(t.Context(), created.Task.ID, RecordCompletionInput{
 		EvaluationGeneration: 1, InputSnapshotDigest: created.Revision.Digest,
 		SubjectDigest: "tree-v1", CandidateRefs: []string{"candidate@1"},
-		Results:       []w.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"test@1"}}},
+		Results:       []domtask.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"test@1"}}},
 		JudgeMemberID: "reviewer", EvidenceProducer: "host_observed",
 	})
 	if err != nil {
@@ -132,10 +136,10 @@ func TestBudgetSharedAcrossRevisionAndModeChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if account.ReservedRuns != 1 || account.RemainingContinuations() != w.DefaultBudgetPolicy().AutoContinuations-1 {
+	if account.ReservedRuns != 1 || account.RemainingContinuations() != domtask.DefaultBudgetPolicy().AutoContinuations-1 {
 		t.Fatalf("reservation = %+v", account)
 	}
-	if _, err := setGlobalMode(t, service, w.ExecutionFullAccess); err != nil {
+	if _, err := setGlobalMode(t, service, domperm.ExecutionFullAccess); err != nil {
 		t.Fatal(err)
 	}
 	lower := account.Policy
@@ -163,7 +167,7 @@ func TestBudgetSharedAcrossRevisionAndModeChanges(t *testing.T) {
 func TestTaskActionsOnlyControlOwnedTree(t *testing.T) {
 	db, service, th := setup(t)
 	root := create(t, service, th)
-	otherThread := w.Thread{ID: "other", WorkspaceID: th.WorkspaceID, Title: "独立", Revision: 1, UpdatedAt: w.Now()}
+	otherThread := domconv.Thread{ID: "other", WorkspaceID: th.WorkspaceID, Title: "独立", Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveThread(otherThread) }); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +191,7 @@ func TestTaskActionsOnlyControlOwnedTree(t *testing.T) {
 func TestTaskActionReceiptAndChildControlBoundary(t *testing.T) {
 	db, service, th := setup(t)
 	root := create(t, service, th)
-	childThread := w.Thread{ID: "child-thread", WorkspaceID: th.WorkspaceID, Internal: true, Revision: 1, UpdatedAt: w.Now()}
+	childThread := domconv.Thread{ID: "child-thread", WorkspaceID: th.WorkspaceID, Internal: true, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveThread(childThread) }); err != nil {
 		t.Fatal(err)
 	}
@@ -225,10 +229,10 @@ func TestTaskActionReceiptAndChildControlBoundary(t *testing.T) {
 func TestTaskViewExposesLatestRunFailureForTheTaskBoard(t *testing.T) {
 	db, service, th := setup(t)
 	created := create(t, service, th)
-	run := w.Run{
+	run := domexec.Run{
 		ID: "run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID,
 		Status: "failed", FailureKind: "network", Error: "the CLI could not reach its endpoint",
-		CreatedAt: w.Now(), StartedAt: w.Now(), FinishedAt: w.Now(),
+		CreatedAt: domid.Now(), StartedAt: domid.Now(), FinishedAt: domid.Now(),
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		return tx.InsertRun(run, "task-run", "hash")
@@ -256,19 +260,19 @@ func TestCompletedTaskReactivatedByANewAdvancingMessage(t *testing.T) {
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		task := created.Task
 		revision := created.Revision
-		record := w.CompletionRecord{
+		record := domtask.CompletionRecord{
 			ID: "seed", TaskID: task.ID, TaskRevision: task.CurrentRevision,
 			EvaluationGeneration: task.EvaluationGeneration,
 			InputSnapshotDigest:  revision.Digest, SubjectDigest: "seed-subject",
-			CandidateRefs: []string{"message:seed"}, Results: []w.CriterionResult{},
-			JudgeMemberID: "owner", EvidenceProducer: "user", Validity: "current", CreatedAt: w.Now(),
+			CandidateRefs: []string{"message:seed"}, Results: []domtask.CriterionResult{},
+			JudgeMemberID: "owner", EvidenceProducer: "user", Validity: "current", CreatedAt: domid.Now(),
 		}
 		if err := tx.InsertCompletion(record); err != nil {
 			return err
 		}
 		task.Status = "completed"
 		task.EvaluationStatus = "current"
-		task.UpdatedAt = w.Now()
+		task.UpdatedAt = domid.Now()
 		return tx.SaveTask(task, task.CurrentRevision)
 	}); err != nil {
 		t.Fatal(err)
@@ -284,7 +288,7 @@ func TestCompletedTaskReactivatedByANewAdvancingMessage(t *testing.T) {
 	var view TaskView
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		var err error
-		view, err = service.EnsureThreadTask(tx, th, w.RunInput{Message: "继续推进下一个目标"}, "followup-message", "followup-run")
+		view, err = service.EnsureThreadTask(tx, th, domexec.RunInput{Message: "继续推进下一个目标"}, "followup-message", "followup-run")
 		return err
 	}); err != nil {
 		t.Fatalf("follow-up on a completed task was rejected: %v", err)
@@ -307,16 +311,16 @@ func TestCompletedTaskReactivatedByANewAdvancingMessage(t *testing.T) {
 func TestTaskBoardUsesABoundedNumberOfQueries(t *testing.T) {
 	db, service, th := setup(t)
 	addTask := func() {
-		parent := w.NewID()
+		parent := domid.NewID()
 		if err := db.Write(t.Context(), func(tx *store.Tx) error {
-			task := w.Task{ID: parent, WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RootTaskID: parent, BudgetAccountID: w.NewID(), CurrentRevision: 1, Status: "ready", CreatedAt: w.Now(), UpdatedAt: w.Now()}
+			task := domtask.Task{ID: parent, WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RootTaskID: parent, BudgetAccountID: domid.NewID(), CurrentRevision: 1, Status: "ready", CreatedAt: domid.Now(), UpdatedAt: domid.Now()}
 			if err := tx.InsertTask(task); err != nil {
 				return err
 			}
-			if err := tx.InsertBudgetAccount(w.BudgetAccount{ID: task.BudgetAccountID, RootTaskID: task.ID, Revision: 1, Policy: w.DefaultBudgetPolicy(), UpdatedAt: w.Now()}); err != nil {
+			if err := tx.InsertBudgetAccount(domtask.BudgetAccount{ID: task.BudgetAccountID, RootTaskID: task.ID, Revision: 1, Policy: domtask.DefaultBudgetPolicy(), UpdatedAt: domid.Now()}); err != nil {
 				return err
 			}
-			return tx.InsertTaskRevision(w.TaskRevision{TaskID: task.ID, Revision: 1, Goal: "goal", Digest: w.NewID(), CreatedAt: w.Now()})
+			return tx.InsertTaskRevision(domtask.TaskRevision{TaskID: task.ID, Revision: 1, Goal: "goal", Digest: domid.NewID(), CreatedAt: domid.Now()})
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -373,7 +377,7 @@ func TestBindRunTaskReactivatesCompletedTask(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		updated, err = service.BindRunTask(tx, currentThread, w.RunInput{Message: "请追加一个接口测试"}, "msg-followup", "run-followup")
+		updated, err = service.BindRunTask(tx, currentThread, domexec.RunInput{Message: "请追加一个接口测试"}, "msg-followup", "run-followup")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -395,7 +399,7 @@ func TestBindRunTaskReactivatesCompletedTask(t *testing.T) {
 func TestTaskBoardProjectsAttentionAndCandidatesWithoutPerTaskQueries(t *testing.T) {
 	db, service, th := setup(t)
 	root := create(t, service, th)
-	childThread := w.Thread{ID: "child-thread", WorkspaceID: th.WorkspaceID, Title: "child", CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: w.Now()}
+	childThread := domconv.Thread{ID: "child-thread", WorkspaceID: th.WorkspaceID, Title: "child", CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveThread(childThread) }); err != nil {
 		t.Fatal(err)
 	}
@@ -411,25 +415,25 @@ func TestTaskBoardProjectsAttentionAndCandidatesWithoutPerTaskQueries(t *testing
 		t.Fatal(err)
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		run := w.Run{ID: "pending-run", WorkspaceID: th.WorkspaceID, ThreadID: childThread.ID, TaskID: child.Task.ID, TaskRevision: child.Task.CurrentRevision, Status: "running", CreatedAt: w.Now()}
+		run := domexec.Run{ID: "pending-run", WorkspaceID: th.WorkspaceID, ThreadID: childThread.ID, TaskID: child.Task.ID, TaskRevision: child.Task.CurrentRevision, Status: "running", CreatedAt: domid.Now()}
 		if err := tx.InsertRun(run, "pending-key", "pending-hash"); err != nil {
 			return err
 		}
-		return tx.SavePermissionRequest(w.ToolPermissionRequest{
+		return tx.SavePermissionRequest(domperm.ToolPermissionRequest{
 			ID: "pending-request", ThreadID: childThread.ID, WorkspaceID: th.WorkspaceID, RunID: run.ID,
 			StepID: "step", AttemptID: "attempt", MemberID: "owner", ToolCallID: "call",
-			Origin: w.OriginHost, Action: "write", ToolName: "write_file",
+			Origin: domperm.OriginHost, Action: "write", ToolName: "write_file",
 			NormalizedResourceScope: "/tmp/outside", ArgumentsDigest: "digest",
-			PermissionEpoch: 1, Status: w.PermissionPending, Revision: 1, CreatedAt: w.Now(),
+			PermissionEpoch: 1, Status: domperm.PermissionPending, Revision: 1, CreatedAt: domid.Now(),
 		})
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.SaveExecution(w.WorkspaceExecution{
+		return tx.SaveExecution(domexec.WorkspaceExecution{
 			ID: "candidate", WorkspaceID: th.WorkspaceID, ThreadID: childThread.ID, TaskID: child.Task.ID,
 			Kind: "git_worktree", Path: "/tmp/candidate", CanonicalRoot: "/tmp/project",
-			Status: "completed", LeaseOwner: "owner", LeaseEpoch: 1, CreatedAt: w.Now(), UpdatedAt: w.Now(),
+			Status: "completed", LeaseOwner: "owner", LeaseEpoch: 1, CreatedAt: domid.Now(), UpdatedAt: domid.Now(),
 		})
 	}); err != nil {
 		t.Fatal(err)
@@ -478,7 +482,7 @@ func TestTaskBoardMemberProfilesCarryThreeFields(t *testing.T) {
 	db, service, th := setup(t)
 	// Register an agent with all display fields in a second workspace so the
 	// board spans at least one workspace member.
-	agent := w.Agent{
+	agent := domws.Agent{
 		ID:          "agent-with-profile",
 		Handle:      "agent-with-profile",
 		DisplayName: "橘猫",
@@ -487,8 +491,8 @@ func TestTaskBoardMemberProfilesCarryThreeFields(t *testing.T) {
 		Model:       "default",
 		Revision:    1,
 	}
-	ws2 := w.Workspace{ID: "ws-two", Name: "第二个项目", Revision: 1, CreatedAt: w.Now(), ExecutionMode: w.ExecutionWorkspaceAutonomous}
-	th2 := w.Thread{ID: "th-two", WorkspaceID: ws2.ID, Title: "任务二", CoordinatorID: agent.ID, AgentIDs: []string{agent.ID}, Revision: 1, UpdatedAt: w.Now()}
+	ws2 := domws.Workspace{ID: "ws-two", Name: "第二个项目", Revision: 1, CreatedAt: domid.Now()}
+	th2 := domconv.Thread{ID: "th-two", WorkspaceID: ws2.ID, Title: "任务二", CoordinatorID: agent.ID, AgentIDs: []string{agent.ID}, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveAgent(agent); err != nil {
 			return err

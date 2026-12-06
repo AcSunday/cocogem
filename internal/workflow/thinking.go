@@ -2,11 +2,10 @@ package workflow
 
 import (
 	"context"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"sync"
 	"time"
 	"unicode/utf8"
-
-	"github.com/AcSunday/cocogem/internal/store"
 )
 
 const (

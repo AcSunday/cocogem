@@ -16,12 +16,14 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/proc"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 var rolePattern = regexp.MustCompile(`Current role=(\w+)`)
@@ -69,10 +71,10 @@ func defaultRunner() *testRunner {
 
 func newUUID(t *testing.T) string {
 	t.Helper()
-	return w.NewID()
+	return domid.NewID()
 }
 
-func enableExecutor(t *testing.T, s *store.Store, run *w.Run, executor string) {
+func enableExecutor(t *testing.T, s *store.Store, run *domexec.Run, executor string) {
 	t.Helper()
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		for i := range run.Agents {
@@ -88,13 +90,13 @@ func enableExecutor(t *testing.T, s *store.Store, run *w.Run, executor string) {
 	}
 }
 
-func awaitCondition(t *testing.T, s *store.Store, id string, check func(w.Run, []w.Step, []w.Attempt) bool) {
+func awaitCondition(t *testing.T, s *store.Store, id string, check func(domexec.Run, []domexec.Step, []domexec.Attempt) bool) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		var run w.Run
-		var steps []w.Step
-		var attempts []w.Attempt
+		var run domexec.Run
+		var steps []domexec.Step
+		var attempts []domexec.Attempt
 		if err := s.Read(t.Context(), func(tx *store.Tx) error {
 			var err error
 			if run, err = tx.Run(id); err != nil {
@@ -147,7 +149,7 @@ func TestRunTimeoutHasItsOwnReason(t *testing.T) {
 	if got.Status != "failed" || !strings.Contains(got.Error, "run_timeout:") {
 		t.Fatalf("run timeout was not reported: %+v", got)
 	}
-	var attempts []w.Attempt
+	var attempts []domexec.Attempt
 	s.Read(t.Context(), func(tx *store.Tx) error { attempts, err = tx.Attempts(run.ID); return err })
 	if len(attempts) == 0 || !strings.Contains(attempts[0].Error, "run_timeout:") {
 		t.Fatalf("attempt lost timeout reason: %+v", attempts)
@@ -215,9 +217,9 @@ func TestGracefulStopSuspendsThenRestartContinues(t *testing.T) {
 	}
 	cancel()
 	first.Wait()
-	var suspended w.Run
-	var steps []w.Step
-	var attempts []w.Attempt
+	var suspended domexec.Run
+	var steps []domexec.Step
+	var attempts []domexec.Attempt
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		if suspended, err = tx.Run(run.ID); err != nil {
@@ -249,8 +251,8 @@ func TestGracefulStopSuspendsThenRestartContinues(t *testing.T) {
 	if got.Status != "succeeded" || got.RecoveryCount != 1 {
 		t.Fatalf("restart did not continue: %+v", got)
 	}
-	var finalAttempts []w.Attempt
-	var messages []w.Message
+	var finalAttempts []domexec.Attempt
+	var messages []domconv.Message
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		if finalAttempts, err = tx.Attempts(run.ID); err != nil {
@@ -261,7 +263,7 @@ func TestGracefulStopSuspendsThenRestartContinues(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	seen := []w.Attempt{}
+	seen := []domexec.Attempt{}
 	for _, attempt := range finalAttempts {
 		if attempt.StepID == steps[0].ID {
 			seen = append(seen, attempt)
@@ -279,11 +281,11 @@ func TestGracefulStopSuspendsThenRestartContinues(t *testing.T) {
 	if !preserved {
 		t.Fatalf("partial attempt output was overwritten: %+v", messages)
 	}
-	byAttempt := map[string]w.Attempt{}
+	byAttempt := map[string]domexec.Attempt{}
 	for _, attempt := range finalAttempts {
 		byAttempt[attempt.ID] = attempt
 	}
-	stepMessages := []w.Message{}
+	stepMessages := []domconv.Message{}
 	for _, message := range messages {
 		if message.StepID == steps[0].ID && message.Role == "assistant" {
 			stepMessages = append(stepMessages, message)
@@ -321,7 +323,7 @@ func TestCanceledRunNeverRevives(t *testing.T) {
 		cancel()
 		t.Fatal(err)
 	}
-	awaitCondition(t, s, run.ID, func(_ w.Run, _ []w.Step, attempts []w.Attempt) bool { return len(attempts) > 0 })
+	awaitCondition(t, s, run.ID, func(_ domexec.Run, _ []domexec.Step, attempts []domexec.Attempt) bool { return len(attempts) > 0 })
 	if _, err := e.Cancel(t.Context(), run.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -396,16 +398,16 @@ func TestCrashWindowDoesNotRepeatCompletedSteps(t *testing.T) {
 	defer s.Close()
 	run := seedRun(t, s)
 	enableExecutor(t, s, &run, "claude")
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; steps, err = tx.Steps(run.ID); return err }); err != nil {
 		t.Fatal(err)
 	}
 	// The dynamic kernel plans one step per addressed member; add a dependent
 	// sibling so this recovery test still exercises a mid-chain crash window.
-	sibling := w.Step{ID: w.NewID(), RunID: run.ID, AgentID: run.Agents[1].ID, AgentName: run.Agents[1].DisplayName, Role: "reviewer", Instruction: "review the committed result", DependsOn: []string{steps[0].ID}, Status: "pending", Kind: "relay", FromStepID: steps[0].ID}
+	sibling := domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: run.Agents[1].ID, AgentName: run.Agents[1].DisplayName, Role: "reviewer", Instruction: "review the committed result", DependsOn: []string{steps[0].ID}, Status: "pending", Kind: "relay", FromStepID: steps[0].ID}
 	steps = append(steps, sibling)
-	completed := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, AgentID: steps[0].AgentID, Status: "completed", Content: "research already committed"}
-	processing := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[1].ID, AgentID: steps[1].AgentID, Status: "processing", Content: "partial critique"}
+	completed := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, AgentID: steps[0].AgentID, Status: "completed", Content: "research already committed"}
+	processing := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[1].ID, AgentID: steps[1].AgentID, Status: "processing", Content: "partial critique"}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.Status = "running"
 		if err := tx.SaveRun(run); err != nil {
@@ -428,7 +430,7 @@ func TestCrashWindowDoesNotRepeatCompletedSteps(t *testing.T) {
 		if err := tx.SaveMessage(processing); err != nil {
 			return err
 		}
-		return tx.SaveAttempt(w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: steps[1].ID, Number: 1, Status: "running", StartedAt: w.Now(), Process: &w.ProcessRef{PID: 999999, PGID: 999999, Start: "Mon Jan  1 00:00:00 2001"}})
+		return tx.SaveAttempt(domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: steps[1].ID, Number: 1, Status: "running", StartedAt: domid.Now(), Process: &domexec.ProcessRef{PID: 999999, PGID: 999999, Start: "Mon Jan  1 00:00:00 2001"}})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +449,7 @@ func TestCrashWindowDoesNotRepeatCompletedSteps(t *testing.T) {
 	if got.Status != "succeeded" || runner.count("responder") != 0 || runner.count("reviewer") != 1 {
 		t.Fatalf("completed work repeated: run=%+v calls=%+v", got, runner.calls)
 	}
-	var messages []w.Message
+	var messages []domconv.Message
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; messages, err = tx.Messages(run.ThreadID); return err }); err != nil {
 		t.Fatal(err)
 	}
@@ -470,11 +472,11 @@ func TestCrashBeforeRunFinishDoesNotRepublish(t *testing.T) {
 	defer s.Close()
 	run := seedRun(t, s)
 	enableExecutor(t, s, &run, "claude")
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; steps, err = tx.Steps(run.ID); return err }); err != nil {
 		t.Fatal(err)
 	}
-	artifact := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, Type: "note", Title: "Committed note", Body: "Body", Feedback: "unreviewed", CreatedAt: w.Now()}
+	artifact := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, Type: "note", Title: "Committed note", Body: "Body", Feedback: "unreviewed", CreatedAt: domid.Now()}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.Status = "running"
 		if err := tx.SaveRun(run); err != nil {
@@ -506,7 +508,7 @@ func TestCrashBeforeRunFinishDoesNotRepublish(t *testing.T) {
 	if runner.count("responder") != 0 {
 		t.Fatalf("settled run re-executed: %+v", runner.calls)
 	}
-	var artifacts []w.Artifact
+	var artifacts []domconv.Artifact
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; artifacts, err = tx.Artifacts(run.ThreadID); return err }); err != nil {
 		t.Fatal(err)
 	}
@@ -548,7 +550,7 @@ func TestParallelPartialCompletionRestartOnlyRetriesIncompleteStep(t *testing.T)
 		first.Wait()
 		t.Fatal("parallel step did not start")
 	}
-	awaitCondition(t, s, run.ID, func(_ w.Run, steps []w.Step, _ []w.Attempt) bool {
+	awaitCondition(t, s, run.ID, func(_ domexec.Run, steps []domexec.Step, _ []domexec.Attempt) bool {
 		for _, step := range steps {
 			if step.AgentName == "B" && step.Status == "succeeded" {
 				return true
@@ -571,7 +573,7 @@ func TestParallelPartialCompletionRestartOnlyRetriesIncompleteStep(t *testing.T)
 		// cat-a (2 attempts) + cat-b (1 attempt)
 		t.Fatalf("run=%+v calls=%+v", got, runner.calls)
 	}
-	var messages []w.Message
+	var messages []domconv.Message
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; messages, err = tx.Messages(run.ThreadID); return err }); err != nil {
 		t.Fatal(err)
 	}
@@ -625,7 +627,7 @@ func TestAttemptPersistsNativeSessionAndProcess(t *testing.T) {
 	awaitRun(t, s, run.ID)
 	cancel()
 	e.Wait()
-	var attempts []w.Attempt
+	var attempts []domexec.Attempt
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; attempts, err = tx.Attempts(run.ID); return err }); err != nil {
 		t.Fatal(err)
 	}
@@ -659,22 +661,22 @@ func slowRunner(delay time.Duration) *testRunner {
 	}}
 }
 
-func loadRun(t *testing.T, s *store.Store, id string) (w.Run, error) {
+func loadRun(t *testing.T, s *store.Store, id string) (domexec.Run, error) {
 	t.Helper()
-	var run w.Run
+	var run domexec.Run
 	err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; run, err = tx.Run(id); return err })
 	return run, err
 }
 
-func seedParallelRun(t *testing.T, s *store.Store) w.Run {
+func seedParallelRun(t *testing.T, s *store.Store) domexec.Run {
 	t.Helper()
-	ws := w.Workspace{ID: w.NewID(), Name: "parallel", Revision: 1}
-	agents := []w.Agent{
-		{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: "A", Handle: "cat-a", Model: "default", Executor: "claude", Tools: tools.Names, Revision: 1},
-		{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: "B", Handle: "cat-b", Model: "default", Executor: "claude", Tools: tools.Names, Revision: 1},
+	ws := domws.Workspace{ID: domid.NewID(), Name: "parallel", Revision: 1}
+	agents := []domws.Agent{
+		{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: "A", Handle: "cat-a", Model: "default", Executor: "claude", Revision: 1},
+		{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: "B", Handle: "cat-b", Model: "default", Executor: "claude", Revision: 1},
 	}
-	th := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, Revision: 1, UpdatedAt: w.Now()}
-	run := w.Run{ID: w.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID, Status: "queued", CreatedAt: w.Now(), Agents: agents, Input: w.RunInput{Message: "parallel task", Targets: []string{agents[0].ID, agents[1].ID}, ResearchScope: "given_sources"}}
+	th := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, Revision: 1, UpdatedAt: domid.Now()}
+	run := domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID, Status: "queued", CreatedAt: domid.Now(), Agents: agents, Input: domexec.RunInput{Message: "parallel task", Targets: []string{agents[0].ID, agents[1].ID}, ResearchScope: "given_sources"}}
 	steps, err := Plan(run.ID, run.Input, agents)
 	if err != nil {
 		t.Fatal(err)
@@ -691,7 +693,7 @@ func seedParallelRun(t *testing.T, s *store.Store) w.Run {
 		if err := tx.SaveThread(th); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(run, w.NewID(), "parallel"); err != nil {
+		if err := tx.InsertRun(run, domid.NewID(), "parallel"); err != nil {
 			return err
 		}
 		for _, step := range steps {
@@ -747,7 +749,7 @@ func TestResidualOwnedProcessIsReclaimedBeforeResume(t *testing.T) {
 	defer s.Close()
 	run := seedRun(t, s)
 	enableExecutor(t, s, &run, "claude")
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; steps, err = tx.Steps(run.ID); return err }); err != nil {
 		t.Fatal(err)
 	}
@@ -761,7 +763,7 @@ func TestResidualOwnedProcessIsReclaimedBeforeResume(t *testing.T) {
 		if err := tx.SaveStep(steps[0]); err != nil {
 			return err
 		}
-		return tx.SaveAttempt(w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "running", StartedAt: w.Now(), Process: &w.ProcessRef{PID: identity.PID, PGID: identity.PGID, Start: identity.Start}})
+		return tx.SaveAttempt(domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "running", StartedAt: domid.Now(), Process: &domexec.ProcessRef{PID: identity.PID, PGID: identity.PGID, Start: identity.Start}})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -783,7 +785,7 @@ func TestResidualOwnedProcessIsReclaimedBeforeResume(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("owned residual process was not stopped")
 	}
-	var attempts []w.Attempt
+	var attempts []domexec.Attempt
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; attempts, err = tx.Attempts(run.ID); return err }); err != nil {
 		t.Fatal(err)
 	}
@@ -801,7 +803,7 @@ func TestProcessIdentityMismatchBlocksWithoutKilling(t *testing.T) {
 	defer s.Close()
 	run := seedRun(t, s)
 	enableExecutor(t, s, &run, "claude")
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; steps, err = tx.Steps(run.ID); return err }); err != nil {
 		t.Fatal(err)
 	}
@@ -815,7 +817,7 @@ func TestProcessIdentityMismatchBlocksWithoutKilling(t *testing.T) {
 		if err := tx.SaveStep(steps[0]); err != nil {
 			return err
 		}
-		return tx.SaveAttempt(w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "running", StartedAt: w.Now(), Process: &w.ProcessRef{PID: identity.PID, PGID: identity.PGID, Start: "Mon Jan  1 00:00:00 2000"}})
+		return tx.SaveAttempt(domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "running", StartedAt: domid.Now(), Process: &domexec.ProcessRef{PID: identity.PID, PGID: identity.PGID, Start: "Mon Jan  1 00:00:00 2000"}})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -903,8 +905,8 @@ func TestCapabilityBlockedKeepsCheckpointAndResume(t *testing.T) {
 	if len(runner.calls) != 0 {
 		t.Fatalf("blocked CLI was invoked: %+v", runner.calls)
 	}
-	var steps []w.Step
-	var attempts []w.Attempt
+	var steps []domexec.Step
+	var attempts []domexec.Attempt
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		if steps, err = tx.Steps(run.ID); err != nil {
@@ -981,7 +983,7 @@ func TestCLIUpgradeIsRedetectedForRetry(t *testing.T) {
 	if got.Status != "succeeded" || !strings.Contains(got.RecoveryNote, "cli_changed") {
 		t.Fatalf("CLI change was not recorded: %+v", got)
 	}
-	var attempts []w.Attempt
+	var attempts []domexec.Attempt
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; attempts, err = tx.Attempts(run.ID); return err }); err != nil {
 		t.Fatal(err)
 	}
@@ -1012,7 +1014,7 @@ func TestWaitingDependencyDoesNotFailPendingStep(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return tx.SaveStep(w.Step{ID: w.NewID(), RunID: run.ID, AgentID: run.Agents[1].ID, AgentName: run.Agents[1].DisplayName, Role: "reviewer", Instruction: "review", DependsOn: []string{steps[0].ID}, Status: "pending", Kind: "relay", FromStepID: steps[0].ID})
+		return tx.SaveStep(domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: run.Agents[1].ID, AgentName: run.Agents[1].DisplayName, Role: "reviewer", Instruction: "review", DependsOn: []string{steps[0].ID}, Status: "pending", Kind: "relay", FromStepID: steps[0].ID})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1040,7 +1042,7 @@ func TestWaitingDependencyDoesNotFailPendingStep(t *testing.T) {
 	if got.Status != "succeeded" {
 		t.Fatalf("dependency wait consumed a step deadline: %+v", got)
 	}
-	var events []w.Event
+	var events []domconv.Event
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; events, err = tx.Events(run.ID, 0); return err }); err != nil {
 		t.Fatal(err)
 	}
@@ -1072,12 +1074,12 @@ func TestAttemptStatusConflictIsRejected(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	attempt := w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: stepID, Number: 1, Status: "succeeded"}
+	attempt := domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: stepID, Number: 1, Status: "succeeded"}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveAttempt(attempt) }); err != nil {
 		t.Fatal(err)
 	}
 	attempt.Status = "failed"
-	if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveAttempt(attempt) }); !errors.Is(err, w.ErrConflict) {
+	if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveAttempt(attempt) }); !errors.Is(err, domid.ErrConflict) {
 		t.Fatalf("terminal attempt was rewritten: %v", err)
 	}
 }
@@ -1095,7 +1097,7 @@ func TestRecoveryClaimTakesOverOnlyDeadOwner(t *testing.T) {
 	}
 	engine := Engine{Store: s, InstanceID: "new-instance", Owner: self}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
-		_, err := tx.InsertRunClaim(w.RunClaim{RunID: run.ID, OwnerID: "old-instance", OwnerPID: self.PID, OwnerStart: self.Start, ClaimedAt: w.Now()})
+		_, err := tx.InsertRunClaim(domexec.RunClaim{RunID: run.ID, OwnerID: "old-instance", OwnerPID: self.PID, OwnerStart: self.Start, ClaimedAt: domid.Now()})
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -1113,7 +1115,7 @@ func TestRecoveryClaimTakesOverOnlyDeadOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
-		_, err := tx.InsertRunClaim(w.RunClaim{RunID: run.ID, OwnerID: "dead-instance", OwnerPID: 999999, OwnerStart: "Mon Jan  1 00:00:00 2001", ClaimedAt: w.Now()})
+		_, err := tx.InsertRunClaim(domexec.RunClaim{RunID: run.ID, OwnerID: "dead-instance", OwnerPID: 999999, OwnerStart: "Mon Jan  1 00:00:00 2001", ClaimedAt: domid.Now()})
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -1139,7 +1141,7 @@ func TestResumeRejectsFailedRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := Engine{Store: s, AllowedModels: []string{"test"}}
-	if _, err := e.Resume(t.Context(), run.ID); !errors.Is(err, w.ErrConflict) {
+	if _, err := e.Resume(t.Context(), run.ID); !errors.Is(err, domid.ErrConflict) {
 		t.Fatalf("failed run was resumed: %v", err)
 	}
 }
@@ -1154,20 +1156,20 @@ func TestResumeRejectsThreadWithActiveRun(t *testing.T) {
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		old := run
 		old.Status = "interrupted"
-		old.FinishedAt = w.Now()
+		old.FinishedAt = domid.Now()
 		if err := tx.SaveRun(old); err != nil {
 			return err
 		}
 		next := run
-		next.ID = w.NewID()
+		next.ID = domid.NewID()
 		next.Status = "queued"
-		next.CreatedAt = w.Now()
-		return tx.InsertRun(next, w.NewID(), "next")
+		next.CreatedAt = domid.Now()
+		return tx.InsertRun(next, domid.NewID(), "next")
 	}); err != nil {
 		t.Fatal(err)
 	}
 	e := Engine{Store: s, Model: testutil.Model{}, AllowedModels: []string{"test"}}
-	if _, err := e.Resume(t.Context(), run.ID); !errors.Is(err, w.ErrConflict) {
+	if _, err := e.Resume(t.Context(), run.ID); !errors.Is(err, domid.ErrConflict) {
 		t.Fatalf("active thread was resumed concurrently: %v", err)
 	}
 }
@@ -1182,7 +1184,7 @@ func TestResumeRevalidatesSourceBinding(t *testing.T) {
 	run := seedRun(t, s)
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.Status = "interrupted"
-		run.FinishedAt = w.Now()
+		run.FinishedAt = domid.Now()
 		run.Workspace.Root = dir
 		if err := tx.SaveRun(run); err != nil {
 			return err
@@ -1211,9 +1213,9 @@ func TestRetriedSenderCannotCreateDuplicateHandoffs(t *testing.T) {
 	run := seedFreeRun(t, s)
 	steps := collaborationSteps(t, s, run.ID)
 	sender := steps[0]
-	oldAttempt := w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: sender.ID, Number: 1, Status: "interrupted", StartedAt: w.Now(), FinishedAt: w.Now()}
-	newAttempt := w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: sender.ID, Number: 2, Status: "running", StartedAt: w.Now()}
-	child := w.Step{ID: w.NewID(), RunID: run.ID, AgentID: run.Agents[1].ID, AgentName: run.Agents[1].DisplayName, Role: "member", Instruction: "original delegated task", DependsOn: []string{sender.ID}, Status: "pending", Kind: "handoff", FromStepID: sender.ID, FromAgentID: sender.AgentID, FromAttemptID: oldAttempt.ID, RequestID: "original"}
+	oldAttempt := domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: sender.ID, Number: 1, Status: "interrupted", StartedAt: domid.Now(), FinishedAt: domid.Now()}
+	newAttempt := domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: sender.ID, Number: 2, Status: "running", StartedAt: domid.Now()}
+	child := domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: run.Agents[1].ID, AgentName: run.Agents[1].DisplayName, Role: "member", Instruction: "original delegated task", DependsOn: []string{sender.ID}, Status: "pending", Kind: "handoff", FromStepID: sender.ID, FromAgentID: sender.AgentID, FromAttemptID: oldAttempt.ID, RequestID: "original"}
 	collaborationWrite(t, s, func(tx *store.Tx) error {
 		run.Status = "running"
 		if err := tx.SaveRun(run); err != nil {
@@ -1264,7 +1266,7 @@ func TestRequiredToolFailureKeepsCheckpoint(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return tx.SaveStep(w.Step{ID: w.NewID(), RunID: run.ID, AgentID: run.Agents[1].ID, AgentName: run.Agents[1].DisplayName, Role: "reviewer", Instruction: "review", DependsOn: []string{steps[0].ID}, Status: "pending", Kind: "relay", FromStepID: steps[0].ID})
+		return tx.SaveStep(domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: run.Agents[1].ID, AgentName: run.Agents[1].DisplayName, Role: "reviewer", Instruction: "review", DependsOn: []string{steps[0].ID}, Status: "pending", Kind: "relay", FromStepID: steps[0].ID})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1283,8 +1285,8 @@ func TestRequiredToolFailureKeepsCheckpoint(t *testing.T) {
 	if got.Status != "interrupted" || !strings.Contains(got.Error, "required_tools_unavailable") {
 		t.Fatalf("required tool failure was not a checkpoint: %+v", got)
 	}
-	var steps []w.Step
-	var attempts []w.Attempt
+	var steps []domexec.Step
+	var attempts []domexec.Attempt
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		if steps, err = tx.Steps(run.ID); err != nil {
@@ -1308,7 +1310,7 @@ func TestMissingProcessOwnershipRequiresManualResume(t *testing.T) {
 	defer s.Close()
 	run := seedRun(t, s)
 	enableExecutor(t, s, &run, "claude")
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; steps, err = tx.Steps(run.ID); return err }); err != nil {
 		t.Fatal(err)
 	}
@@ -1321,7 +1323,7 @@ func TestMissingProcessOwnershipRequiresManualResume(t *testing.T) {
 		if err := tx.SaveStep(steps[0]); err != nil {
 			return err
 		}
-		return tx.SaveAttempt(w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "running", StartedAt: w.Now()})
+		return tx.SaveAttempt(domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "running", StartedAt: domid.Now()})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1370,7 +1372,7 @@ func TestForeignLiveClaimDoesNotStarveLaterQueuedRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
-		_, err := tx.InsertRunClaim(w.RunClaim{RunID: first.ID, OwnerID: "other-live-server", OwnerPID: self.PID, OwnerStart: self.Start, ClaimedAt: w.Now()})
+		_, err := tx.InsertRunClaim(domexec.RunClaim{RunID: first.ID, OwnerID: "other-live-server", OwnerPID: self.PID, OwnerStart: self.Start, ClaimedAt: domid.Now()})
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -1465,7 +1467,7 @@ func TestLegacyRunningStepWithoutAttemptRequiresManualResume(t *testing.T) {
 	defer s.Close()
 	run := seedRun(t, s)
 	enableExecutor(t, s, &run, "claude")
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; steps, err = tx.Steps(run.ID); return err }); err != nil {
 		t.Fatal(err)
 	}
@@ -1520,8 +1522,8 @@ func TestFailedDelegationReturnsToCoordinatorAfterRestart(t *testing.T) {
 			steps := collaborationSteps(t, s, run.ID)
 			sender := steps[0]
 			sender.Status = "succeeded"
-			child := w.Step{ID: w.NewID(), RunID: run.ID, AgentID: run.Agents[1].ID, Role: "member", Status: "failed", Error: "synthetic upstream failure", Kind: "handoff", FromStepID: sender.ID, FromAgentID: sender.AgentID, DependsOn: []string{sender.ID}}
-			continuation := w.Step{ID: w.NewID(), RunID: run.ID, AgentID: sender.AgentID, Role: sender.Role, Status: "pending", Kind: "continuation", FromStepID: sender.ID, FromAgentID: sender.AgentID, DependsOn: []string{sender.ID, child.ID}}
+			child := domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: run.Agents[1].ID, Role: "member", Status: "failed", Error: "synthetic upstream failure", Kind: "handoff", FromStepID: sender.ID, FromAgentID: sender.AgentID, DependsOn: []string{sender.ID}}
+			continuation := domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: sender.AgentID, Role: sender.Role, Status: "pending", Kind: "continuation", FromStepID: sender.ID, FromAgentID: sender.AgentID, DependsOn: []string{sender.ID, child.ID}}
 			child.ContinuationID = continuation.ID
 			collaborationWrite(t, s, func(tx *store.Tx) error {
 				if restart {
@@ -1537,7 +1539,7 @@ func TestFailedDelegationReturnsToCoordinatorAfterRestart(t *testing.T) {
 				if err := tx.SaveRun(run); err != nil {
 					return err
 				}
-				for _, step := range []w.Step{sender, child, continuation} {
+				for _, step := range []domexec.Step{sender, child, continuation} {
 					if err := tx.SaveStep(step); err != nil {
 						return err
 					}
@@ -1593,7 +1595,7 @@ func TestConnectionInfoFreezesThinkingSelection(t *testing.T) {
 	if err != nil || !known || info.ResolvedModel != "fixture/model#high" || inspector.thinking != "high" {
 		t.Fatalf("execution selection lost: %+v %v", info, err)
 	}
-	previous := w.Attempt{Status: "interrupted", ResolvedModel: "fixture/model#low", ConnectionID: "previous-variant"}
+	previous := domexec.Attempt{Status: "interrupted", ResolvedModel: "fixture/model#low", ConnectionID: "previous-variant"}
 	if reason := connectionChanged(previous, info, known); reason == "" {
 		t.Fatal("resume accepted a changed reasoning variant")
 	}
@@ -1607,13 +1609,13 @@ func TestResumeBlocksChangedResolvedModelOrUpstream(t *testing.T) {
 	defer s.Close()
 	run := seedRun(t, s)
 	enableExecutor(t, s, &run, "claude")
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; steps, err = tx.Steps(run.ID); return err }); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.Status = "interrupted"
-		run.FinishedAt = w.Now()
+		run.FinishedAt = domid.Now()
 		if err := tx.SaveRun(run); err != nil {
 			return err
 		}
@@ -1621,7 +1623,7 @@ func TestResumeBlocksChangedResolvedModelOrUpstream(t *testing.T) {
 		if err := tx.SaveStep(steps[0]); err != nil {
 			return err
 		}
-		return tx.SaveAttempt(w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "interrupted", Executor: "claude", Model: "default", ResolvedModel: "synthetic-a", ConnectionID: "connection-a", StartedAt: w.Now(), FinishedAt: w.Now(), Process: &w.ProcessRef{PID: 999999, PGID: 999999, Start: "Mon Jan  1 00:00:00 2001"}})
+		return tx.SaveAttempt(domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: steps[0].ID, Number: 1, Status: "interrupted", Executor: "claude", Model: "default", ResolvedModel: "synthetic-a", ConnectionID: "connection-a", StartedAt: domid.Now(), FinishedAt: domid.Now(), Process: &domexec.ProcessRef{PID: 999999, PGID: 999999, Start: "Mon Jan  1 00:00:00 2001"}})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1687,7 +1689,7 @@ func TestPublishArtifactRetryReplacesStagedContent(t *testing.T) {
 	if got.Status != "succeeded" {
 		t.Fatalf("run=%+v", got)
 	}
-	var artifacts []w.Artifact
+	var artifacts []domconv.Artifact
 	if err := s.Read(t.Context(), func(tx *store.Tx) error { var err error; artifacts, err = tx.Artifacts(run.ThreadID); return err }); err != nil {
 		t.Fatal(err)
 	}
@@ -1707,7 +1709,7 @@ func TestDeletedThreadCannotResume(t *testing.T) {
 	run := seedRun(t, s)
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.Status = "interrupted"
-		run.FinishedAt = w.Now()
+		run.FinishedAt = domid.Now()
 		if err := tx.SaveRun(run); err != nil {
 			return err
 		}

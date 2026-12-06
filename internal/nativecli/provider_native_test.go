@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func runNativeFixture(t *testing.T, request model.Request, root string) (args, env, cwd string) {
@@ -255,7 +255,7 @@ print(json.dumps({'type':'turn.completed','usage':{}}),flush=True)
 			request.NativeTools = []string{"Read"}
 			attempts, leaked := 0, false
 			execute := func(ctx context.Context, name string, input json.RawMessage) (string, error) {
-				out, err := tools.Execute(ctx, name, input, tools.Scope{Root: "/", Capture: func(s w.Source) (w.Source, error) { return s, nil }})
+				out, err := tools.Execute(ctx, name, input, tools.Scope{Root: "/", Capture: func(s domconv.Source) (domconv.Source, error) { return s, nil }})
 				if name == "read_file" {
 					attempts++
 					if err == nil || strings.Contains(out, marker) || strings.Contains(out, "Authorization") {

@@ -14,8 +14,9 @@ import (
 	"strings"
 	"syscall"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func openPath(root, path string) (*os.Root, string, error) {
@@ -54,56 +55,56 @@ func openPathWithOptions(root, path string, allowSensitive bool) (*os.Root, stri
 
 // ReadFileApproved reads one exact file path that received an explicit one-shot
 // human approval (including a single-use sensitive_path acknowledgement).
-func ReadFileApproved(ctx context.Context, root, path string, start, end int) (w.Source, error) {
+func ReadFileApproved(ctx context.Context, root, path string, start, end int) (domconv.Source, error) {
 	return readFileInternal(ctx, root, path, start, end, true)
 }
 
 // ReadFile captures exact bytes and line coordinates within an os.Root boundary.
-func ReadFile(ctx context.Context, root, path string, start, end int) (w.Source, error) {
+func ReadFile(ctx context.Context, root, path string, start, end int) (domconv.Source, error) {
 	return readFileInternal(ctx, root, path, start, end, false)
 }
 
-func readFileInternal(ctx context.Context, root, path string, start, end int, allowSensitive bool) (w.Source, error) {
+func readFileInternal(ctx context.Context, root, path string, start, end int, allowSensitive bool) (domconv.Source, error) {
 	if err := ctx.Err(); err != nil {
-		return w.Source{}, err
+		return domconv.Source{}, err
 	}
 	r, local, err := openPathWithOptions(root, path, allowSensitive)
 	if err != nil {
-		return w.Source{}, err
+		return domconv.Source{}, err
 	}
 	defer r.Close()
 	pre, err := r.Lstat(local)
 	if err != nil || !pre.Mode().IsRegular() {
-		return w.Source{}, errors.New("only regular text files are readable")
+		return domconv.Source{}, errors.New("only regular text files are readable")
 	}
 	f, err := r.OpenFile(local, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return w.Source{}, err
+		return domconv.Source{}, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return w.Source{}, err
+		return domconv.Source{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return w.Source{}, errors.New("only regular text files are readable")
+		return domconv.Source{}, errors.New("only regular text files are readable")
 	}
 	limit := documentReadLimit(filepath.ToSlash(local))
 	if info.Size() > limit {
-		return w.Source{}, fmt.Errorf("file exceeds the %d MiB read budget", limit>>20)
+		return domconv.Source{}, fmt.Errorf("file exceeds the %d MiB read budget", limit>>20)
 	}
 	b, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
-		return w.Source{}, err
+		return domconv.Source{}, err
 	}
 	if int64(len(b)) > limit {
-		return w.Source{}, errors.New("file exceeds read budget")
+		return domconv.Source{}, errors.New("file exceeds read budget")
 	}
 	original := b
-	adapted := w.Source{}
+	adapted := domconv.Source{}
 	if parsed, ok, err := AdaptDocument(ctx, local, b); ok {
 		if err != nil {
-			return w.Source{}, err
+			return domconv.Source{}, err
 		}
 		adapted = parsed
 		if parsed.Kind == "pdf" {
@@ -115,7 +116,7 @@ func readFileInternal(ctx context.Context, root, path string, start, end int, al
 	} else {
 		b = decodeTextContent(original)
 		if b == nil {
-			return w.Source{}, fmt.Errorf("unsupported file type %q: supported text, CSV/TSV, HTML, PDF, DOCX/XLSX/PPTX; legacy .doc, RTF and ODT need textutil or pandoc", filepath.Ext(local))
+			return domconv.Source{}, fmt.Errorf("unsupported file type %q: supported text, CSV/TSV, HTML, PDF, DOCX/XLSX/PPTX; legacy .doc, RTF and ODT need textutil or pandoc", filepath.Ext(local))
 		}
 	}
 	lines := strings.Split(string(b), "\n")
@@ -123,7 +124,7 @@ func readFileInternal(ctx context.Context, root, path string, start, end int, al
 		start = 1
 	}
 	if start < 1 || start > len(lines) || end < 0 || (end != 0 && end < start) {
-		return w.Source{}, errors.New("invalid line range")
+		return domconv.Source{}, errors.New("invalid line range")
 	}
 	if end == 0 || end > len(lines) {
 		end = len(lines)
@@ -137,7 +138,7 @@ func readFileInternal(ctx context.Context, root, path string, start, end int, al
 	actualEnd := start - 1
 	for i := start - 1; i < end; i++ {
 		if err := ctx.Err(); err != nil {
-			return w.Source{}, err
+			return domconv.Source{}, err
 		}
 		line := fmt.Sprintf("%d: %s\n", i+1, lines[i])
 		if out.Len()+len(line) > 32768 {
@@ -156,7 +157,7 @@ func readFileInternal(ctx context.Context, root, path string, start, end int, al
 	if kind == "" {
 		kind = "file"
 	}
-	source := w.Source{Kind: kind, Title: filepath.ToSlash(local), Path: filepath.ToSlash(local), StartLine: start, EndLine: actualEnd, SHA256: digest, Content: out.String(), CapturedAt: w.Now(), Truncated: truncated || adapted.Truncated}
+	source := domconv.Source{Kind: kind, Title: filepath.ToSlash(local), Path: filepath.ToSlash(local), StartLine: start, EndLine: actualEnd, SHA256: digest, Content: out.String(), CapturedAt: domid.Now(), Truncated: truncated || adapted.Truncated}
 	source.OriginalContent = adapted.OriginalContent
 	source.OriginalDigest = adapted.OriginalDigest
 	source.MediaType = adapted.MediaType

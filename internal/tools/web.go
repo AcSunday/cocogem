@@ -8,6 +8,8 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"io"
 	"net"
 	"net/http"
@@ -16,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	w "github.com/AcSunday/cocogem/internal/workspace"
 	"golang.org/x/net/html"
 )
 
@@ -208,23 +209,23 @@ func (wb *Web) SearchProvider() string {
 }
 
 // Fetch records actual text, limiting decompressed bytes before HTML parsing.
-func (wb *Web) Fetch(ctx context.Context, raw string) (w.Source, error) {
+func (wb *Web) Fetch(ctx context.Context, raw string) (domconv.Source, error) {
 	u, err := ValidateURL(raw)
 	if err != nil {
-		return w.Source{}, err
+		return domconv.Source{}, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return w.Source{}, err
+		return domconv.Source{}, err
 	}
 	req.Header.Set("User-Agent", "Cocogem/0.1 (public-source research)")
 	resp, err := wb.client.Do(req)
 	if err != nil {
-		return w.Source{}, fmt.Errorf("fetch failed: %w", err)
+		return domconv.Source{}, fmt.Errorf("fetch failed: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return w.Source{}, fmt.Errorf("source returned HTTP %d", resp.StatusCode)
+		return domconv.Source{}, fmt.Errorf("source returned HTTP %d", resp.StatusCode)
 	}
 	ct := strings.ToLower(resp.Header.Get("Content-Type"))
 	supportedText := strings.HasPrefix(ct, "text/plain") || strings.HasPrefix(ct, "text/html") || strings.HasPrefix(ct, "application/xhtml+xml")
@@ -233,14 +234,14 @@ func (wb *Web) Fetch(ctx context.Context, raw string) (w.Source, error) {
 		strings.Contains(ct, "wordprocessingml") || strings.Contains(ct, "spreadsheetml") || strings.Contains(ct, "presentationml") ||
 		strings.HasSuffix(pathLower, ".docx") || strings.HasSuffix(pathLower, ".xlsx") || strings.HasSuffix(pathLower, ".pptx")
 	if !supportedText && !supportedDocument {
-		return w.Source{}, errors.New("source is not a supported text page or document")
+		return domconv.Source{}, errors.New("source is not a supported text page or document")
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024+1))
 	if err != nil {
-		return w.Source{}, err
+		return domconv.Source{}, err
 	}
 	if len(b) > 2*1024*1024 {
-		return w.Source{}, errors.New("page exceeds 2 MiB capture budget")
+		return domconv.Source{}, errors.New("page exceeds 2 MiB capture budget")
 	}
 	documentPath := resp.Request.URL.Path
 	switch {
@@ -257,7 +258,7 @@ func (wb *Web) Fetch(ctx context.Context, raw string) (w.Source, error) {
 	}
 	if source, ok, err := AdaptDocument(ctx, documentPath, b); ok {
 		if err != nil {
-			return w.Source{}, err
+			return domconv.Source{}, err
 		}
 		source.URL = resp.Request.URL.String()
 		source.Title = boundedText(u.Hostname(), 300)
@@ -268,14 +269,14 @@ func (wb *Web) Fetch(ctx context.Context, raw string) (w.Source, error) {
 	if !strings.HasPrefix(ct, "text/plain") {
 		title, text, err = extractHTML(text)
 		if err != nil {
-			return w.Source{}, err
+			return domconv.Source{}, err
 		}
 	}
 	text = strings.Join(strings.Fields(text), " ")
 	if text == "" {
 		// A client-rendered or blocked page yields no evidence; reporting it as
 		// a successful capture makes the model treat emptiness as a result.
-		return w.Source{}, errors.New("source returned no readable text (the page may require JavaScript or block automated access); try a different URL")
+		return domconv.Source{}, errors.New("source returned no readable text (the page may require JavaScript or block automated access); try a different URL")
 	}
 	truncated := len(text) > 32768
 	if truncated {
@@ -285,7 +286,7 @@ func (wb *Web) Fetch(ctx context.Context, raw string) (w.Source, error) {
 	if searchResultPage(resp.Request.URL) {
 		kind = "search_results"
 	}
-	source := w.Source{Kind: kind, Title: boundedText(title, 300), URL: resp.Request.URL.String(), Content: text, CapturedAt: w.Now(), Truncated: truncated, ParseStatus: "parsed", ParserVersion: "html-text-v1", Visibility: "task_chain", MediaType: ct}
+	source := domconv.Source{Kind: kind, Title: boundedText(title, 300), URL: resp.Request.URL.String(), Content: text, CapturedAt: domid.Now(), Truncated: truncated, ParseStatus: "parsed", ParserVersion: "html-text-v1", Visibility: "task_chain", MediaType: ct}
 	if !strings.HasPrefix(ct, "text/plain") {
 		source.OriginalContent = base64.StdEncoding.EncodeToString(b)
 		source.OriginalDigest = sha256Hex(b)
@@ -322,7 +323,7 @@ func extractHTML(input string) (string, string, error) {
 }
 
 // Search captures search snippets separately from fetched original text.
-func (wb *Web) Search(ctx context.Context, query string) ([]w.Source, error) {
+func (wb *Web) Search(ctx context.Context, query string) ([]domconv.Source, error) {
 	if !wb.SearchEnabled() {
 		return nil, errors.New("web search is not configured")
 	}
@@ -370,12 +371,12 @@ func (wb *Web) Search(ctx context.Context, query string) ([]w.Source, error) {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2*1024*1024)).Decode(&result); err != nil {
 		return nil, errors.New("invalid search response")
 	}
-	out := []w.Source{}
+	out := []domconv.Source{}
 	for _, r := range result.Web.Results[:min(10, len(result.Web.Results))] {
 		if _, err := ValidateURL(r.URL); err != nil {
 			continue
 		}
-		out = append(out, w.Source{Kind: "search_snippet", Title: boundedText(r.Title, 300), URL: r.URL, Content: boundedText(r.Description, 1500), CapturedAt: w.Now()})
+		out = append(out, domconv.Source{Kind: "search_snippet", Title: boundedText(r.Title, 300), URL: r.URL, Content: boundedText(r.Description, 1500), CapturedAt: domid.Now()})
 	}
 	return out, nil
 }
@@ -388,7 +389,7 @@ func boundedText(value string, characters int) string {
 	return value
 }
 
-func (wb *Web) searchDuckDuckGo(ctx context.Context, query string) ([]w.Source, error) {
+func (wb *Web) searchDuckDuckGo(ctx context.Context, query string) ([]domconv.Source, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://html.duckduckgo.com/html/?q="+url.QueryEscape(query), nil)
 	if err != nil {
 		return nil, err
@@ -414,7 +415,7 @@ func (wb *Web) searchDuckDuckGo(ctx context.Context, query string) ([]w.Source, 
 	if len(links) == 0 {
 		return nil, errors.New("search returned no usable results")
 	}
-	out := []w.Source{}
+	out := []domconv.Source{}
 	seen := map[string]bool{}
 	for i, link := range links {
 		target := duckDuckGoTarget(link.href)
@@ -429,7 +430,7 @@ func (wb *Web) searchDuckDuckGo(ctx context.Context, query string) ([]w.Source, 
 		if i < len(snippets) {
 			description = snippets[i]
 		}
-		out = append(out, w.Source{Kind: "search_snippet", Title: boundedText(link.title, 300), URL: target, Content: boundedText(description, 1500), CapturedAt: w.Now()})
+		out = append(out, domconv.Source{Kind: "search_snippet", Title: boundedText(link.title, 300), URL: target, Content: boundedText(description, 1500), CapturedAt: domid.Now()})
 		if len(out) == 10 {
 			break
 		}
@@ -531,7 +532,7 @@ func duckDuckGoTarget(href string) string {
 	return parsed.String()
 }
 
-func (wb *Web) searchBingRSS(ctx context.Context, query string) ([]w.Source, error) {
+func (wb *Web) searchBingRSS(ctx context.Context, query string) ([]domconv.Source, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://www.bing.com/search?format=rss&q="+url.QueryEscape(query), nil)
 	if err != nil {
 		return nil, err
@@ -566,7 +567,7 @@ func (wb *Web) searchBingRSS(ctx context.Context, query string) ([]w.Source, err
 	if err := xml.NewDecoder(io.LimitReader(response.Body, 2*1024*1024)).Decode(&feed); err != nil {
 		return nil, errors.New("invalid search response")
 	}
-	out := []w.Source{}
+	out := []domconv.Source{}
 	seen := map[string]bool{}
 	for _, item := range feed.Channel.Items {
 		if _, err := ValidateURL(item.Link); err != nil || seen[item.Link] {
@@ -581,7 +582,7 @@ func (wb *Web) searchBingRSS(ctx context.Context, query string) ([]w.Source, err
 		if _, text, err := extractHTML(item.Description); err == nil && strings.TrimSpace(text) != "" {
 			description = strings.Join(strings.Fields(text), " ")
 		}
-		out = append(out, w.Source{Kind: "search_snippet", Title: boundedText(title, 300), URL: item.Link, Content: boundedText(description, 1500), CapturedAt: w.Now()})
+		out = append(out, domconv.Source{Kind: "search_snippet", Title: boundedText(title, 300), URL: item.Link, Content: boundedText(description, 1500), CapturedAt: domid.Now()})
 		if len(out) == 10 {
 			break
 		}

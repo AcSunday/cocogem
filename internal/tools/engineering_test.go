@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func sha(value string) string {
@@ -211,8 +211,8 @@ func TestPatchFileEditsLargeFileAndCapturesAccurateDiff(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "calc.go"), []byte(original), 0600); err != nil {
 		t.Fatal(err)
 	}
-	captured := []w.Source{}
-	scope := Scope{Root: root, Capture: func(source w.Source) (w.Source, error) {
+	captured := []domconv.Source{}
+	scope := Scope{Root: root, Capture: func(source domconv.Source) (domconv.Source, error) {
 		source.ID = "captured"
 		captured = append(captured, source)
 		return source, nil

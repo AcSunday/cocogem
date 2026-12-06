@@ -13,15 +13,19 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
-)
 
-// These review regressions exercise the real stepRuntime dispatcher and durable
-// admission records. Only synthetic bytes and commands in t.TempDir are used.
-// They do not call a model, native CLI, network, or the user's running server.
+	// These review regressions exercise the real stepRuntime dispatcher and durable
+	// admission records. Only synthetic bytes and commands in t.TempDir are used.
+	// They do not call a model, native CLI, network, or the user's running server.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+)
 
 type reviewEffectFixture struct {
 	runtime *stepRuntime
@@ -50,12 +54,12 @@ func newReviewEffectFixture(t *testing.T, mode string) reviewEffectFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	workspace := w.Workspace{ID: "review-effect-workspace", Name: "Review fixture", Root: root, Revision: 1}
-	member := w.Agent{
+	workspace := domws.Workspace{ID: "review-effect-workspace", Name: "Review fixture", Root: root, Revision: 1}
+	member := domws.Agent{
 		ID: "review-effect-member", WorkspaceID: workspace.ID, DisplayName: "Fixture member", Handle: "review-effect-member",
-		Tools: tools.AllNames, Revision: 1,
+		Revision: 1,
 	}
-	thread := w.Thread{ID: "review-effect-thread", WorkspaceID: workspace.ID, CoordinatorID: member.ID, AgentIDs: []string{member.ID}, Revision: 1, UpdatedAt: w.Now()}
+	thread := domconv.Thread{ID: "review-effect-thread", WorkspaceID: workspace.ID, CoordinatorID: member.ID, AgentIDs: []string{member.ID}, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(workspace); err != nil {
 			return err
@@ -85,15 +89,15 @@ func newReviewEffectFixture(t *testing.T, mode string) reviewEffectFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := w.Run{
+	run := domexec.Run{
 		ID: "review-effect-run", WorkspaceID: workspace.ID, Workspace: workspace, ThreadID: thread.ID,
 		TaskID: created.Task.ID, TaskRevision: 1, BudgetAccountID: created.Budget.ID,
-		TaskDirectory: root, Status: "running", CreatedAt: w.Now(),
-		Agents: []w.Agent{member}, CoordinatorID: member.ID,
-		Input: w.RunInput{Message: "Perform the authorized fixture operation", ResearchScope: "auto"},
+		TaskDirectory: root, Status: "running", CreatedAt: domid.Now(),
+		Agents: []domws.Agent{member}, CoordinatorID: member.ID,
+		Input: domexec.RunInput{Message: "Perform the authorized fixture operation", ResearchScope: "auto"},
 	}
-	step := w.Step{ID: "review-effect-step", RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "engineer", Status: "running"}
-	attempt := w.Attempt{ID: "review-effect-attempt", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: w.Now()}
+	step := domexec.Step{ID: "review-effect-step", RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "engineer", Status: "running"}
+	attempt := domexec.Attempt{ID: "review-effect-attempt", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := service.EnsureRunAuthorization(tx, &run, "review-effect-user-message"); err != nil {
 			return err
@@ -134,7 +138,7 @@ type reviewEffectOutcome struct {
 // A realistic browser answer loop. It observes persisted pending requests and
 // decides them through the project service. If a receipt leads to a second
 // prompt, the test sees the second durable request rather than auto-answering it.
-func reviewEffectWaitRequest(t *testing.T, f reviewEffectFixture, ctx context.Context, excluded map[string]bool, done <-chan reviewEffectOutcome) w.ToolPermissionRequest {
+func reviewEffectWaitRequest(t *testing.T, f reviewEffectFixture, ctx context.Context, excluded map[string]bool, done <-chan reviewEffectOutcome) domperm.ToolPermissionRequest {
 	t.Helper()
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
@@ -144,7 +148,7 @@ func reviewEffectWaitRequest(t *testing.T, f reviewEffectFixture, ctx context.Co
 			t.Fatal(err)
 		}
 		for _, request := range requests {
-			if request.Status == w.PermissionPending && !excluded[request.ID] {
+			if request.Status == domperm.PermissionPending && !excluded[request.ID] {
 				return request
 			}
 		}
@@ -158,18 +162,18 @@ func reviewEffectWaitRequest(t *testing.T, f reviewEffectFixture, ctx context.Co
 	}
 }
 
-func reviewEffectApprove(t *testing.T, f reviewEffectFixture, request w.ToolPermissionRequest) {
+func reviewEffectApprove(t *testing.T, f reviewEffectFixture, request domperm.ToolPermissionRequest) {
 	t.Helper()
 	if _, err := f.service.DecidePermissionRequest(t.Context(), request.ID, request.Revision, project.DecisionInput{
-		Decision: w.DecisionAllowOnce, RequestID: "review-effect-decision-" + request.ID,
+		Decision: domperm.DecisionAllowOnce, RequestID: "review-effect-decision-" + request.ID,
 	}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func reviewEffectAdmission(t *testing.T, f reviewEffectFixture, request w.ToolPermissionRequest, callID string) w.ToolInvocationAdmission {
+func reviewEffectAdmission(t *testing.T, f reviewEffectFixture, request domperm.ToolPermissionRequest, callID string) domperm.ToolInvocationAdmission {
 	t.Helper()
-	var admission w.ToolInvocationAdmission
+	var admission domperm.ToolInvocationAdmission
 	if err := f.db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		admission, err = tx.AdmissionByRequestCall(request.ID, callID)
@@ -183,7 +187,7 @@ func reviewEffectAdmission(t *testing.T, f reviewEffectFixture, request w.ToolPe
 // A01: approving an outside read has to make those exact bytes readable. Merely
 // returning an error from the old root-only dispatcher is not a valid approval.
 func TestReviewWorkflowExternalReadExecutesAfterOneApproval(t *testing.T) {
-	f := newReviewEffectFixture(t, w.ExecutionWorkspaceAutonomous)
+	f := newReviewEffectFixture(t, domperm.ExecutionWorkspaceAutonomous)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	raw, _ := json.Marshal(map[string]any{"path": f.outside})
@@ -204,10 +208,10 @@ func TestReviewWorkflowExternalReadExecutesAfterOneApproval(t *testing.T) {
 		t.Errorf("approved exact external read did not produce the bytes: output=%q err=%v", outcome.output, outcome.err)
 	}
 	admission := reviewEffectAdmission(t, f, request, "review-external-read")
-	if outcome.err == nil && admission.Status != w.AdmissionCompleted {
+	if outcome.err == nil && admission.Status != domperm.AdmissionCompleted {
 		t.Errorf("successful read admission was not completed: %+v", admission)
 	}
-	if outcome.err != nil && admission.Status == w.AdmissionCompleted {
+	if outcome.err != nil && admission.Status == domperm.AdmissionCompleted {
 		t.Errorf("failed approved read was falsely audited as completed: %+v", admission)
 	}
 }
@@ -215,7 +219,7 @@ func TestReviewWorkflowExternalReadExecutesAfterOneApproval(t *testing.T) {
 // A02: approval authorizes an exact outside command without changing the global
 // mode, but the command still requires a verified sandbox to execute.
 func TestReviewWorkflowOutsideCommandRequiresApprovalAndSandbox(t *testing.T) {
-	f := newReviewEffectFixture(t, w.ExecutionWorkspaceAutonomous)
+	f := newReviewEffectFixture(t, domperm.ExecutionWorkspaceAutonomous)
 	// The workspace itself is autonomous, so the outside target is the case that
 	// still requires a decision.
 	marker := filepath.Join(filepath.Dir(f.root), "approved-command-marker")
@@ -246,7 +250,7 @@ func TestReviewWorkflowOutsideCommandRequiresApprovalAndSandbox(t *testing.T) {
 		if _, err := os.Stat(marker); err != nil {
 			t.Errorf("approved command did not produce its actual temporary marker: %v", err)
 		}
-		if admission.Status != w.AdmissionCompleted {
+		if admission.Status != domperm.AdmissionCompleted {
 			t.Errorf("successful command was not audited as completed: %+v", admission)
 		}
 	} else {
@@ -256,11 +260,11 @@ func TestReviewWorkflowOutsideCommandRequiresApprovalAndSandbox(t *testing.T) {
 		if _, err := os.Stat(marker); !os.IsNotExist(err) {
 			t.Errorf("command produced an effect without a verified sandbox: %v", err)
 		}
-		if admission.Status != w.AdmissionFailed {
+		if admission.Status != domperm.AdmissionFailed {
 			t.Errorf("blocked command was not audited as failed: %+v", admission)
 		}
 	}
-	var settings w.Settings
+	var settings domws.Settings
 	if err := f.db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		settings, err = tx.Settings()
@@ -268,7 +272,7 @@ func TestReviewWorkflowOutsideCommandRequiresApprovalAndSandbox(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if settings.ExecutionMode != w.ExecutionWorkspaceAutonomous || f.runtime.run.EffectiveExecutionMode != w.ExecutionWorkspaceAutonomous {
+	if settings.ExecutionMode != domperm.ExecutionWorkspaceAutonomous || f.runtime.run.EffectiveExecutionMode != domperm.ExecutionWorkspaceAutonomous {
 		t.Fatal("single operation approval changed the entire mode")
 	}
 }
@@ -276,7 +280,7 @@ func TestReviewWorkflowOutsideCommandRequiresApprovalAndSandbox(t *testing.T) {
 // A03: a tool error after an approval is a failed/unknown admission, never a
 // completed one. The nonexistent temporary file cannot accidentally be read.
 func TestReviewWorkflowFailedApprovedReadIsNotAuditedAsCompleted(t *testing.T) {
-	f := newReviewEffectFixture(t, w.ExecutionWorkspaceAutonomous)
+	f := newReviewEffectFixture(t, domperm.ExecutionWorkspaceAutonomous)
 	missing := filepath.Join(filepath.Dir(f.outside), "missing.txt")
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
@@ -297,7 +301,7 @@ func TestReviewWorkflowFailedApprovedReadIsNotAuditedAsCompleted(t *testing.T) {
 		t.Fatal("approved failing read did not finish")
 	}
 	admission := reviewEffectAdmission(t, f, request, "review-failed-read")
-	if admission.Status != w.AdmissionFailed && admission.Status != w.AdmissionUnknown {
+	if admission.Status != domperm.AdmissionFailed && admission.Status != domperm.AdmissionUnknown {
 		t.Fatalf("tool error was recorded as a successful effect: %+v", admission)
 	}
 }
@@ -305,7 +309,7 @@ func TestReviewWorkflowFailedApprovedReadIsNotAuditedAsCompleted(t *testing.T) {
 // A04: request_tool_access approval must bind to the next exact real operation.
 // A second durable prompt is a failure, even if the UI could answer it again.
 func TestReviewWorkflowPreApprovalIsConsumedByTheRealCallWithoutAnotherPrompt(t *testing.T) {
-	f := newReviewEffectFixture(t, w.ExecutionWorkspaceAutonomous)
+	f := newReviewEffectFixture(t, domperm.ExecutionWorkspaceAutonomous)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	arguments, _ := json.Marshal(map[string]any{"path": f.outside})
@@ -350,7 +354,7 @@ func TestReviewWorkflowPreApprovalIsConsumedByTheRealCallWithoutAnotherPrompt(t 
 				t.Fatal(err)
 			}
 			for _, pending := range requests {
-				if pending.Status == w.PermissionPending {
+				if pending.Status == domperm.PermissionPending {
 					t.Fatalf("one user decision produced another approval prompt: original=%s new=%+v", request.ID, pending)
 				}
 			}
@@ -361,7 +365,7 @@ func TestReviewWorkflowPreApprovalIsConsumedByTheRealCallWithoutAnotherPrompt(t 
 // A05: simultaneous calls on one member runtime keep their own admission
 // identities and terminal outcomes. Both use read-only temporary fixtures.
 func TestReviewWorkflowConcurrentApprovedReadsKeepIndependentOutcomes(t *testing.T) {
-	f := newReviewEffectFixture(t, w.ExecutionWorkspaceAutonomous)
+	f := newReviewEffectFixture(t, domperm.ExecutionWorkspaceAutonomous)
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
 	missing := filepath.Join(filepath.Dir(f.outside), "missing-concurrent.txt")
@@ -383,7 +387,7 @@ func TestReviewWorkflowConcurrentApprovedReadsKeepIndependentOutcomes(t *testing
 			}{id, reviewEffectOutcome{output, err}}
 		}()
 	}
-	requests := map[string]w.ToolPermissionRequest{}
+	requests := map[string]domperm.ToolPermissionRequest{}
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
 	for len(requests) < 2 {
@@ -392,7 +396,7 @@ func TestReviewWorkflowConcurrentApprovedReadsKeepIndependentOutcomes(t *testing
 			t.Fatal(err)
 		}
 		for _, request := range items {
-			if request.Status == w.PermissionPending {
+			if request.Status == domperm.PermissionPending {
 				requests[request.ToolCallID] = request
 			}
 		}
@@ -419,10 +423,10 @@ func TestReviewWorkflowConcurrentApprovedReadsKeepIndependentOutcomes(t *testing
 				t.Errorf("concurrent call used another operation's admission: result=%+v admission=%+v", result, admission)
 			}
 			if result.id == "review-concurrent-0" {
-				if result.err != nil || !strings.Contains(result.output, "PUBLIC_EXACT_EXTERNAL_READ_PROOF") || admission.Status != w.AdmissionCompleted {
+				if result.err != nil || !strings.Contains(result.output, "PUBLIC_EXACT_EXTERNAL_READ_PROOF") || admission.Status != domperm.AdmissionCompleted {
 					t.Errorf("successful approved operation was lost or mis-audited: result=%+v admission=%+v", result, admission)
 				}
-			} else if result.err == nil || admission.Status == w.AdmissionCompleted {
+			} else if result.err == nil || admission.Status == domperm.AdmissionCompleted {
 				t.Errorf("failed concurrent operation was mis-audited: result=%+v admission=%+v", result, admission)
 			}
 		case <-ctx.Done():

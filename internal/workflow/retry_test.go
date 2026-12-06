@@ -10,17 +10,20 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func transientFailure() error {
 	return &nativecli.Failure{Kind: nativecli.FailureNetwork, Reason: "temporary connection error"}
 }
 
-func retryTestRun(t *testing.T) (*store.Store, w.Run, w.Step) {
+func retryTestRun(t *testing.T) (*store.Store, domexec.Run, domexec.Step) {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {
@@ -33,7 +36,7 @@ func retryTestRun(t *testing.T) (*store.Store, w.Run, w.Step) {
 		if err := tx.SaveRun(run); err != nil {
 			return err
 		}
-		var steps []w.Step
+		var steps []domexec.Step
 		if steps, err = tx.Steps(run.ID); err != nil {
 			return err
 		}
@@ -41,7 +44,7 @@ func retryTestRun(t *testing.T) (*store.Store, w.Run, w.Step) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var step w.Step
+	var step domexec.Step
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		steps, err := tx.Steps(run.ID)
 		if err == nil {
@@ -54,9 +57,9 @@ func retryTestRun(t *testing.T) (*store.Store, w.Run, w.Step) {
 	return db, run, step
 }
 
-func stepAttempts(t *testing.T, db *store.Store, stepID string) []w.Attempt {
+func stepAttempts(t *testing.T, db *store.Store, stepID string) []domexec.Attempt {
 	t.Helper()
-	var attempts []w.Attempt
+	var attempts []domexec.Attempt
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		attempts, err = tx.StepAttempts(stepID)
@@ -67,9 +70,9 @@ func stepAttempts(t *testing.T, db *store.Store, stepID string) []w.Attempt {
 	return attempts
 }
 
-func retryEvents(t *testing.T, db *store.Store, runID string) []w.Event {
+func retryEvents(t *testing.T, db *store.Store, runID string) []domconv.Event {
 	t.Helper()
-	var events []w.Event
+	var events []domconv.Event
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		events, err = tx.Events(runID, 0)
@@ -80,7 +83,7 @@ func retryEvents(t *testing.T, db *store.Store, runID string) []w.Event {
 	return events
 }
 
-func countRetryScheduled(events []w.Event) int {
+func countRetryScheduled(events []domconv.Event) int {
 	count := 0
 	for _, event := range events {
 		if event.Type == "retry_scheduled" {
@@ -90,7 +93,7 @@ func countRetryScheduled(events []w.Event) int {
 	return count
 }
 
-func runStep(t *testing.T, engine *Engine, run w.Run, step w.Step) w.Step {
+func runStep(t *testing.T, engine *Engine, run domexec.Run, step domexec.Step) domexec.Step {
 	t.Helper()
 	return engine.executeStep(t.Context(), run, step, nil, nil, nil)
 }
@@ -175,7 +178,7 @@ func TestTransientRetryReusesOriginalMessage(t *testing.T) {
 	if result.Status != "succeeded" || calls.Load() != 2 {
 		t.Fatalf("run status=%s calls=%d, want succeeded after one retry", result.Status, calls.Load())
 	}
-	var messages []w.Message
+	var messages []domconv.Message
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		messages, err = tx.Messages(run.ThreadID)
@@ -225,10 +228,10 @@ func TestAutoRetryBudgetSurvivesRestartAndMislabelledReasons(t *testing.T) {
 	db, run, step := retryTestRun(t)
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		for number := 1; number <= autoRetryLimit; number++ {
-			if err := tx.SaveAttempt(w.Attempt{
-				ID: w.NewID(), RunID: run.ID, StepID: step.ID, Number: number,
+			if err := tx.SaveAttempt(domexec.Attempt{
+				ID: domid.NewID(), RunID: run.ID, StepID: step.ID, Number: number,
 				Status: "failed", Reason: "initial", FailureKind: string(nativecli.FailureNetwork),
-				StartedAt: w.Now(), FinishedAt: w.Now(),
+				StartedAt: domid.Now(), FinishedAt: domid.Now(),
 			}); err != nil {
 				return err
 			}
@@ -312,23 +315,11 @@ func TestAutoRetryStopsAfterSideEffect(t *testing.T) {
 
 // trustedRetryRun is a full-access step that may run commands, so its native
 // CLI executes arbitrary tools the host cannot fully observe.
-func trustedRetryRun(t *testing.T) (*store.Store, w.Run, w.Step) {
+func trustedRetryRun(t *testing.T) (*store.Store, domexec.Run, domexec.Step) {
 	t.Helper()
 	db, run, step := retryTestRun(t)
-	run.EffectiveExecutionMode = w.ExecutionFullAccess
-	run.Agents[0].Tools = append(run.Agents[0].Tools, "run_command")
+	run.EffectiveExecutionMode = domperm.ExecutionFullAccess
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		if err := tx.SaveAgent(run.Agents[0]); err != nil {
-			return err
-		}
-		member, err := tx.Member(run.WorkspaceID, run.Agents[0].ID)
-		if err != nil {
-			return err
-		}
-		member.Tools = run.Agents[0].Tools
-		if err := tx.SaveMember(member); err != nil {
-			return err
-		}
 		return tx.SaveRun(run)
 	}); err != nil {
 		t.Fatal(err)
@@ -453,7 +444,7 @@ func TestAutoRetryStopsOnCancellationDuringBackoff(t *testing.T) {
 	engine := Engine{Store: db, Runners: map[string]agent.Runner{"claude": runner}, RetryBackoff: 2 * time.Second}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	done := make(chan w.Step, 1)
+	done := make(chan domexec.Step, 1)
 	go func() { done <- engine.executeStep(ctx, run, step, nil, nil, nil) }()
 	<-first
 	cancel()
@@ -478,7 +469,7 @@ func TestAutoRetryStopsWhenMemberLosesAccessDuringBackoff(t *testing.T) {
 		return transientFailure()
 	})
 	engine := Engine{Store: db, Runners: map[string]agent.Runner{"claude": runner}, RetryBackoff: 200 * time.Millisecond}
-	done := make(chan w.Step, 1)
+	done := make(chan domexec.Step, 1)
 	go func() { done <- engine.executeStep(t.Context(), run, step, nil, nil, nil) }()
 	<-first
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
@@ -512,7 +503,7 @@ func TestAutoRetryConcurrentRunsKeepSeparateBudgets(t *testing.T) {
 	defer db.Close()
 	first := seedCustomRun(t, db, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "one"}})
 	second := seedCustomRun(t, db, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "two"}})
-	for _, run := range []w.Run{first, second} {
+	for _, run := range []domexec.Run{first, second} {
 		if err := db.Write(t.Context(), func(tx *store.Tx) error {
 			run.Status = "running"
 			return tx.SaveRun(run)
@@ -528,8 +519,8 @@ func TestAutoRetryConcurrentRunsKeepSeparateBudgets(t *testing.T) {
 	})
 	engine := Engine{Store: db, Runners: map[string]agent.Runner{"claude": runner}, RetryBackoff: time.Millisecond}
 	var wg sync.WaitGroup
-	for _, run := range []w.Run{first, second} {
-		var step w.Step
+	for _, run := range []domexec.Run{first, second} {
+		var step domexec.Step
 		if err := db.Read(t.Context(), func(tx *store.Tx) error {
 			steps, err := tx.Steps(run.ID)
 			if err == nil {
@@ -540,7 +531,7 @@ func TestAutoRetryConcurrentRunsKeepSeparateBudgets(t *testing.T) {
 			t.Fatal(err)
 		}
 		wg.Add(1)
-		go func(run w.Run, step w.Step) {
+		go func(run domexec.Run, step domexec.Step) {
 			defer wg.Done()
 			engine.executeStep(t.Context(), run, step, nil, nil, nil)
 		}(run, step)

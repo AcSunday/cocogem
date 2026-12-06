@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestEngineExecutionManagerWritesOnlyCandidate(t *testing.T) {
@@ -177,9 +179,9 @@ func TestPromoteToTaskOversizedNonGitRootContinuesDirectly(t *testing.T) {
 		if err := tx.SaveRun(current); err != nil {
 			return err
 		}
-		return tx.SaveMessage(w.Message{
+		return tx.SaveMessage(domconv.Message{
 			ID: "intake-user", ThreadID: run.ThreadID, RunID: run.ID,
-			Role: "user", Content: current.Input.Message, Status: "completed", CreatedAt: w.Now(),
+			Role: "user", Content: current.Input.Message, Status: "completed", CreatedAt: domid.Now(),
 		})
 	}); err != nil {
 		t.Fatal(err)
@@ -281,9 +283,9 @@ func TestSchedulerLoopErrorFailsRunInsteadOfCheckpointInterrupted(t *testing.T) 
 		if err := tx.SaveRun(current); err != nil {
 			return err
 		}
-		return tx.SaveMessage(w.Message{
+		return tx.SaveMessage(domconv.Message{
 			ID: "fail-user", ThreadID: run.ThreadID, RunID: run.ID,
-			Role: "user", Content: current.Input.Message, Status: "completed", CreatedAt: w.Now(),
+			Role: "user", Content: current.Input.Message, Status: "completed", CreatedAt: domid.Now(),
 		})
 	}); err != nil {
 		t.Fatal(err)
@@ -420,7 +422,7 @@ func TestOversizedNonGitRootThreeConsecutiveRunsDoNotLeakActiveWriters(t *testin
 
 	// Runs 2 and 3 (default WriterBranches is 2; a leak would block run 3 on ErrExecutionBusy).
 	for i := 2; i <= 3; i++ {
-		nextID := w.NewID()
+		nextID := domid.NewID()
 		nextRun := seed
 		nextRun.ID = nextID
 		nextRun.Status = "queued"
@@ -430,11 +432,11 @@ func TestOversizedNonGitRootThreeConsecutiveRunsDoNotLeakActiveWriters(t *testin
 		nextRun.ExecutionRef = ""
 		nextRun.ExecutionRoot = ""
 		nextRun.TaskDirectory = ""
-		nextRun.CreatedAt = w.Now()
+		nextRun.CreatedAt = domid.Now()
 		nextRun.FinishedAt = ""
-		nextRun.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
-		step := w.Step{
-			ID: w.NewID(), RunID: nextID, AgentID: seed.Agents[0].ID,
+		nextRun.Delivery = &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}
+		step := domexec.Step{
+			ID: domid.NewID(), RunID: nextID, AgentID: seed.Agents[0].ID,
 			AgentName: seed.Agents[0].DisplayName, Role: "responder",
 			Instruction: "execute turn", Status: "pending",
 		}
@@ -560,7 +562,7 @@ func TestReviewSandboxDegradesToReadOnlyBeforeToolPlanning(t *testing.T) {
 				sawNotice = true
 			}
 			if ev.Type == "step_started" && ev.StepID == reviewStepID {
-				var st w.Step
+				var st domexec.Step
 				_ = json.Unmarshal(ev.Data, &st)
 				sawReadOnlyStart = st.ReadOnly
 			}
@@ -627,7 +629,7 @@ func TestCanceledAndTimedOutStepsDoNotReportCheckpointPreserved(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			current.ExecutionPolicy = &w.ExecutionPolicy{RunTimeout: 60 * time.Millisecond}
+			current.ExecutionPolicy = &domexec.ExecutionPolicy{RunTimeout: 60 * time.Millisecond}
 			return tx.SaveRun(current)
 		}); err != nil {
 			t.Fatal(err)

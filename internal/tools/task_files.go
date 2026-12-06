@@ -22,13 +22,16 @@ import (
 	"syscall"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// ReadBinary snapshots a regular file; no extension decides whether bytes are allowed.
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 )
 
 const MaxTaskFileBytes = 32 << 20
 
-// ReadBinary snapshots a regular file; no extension decides whether bytes are allowed.
 func ReadBinary(ctx context.Context, root, path string, limit int64) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -75,27 +78,27 @@ func FileMediaType(name string, data []byte) string {
 }
 
 // TaskFile snapshots bytes independently of the live execution directory.
-func TaskFile(ctx context.Context, root, path string) (w.Source, w.ArtifactFile, error) {
+func TaskFile(ctx context.Context, root, path string) (domconv.Source, domconv.ArtifactFile, error) {
 	if filepath.IsAbs(path) {
 		var err error
 		path, err = filepath.Rel(root, path)
 		if err != nil {
-			return w.Source{}, w.ArtifactFile{}, err
+			return domconv.Source{}, domconv.ArtifactFile{}, err
 		}
 	}
 	data, err := ReadBinary(ctx, root, path, MaxTaskFileBytes)
 	if err != nil {
-		return w.Source{}, w.ArtifactFile{}, err
+		return domconv.Source{}, domconv.ArtifactFile{}, err
 	}
 	name := filepath.Base(path)
 	media := FileMediaType(name, data)
 	sha := sha256Hex(data)
-	source := w.Source{Kind: "file_output", Title: name, Path: path, MediaType: media, SHA256: sha, OriginalDigest: sha, OriginalContent: base64.StdEncoding.EncodeToString(data), Content: fmt.Sprintf("Output file %s (%s), %d bytes, SHA-256 %s", name, media, len(data), sha), CapturedAt: w.Now(), ParseStatus: "available"}
+	source := domconv.Source{Kind: "file_output", Title: name, Path: path, MediaType: media, SHA256: sha, OriginalDigest: sha, OriginalContent: base64.StdEncoding.EncodeToString(data), Content: fmt.Sprintf("Output file %s (%s), %d bytes, SHA-256 %s", name, media, len(data), sha), CapturedAt: domid.Now(), ParseStatus: "available"}
 	source.FileSize = len(data)
 	if info, err := os.Lstat(filepath.Join(root, path)); err == nil {
 		source.FileModifiedAt = info.ModTime().UTC().Format(time.RFC3339Nano)
 	}
-	return source, w.ArtifactFile{Name: name, MediaType: media, Size: len(data), SHA256: sha}, nil
+	return source, domconv.ArtifactFile{Name: name, MediaType: media, Size: len(data), SHA256: sha}, nil
 }
 
 // OutputFingerprint keeps even unpublishable old files from blocking a later cleanup task.
@@ -147,7 +150,7 @@ func ImageContent(data []byte, sourceID string) (string, error) {
 }
 
 func ViewImage(ctx context.Context, scope Scope, path string) (string, error) {
-	if scope.ExecutionMode == w.ExecutionFullAccess && path != "" {
+	if scope.ExecutionMode == domperm.ExecutionFullAccess && path != "" {
 		candidate := path
 		if !filepath.IsAbs(candidate) {
 			for _, base := range []string{scope.WorkDir, scope.Root} {
@@ -166,7 +169,7 @@ func ViewImage(ctx context.Context, scope Scope, path string) (string, error) {
 				if _, imgErr := ImageContent(data, ""); imgErr != nil {
 					return "", imgErr
 				}
-				source := w.Source{Kind: "image", Title: filepath.Base(resolved), Path: resolved, MediaType: FileMediaType(resolved, data), SHA256: sha256Hex(data), OriginalDigest: sha256Hex(data), OriginalContent: base64.StdEncoding.EncodeToString(data), Content: "Image pixels provided by view_image; visual interpretation is model-assessed.", CapturedAt: w.Now(), ParseStatus: "available"}
+				source := domconv.Source{Kind: "image", Title: filepath.Base(resolved), Path: resolved, MediaType: FileMediaType(resolved, data), SHA256: sha256Hex(data), OriginalDigest: sha256Hex(data), OriginalContent: base64.StdEncoding.EncodeToString(data), Content: "Image pixels provided by view_image; visual interpretation is model-assessed.", CapturedAt: domid.Now(), ParseStatus: "available"}
 				source, captureErr := scope.Capture(source)
 				if captureErr != nil {
 					return "", captureErr
@@ -191,7 +194,7 @@ func ViewImage(ctx context.Context, scope Scope, path string) (string, error) {
 		if _, err := ImageContent(data, ""); err != nil {
 			return "", err
 		}
-		source := w.Source{Kind: "image", Title: filepath.Base(local), Path: local, MediaType: FileMediaType(local, data), SHA256: sha256Hex(data), OriginalDigest: sha256Hex(data), OriginalContent: base64.StdEncoding.EncodeToString(data), Content: "Image pixels provided by view_image; visual interpretation is model-assessed.", CapturedAt: w.Now(), ParseStatus: "available"}
+		source := domconv.Source{Kind: "image", Title: filepath.Base(local), Path: local, MediaType: FileMediaType(local, data), SHA256: sha256Hex(data), OriginalDigest: sha256Hex(data), OriginalContent: base64.StdEncoding.EncodeToString(data), Content: "Image pixels provided by view_image; visual interpretation is model-assessed.", CapturedAt: domid.Now(), ParseStatus: "available"}
 		source, err = scope.Capture(source)
 		if err != nil {
 			return "", err
@@ -222,9 +225,9 @@ func (o *commandOutput) Write(data []byte) (int, error) {
 
 func ExecuteCommand(ctx context.Context, raw json.RawMessage, scope Scope) (string, error) {
 	switch scope.ExecutionMode {
-	case w.ExecutionFullAccess:
+	case domperm.ExecutionFullAccess:
 		// The user's explicit trust choice; unchanged behavior.
-	case w.ExecutionWorkspaceAutonomous:
+	case domperm.ExecutionWorkspaceAutonomous:
 		// A project-scoped command runs under an OS sandbox: writes are confined
 		// to the project (plus a private temp dir) and secret paths stay
 		// unreadable. An approved outside target widens the write set only to
@@ -292,7 +295,7 @@ func ExecuteCommand(ctx context.Context, raw json.RawMessage, scope Scope) (stri
 	cmd.Cancel = func() error { terminateTestGroup(cmd); return nil }
 	output := &commandOutput{}
 	cmd.Stdout, cmd.Stderr = output, output
-	started := w.Now()
+	started := domid.Now()
 	runErr := cmd.Run()
 	cleanupErr := cleanupTestGroup(cmd)
 	exitCode := -1
@@ -312,7 +315,7 @@ func ExecuteCommand(ctx context.Context, raw json.RawMessage, scope Scope) (stri
 		Output      string   `json:"output"`
 		Truncated   bool     `json:"truncated"`
 		Observation string   `json:"observation"`
-	}{in.Argv, cmd.Dir, started, w.Now(), exitCode, ctx.Err() != nil, strings.ToValidUTF8(text, "�"), truncated, "host_observed_exit; external_effects=unknown; process_group_only"}
+	}{in.Argv, cmd.Dir, started, domid.Now(), exitCode, ctx.Err() != nil, strings.ToValidUTF8(text, "�"), truncated, "host_observed_exit; external_effects=unknown; process_group_only"}
 	if runErr != nil && exitCode == -1 {
 		record.Output += "\n" + runErr.Error()
 	}
@@ -321,7 +324,7 @@ func ExecuteCommand(ctx context.Context, raw json.RawMessage, scope Scope) (stri
 		record.Output += "\n" + cleanupErr.Error()
 	}
 	encoded, _ := json.Marshal(record)
-	source, err := scope.Capture(w.Source{Kind: "command", Title: in.Argv[0], Content: string(encoded), ExitCode: exitCode, TimedOut: record.TimedOut, Truncated: truncated, CapturedAt: w.Now()})
+	source, err := scope.Capture(domconv.Source{Kind: "command", Title: in.Argv[0], Content: string(encoded), ExitCode: exitCode, TimedOut: record.TimedOut, Truncated: truncated, CapturedAt: domid.Now()})
 	if err != nil {
 		return "", err
 	}

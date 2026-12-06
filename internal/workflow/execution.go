@@ -12,20 +12,23 @@ import (
 	"strings"
 	"syscall"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// prepareExecution performs filesystem work after the SQLite capacity admission.
+	// Legacy/unit engines without a Manager retain their direct-root behavior and
+	// are not evidence that production isolation was verified.
+	//
+	// The file exchange area is always the scope's IO directory, independent of the
+	// code candidate: uploaded attachments and collected deliverables can never
+	// pollute the code tree or its candidate diff.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 )
 
-// prepareExecution performs filesystem work after the SQLite capacity admission.
-// Legacy/unit engines without a Manager retain their direct-root behavior and
-// are not evidence that production isolation was verified.
-//
-// The file exchange area is always the scope's IO directory, independent of the
-// code candidate: uploaded attachments and collected deliverables can never
-// pollute the code tree or its candidate diff.
-func (e *Engine) prepareExecution(ctx context.Context, run w.Run) (w.Run, error) {
+func (e *Engine) prepareExecution(ctx context.Context, run domexec.Run) (domexec.Run, error) {
 	if e.Executions == nil {
 		return run, nil
 	}
@@ -60,7 +63,7 @@ func (e *Engine) prepareExecution(ctx context.Context, run w.Run) (w.Run, error)
 			baseline[entry.Name()] = digest
 		}
 	}
-	var sources []w.Source
+	var sources []domconv.Source
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error { var err error; sources, err = tx.Sources(run.ThreadID); return err }); err != nil {
 		return run, err
 	}
@@ -147,7 +150,7 @@ func (e *Engine) prepareExecution(ctx context.Context, run w.Run) (w.Run, error)
 						}
 						account.ActiveWriters = max(0, account.ActiveWriters-1)
 						account.Revision++
-						account.UpdatedAt = w.Now()
+						account.UpdatedAt = domid.Now()
 						if saveAccErr := tx.SaveBudgetAccount(account, account.Revision-1); saveAccErr != nil {
 							return saveAccErr
 						}
@@ -176,7 +179,7 @@ func (e *Engine) prepareExecution(ctx context.Context, run w.Run) (w.Run, error)
 			return err
 		}
 		if current.Status != "running" {
-			return w.ErrConflict
+			return domid.ErrConflict
 		}
 		current.ExecutionRef = candidate.ID
 		current.ExecutionRoot = candidate.Path
@@ -194,7 +197,7 @@ func (e *Engine) prepareExecution(ctx context.Context, run w.Run) (w.Run, error)
 // CandidateView is the API projection of one unapplied candidate: where it came
 // from, what changed and whether the change is verified.
 type CandidateView struct {
-	Execution    w.WorkspaceExecution            `json:"execution"`
+	Execution    domexec.WorkspaceExecution      `json:"execution"`
 	Verification execution.CandidateVerification `json:"verification"`
 }
 
@@ -204,8 +207,8 @@ func (e *Engine) Candidates(ctx context.Context, threadID string) ([]CandidateVi
 	if e.Executions == nil || threadID == "" {
 		return out, nil
 	}
-	var executions []w.WorkspaceExecution
-	var sources []w.Source
+	var executions []domexec.WorkspaceExecution
+	var sources []domconv.Source
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		if executions, err = tx.ThreadExecutions(threadID); err != nil {
@@ -266,13 +269,13 @@ func (e *Engine) ExportCandidateBranch(ctx context.Context, threadID, executionI
 
 // ApplyCandidate writes one candidate back to the bound project. It refuses to
 // overwrite a file the user changed after the candidate was derived.
-func (e *Engine) ApplyCandidate(ctx context.Context, threadID, executionID string) (w.WorkspaceExecution, error) {
+func (e *Engine) ApplyCandidate(ctx context.Context, threadID, executionID string) (domexec.WorkspaceExecution, error) {
 	if e.Executions == nil {
-		return w.WorkspaceExecution{}, errors.New("execution isolation is unavailable")
+		return domexec.WorkspaceExecution{}, errors.New("execution isolation is unavailable")
 	}
 	item, err := e.candidateOfThread(ctx, threadID, executionID)
 	if err != nil {
-		return w.WorkspaceExecution{}, err
+		return domexec.WorkspaceExecution{}, err
 	}
 	return e.Executions.Apply(ctx, item.ID)
 }
@@ -294,7 +297,7 @@ func (e *Engine) ApplyThreadCandidates(ctx context.Context, threadID string) (Ap
 	if e.Executions == nil || threadID == "" {
 		return batch, nil
 	}
-	var executions []w.WorkspaceExecution
+	var executions []domexec.WorkspaceExecution
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		executions, err = tx.ThreadExecutions(threadID)
@@ -359,19 +362,19 @@ func (e *Engine) CommitAppliedBatch(ctx context.Context, batch AppliedCandidateB
 }
 
 // DiscardCandidate destroys one candidate without touching the bound project.
-func (e *Engine) DiscardCandidate(ctx context.Context, threadID, executionID string) (w.WorkspaceExecution, error) {
+func (e *Engine) DiscardCandidate(ctx context.Context, threadID, executionID string) (domexec.WorkspaceExecution, error) {
 	if e.Executions == nil {
-		return w.WorkspaceExecution{}, errors.New("execution isolation is unavailable")
+		return domexec.WorkspaceExecution{}, errors.New("execution isolation is unavailable")
 	}
 	item, err := e.candidateOfThread(ctx, threadID, executionID)
 	if err != nil {
-		return w.WorkspaceExecution{}, err
+		return domexec.WorkspaceExecution{}, err
 	}
 	return e.Executions.Discard(ctx, item.ID)
 }
 
-func (e *Engine) candidateOfThread(ctx context.Context, threadID, executionID string) (w.WorkspaceExecution, error) {
-	var item w.WorkspaceExecution
+func (e *Engine) candidateOfThread(ctx context.Context, threadID, executionID string) (domexec.WorkspaceExecution, error) {
+	var item domexec.WorkspaceExecution
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		item, err = tx.Execution(executionID)
@@ -380,7 +383,7 @@ func (e *Engine) candidateOfThread(ctx context.Context, threadID, executionID st
 		return item, err
 	}
 	if item.ThreadID != threadID || item.Kind == "verify_dir" {
-		return item, w.ErrConflict
+		return item, domid.ErrConflict
 	}
 	return item, nil
 }
@@ -396,7 +399,7 @@ func (e *Engine) PruneExecutions(ctx context.Context) error {
 // ReleaseDeletedTaskExecutions reclaims the directories of tasks whose rows were
 // just deleted. The caller captured the candidate records first, because after
 // the aggregate deletion nothing in the database still names them.
-func (e *Engine) ReleaseDeletedTaskExecutions(ctx context.Context, candidates []w.WorkspaceExecution, taskIDs, roots []string) error {
+func (e *Engine) ReleaseDeletedTaskExecutions(ctx context.Context, candidates []domexec.WorkspaceExecution, taskIDs, roots []string) error {
 	if e.Executions == nil {
 		return nil
 	}

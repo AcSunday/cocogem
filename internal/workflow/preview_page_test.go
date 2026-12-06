@@ -8,14 +8,19 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
-	"github.com/AcSunday/cocogem/internal/store"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// TestPreviewPageCapturesAnImageSourceWithoutTouchingTheTree is the A14
+	// regression: a rendered page becomes an immutable image source, and the
+	// candidate tree digest is unchanged because the host writes nothing there.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// TestPreviewPageCapturesAnImageSourceWithoutTouchingTheTree is the A14
-// regression: a rendered page becomes an immutable image source, and the
-// candidate tree digest is unchanged because the host writes nothing there.
 func TestPreviewPageCapturesAnImageSourceWithoutTouchingTheTree(t *testing.T) {
 	if _, err := os.Stat("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"); err != nil {
 		if _, err := os.Stat("/usr/bin/google-chrome"); err != nil {
@@ -38,11 +43,11 @@ func TestPreviewPageCapturesAnImageSourceWithoutTouchingTheTree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(site, "index.html"), []byte("<!doctype html><title>Workflow Probe</title><body><h1>OK</h1></body>"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ws := w.Workspace{ID: "ws", Root: root, Revision: 1, CreatedAt: w.Now()}
+	ws := domws.Workspace{ID: "ws", Root: root, Revision: 1, CreatedAt: domid.Now()}
 	// A host-tool step needs no CLI; the executor stays empty so the fixture
 	// exercises only the preview tool boundary.
-	member := w.Agent{ID: "member", WorkspaceID: ws.ID, DisplayName: "复核", Handle: "review", Model: "default", Revision: 1}
-	th := w.Thread{ID: "th", WorkspaceID: ws.ID, CoordinatorID: member.ID, AgentIDs: []string{member.ID}, Revision: 1, UpdatedAt: w.Now()}
+	member := domws.Agent{ID: "member", WorkspaceID: ws.ID, DisplayName: "复核", Handle: "review", Model: "default", Revision: 1}
+	th := domconv.Thread{ID: "th", WorkspaceID: ws.ID, CoordinatorID: member.ID, AgentIDs: []string{member.ID}, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -50,7 +55,7 @@ func TestPreviewPageCapturesAnImageSourceWithoutTouchingTheTree(t *testing.T) {
 		if err := tx.SaveAgent(member); err != nil {
 			return err
 		}
-		if err := tx.SaveMember(w.WorkspaceMember{WorkspaceID: ws.ID, AgentID: member.ID, Enabled: true, Revision: 1}); err != nil {
+		if err := tx.SaveMember(domws.WorkspaceMember{WorkspaceID: ws.ID, AgentID: member.ID, Enabled: true, Revision: 1}); err != nil {
 			return err
 		}
 		if err := tx.SaveThread(th); err != nil {
@@ -58,13 +63,13 @@ func TestPreviewPageCapturesAnImageSourceWithoutTouchingTheTree(t *testing.T) {
 		}
 		// A captured source needs the run and attempt rows, exactly like
 		// production: the source capture also records attempt exposure.
-		if err := tx.InsertRun(w.Run{ID: "run", WorkspaceID: ws.ID, ThreadID: th.ID, Status: "running", CreatedAt: w.Now()}, "key", "hash"); err != nil {
+		if err := tx.InsertRun(domexec.Run{ID: "run", WorkspaceID: ws.ID, ThreadID: th.ID, Status: "running", CreatedAt: domid.Now()}, "key", "hash"); err != nil {
 			return err
 		}
-		if err := tx.SaveStep(w.Step{ID: "step", RunID: "run", AgentID: member.ID, Status: "running"}); err != nil {
+		if err := tx.SaveStep(domexec.Step{ID: "step", RunID: "run", AgentID: member.ID, Status: "running"}); err != nil {
 			return err
 		}
-		return tx.SaveAttempt(w.Attempt{ID: "attempt", RunID: "run", StepID: "step", Number: 1, Status: "running", StartedAt: w.Now()})
+		return tx.SaveAttempt(domexec.Attempt{ID: "attempt", RunID: "run", StepID: "step", Number: 1, Status: "running", StartedAt: domid.Now()})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -75,16 +80,16 @@ func TestPreviewPageCapturesAnImageSourceWithoutTouchingTheTree(t *testing.T) {
 	engine := Engine{Store: db, AllowedRoots: []string{root}, AllowedModels: []string{"default"}}
 	runtime := &stepRuntime{
 		ctx: t.Context(), engine: &engine, allowed: []string{"preview_page"},
-		run: w.Run{
+		run: domexec.Run{
 			ID: "run", WorkspaceID: ws.ID, ThreadID: th.ID, Workspace: ws,
-			Agents: []w.Agent{member}, GrantSnapshot: "snapshot", GrantActions: []string{"read", "preview_page"},
-			RequestedExecutionMode: w.ExecutionWorkspaceAutonomous, EffectiveExecutionMode: w.ExecutionWorkspaceAutonomous,
+			Agents: []domws.Agent{member}, GrantSnapshot: "snapshot", GrantActions: []string{"read", "preview_page"},
+			RequestedExecutionMode: domperm.ExecutionWorkspaceAutonomous, EffectiveExecutionMode: domperm.ExecutionWorkspaceAutonomous,
 			PermissionEpoch: 1,
 		},
-		step: w.Step{ID: "step", RunID: "run", AgentID: member.ID, Role: "reviewer", Status: "running"}, attempt: w.Attempt{ID: "attempt", Status: "running"},
+		step: domexec.Step{ID: "step", RunID: "run", AgentID: member.ID, Role: "reviewer", Status: "running"}, attempt: domexec.Attempt{ID: "attempt", Status: "running"},
 		nativeCaptured: map[string]bool{},
 	}
-	var captured w.Source
+	var captured domconv.Source
 	raw, _ := json.Marshal(map[string]any{"mode": "static", "entry": "site/index.html", "timeout_seconds": 30})
 	output, err := runtime.executeTool(agent.WithToolCall(t.Context(), "preview-call"), "preview_page", raw)
 	if err != nil {

@@ -2,19 +2,22 @@ package project
 
 import (
 	"errors"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestPermanentDeleteTasksRemovesOwnedTreeAndConversation(t *testing.T) {
 	db, service, th := setup(t)
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.SaveAgent(w.Agent{
+		return tx.SaveAgent(domws.Agent{
 			ID: "owner", WorkspaceID: th.WorkspaceID, DisplayName: "Owner",
-			Handle: "owner", Model: "default", Tools: []string{"read", "write"}, Revision: 1,
+			Handle: "owner", Model: "default", Revision: 1,
 		})
 	}); err != nil {
 		t.Fatal(err)
@@ -38,7 +41,7 @@ func TestPermanentDeleteTasksRemovesOwnedTreeAndConversation(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.AddDependency(t.Context(), w.TaskDependency{
+	if _, err := service.AddDependency(t.Context(), domtask.TaskDependency{
 		ProducerTaskID: child.Task.ID, ConsumerTaskID: root.Task.ID, Mode: "pinned",
 	}); err != nil {
 		t.Fatal(err)
@@ -48,7 +51,7 @@ func TestPermanentDeleteTasksRemovesOwnedTreeAndConversation(t *testing.T) {
 		EvaluationGeneration: root.Task.EvaluationGeneration,
 		InputSnapshotDigest:  root.Revision.Digest,
 		SubjectDigest:        "subject-delete-test",
-		Results: []w.CriterionResult{{
+		Results: []domtask.CriterionResult{{
 			CriterionID: criterion.CriterionID, Result: "inconclusive",
 		}},
 		JudgeMemberID: "user", EvidenceProducer: "host_observed",
@@ -56,19 +59,19 @@ func TestPermanentDeleteTasksRemovesOwnedTreeAndConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	run := w.Run{
+	run := domexec.Run{
 		ID: "delete-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID,
-		TaskID: root.Task.ID, Status: "succeeded", CreatedAt: w.Now(),
-		Input: w.RunInput{Message: "已完成"},
+		TaskID: root.Task.ID, Status: "succeeded", CreatedAt: domid.Now(),
+		Input: domexec.RunInput{Message: "已完成"},
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.InsertRun(run, "delete-run-key", "delete-run-hash"); err != nil {
 			return err
 		}
-		if err := tx.SaveArtifact(w.Artifact{
+		if err := tx.SaveArtifact(domconv.Artifact{
 			ID: "delete-artifact", Version: 1, ThreadID: th.ID, RunID: run.ID,
 			Revision: 1, Type: "note", Title: "临时产物", Body: "正文",
-			CreatedAt: w.Now(),
+			CreatedAt: domid.Now(),
 		}); err != nil {
 			return err
 		}
@@ -127,9 +130,9 @@ func TestPermanentDeleteTasksRefusesActiveRunAndUnresolvedEffect(t *testing.T) {
 	db, service, th := setup(t)
 	created := create(t, service, th)
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.InsertRun(w.Run{
+		return tx.InsertRun(domexec.Run{
 			ID: "active-delete-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID,
-			TaskID: created.Task.ID, Status: "running", CreatedAt: w.Now(),
+			TaskID: created.Task.ID, Status: "running", CreatedAt: domid.Now(),
 		}, "active-delete-key", "active-delete-hash")
 	}); err != nil {
 		t.Fatal(err)
@@ -141,9 +144,9 @@ func TestPermanentDeleteTasksRefusesActiveRunAndUnresolvedEffect(t *testing.T) {
 		t.Fatalf("task was removed despite active run: %v", err)
 	}
 
-	secondThread := w.Thread{
+	secondThread := domconv.Thread{
 		ID: "effect-thread", WorkspaceID: th.WorkspaceID, Title: "副作用任务",
-		CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: w.Now(),
+		CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: domid.Now(),
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		return tx.SaveThread(secondThread)
@@ -158,10 +161,10 @@ func TestPermanentDeleteTasksRefusesActiveRunAndUnresolvedEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.SaveEffect(w.EffectRecord{
+		return tx.SaveEffect(domtask.EffectRecord{
 			ID: "uncertain-delete-effect", TaskID: second.Task.ID,
 			IdempotencyKey: "uncertain-delete-key", RequestDigest: "digest",
-			Status: "uncertain", CreatedAt: w.Now(), UpdatedAt: w.Now(),
+			Status: "uncertain", CreatedAt: domid.Now(), UpdatedAt: domid.Now(),
 		})
 	}); err != nil {
 		t.Fatal(err)
@@ -174,9 +177,9 @@ func TestPermanentDeleteTasksRefusesActiveRunAndUnresolvedEffect(t *testing.T) {
 func TestPermanentDeleteTasksRefusesValidDependencyFromOutside(t *testing.T) {
 	db, service, th := setup(t)
 	producer := create(t, service, th)
-	secondThread := w.Thread{
+	secondThread := domconv.Thread{
 		ID: "delete-second-thread", WorkspaceID: th.WorkspaceID, Title: "第二个",
-		CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: w.Now(),
+		CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: domid.Now(),
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		return tx.SaveThread(secondThread)
@@ -190,7 +193,7 @@ func TestPermanentDeleteTasksRefusesValidDependencyFromOutside(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.AddDependency(t.Context(), w.TaskDependency{
+	if _, err := service.AddDependency(t.Context(), domtask.TaskDependency{
 		ProducerTaskID: producer.Task.ID, ConsumerTaskID: consumer.Task.ID, Mode: "pinned",
 	}); err != nil {
 		t.Fatal(err)

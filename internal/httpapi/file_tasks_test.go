@@ -14,13 +14,14 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/tools"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 type fileTaskRunner struct{ t *testing.T }
@@ -40,7 +41,7 @@ func (runner fileTaskRunner) Run(ctx context.Context, request model.Request, exe
 		return fmt.Errorf("command tool missing")
 	}
 	if strings.Contains(request.Messages[0].Content[0].Text, "保留报告") {
-		data, _ := json.Marshal(map[string]any{"type": "note", "title": "原报告", "body": "保留原报告正文", "findings": []w.Finding{}, "source_ids": []string{}, "limitations": []string{"保留这条限制"}})
+		data, _ := json.Marshal(map[string]any{"type": "note", "title": "原报告", "body": "保留原报告正文", "findings": []domconv.Finding{}, "source_ids": []string{}, "limitations": []string{"保留这条限制"}})
 		if _, err := execute(ctx, "publish_artifact", data); err != nil {
 			return err
 		}
@@ -88,22 +89,21 @@ func TestFreeTaskPublishesImmutableDownloadWithoutEngineeringMode(t *testing.T) 
 	}
 	defer func() { cancel(); engine.Wait() }()
 	api := newDeliveryAPI(t, area, db, engine)
-	var workspace w.Workspace
+	var workspace domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "文件任务", Root: root}, nil, 200, &workspace)
-	setGlobalMode(t, api, w.ExecutionFullAccess)
-	var members Page[w.Agent]
+	setGlobalMode(t, api, domperm.ExecutionFullAccess)
+	var members Page[domws.Agent]
 	api.call("GET", "/api/v1/workspaces/"+workspace.ID+"/agents", nil, nil, 200, &members)
 	member := members.Items[0]
 	member.Executor = "claude"
-	member.Tools = tools.AllNames
 	api.call("PATCH", "/api/v1/agents/"+member.ID, member, map[string]string{"If-Match": fmt.Sprint(member.Revision)}, 200, &member)
-	var thread w.Thread
-	api.call("POST", "/api/v1/workspaces/"+workspace.ID+"/threads", w.Thread{Title: "文件", AgentIDs: []string{member.ID}, CoordinatorID: member.ID}, nil, 200, &thread)
+	var thread domconv.Thread
+	api.call("POST", "/api/v1/workspaces/"+workspace.ID+"/threads", domconv.Thread{Title: "文件", AgentIDs: []string{member.ID}, CoordinatorID: member.ID}, nil, 200, &thread)
 	files := liveSubmitFileTask(t, api, thread, "交付处理后的文件。", "fixture")
 	if len(files) != 1 || !bytes.Equal(files[0].data, []byte{0, 1, 2, 255}) {
 		t.Fatalf("wrong immutable download: %+v", files)
 	}
-	var artifacts Page[w.Artifact]
+	var artifacts Page[domconv.Artifact]
 	api.call("GET", "/api/v1/threads/"+thread.ID+"/artifacts", nil, nil, 200, &artifacts)
 	a := artifacts.Items[0]
 	url := api.server.URL + fmt.Sprintf("/api/v1/artifacts/%s/versions/%d/files/%s", a.ID, a.Version, a.Files[0].SourceID)

@@ -6,12 +6,12 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/proc"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // reconcileAttempt proves process ownership before any resume decision.
-func (e *Engine) reconcileAttempt(attempt w.Attempt) attemptVerdict {
+func (e *Engine) reconcileAttempt(attempt domexec.Attempt) attemptVerdict {
 	if attempt.Process == nil || attempt.Process.PID <= 0 || attempt.Process.Start == "" {
 		return attemptVerdict{status: "uncertain", reason: "service restarted without recorded process ownership; no process was signaled and manual confirmation is required", recovery: "manual", uncertain: true}
 	}
@@ -60,7 +60,7 @@ func (e *Engine) connectionInfo(ctx context.Context, executor, model, thinking s
 	return agent.ConnectionInfo{}, false, nil
 }
 
-func connectionChanged(previous w.Attempt, current agent.ConnectionInfo, known bool) string {
+func connectionChanged(previous domexec.Attempt, current agent.ConnectionInfo, known bool) string {
 	if !known || previous.Status == "blocked" {
 		return ""
 	}
@@ -81,11 +81,11 @@ func connectionChanged(previous w.Attempt, current agent.ConnectionInfo, known b
 }
 
 // checkAdapters rechecks every executor used by unfinished work.
-func (e *Engine) checkAdapters(ctx context.Context, run w.Run, steps []w.Step, attempts []w.Attempt) (string, []string) {
+func (e *Engine) checkAdapters(ctx context.Context, run domexec.Run, steps []domexec.Step, attempts []domexec.Attempt) (string, []string) {
 	if e.Adapters == nil {
 		return "", nil
 	}
-	latest := map[string]w.Attempt{}
+	latest := map[string]domexec.Attempt{}
 	for _, attempt := range attempts {
 		if attempt.Status == "blocked" {
 			continue

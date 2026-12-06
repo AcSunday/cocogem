@@ -7,6 +7,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	"github.com/AcSunday/cocogem/internal/tools"
 	"io"
 	"mime"
 	"net/http"
@@ -15,10 +19,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 const maxSourceUploadBytes = 8 << 20
@@ -38,7 +38,7 @@ func sourceUploadName(name string) (string, error) {
 	return name, nil
 }
 
-func publicSourceImport(v w.SourceImport) w.SourceImport {
+func publicSourceImport(v domconv.SourceImport) domconv.SourceImport {
 	v.Content = ""
 	v.OriginalContent = ""
 	return v
@@ -87,7 +87,7 @@ func (s *Server) importSource(rw http.ResponseWriter, r *http.Request) {
 	}
 	parsed, supported, parseErr := tools.AdaptDocument(r.Context(), name, content)
 	if !supported && utf8.Valid(content) && !bytes.ContainsRune(content, 0) {
-		parsed = w.Source{Kind: "file", MediaType: "text/plain; charset=utf-8", Content: string(content), ParseQuality: "text", ParserVersion: "utf8-v1"}
+		parsed = domconv.Source{Kind: "file", MediaType: "text/plain; charset=utf-8", Content: string(content), ParseQuality: "text", ParserVersion: "utf8-v1"}
 		supported = true
 	}
 	if !supported {
@@ -96,17 +96,17 @@ func (s *Server) importSource(rw http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(media, "image/") {
 			kind = "image"
 		}
-		parsed = w.Source{Kind: kind, MediaType: media, Content: "Attached original file. Use view_image for image pixels, or inspect/convert the original in the task directory with run_command. This metadata is not the file contents.", ParseStatus: "available"}
+		parsed = domconv.Source{Kind: kind, MediaType: media, Content: "Attached original file. Use view_image for image pixels, or inspect/convert the original in the task directory with run_command. This metadata is not the file contents.", ParseStatus: "available"}
 	}
 	if err := r.Context().Err(); err != nil {
 		respond(rw, r, nil, err)
 		return
 	}
-	imported := w.SourceImport{
-		ID: w.NewID(), ThreadID: r.PathValue("id"), Kind: parsed.Kind, Title: name, FileName: name,
+	imported := domconv.SourceImport{
+		ID: domid.NewID(), ThreadID: r.PathValue("id"), Kind: parsed.Kind, Title: name, FileName: name,
 		MediaType: parsed.MediaType, Content: parsed.Content, ContentDigest: digest(parsed.Content),
 		OriginalContent: base64.StdEncoding.EncodeToString(content), OriginalDigest: digestBytes(content),
-		SHA256: digestBytes(content), CapturedAt: w.Now(), Truncated: parsed.Truncated,
+		SHA256: digestBytes(content), CapturedAt: domid.Now(), Truncated: parsed.Truncated,
 		StartLine: parsed.StartLine, EndLine: parsed.EndLine, ParseStatus: "parsed",
 		ParseQuality: parsed.ParseQuality, ParserVersion: parsed.ParserVersion,
 		SourceLocator: parsed.SourceLocator, Visibility: "task_chain",
@@ -141,7 +141,7 @@ func (s *Server) importSource(rw http.ResponseWriter, r *http.Request) {
 		}
 		return tx.SaveSourceImport(imported)
 	})
-	if errors.Is(err, w.ErrConflict) {
+	if errors.Is(err, domid.ErrConflict) {
 		writeError(rw, r, 409, "source_limit", "每个会话最多保留 100 份上传资料，请删除未使用的导入")
 		return
 	}

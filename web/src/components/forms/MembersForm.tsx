@@ -163,10 +163,6 @@ export function MembersForm({
     role_description: "",
     executor,
     model: "default",
-    // Tool grants are no longer edited here. New profiles keep the server's
-    // legacy default catalog as audit data; the executed boundary comes from
-    // the global permission mode.
-    tools: null,
     disabled: false,
     revision: 1,
   });

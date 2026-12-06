@@ -9,9 +9,11 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func TestCheckpointDigestDeduplicatesContentAndIgnoresSiblings(t *testing.T) {
@@ -22,12 +24,12 @@ func TestCheckpointDigestDeduplicatesContentAndIgnoresSiblings(t *testing.T) {
 	defer s.Close()
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "A", Instruction: "one"}, {Agent: 1, Role: "B", Instruction: "two"}})
 	stepA, stepB := runStepIDs(t, s, run.ID)
-	first := w.Source{ID: w.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "web", URL: "https://example.org/a", Content: "same capture", CaptureStepID: stepA, ContentDigest: contentDigest("same capture"), CapturedAt: w.Now()}
+	first := domconv.Source{ID: domid.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "web", URL: "https://example.org/a", Content: "same capture", CaptureStepID: stepA, ContentDigest: contentDigest("same capture"), CapturedAt: domid.Now()}
 	duplicate := first
-	duplicate.ID = w.NewID()
-	sibling := w.Source{ID: w.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "web", URL: "https://example.org/b", Content: "sibling content", CaptureStepID: stepB, ContentDigest: contentDigest("sibling content"), CapturedAt: w.Now()}
+	duplicate.ID = domid.NewID()
+	sibling := domconv.Source{ID: domid.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "web", URL: "https://example.org/b", Content: "sibling content", CaptureStepID: stepB, ContentDigest: contentDigest("sibling content"), CapturedAt: domid.Now()}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
-		for _, source := range []w.Source{first, duplicate, sibling} {
+		for _, source := range []domconv.Source{first, duplicate, sibling} {
 			if err := tx.SaveSource(source); err != nil {
 				return err
 			}
@@ -59,9 +61,9 @@ func TestCheckpointDigestDeduplicatesContentAndIgnoresSiblings(t *testing.T) {
 		t.Fatal("a sibling step's capture changed this step's checkpoint digest")
 	}
 	// Draft findings are deliverable content even when the body is unchanged.
-	body := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: stepA, Type: "note", Title: "Draft", Body: "same body", SourceIDs: []string{}, Limitations: []string{}}
+	body := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: stepA, Type: "note", Title: "Draft", Body: "same body", SourceIDs: []string{}, Limitations: []string{}}
 	withFinding := body
-	withFinding.Findings = []w.Finding{{Title: "Finding", Detail: "evidence changed", Status: "supported", SourceIDs: []string{}}}
+	withFinding.Findings = []domconv.Finding{{Title: "Finding", Detail: "evidence changed", Status: "supported", SourceIDs: []string{}}}
 	var bodyDigest, findingDigest string
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
@@ -86,7 +88,7 @@ func TestReadContextMessageCursorIsStrictAndBounded(t *testing.T) {
 	}
 	defer s.Close()
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "read"}})
-	message := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: w.NewID(), AgentID: run.Agents[1].ID, Role: "assistant", Status: "completed", ContentFormat: w.ContentFormatChunksV1, Content: "abcdef", ContentBytes: 10, CreatedAt: w.Now()}
+	message := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: domid.NewID(), AgentID: run.Agents[1].ID, Role: "assistant", Status: "completed", ContentFormat: domid.ContentFormatChunksV1, Content: "abcdef", ContentBytes: 10, CreatedAt: domid.Now()}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveMessage(message); err != nil {
 			return err
@@ -145,7 +147,7 @@ func TestReadContextMessageCursorIsStrictAndBounded(t *testing.T) {
 
 func runStepIDs(t *testing.T, s *store.Store, runID string) (string, string) {
 	t.Helper()
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		steps, err = tx.Steps(runID)
@@ -166,11 +168,11 @@ func TestArtifactJSONPagesTheCompleteStructuredDeliverable(t *testing.T) {
 	}
 	defer s.Close()
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "publish"}})
-	findings := []w.Finding{}
+	findings := []domconv.Finding{}
 	for i := 0; i < 6; i++ {
-		findings = append(findings, w.Finding{Title: "Finding", Detail: strings.Repeat("证据", 5000) + string(rune('A'+i)), Status: "supported", SourceIDs: []string{}})
+		findings = append(findings, domconv.Finding{Title: "Finding", Detail: strings.Repeat("证据", 5000) + string(rune('A'+i)), Status: "supported", SourceIDs: []string{}})
 	}
-	artifact := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: w.NewID(), Type: "note", Title: "Structured", Body: strings.Repeat("body text ", 3000), Findings: findings, SourceIDs: []string{}, Limitations: []string{"one limitation"}, Feedback: "unreviewed", CreatedAt: w.Now()}
+	artifact := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: domid.NewID(), Type: "note", Title: "Structured", Body: strings.Repeat("body text ", 3000), Findings: findings, SourceIDs: []string{}, Limitations: []string{"one limitation"}, Feedback: "unreviewed", CreatedAt: domid.Now()}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveArtifact(artifact) }); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +228,7 @@ func TestArtifactJSONPagesTheCompleteStructuredDeliverable(t *testing.T) {
 			t.Fatal("artifact_json has_more without a cursor")
 		}
 	}
-	var decoded w.Artifact
+	var decoded domconv.Artifact
 	if err := json.Unmarshal([]byte(canonical.String()), &decoded); err != nil {
 		t.Fatalf("canonical artifact JSON did not round-trip: %v", err)
 	}
@@ -255,11 +257,11 @@ func TestCheckpointDigestMapsSourceUUIDsToCanonicalEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := w.Source{ID: w.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "web", URL: "https://example.org/evidence", Content: "same evidence", CaptureStepID: steps[0].ID, ContentDigest: contentDigest("same evidence"), CapturedAt: w.Now()}
+	first := domconv.Source{ID: domid.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "web", URL: "https://example.org/evidence", Content: "same evidence", CaptureStepID: steps[0].ID, ContentDigest: contentDigest("same evidence"), CapturedAt: domid.Now()}
 	second := first
-	second.ID = w.NewID()
+	second.ID = domid.NewID()
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
-		for _, source := range []w.Source{first, second} {
+		for _, source := range []domconv.Source{first, second} {
 			if err := tx.SaveSource(source); err != nil {
 				return err
 			}
@@ -268,13 +270,13 @@ func TestCheckpointDigestMapsSourceUUIDsToCanonicalEvidence(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	draft := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, Type: "research_report", Title: "Same content", Body: "short body", SourceIDs: []string{first.ID}, Findings: []w.Finding{{Title: "Condition", Detail: "still holds", Status: "supported", SourceIDs: []string{first.ID}}}, Limitations: []string{"sample size"}}
+	draft := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, Type: "research_report", Title: "Same content", Body: "short body", SourceIDs: []string{first.ID}, Findings: []domconv.Finding{{Title: "Condition", Detail: "still holds", Status: "supported", SourceIDs: []string{first.ID}}}, Limitations: []string{"sample size"}}
 	clone := draft
-	clone.ID, clone.Version, clone.Revision, clone.CreatedAt = w.NewID(), 2, 3, w.Now()
+	clone.ID, clone.Version, clone.Revision, clone.CreatedAt = domid.NewID(), 2, 3, domid.Now()
 	clone.SourceIDs = []string{second.ID}
 	clone.Findings[0].SourceIDs = []string{second.ID}
 	changed := draft
-	changed.Findings = []w.Finding{{Title: "Condition", Detail: "counter-evidence changed", Status: "disputed", SourceIDs: []string{first.ID}}}
+	changed.Findings = []domconv.Finding{{Title: "Condition", Detail: "counter-evidence changed", Status: "disputed", SourceIDs: []string{first.ID}}}
 	var same, changedDigest string
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
@@ -298,7 +300,7 @@ func TestCheckpointDigestMapsSourceUUIDsToCanonicalEvidence(t *testing.T) {
 	}
 }
 
-func checkpointDigestInTest(t *testing.T, s *store.Store, run w.Run, stepID, sourceID string, draft w.Artifact) (string, error) {
+func checkpointDigestInTest(t *testing.T, s *store.Store, run domexec.Run, stepID, sourceID string, draft domconv.Artifact) (string, error) {
 	t.Helper()
 	var digest string
 	err := s.Read(t.Context(), func(tx *store.Tx) error {

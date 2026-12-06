@@ -1,55 +1,58 @@
 package project
 
 import (
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"testing"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// completionFixture seeds one task thread with:
+	//   - a successful run of the task delivering exactly artifact v2 (v1 stays an
+	//     undelivered earlier version of the same artifact),
+	//   - a successful run of the same thread that predates the task (promotion),
+	//   - a failed run of the task whose artifact was never delivered,
+	//   - a second task in another thread with its own successful delivery.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 )
 
-// completionFixture seeds one task thread with:
-//   - a successful run of the task delivering exactly artifact v2 (v1 stays an
-//     undelivered earlier version of the same artifact),
-//   - a successful run of the same thread that predates the task (promotion),
-//   - a failed run of the task whose artifact was never delivered,
-//   - a second task in another thread with its own successful delivery.
 func completionFixture(t *testing.T) (*store.Store, *Service, TaskView, TaskView) {
 	t.Helper()
 	db, service, th := setup(t)
 	created := create(t, service, th)
-	otherThread := w.Thread{ID: "other-thread", WorkspaceID: th.WorkspaceID, Title: "另一任务", Revision: 1, UpdatedAt: w.Now()}
+	otherThread := domconv.Thread{ID: "other-thread", WorkspaceID: th.WorkspaceID, Title: "另一任务", Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveThread(otherThread); err != nil {
 			return err
 		}
 		// A chat run in the same thread before the task was promoted.
-		if err := tx.InsertRun(w.Run{ID: "pre-task", ThreadID: th.ID, WorkspaceID: th.WorkspaceID, Status: "succeeded", CreatedAt: w.Now()}, "pre-task-key", "pre-task-hash"); err != nil {
+		if err := tx.InsertRun(domexec.Run{ID: "pre-task", ThreadID: th.ID, WorkspaceID: th.WorkspaceID, Status: "succeeded", CreatedAt: domid.Now()}, "pre-task-key", "pre-task-hash"); err != nil {
 			return err
 		}
 		// The task's successful delivery.
-		if err := tx.InsertRun(w.Run{
+		if err := tx.InsertRun(domexec.Run{
 			ID: "run", ThreadID: th.ID, WorkspaceID: th.WorkspaceID, TaskID: created.Task.ID,
-			Status: "succeeded", CreatedAt: w.Now(),
-			Delivery: &w.Delivery{MessageIDs: []string{"reply"}, ArtifactRefs: []w.ArtifactRef{{ID: "report", Version: 2}}},
+			Status: "succeeded", CreatedAt: domid.Now(),
+			Delivery: &domconv.Delivery{MessageIDs: []string{"reply"}, ArtifactRefs: []domconv.ArtifactRef{{ID: "report", Version: 2}}},
 		}, "completion-test-key", "completion-test-hash"); err != nil {
 			return err
 		}
 		// A failed run of the same task produced an artifact that was never delivered.
-		if err := tx.InsertRun(w.Run{
+		if err := tx.InsertRun(domexec.Run{
 			ID: "failed-run", ThreadID: th.ID, WorkspaceID: th.WorkspaceID, TaskID: created.Task.ID,
-			Status: "failed", CreatedAt: w.Now(),
+			Status: "failed", CreatedAt: domid.Now(),
 		}, "failed-key", "failed-hash"); err != nil {
 			return err
 		}
 		// Another task in another thread with its own delivery.
-		if err := tx.InsertRun(w.Run{
+		if err := tx.InsertRun(domexec.Run{
 			ID: "foreign-run", ThreadID: otherThread.ID, WorkspaceID: th.WorkspaceID, TaskID: "foreign-task",
-			Status: "succeeded", CreatedAt: w.Now(),
-			Delivery: &w.Delivery{ArtifactRefs: []w.ArtifactRef{{ID: "other", Version: 1}}},
+			Status: "succeeded", CreatedAt: domid.Now(),
+			Delivery: &domconv.Delivery{ArtifactRefs: []domconv.ArtifactRef{{ID: "other", Version: 1}}},
 		}, "foreign-test-key", "foreign-test-hash"); err != nil {
 			return err
 		}
-		for _, artifact := range []w.Artifact{
+		for _, artifact := range []domconv.Artifact{
 			{ID: "report", Version: 1, Revision: 1, ThreadID: th.ID, RunID: "run", Title: "报告", Body: "旧版"},
 			{ID: "report", Version: 2, Revision: 1, ThreadID: th.ID, RunID: "run", Title: "报告", Body: "候选正文"},
 			{ID: "stale", Version: 1, Revision: 1, ThreadID: th.ID, RunID: "pre-task", Title: "升级前成果", Body: "升级之前"},
@@ -60,10 +63,10 @@ func completionFixture(t *testing.T) (*store.Store, *Service, TaskView, TaskView
 				return err
 			}
 		}
-		if err := tx.SaveSource(w.Source{ID: "source", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RunID: "run", Kind: "web", Title: "证据"}); err != nil {
+		if err := tx.SaveSource(domconv.Source{ID: "source", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RunID: "run", Kind: "web", Title: "证据"}); err != nil {
 			return err
 		}
-		return tx.SaveMessage(w.Message{ID: "reply", RunID: "run", ThreadID: th.ID, Role: "assistant", Status: "completed", Content: "最终交付正文"})
+		return tx.SaveMessage(domconv.Message{ID: "reply", RunID: "run", ThreadID: th.ID, Role: "assistant", Status: "completed", Content: "最终交付正文"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -85,15 +88,15 @@ func TestExternalCompletionRequiresTaskRunAndDeliveredVersion(t *testing.T) {
 	input := RecordCompletionInput{
 		EvaluationGeneration: 1, InputSnapshotDigest: created.Revision.Digest,
 		SubjectDigest: "browser-forged-digest", CandidateRefs: []string{"artifact:report@v2"},
-		Results:       []w.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"artifact:report@v2"}}},
+		Results:       []domtask.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"artifact:report@v2"}}},
 		JudgeMemberID: "user", EvidenceProducer: "human_confirmed",
 	}
 	record, err := service.RecordCompletion(t.Context(), created.Task.ID, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	delivered := w.Artifact{ID: "report", Version: 2, Revision: 1, ThreadID: created.Task.ThreadID, RunID: "run", Title: "报告", Body: "候选正文"}
-	if record.SubjectDigest == input.SubjectDigest || record.SubjectDigest != Digest([]w.Artifact{delivered}) {
+	delivered := domconv.Artifact{ID: "report", Version: 2, Revision: 1, ThreadID: created.Task.ThreadID, RunID: "run", Title: "报告", Body: "候选正文"}
+	if record.SubjectDigest == input.SubjectDigest || record.SubjectDigest != Digest([]domconv.Artifact{delivered}) {
 		t.Fatalf("server-derived subject digest = %q", record.SubjectDigest)
 	}
 
@@ -117,7 +120,7 @@ func TestExternalCompletionRequiresTaskRunAndDeliveredVersion(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			invalid := input
 			invalid.CandidateRefs = []string{test.candidate}
-			invalid.Results = []w.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{test.evidence}}}
+			invalid.Results = []domtask.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{test.evidence}}}
 			if _, err := service.RecordCompletion(t.Context(), test.task, invalid); !IsCode(err, "invalid_request") && !IsCode(err, "evidence_stale") {
 				t.Fatalf("invalid external evidence error = %v", err)
 			}
@@ -158,12 +161,12 @@ func TestTaskDeliveriesProjectionIsNarrowAndSourceFree(t *testing.T) {
 func TestHistoricalSourceEvidenceStaysReadable(t *testing.T) {
 	db, service, th := setup(t)
 	created := create(t, service, th)
-	historical := w.CompletionRecord{
+	historical := domtask.CompletionRecord{
 		ID: "historical", TaskID: created.Task.ID, TaskRevision: 1, EvaluationGeneration: 1,
 		InputSnapshotDigest: created.Revision.Digest,
 		CandidateRefs:       []string{"artifact:old@v1"},
-		Results:             []w.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"source:old-capture"}}},
-		JudgeMemberID:       "user", EvidenceProducer: "human_confirmed", Validity: "current", CreatedAt: w.Now(),
+		Results:             []domtask.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"source:old-capture"}}},
+		JudgeMemberID:       "user", EvidenceProducer: "human_confirmed", Validity: "current", CreatedAt: domid.Now(),
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.InsertCompletion(historical) }); err != nil {
 		t.Fatal(err)

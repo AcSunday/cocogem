@@ -4,13 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // continuationCheckpoint is the unified Continuity Capsule (<=1.5K tokens)
@@ -36,7 +35,7 @@ const maxContinuityCapsuleBytes = 4500
 // buildCheckpointDigest builds the unified Continuity Capsule across both code
 // and non-code runs, supporting RetryStep (new step ID via RetryOfStepID),
 // Resume, Stop self-healing and context-overflow rollover.
-func (e *Engine) buildCheckpointDigest(ctx context.Context, run w.Run, step w.Step, previous *w.Attempt, previousDraft string) (string, error) {
+func (e *Engine) buildCheckpointDigest(ctx context.Context, run domexec.Run, step domexec.Step, previous *domexec.Attempt, previousDraft string) (string, error) {
 	workRoot := run.ProjectRoot()
 	digest := continuationCheckpoint{
 		Goal:     boundedRunes(strings.TrimSpace(run.Input.Message), 300),

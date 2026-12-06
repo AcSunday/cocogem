@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func TestClassifyJoinedCancellationRetainsIndependentFailure(t *testing.T) {
@@ -88,9 +88,9 @@ func TestStepDeadlineAdoptsEarliestDispatchedAttempt(t *testing.T) {
 	blockedAt := now.Add(-2 * time.Hour).Format(time.RFC3339Nano)
 	firstDispatch := now.Add(-30 * time.Minute).Format(time.RFC3339Nano)
 	retry := now.Add(-10 * time.Minute).Format(time.RFC3339Nano)
-	policy := w.ExecutionPolicy{StepTimeout: time.Hour}
-	step := w.Step{ID: "step"}
-	attempts := []w.Attempt{
+	policy := domexec.ExecutionPolicy{StepTimeout: time.Hour}
+	step := domexec.Step{ID: "step"}
+	attempts := []domexec.Attempt{
 		{ID: "blocked", Status: "blocked", StartedAt: blockedAt},
 		{ID: "retry", Status: "interrupted", StartedAt: retry},
 		{ID: "first", Status: "failed", StartedAt: firstDispatch},
@@ -104,8 +104,8 @@ func TestStepDeadlineAdoptsEarliestDispatchedAttempt(t *testing.T) {
 	}
 	// A blocked preflight never dispatched: it neither starts the clock nor
 	// creates a deadline for a step that has no real attempt.
-	pending := w.Step{ID: "pending"}
-	onlyBlocked := []w.Attempt{{ID: "blocked", Status: "blocked", StartedAt: blockedAt}}
+	pending := domexec.Step{ID: "pending"}
+	onlyBlocked := []domexec.Attempt{{ID: "blocked", Status: "blocked", StartedAt: blockedAt}}
 	deadline, expiredNow = applyStepDeadline(&pending, onlyBlocked, policy, now)
 	if pending.StartedAt != "" || pending.DeadlineAt != "" || !deadline.IsZero() || expiredNow {
 		t.Fatalf("blocked preflight started the logical step: %+v deadline=%s expired=%v", pending, deadline, expiredNow)

@@ -17,15 +17,18 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// Live acceptance is opt-in: it spawns the user's existing native CLI and may
+	// incur provider cost. It never changes keys, endpoints, providers or models.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// Live acceptance is opt-in: it spawns the user's existing native CLI and may
-// incur provider cost. It never changes keys, endpoints, providers or models.
 const liveLongTaskTimeout = 12 * time.Minute
 
 const (
@@ -100,7 +103,7 @@ type liveRunEvidence struct {
 	SourceTail          map[string]bool           `json:"source_tail,omitempty"`
 }
 
-func liveAttempts(roleByStep map[string]string, attempts []w.Attempt) []liveAttemptEvidence {
+func liveAttempts(roleByStep map[string]string, attempts []domexec.Attempt) []liveAttemptEvidence {
 	out := make([]liveAttemptEvidence, 0, len(attempts))
 	for _, attempt := range attempts {
 		role := roleByStep[attempt.StepID]
@@ -239,9 +242,9 @@ func runLiveLongTask(t *testing.T, cli string) {
 	var session SessionReply
 	call("POST", "/auth/setup", PasswordInput{Password: "live-long-task-password"}, nil, 200, &session)
 	csrf = session.CSRFToken
-	var ws w.Workspace
+	var ws domws.Workspace
 	call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "真实长任务验收", Root: dir}, nil, 200, &ws)
-	var members Page[w.Agent]
+	var members Page[domws.Agent]
 	call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, nil, 200, &members)
 	if len(members.Items) != 5 {
 		t.Fatalf("members=%+v", members.Items)
@@ -253,11 +256,11 @@ func runLiveLongTask(t *testing.T, cli string) {
 		}
 		ids = append(ids, member.ID)
 	}
-	var thread w.Thread
-	call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", w.Thread{Title: "真实长任务证据复核", AgentIDs: ids, CoordinatorID: ids[2]}, nil, 200, &thread)
-	input := w.RunInput{Message: liveTaskPrompt(), ResearchScope: "given_sources"}
+	var thread domconv.Thread
+	call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", domconv.Thread{Title: "真实长任务证据复核", AgentIDs: ids, CoordinatorID: ids[2]}, nil, 200, &thread)
+	input := domexec.RunInput{Message: liveTaskPrompt(), ResearchScope: "given_sources"}
 	var (
-		run                 w.Run
+		run                 domexec.Run
 		view                RunView
 		researcherTools     int
 		researcherReads     int
@@ -305,7 +308,7 @@ func runLiveLongTask(t *testing.T, cli string) {
 	for {
 		wake := db.Changed()
 		call("GET", "/api/v1/runs/"+run.ID, nil, nil, 200, &view)
-		if w.Terminal(view.Run.Status) {
+		if domexec.Terminal(view.Run.Status) {
 			break
 		}
 		select {
@@ -406,9 +409,9 @@ func runLiveLongTask(t *testing.T, cli string) {
 		}
 		t.Logf("run=%s step_role=%s attempt=%s executor=%s model=%s resolved=%s cli_version=%s cli_identity=%s session=%s failure=%q", run.ID, roleByStep[attempt.StepID], attempt.ID, attempt.Executor, attempt.Model, attempt.ResolvedModel, attempt.CLIVersion, attempt.CLIIdentity, attempt.SessionID, attempt.FailureKind)
 	}
-	var artifacts Page[w.Artifact]
+	var artifacts Page[domconv.Artifact]
 	call("GET", "/api/v1/threads/"+thread.ID+"/artifacts", nil, nil, 200, &artifacts)
-	var report *w.Artifact
+	var report *domconv.Artifact
 	for i, artifact := range artifacts.Items {
 		if artifact.Type == "research_report" {
 			report = &artifacts.Items[i]
@@ -425,7 +428,7 @@ func runLiveLongTask(t *testing.T, cli string) {
 	}
 	tailSource := false
 	for _, id := range report.SourceIDs {
-		var source w.Source
+		var source domconv.Source
 		call("GET", "/api/v1/sources/"+id, nil, nil, 200, &source)
 		if source.Content != "" && source.SHA256 != "" && strings.Contains(source.Content, liveTailMarker) {
 			tailSource = true

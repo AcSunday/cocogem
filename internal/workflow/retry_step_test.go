@@ -11,15 +11,17 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/nativecli"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func retrySource(t *testing.T, specs []customStepSpec, statuses []string) (*store.Store, w.Run, []w.Step) {
+func retrySource(t *testing.T, specs []customStepSpec, statuses []string) (*store.Store, domexec.Run, []domexec.Step) {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {
@@ -27,7 +29,7 @@ func retrySource(t *testing.T, specs []customStepSpec, statuses []string) (*stor
 	}
 	t.Cleanup(func() { db.Close() })
 	run := seedCustomRun(t, db, specs)
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		var err error
 		steps, err = tx.Steps(run.ID)
@@ -40,12 +42,12 @@ func retrySource(t *testing.T, specs []customStepSpec, statuses []string) (*stor
 				return err
 			}
 			if statuses[i] == "succeeded" {
-				if err := tx.SaveMessage(w.Message{ID: w.NewID(), RunID: run.ID, ThreadID: run.ThreadID, StepID: steps[i].ID, Role: "assistant", AgentID: steps[i].AgentID, Status: "completed", Content: "EXACT_UPSTREAM_" + steps[i].Instruction, CreatedAt: w.Now()}); err != nil {
+				if err := tx.SaveMessage(domconv.Message{ID: domid.NewID(), RunID: run.ID, ThreadID: run.ThreadID, StepID: steps[i].ID, Role: "assistant", AgentID: steps[i].AgentID, Status: "completed", Content: "EXACT_UPSTREAM_" + steps[i].Instruction, CreatedAt: domid.Now()}); err != nil {
 					return err
 				}
 			}
 		}
-		run.Status, run.Error, run.FinishedAt = "failed", "synthetic member failure", w.Now()
+		run.Status, run.Error, run.FinishedAt = "failed", "synthetic member failure", domid.Now()
 		return tx.SaveRun(run)
 	}); err != nil {
 		t.Fatal(err)
@@ -124,7 +126,7 @@ func TestRetryStepExecutesOnlyFailedMemberAndPreservesHistory(t *testing.T) {
 
 func TestRetryStepReplacesTheUnfinishedMemberReply(t *testing.T) {
 	db, source, old := retrySource(t, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "first"}, {Agent: 1, Role: "responder", Instruction: "failed"}}, []string{"succeeded", "failed"})
-	partial := w.Message{ID: w.NewID(), ThreadID: source.ThreadID, RunID: source.ID, StepID: old[1].ID, AgentID: old[1].AgentID, AgentName: old[1].AgentName, Role: "assistant", Status: "failed", ContentFormat: w.ContentFormatChunksV1, Content: "unfinished draft", ContentBytes: len("unfinished draft"), CreatedAt: w.Now()}
+	partial := domconv.Message{ID: domid.NewID(), ThreadID: source.ThreadID, RunID: source.ID, StepID: old[1].ID, AgentID: old[1].AgentID, AgentName: old[1].AgentName, Role: "assistant", Status: "failed", ContentFormat: domid.ContentFormatChunksV1, Content: "unfinished draft", ContentBytes: len("unfinished draft"), CreatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveMessage(partial); err != nil {
 			return err
@@ -242,13 +244,13 @@ func TestRetryStepReusesExactUpstreamAndOnlyStartsBlockedDescendants(t *testing.
 func TestRetryStepRejectsSuccessfulUnrelatedAndUncertainAttempts(t *testing.T) {
 	db, source, old := retrySource(t, []customStepSpec{{Agent: 0, Role: "responder"}, {Agent: 1, Role: "responder"}}, []string{"succeeded", "failed"})
 	e := Engine{Store: db, Model: testutil.Model{}}
-	for _, id := range []string{old[0].ID, w.NewID()} {
+	for _, id := range []string{old[0].ID, domid.NewID()} {
 		if _, err := e.RetryStep(t.Context(), source.ID, id, "invalid-member-retry-001"); err == nil {
 			t.Fatal("accepted a step that did not fail in this run")
 		}
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.SaveAttempt(w.Attempt{ID: w.NewID(), RunID: source.ID, StepID: old[1].ID, Number: 1, Status: "uncertain", FailureKind: string(nativecli.FailureProcessUncertain)})
+		return tx.SaveAttempt(domexec.Attempt{ID: domid.NewID(), RunID: source.ID, StepID: old[1].ID, Number: 1, Status: "uncertain", FailureKind: string(nativecli.FailureProcessUncertain)})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -265,9 +267,9 @@ func TestRetryStepKeepsTaskRevisionAndUsedRootBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source.ID, source.TaskID, source.TaskRevision, source.BudgetAccountID = w.NewID(), task.Task.ID, task.Task.CurrentRevision, task.Budget.ID
+	source.ID, source.TaskID, source.TaskRevision, source.BudgetAccountID = domid.NewID(), task.Task.ID, task.Task.CurrentRevision, task.Budget.ID
 	failed := old[0]
-	failed.ID, failed.RunID = w.NewID(), source.ID
+	failed.ID, failed.RunID = domid.NewID(), source.ID
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		account, err := tx.BudgetAccount(task.Budget.ID)
 		if err != nil {
@@ -306,16 +308,16 @@ func TestRetryStepKeepsTaskRevisionAndUsedRootBudget(t *testing.T) {
 // taskRetrySource is a failed free run that belongs to a durable task. Every
 // automatic allowance of its root budget is set to one so any accidental charge
 // is visible immediately.
-func taskRetrySource(t *testing.T) (*store.Store, project.TaskView, w.Run, w.Step) {
+func taskRetrySource(t *testing.T) (*store.Store, project.TaskView, domexec.Run, domexec.Step) {
 	t.Helper()
 	db, source, old := retrySource(t, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "task work"}}, []string{"failed"})
 	task, err := project.New(db).CreateTask(t.Context(), project.CreateTaskInput{WorkspaceID: source.WorkspaceID, ThreadID: source.ThreadID, Goal: source.Input.Message, SourceMessageID: "user-retry-policy", AcceptedBy: "user"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	source.ID, source.TaskID, source.TaskRevision, source.BudgetAccountID = w.NewID(), task.Task.ID, task.Task.CurrentRevision, task.Budget.ID
+	source.ID, source.TaskID, source.TaskRevision, source.BudgetAccountID = domid.NewID(), task.Task.ID, task.Task.CurrentRevision, task.Budget.ID
 	failed := old[0]
-	failed.ID, failed.RunID = w.NewID(), source.ID
+	failed.ID, failed.RunID = domid.NewID(), source.ID
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		account, err := tx.BudgetAccount(task.Budget.ID)
 		if err != nil {
@@ -336,9 +338,9 @@ func taskRetrySource(t *testing.T) (*store.Store, project.TaskView, w.Run, w.Ste
 	return db, task, source, failed
 }
 
-func failedStep(t *testing.T, db *store.Store, runID string) w.Step {
+func failedStep(t *testing.T, db *store.Store, runID string) domexec.Step {
 	t.Helper()
-	var failed w.Step
+	var failed domexec.Step
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		steps, err := tx.Steps(runID)
 		if err != nil {
@@ -456,11 +458,11 @@ func TestUserMemberRetryRunsForTaskParkedByAutomaticLimit(t *testing.T) {
 func TestUserRunIsDispatchedWhileAutomaticLimitParksTheTask(t *testing.T) {
 	db, task, source, _ := taskRetrySource(t)
 	user := source
-	user.ID, user.Status, user.Error, user.FinishedAt = w.NewID(), "queued", "", ""
+	user.ID, user.Status, user.Error, user.FinishedAt = domid.NewID(), "queued", "", ""
 	held := source
-	held.ID, held.Status, held.Error, held.FinishedAt = w.NewID(), "queued", "", ""
+	held.ID, held.Status, held.Error, held.FinishedAt = domid.NewID(), "queued", "", ""
 	held.AutomaticContinuation = true
-	other := w.Thread{ID: w.NewID(), WorkspaceID: source.WorkspaceID, Revision: 1, UpdatedAt: w.Now()}
+	other := domconv.Thread{ID: domid.NewID(), WorkspaceID: source.WorkspaceID, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveThread(other) }); err != nil {
 		t.Fatal(err)
 	}
@@ -480,11 +482,11 @@ func TestUserRunIsDispatchedWhileAutomaticLimitParksTheTask(t *testing.T) {
 				return err
 			}
 		}
-		for _, run := range []w.Run{user, held} {
+		for _, run := range []domexec.Run{user, held} {
 			if err := tx.InsertRun(run, "parked-"+run.ID, "parked-"+run.ID); err != nil {
 				return err
 			}
-			if err := tx.SaveStep(w.Step{ID: w.NewID(), RunID: run.ID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "responder", Instruction: "answer", Status: "pending"}); err != nil {
+			if err := tx.SaveStep(domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "responder", Instruction: "answer", Status: "pending"}); err != nil {
 				return err
 			}
 		}
@@ -518,8 +520,8 @@ func TestUserRunIsDispatchedWhileAutomaticLimitParksTheTask(t *testing.T) {
 func TestResumedTaskRunIsAdmittedAgain(t *testing.T) {
 	db, task, source, _ := taskRetrySource(t)
 	run := source
-	run.ID, run.Status, run.Error, run.FinishedAt = w.NewID(), "queued", "", ""
-	step := w.Step{ID: w.NewID(), RunID: run.ID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "responder", Instruction: "answer", Status: "pending"}
+	run.ID, run.Status, run.Error, run.FinishedAt = domid.NewID(), "queued", "", ""
+	step := domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "responder", Instruction: "answer", Status: "pending"}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.InsertRun(run, "resumed-task-run", "resumed-task-run"); err != nil {
 			return err
@@ -546,7 +548,7 @@ func TestResumedTaskRunIsAdmittedAgain(t *testing.T) {
 		t.Fatalf("resume was refused: %v", err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
-	var current w.Run
+	var current domexec.Run
 	for {
 		if err := db.Read(t.Context(), func(tx *store.Tx) error {
 			var err error

@@ -11,15 +11,19 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// freeCollaborationSource is a failed free run whose conversation holds three
+	// members with the first as coordinator, the way an unassigned user message is
+	// accepted. link wires step kinds and parents after the plan exists.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// freeCollaborationSource is a failed free run whose conversation holds three
-// members with the first as coordinator, the way an unassigned user message is
-// accepted. link wires step kinds and parents after the plan exists.
-func freeCollaborationSource(t *testing.T, specs []customStepSpec, statuses []string, link func(run *w.Run, steps []w.Step)) (*store.Store, w.Run, []w.Step) {
+func freeCollaborationSource(t *testing.T, specs []customStepSpec, statuses []string, link func(run *domexec.Run, steps []domexec.Step)) (*store.Store, domexec.Run, []domexec.Step) {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {
@@ -27,7 +31,7 @@ func freeCollaborationSource(t *testing.T, specs []customStepSpec, statuses []st
 	}
 	t.Cleanup(func() { db.Close() })
 	source := seedCustomRun(t, db, specs)
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		thread, err := tx.Thread(source.ThreadID)
 		if err != nil {
@@ -45,7 +49,7 @@ func freeCollaborationSource(t *testing.T, specs []customStepSpec, statuses []st
 			return err
 		}
 		source.CoordinatorID = thread.CoordinatorID
-		source.Routing = w.Routing{Decision: "discuss", Targets: []string{thread.CoordinatorID}}
+		source.Routing = domexec.Routing{Decision: "discuss", Targets: []string{thread.CoordinatorID}}
 		for i := range steps {
 			steps[i].Status = statuses[i]
 		}
@@ -59,13 +63,13 @@ func freeCollaborationSource(t *testing.T, specs []customStepSpec, statuses []st
 			if step.Status != "succeeded" {
 				continue
 			}
-			if err := tx.SaveMessage(w.Message{ID: w.NewID(), RunID: source.ID, ThreadID: source.ThreadID, StepID: step.ID, Role: "assistant", AgentID: step.AgentID, Status: "completed", Content: "EXACT_UPSTREAM_" + step.Instruction, CreatedAt: w.Now()}); err != nil {
+			if err := tx.SaveMessage(domconv.Message{ID: domid.NewID(), RunID: source.ID, ThreadID: source.ThreadID, StepID: step.ID, Role: "assistant", AgentID: step.AgentID, Status: "completed", Content: "EXACT_UPSTREAM_" + step.Instruction, CreatedAt: domid.Now()}); err != nil {
 				return err
 			}
 		}
 		// A settled run is immutable, so everything above is written before it
 		// becomes terminal.
-		source.Status, source.Error, source.FinishedAt = "failed", "synthetic member failure", w.Now()
+		source.Status, source.Error, source.FinishedAt = "failed", "synthetic member failure", domid.Now()
 		return tx.SaveRun(source)
 	}); err != nil {
 		t.Fatal(err)
@@ -121,7 +125,7 @@ func (m *memberScript) run(ctx context.Context, request model.Request, execute a
 	return act(ctx, request, execute, observe)
 }
 
-func runRetry(t *testing.T, db *store.Store, script *memberScript, sourceID, stepID string) (w.Run, []w.Step) {
+func runRetry(t *testing.T, db *store.Store, script *memberScript, sourceID, stepID string) (domexec.Run, []domexec.Step) {
 	t.Helper()
 	e := Engine{Store: db, Runners: map[string]agent.Runner{"claude": nativeRunnerFunc(script.run)}, Limits: DefaultLimits()}
 	retried, err := e.RetryStep(t.Context(), sourceID, stepID, "continuity-retry-"+stepID[:8]+"-key")
@@ -131,7 +135,7 @@ func runRetry(t *testing.T, db *store.Store, script *memberScript, sourceID, ste
 	_, stop := startEngine(t, &e)
 	finished := awaitRun(t, db, retried.ID)
 	stop()
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		steps, err = tx.Steps(retried.ID)
@@ -142,7 +146,7 @@ func runRetry(t *testing.T, db *store.Store, script *memberScript, sourceID, ste
 	return finished, steps
 }
 
-func deliveredText(t *testing.T, db *store.Store, run w.Run) string {
+func deliveredText(t *testing.T, db *store.Store, run domexec.Run) string {
 	t.Helper()
 	text := strings.Builder{}
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
@@ -163,7 +167,7 @@ func deliveredText(t *testing.T, db *store.Store, run w.Run) string {
 	return text.String()
 }
 
-func relayTo(target w.Agent, task string) func(context.Context, model.Request, agent.Execute, agent.Observe) error {
+func relayTo(target domws.Agent, task string) func(context.Context, model.Request, agent.Execute, agent.Observe) error {
 	return func(ctx context.Context, _ model.Request, execute agent.Execute, observe agent.Observe) error {
 		input, _ := json.Marshal(map[string]any{"request_id": "continue-after-retry", "target_agent_id": target.ID, "task": task, "role": "member", "mode": "relay"})
 		if _, err := execute(ctx, "handoff_task", input); err != nil {
@@ -207,7 +211,7 @@ func TestRetryOfAnEarlierStandAloneRetryRestoresTheOriginalStep(t *testing.T) {
 		name        string
 		specs       []customStepSpec
 		statuses    []string
-		link        func(run *w.Run, steps []w.Step)
+		link        func(run *domexec.Run, steps []domexec.Step)
 		failed      int
 		earlierKind string
 		wantKind    string
@@ -225,7 +229,7 @@ func TestRetryOfAnEarlierStandAloneRetryRestoresTheOriginalStep(t *testing.T) {
 				{Agent: 0, Role: "responder", Instruction: "continue the accepted objective", DependsOn: []int{0}, Kind: "continuation"},
 			},
 			statuses: []string{"succeeded", "failed"},
-			link: func(run *w.Run, steps []w.Step) {
+			link: func(run *domexec.Run, steps []domexec.Step) {
 				run.TaskPromotionStepID = steps[0].ID
 				steps[1].FromStepID = steps[0].ID
 			},
@@ -236,12 +240,12 @@ func TestRetryOfAnEarlierStandAloneRetryRestoresTheOriginalStep(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			db, source, steps := freeCollaborationSource(t, test.specs, test.statuses, test.link)
 			earlier := source
-			earlier.ID, earlier.Status, earlier.Error, earlier.FinishedAt = w.NewID(), "queued", "", ""
+			earlier.ID, earlier.Status, earlier.Error, earlier.FinishedAt = domid.NewID(), "queued", "", ""
 			earlier.Input.RetryOfRunID, earlier.RetryOfStepID = source.ID, steps[test.failed].ID
 			earlier.Routing.Decision, earlier.TaskPromotionStepID = "assign", ""
 			earlier.Agents = source.Agents[:1]
 			failed := steps[test.failed]
-			failed.ID, failed.RunID, failed.RetryOfStepID = w.NewID(), earlier.ID, steps[test.failed].ID
+			failed.ID, failed.RunID, failed.RetryOfStepID = domid.NewID(), earlier.ID, steps[test.failed].ID
 			failed.Kind, failed.FromStepID, failed.DependsOn = test.earlierKind, "", nil
 			if err := db.Write(t.Context(), func(tx *store.Tx) error {
 				if err := tx.InsertRun(earlier, "earlier-stand-alone-retry", "earlier-stand-alone-retry"); err != nil {
@@ -250,7 +254,7 @@ func TestRetryOfAnEarlierStandAloneRetryRestoresTheOriginalStep(t *testing.T) {
 				if err := tx.SaveStep(failed); err != nil {
 					return err
 				}
-				earlier.Status, earlier.Error, earlier.FinishedAt = "failed", "the member failed again", w.Now()
+				earlier.Status, earlier.Error, earlier.FinishedAt = "failed", "the member failed again", domid.Now()
 				return tx.SaveRun(earlier)
 			}); err != nil {
 				t.Fatal(err)
@@ -282,7 +286,7 @@ func TestRetriedExecutionStepAfterPromotionStillDispatchesAndDelivers(t *testing
 	db, source, steps := freeCollaborationSource(t,
 		[]customStepSpec{{Agent: 0, Role: "task_intake", Instruction: "intake"}, {Agent: 0, Role: "responder", Instruction: "continue the accepted objective", DependsOn: []int{0}, Kind: "continuation"}},
 		[]string{"succeeded", "failed"},
-		func(run *w.Run, steps []w.Step) {
+		func(run *domexec.Run, steps []domexec.Step) {
 			run.TaskPromotionStepID = steps[0].ID
 			steps[1].FromStepID = steps[0].ID
 		})
@@ -310,7 +314,7 @@ func TestRetriedRelayMemberCanRelayOnward(t *testing.T) {
 	db, source, steps := freeCollaborationSource(t,
 		[]customStepSpec{{Agent: 0, Role: "responder", Instruction: "coordinate"}, {Agent: 1, Role: "engineer", Instruction: "implement", DependsOn: []int{0}, Kind: "relay"}},
 		[]string{"succeeded", "failed"},
-		func(_ *w.Run, steps []w.Step) { steps[1].FromStepID = steps[0].ID })
+		func(_ *domexec.Run, steps []domexec.Step) { steps[1].FromStepID = steps[0].ID })
 	script := &memberScript{act: map[string]func(context.Context, model.Request, agent.Execute, agent.Observe) error{
 		"custom-b": relayTo(source.Agents[2], "review the implementation"),
 	}}
@@ -343,7 +347,7 @@ func TestRetriedDelegatedMemberReturnsItsResultToTheDelegator(t *testing.T) {
 			{Agent: 0, Role: "responder", Instruction: "earlier synthesis", DependsOn: []int{0, 1}, Kind: "continuation"},
 		},
 		[]string{"succeeded", "failed", "succeeded"},
-		func(_ *w.Run, steps []w.Step) {
+		func(_ *domexec.Run, steps []domexec.Step) {
 			steps[1].FromStepID, steps[1].ContinuationID = steps[0].ID, steps[2].ID
 			steps[2].FromStepID = steps[0].ID
 		})
@@ -385,7 +389,7 @@ func TestSecondRepairedMemberReachesTheLatestDelegatorReply(t *testing.T) {
 			{Agent: 0, Role: "responder", Instruction: "earlier synthesis", DependsOn: []int{0, 1, 2}, Kind: "continuation"},
 		},
 		[]string{"succeeded", "failed", "failed", "succeeded"},
-		func(_ *w.Run, steps []w.Step) {
+		func(_ *domexec.Run, steps []domexec.Step) {
 			for _, child := range []int{1, 2} {
 				steps[child].FromStepID, steps[child].ContinuationID = steps[0].ID, steps[3].ID
 			}
@@ -416,8 +420,8 @@ func TestRetriedRootKeepsItsDeliveryChainPlace(t *testing.T) {
 	db, source, steps := freeCollaborationSource(t,
 		[]customStepSpec{{Agent: 0, Role: "responder", Instruction: "answer"}},
 		[]string{"failed"},
-		func(run *w.Run, _ []w.Step) {
-			run.Routing = w.Routing{Decision: "assign", Targets: []string{run.Agents[0].ID}}
+		func(run *domexec.Run, _ []domexec.Step) {
+			run.Routing = domexec.Routing{Decision: "assign", Targets: []string{run.Agents[0].ID}}
 		})
 	script := &memberScript{}
 	finished, retried := runRetry(t, db, script, source.ID, steps[0].ID)

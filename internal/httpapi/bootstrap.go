@@ -5,13 +5,16 @@ import (
 	"net/http"
 	"strings"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// BootstrapInput creates only the project and conversation needed by the first
+	// accepted input. A blank WorkspaceID starts an unnamed, directory-free project.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// BootstrapInput creates only the project and conversation needed by the first
-// accepted input. A blank WorkspaceID starts an unnamed, directory-free project.
 type BootstrapInput struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	Title       string `json:"title"`
@@ -19,9 +22,9 @@ type BootstrapInput struct {
 
 // BootstrapReply is reconstructed from durable identities on replay.
 type BootstrapReply struct {
-	Workspace w.Workspace `json:"workspace"`
-	Thread    w.Thread    `json:"thread"`
-	Agents    []w.Agent   `json:"agents"`
+	Workspace domws.Workspace `json:"workspace"`
+	Thread    domconv.Thread  `json:"thread"`
+	Agents    []domws.Agent   `json:"agents"`
 }
 
 func (s *Server) bootstrap(rw http.ResponseWriter, r *http.Request) {
@@ -62,7 +65,7 @@ func (s *Server) bootstrap(rw http.ResponseWriter, r *http.Request) {
 		}
 		workspaceID := strings.TrimSpace(in.WorkspaceID)
 		if workspaceID == "" {
-			out.Workspace = w.Workspace{ID: w.NewID(), Name: "未命名项目", Root: "", Revision: 1, CreatedAt: w.Now(), ExecutionMode: w.ExecutionWorkspaceAutonomous}
+			out.Workspace = domws.Workspace{ID: domid.NewID(), Name: "未命名项目", Root: "", Revision: 1, CreatedAt: domid.Now()}
 			if err := tx.SaveWorkspace(out.Workspace); err != nil {
 				return err
 			}
@@ -83,7 +86,7 @@ func (s *Server) bootstrap(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		out.Thread = w.Thread{ID: w.NewID(), WorkspaceID: out.Workspace.ID, Title: strings.TrimSpace(in.Title), Revision: 1, UpdatedAt: w.Now()}
+		out.Thread = domconv.Thread{ID: domid.NewID(), WorkspaceID: out.Workspace.ID, Title: strings.TrimSpace(in.Title), Revision: 1, UpdatedAt: domid.Now()}
 		applyThreadDefaults(&out.Thread, out.Agents, settings)
 		if err := validateThread(out.Thread, out.Agents); err != nil {
 			return err

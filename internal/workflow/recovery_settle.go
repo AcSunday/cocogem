@@ -3,20 +3,23 @@ package workflow
 import (
 	"strings"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// recoveryTransaction owns one restart-recovery decision. Every terminal
+	// outcome is a method so the decision order stays visible in recoverRun.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 )
 
-// recoveryTransaction owns one restart-recovery decision. Every terminal
-// outcome is a method so the decision order stays visible in recoverRun.
 type recoveryTransaction struct {
 	e        *Engine
 	tx       *store.Tx
 	id       string
-	run      *w.Run
-	steps    []w.Step
-	messages []w.Message
+	run      *domexec.Run
+	steps    []domexec.Step
+	messages []domconv.Message
 	changes  []string
 	verdicts map[string]attemptVerdict
 }
@@ -37,7 +40,7 @@ func (r *recoveryTransaction) applyVerdicts() error {
 		attempt.Status = verdict.status
 		attempt.Error = verdict.reason
 		attempt.Recovery = verdict.recovery
-		attempt.FinishedAt = w.Now()
+		attempt.FinishedAt = domid.Now()
 		if err := r.tx.SaveAttempt(attempt); err != nil {
 			return err
 		}
@@ -54,7 +57,7 @@ func (r *recoveryTransaction) applyVerdicts() error {
 
 func (r *recoveryTransaction) finishCanceled() error {
 	r.run.Status = "canceled"
-	r.run.FinishedAt = w.Now()
+	r.run.FinishedAt = domid.Now()
 	r.run.Error = ""
 	if err := settlePending(r.tx, r.id, "canceled before restart recovery"); err != nil {
 		return err
@@ -86,6 +89,9 @@ func (r *recoveryTransaction) finishCanceled() error {
 	if err := r.tx.SaveRun(*r.run); err != nil {
 		return err
 	}
+	if err := r.tx.TaskRunFinished(*r.run); err != nil {
+		return err
+	}
 	return r.tx.AppendEvent(r.id, "", "", "run_finished", *r.run)
 }
 
@@ -113,8 +119,11 @@ func (r *recoveryTransaction) block(reason string) error {
 	}
 	r.run.Status = "interrupted"
 	r.run.Error = reason
-	r.run.FinishedAt = w.Now()
+	r.run.FinishedAt = domid.Now()
 	if err := r.tx.SaveRun(*r.run); err != nil {
+		return err
+	}
+	if err := r.tx.TaskRunFinished(*r.run); err != nil {
 		return err
 	}
 	return r.tx.AppendEvent(r.id, "", "", "run_finished", *r.run)
@@ -186,8 +195,11 @@ func (r *recoveryTransaction) settle() (bool, bool, error) {
 	}
 	r.run.Status = status
 	r.run.Error = cause
-	r.run.FinishedAt = w.Now()
+	r.run.FinishedAt = domid.Now()
 	if err := r.tx.SaveRun(*r.run); err != nil {
+		return false, false, err
+	}
+	if err := r.tx.TaskRunFinished(*r.run); err != nil {
 		return false, false, err
 	}
 	return false, true, r.tx.AppendEvent(r.id, "", "", "run_finished", *r.run)
@@ -204,8 +216,11 @@ func (r *recoveryTransaction) succeed() error {
 			r.run.Status = "failed"
 			r.run.FailureKind = failureArtifactContract
 			r.run.Error = "final delivery is incomplete: " + err.Error()
-			r.run.FinishedAt = w.Now()
+			r.run.FinishedAt = domid.Now()
 			if err := r.tx.SaveRun(*r.run); err != nil {
+				return err
+			}
+			if err := r.tx.TaskRunFinished(*r.run); err != nil {
 				return err
 			}
 			return r.tx.AppendEvent(r.id, "", "", "run_finished", *r.run)
@@ -215,8 +230,11 @@ func (r *recoveryTransaction) succeed() error {
 	}
 	r.run.Status = "succeeded"
 	r.run.Error = ""
-	r.run.FinishedAt = w.Now()
+	r.run.FinishedAt = domid.Now()
 	if err := r.tx.SaveRun(*r.run); err != nil {
+		return err
+	}
+	if err := r.tx.TaskRunFinished(*r.run); err != nil {
 		return err
 	}
 	if r.run.Delivery != nil {
@@ -255,7 +273,7 @@ func (r *recoveryTransaction) requeue() error {
 	r.run.Error = ""
 	r.run.FinishedAt = ""
 	r.run.RecoveryCount++
-	r.run.RecoveredAt = w.Now()
+	r.run.RecoveredAt = domid.Now()
 	r.run.RecoveryNote = "service_restart"
 	if len(r.changes) > 0 {
 		r.run.RecoveryNote = "service_restart;cli_changed:" + strings.Join(r.changes, ",")

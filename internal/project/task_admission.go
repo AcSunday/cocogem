@@ -1,20 +1,22 @@
 package project
 
 import (
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// TaskActions derives the objective ceiling from the global execution mode and
+	// the accepted action. A model-created task never invents capabilities.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 )
 
-// TaskActions derives the objective ceiling from the global execution mode and
-// the accepted action. A model-created task never invents capabilities.
-func TaskActions(mode string, in w.RunInput) []string {
+func TaskActions(mode string, in domexec.RunInput) []string {
 	// Publishing/deploying outside the project always needs a decision; the
 	// capability is recorded so the request can be made, not auto-run.
 	actions := []string{"read", "publish_artifact", "collaborate", "network", "external"}
 	switch mode {
-	case w.ExecutionWorkspaceAutonomous, w.ExecutionFullAccess:
+	case domperm.ExecutionWorkspaceAutonomous, domperm.ExecutionFullAccess:
 		// Workspace-internal read/write/test and workspace-scoped commands are
 		// autonomous; the workspace boundary is enforced at execution time, not
 		// by withholding the capability from the task.
@@ -26,7 +28,7 @@ func TaskActions(mode string, in w.RunInput) []string {
 // BindRunTask freezes the current objective without treating every follow-up
 // question as a replacement goal. Explicit revisions and pending inbox items
 // keep their existing versioned application path.
-func (s *Service) BindRunTask(tx *store.Tx, th w.Thread, in w.RunInput, messageID, runID string) (TaskView, error) {
+func (s *Service) BindRunTask(tx *store.Tx, th domconv.Thread, in domexec.RunInput, messageID, runID string) (TaskView, error) {
 	if th.TaskID == "" {
 		return s.EnsureThreadTask(tx, th, in, messageID, runID)
 	}

@@ -2,14 +2,15 @@ package workflow
 
 import (
 	"context"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// suspend persists a recoverable checkpoint without pretending the run ended.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 )
 
-// suspend persists a recoverable checkpoint without pretending the run ended.
-func (e *Engine) suspend(parent context.Context, run w.Run) {
+func (e *Engine) suspend(parent context.Context, run domexec.Run) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
 	defer cancel()
 	var canceled bool
@@ -18,7 +19,7 @@ func (e *Engine) suspend(parent context.Context, run w.Run) {
 		if err != nil {
 			return err
 		}
-		if w.Terminal(current.Status) {
+		if domexec.Terminal(current.Status) {
 			return nil
 		}
 		if current.Status == "canceling" {
@@ -56,7 +57,7 @@ func (e *Engine) suspend(parent context.Context, run w.Run) {
 			attempt.Status = "interrupted"
 			attempt.Error = "service suspended before the attempt settled"
 			attempt.Recovery = "new_attempt_from_context"
-			attempt.FinishedAt = w.Now()
+			attempt.FinishedAt = domid.Now()
 			if err := tx.SaveAttempt(attempt); err != nil {
 				return err
 			}
@@ -69,6 +70,9 @@ func (e *Engine) suspend(parent context.Context, run w.Run) {
 			return err
 		}
 		if err := tx.SaveRun(current); err != nil {
+			return err
+		}
+		if err := tx.TaskRunFinished(current); err != nil {
 			return err
 		}
 		return tx.AppendEvent(run.ID, "", "", "run_suspended", map[string]any{"reason": "service_stop"})

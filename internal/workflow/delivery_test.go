@@ -12,10 +12,13 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func openDeliveryStore(t *testing.T) *store.Store {
@@ -32,9 +35,9 @@ func openDeliveryStore(t *testing.T) *store.Store {
 	return s
 }
 
-func deliverySteps(t *testing.T, s *store.Store, runID string) []w.Step {
+func deliverySteps(t *testing.T, s *store.Store, runID string) []domexec.Step {
 	t.Helper()
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		steps, err = tx.Steps(runID)
@@ -45,9 +48,9 @@ func deliverySteps(t *testing.T, s *store.Store, runID string) []w.Step {
 	return steps
 }
 
-func deliveryMessages(t *testing.T, s *store.Store, run w.Run) []w.Message {
+func deliveryMessages(t *testing.T, s *store.Store, run domexec.Run) []domconv.Message {
 	t.Helper()
-	var messages []w.Message
+	var messages []domconv.Message
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		messages, err = tx.Messages(run.ThreadID)
@@ -58,21 +61,21 @@ func deliveryMessages(t *testing.T, s *store.Store, run w.Run) []w.Message {
 	return messages
 }
 
-func runningStepFor(ctx context.Context, s *store.Store, run w.Run, request model.Request) (w.Step, error) {
-	var steps []w.Step
+func runningStepFor(ctx context.Context, s *store.Store, run domexec.Run, request model.Request) (domexec.Step, error) {
+	var steps []domexec.Step
 	if err := s.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		steps, err = tx.Steps(run.ID)
 		return err
 	}); err != nil {
-		return w.Step{}, err
+		return domexec.Step{}, err
 	}
 	for _, step := range steps {
 		if step.Status == "running" && strings.Contains(request.System, "You are "+step.AgentName+" (") {
 			return step, nil
 		}
 	}
-	return w.Step{}, errors.New("running step not found")
+	return domexec.Step{}, errors.New("running step not found")
 }
 
 func submitDeliveryHandoff(ctx context.Context, execute agent.Execute, requestID, targetID, task string) error {
@@ -81,7 +84,7 @@ func submitDeliveryHandoff(ctx context.Context, execute agent.Execute, requestID
 	return err
 }
 
-func completedMessageID(t *testing.T, messages []w.Message, stepID string) string {
+func completedMessageID(t *testing.T, messages []domconv.Message, stepID string) string {
 	t.Helper()
 	for _, message := range messages {
 		if message.StepID == stepID && message.Status == "completed" {
@@ -149,7 +152,7 @@ func TestFreeMultipleRootsKeepEveryFinalReply(t *testing.T) {
 	}
 	steps := deliverySteps(t, s, run.ID)
 	messages := deliveryMessages(t, s, run)
-	byID := map[string]w.Step{}
+	byID := map[string]domexec.Step{}
 	for _, step := range steps {
 		byID[step.ID] = step
 	}
@@ -183,7 +186,7 @@ func TestFreeMultipleRootsKeepEveryFinalReply(t *testing.T) {
 	}
 }
 
-func runStepID(t *testing.T, steps []w.Step, agentID string) string {
+func runStepID(t *testing.T, steps []domexec.Step, agentID string) string {
 	t.Helper()
 	for _, step := range steps {
 		if step.Kind == "" && step.AgentID == agentID {
@@ -295,7 +298,7 @@ func TestIntermediateStepsCannotPublishFormalArtifacts(t *testing.T) {
 		if rejection == nil || !strings.Contains(rejection.Error(), "intermediate steps cannot publish") {
 			t.Fatalf("intermediate publication was not rejected: %v", rejection)
 		}
-		var artifacts []w.Artifact
+		var artifacts []domconv.Artifact
 		if err := s.Read(t.Context(), func(tx *store.Tx) error {
 			var err error
 			artifacts, err = tx.Artifacts(run.ThreadID)
@@ -312,8 +315,8 @@ func TestIntermediateStepsCannotPublishFormalArtifacts(t *testing.T) {
 func TestDeliveredArtifactUsesExactVersionAndAllowsEmptyReply(t *testing.T) {
 	s := openDeliveryStore(t)
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "publish a versioned note"}})
-	previous := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: w.NewID(), Type: "note", Title: "Previous", Body: "first version", Feedback: "unreviewed"}
-	run.Input.ArtifactRefs = []w.ArtifactRef{{ID: previous.ID, Version: 1}}
+	previous := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: domid.NewID(), Type: "note", Title: "Previous", Body: "first version", Feedback: "unreviewed"}
+	run.Input.ArtifactRefs = []domconv.ArtifactRef{{ID: previous.ID, Version: 1}}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveRun(run); err != nil {
 			return err
@@ -335,10 +338,10 @@ func TestDeliveredArtifactUsesExactVersionAndAllowsEmptyReply(t *testing.T) {
 	if got.Status != "succeeded" {
 		t.Fatalf("run = %s: %s", got.Status, got.Error)
 	}
-	if got.Delivery == nil || len(got.Delivery.MessageIDs) != 0 || !slices.Equal(got.Delivery.ArtifactRefs, []w.ArtifactRef{{ID: previous.ID, Version: 2}}) {
+	if got.Delivery == nil || len(got.Delivery.MessageIDs) != 0 || !slices.Equal(got.Delivery.ArtifactRefs, []domconv.ArtifactRef{{ID: previous.ID, Version: 2}}) {
 		t.Fatalf("delivery = %+v", got.Delivery)
 	}
-	var artifacts []w.Artifact
+	var artifacts []domconv.Artifact
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		artifacts, err = tx.Artifacts(run.ThreadID)
@@ -346,7 +349,7 @@ func TestDeliveredArtifactUsesExactVersionAndAllowsEmptyReply(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(artifacts) != 2 || !w.IsDeliveredArtifact(got, artifacts[1]) || w.IsDeliveredArtifact(got, artifacts[0]) {
+	if len(artifacts) != 2 || !domexec.IsDeliveredArtifact(got, artifacts[1]) || domexec.IsDeliveredArtifact(got, artifacts[0]) {
 		t.Fatalf("exact version filter accepted the wrong version: %+v", artifacts)
 	}
 }
@@ -399,8 +402,8 @@ func TestDeliveryUsesCompletedMessageNotLatestAttempt(t *testing.T) {
 	steps := deliverySteps(t, s, run.ID)
 	step := steps[0]
 	step.Status = "succeeded"
-	completed := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: step.ID, AgentID: step.AgentID, Role: "assistant", Status: "completed", Content: "committed answer"}
-	failed := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: step.ID, AgentID: step.AgentID, Role: "assistant", Status: "failed", Content: "abandoned attempt"}
+	completed := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: step.ID, AgentID: step.AgentID, Role: "assistant", Status: "completed", Content: "committed answer"}
+	failed := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: step.ID, AgentID: step.AgentID, Role: "assistant", Status: "failed", Content: "abandoned attempt"}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveStep(step); err != nil {
 			return err
@@ -414,7 +417,7 @@ func TestDeliveryUsesCompletedMessageNotLatestAttempt(t *testing.T) {
 	}
 	e := Engine{Store: s}
 	e.finish(t.Context(), run, "succeeded", nil)
-	var got w.Run
+	var got domexec.Run
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		got, err = tx.Run(run.ID)
@@ -434,7 +437,7 @@ func TestDeliveryUsesCompletedMessageNotLatestAttempt(t *testing.T) {
 			if event.Type != "run_finished" {
 				continue
 			}
-			var finished w.Run
+			var finished domexec.Run
 			if err := json.Unmarshal(event.Data, &finished); err != nil {
 				return err
 			}
@@ -452,7 +455,7 @@ func TestFailureAndCancellationRecordNoDelivery(t *testing.T) {
 	t.Run("cancel queued", func(t *testing.T) {
 		s := openDeliveryStore(t)
 		run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "answer"}})
-		run.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
+		run.Delivery = &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}
 		if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveRun(run) }); err != nil {
 			t.Fatal(err)
 		}
@@ -460,7 +463,7 @@ func TestFailureAndCancellationRecordNoDelivery(t *testing.T) {
 		if _, err := e.Cancel(t.Context(), run.ID); err != nil {
 			t.Fatal(err)
 		}
-		var got w.Run
+		var got domexec.Run
 		if err := s.Read(t.Context(), func(tx *store.Tx) error {
 			var err error
 			got, err = tx.Run(run.ID)
@@ -491,8 +494,8 @@ func TestFailureAndCancellationRecordNoDelivery(t *testing.T) {
 		if got.Status != "failed" || got.Delivery == nil || len(got.Delivery.MessageIDs) != 0 || len(got.Delivery.ArtifactRefs) != 0 {
 			t.Fatalf("failed run = %+v", got)
 		}
-		var artifacts []w.Artifact
-		var attempts []w.Attempt
+		var artifacts []domconv.Artifact
+		var attempts []domexec.Attempt
 		if err := s.Read(t.Context(), func(tx *store.Tx) error {
 			var err error
 			if artifacts, err = tx.Artifacts(run.ThreadID); err != nil {
@@ -517,9 +520,9 @@ func TestRestartRecoveryRecordsDeliveryAndLeavesLegacyHistory(t *testing.T) {
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "answer"}})
 	steps := deliverySteps(t, s, run.ID)
 	steps[0].Status = "succeeded"
-	message := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, AgentID: steps[0].AgentID, Role: "assistant", Status: "completed", Content: "recovered answer"}
+	message := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, AgentID: steps[0].AgentID, Role: "assistant", Status: "completed", Content: "recovered answer"}
 	run.Status = "running"
-	run.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
+	run.Delivery = &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveRun(run); err != nil {
 			return err
@@ -536,7 +539,7 @@ func TestRestartRecoveryRecordsDeliveryAndLeavesLegacyHistory(t *testing.T) {
 	legacySteps := deliverySteps(t, s, legacy.ID)
 	legacySteps[0].Status = "succeeded"
 	legacy.Status = "succeeded"
-	legacyArtifact := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: legacy.ThreadID, RunID: legacy.ID, StepID: legacySteps[0].ID, Type: "note", Title: "Historical", Body: "legacy artifact", Feedback: "unreviewed"}
+	legacyArtifact := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: legacy.ThreadID, RunID: legacy.ID, StepID: legacySteps[0].ID, Type: "note", Title: "Historical", Body: "legacy artifact", Feedback: "unreviewed"}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveRun(legacy); err != nil {
 			return err
@@ -544,7 +547,7 @@ func TestRestartRecoveryRecordsDeliveryAndLeavesLegacyHistory(t *testing.T) {
 		if err := tx.SaveStep(legacySteps[0]); err != nil {
 			return err
 		}
-		if err := tx.SaveMessage(w.Message{ID: w.NewID(), ThreadID: legacy.ThreadID, RunID: legacy.ID, StepID: legacySteps[0].ID, AgentID: legacySteps[0].AgentID, Role: "assistant", Status: "completed", Content: "legacy answer"}); err != nil {
+		if err := tx.SaveMessage(domconv.Message{ID: domid.NewID(), ThreadID: legacy.ThreadID, RunID: legacy.ID, StepID: legacySteps[0].ID, AgentID: legacySteps[0].AgentID, Role: "assistant", Status: "completed", Content: "legacy answer"}); err != nil {
 			return err
 		}
 		return tx.SaveArtifact(legacyArtifact)
@@ -563,7 +566,7 @@ func TestRestartRecoveryRecordsDeliveryAndLeavesLegacyHistory(t *testing.T) {
 		if err := tx.SaveStep(recoveredLegacySteps[0]); err != nil {
 			return err
 		}
-		return tx.SaveMessage(w.Message{ID: w.NewID(), ThreadID: recoveredLegacy.ThreadID, RunID: recoveredLegacy.ID, StepID: recoveredLegacySteps[0].ID, AgentID: recoveredLegacySteps[0].AgentID, Role: "assistant", Status: "completed", Content: "legacy recovered answer"})
+		return tx.SaveMessage(domconv.Message{ID: domid.NewID(), ThreadID: recoveredLegacy.ThreadID, RunID: recoveredLegacy.ID, StepID: recoveredLegacySteps[0].ID, AgentID: recoveredLegacySteps[0].AgentID, Role: "assistant", Status: "completed", Content: "legacy recovered answer"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -573,7 +576,7 @@ func TestRestartRecoveryRecordsDeliveryAndLeavesLegacyHistory(t *testing.T) {
 	defer wait()
 	defer cancel()
 
-	var recovered w.Run
+	var recovered domexec.Run
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		recovered, err = tx.Run(run.ID)
@@ -585,8 +588,8 @@ func TestRestartRecoveryRecordsDeliveryAndLeavesLegacyHistory(t *testing.T) {
 		t.Fatalf("recovered run = %+v delivery=%+v", recovered, recovered.Delivery)
 	}
 
-	var historical w.Run
-	var historicalArtifacts []w.Artifact
+	var historical domexec.Run
+	var historicalArtifacts []domconv.Artifact
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		if historical, err = tx.Run(legacy.ID); err != nil {
@@ -600,11 +603,11 @@ func TestRestartRecoveryRecordsDeliveryAndLeavesLegacyHistory(t *testing.T) {
 	if historical.Delivery != nil {
 		t.Fatalf("legacy history gained a guessed delivery: %+v", historical.Delivery)
 	}
-	if got := w.FinalArtifacts(historical, historicalArtifacts); len(got) != 1 || got[0].ID != legacyArtifact.ID {
+	if got := domexec.FinalArtifacts(historical, historicalArtifacts); len(got) != 1 || got[0].ID != legacyArtifact.ID {
 		t.Fatalf("legacy artifacts were hidden: %+v", got)
 	}
 
-	var recoveredOld w.Run
+	var recoveredOld domexec.Run
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		recoveredOld, err = tx.Run(recoveredLegacy.ID)
@@ -623,10 +626,10 @@ func TestDeliveryExcludesHistoricalIntermediateArtifacts(t *testing.T) {
 	enableExecutor(t, s, &run, "claude")
 	// A historical note from a previous run of this conversation must stay
 	// readable without ever being presented as this run's final deliverable.
-	previous := w.Run{ID: w.NewID(), WorkspaceID: run.WorkspaceID, Workspace: run.Workspace, ThreadID: run.ThreadID, Agents: run.Agents, CoordinatorID: run.CoordinatorID, Input: run.Input, Status: "succeeded", CreatedAt: "2026-10-01T00:00:00Z", FinishedAt: "2026-10-01T00:01:00Z", Delivery: &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}}
-	historical := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: previous.ID, StepID: w.NewID(), Type: "note", Title: "Intermediate note", Body: "kept for traceability", Feedback: "unreviewed"}
+	previous := domexec.Run{ID: domid.NewID(), WorkspaceID: run.WorkspaceID, Workspace: run.Workspace, ThreadID: run.ThreadID, Agents: run.Agents, CoordinatorID: run.CoordinatorID, Input: run.Input, Status: "succeeded", CreatedAt: "2026-10-01T00:00:00Z", FinishedAt: "2026-10-01T00:01:00Z", Delivery: &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}}
+	historical := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: previous.ID, StepID: domid.NewID(), Type: "note", Title: "Intermediate note", Body: "kept for traceability", Feedback: "unreviewed"}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
-		if err := tx.InsertRun(previous, w.NewID(), "previous"); err != nil {
+		if err := tx.InsertRun(previous, domid.NewID(), "previous"); err != nil {
 			return err
 		}
 		return tx.SaveArtifact(historical)
@@ -648,7 +651,7 @@ func TestDeliveryExcludesHistoricalIntermediateArtifacts(t *testing.T) {
 	if got.Status != "succeeded" {
 		t.Fatalf("run = %s: %s", got.Status, got.Error)
 	}
-	var artifacts []w.Artifact
+	var artifacts []domconv.Artifact
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		artifacts, err = tx.Artifacts(run.ThreadID)
@@ -666,15 +669,15 @@ func TestDeliveryExcludesHistoricalIntermediateArtifacts(t *testing.T) {
 	if final.Title != "Final" {
 		t.Fatalf("unexpected final artifact: %+v", final)
 	}
-	if got.Delivery == nil || !slices.ContainsFunc(got.Delivery.ArtifactRefs, func(ref w.ArtifactRef) bool { return ref.ID == final.ID && ref.Version == final.Version }) {
+	if got.Delivery == nil || !slices.ContainsFunc(got.Delivery.ArtifactRefs, func(ref domconv.ArtifactRef) bool { return ref.ID == final.ID && ref.Version == final.Version }) {
 		t.Fatalf("delivery does not include the published artifact: %+v", got.Delivery)
 	}
 	// The historical note stays readable but is never presented as the newest
 	// version of the final artifact.
-	if w.IsDeliveredArtifact(got, historical) {
+	if domexec.IsDeliveredArtifact(got, historical) {
 		t.Fatal("historical intermediate artifact was marked as final")
 	}
-	if delivered := w.FinalArtifacts(got, artifacts); !slices.ContainsFunc(delivered, func(artifact w.Artifact) bool { return artifact.ID == final.ID }) {
+	if delivered := domexec.FinalArtifacts(got, artifacts); !slices.ContainsFunc(delivered, func(artifact domconv.Artifact) bool { return artifact.ID == final.ID }) {
 		t.Fatalf("final artifact filter lost the published artifact: %+v", delivered)
 	}
 }
@@ -722,8 +725,8 @@ func TestRootDraftAndLastContinuationPublication(t *testing.T) {
 		if got.Delivery == nil || !slices.Equal(got.Delivery.MessageIDs, []string{completedMessageID(t, messages, continuation)}) || len(got.Delivery.ArtifactRefs) != 0 {
 			t.Fatalf("delivery = %+v", got.Delivery)
 		}
-		var artifacts []w.Artifact
-		var attempts []w.Attempt
+		var artifacts []domconv.Artifact
+		var attempts []domexec.Attempt
 		if err := s.Read(t.Context(), func(tx *store.Tx) error {
 			var err error
 			if artifacts, err = tx.Artifacts(run.ThreadID); err != nil {
@@ -781,7 +784,7 @@ func TestRootDraftAndLastContinuationPublication(t *testing.T) {
 		if got.Delivery == nil || len(got.Delivery.ArtifactRefs) != 1 || got.Delivery.ArtifactRefs[0].Version != 1 {
 			t.Fatalf("delivery = %+v", got.Delivery)
 		}
-		var artifacts []w.Artifact
+		var artifacts []domconv.Artifact
 		if err := s.Read(t.Context(), func(tx *store.Tx) error {
 			var err error
 			artifacts, err = tx.Artifacts(run.ThreadID)
@@ -789,7 +792,7 @@ func TestRootDraftAndLastContinuationPublication(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if len(artifacts) != 1 || !w.IsDeliveredArtifact(got, artifacts[0]) {
+		if len(artifacts) != 1 || !domexec.IsDeliveredArtifact(got, artifacts[0]) {
 			t.Fatalf("last continuation artifact was not delivered: %+v", artifacts)
 		}
 	})
@@ -802,7 +805,7 @@ func TestIncompleteFinalDeliveryFailsSettlement(t *testing.T) {
 		steps := deliverySteps(t, s, run.ID)
 		steps[0].Status = "succeeded"
 		run.Status = "running"
-		run.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
+		run.Delivery = &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}
 		if err := s.Write(t.Context(), func(tx *store.Tx) error {
 			if err := tx.SaveRun(run); err != nil {
 				return err
@@ -822,8 +825,8 @@ func TestIncompleteFinalDeliveryFailsSettlement(t *testing.T) {
 		steps := deliverySteps(t, s, run.ID)
 		steps[0].Status = "failed"
 		run.Status = "running"
-		run.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
-		message := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, AgentID: steps[0].AgentID, Role: "assistant", Status: "completed", Content: "untrusted tail"}
+		run.Delivery = &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}
+		message := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, AgentID: steps[0].AgentID, Role: "assistant", Status: "completed", Content: "untrusted tail"}
 		if err := s.Write(t.Context(), func(tx *store.Tx) error {
 			if err := tx.SaveRun(run); err != nil {
 				return err
@@ -848,9 +851,9 @@ func TestIncompleteFinalDeliveryFailsSettlement(t *testing.T) {
 		})
 		steps := deliverySteps(t, s, run.ID)
 		run.Status = "running"
-		run.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
-		message := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, AgentID: steps[0].AgentID, Role: "assistant", Status: "completed", Content: "first answer"}
-		artifact := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, Type: "note", Title: "First answer", Body: "first answer", Feedback: "unreviewed"}
+		run.Delivery = &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}
+		message := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, AgentID: steps[0].AgentID, Role: "assistant", Status: "completed", Content: "first answer"}
+		artifact := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, Type: "note", Title: "First answer", Body: "first answer", Feedback: "unreviewed"}
 		if err := s.Write(t.Context(), func(tx *store.Tx) error {
 			if err := tx.SaveRun(run); err != nil {
 				return err
@@ -871,8 +874,8 @@ func TestIncompleteFinalDeliveryFailsSettlement(t *testing.T) {
 		e := Engine{Store: s}
 		e.finish(t.Context(), run, "succeeded", nil)
 		assertSettledDeliveryFailure(t, s, run.ID)
-		var artifacts []w.Artifact
-		var got w.Run
+		var artifacts []domconv.Artifact
+		var got domexec.Run
 		if err := s.Read(t.Context(), func(tx *store.Tx) error {
 			var err error
 			if got, err = tx.Run(run.ID); err != nil {
@@ -883,7 +886,7 @@ func TestIncompleteFinalDeliveryFailsSettlement(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if delivered := w.FinalArtifacts(got, artifacts); len(delivered) != 0 {
+		if delivered := domexec.FinalArtifacts(got, artifacts); len(delivered) != 0 {
 			t.Fatalf("incomplete run exposed an artifact: %+v", delivered)
 		}
 	})
@@ -891,8 +894,8 @@ func TestIncompleteFinalDeliveryFailsSettlement(t *testing.T) {
 
 func assertSettledDeliveryFailure(t *testing.T, s *store.Store, runID string) {
 	t.Helper()
-	var got w.Run
-	var events []w.Event
+	var got domexec.Run
+	var events []domconv.Event
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		if got, err = tx.Run(runID); err != nil {
@@ -914,7 +917,7 @@ func assertSettledDeliveryFailure(t *testing.T, s *store.Store, runID string) {
 		if event.Type != "run_finished" {
 			continue
 		}
-		var settled w.Run
+		var settled domexec.Run
 		if err := json.Unmarshal(event.Data, &settled); err != nil {
 			t.Fatal(err)
 		}
@@ -929,10 +932,10 @@ func assertSettledDeliveryFailure(t *testing.T, s *store.Store, runID string) {
 
 func TestFreeRunWithoutToolsDoesNotRequireArtifact(t *testing.T) {
 	s := openDeliveryStore(t)
-	ws := w.Workspace{ID: w.NewID(), Name: "short", Revision: 1}
-	member := w.Agent{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: "短答成员", Handle: "short", Model: "test", Tools: nil, Revision: 1}
-	thread := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, Revision: 1, UpdatedAt: w.Now()}
-	run := w.Run{ID: w.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: thread.ID, Status: "queued", CreatedAt: w.Now(), Agents: []w.Agent{member}, Input: w.RunInput{Message: "直接回答", Targets: []string{member.ID}, ResearchScope: "given_sources"}}
+	ws := domws.Workspace{ID: domid.NewID(), Name: "short", Revision: 1}
+	member := domws.Agent{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: "短答成员", Handle: "short", Model: "test", Revision: 1}
+	thread := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, Revision: 1, UpdatedAt: domid.Now()}
+	run := domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: thread.ID, Status: "queued", CreatedAt: domid.Now(), Agents: []domws.Agent{member}, Input: domexec.RunInput{Message: "直接回答", Targets: []string{member.ID}, ResearchScope: "given_sources"}}
 	steps, err := Plan(run.ID, run.Input, run.Agents)
 	if err != nil {
 		t.Fatal(err)
@@ -947,7 +950,7 @@ func TestFreeRunWithoutToolsDoesNotRequireArtifact(t *testing.T) {
 		if err := tx.SaveThread(thread); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(run, w.NewID(), "short"); err != nil {
+		if err := tx.InsertRun(run, domid.NewID(), "short"); err != nil {
 			return err
 		}
 		for _, step := range steps {

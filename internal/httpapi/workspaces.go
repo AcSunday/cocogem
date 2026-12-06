@@ -3,18 +3,20 @@ package httpapi
 import (
 	"context"
 	"errors"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	"github.com/AcSunday/cocogem/internal/tools"
 	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func (s *Server) workspaces(rw http.ResponseWriter, r *http.Request) {
-	var values []w.Workspace
+	var values []domws.Workspace
 	err := s.store.Read(r.Context(), func(tx *store.Tx) error { var err error; values, err = tx.Workspaces(); return err })
 	respond(rw, r, map[string]any{"items": values}, err)
 }
@@ -45,18 +47,18 @@ func (s *Server) createWorkspace(rw http.ResponseWriter, r *http.Request) {
 	baseBranch := strings.TrimSpace(in.BaseBranch)
 	prProvider := strings.TrimSpace(in.PRProvider)
 	prCustomCmd := strings.TrimSpace(in.PRCustomCommand)
-	if err := w.ValidateWorkspacePRConfig(repoURL, baseBranch, prProvider, prCustomCmd, in.PRDeliveryOverride); err != nil {
+	if err := domws.ValidateWorkspacePRConfig(repoURL, baseBranch, prProvider, prCustomCmd, in.PRDeliveryOverride); err != nil {
 		respond(rw, r, nil, err)
 		return
 	}
 	if repoURL != "" && prProvider == "" {
-		prProvider = w.PRProviderAuto
+		prProvider = domws.PRProviderAuto
 	}
-	ws := w.Workspace{
-		ID: w.NewID(), Name: in.Name, Description: in.Description, Root: root,
+	ws := domws.Workspace{
+		ID: domid.NewID(), Name: in.Name, Description: in.Description, Root: root,
 		RepoURL: repoURL, BaseBranch: baseBranch, PRProvider: prProvider,
 		PRCustomCommand: prCustomCmd, PRDeliveryOverride: in.PRDeliveryOverride,
-		SkillIDs: in.SkillIDs, Revision: 1, CreatedAt: w.Now(), ExecutionMode: w.ExecutionWorkspaceAutonomous,
+		SkillIDs: in.SkillIDs, Revision: 1, CreatedAt: domid.Now(),
 	}
 	err = s.store.Write(r.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
@@ -72,7 +74,7 @@ func (s *Server) updateWorkspace(rw http.ResponseWriter, r *http.Request) {
 	if !decode(rw, r, &in) {
 		return
 	}
-	var ws w.Workspace
+	var ws domws.Workspace
 	var sealedThreads []string
 	err := s.store.Write(r.Context(), func(tx *store.Tx) error {
 		var err error
@@ -95,8 +97,8 @@ func (s *Server) updateWorkspace(rw http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			if slices.ContainsFunc(active, func(run w.Run) bool { return run.WorkspaceID == ws.ID }) {
-				return w.ErrConflict
+			if slices.ContainsFunc(active, func(run domexec.Run) bool { return run.WorkspaceID == ws.ID }) {
+				return domid.ErrConflict
 			}
 			// An unapplied candidate belongs to the previous repository. Refusing
 			// the rebind keeps the user from writing that work into a new project.
@@ -127,11 +129,11 @@ func (s *Server) updateWorkspace(rw http.ResponseWriter, r *http.Request) {
 		baseBranch := strings.TrimSpace(in.BaseBranch)
 		prProvider := strings.TrimSpace(in.PRProvider)
 		prCustomCmd := strings.TrimSpace(in.PRCustomCommand)
-		if err := w.ValidateWorkspacePRConfig(repoURL, baseBranch, prProvider, prCustomCmd, in.PRDeliveryOverride); err != nil {
+		if err := domws.ValidateWorkspacePRConfig(repoURL, baseBranch, prProvider, prCustomCmd, in.PRDeliveryOverride); err != nil {
 			return err
 		}
 		if repoURL != "" && prProvider == "" {
-			prProvider = w.PRProviderAuto
+			prProvider = domws.PRProviderAuto
 		}
 		ws.RepoURL = repoURL
 		ws.BaseBranch = baseBranch
@@ -162,7 +164,7 @@ func (s *Server) updateWorkspace(rw http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteWorkspace(rw http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if s.engine != nil {
-		var list []w.Thread
+		var list []domconv.Thread
 		if err := s.store.Read(r.Context(), func(tx *store.Tx) error {
 			var err error
 			list, err = tx.ThreadsAny(id)
@@ -182,7 +184,7 @@ func (s *Server) deleteWorkspace(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var (
-		candidates []w.WorkspaceExecution
+		candidates []domexec.WorkspaceExecution
 		ioScopes   []string
 		roots      []string
 	)
@@ -195,7 +197,7 @@ func (s *Server) deleteWorkspace(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(active, func(run w.Run) bool { return run.WorkspaceID == id }) {
+		if slices.ContainsFunc(active, func(run domexec.Run) bool { return run.WorkspaceID == id }) {
 			return errRunActive
 		}
 		candidates, err = tx.Executions(id)

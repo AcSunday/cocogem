@@ -8,15 +8,20 @@ import (
 	"slices"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// nativeJourney reuses the host journey fixture and answers the native callback
+	// the way the adapters do.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// nativeJourney reuses the host journey fixture and answers the native callback
-// the way the adapters do.
 func newNativeJourney(t *testing.T) *hostApprovalJourney {
 	t.Helper()
 	j := newHostApprovalJourney(t)
@@ -35,10 +40,10 @@ func TestNativeAuthorizerBindsApprovalToTheRealCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	denied, err := authorize(context.Background(), model.NativePermissionRequest{
 		CallID: "native-1", Name: "Write", Input: input, Resource: j.outside,
-		Origin: w.OriginNative, Adapter: "fixture", Action: "write",
+		Origin: domperm.OriginNative, Adapter: "fixture", Action: "write",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -53,10 +58,10 @@ func TestNativeAuthorizerBindsApprovalToTheRealCall(t *testing.T) {
 		t.Fatal("denied native effect created the file")
 	}
 
-	j.queueDecision(w.DecisionAllowOnce)
+	j.queueDecision(domperm.DecisionAllowOnce)
 	allowed, err := authorize(context.Background(), model.NativePermissionRequest{
 		CallID: "native-2", Name: "Write", Input: input, Resource: j.outside,
-		Origin: w.OriginNative, Adapter: "fixture", Action: "write",
+		Origin: domperm.OriginNative, Adapter: "fixture", Action: "write",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -74,10 +79,10 @@ func TestNativeAuthorizerBindsApprovalToTheRealCall(t *testing.T) {
 	}
 	// The adapter has not executed yet; the approval is only a decision. A second
 	// request for the same operation must ask again.
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	second, err := authorize(context.Background(), model.NativePermissionRequest{
 		CallID: "native-3", Name: "Write", Input: input, Resource: j.outside,
-		Origin: w.OriginNative, Adapter: "fixture", Action: "write",
+		Origin: domperm.OriginNative, Adapter: "fixture", Action: "write",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +104,7 @@ func TestNativeAuthorizerAllowsInProjectWriteWithoutRequest(t *testing.T) {
 	}
 	decision, err := j.runtime.nativeAuthorizer()(context.Background(), model.NativePermissionRequest{
 		CallID: "native-in", Name: "Write", Input: input, Resource: target,
-		Origin: w.OriginNative, Adapter: "fixture", Action: "write",
+		Origin: domperm.OriginNative, Adapter: "fixture", Action: "write",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +122,7 @@ func TestNativeAuthorizerAllowsInProjectWriteWithoutRequest(t *testing.T) {
 func TestNativeAuthorizerRejectsStalePolicyEpoch(t *testing.T) {
 	j := newNativeJourney(t)
 	// Tighten the live policy and advance the epoch behind the Run.
-	var current w.Settings
+	var current domws.Settings
 	if err := j.db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		current, err = tx.Settings()
@@ -128,7 +133,7 @@ func TestNativeAuthorizerRejectsStalePolicyEpoch(t *testing.T) {
 	// The two-tier policy only has one real boundary change: autonomous to full
 	// access. Switching to full access and back bumps the epoch twice, so the
 	// Run's frozen epoch is two behind the live policy.
-	full := w.ExecutionFullAccess
+	full := domperm.ExecutionFullAccess
 	if _, err := j.service.UpdateSettings(t.Context(), current.Revision, project.SettingsPatch{ExecutionMode: &full}); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +144,7 @@ func TestNativeAuthorizerRejectsStalePolicyEpoch(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	autonomous := w.ExecutionWorkspaceAutonomous
+	autonomous := domperm.ExecutionWorkspaceAutonomous
 	if _, err := j.service.UpdateSettings(t.Context(), current.Revision, project.SettingsPatch{ExecutionMode: &autonomous}); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +154,7 @@ func TestNativeAuthorizerRejectsStalePolicyEpoch(t *testing.T) {
 	}
 	decision, err := j.runtime.nativeAuthorizer()(context.Background(), model.NativePermissionRequest{
 		CallID: "native-stale", Name: "Write", Input: input, Resource: j.outside,
-		Origin: w.OriginNative, Adapter: "fixture", Action: "write",
+		Origin: domperm.OriginNative, Adapter: "fixture", Action: "write",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +167,7 @@ func TestNativeAuthorizerRejectsStalePolicyEpoch(t *testing.T) {
 	}
 	// A stale attempt must not create a fresh request; the user cannot widen an
 	// attempt that started under the old policy.
-	var pending []w.ToolPermissionRequest
+	var pending []domperm.ToolPermissionRequest
 	if err := j.db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		pending, err = tx.PendingPreApprovalsOrRequests(j.run.ThreadID)
@@ -184,14 +189,14 @@ func TestSettleAdmissionUsesTheRealOutcome(t *testing.T) {
 	request, err := j.service.RequestToolPermission(t.Context(), project.CreatePermissionRequestInput{
 		ThreadID: run.ThreadID, WorkspaceID: run.WorkspaceID, RunID: run.ID,
 		StepID: j.step.ID, AttemptID: j.attempt.ID, MemberID: "member", MemberName: "成员",
-		ToolCallID: "settle-call", Origin: w.OriginHost, Action: "write", ToolName: "write_file",
+		ToolCallID: "settle-call", Origin: domperm.OriginHost, Action: "write", ToolName: "write_file",
 		NormalizedResourceScope: j.outside, Arguments: json.RawMessage(`{"path":"x"}`), Reason: "test",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	decided, err := j.service.DecidePermissionRequest(t.Context(), request.ID, request.Revision, project.DecisionInput{
-		Decision: w.DecisionAllowOnce, RequestID: "settle-decision",
+		Decision: domperm.DecisionAllowOnce, RequestID: "settle-decision",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +208,7 @@ func TestSettleAdmissionUsesTheRealOutcome(t *testing.T) {
 	// failed outcome
 	j.runtime.settleAdmission(context.Background(), &admission, "", errFailed)
 	stored := j.readAdmission(t, admission.ID)
-	if stored.Status == w.AdmissionCompleted {
+	if stored.Status == domperm.AdmissionCompleted {
 		t.Fatalf("failed effect settled as completed: %+v", stored)
 	}
 }
@@ -216,7 +221,7 @@ type settleError struct{}
 func (*settleError) Error() string { return "failed" }
 
 // readAdmission reads one admission through a short read transaction.
-func (j *hostApprovalJourney) readAdmission(t *testing.T, id string) w.ToolInvocationAdmission {
+func (j *hostApprovalJourney) readAdmission(t *testing.T, id string) domperm.ToolInvocationAdmission {
 	t.Helper()
 	admission, err := j.db.ReadAdmission(t.Context(), id)
 	if err != nil {
@@ -237,10 +242,10 @@ func TestNativeRiskNeverAutoAllowed(t *testing.T) {
 	}
 	authorize := j.runtime.nativeAuthorizer()
 	// Denied: no effect, no risk acknowledgement.
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	denied, err := authorize(context.Background(), model.NativePermissionRequest{
 		CallID: "native-risk-1", Name: "Write", Input: input, Resource: target,
-		Origin: w.OriginNative, Adapter: "fixture", Action: "write", Risk: "hardlink",
+		Origin: domperm.OriginNative, Adapter: "fixture", Action: "write", Risk: "hardlink",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -249,10 +254,10 @@ func TestNativeRiskNeverAutoAllowed(t *testing.T) {
 		t.Fatalf("risky call was admitted or acknowledged without a decision: %+v", denied)
 	}
 	// Allowed once: the user accepted this exact risk.
-	j.queueDecision(w.DecisionAllowOnce)
+	j.queueDecision(domperm.DecisionAllowOnce)
 	allowed, err := authorize(context.Background(), model.NativePermissionRequest{
 		CallID: "native-risk-2", Name: "Write", Input: input, Resource: target,
-		Origin: w.OriginNative, Adapter: "fixture", Action: "write", Risk: "hardlink",
+		Origin: domperm.OriginNative, Adapter: "fixture", Action: "write", Risk: "hardlink",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -268,7 +273,7 @@ func TestNativeRiskNeverAutoAllowed(t *testing.T) {
 	}
 	auto, err := authorize(context.Background(), model.NativePermissionRequest{
 		CallID: "native-plain", Name: "Write", Input: plainInput, Resource: plain,
-		Origin: w.OriginNative, Adapter: "fixture", Action: "write",
+		Origin: domperm.OriginNative, Adapter: "fixture", Action: "write",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -287,7 +292,7 @@ func TestNativeRiskNeverAutoAllowed(t *testing.T) {
 func TestFreeFileTaskAutonomousNativeWriteRuns(t *testing.T) {
 	db, service, th, member, root := newFreeTaskFixture(t)
 	// Select project_autonomous through the real service path.
-	var current w.Settings
+	var current domws.Settings
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		current, err = tx.Settings()
@@ -295,7 +300,7 @@ func TestFreeFileTaskAutonomousNativeWriteRuns(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	mode := w.ExecutionWorkspaceAutonomous
+	mode := domperm.ExecutionWorkspaceAutonomous
 	if _, err := service.UpdateSettings(t.Context(), current.Revision, project.SettingsPatch{ExecutionMode: &mode}); err != nil {
 		t.Fatal(err)
 	}
@@ -310,14 +315,14 @@ func TestFreeFileTaskAutonomousNativeWriteRuns(t *testing.T) {
 	if !slices.Contains(created.Revision.AllowedActions, "write") {
 		t.Fatalf("autonomous free task lacks the write capability: %+v", created.Revision.AllowedActions)
 	}
-	run := w.Run{
+	run := domexec.Run{
 		ID: "free-file-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID,
 		TaskRevision: created.Task.CurrentRevision, BudgetAccountID: created.Budget.ID,
-		Input:  w.RunInput{Message: "写一个文件到项目里", Targets: []string{member.ID}},
-		Agents: []w.Agent{member}, CoordinatorID: member.ID, Status: "running", CreatedAt: w.Now(),
+		Input:  domexec.RunInput{Message: "写一个文件到项目里", Targets: []string{member.ID}},
+		Agents: []domws.Agent{member}, CoordinatorID: member.ID, Status: "running", CreatedAt: domid.Now(),
 	}
-	step := w.Step{ID: "free-file-step", RunID: run.ID, AgentID: member.ID, Role: "responder", Status: "running"}
-	attempt := w.Attempt{ID: "free-file-attempt", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: w.Now()}
+	step := domexec.Step{ID: "free-file-step", RunID: run.ID, AgentID: member.ID, Role: "responder", Status: "running"}
+	attempt := domexec.Attempt{ID: "free-file-attempt", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		live, err := tx.Workspace(th.WorkspaceID)
 		if err != nil {
@@ -350,10 +355,10 @@ func TestFreeFileTaskAutonomousNativeWriteRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	service2 := project.New(db)
-	runtime := &stepRuntime{ctx: t.Context(), engine: &Engine{Store: db, AllowedRoots: []string{root}}, run: run, step: step, agent: member, attempt: attempt, allowed: w.StandardToolCatalog(), nativeCaptured: map[string]bool{}}
+	runtime := &stepRuntime{ctx: t.Context(), engine: &Engine{Store: db, AllowedRoots: []string{root}}, run: run, step: step, agent: member, attempt: attempt, allowed: domperm.StandardToolCatalog(), nativeCaptured: map[string]bool{}}
 	decision, err := runtime.nativeAuthorizer()(context.Background(), model.NativePermissionRequest{
 		CallID: "native-write-1", Name: "Write", Input: input, Resource: target,
-		Origin: w.OriginNative, Adapter: "claude", Action: "write",
+		Origin: domperm.OriginNative, Adapter: "claude", Action: "write",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -362,7 +367,7 @@ func TestFreeFileTaskAutonomousNativeWriteRuns(t *testing.T) {
 		t.Fatalf("autonomous native write was not admitted: %+v", decision)
 	}
 	// No human request was needed.
-	var pending []w.ToolPermissionRequest
+	var pending []domperm.ToolPermissionRequest
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		pending, err = tx.PendingPreApprovalsOrRequests(run.ThreadID)
@@ -391,8 +396,8 @@ func TestAutonomousFreeTaskCanRequestOutsideCommand(t *testing.T) {
 	db, service, th, member, root := newFreeTaskFixture(t)
 	// The autonomous tier runs workspace-scoped commands without a prompt, so an
 	// outside target is the case that still needs a decision.
-	mode := w.ExecutionWorkspaceAutonomous
-	var current w.Settings
+	mode := domperm.ExecutionWorkspaceAutonomous
+	var current domws.Settings
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		current, err = tx.Settings()
@@ -410,11 +415,11 @@ func TestAutonomousFreeTaskCanRequestOutsideCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := w.Run{
+	run := domexec.Run{
 		ID: "free-command-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID,
 		TaskRevision: created.Task.CurrentRevision, BudgetAccountID: created.Budget.ID,
-		Input:  w.RunInput{Message: "运行一个命令", Targets: []string{member.ID}},
-		Agents: []w.Agent{member}, CoordinatorID: member.ID, Status: "running", CreatedAt: w.Now(),
+		Input:  domexec.RunInput{Message: "运行一个命令", Targets: []string{member.ID}},
+		Agents: []domws.Agent{member}, CoordinatorID: member.ID, Status: "running", CreatedAt: domid.Now(),
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		live, err := tx.Workspace(th.WorkspaceID)
@@ -453,7 +458,7 @@ func TestAutonomousFreeTaskCanRequestOutsideCommand(t *testing.T) {
 
 // newFreeTaskFixture seeds one controlled workspace with a bound root, one member
 // and one conversation; the caller creates the task of its scenario.
-func newFreeTaskFixture(t *testing.T) (*store.Store, *project.Service, w.Thread, w.Agent, string) {
+func newFreeTaskFixture(t *testing.T) (*store.Store, *project.Service, domconv.Thread, domws.Agent, string) {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {
@@ -464,9 +469,9 @@ func newFreeTaskFixture(t *testing.T) (*store.Store, *project.Service, w.Thread,
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
 		root = resolved
 	}
-	ws := w.Workspace{ID: "free-ws", Name: "自由任务", Root: root, Revision: 1, CreatedAt: w.Now()}
-	member := w.Agent{ID: "owner", WorkspaceID: ws.ID, DisplayName: "Owner", Handle: "owner", Model: "default", Executor: "claude", Revision: 1}
-	th := w.Thread{ID: "free-th", WorkspaceID: ws.ID, Title: "自由任务", CoordinatorID: member.ID, AgentIDs: []string{member.ID}, Revision: 1, UpdatedAt: w.Now()}
+	ws := domws.Workspace{ID: "free-ws", Name: "自由任务", Root: root, Revision: 1, CreatedAt: domid.Now()}
+	member := domws.Agent{ID: "owner", WorkspaceID: ws.ID, DisplayName: "Owner", Handle: "owner", Model: "default", Executor: "claude", Revision: 1}
+	th := domconv.Thread{ID: "free-th", WorkspaceID: ws.ID, Title: "自由任务", CoordinatorID: member.ID, AgentIDs: []string{member.ID}, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -474,7 +479,7 @@ func newFreeTaskFixture(t *testing.T) (*store.Store, *project.Service, w.Thread,
 		if err := tx.SaveAgent(member); err != nil {
 			return err
 		}
-		if err := tx.SaveMember(w.WorkspaceMember{WorkspaceID: ws.ID, AgentID: member.ID, Enabled: true, Revision: 1}); err != nil {
+		if err := tx.SaveMember(domws.WorkspaceMember{WorkspaceID: ws.ID, AgentID: member.ID, Enabled: true, Revision: 1}); err != nil {
 			return err
 		}
 		return tx.SaveThread(th)
@@ -497,13 +502,13 @@ func TestReviewerStepCannotGainNativeWrite(t *testing.T) {
 	}
 	// A reviewer step in the same run: allowed tools exclude write_file.
 	reviewer := j.runtime
-	reviewer.step = w.Step{ID: "review-step", RunID: j.run.ID, AgentID: j.runtime.agent.ID, Role: "reviewer", Status: "running"}
-	reviewer.attempt = w.Attempt{ID: "review-attempt", RunID: j.run.ID, StepID: "review-step", Number: 1, Status: "running", StartedAt: w.Now()}
+	reviewer.step = domexec.Step{ID: "review-step", RunID: j.run.ID, AgentID: j.runtime.agent.ID, Role: "reviewer", Status: "running"}
+	reviewer.attempt = domexec.Attempt{ID: "review-attempt", RunID: j.run.ID, StepID: "review-step", Number: 1, Status: "running", StartedAt: domid.Now()}
 	reviewer.allowed = []string{"read_file", "run_test", "publish_artifact"}
-	j.queueDecision(w.DecisionAllowOnce)
+	j.queueDecision(domperm.DecisionAllowOnce)
 	decision, err := reviewer.nativeAuthorizer()(context.Background(), model.NativePermissionRequest{
 		CallID: "review-native-1", Name: "Write", Input: input, Resource: target,
-		Origin: w.OriginNative, Adapter: "fixture", Action: "write",
+		Origin: domperm.OriginNative, Adapter: "fixture", Action: "write",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -512,7 +517,7 @@ func TestReviewerStepCannotGainNativeWrite(t *testing.T) {
 		t.Fatalf("reviewer step gained a native write: %+v", decision)
 	}
 	// No approval prompt was created for a denied role ceiling.
-	var pending []w.ToolPermissionRequest
+	var pending []domperm.ToolPermissionRequest
 	if err := j.db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		pending, err = tx.PendingPreApprovalsOrRequests(j.run.ThreadID)
@@ -528,10 +533,10 @@ func TestReviewerStepCannotGainNativeWrite(t *testing.T) {
 	}
 	// The engineer profile in the same run is unaffected.
 	engineer := j.runtime
-	engineer.allowed = w.StandardToolCatalog()
+	engineer.allowed = domperm.StandardToolCatalog()
 	allowedDecision, err := engineer.nativeAuthorizer()(context.Background(), model.NativePermissionRequest{
 		CallID: "engineer-native-1", Name: "Write", Input: input, Resource: target,
-		Origin: w.OriginNative, Adapter: "fixture", Action: "write",
+		Origin: domperm.OriginNative, Adapter: "fixture", Action: "write",
 	})
 	if err != nil {
 		t.Fatal(err)

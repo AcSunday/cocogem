@@ -1,11 +1,10 @@
 package httpapi
 
 import (
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"path/filepath"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestBootstrapFirstInputIsAtomicAndReplayable(t *testing.T) {
@@ -24,7 +23,7 @@ func TestBootstrapFirstInputIsAtomicAndReplayable(t *testing.T) {
 	if first.Workspace.ID != replay.Workspace.ID || first.Thread.ID != replay.Thread.ID {
 		t.Fatalf("bootstrap replay created new identities: %+v / %+v", first, replay)
 	}
-	if first.Workspace.Name != "未命名项目" || first.Workspace.Root != "" || first.Workspace.ExecutionMode != w.ExecutionWorkspaceAutonomous {
+	if first.Workspace.Name != "未命名项目" || first.Workspace.Root != "" {
 		t.Fatalf("unsafe or blocking first project: %+v", first.Workspace)
 	}
 	if first.Thread.Title != input.Title || first.Thread.CoordinatorID == "" || len(first.Agents) == 0 {
@@ -34,7 +33,7 @@ func TestBootstrapFirstInputIsAtomicAndReplayable(t *testing.T) {
 	conflicting.Title = "另一个目标"
 	api.call("POST", "/api/v1/bootstrap", conflicting, headers, 409, nil)
 	var workspaces struct {
-		Items []w.Workspace `json:"items"`
+		Items []domws.Workspace `json:"items"`
 	}
 	api.call("GET", "/api/v1/workspaces", nil, nil, 200, &workspaces)
 	if len(workspaces.Items) != 1 {

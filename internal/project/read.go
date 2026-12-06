@@ -2,9 +2,8 @@ package project
 
 import (
 	"context"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 // Tasks returns durable work without expanding message or source bodies.
@@ -22,8 +21,8 @@ func (s *Service) Tasks(ctx context.Context, workspaceID string) ([]TaskView, er
 }
 
 // Revisions returns immutable accepted goals, newest first.
-func (s *Service) Revisions(ctx context.Context, taskID string) ([]w.TaskRevision, error) {
-	var revisions []w.TaskRevision
+func (s *Service) Revisions(ctx context.Context, taskID string) ([]domtask.TaskRevision, error) {
+	var revisions []domtask.TaskRevision
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
 		if _, err := tx.Task(taskID); err != nil {
 			return err
@@ -36,8 +35,8 @@ func (s *Service) Revisions(ctx context.Context, taskID string) ([]w.TaskRevisio
 }
 
 // Dependencies returns only edges whose consumer belongs to the requested task's workspace.
-func (s *Service) Dependencies(ctx context.Context, taskID string) ([]w.TaskDependency, error) {
-	dependencies := []w.TaskDependency{}
+func (s *Service) Dependencies(ctx context.Context, taskID string) ([]domtask.TaskDependency, error) {
+	dependencies := []domtask.TaskDependency{}
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
 		task, err := tx.Task(taskID)
 		if err != nil {

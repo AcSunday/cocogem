@@ -5,8 +5,11 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/contextplan"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func TestPrepareContextUsesOnlyCurrentRequirementsAndExactSources(t *testing.T) {
@@ -19,9 +22,9 @@ func TestPrepareContextUsesOnlyCurrentRequirementsAndExactSources(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourceRun := w.Run{ID: "source-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 2, Status: "succeeded", CreatedAt: w.Now(), FinishedAt: w.Now()}
-	source := w.Source{ID: "source-v1", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RunID: sourceRun.ID, Kind: "file", Content: "完整原文不在启动输入中"}
-	otherThread := w.Thread{ID: "other-thread-ctx", WorkspaceID: th.WorkspaceID, CoordinatorID: "owner", Revision: 1, UpdatedAt: w.Now()}
+	sourceRun := domexec.Run{ID: "source-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID, TaskRevision: 2, Status: "succeeded", CreatedAt: domid.Now(), FinishedAt: domid.Now()}
+	source := domconv.Source{ID: "source-v1", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, RunID: sourceRun.ID, Kind: "file", Content: "完整原文不在启动输入中"}
+	otherThread := domconv.Thread{ID: "other-thread-ctx", WorkspaceID: th.WorkspaceID, CoordinatorID: "owner", Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		return tx.SaveThread(otherThread)
 	}); err != nil {
@@ -34,8 +37,8 @@ func TestPrepareContextUsesOnlyCurrentRequirementsAndExactSources(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	privateRun := w.Run{ID: "private-run", WorkspaceID: th.WorkspaceID, ThreadID: otherThread.ID, TaskID: otherTask.Task.ID, TaskRevision: 1, Status: "succeeded", CreatedAt: w.Now(), FinishedAt: w.Now()}
-	privateSource := w.Source{ID: "private-draft-source", WorkspaceID: th.WorkspaceID, ThreadID: otherThread.ID, RunID: privateRun.ID, Kind: "file", Content: "私人草稿密钥", Visibility: "private"}
+	privateRun := domexec.Run{ID: "private-run", WorkspaceID: th.WorkspaceID, ThreadID: otherThread.ID, TaskID: otherTask.Task.ID, TaskRevision: 1, Status: "succeeded", CreatedAt: domid.Now(), FinishedAt: domid.Now()}
+	privateSource := domconv.Source{ID: "private-draft-source", WorkspaceID: th.WorkspaceID, ThreadID: otherThread.ID, RunID: privateRun.ID, Kind: "file", Content: "私人草稿密钥", Visibility: "private"}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.InsertRun(sourceRun, "source-run-key", "source-run-hash"); err != nil {
 			return err
@@ -50,7 +53,7 @@ func TestPrepareContextUsesOnlyCurrentRequirementsAndExactSources(t *testing.T) 
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var manifest w.ContextManifest
+	var manifest domtask.ContextManifest
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		var prepareErr error
 		manifest, prepareErr = service.PrepareContextInTx(tx, created.Task.ID, revised.Task.CurrentRevision, 10000)

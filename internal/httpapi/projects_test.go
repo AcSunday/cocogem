@@ -5,15 +5,20 @@ import (
 	"path/filepath"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// TestWorkspacePolicyRoutesAreRetired pins the API收口: the old per-workspace
+	// execution mode, budget override and file-execution routes no longer exist and
+	// cannot change a running permission. The global settings endpoint is the only
+	// write path.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// TestWorkspacePolicyRoutesAreRetired pins the API收口: the old per-workspace
-// execution mode, budget override and file-execution routes no longer exist and
-// cannot change a running permission. The global settings endpoint is the only
-// write path.
 func TestWorkspacePolicyRoutesAreRetired(t *testing.T) {
 	root := t.TempDir()
 	db, err := store.Open(filepath.Join(root, "state.sqlite"))
@@ -22,7 +27,7 @@ func TestWorkspacePolicyRoutesAreRetired(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.SaveWorkspace(w.Workspace{ID: "project", Name: "项目", Revision: 1})
+		return tx.SaveWorkspace(domws.Workspace{ID: "project", Name: "项目", Revision: 1})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -40,14 +45,14 @@ func TestWorkspacePolicyRoutesAreRetired(t *testing.T) {
 		api.call(route.method, route.path, map[string]any{}, map[string]string{"If-Match": "1"}, 404, nil)
 	}
 	// The global settings route still accepts a permission change with CAS.
-	var settings w.Settings
+	var settings domws.Settings
 	api.call("GET", "/api/v1/settings", nil, nil, 200, &settings)
-	var updated w.Settings
-	api.call("PATCH", "/api/v1/settings", SettingsInput{ExecutionMode: ptr(w.ExecutionFullAccess)}, map[string]string{"If-Match": fmt.Sprint(settings.Revision)}, 200, &updated)
-	if updated.ExecutionMode != w.ExecutionFullAccess || updated.PermissionEpoch != settings.PermissionEpoch+1 {
+	var updated domws.Settings
+	api.call("PATCH", "/api/v1/settings", SettingsInput{ExecutionMode: ptr(domperm.ExecutionFullAccess)}, map[string]string{"If-Match": fmt.Sprint(settings.Revision)}, 200, &updated)
+	if updated.ExecutionMode != domperm.ExecutionFullAccess || updated.PermissionEpoch != settings.PermissionEpoch+1 {
 		t.Fatalf("global permission change = %+v", updated)
 	}
-	api.call("PATCH", "/api/v1/settings", SettingsInput{ExecutionMode: ptr(w.ExecutionWorkspaceAutonomous)}, map[string]string{"If-Match": fmt.Sprint(settings.Revision)}, 412, nil)
+	api.call("PATCH", "/api/v1/settings", SettingsInput{ExecutionMode: ptr(domperm.ExecutionWorkspaceAutonomous)}, map[string]string{"If-Match": fmt.Sprint(settings.Revision)}, 412, nil)
 }
 
 func TestProjectInboxHTTPReceiptAndEvidenceBoundary(t *testing.T) {
@@ -58,10 +63,10 @@ func TestProjectInboxHTTPReceiptAndEvidenceBoundary(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		if err := tx.SaveWorkspace(w.Workspace{ID: "project", Name: "项目", Revision: 1}); err != nil {
+		if err := tx.SaveWorkspace(domws.Workspace{ID: "project", Name: "项目", Revision: 1}); err != nil {
 			return err
 		}
-		return tx.SaveThread(w.Thread{ID: "thread", WorkspaceID: "project", Revision: 1, UpdatedAt: w.Now(), CoordinatorID: "owner"})
+		return tx.SaveThread(domconv.Thread{ID: "thread", WorkspaceID: "project", Revision: 1, UpdatedAt: domid.Now(), CoordinatorID: "owner"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +77,7 @@ func TestProjectInboxHTTPReceiptAndEvidenceBoundary(t *testing.T) {
 		SourceMessageID: "message", AcceptedBy: "user",
 	}, nil, 200, &created)
 	input := project.SubmitInboxInput{SourceMessageID: "inbox-message", ExpectedRevision: 1, Body: "补充验收条件", IdempotencyKey: "inbox-key"}
-	var first, replay w.InboxItem
+	var first, replay domtask.InboxItem
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/inbox", input, nil, 200, &first)
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/inbox", input, nil, 200, &replay)
 	if first.ID != replay.ID || first.Status != "pending" {
@@ -93,7 +98,7 @@ func TestProjectInboxHTTPReceiptAndEvidenceBoundary(t *testing.T) {
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/completions", project.RecordCompletionInput{
 		EvaluationGeneration: 1, InputSnapshotDigest: created.Revision.Digest,
 		SubjectDigest: "candidate", CandidateRefs: []string{"candidate@1"},
-		Results:       []w.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"test@1"}}},
+		Results:       []domtask.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"test@1"}}},
 		JudgeMemberID: "reviewer", EvidenceProducer: "host_observed",
 	}, nil, 400, nil)
 }
@@ -102,7 +107,7 @@ func TestProjectInboxHTTPReceiptAndEvidenceBoundary(t *testing.T) {
 // write path. Tests must not use a retired per-workspace route.
 func setGlobalMode(t *testing.T, api *deliveryAPI, mode string) {
 	t.Helper()
-	var settings w.Settings
+	var settings domws.Settings
 	api.call("GET", "/api/v1/settings", nil, nil, 200, &settings)
 	api.call("PATCH", "/api/v1/settings", SettingsInput{ExecutionMode: &mode}, map[string]string{"If-Match": fmt.Sprint(settings.Revision)}, 200, nil)
 }

@@ -8,9 +8,11 @@ import (
 	"sync"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 type dispatchedRun struct {
@@ -60,7 +62,7 @@ func (e *Engine) worker(ctx context.Context) {
 			break
 		}
 		limit := e.maxParallelRuns()
-		var next *w.Run
+		var next *domexec.Run
 		err := e.Store.Read(ctx, func(tx *store.Tx) error {
 			runs, err := tx.Active()
 			if err != nil {
@@ -114,7 +116,7 @@ func (e *Engine) worker(ctx context.Context) {
 				delete(reserved, done.id)
 				delete(running, done.threadID)
 			case <-revocations.C:
-				if _, err := project.New(e.Store).WakeDue(ctx, w.Now()); err != nil && ctx.Err() == nil {
+				if _, err := project.New(e.Store).WakeDue(ctx, domid.Now()); err != nil && ctx.Err() == nil {
 					e.report(err)
 				}
 			case <-retry:
@@ -150,7 +152,7 @@ func (e *Engine) worker(ctx context.Context) {
 		delete(deferred, next.ID)
 		running[next.ThreadID] = next.ID
 		executing.Add(1)
-		go func(run w.Run) {
+		go func(run domexec.Run) {
 			defer executing.Done()
 			e.executeRun(ctx, run)
 			e.release(context.WithoutCancel(ctx), run.ID)
@@ -160,7 +162,7 @@ func (e *Engine) worker(ctx context.Context) {
 	executing.Wait()
 }
 
-func (e *Engine) executeRun(parent context.Context, run w.Run) {
+func (e *Engine) executeRun(parent context.Context, run domexec.Run) {
 	// Queue time is excluded: the policy and absolute clock start only when a
 	// worker actually dispatches this run.
 	if err := e.Store.Read(parent, func(tx *store.Tx) error {
@@ -187,23 +189,23 @@ func (e *Engine) executeRun(parent context.Context, run w.Run) {
 	if run.Status != "queued" {
 		return
 	}
-	var history []w.Message
-	var steps []w.Step
+	var history []domconv.Message
+	var steps []domexec.Step
 	admission, err := e.admitRun(parent, run)
 	run, history, steps = admission.run, admission.history, admission.steps
-	if errors.Is(err, w.ErrBudgetExhausted) || errors.Is(err, w.ErrRepairLimit) {
+	if errors.Is(err, domid.ErrBudgetExhausted) || errors.Is(err, domid.ErrRepairLimit) {
 		// The queued ID and waiting intent survive; a later account adjustment
 		// makes the task ready and admits this same Run with a fresh reservation.
 		return
 	}
-	if errors.Is(err, w.ErrExecutionBusy) {
+	if errors.Is(err, domid.ErrExecutionBusy) {
 		select {
 		case <-parent.Done():
 		case <-time.After(100 * time.Millisecond):
 		}
 		return
 	}
-	if errors.Is(err, w.ErrConflict) {
+	if errors.Is(err, domid.ErrConflict) {
 		if current, readErr := e.currentRun(parent, run.ID); readErr == nil && current.Status == "canceling" {
 			e.finish(parent, run, "canceled", nil)
 		}
@@ -270,7 +272,7 @@ func (e *Engine) executeRun(parent context.Context, run w.Run) {
 	waiting := map[string]bool{}
 	var loopErr error
 	for {
-		var current w.Run
+		var current domexec.Run
 		if err = e.Store.Read(ctx, func(tx *store.Tx) error {
 			var readErr error
 			if current, readErr = tx.Run(run.ID); readErr != nil {
@@ -309,7 +311,7 @@ func (e *Engine) executeRun(parent context.Context, run w.Run) {
 		ready := []int{}
 		pending := false
 		skipped := false
-		waitingNow := []w.Step{}
+		waitingNow := []domexec.Step{}
 		for i, step := range steps {
 			if step.Status != "pending" {
 				continue
@@ -318,7 +320,7 @@ func (e *Engine) executeRun(parent context.Context, run w.Run) {
 			depsOK := true
 			failed := false
 			for _, id := range step.DependsOn {
-				j := slices.IndexFunc(steps, func(s w.Step) bool { return s.ID == id })
+				j := slices.IndexFunc(steps, func(s domexec.Step) bool { return s.ID == id })
 				if j < 0 {
 					failed, depsOK = true, false
 					continue
@@ -379,8 +381,8 @@ func (e *Engine) executeRun(parent context.Context, run w.Run) {
 			break
 		}
 		// Every group receives the same committed snapshot; siblings cannot read half replies.
-		var groupHistory []w.Message
-		var groupSources []w.Source
+		var groupHistory []domconv.Message
+		var groupSources []domconv.Source
 		err = e.Store.Read(ctx, func(tx *store.Tx) error {
 			var readErr error
 			groupHistory, readErr = tx.MessagePreviews(run.ThreadID, e.historyPreviewBytes(run))
@@ -453,8 +455,8 @@ func (e *Engine) executeRun(parent context.Context, run w.Run) {
 	e.finish(parent, run, status, errorFrom(cause))
 }
 
-func (e *Engine) currentRun(ctx context.Context, id string) (w.Run, error) {
-	var run w.Run
+func (e *Engine) currentRun(ctx context.Context, id string) (domexec.Run, error) {
+	var run domexec.Run
 	err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var readErr error
 		run, readErr = tx.Run(id)

@@ -9,12 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// TestLiveLongTaskSourceFixture proves the real-CLI fixture fits the product
+	// read budget and that its tail is only reachable after the first preview page.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 )
 
-// TestLiveLongTaskSourceFixture proves the real-CLI fixture fits the product
-// read budget and that its tail is only reachable after the first preview page.
 func TestLiveLongTaskSourceFixture(t *testing.T) {
 	data := liveSourceFile()
 	if len(data) >= 1<<20 {
@@ -72,7 +74,7 @@ func TestLiveLongTaskSourceFixture(t *testing.T) {
 		if capture.StartLine != lastStart || capture.EndLine != liveSourceLines || capture.Truncated {
 			t.Fatalf("last window = start=%d end=%d truncated=%v", capture.StartLine, capture.EndLine, capture.Truncated)
 		}
-		if len(capture.Content) <= w.MaxTextPageBytes || len(capture.Content) >= 32<<10 {
+		if len(capture.Content) <= domid.MaxTextPageBytes || len(capture.Content) >= 32<<10 {
 			t.Fatalf("last window capture is %d bytes; want >8 KiB and <32 KiB", len(capture.Content))
 		}
 		t.Logf("last window capture bytes=%d", len(capture.Content))
@@ -82,8 +84,8 @@ func TestLiveLongTaskSourceFixture(t *testing.T) {
 			}
 		}
 
-		var captured w.Source
-		observation, err := tools.Execute(ctx, "read_file", json.RawMessage(fmt.Sprintf(`{"path":"evidence.txt","start_line":%d,"end_line":%d}`, lastStart, liveSourceLines)), tools.Scope{Root: dir, Capture: func(source w.Source) (w.Source, error) {
+		var captured domconv.Source
+		observation, err := tools.Execute(ctx, "read_file", json.RawMessage(fmt.Sprintf(`{"path":"evidence.txt","start_line":%d,"end_line":%d}`, lastStart, liveSourceLines)), tools.Scope{Root: dir, Capture: func(source domconv.Source) (domconv.Source, error) {
 			source.ID = "fixture-source"
 			captured = source
 			return source, nil
@@ -106,7 +108,7 @@ func TestLiveLongTaskSourceFixture(t *testing.T) {
 		if preview.SourceID == "" || preview.StartLine != lastStart || preview.EndLine != liveSourceLines || preview.SourceTruncated {
 			t.Fatalf("unexpected preview metadata: %+v", preview)
 		}
-		if !preview.HasMore || !preview.PreviewTruncated || preview.Content == "" || len(preview.Content) > w.MaxTextPageBytes {
+		if !preview.HasMore || !preview.PreviewTruncated || preview.Content == "" || len(preview.Content) > domid.MaxTextPageBytes {
 			t.Fatalf("preview was not bounded: has_more=%v truncated=%v bytes=%d", preview.HasMore, preview.PreviewTruncated, len(preview.Content))
 		}
 		t.Logf("first preview bytes=%d", len(preview.Content))
@@ -124,8 +126,8 @@ func TestLiveLongTaskSourceFixture(t *testing.T) {
 			}
 		}
 
-		ref := w.TextRef{Kind: "source", ID: preview.SourceID}
-		first, err := w.PageText(ref, captured.Content, "", w.MaxTextPageBytes)
+		ref := domid.TextRef{Kind: "source", ID: preview.SourceID}
+		first, err := domid.PageText(ref, captured.Content, "", domid.MaxTextPageBytes)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -135,7 +137,7 @@ func TestLiveLongTaskSourceFixture(t *testing.T) {
 		pages := 1
 		last := first.Content
 		for cursor := first.NextCursor; cursor != ""; {
-			page, err := w.PageText(ref, captured.Content, cursor, w.MaxTextPageBytes)
+			page, err := domid.PageText(ref, captured.Content, cursor, domid.MaxTextPageBytes)
 			if err != nil {
 				t.Fatalf("read_source page %d: %v", pages+1, err)
 			}

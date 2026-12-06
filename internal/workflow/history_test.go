@@ -9,29 +9,31 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func saveHistoryMessage(t *testing.T, s *store.Store, message w.Message) {
+func saveHistoryMessage(t *testing.T, s *store.Store, message domconv.Message) {
 	t.Helper()
 	if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveMessage(message) }); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func priorCompletedRun(t *testing.T, s *store.Store, run w.Run, messages []w.Message) w.Run {
+func priorCompletedRun(t *testing.T, s *store.Store, run domexec.Run, messages []domconv.Message) domexec.Run {
 	t.Helper()
 	prior := run
-	prior.ID, prior.Status, prior.FinishedAt = w.NewID(), "succeeded", w.Now()
+	prior.ID, prior.Status, prior.FinishedAt = domid.NewID(), "succeeded", domid.Now()
 	prior.CreatedAt = "2026-10-01T00:00:00Z"
 	prior.Delivery = nil
-	step := w.Step{ID: w.NewID(), RunID: prior.ID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "responder", Status: "succeeded"}
+	step := domexec.Step{ID: domid.NewID(), RunID: prior.ID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "responder", Status: "succeeded"}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
-		if err := tx.InsertRun(prior, w.NewID(), "history-"+prior.ID); err != nil {
+		if err := tx.InsertRun(prior, domid.NewID(), "history-"+prior.ID); err != nil {
 			return err
 		}
 		if err := tx.SaveStep(step); err != nil {
@@ -60,11 +62,11 @@ func TestSharedHistoryAndCurrentRunInliningStayInsideFrozenScope(t *testing.T) {
 	}
 	defer s.Close()
 	run := seedRun(t, s)
-	run.Input = w.RunInput{Message: "Check the historical finding", Targets: []string{run.Agents[0].ID}}
+	run.Input = domexec.RunInput{Message: "Check the historical finding", Targets: []string{run.Agents[0].ID}}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveRun(run) }); err != nil {
 		t.Fatal(err)
 	}
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var readErr error
 		steps, readErr = tx.Steps(run.ID)
@@ -74,8 +76,8 @@ func TestSharedHistoryAndCurrentRunInliningStayInsideFrozenScope(t *testing.T) {
 	}
 	// One addressed member means one planned step; add a sibling step so a
 	// continuation can depend on it and an outside sibling can exist.
-	sibling := w.Step{ID: w.NewID(), RunID: run.ID, AgentID: run.Agents[1].ID, AgentName: run.Agents[1].DisplayName, Role: "responder", Instruction: "sibling", Status: "pending"}
-	outsideStep := w.Step{ID: w.NewID(), RunID: run.ID, AgentID: run.Agents[2].ID, AgentName: run.Agents[2].DisplayName, Role: "responder", Instruction: "outside", Status: "pending"}
+	sibling := domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: run.Agents[1].ID, AgentName: run.Agents[1].DisplayName, Role: "responder", Instruction: "sibling", Status: "pending"}
+	outsideStep := domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: run.Agents[2].ID, AgentName: run.Agents[2].DisplayName, Role: "responder", Instruction: "outside", Status: "pending"}
 	sender := steps[0]
 	sender.Kind, sender.DependsOn, sender.Status = "continuation", []string{sibling.ID}, "running"
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
@@ -89,16 +91,16 @@ func TestSharedHistoryAndCurrentRunInliningStayInsideFrozenScope(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	historyUser := w.Message{ID: w.NewID(), Role: "user", Content: "earlier synthetic question"}
-	historyReply := w.Message{ID: w.NewID(), Role: "assistant", AgentName: run.Agents[0].DisplayName, Content: "earlier exact historical finding"}
-	prior := priorCompletedRun(t, s, run, []w.Message{historyUser, historyReply})
-	inScope := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: sibling.ID, AgentID: sibling.AgentID, AgentName: sibling.AgentName, Role: "assistant", Status: "completed", Content: "in-scope current-run reply"}
-	outside := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: outsideStep.ID, AgentID: outsideStep.AgentID, AgentName: outsideStep.AgentName, Role: "assistant", Status: "completed", Content: "outside-scope sibling reply"}
-	uncommitted := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: sibling.ID, AgentID: sibling.AgentID, Role: "assistant", Status: "processing", Content: "uncommitted processing output"}
-	for _, message := range []w.Message{inScope, outside, uncommitted} {
+	historyUser := domconv.Message{ID: domid.NewID(), Role: "user", Content: "earlier synthetic question"}
+	historyReply := domconv.Message{ID: domid.NewID(), Role: "assistant", AgentName: run.Agents[0].DisplayName, Content: "earlier exact historical finding"}
+	prior := priorCompletedRun(t, s, run, []domconv.Message{historyUser, historyReply})
+	inScope := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: sibling.ID, AgentID: sibling.AgentID, AgentName: sibling.AgentName, Role: "assistant", Status: "completed", Content: "in-scope current-run reply"}
+	outside := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: outsideStep.ID, AgentID: outsideStep.AgentID, AgentName: outsideStep.AgentName, Role: "assistant", Status: "completed", Content: "outside-scope sibling reply"}
+	uncommitted := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: sibling.ID, AgentID: sibling.AgentID, Role: "assistant", Status: "processing", Content: "uncommitted processing output"}
+	for _, message := range []domconv.Message{inScope, outside, uncommitted} {
 		saveHistoryMessage(t, s, message)
 	}
-	var all []w.Message
+	var all []domconv.Message
 	var scope *readScope
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var readErr error
@@ -116,7 +118,7 @@ func TestSharedHistoryAndCurrentRunInliningStayInsideFrozenScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := Engine{Store: s}
-	request, err := e.buildRequest(t.Context(), run, sender, run.Agents[0], nil, "", agent.ConnectionInfo{}, agent.AdapterInfo{}, w.Message{ID: w.NewID(), RunID: run.ID, StepID: sender.ID}, Handoff{}, scope, all, all, nil, nil, w.Attempt{})
+	request, err := e.buildRequest(t.Context(), run, sender, run.Agents[0], nil, "", agent.ConnectionInfo{}, agent.AdapterInfo{}, domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: sender.ID}, Handoff{}, scope, all, all, nil, nil, domexec.Attempt{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,8 +151,8 @@ func TestSharedHistoryKeepsCommittedContentFromFailedRound(t *testing.T) {
 	}
 	defer s.Close()
 	run := seedRun(t, s)
-	run.Input = w.RunInput{Message: "追问失败讨论的结论", Targets: []string{run.Agents[0].ID}}
-	var sender w.Step
+	run.Input = domexec.RunInput{Message: "追问失败讨论的结论", Targets: []string{run.Agents[0].ID}}
+	var sender domexec.Step
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveRun(run); err != nil {
 			return err
@@ -166,17 +168,17 @@ func TestSharedHistoryKeepsCommittedContentFromFailedRound(t *testing.T) {
 		t.Fatal(err)
 	}
 	prior := run
-	prior.ID, prior.Status, prior.Error = w.NewID(), "failed", "checker reply was invalid"
+	prior.ID, prior.Status, prior.Error = domid.NewID(), "failed", "checker reply was invalid"
 	prior.CreatedAt, prior.FinishedAt, prior.Delivery = "2026-10-20T00:00:00Z", "2026-10-20T00:02:00Z", nil
-	priorStepID := w.NewID()
-	historyQuestion := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: prior.ID, StepID: priorStepID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "user", Content: "讨论项目协作规则", Status: "completed", CreatedAt: w.Now()}
-	committed := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: prior.ID, StepID: priorStepID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "assistant", Content: "已提交的独立观点：保留分歧，不伪造一致。", Status: "completed", CreatedAt: w.Now()}
-	failed := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: prior.ID, StepID: priorStepID, AgentID: run.Agents[1].ID, AgentName: run.Agents[1].DisplayName, Role: "assistant", Content: "未提交的失败草稿", Status: "failed", CreatedAt: w.Now()}
+	priorStepID := domid.NewID()
+	historyQuestion := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: prior.ID, StepID: priorStepID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "user", Content: "讨论项目协作规则", Status: "completed", CreatedAt: domid.Now()}
+	committed := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: prior.ID, StepID: priorStepID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "assistant", Content: "已提交的独立观点：保留分歧，不伪造一致。", Status: "completed", CreatedAt: domid.Now()}
+	failed := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: prior.ID, StepID: priorStepID, AgentID: run.Agents[1].ID, AgentName: run.Agents[1].DisplayName, Role: "assistant", Content: "未提交的失败草稿", Status: "failed", CreatedAt: domid.Now()}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
-		if err := tx.InsertRun(prior, w.NewID(), "failed-history"); err != nil {
+		if err := tx.InsertRun(prior, domid.NewID(), "failed-history"); err != nil {
 			return err
 		}
-		for _, message := range []w.Message{historyQuestion, committed, failed} {
+		for _, message := range []domconv.Message{historyQuestion, committed, failed} {
 			if err := tx.SaveMessage(message); err != nil {
 				return err
 			}
@@ -185,7 +187,7 @@ func TestSharedHistoryKeepsCommittedContentFromFailedRound(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var all []w.Message
+	var all []domconv.Message
 	var scope *readScope
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var readErr error
@@ -203,7 +205,7 @@ func TestSharedHistoryKeepsCommittedContentFromFailedRound(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := Engine{Store: s}
-	request, err := e.buildRequest(t.Context(), run, sender, run.Agents[0], nil, "", agent.ConnectionInfo{}, agent.AdapterInfo{}, w.Message{ID: w.NewID(), RunID: run.ID, StepID: sender.ID}, Handoff{}, scope, all, all, nil, nil, w.Attempt{})
+	request, err := e.buildRequest(t.Context(), run, sender, run.Agents[0], nil, "", agent.ConnectionInfo{}, agent.AdapterInfo{}, domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: sender.ID}, Handoff{}, scope, all, all, nil, nil, domexec.Attempt{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,9 +225,9 @@ func TestDeliveredHistoryArtifactExactVersionIsReadableAndHandedOff(t *testing.T
 	}
 	defer s.Close()
 	run := seedRun(t, s)
-	run.Input = w.RunInput{Message: "请独立复核刚才那份研究报告", Targets: []string{run.Agents[0].ID}}
+	run.Input = domexec.RunInput{Message: "请独立复核刚才那份研究报告", Targets: []string{run.Agents[0].ID}}
 	run.Status = "running"
-	var sender w.Step
+	var sender domexec.Step
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveRun(run); err != nil {
 			return err
@@ -247,44 +249,44 @@ func TestDeliveredHistoryArtifactExactVersionIsReadableAndHandedOff(t *testing.T
 	const newerToken = "NEVER_DELIVERED_NEW_VERSION_TOKEN"
 	const undeliveredToken = "UNDELIVERED_ARTIFACT_TOKEN"
 	const legacyToken = "LEGACY_WITHOUT_DELIVERY_TOKEN"
-	priorID, priorStepID := w.NewID(), w.NewID()
-	priorUser := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: priorID, StepID: priorStepID, AgentID: author.ID, AgentName: author.DisplayName, Role: "user", Content: "合成历史研究问题", Status: "completed"}
-	summary := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: priorID, StepID: priorStepID, AgentID: author.ID, AgentName: author.DisplayName, Role: "assistant", Content: "研究已完成，报告已发布；这里只是发布摘要，不包含报告正文。", Status: "completed"}
+	priorID, priorStepID := domid.NewID(), domid.NewID()
+	priorUser := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: priorID, StepID: priorStepID, AgentID: author.ID, AgentName: author.DisplayName, Role: "user", Content: "合成历史研究问题", Status: "completed"}
+	summary := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: priorID, StepID: priorStepID, AgentID: author.ID, AgentName: author.DisplayName, Role: "assistant", Content: "研究已完成，报告已发布；这里只是发布摘要，不包含报告正文。", Status: "completed"}
 	reportBody := strings.Repeat("合成研究背景。", 600) + "\n## 反例与限制\n" + tail
-	report := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: priorID, StepID: priorStepID, Type: "research_report", Title: "合成历史研究报告", Body: reportBody, Limitations: []string{"合成样本限制。"}}
+	report := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: priorID, StepID: priorStepID, Type: "research_report", Title: "合成历史研究报告", Body: reportBody, Limitations: []string{"合成样本限制。"}}
 	newer := report
 	newer.Version, newer.Revision, newer.Body = 2, 2, newerToken
-	undelivered := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: priorID, StepID: priorStepID, Type: "note", Title: "未交付草稿", Body: undeliveredToken}
+	undelivered := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: priorID, StepID: priorStepID, Type: "note", Title: "未交付草稿", Body: undeliveredToken}
 	prior := run
 	prior.ID, prior.Status, prior.CreatedAt, prior.FinishedAt = priorID, "succeeded", "2026-10-20T00:00:00Z", "2026-10-20T00:02:00Z"
-	prior.Delivery = &w.Delivery{MessageIDs: []string{summary.ID}, ArtifactRefs: []w.ArtifactRef{{ID: report.ID, Version: 1}}}
+	prior.Delivery = &domconv.Delivery{MessageIDs: []string{summary.ID}, ArtifactRefs: []domconv.ArtifactRef{{ID: report.ID, Version: 1}}}
 
-	legacyID, legacyStepID := w.NewID(), w.NewID()
-	legacyReply := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: legacyID, StepID: legacyStepID, AgentID: author.ID, AgentName: author.DisplayName, Role: "assistant", Content: "旧历史没有交付记录的回复", Status: "completed"}
+	legacyID, legacyStepID := domid.NewID(), domid.NewID()
+	legacyReply := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: legacyID, StepID: legacyStepID, AgentID: author.ID, AgentName: author.DisplayName, Role: "assistant", Content: "旧历史没有交付记录的回复", Status: "completed"}
 	legacy := prior
 	legacy.ID, legacy.Status, legacy.CreatedAt, legacy.FinishedAt = legacyID, "succeeded", "2026-10-18T00:00:00Z", "2026-10-18T00:02:00Z"
 	legacy.Delivery = nil
-	legacyArtifact := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: legacyID, StepID: legacyStepID, Type: "research_report", Title: "旧历史报告", Body: legacyToken}
+	legacyArtifact := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: legacyID, StepID: legacyStepID, Type: "research_report", Title: "旧历史报告", Body: legacyToken}
 
-	otherThread := w.Thread{ID: w.NewID(), WorkspaceID: run.WorkspaceID, Revision: 1, UpdatedAt: w.Now()}
-	otherRunID := w.NewID()
-	otherArtifact := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: otherThread.ID, RunID: otherRunID, StepID: w.NewID(), Type: "research_report", Title: "其他会话报告", Body: "OTHER_THREAD_TOKEN"}
+	otherThread := domconv.Thread{ID: domid.NewID(), WorkspaceID: run.WorkspaceID, Revision: 1, UpdatedAt: domid.Now()}
+	otherRunID := domid.NewID()
+	otherArtifact := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: otherThread.ID, RunID: otherRunID, StepID: domid.NewID(), Type: "research_report", Title: "其他会话报告", Body: "OTHER_THREAD_TOKEN"}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
-		if err := tx.InsertRun(legacy, w.NewID(), "legacy-"+legacyID); err != nil {
+		if err := tx.InsertRun(legacy, domid.NewID(), "legacy-"+legacyID); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(prior, w.NewID(), "prior-"+priorID); err != nil {
+		if err := tx.InsertRun(prior, domid.NewID(), "prior-"+priorID); err != nil {
 			return err
 		}
 		if err := tx.SaveMessage(legacyReply); err != nil {
 			return err
 		}
-		for _, message := range []w.Message{priorUser, summary} {
+		for _, message := range []domconv.Message{priorUser, summary} {
 			if err := tx.SaveMessage(message); err != nil {
 				return err
 			}
 		}
-		for _, artifact := range []w.Artifact{report, newer, undelivered, legacyArtifact} {
+		for _, artifact := range []domconv.Artifact{report, newer, undelivered, legacyArtifact} {
 			if err := tx.SaveArtifact(artifact); err != nil {
 				return err
 			}
@@ -292,7 +294,7 @@ func TestDeliveredHistoryArtifactExactVersionIsReadableAndHandedOff(t *testing.T
 		if err := tx.SaveThread(otherThread); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(w.Run{ID: otherRunID, WorkspaceID: run.WorkspaceID, ThreadID: otherThread.ID, Status: "succeeded", CreatedAt: "2026-10-19T00:00:00Z", Delivery: &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{{ID: otherArtifact.ID, Version: 1}}}}, w.NewID(), "other-"+otherRunID); err != nil {
+		if err := tx.InsertRun(domexec.Run{ID: otherRunID, WorkspaceID: run.WorkspaceID, ThreadID: otherThread.ID, Status: "succeeded", CreatedAt: "2026-10-19T00:00:00Z", Delivery: &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{{ID: otherArtifact.ID, Version: 1}}}}, domid.NewID(), "other-"+otherRunID); err != nil {
 			return err
 		}
 		return tx.SaveArtifact(otherArtifact)
@@ -301,7 +303,7 @@ func TestDeliveredHistoryArtifactExactVersionIsReadableAndHandedOff(t *testing.T
 	}
 
 	e := Engine{Store: s, AllowedModels: []string{"test"}}
-	var all []w.Message
+	var all []domconv.Message
 	var scope *readScope
 	var planDigest string
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
@@ -342,7 +344,7 @@ func TestDeliveredHistoryArtifactExactVersionIsReadableAndHandedOff(t *testing.T
 		t.Fatal("planDigestFor selected a different frozen scope than the dispatch snapshot")
 	}
 
-	request, err := e.buildRequest(t.Context(), run, sender, author, nil, "", agent.ConnectionInfo{}, agent.AdapterInfo{}, w.Message{ID: w.NewID(), RunID: run.ID, StepID: sender.ID}, Handoff{}, scope, all, all, nil, nil, w.Attempt{})
+	request, err := e.buildRequest(t.Context(), run, sender, author, nil, "", agent.ConnectionInfo{}, agent.AdapterInfo{}, domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: sender.ID}, Handoff{}, scope, all, all, nil, nil, domexec.Attempt{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +360,7 @@ func TestDeliveredHistoryArtifactExactVersionIsReadableAndHandedOff(t *testing.T
 		}
 	}
 
-	readAll := func(step w.Step, frozen *readScope, id string, version int) (string, error) {
+	readAll := func(step domexec.Step, frozen *readScope, id string, version int) (string, error) {
 		var content strings.Builder
 		cursor := ""
 		for range 16 {
@@ -412,7 +414,7 @@ func TestDeliveredHistoryArtifactExactVersionIsReadableAndHandedOff(t *testing.T
 	})); err != nil {
 		t.Fatalf("handoff with the exact delivered artifact was rejected: %v", err)
 	}
-	var child w.Step
+	var child domexec.Step
 	var childScope *readScope
 	var prepared Handoff
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
@@ -420,7 +422,7 @@ func TestDeliveredHistoryArtifactExactVersionIsReadableAndHandedOff(t *testing.T
 		if err != nil {
 			return err
 		}
-		index := slices.IndexFunc(steps, func(step w.Step) bool { return step.Kind == "handoff" })
+		index := slices.IndexFunc(steps, func(step domexec.Step) bool { return step.Kind == "handoff" })
 		if index < 0 {
 			return fmt.Errorf("handoff step missing")
 		}
@@ -446,7 +448,7 @@ func TestDeliveredHistoryArtifactExactVersionIsReadableAndHandedOff(t *testing.T
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(prepared.ArtifactRefs, []w.ArtifactRef{{ID: report.ID, Version: 1}}) {
+	if !slices.Equal(prepared.ArtifactRefs, []domconv.ArtifactRef{{ID: report.ID, Version: 1}}) {
 		t.Fatalf("reviewer handoff artifact refs = %+v", prepared.ArtifactRefs)
 	}
 	if versions := childScope.artifacts[report.ID]; len(versions) != 1 || versions[0].version != 1 {
@@ -463,7 +465,7 @@ func TestDeliveredHistoryArtifactExactVersionIsReadableAndHandedOff(t *testing.T
 
 func priorStepID(t *testing.T, s *store.Store, runID string) string {
 	t.Helper()
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		steps, err = tx.Steps(runID)
@@ -487,11 +489,11 @@ func TestOverBudgetSharedHistoryStaysVisibleAndReadable(t *testing.T) {
 	}
 	defer s.Close()
 	run := seedRun(t, s)
-	run.Input = w.RunInput{Message: "Review the latest research report", Targets: []string{run.Agents[0].ID}}
+	run.Input = domexec.RunInput{Message: "Review the latest research report", Targets: []string{run.Agents[0].ID}}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveRun(run) }); err != nil {
 		t.Fatal(err)
 	}
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var readErr error
 		steps, readErr = tx.Steps(run.ID)
@@ -500,13 +502,13 @@ func TestOverBudgetSharedHistoryStaysVisibleAndReadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	sender := steps[0]
-	history := []w.Message{{ID: w.NewID(), Role: "user", Content: "research question"}}
-	finalReply := w.NewID()
-	for _, id := range []string{w.NewID(), w.NewID(), w.NewID(), w.NewID(), w.NewID(), w.NewID(), w.NewID(), w.NewID(), finalReply} {
-		history = append(history, w.Message{ID: id, Role: "assistant", AgentName: run.Agents[0].DisplayName, Content: strings.Repeat("e", 4000)})
+	history := []domconv.Message{{ID: domid.NewID(), Role: "user", Content: "research question"}}
+	finalReply := domid.NewID()
+	for _, id := range []string{domid.NewID(), domid.NewID(), domid.NewID(), domid.NewID(), domid.NewID(), domid.NewID(), domid.NewID(), domid.NewID(), finalReply} {
+		history = append(history, domconv.Message{ID: id, Role: "assistant", AgentName: run.Agents[0].DisplayName, Content: strings.Repeat("e", 4000)})
 	}
 	priorCompletedRun(t, s, run, history)
-	var all []w.Message
+	var all []domconv.Message
 	var scope *readScope
 	limits := HistoryLimits{Messages: 16, Tokens: 6000}
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
@@ -525,7 +527,7 @@ func TestOverBudgetSharedHistoryStaysVisibleAndReadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := Engine{Store: s, AllowedModels: []string{"test"}, History: limits}
-	request, err := e.buildRequest(t.Context(), run, sender, run.Agents[0], nil, "", agent.ConnectionInfo{}, agent.AdapterInfo{}, w.Message{ID: w.NewID(), RunID: run.ID, StepID: sender.ID}, Handoff{}, scope, all, all, nil, nil, w.Attempt{})
+	request, err := e.buildRequest(t.Context(), run, sender, run.Agents[0], nil, "", agent.ConnectionInfo{}, agent.AdapterInfo{}, domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: sender.ID}, Handoff{}, scope, all, all, nil, nil, domexec.Attempt{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -566,9 +568,9 @@ func TestOverBudgetHistoryKeepsResumePlanDigestStable(t *testing.T) {
 	}
 	defer s.Close()
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "answer"}})
-	history := []w.Message{{ID: w.NewID(), Role: "user", Content: "research question"}}
+	history := []domconv.Message{{ID: domid.NewID(), Role: "user", Content: "research question"}}
 	for i := 0; i < 9; i++ {
-		history = append(history, w.Message{ID: w.NewID(), Role: "assistant", Content: strings.Repeat(string(rune('a'+i)), 4000)})
+		history = append(history, domconv.Message{ID: domid.NewID(), Role: "assistant", Content: strings.Repeat(string(rune('a'+i)), 4000)})
 	}
 	priorCompletedRun(t, s, run, history)
 	runner := &testRunner{run: func(context.Context, model.Request, int, agent.Execute, agent.Observe) error {
@@ -610,22 +612,22 @@ func TestFollowUpDiagnosticsExposeRecentRunStateButNotRawInput(t *testing.T) {
 	}
 	defer s.Close()
 	run := seedRun(t, s)
-	run.Input = w.RunInput{Message: "What failed last time?", Targets: []string{run.Agents[0].ID}}
+	run.Input = domexec.RunInput{Message: "What failed last time?", Targets: []string{run.Agents[0].ID}}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveRun(run) }); err != nil {
 		t.Fatal(err)
 	}
 	oldest := ""
 	for i := 0; i < 4; i++ {
 		failed := run
-		failed.ID = w.NewID()
+		failed.ID = domid.NewID()
 		failed.Status = "failed"
 		failed.FailureKind = "tool_unavailable"
 		failed.Error = fmt.Sprintf("failure-%d real error: No such tool available", i)
 		failed.CreatedAt = fmt.Sprintf("2026-10-0%dT00:00:00Z", i+1)
 		failed.Delivery = nil
-		step := w.Step{ID: w.NewID(), RunID: failed.ID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "researcher", Status: "failed", FailureKind: "tool_unavailable", Error: "native CLI requested an unapproved native tool: bash\nraw stack line"}
+		step := domexec.Step{ID: domid.NewID(), RunID: failed.ID, AgentID: run.Agents[0].ID, AgentName: run.Agents[0].DisplayName, Role: "researcher", Status: "failed", FailureKind: "tool_unavailable", Error: "native CLI requested an unapproved native tool: bash\nraw stack line"}
 		if err := s.Write(t.Context(), func(tx *store.Tx) error {
-			if err := tx.InsertRun(failed, w.NewID(), "failed-"+failed.ID); err != nil {
+			if err := tx.InsertRun(failed, domid.NewID(), "failed-"+failed.ID); err != nil {
 				return err
 			}
 			if err := tx.SaveStep(step); err != nil {
@@ -641,12 +643,12 @@ func TestFollowUpDiagnosticsExposeRecentRunStateButNotRawInput(t *testing.T) {
 	}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		completed := run
-		completed.ID, completed.Status, completed.CreatedAt, completed.Delivery = w.NewID(), "succeeded", "2026-10-09T00:00:00Z", nil
-		return tx.InsertRun(completed, w.NewID(), "succeeded")
+		completed.ID, completed.Status, completed.CreatedAt, completed.Delivery = domid.NewID(), "succeeded", "2026-10-09T00:00:00Z", nil
+		return tx.InsertRun(completed, domid.NewID(), "succeeded")
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var steps []w.Step
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var readErr error
 		steps, readErr = tx.Steps(run.ID)
@@ -681,8 +683,8 @@ func TestFollowUpDiagnosticsExposeRecentRunStateButNotRawInput(t *testing.T) {
 func TestHandoffRejectsShortAndUncommittedReferencesWithCorrectableError(t *testing.T) {
 	e, run, sender := collaborationFixture(t)
 	m, _, _ := collaborationEvidence(t, e.Store, run, run.Agents[2].ID)
-	failed := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: m.StepID, AgentID: run.Agents[2].ID, Role: "assistant", Status: "failed", Content: "uncommitted failure output"}
-	processing := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: m.StepID, AgentID: run.Agents[2].ID, Role: "assistant", Status: "processing", Content: "in-flight output"}
+	failed := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: m.StepID, AgentID: run.Agents[2].ID, Role: "assistant", Status: "failed", Content: "uncommitted failure output"}
+	processing := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: m.StepID, AgentID: run.Agents[2].ID, Role: "assistant", Status: "processing", Content: "in-flight output"}
 	collaborationWrite(t, e.Store, func(tx *store.Tx) error {
 		if err := tx.SaveMessage(failed); err != nil {
 			return err
@@ -714,7 +716,7 @@ func TestSharedHistoryMessageFlowsToReviewerThroughHandoffAndReadContext(t *test
 	}
 	defer s.Close()
 	run := seedRun(t, s)
-	run.Input = w.RunInput{Message: "Have the exact earlier finding reviewed", Targets: []string{run.Agents[0].ID}}
+	run.Input = domexec.RunInput{Message: "Have the exact earlier finding reviewed", Targets: []string{run.Agents[0].ID}}
 	run.Status = "running"
 	for i := range run.Agents {
 		run.Agents[i].Executor, run.Agents[i].Model = "claude", "default"
@@ -729,10 +731,10 @@ func TestSharedHistoryMessageFlowsToReviewerThroughHandoffAndReadContext(t *test
 	}); err != nil {
 		t.Fatal(err)
 	}
-	historyUser := w.Message{ID: w.NewID(), Role: "user", Content: "synthetic historical question"}
-	historyReply := w.Message{ID: w.NewID(), Role: "assistant", AgentName: run.Agents[0].DisplayName, Content: "exact-historical-finding-token"}
-	priorCompletedRun(t, s, run, []w.Message{historyUser, historyReply})
-	var steps []w.Step
+	historyUser := domconv.Message{ID: domid.NewID(), Role: "user", Content: "synthetic historical question"}
+	historyReply := domconv.Message{ID: domid.NewID(), Role: "assistant", AgentName: run.Agents[0].DisplayName, Content: "exact-historical-finding-token"}
+	priorCompletedRun(t, s, run, []domconv.Message{historyUser, historyReply})
+	var steps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var readErr error
 		steps, readErr = tx.Steps(run.ID)
@@ -759,8 +761,8 @@ func TestSharedHistoryMessageFlowsToReviewerThroughHandoffAndReadContext(t *test
 		submitted = true
 		return observe("text", map[string]any{"text": "submitted"})
 	})
-	previews := func() []w.Message {
-		var messages []w.Message
+	previews := func() []domconv.Message {
+		var messages []domconv.Message
 		if err := s.Read(t.Context(), func(tx *store.Tx) error {
 			var readErr error
 			messages, readErr = tx.MessagePreviews(run.ThreadID, 6000)
@@ -775,7 +777,7 @@ func TestSharedHistoryMessageFlowsToReviewerThroughHandoffAndReadContext(t *test
 	if got.Status != "succeeded" || !submitted {
 		t.Fatalf("sender step = %+v submitted=%v", got, submitted)
 	}
-	var child w.Step
+	var child domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var readErr error
 		steps, readErr = tx.Steps(run.ID)

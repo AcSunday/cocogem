@@ -3,6 +3,12 @@ package execution
 import (
 	"context"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,9 +16,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func runGitCmd(t *testing.T, dir string, args ...string) string {
@@ -38,7 +41,7 @@ type prGitFixture struct {
 	manager  *Manager
 	bareDir  string
 	repoRoot string
-	ws       w.Workspace
+	ws       domws.Workspace
 }
 
 func newPRGitFixture(t *testing.T) *prGitFixture {
@@ -84,15 +87,15 @@ func newPRGitFixture(t *testing.T) *prGitFixture {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	ws := w.Workspace{
+	ws := domws.Workspace{
 		ID:         "ws-pr",
 		Name:       "PR Repo",
 		Root:       repoRoot,
 		RepoURL:    bareDir,
 		BaseBranch: "main",
-		PRProvider: w.PRProviderGitOnly,
+		PRProvider: domws.PRProviderGitOnly,
 		Revision:   1,
-		CreatedAt:  w.Now(),
+		CreatedAt:  domid.Now(),
 	}
 	if err := db.Write(context.Background(), func(tx *store.Tx) error {
 		return tx.SaveWorkspace(ws)
@@ -109,10 +112,10 @@ func newPRGitFixture(t *testing.T) *prGitFixture {
 	}
 }
 
-func (f *prGitFixture) seedTaskRun(t *testing.T, taskID, runID string, pr *w.TaskPRState) w.Run {
+func (f *prGitFixture) seedTaskRun(t *testing.T, taskID, runID string, pr *domtask.TaskPRState) domexec.Run {
 	t.Helper()
-	th := w.Thread{ID: "th-" + taskID, WorkspaceID: f.ws.ID, TaskID: taskID, Revision: 1, UpdatedAt: w.Now()}
-	task := w.Task{
+	th := domconv.Thread{ID: "th-" + taskID, WorkspaceID: f.ws.ID, TaskID: taskID, Revision: 1, UpdatedAt: domid.Now()}
+	task := domtask.Task{
 		ID:                   taskID,
 		WorkspaceID:          f.ws.ID,
 		ThreadID:             th.ID,
@@ -122,11 +125,11 @@ func (f *prGitFixture) seedTaskRun(t *testing.T, taskID, runID string, pr *w.Tas
 		CurrentRevision:      1,
 		Status:               "ready",
 		PR:                   pr,
-		CreatedAt:            w.Now(),
-		UpdatedAt:            w.Now(),
+		CreatedAt:            domid.Now(),
+		UpdatedAt:            domid.Now(),
 	}
-	rev := w.TaskRevision{TaskID: taskID, Revision: 1, Goal: "goal " + taskID, Digest: "d-" + taskID, CreatedAt: w.Now()}
-	budget := w.BudgetAccount{ID: task.BudgetAccountID, RootTaskID: taskID, Revision: 1, Policy: w.DefaultBudgetPolicy(), UpdatedAt: w.Now()}
+	rev := domtask.TaskRevision{TaskID: taskID, Revision: 1, Goal: "goal " + taskID, Digest: "d-" + taskID, CreatedAt: domid.Now()}
+	budget := domtask.BudgetAccount{ID: task.BudgetAccountID, RootTaskID: taskID, Revision: 1, Policy: domtask.DefaultBudgetPolicy(), UpdatedAt: domid.Now()}
 	if err := f.db.Write(context.Background(), func(tx *store.Tx) error {
 		if err := tx.SaveThread(th); err != nil {
 			return err
@@ -141,7 +144,7 @@ func (f *prGitFixture) seedTaskRun(t *testing.T, taskID, runID string, pr *w.Tas
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return w.Run{
+	return domexec.Run{
 		ID:          runID,
 		WorkspaceID: f.ws.ID,
 		ThreadID:    th.ID,
@@ -173,11 +176,11 @@ func TestPRModeConcurrentDeriveCleanBaselineAndThrottledFetch(t *testing.T) {
 
 	// Derive 4 concurrent PR task worktrees simultaneously under -race.
 	const n = 4
-	runs := make([]w.Run, n)
+	runs := make([]domexec.Run, n)
 	for i := 0; i < n; i++ {
 		runs[i] = fx.seedTaskRun(t, fmt.Sprintf("task-conc-%d", i), fmt.Sprintf("run-conc-%d", i), nil)
 	}
-	candidates := make([]w.WorkspaceExecution, n)
+	candidates := make([]domexec.WorkspaceExecution, n)
 	errs := make([]error, n)
 	var wg sync.WaitGroup
 	for i := 0; i < n; i++ {
@@ -319,8 +322,8 @@ func TestPRModeLazyCommitReworkFollowUpConcurrentPushAndSafeCleanup(t *testing.T
 
 	// Concurrent commit + push across 4 tasks without .git/config.lock or packed-refs.lock races.
 	const n = 4
-	runs := make([]w.Run, n)
-	cands := make([]w.WorkspaceExecution, n)
+	runs := make([]domexec.Run, n)
+	cands := make([]domexec.WorkspaceExecution, n)
 	for i := 0; i < n; i++ {
 		runs[i] = fx.seedTaskRun(t, fmt.Sprintf("task-push-%02d", i), fmt.Sprintf("run-push-%02d", i), nil)
 		c, err := fx.manager.Prepare(ctx, runs[i])
@@ -427,8 +430,8 @@ func TestPRModeLazyCommitReworkFollowUpConcurrentPushAndSafeCleanup(t *testing.T
 		if err != nil {
 			return err
 		}
-		task.PR = &w.TaskPRState{
-			Status:          w.PRStatusOpen,
+		task.PR = &domtask.TaskPRState{
+			Status:          domtask.PRStatusOpen,
 			BranchName:      res2.BranchName,
 			BaseBranch:      "main",
 			HeadCommitSHA:   res2.CommitOID,

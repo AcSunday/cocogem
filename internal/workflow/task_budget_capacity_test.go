@@ -6,10 +6,13 @@ import (
 	"testing"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func TestBudgetCapacityQueuesAndAutomaticallyBackfills(t *testing.T) {
@@ -18,10 +21,10 @@ func TestBudgetCapacityQueuesAndAutomaticallyBackfills(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	workspace := w.Workspace{ID: "capacity-workspace", Name: "capacity", Revision: 1}
-	member := w.Agent{ID: "capacity-member", WorkspaceID: workspace.ID, DisplayName: "member", Handle: "member", Model: "test", Tools: tools.Names, Revision: 1}
-	rootThread := w.Thread{ID: "capacity-root-thread", WorkspaceID: workspace.ID, AgentIDs: []string{member.ID}, CoordinatorID: member.ID, Revision: 1, UpdatedAt: w.Now()}
-	childThread := w.Thread{ID: "capacity-child-thread", WorkspaceID: workspace.ID, AgentIDs: []string{member.ID}, CoordinatorID: member.ID, Internal: true, Revision: 1, UpdatedAt: w.Now()}
+	workspace := domws.Workspace{ID: "capacity-workspace", Name: "capacity", Revision: 1}
+	member := domws.Agent{ID: "capacity-member", WorkspaceID: workspace.ID, DisplayName: "member", Handle: "member", Model: "test", Revision: 1}
+	rootThread := domconv.Thread{ID: "capacity-root-thread", WorkspaceID: workspace.ID, AgentIDs: []string{member.ID}, CoordinatorID: member.ID, Revision: 1, UpdatedAt: domid.Now()}
+	childThread := domconv.Thread{ID: "capacity-child-thread", WorkspaceID: workspace.ID, AgentIDs: []string{member.ID}, CoordinatorID: member.ID, Internal: true, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(workspace); err != nil {
 			return err
@@ -54,23 +57,23 @@ func TestBudgetCapacityQueuesAndAutomaticallyBackfills(t *testing.T) {
 		if err := tx.SaveBudgetAccount(account, account.Revision-1); err != nil {
 			return err
 		}
-		child := w.Task{
+		child := domtask.Task{
 			ID: "capacity-child-task", WorkspaceID: workspace.ID, ThreadID: childThread.ID,
 			RootTaskID: created.Task.ID, ParentID: created.Task.ID, BudgetAccountID: account.ID,
 			CollaborationScopeID: created.Task.CollaborationScopeID, CurrentRevision: 1,
-			Status: "ready", CreatedAt: w.Now(), UpdatedAt: w.Now(),
+			Status: "ready", CreatedAt: domid.Now(), UpdatedAt: domid.Now(),
 		}
 		if err := tx.InsertTask(child); err != nil {
 			return err
 		}
-		return tx.InsertTaskRevision(w.TaskRevision{TaskID: child.ID, Revision: 1, Goal: "queued branch", Digest: "child-digest", CreatedAt: w.Now()})
+		return tx.InsertTaskRevision(domtask.TaskRevision{TaskID: child.ID, Revision: 1, Goal: "queued branch", Digest: "child-digest", CreatedAt: domid.Now()})
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	runs := []w.Run{
-		{ID: "capacity-first", WorkspaceID: workspace.ID, Workspace: workspace, ThreadID: rootThread.ID, TaskID: created.Task.ID, TaskRevision: 1, BudgetAccountID: created.Budget.ID, Status: "queued", CreatedAt: w.Now(), Agents: []w.Agent{member}, CoordinatorID: member.ID, Input: w.RunInput{Message: "first", Targets: []string{member.ID}, ResearchScope: "given_sources"}, Delivery: &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}},
-		{ID: "capacity-second", WorkspaceID: workspace.ID, Workspace: workspace, ThreadID: childThread.ID, TaskID: "capacity-child-task", TaskRevision: 1, BudgetAccountID: created.Budget.ID, Status: "queued", CreatedAt: w.Now(), Agents: []w.Agent{member}, CoordinatorID: member.ID, Input: w.RunInput{Message: "second", Targets: []string{member.ID}, ResearchScope: "given_sources"}, Delivery: &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}},
+	runs := []domexec.Run{
+		{ID: "capacity-first", WorkspaceID: workspace.ID, Workspace: workspace, ThreadID: rootThread.ID, TaskID: created.Task.ID, TaskRevision: 1, BudgetAccountID: created.Budget.ID, Status: "queued", CreatedAt: domid.Now(), Agents: []domws.Agent{member}, CoordinatorID: member.ID, Input: domexec.RunInput{Message: "first", Targets: []string{member.ID}, ResearchScope: "given_sources"}, Delivery: &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}},
+		{ID: "capacity-second", WorkspaceID: workspace.ID, Workspace: workspace, ThreadID: childThread.ID, TaskID: "capacity-child-task", TaskRevision: 1, BudgetAccountID: created.Budget.ID, Status: "queued", CreatedAt: domid.Now(), Agents: []domws.Agent{member}, CoordinatorID: member.ID, Input: domexec.RunInput{Message: "second", Targets: []string{member.ID}, ResearchScope: "given_sources"}, Delivery: &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}},
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		for _, run := range runs {

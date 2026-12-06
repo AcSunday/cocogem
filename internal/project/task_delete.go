@@ -2,11 +2,10 @@ package project
 
 import (
 	"context"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"sort"
 	"strings"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // TaskDeletion reports every identity removed by a permanent task delete,
@@ -36,7 +35,7 @@ func (s *Service) PermanentDeleteTasks(ctx context.Context, ids []string) (TaskD
 		if err != nil {
 			return err
 		}
-		byID := make(map[string]w.Task, len(tasks))
+		byID := make(map[string]domtask.Task, len(tasks))
 		children := make(map[string][]string, len(tasks))
 		for _, task := range tasks {
 			byID[task.ID] = task
@@ -63,7 +62,7 @@ func (s *Service) PermanentDeleteTasks(ctx context.Context, ids []string) (TaskD
 			return errorf("invalid_request", "一次最多删除 200 个任务")
 		}
 
-		deletion := make(map[string]w.Task, len(selected))
+		deletion := make(map[string]domtask.Task, len(selected))
 		stack := make([]string, 0, len(selected))
 		for id := range selected {
 			stack = append(stack, id)

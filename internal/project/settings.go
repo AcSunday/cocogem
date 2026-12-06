@@ -2,32 +2,34 @@ package project
 
 import (
 	"context"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// SettingsPatch is the field-merge body of PATCH /api/v1/settings. A nil field
+	// keeps the stored value, so saving the permission page cannot clear the
+	// collaboration defaults and saving collaboration cannot reset the permission.
+	// PermissionEpoch is intentionally absent: it is server-owned.
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// SettingsPatch is the field-merge body of PATCH /api/v1/settings. A nil field
-// keeps the stored value, so saving the permission page cannot clear the
-// collaboration defaults and saving collaboration cannot reset the permission.
-// PermissionEpoch is intentionally absent: it is server-owned.
 type SettingsPatch struct {
-	DefaultCoordinatorID *string             `json:"default_coordinator_id,omitempty"`
-	RetentionDays        *int                `json:"retention_days,omitempty"`
-	CollaborationBudget  *w.BudgetPolicy     `json:"collaboration_budget,omitempty"`
-	RuntimePolicy        *w.RuntimePolicy    `json:"runtime_policy,omitempty"`
-	ExecutionMode        *string             `json:"execution_mode,omitempty"`
-	AutoApplyOnAccept    *bool               `json:"auto_apply_on_accept,omitempty"`
-	AutoCommitOnAccept   *bool               `json:"auto_commit_on_accept,omitempty"`
-	PRDeliveryPolicy     *w.PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
+	DefaultCoordinatorID *string                 `json:"default_coordinator_id,omitempty"`
+	RetentionDays        *int                    `json:"retention_days,omitempty"`
+	CollaborationBudget  *domtask.BudgetPolicy   `json:"collaboration_budget,omitempty"`
+	RuntimePolicy        *domws.RuntimePolicy    `json:"runtime_policy,omitempty"`
+	ExecutionMode        *string                 `json:"execution_mode,omitempty"`
+	AutoApplyOnAccept    *bool                   `json:"auto_apply_on_accept,omitempty"`
+	AutoCommitOnAccept   *bool                   `json:"auto_commit_on_accept,omitempty"`
+	PRDeliveryPolicy     *domws.PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
 	// RejectEpoch marks a body that tried to set the server-owned epoch.
 	RejectEpoch bool `json:"-"`
 }
 
 // SettingsChange reports which parts of the one global record changed.
 type SettingsChange struct {
-	Settings        w.Settings
+	Settings        domws.Settings
 	PermissionMoved bool
 	RuntimeMoved    bool
 }
@@ -54,7 +56,7 @@ func (s *Service) UpdateSettings(ctx context.Context, expected int, patch Settin
 			next.DefaultCoordinatorID = *patch.DefaultCoordinatorID
 		}
 		if patch.RetentionDays != nil {
-			if err := w.ValidateRetentionDays(*patch.RetentionDays); err != nil {
+			if err := domws.ValidateRetentionDays(*patch.RetentionDays); err != nil {
 				return err
 			}
 			next.RetentionDays = *patch.RetentionDays
@@ -63,23 +65,23 @@ func (s *Service) UpdateSettings(ctx context.Context, expected int, patch Settin
 			budget := *patch.CollaborationBudget
 			// Write paths always interpret client input under v2 semantics so
 			// explicit 0 ("unlimited") is never overwritten as a missing v1 field.
-			budget.PolicyVersion = w.BudgetPolicyVersion
-			if err := w.ValidateBudgetPolicy(budget); err != nil {
+			budget.PolicyVersion = domtask.BudgetPolicyVersion
+			if err := domtask.ValidateBudgetPolicy(budget); err != nil {
 				return err
 			}
 			next.CollaborationBudget = budget
 		}
 		if patch.RuntimePolicy != nil {
 			runtime := *patch.RuntimePolicy
-			runtime.PolicyVersion = w.RuntimePolicyVersion
-			if err := w.ValidateRuntimePolicy(runtime); err != nil {
+			runtime.PolicyVersion = domws.RuntimePolicyVersion
+			if err := domws.ValidateRuntimePolicy(runtime); err != nil {
 				return err
 			}
 			next.RuntimePolicy = runtime
 			change.RuntimeMoved = true
 		}
-		next = w.NormalizeExecutionMode(next)
-		next = w.NormalizeAcceptanceSettings(next)
+		next = domws.NormalizeExecutionMode(next)
+		next = domws.NormalizeAcceptanceSettings(next)
 		if patch.AutoApplyOnAccept != nil {
 			v := *patch.AutoApplyOnAccept
 			next.AutoApplyOnAccept = &v
@@ -90,13 +92,13 @@ func (s *Service) UpdateSettings(ctx context.Context, expected int, patch Settin
 		}
 		if patch.PRDeliveryPolicy != nil {
 			prPolicy := *patch.PRDeliveryPolicy
-			if err := w.ValidatePRDeliveryPolicy(prPolicy); err != nil {
+			if err := domws.ValidatePRDeliveryPolicy(prPolicy); err != nil {
 				return errorf("invalid_request", "%s", err.Error())
 			}
 			next.PRDeliveryPolicy = &prPolicy
 		}
 		if patch.ExecutionMode != nil {
-			if !w.ValidExecutionMode(*patch.ExecutionMode) {
+			if !domperm.ValidExecutionMode(*patch.ExecutionMode) {
 				return errorf("invalid_request", "execution_mode must be workspace_autonomous or full_access")
 			}
 			if *patch.ExecutionMode != current.ExecutionMode {
@@ -105,13 +107,13 @@ func (s *Service) UpdateSettings(ctx context.Context, expected int, patch Settin
 				change.PermissionMoved = true
 			}
 		}
-		next.CollaborationBudget = w.NormalizeBudgetPolicy(next.CollaborationBudget)
-		next.RetentionDays = w.EffectiveRetentionDays(next.RetentionDays)
+		next.CollaborationBudget = domtask.NormalizeBudgetPolicy(next.CollaborationBudget)
+		next.RetentionDays = domws.EffectiveRetentionDays(next.RetentionDays)
 		agents, err := tx.GlobalAgents()
 		if err != nil {
 			return err
 		}
-		if err := w.ValidateSettings(next, agents); err != nil {
+		if err := domws.ValidateSettings(next, agents); err != nil {
 			return err
 		}
 		next.Revision = current.Revision + 1
@@ -153,7 +155,7 @@ func rescheduleTrash(tx *store.Tx, retention int) error {
 		if err != nil {
 			continue
 		}
-		purgeAt := deleted.AddDate(0, 0, w.EffectiveRetentionDays(retention)).Format(time.RFC3339Nano)
+		purgeAt := deleted.AddDate(0, 0, domws.EffectiveRetentionDays(retention)).Format(time.RFC3339Nano)
 		if thread.PurgeAt == purgeAt {
 			continue
 		}

@@ -13,16 +13,18 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// TestRetryOrdinaryIntakeKeepsReadAuthorization is the intake-retry regression: a
+	// plain conversation (TaskIntake, no Task yet) retries a failed member step and
+	// must be re-authorized under the live policy, obtaining a real host read without
+	// creating a Task or a budget account.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 )
 
-// TestRetryOrdinaryIntakeKeepsReadAuthorization is the intake-retry regression: a
-// plain conversation (TaskIntake, no Task yet) retries a failed member step and
-// must be re-authorized under the live policy, obtaining a real host read without
-// creating a Task or a budget account.
 func TestRetryOrdinaryIntakeKeepsReadAuthorization(t *testing.T) {
 	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {
@@ -42,7 +44,7 @@ func TestRetryOrdinaryIntakeKeepsReadAuthorization(t *testing.T) {
 	source.CoordinatorID = source.Agents[0].ID
 	source.Input.Message = "解释这段公开文本，不需要创建任务"
 	service := project.New(db)
-	var failedStep w.Step
+	var failedStep domexec.Step
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		workspace, err := tx.Workspace(source.WorkspaceID)
 		if err != nil {
@@ -77,12 +79,12 @@ func TestRetryOrdinaryIntakeKeepsReadAuthorization(t *testing.T) {
 		if err := tx.SaveStep(failedStep); err != nil {
 			return err
 		}
-		source.Status, source.Error, source.FinishedAt = "failed", "synthetic intake failure", w.Now()
+		source.Status, source.Error, source.FinishedAt = "failed", "synthetic intake failure", domid.Now()
 		return tx.SaveRun(source)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var original w.Run
+	var original domexec.Run
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		original, err = tx.Run(source.ID)
@@ -128,7 +130,7 @@ func TestRetryOrdinaryIntakeKeepsReadAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer engine.Wait()
-	var finished w.Run
+	var finished domexec.Run
 	for {
 		changed := db.Changed()
 		if err := db.Read(ctx, func(tx *store.Tx) error {
@@ -138,7 +140,7 @@ func TestRetryOrdinaryIntakeKeepsReadAuthorization(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if w.Terminal(finished.Status) {
+		if domexec.Terminal(finished.Status) {
 			break
 		}
 		select {

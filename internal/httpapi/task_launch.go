@@ -3,12 +3,13 @@ package httpapi
 import (
 	"context"
 	"errors"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"net/http"
 	"slices"
 	"strings"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func (s *Server) startProjectTask(rw http.ResponseWriter, r *http.Request) {
@@ -22,9 +23,9 @@ func (s *Server) startProjectTask(rw http.ResponseWriter, r *http.Request) {
 
 // Launch is once per task. Opening or retrying this endpoint returns the same
 // execution, including a failed/uncertain one, instead of replaying its effects.
-func (s *Server) startTaskRun(ctx context.Context, taskID string) (w.Run, error) {
+func (s *Server) startTaskRun(ctx context.Context, taskID string) (domexec.Run, error) {
 	executors := s.refreshExecutors(ctx)
-	var run w.Run
+	var run domexec.Run
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
 		task, err := tx.Task(taskID)
 		if err != nil {
@@ -50,7 +51,7 @@ func (s *Server) startTaskRun(ctx context.Context, taskID string) (w.Run, error)
 		if err != nil {
 			return err
 		}
-		var th w.Thread
+		var th domconv.Thread
 		if task.ThreadID == "" {
 			revision, err := tx.TaskRevision(task.ID, task.CurrentRevision)
 			if err != nil {
@@ -61,7 +62,7 @@ func (s *Server) startTaskRun(ctx context.Context, taskID string) (w.Run, error)
 				title = strings.SplitN(revision.Goal, "\n", 2)[0]
 				title = string([]rune(title)[:min(100, len([]rune(title)))])
 			}
-			th = w.Thread{ID: w.NewID(), WorkspaceID: task.WorkspaceID, TaskID: task.ID, Title: title, CoordinatorID: task.OwnerMemberID, Revision: 1, UpdatedAt: w.Now(), Internal: task.ParentID != ""}
+			th = domconv.Thread{ID: domid.NewID(), WorkspaceID: task.WorkspaceID, TaskID: task.ID, Title: title, CoordinatorID: task.OwnerMemberID, Revision: 1, UpdatedAt: domid.Now(), Internal: task.ParentID != ""}
 			applyThreadDefaults(&th, agents, settings)
 			if !slices.Contains(th.AgentIDs, th.CoordinatorID) {
 				th.AgentIDs = append([]string{th.CoordinatorID}, th.AgentIDs...)
@@ -72,7 +73,7 @@ func (s *Server) startTaskRun(ctx context.Context, taskID string) (w.Run, error)
 			if err := tx.SaveThread(th); err != nil {
 				return err
 			}
-			task.ThreadID, task.UpdatedAt = th.ID, w.Now()
+			task.ThreadID, task.UpdatedAt = th.ID, domid.Now()
 			if task.Status == "draft" {
 				task.Status = "ready"
 			}
@@ -85,15 +86,15 @@ func (s *Server) startTaskRun(ctx context.Context, taskID string) (w.Run, error)
 				return err
 			}
 			if th.TaskID != task.ID {
-				return w.ErrConflict
+				return domid.ErrConflict
 			}
 		}
 		revision, err := tx.TaskRevision(task.ID, task.CurrentRevision)
 		if err != nil {
 			return err
 		}
-		in := w.RunInput{Message: revision.Goal, Targets: []string{th.CoordinatorID}, ResearchScope: "auto"}
-		route := w.Routing{Decision: "discuss", Targets: []string{th.CoordinatorID}, Explanation: "交给任务负责人推进"}
+		in := domexec.RunInput{Message: revision.Goal, Targets: []string{th.CoordinatorID}, ResearchScope: "auto"}
+		route := domexec.Routing{Decision: "discuss", Targets: []string{th.CoordinatorID}, Explanation: "交给任务负责人推进"}
 		run, err = s.queueRunInTx(tx, th, in, route, "task-launch-"+task.ID, digest(in))
 		return err
 	})

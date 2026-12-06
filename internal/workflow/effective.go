@@ -1,14 +1,13 @@
 package workflow
 
 import (
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"slices"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // planningRoot reports whether this step is the coordinator's root step of a run
 // with no explicit recipients: the step that may organise follow-up work.
-func planningRoot(run w.Run, step w.Step) bool {
+func planningRoot(run domexec.Run, step domexec.Step) bool {
 	if len(run.Input.Targets) > 0 {
 		return false
 	}
@@ -17,8 +16,8 @@ func planningRoot(run w.Run, step w.Step) bool {
 }
 
 // settledMethod classifies a successful run without rewriting the user input.
-func settledMethod(steps []w.Step) string {
-	if slices.ContainsFunc(steps, func(s w.Step) bool { return s.Kind == "handoff" || s.Kind == "relay" }) {
+func settledMethod(steps []domexec.Step) string {
+	if slices.ContainsFunc(steps, func(s domexec.Step) bool { return s.Kind == "handoff" || s.Kind == "relay" }) {
 		return "delegation"
 	}
 	return "direct"

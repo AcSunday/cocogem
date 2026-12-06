@@ -9,14 +9,17 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/nativecli"
 	"github.com/AcSunday/cocogem/internal/proc"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// OwnedProcessAlive refuses deletion while a recorded child may still run.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// OwnedProcessAlive refuses deletion while a recorded child may still run.
 func (e *Engine) OwnedProcessAlive(ctx context.Context, threadID string) (bool, error) {
 	var identities []proc.Identity
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
@@ -60,10 +63,10 @@ func (e *Engine) OwnedProcessAlive(ctx context.Context, threadID string) (bool, 
 
 // Resume explicitly reopens an interrupted checkpoint; canceled or failed
 // work never revives, and repeated calls are idempotent once queued.
-func (e *Engine) Resume(ctx context.Context, id string) (w.Run, error) {
-	var run w.Run
-	var steps []w.Step
-	var attempts []w.Attempt
+func (e *Engine) Resume(ctx context.Context, id string) (domexec.Run, error) {
+	var run domexec.Run
+	var steps []domexec.Step
+	var attempts []domexec.Attempt
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		if run, err = tx.Run(id); err != nil {
@@ -86,7 +89,7 @@ func (e *Engine) Resume(ctx context.Context, id string) (w.Run, error) {
 		return run, nil
 	}
 	if run.Status != "interrupted" {
-		return run, w.ErrConflict
+		return run, domid.ErrConflict
 	}
 	if e.Model == nil && len(e.Runners) == 0 && e.Fallback == nil {
 		return run, errors.New("model is unavailable; cannot resume")
@@ -141,7 +144,7 @@ func (e *Engine) Resume(ctx context.Context, id string) (w.Run, error) {
 			return run, nil
 		}
 		if run.Status != "interrupted" {
-			return run, w.ErrConflict
+			return run, domid.ErrConflict
 		}
 	}
 	if run.SkillSnapshot != "" {
@@ -176,7 +179,7 @@ func (e *Engine) Resume(ctx context.Context, id string) (w.Run, error) {
 			return nil
 		}
 		if current.Status != "interrupted" {
-			return w.ErrConflict
+			return domid.ErrConflict
 		}
 		active, err := tx.Active()
 		if err != nil {
@@ -184,7 +187,7 @@ func (e *Engine) Resume(ctx context.Context, id string) (w.Run, error) {
 		}
 		for _, other := range active {
 			if other.ThreadID == current.ThreadID && other.ID != current.ID {
-				return w.ErrConflict
+				return domid.ErrConflict
 			}
 		}
 		workspace, err := tx.Workspace(current.WorkspaceID)
@@ -204,7 +207,7 @@ func (e *Engine) Resume(ctx context.Context, id string) (w.Run, error) {
 		}
 		now := time.Now()
 		adoptedAt, adopted := adoptPolicy(&current, e.EffectiveLimits(), storedAttempts, now)
-		policy := w.ExecutionPolicy{}
+		policy := domexec.ExecutionPolicy{}
 		if current.ExecutionPolicy != nil {
 			policy = *current.ExecutionPolicy
 		}
@@ -255,7 +258,7 @@ func (e *Engine) Resume(ctx context.Context, id string) (w.Run, error) {
 			current.Status = "failed"
 			current.FailureKind = expiryKind
 			current.Error = expiryReason
-			current.FinishedAt = w.Now()
+			current.FinishedAt = domid.Now()
 			if err := tx.TransitionRun("interrupted", current); err != nil {
 				return err
 			}
@@ -313,7 +316,7 @@ func (e *Engine) Resume(ctx context.Context, id string) (w.Run, error) {
 		current.BudgetStarted = false
 		current.BudgetReserved = false
 		current.RecoveryCount++
-		current.RecoveredAt = w.Now()
+		current.RecoveredAt = domid.Now()
 		current.RecoveryNote = "manual_resume"
 		if len(changes) > 0 {
 			current.RecoveryNote += ";cli_changed:" + strings.Join(changes, ",")
@@ -341,8 +344,8 @@ func (e *Engine) Resume(ctx context.Context, id string) (w.Run, error) {
 	return run, nil
 }
 
-func latestAttempt(attempts []w.Attempt, stepID string) *w.Attempt {
-	var latest *w.Attempt
+func latestAttempt(attempts []domexec.Attempt, stepID string) *domexec.Attempt {
+	var latest *domexec.Attempt
 	for index := range attempts {
 		if attempts[index].StepID != stepID {
 			continue
@@ -363,12 +366,12 @@ func latestAttempt(attempts []w.Attempt, stepID string) *w.Attempt {
 // resumed in place instead of being blocked forever. The machine path still
 // stops, because replaying an unobserved effect without a human decision is not
 // safe.
-func (e *Engine) verifyResumeProcesses(attempts []w.Attempt) error {
+func (e *Engine) verifyResumeProcesses(attempts []domexec.Attempt) error {
 	return verifyResumeProcesses(attempts, false)
 }
 
 // verifyResumeProcesses is shared by the automatic and human paths.
-func verifyResumeProcesses(attempts []w.Attempt, humanConfirmed bool) error {
+func verifyResumeProcesses(attempts []domexec.Attempt, humanConfirmed bool) error {
 	for _, attempt := range attempts {
 		uncertain := attempt.Status == "uncertain" || attempt.FailureKind == string(nativecli.FailureProcessUncertain) || attempt.Recovery == recoveryProcessUncertain
 		if uncertain && attempt.Process == nil {
@@ -419,7 +422,7 @@ type resumeIdentity struct {
 
 // resumeIdentities freezes the adapter and connection of every step that needs
 // a fresh-attempt replay check, before the final resume transaction begins.
-func (e *Engine) resumeIdentities(ctx context.Context, run w.Run, steps []w.Step, attempts []w.Attempt) map[string]resumeIdentity {
+func (e *Engine) resumeIdentities(ctx context.Context, run domexec.Run, steps []domexec.Step, attempts []domexec.Attempt) map[string]resumeIdentity {
 	identities := map[string]resumeIdentity{}
 	for _, step := range steps {
 		if step.Status == "succeeded" || step.Status == "skipped" || step.Status == "failed" {
@@ -429,7 +432,7 @@ func (e *Engine) resumeIdentities(ctx context.Context, run w.Run, steps []w.Step
 		if latest == nil || latest.FailureKind != string(nativecli.FailureContextOverflow) || latest.Recovery != "context_fresh" {
 			continue
 		}
-		index := slices.IndexFunc(run.Agents, func(a w.Agent) bool { return a.ID == step.AgentID })
+		index := slices.IndexFunc(run.Agents, func(a domws.Agent) bool { return a.ID == step.AgentID })
 		if index < 0 {
 			continue
 		}

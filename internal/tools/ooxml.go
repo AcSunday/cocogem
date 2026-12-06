@@ -7,14 +7,13 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"io"
 	"path"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // OOXML package media types. One parser handles the container family so adding
@@ -144,8 +143,8 @@ func normalizeExtractedText(value string) string {
 	return strings.Join(out, "\n")
 }
 
-func ooxmlSource(kind, mediaType, locator, text string, truncated bool, original []byte) w.Source {
-	source := w.Source{
+func ooxmlSource(kind, mediaType, locator, text string, truncated bool, original []byte) domconv.Source {
+	source := domconv.Source{
 		Kind: kind, MediaType: mediaType, Content: text, Truncated: truncated,
 		ParseQuality: "ooxml_text", ParserVersion: "ooxml-text-v1", SourceLocator: locator,
 		SHA256: sha256Hex(original),
@@ -153,10 +152,10 @@ func ooxmlSource(kind, mediaType, locator, text string, truncated bool, original
 	return originalDocument(source, original)
 }
 
-func parseDOCX(ctx context.Context, content []byte) (w.Source, error) {
+func parseDOCX(ctx context.Context, content []byte) (domconv.Source, error) {
 	pkg, err := openOOXML(content)
 	if err != nil {
-		return w.Source{}, err
+		return domconv.Source{}, err
 	}
 	names := []string{"word/document.xml"}
 	for _, name := range pkg.parts {
@@ -172,18 +171,18 @@ func parseDOCX(ctx context.Context, content []byte) (w.Source, error) {
 	for _, name := range names {
 		data, ok, err := pkg.read(ctx, name)
 		if err != nil {
-			return w.Source{}, err
+			return domconv.Source{}, err
 		}
 		if !ok {
 			if name == "word/document.xml" {
-				return w.Source{}, errors.New("DOCX contains no word/document.xml")
+				return domconv.Source{}, errors.New("DOCX contains no word/document.xml")
 			}
 			continue
 		}
 		count, err := extractWordML(bytes.NewReader(data), &text)
 		paragraphs += count
 		if err != nil {
-			return w.Source{}, fmt.Errorf("parse %s: %w", name, err)
+			return domconv.Source{}, fmt.Errorf("parse %s: %w", name, err)
 		}
 		if text.truncated {
 			break
@@ -191,7 +190,7 @@ func parseDOCX(ctx context.Context, content []byte) (w.Source, error) {
 	}
 	value := normalizeExtractedText(text.String())
 	if value == "" {
-		return w.Source{}, errors.New("DOCX contains no readable text")
+		return domconv.Source{}, errors.New("DOCX contains no readable text")
 	}
 	if paragraphs == 0 {
 		paragraphs = 1
@@ -241,10 +240,10 @@ func extractWordML(reader io.Reader, text *textCollector) (int, error) {
 	return paragraphs, nil
 }
 
-func parsePPTX(ctx context.Context, content []byte) (w.Source, error) {
+func parsePPTX(ctx context.Context, content []byte) (domconv.Source, error) {
 	pkg, err := openOOXML(content)
 	if err != nil {
-		return w.Source{}, err
+		return domconv.Source{}, err
 	}
 	names := []string{}
 	for name := range pkg.parts {
@@ -256,14 +255,14 @@ func parsePPTX(ctx context.Context, content []byte) (w.Source, error) {
 		return slideNumber(names[i]) < slideNumber(names[j])
 	})
 	if len(names) == 0 {
-		return w.Source{}, errors.New("PPTX contains no slides")
+		return domconv.Source{}, errors.New("PPTX contains no slides")
 	}
 	var text textCollector
 	paragraphs := 0
 	for index, name := range names {
 		data, ok, err := pkg.read(ctx, name)
 		if err != nil {
-			return w.Source{}, err
+			return domconv.Source{}, err
 		}
 		if !ok {
 			continue
@@ -272,7 +271,7 @@ func parsePPTX(ctx context.Context, content []byte) (w.Source, error) {
 		count, err := extractDrawingML(bytes.NewReader(data), &text)
 		paragraphs += count
 		if err != nil {
-			return w.Source{}, fmt.Errorf("parse %s: %w", name, err)
+			return domconv.Source{}, fmt.Errorf("parse %s: %w", name, err)
 		}
 		if text.truncated {
 			break
@@ -280,7 +279,7 @@ func parsePPTX(ctx context.Context, content []byte) (w.Source, error) {
 	}
 	value := normalizeExtractedText(text.String())
 	if value == "" {
-		return w.Source{}, errors.New("PPTX contains no readable text")
+		return domconv.Source{}, errors.New("PPTX contains no readable text")
 	}
 	if paragraphs == 0 {
 		paragraphs = 1
@@ -342,32 +341,32 @@ type xlsxSheet struct {
 	file string
 }
 
-func parseXLSX(ctx context.Context, content []byte) (w.Source, error) {
+func parseXLSX(ctx context.Context, content []byte) (domconv.Source, error) {
 	pkg, err := openOOXML(content)
 	if err != nil {
-		return w.Source{}, err
+		return domconv.Source{}, err
 	}
 	shared, err := xlsxSharedStrings(ctx, pkg)
 	if err != nil {
-		return w.Source{}, err
+		return domconv.Source{}, err
 	}
 	sheets, err := xlsxSheets(ctx, pkg)
 	if err != nil {
-		return w.Source{}, err
+		return domconv.Source{}, err
 	}
 	var text textCollector
 	rows := 0
 	for _, sheet := range sheets {
 		data, ok, err := pkg.read(ctx, sheet.file)
 		if err != nil {
-			return w.Source{}, err
+			return domconv.Source{}, err
 		}
 		if !ok {
 			continue
 		}
 		sheetText, count, err := parseWorksheet(data, shared)
 		if err != nil {
-			return w.Source{}, fmt.Errorf("parse %s: %w", sheet.file, err)
+			return domconv.Source{}, fmt.Errorf("parse %s: %w", sheet.file, err)
 		}
 		if strings.TrimSpace(sheetText) == "" {
 			continue
@@ -381,7 +380,7 @@ func parseXLSX(ctx context.Context, content []byte) (w.Source, error) {
 	}
 	value := normalizeExtractedText(text.String())
 	if value == "" {
-		return w.Source{}, errors.New("XLSX contains no readable cells")
+		return domconv.Source{}, errors.New("XLSX contains no readable cells")
 	}
 	if rows == 0 {
 		rows = 1

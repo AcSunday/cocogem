@@ -7,23 +7,22 @@ package codehost
 
 import (
 	"context"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"net/url"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // Kind identifies the effective change-request provider implementation.
 type Kind string
 
 const (
-	KindGitHub  Kind = Kind(w.PRProviderGitHub)
-	KindGitLab  Kind = Kind(w.PRProviderGitLab)
-	KindGitOnly Kind = Kind(w.PRProviderGitOnly)
-	KindCustom  Kind = Kind(w.PRProviderCustom)
+	KindGitHub  Kind = Kind(domws.PRProviderGitHub)
+	KindGitLab  Kind = Kind(domws.PRProviderGitLab)
+	KindGitOnly Kind = Kind(domws.PRProviderGitOnly)
+	KindCustom  Kind = Kind(domws.PRProviderCustom)
 )
 
 // ChangeRequest is the normalized remote PR/MR state returned by providers.
@@ -133,13 +132,13 @@ func ParseRepoHost(repoURL string) string {
 // override or by inspecting the remote repository URL hostname.
 func DetectKind(repoURL, configured string) Kind {
 	switch strings.TrimSpace(strings.ToLower(configured)) {
-	case w.PRProviderGitHub:
+	case domws.PRProviderGitHub:
 		return KindGitHub
-	case w.PRProviderGitLab:
+	case domws.PRProviderGitLab:
 		return KindGitLab
-	case w.PRProviderGitOnly:
+	case domws.PRProviderGitOnly:
 		return KindGitOnly
-	case w.PRProviderCustom:
+	case domws.PRProviderCustom:
 		return KindCustom
 	}
 	gh := &GitHubProvider{}

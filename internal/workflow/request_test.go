@@ -12,20 +12,22 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func seedPublicationRun(t *testing.T, s *store.Store, role string) w.Run {
+func seedPublicationRun(t *testing.T, s *store.Store, role string) domexec.Run {
 	t.Helper()
-	ws := w.Workspace{ID: w.NewID(), Name: "publication", Revision: 1}
-	member := w.Agent{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: "发布者", Handle: "publisher", Model: "default", Executor: "claude", Tools: tools.Names, Revision: 1}
-	thread := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, Revision: 1, UpdatedAt: w.Now()}
-	run := w.Run{ID: w.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: thread.ID, Status: "queued", CreatedAt: w.Now(), Agents: []w.Agent{member}, Input: w.RunInput{Message: "验证发布契约", ResearchScope: "given_sources", SourceURLs: testutil.Sources}}
-	step := w.Step{ID: w.NewID(), RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: role, Instruction: "发布结果", Status: "pending"}
+	ws := domws.Workspace{ID: domid.NewID(), Name: "publication", Revision: 1}
+	member := domws.Agent{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: "发布者", Handle: "publisher", Model: "default", Executor: "claude", Revision: 1}
+	thread := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, Revision: 1, UpdatedAt: domid.Now()}
+	run := domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: thread.ID, Status: "queued", CreatedAt: domid.Now(), Agents: []domws.Agent{member}, Input: domexec.RunInput{Message: "验证发布契约", ResearchScope: "given_sources", SourceURLs: testutil.Sources}}
+	step := domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: role, Instruction: "发布结果", Status: "pending"}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -36,7 +38,7 @@ func seedPublicationRun(t *testing.T, s *store.Store, role string) w.Run {
 		if err := tx.SaveThread(thread); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(run, w.NewID(), "contract"); err != nil {
+		if err := tx.InsertRun(run, domid.NewID(), "contract"); err != nil {
 			return err
 		}
 		return tx.SaveStep(step)
@@ -130,7 +132,7 @@ func TestResearchScopeControlsDiscoveryAndMessageLinks(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if !slices.ContainsFunc(sources, func(source w.Source) bool { return source.Kind == "web" && source.URL == testutil.Sources[0] }) {
+				if !slices.ContainsFunc(sources, func(source domconv.Source) bool { return source.Kind == "web" && source.URL == testutil.Sources[0] }) {
 					return errors.New("read original was not captured")
 				}
 				return nil
@@ -141,11 +143,11 @@ func TestResearchScopeControlsDiscoveryAndMessageLinks(t *testing.T) {
 	}
 }
 
-func artifactWithStatus(kind, status string) (w.Artifact, []w.Source) {
-	sources := []w.Source{{ID: "captured", Kind: "file"}}
-	return w.Artifact{
+func artifactWithStatus(kind, status string) (domconv.Artifact, []domconv.Source) {
+	sources := []domconv.Source{{ID: "captured", Kind: "file"}}
+	return domconv.Artifact{
 		Type: kind, Title: "title", Body: "body", SourceIDs: []string{"captured"},
-		Findings: []w.Finding{{Title: "finding", Detail: "detail", Status: status, Severity: "high", SourceIDs: []string{"captured"}}},
+		Findings: []domconv.Finding{{Title: "finding", Detail: "detail", Status: status, Severity: "high", SourceIDs: []string{"captured"}}},
 	}, sources
 }
 
@@ -164,7 +166,7 @@ func TestPublishSchemaMatchesValidatorStatuses(t *testing.T) {
 		{"note", "responder", "note", []string{"supported", "confirmed", "disputed", "insufficient_evidence"}},
 		{"reviewer note", "reviewer", "note", []string{"supported", "confirmed", "disputed", "insufficient_evidence"}},
 	}
-	runs := make([]w.Run, len(cases))
+	runs := make([]domexec.Run, len(cases))
 	for i, tc := range cases {
 		runs[i] = seedPublicationRun(t, s, tc.role)
 	}
@@ -464,9 +466,9 @@ func TestMemberExecutionOptionsReachModelRequest(t *testing.T) {
 	member := run.Agents[0]
 	member.ContextSize = 64000
 	member.ThinkingLevel = "high"
-	step := w.Step{ID: w.NewID(), RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "responder", Instruction: "直接回答", Status: "running"}
+	step := domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "responder", Instruction: "直接回答", Status: "running"}
 	e := Engine{Store: s}
-	request, err := e.buildRequest(t.Context(), run, step, member, nil, "", agent.ConnectionInfo{}, agent.AdapterInfo{}, w.Message{ID: w.NewID(), RunID: run.ID, StepID: step.ID}, Handoff{}, nil, nil, nil, nil, nil, w.Attempt{})
+	request, err := e.buildRequest(t.Context(), run, step, member, nil, "", agent.ConnectionInfo{}, agent.AdapterInfo{}, domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: step.ID}, Handoff{}, nil, nil, nil, nil, nil, domexec.Attempt{})
 	if err != nil {
 		t.Fatal(err)
 	}

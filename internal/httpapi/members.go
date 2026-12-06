@@ -3,11 +3,11 @@ package httpapi
 import (
 	"context"
 	"errors"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"net/http"
 	"slices"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 type defaultMemberSpec struct {
@@ -72,8 +72,8 @@ func (s *Server) initializeMembers(tx *store.Tx, workspaceID string) error {
 			}
 		}
 		for i, spec := range defaultMembers {
-			agent := w.Agent{
-				ID:              w.NewID(),
+			agent := domws.Agent{
+				ID:              domid.NewID(),
 				DisplayName:     spec.displayName,
 				Handle:          spec.handle,
 				Avatar:          spec.avatar,
@@ -102,16 +102,16 @@ func (s *Server) initializeMembers(tx *store.Tx, workspaceID string) error {
 			agents = append(agents, agent)
 		}
 	}
-	selected := []w.Agent{}
+	selected := []domws.Agent{}
 	for _, agent := range agents {
 		if agent.Disabled || len(selected) == len(defaultMembers) {
 			continue
 		}
 		// Existing workspaces may contain different identities with the same handle.
-		if err := w.ValidateAgent(agent, selected, []string{agent.Model}); err != nil {
+		if err := domws.ValidateAgent(agent, selected, []string{agent.Model}); err != nil {
 			continue
 		}
-		member := w.WorkspaceMember{WorkspaceID: workspaceID, AgentID: agent.ID, Enabled: true, Revision: 1}
+		member := domws.WorkspaceMember{WorkspaceID: workspaceID, AgentID: agent.ID, Enabled: true, Revision: 1}
 		if err := tx.SaveMember(member); err != nil {
 			return err
 		}
@@ -121,7 +121,7 @@ func (s *Server) initializeMembers(tx *store.Tx, workspaceID string) error {
 }
 
 func (s *Server) globalAgents(rw http.ResponseWriter, r *http.Request) {
-	var agents []w.Agent
+	var agents []domws.Agent
 	err := s.store.Read(r.Context(), func(tx *store.Tx) error {
 		var err error
 		agents, err = tx.GlobalAgents()
@@ -131,7 +131,7 @@ func (s *Server) globalAgents(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) agents(rw http.ResponseWriter, r *http.Request) {
-	var agents []w.Agent
+	var agents []domws.Agent
 	err := s.store.Read(r.Context(), func(tx *store.Tx) error {
 		if _, err := tx.Workspace(r.PathValue("id")); err != nil {
 			return err
@@ -144,15 +144,13 @@ func (s *Server) agents(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) createGlobalAgent(rw http.ResponseWriter, r *http.Request) {
-	var agent w.Agent
+	var agent domws.Agent
 	if !decodeLimit(rw, r, &agent, 1<<20) {
 		return
 	}
-	// Member tool configuration is retired input: drop it and store no grant.
-	agent.Tools = nil
-	agent.ID, agent.WorkspaceID, agent.Membership, agent.Revision = w.NewID(), "", nil, 1
+	agent.ID, agent.WorkspaceID, agent.Membership, agent.Revision = domid.NewID(), "", nil, 1
 	err := s.store.Write(r.Context(), func(tx *store.Tx) error {
-		if err := w.ValidateNewAvatar(agent.Avatar); err != nil {
+		if err := ValidateNewAvatar(agent.Avatar); err != nil {
 			return err
 		}
 		if err := validateUniqueCatAvatar(tx, agent.Avatar, ""); err != nil {
@@ -161,7 +159,7 @@ func (s *Server) createGlobalAgent(rw http.ResponseWriter, r *http.Request) {
 		if err := s.validateExecutor(agent.Executor); err != nil {
 			return err
 		}
-		if err := w.ValidateAgent(agent, nil, s.config.Models); err != nil {
+		if err := domws.ValidateAgent(agent, nil, s.config.Models); err != nil {
 			return err
 		}
 		if err := tx.SaveAgent(agent); err != nil {
@@ -175,7 +173,7 @@ func (s *Server) createGlobalAgent(rw http.ResponseWriter, r *http.Request) {
 }
 
 func validateUniqueCatAvatar(tx *store.Tx, avatar, excludeAgentID string) error {
-	if !w.IsCatAvatar(avatar) {
+	if !domws.IsCatAvatar(avatar) {
 		return nil
 	}
 	existing, err := tx.GlobalAgents()
@@ -202,7 +200,7 @@ func validateUniqueCatAvatar(tx *store.Tx, avatar, excludeAgentID string) error 
 // unlinking membership stops execution.
 
 func (s *Server) updateAgent(rw http.ResponseWriter, r *http.Request) {
-	var agent w.Agent
+	var agent domws.Agent
 	if !decodeLimit(rw, r, &agent, 1<<20) {
 		return
 	}
@@ -218,21 +216,20 @@ func (s *Server) updateAgent(rw http.ResponseWriter, r *http.Request) {
 		// A legacy emoji may survive unrelated edits, but it cannot be newly
 		// selected or replaced with another emoji. The editor clears it.
 		if agent.Avatar != old.Avatar {
-			if err := w.ValidateNewAvatar(agent.Avatar); err != nil {
+			if err := ValidateNewAvatar(agent.Avatar); err != nil {
 				return err
 			}
+		} else if err := ValidateAvatar(agent.Avatar); err != nil {
+			return err
 		}
 		if err := validateUniqueCatAvatar(tx, agent.Avatar, old.ID); err != nil {
 			return err
 		}
-		// Keep the historical array untouched; a save cannot reintroduce a
-		// member-level tool grant.
-		agent.Tools = old.Tools
 		agent.ID, agent.WorkspaceID, agent.Membership, agent.Revision = old.ID, "", nil, old.Revision+1
 		if err := s.validateExecutor(agent.Executor); err != nil {
 			return err
 		}
-		if err := w.ValidateAgent(agent, nil, s.config.Models); err != nil {
+		if err := domws.ValidateAgent(agent, nil, s.config.Models); err != nil {
 			return err
 		}
 		revoked = agent.Disabled && !old.Disabled
@@ -274,12 +271,12 @@ func (s *Server) updateMember(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) saveMember(rw http.ResponseWriter, r *http.Request, update bool) {
-	var member w.WorkspaceMember
+	var member domws.WorkspaceMember
 	if !decode(rw, r, &member) {
 		return
 	}
 	member.WorkspaceID, member.AgentID = r.PathValue("id"), r.PathValue("agentID")
-	var agent w.Agent
+	var agent domws.Agent
 	revoked := false
 	err := s.store.Write(r.Context(), func(tx *store.Tx) error {
 		old, err := tx.Member(member.WorkspaceID, member.AgentID)
@@ -291,13 +288,10 @@ func (s *Server) saveMember(rw http.ResponseWriter, r *http.Request, update bool
 				return err
 			}
 			member.Revision = old.Revision + 1
-			// The legacy tool array is no longer editable or authoritative; only
-			// enablement changes revoke execution.
-			member.Tools = old.Tools
 			revoked = old.Enabled && !member.Enabled
 		} else {
 			if err == nil {
-				return w.ErrConflict
+				return domid.ErrConflict
 			}
 			if !errors.Is(err, store.ErrNotFound) {
 				return err

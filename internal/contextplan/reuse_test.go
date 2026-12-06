@@ -1,17 +1,16 @@
 package contextplan
 
 import (
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	"testing"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestManifestReuseKeyAndMeasurementsBindExactPolicyScopeAndBytes(t *testing.T) {
-	first, err := Build(scope(), w.ContextBudget{HostInput: 1000})
+	first, err := Build(scope(), domtask.ContextBudget{HostInput: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, err := Build(scope(), w.ContextBudget{HostInput: 1000})
+	replay, err := Build(scope(), domtask.ContextBudget{HostInput: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +22,7 @@ func TestManifestReuseKeyAndMeasurementsBindExactPolicyScopeAndBytes(t *testing.
 	}
 	changedSource := scope()
 	changedSource.Entries[1].Digest = "new-source-digest"
-	changed, err := Build(changedSource, w.ContextBudget{HostInput: 1000})
+	changed, err := Build(changedSource, domtask.ContextBudget{HostInput: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}

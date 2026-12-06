@@ -54,7 +54,6 @@ it("shows the recorded coordinator and exact shared skill versions", () => {
         revision: 3,
         executor: "codex",
         model: "default",
-        tools: [],
       },
     ],
     skill_versions: { "independent-review": version },
@@ -145,7 +144,6 @@ it("clears an unavailable member instead of saving the stale id", async () => {
       aliases: [],
       role_description: "",
       model: "default",
-      tools: [],
       disabled: false,
       revision: 1,
     },
@@ -203,7 +201,6 @@ it("saves only the default coordinator and the budget in collaboration settings"
     aliases: [],
     role_description: "",
     model: "default",
-    tools: [],
     disabled: false,
     revision: 1,
   }));

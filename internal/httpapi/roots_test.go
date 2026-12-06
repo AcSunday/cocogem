@@ -3,15 +3,17 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestWorkspaceDirectorySettings(t *testing.T) {
@@ -80,7 +82,7 @@ func TestWorkspaceDirectorySettings(t *testing.T) {
 			if response.Code != 200 {
 				t.Fatal(response.Body.String())
 			}
-			var ws w.Workspace
+			var ws domws.Workspace
 			if err := json.Unmarshal(response.Body.Bytes(), &ws); err != nil {
 				t.Fatal(err)
 			}
@@ -118,11 +120,11 @@ func TestWorkspaceDirectorySettings(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := db.Write(t.Context(), func(tx *store.Tx) error {
-				th := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, Title: "queued", Revision: 1}
+				th := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, Title: "queued", Revision: 1}
 				if err := tx.SaveThread(th); err != nil {
 					return err
 				}
-				return tx.InsertRun(w.Run{ID: w.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID, Status: "queued", CreatedAt: w.Now()}, w.NewID(), "hash")
+				return tx.InsertRun(domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID, Status: "queued", CreatedAt: domid.Now()}, domid.NewID(), "hash")
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -131,7 +133,7 @@ func TestWorkspaceDirectorySettings(t *testing.T) {
 				t.Fatal("active run binding changed", response.Body.String())
 			}
 			response = call("GET", "/api/v1/workspaces", nil, 0)
-			var listed struct{ Items []w.Workspace }
+			var listed struct{ Items []domws.Workspace }
 			if err := json.Unmarshal(response.Body.Bytes(), &listed); err != nil {
 				t.Fatal(err)
 			}

@@ -1056,14 +1056,12 @@ export interface components {
         agent_id: string;
         enabled: boolean;
         revision: number;
-        tools: string[] | null;
         workspace_id: string;
       } | null;
       model: string;
       revision: number;
       role_description: string;
       thinking_level?: string;
-      tools: string[] | null;
       workspace_id: string;
     };
     AgentInput: {
@@ -1081,14 +1079,12 @@ export interface components {
         agent_id: string;
         enabled: boolean;
         revision: number;
-        tools: string[] | null;
         workspace_id: string;
       } | null;
       model: string;
       revision?: number;
       role_description?: string;
       thinking_level?: string;
-      tools?: string[] | null;
       workspace_id?: string;
     };
     AgentList: {
@@ -1259,14 +1255,12 @@ export interface components {
               agent_id: string;
               enabled: boolean;
               revision: number;
-              tools: string[] | null;
               workspace_id: string;
             } | null;
             model: string;
             revision: number;
             role_description: string;
             thinking_level?: string;
-            tools: string[] | null;
             workspace_id: string;
           }[]
         | null;
@@ -1293,18 +1287,8 @@ export interface components {
       };
       workspace: {
         base_branch?: string;
-        budget_override?: {
-          auto_continuations?: number | null;
-          fix_rounds?: number | null;
-          max_handoffs?: number | null;
-          no_progress_failures?: number | null;
-          parallel_branches?: number | null;
-          rework_rounds?: number | null;
-          writer_branches?: number | null;
-        } | null;
         created_at: string;
         description: string;
-        execution_mode?: string;
         id: string;
         name: string;
         pr_custom_command?: string;
@@ -1315,7 +1299,6 @@ export interface components {
           pr_draft?: boolean | null;
         } | null;
         pr_provider?: string;
-        project_revision?: number;
         repo_url?: string;
         revision: number;
         root: string;
@@ -1366,15 +1349,6 @@ export interface components {
       policy_version?: number;
       rework_rounds: number;
       writer_branches: number;
-    };
-    BudgetPolicyOverride: {
-      auto_continuations?: number | null;
-      fix_rounds?: number | null;
-      max_handoffs?: number | null;
-      no_progress_failures?: number | null;
-      parallel_branches?: number | null;
-      rework_rounds?: number | null;
-      writer_branches?: number | null;
     };
     BudgetSources: {
       auto_continuations: string;
@@ -1899,18 +1873,8 @@ export interface components {
         | null;
       workspace: {
         base_branch?: string;
-        budget_override?: {
-          auto_continuations?: number | null;
-          fix_rounds?: number | null;
-          max_handoffs?: number | null;
-          no_progress_failures?: number | null;
-          parallel_branches?: number | null;
-          rework_rounds?: number | null;
-          writer_branches?: number | null;
-        } | null;
         created_at: string;
         description: string;
-        execution_mode?: string;
         id: string;
         name: string;
         pr_custom_command?: string;
@@ -1921,7 +1885,6 @@ export interface components {
           pr_draft?: boolean | null;
         } | null;
         pr_provider?: string;
-        project_revision?: number;
         repo_url?: string;
         revision: number;
         root: string;
@@ -2065,14 +2028,12 @@ export interface components {
               agent_id: string;
               enabled: boolean;
               revision: number;
-              tools: string[] | null;
               workspace_id: string;
             } | null;
             model: string;
             revision: number;
             role_description: string;
             thinking_level?: string;
-            tools: string[] | null;
             workspace_id: string;
           }[]
         | null;
@@ -2177,18 +2138,8 @@ export interface components {
       unenforced_constraints?: string[] | null;
       workspace: {
         base_branch?: string;
-        budget_override?: {
-          auto_continuations?: number | null;
-          fix_rounds?: number | null;
-          max_handoffs?: number | null;
-          no_progress_failures?: number | null;
-          parallel_branches?: number | null;
-          rework_rounds?: number | null;
-          writer_branches?: number | null;
-        } | null;
         created_at: string;
         description: string;
-        execution_mode?: string;
         id: string;
         name: string;
         pr_custom_command?: string;
@@ -2199,7 +2150,6 @@ export interface components {
           pr_draft?: boolean | null;
         } | null;
         pr_provider?: string;
-        project_revision?: number;
         repo_url?: string;
         revision: number;
         root: string;
@@ -2350,14 +2300,12 @@ export interface components {
                 agent_id: string;
                 enabled: boolean;
                 revision: number;
-                tools: string[] | null;
                 workspace_id: string;
               } | null;
               model: string;
               revision: number;
               role_description: string;
               thinking_level?: string;
-              tools: string[] | null;
               workspace_id: string;
             }[]
           | null;
@@ -2461,18 +2409,8 @@ export interface components {
         unenforced_constraints?: string[] | null;
         workspace: {
           base_branch?: string;
-          budget_override?: {
-            auto_continuations?: number | null;
-            fix_rounds?: number | null;
-            max_handoffs?: number | null;
-            no_progress_failures?: number | null;
-            parallel_branches?: number | null;
-            rework_rounds?: number | null;
-            writer_branches?: number | null;
-          } | null;
           created_at: string;
           description: string;
-          execution_mode?: string;
           id: string;
           name: string;
           pr_custom_command?: string;
@@ -2483,7 +2421,6 @@ export interface components {
             pr_draft?: boolean | null;
           } | null;
           pr_provider?: string;
-          project_revision?: number;
           repo_url?: string;
           revision: number;
           root: string;
@@ -3316,14 +3253,12 @@ export interface components {
                     agent_id: string;
                     enabled: boolean;
                     revision: number;
-                    tools: string[] | null;
                     workspace_id: string;
                   } | null;
                   model: string;
                   revision: number;
                   role_description: string;
                   thinking_level?: string;
-                  tools: string[] | null;
                   workspace_id: string;
                 }[]
               | null;
@@ -3427,18 +3362,8 @@ export interface components {
             unenforced_constraints?: string[] | null;
             workspace: {
               base_branch?: string;
-              budget_override?: {
-                auto_continuations?: number | null;
-                fix_rounds?: number | null;
-                max_handoffs?: number | null;
-                no_progress_failures?: number | null;
-                parallel_branches?: number | null;
-                rework_rounds?: number | null;
-                writer_branches?: number | null;
-              } | null;
               created_at: string;
               description: string;
-              execution_mode?: string;
               id: string;
               name: string;
               pr_custom_command?: string;
@@ -3449,7 +3374,6 @@ export interface components {
                 pr_draft?: boolean | null;
               } | null;
               pr_provider?: string;
-              project_revision?: number;
               repo_url?: string;
               revision: number;
               root: string;
@@ -4037,14 +3961,12 @@ export interface components {
                 agent_id: string;
                 enabled: boolean;
                 revision: number;
-                tools: string[] | null;
                 workspace_id: string;
               } | null;
               model: string;
               revision: number;
               role_description: string;
               thinking_level?: string;
-              tools: string[] | null;
               workspace_id: string;
             }[]
           | null;
@@ -4148,18 +4070,8 @@ export interface components {
         unenforced_constraints?: string[] | null;
         workspace: {
           base_branch?: string;
-          budget_override?: {
-            auto_continuations?: number | null;
-            fix_rounds?: number | null;
-            max_handoffs?: number | null;
-            no_progress_failures?: number | null;
-            parallel_branches?: number | null;
-            rework_rounds?: number | null;
-            writer_branches?: number | null;
-          } | null;
           created_at: string;
           description: string;
-          execution_mode?: string;
           id: string;
           name: string;
           pr_custom_command?: string;
@@ -4170,7 +4082,6 @@ export interface components {
             pr_draft?: boolean | null;
           } | null;
           pr_provider?: string;
-          project_revision?: number;
           repo_url?: string;
           revision: number;
           root: string;
@@ -4599,18 +4510,8 @@ export interface components {
     };
     Workspace: {
       base_branch?: string;
-      budget_override?: {
-        auto_continuations?: number | null;
-        fix_rounds?: number | null;
-        max_handoffs?: number | null;
-        no_progress_failures?: number | null;
-        parallel_branches?: number | null;
-        rework_rounds?: number | null;
-        writer_branches?: number | null;
-      } | null;
       created_at: string;
       description: string;
-      execution_mode?: string;
       id: string;
       name: string;
       pr_custom_command?: string;
@@ -4621,7 +4522,6 @@ export interface components {
         pr_draft?: boolean | null;
       } | null;
       pr_provider?: string;
-      project_revision?: number;
       repo_url?: string;
       revision: number;
       root: string;
@@ -4680,14 +4580,12 @@ export interface components {
       agent_id: string;
       enabled: boolean;
       revision: number;
-      tools: string[] | null;
       workspace_id: string;
     };
     WorkspaceMemberInput: {
       agent_id?: string;
       enabled: boolean;
       revision?: number;
-      tools?: string[] | null;
       workspace_id?: string;
     };
   };

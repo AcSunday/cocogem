@@ -1,13 +1,15 @@
 package project
 
 import (
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// AcquireStepBranch accounts for an additional concurrent execution group in an
+	// already running Run. The Run's first group was charged by TaskRunStarted.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 )
 
-// AcquireStepBranch accounts for an additional concurrent execution group in an
-// already running Run. The Run's first group was charged by TaskRunStarted.
-func (s *Service) AcquireStepBranch(tx *store.Tx, run w.Run, writer bool) (bool, error) {
+func (s *Service) AcquireStepBranch(tx *store.Tx, run domexec.Run, writer bool) (bool, error) {
 	if run.TaskID == "" || !run.BudgetStarted {
 		return false, nil
 	}
@@ -16,7 +18,7 @@ func (s *Service) AcquireStepBranch(tx *store.Tx, run w.Run, writer bool) (bool,
 		return false, err
 	}
 	if task.CurrentRunID != run.ID || task.Status != "active" {
-		return false, w.ErrConflict
+		return false, domid.ErrConflict
 	}
 	account, err := tx.BudgetAccount(task.BudgetAccountID)
 	if err != nil {
@@ -36,7 +38,7 @@ func (s *Service) AcquireStepBranch(tx *store.Tx, run w.Run, writer bool) (bool,
 
 // ReleaseStepBranch settles exactly one previously acquired additional group.
 // It is independent of the Run's base slot, which TaskRunFinished releases.
-func (s *Service) ReleaseStepBranch(tx *store.Tx, run w.Run, writer bool) error {
+func (s *Service) ReleaseStepBranch(tx *store.Tx, run domexec.Run, writer bool) error {
 	if run.TaskID == "" || !run.BudgetStarted {
 		return nil
 	}

@@ -16,17 +16,22 @@ import (
 	"sync"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// readScope freezes exactly what an attempt may retrieve. Hot items (current
+	// upstream, explicit refs and inline recent history) carry eager digests; older
+	// committed conversation history stays in a lightweight metadata-only frozen
+	// archive whose digests are computed lazily on first read_context call so
+	// buildReadScope never scans message_chunks under the SQLite write lock.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// readScope freezes exactly what an attempt may retrieve. Hot items (current
-// upstream, explicit refs and inline recent history) carry eager digests; older
-// committed conversation history stays in a lightweight metadata-only frozen
-// archive whose digests are computed lazily on first read_context call so
-// buildReadScope never scans message_chunks under the SQLite write lock.
 type readScope struct {
 	mu               sync.Mutex
 	messages         map[string]scopedMessage
@@ -36,7 +41,7 @@ type readScope struct {
 	archiveMessages  map[string]archivedMessage
 	archiveArtifacts map[string][]archivedArtifact
 	historyCatalog   []historyCatalogEntry
-	runArtifacts     map[string][]w.ArtifactRef
+	runArtifacts     map[string][]domconv.ArtifactRef
 	deliveryMsgIDs   map[string]bool
 }
 
@@ -92,7 +97,7 @@ func (s *readScope) hasHistory() bool {
 // references, the selected inline window and a lightweight frozen archive of
 // earlier committed conversation history. In-flight siblings, retry ancestors,
 // promotion directives and other threads remain excluded by construction.
-func buildReadScope(tx *store.Tx, run w.Run, step w.Step, historyIDs []string, sources []w.Source) (*readScope, error) {
+func buildReadScope(tx *store.Tx, run domexec.Run, step domexec.Step, historyIDs []string, sources []domconv.Source) (*readScope, error) {
 	scope := &readScope{
 		messages:         map[string]scopedMessage{},
 		artifacts:        map[string][]scopedArtifact{},
@@ -100,7 +105,7 @@ func buildReadScope(tx *store.Tx, run w.Run, step w.Step, historyIDs []string, s
 		history:          slices.Clone(historyIDs),
 		archiveMessages:  map[string]archivedMessage{},
 		archiveArtifacts: map[string][]archivedArtifact{},
-		runArtifacts:     map[string][]w.ArtifactRef{},
+		runArtifacts:     map[string][]domconv.ArtifactRef{},
 		deliveryMsgIDs:   map[string]bool{},
 	}
 	messages, err := tx.MessagesMetadata(run.ThreadID)
@@ -211,8 +216,8 @@ func buildReadScope(tx *store.Tx, run w.Run, step w.Step, historyIDs []string, s
 	// artifactScopeIndex). Older succeeded runs keep their formal deliveries in
 	// the lightweight frozen archive so list_history + read_context can still
 	// inspect them after they slide out of inline history.
-	deliveredRuns := map[string]w.Run{}
-	archivedDeliveredRuns := map[string]w.Run{}
+	deliveredRuns := map[string]domexec.Run{}
+	archivedDeliveredRuns := map[string]domexec.Run{}
 	selectedRunIDs := map[string]bool{}
 	for _, message := range messages {
 		if message.Status == "completed" && selectedHistory[message.ID] && message.RunID != run.ID {
@@ -249,7 +254,7 @@ func buildReadScope(tx *store.Tx, run w.Run, step w.Step, historyIDs []string, s
 		}
 		allowed := artifact.StepID != planningRoot && (dependencies[artifact.StepID] || explicitArtifact[artifact.ID][artifact.Version])
 		if !allowed {
-			if prior, ok := deliveredRuns[artifact.RunID]; ok && w.IsDeliveredArtifact(prior, artifact) {
+			if prior, ok := deliveredRuns[artifact.RunID]; ok && domexec.IsDeliveredArtifact(prior, artifact) {
 				allowed = true
 			}
 		}
@@ -261,7 +266,7 @@ func buildReadScope(tx *store.Tx, run w.Run, step w.Step, historyIDs []string, s
 			scope.artifacts[artifact.ID] = append(scope.artifacts[artifact.ID], scopedArtifact{version: artifact.Version, digest: artifactDigest(exact), typ: artifact.Type, title: artifact.Title})
 			continue
 		}
-		if prior, ok := archivedDeliveredRuns[artifact.RunID]; ok && !promotionSteps[artifact.StepID] && w.IsDeliveredArtifact(prior, artifact) {
+		if prior, ok := archivedDeliveredRuns[artifact.RunID]; ok && !promotionSteps[artifact.StepID] && domexec.IsDeliveredArtifact(prior, artifact) {
 			scope.archiveArtifacts[artifact.ID] = append(scope.archiveArtifacts[artifact.ID], archivedArtifact{
 				version: artifact.Version,
 				typ:     artifact.Type,
@@ -327,7 +332,7 @@ func artifactScopeIndex(scope *readScope) string {
 // sourceRef binds a capture's immutable coordinates and content digest, never
 // its random capture ID alone: a duplicate capture of the same bytes is not a
 // new input.
-func sourceRef(source w.Source, digest string) string {
+func sourceRef(source domconv.Source, digest string) string {
 	return fmt.Sprintf("source:%s:%d-%d:%s:%s:%s:%s", source.Kind, source.StartLine, source.EndLine, source.URL, source.Path, source.SHA256, digest)
 }
 
@@ -349,26 +354,26 @@ func contentDigest(value string) string {
 // canonicalArtifact renders only the immutable deliverable content. IDs,
 // version, revision, feedback and creation time are identity/audit fields, so
 // an identical payload under a new UUID is not new progress.
-func canonicalArtifact(a w.Artifact) string {
+func canonicalArtifact(a domconv.Artifact) string {
 	value := struct {
-		Type        string      `json:"type"`
-		Title       string      `json:"title"`
-		Body        string      `json:"body"`
-		Findings    []w.Finding `json:"findings"`
-		SourceIDs   []string    `json:"source_ids"`
-		Limitations []string    `json:"limitations"`
+		Type        string            `json:"type"`
+		Title       string            `json:"title"`
+		Body        string            `json:"body"`
+		Findings    []domconv.Finding `json:"findings"`
+		SourceIDs   []string          `json:"source_ids"`
+		Limitations []string          `json:"limitations"`
 	}{a.Type, a.Title, a.Body, a.Findings, a.SourceIDs, a.Limitations}
 	encoded, _ := json.Marshal(value)
 	return string(encoded)
 }
 
-func artifactDigest(a w.Artifact) string { return contentDigest(canonicalArtifact(a)) }
+func artifactDigest(a domconv.Artifact) string { return contentDigest(canonicalArtifact(a)) }
 
 // checkpointArtifactDigest is the progress digest: it hashes deliverable
 // content, but rewrites every source UUID to its canonical capture reference
 // (coordinates plus content hash). A same-content capture under a new UUID is
 // therefore not new progress, while any real finding or limitation change is.
-func checkpointArtifactDigest(tx *store.Tx, a w.Artifact) (string, error) {
+func checkpointArtifactDigest(tx *store.Tx, a domconv.Artifact) (string, error) {
 	type finding struct {
 		Title     string   `json:"title"`
 		Detail    string   `json:"detail"`
@@ -422,7 +427,7 @@ func canonicalSourceRefs(tx *store.Tx, ids []string) ([]string, error) {
 
 // sourceDigest uses the capture-time digest when the metadata projection kept
 // it, otherwise streams one exact capture from the store.
-func sourceDigest(tx *store.Tx, source w.Source) (string, error) {
+func sourceDigest(tx *store.Tx, source domconv.Source) (string, error) {
 	if source.ContentDigest != "" {
 		return source.ContentDigest, nil
 	}
@@ -440,11 +445,11 @@ func messageDigest(tx *store.Tx, id string) (string, int, string, error) {
 
 // readContext implements the workflow-owned bounded retrieval tool. Every
 // call revalidates membership and the workspace root before reading.
-func (e *Engine) readContext(ctx context.Context, run w.Run, step w.Step, scope *readScope, raw json.RawMessage) (string, error) {
+func (e *Engine) readContext(ctx context.Context, run domexec.Run, step domexec.Step, scope *readScope, raw json.RawMessage) (string, error) {
 	return e.readContextForAttempt(ctx, run, step, scope, raw, "")
 }
 
-func (e *Engine) readContextForAttempt(ctx context.Context, run w.Run, step w.Step, scope *readScope, raw json.RawMessage, attemptID string) (string, error) {
+func (e *Engine) readContextForAttempt(ctx context.Context, run domexec.Run, step domexec.Step, scope *readScope, raw json.RawMessage, attemptID string) (string, error) {
 	var in struct {
 		Kind     string `json:"kind"`
 		ID       string `json:"id"`
@@ -474,10 +479,10 @@ func (e *Engine) readContextForAttempt(ctx context.Context, run w.Run, step w.St
 	}
 	maxBytes := in.MaxBytes
 	if maxBytes == 0 {
-		maxBytes = w.MaxTextPageBytes
+		maxBytes = domid.MaxTextPageBytes
 	}
-	if maxBytes < 1 || maxBytes > w.MaxTextPageBytes {
-		return "", fmt.Errorf("read_context max_bytes must be between 1 and %d", w.MaxTextPageBytes)
+	if maxBytes < 1 || maxBytes > domid.MaxTextPageBytes {
+		return "", fmt.Errorf("read_context max_bytes must be between 1 and %d", domid.MaxTextPageBytes)
 	}
 	if scope == nil {
 		return "", errors.New("read_context has no frozen input scope")
@@ -508,7 +513,7 @@ func (e *Engine) readContextForAttempt(ctx context.Context, run w.Run, step w.St
 			}
 			entry = scopedMessage{digest: archived.digest, version: archived.contentBytes, format: archived.format}
 		}
-		var message w.Message
+		var message domconv.Message
 		var content string
 		var absolute, total int
 		var hasMore bool
@@ -635,7 +640,7 @@ func (e *Engine) readContextForAttempt(ctx context.Context, run w.Run, step w.St
 		if !foundHot && !foundArchive {
 			return "", errors.New("artifact version is outside this attempt's committed context")
 		}
-		var artifact w.Artifact
+		var artifact domconv.Artifact
 		if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 			var err error
 			artifact, err = tx.Artifact(in.ID, version)
@@ -666,7 +671,7 @@ func (e *Engine) readContextForAttempt(ctx context.Context, run w.Run, step w.St
 			// canonicalized as one paginated JSON value. The cursor binds the
 			// exact version digest, so every page belongs to this version.
 			canonical := canonicalArtifact(artifact)
-			page, err := w.PageText(w.TextRef{Kind: "artifact", ID: artifact.ID, Version: artifact.Version}, canonical, in.Cursor, maxBytes)
+			page, err := domid.PageText(domid.TextRef{Kind: "artifact", ID: artifact.ID, Version: artifact.Version}, canonical, in.Cursor, maxBytes)
 			if err != nil {
 				return "", err
 			}
@@ -675,7 +680,7 @@ func (e *Engine) readContextForAttempt(ctx context.Context, run w.Run, step w.St
 			}
 			return encodeWire(map[string]any{"kind": "artifact", "id": artifact.ID, "version": artifact.Version, "field": "artifact_json", "content_format": "json", "content": page.Content, "offset": page.Offset, "total_bytes": page.TotalBytes, "has_more": page.HasMore, "next_cursor": page.NextCursor, "committed": true, "content_sha256": digest})
 		}
-		page, err := w.PageText(w.TextRef{Kind: "artifact", ID: artifact.ID, Version: artifact.Version}, artifact.Body, in.Cursor, maxBytes)
+		page, err := domid.PageText(domid.TextRef{Kind: "artifact", ID: artifact.ID, Version: artifact.Version}, artifact.Body, in.Cursor, maxBytes)
 		if err != nil {
 			return "", err
 		}
@@ -704,7 +709,7 @@ func encodeWire(value any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(encoded) > w.MaxTextPageWireBytes {
+	if len(encoded) > domid.MaxTextPageWireBytes {
 		return "", errors.New("read result exceeds the 64 KiB wire budget; request a smaller page")
 	}
 	return string(encoded), nil
@@ -768,7 +773,7 @@ func evidenceStrength(kind string) string {
 	}
 }
 
-func sourceListScope(sources []w.Source) string {
+func sourceListScope(sources []domconv.Source) string {
 	ids := make([]string, 0, len(sources))
 	for _, source := range sources {
 		ids = append(ids, source.ID)
@@ -784,7 +789,7 @@ func boundedField(value string, limit int) string {
 	return value
 }
 
-func (e *Engine) listSources(ctx context.Context, run w.Run, sources []w.Source, raw json.RawMessage) (string, error) {
+func (e *Engine) listSources(ctx context.Context, run domexec.Run, sources []domconv.Source, raw json.RawMessage) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -794,7 +799,7 @@ func (e *Engine) listSources(ctx context.Context, run w.Run, sources []w.Source,
 	if err := tools.Decode(raw, &in); err != nil {
 		return "", err
 	}
-	visible := make([]w.Source, 0, len(sources))
+	visible := make([]domconv.Source, 0, len(sources))
 	for _, source := range sources {
 		if source.ThreadID != "" && source.ThreadID != run.ThreadID {
 			if e.Store == nil {
@@ -875,7 +880,7 @@ func (e *Engine) listSources(ctx context.Context, run w.Run, sources []w.Source,
 		if err != nil {
 			return "", err
 		}
-		if len(encoded) > w.MaxTextPageWireBytes {
+		if len(encoded) > domid.MaxTextPageWireBytes {
 			return "", errors.New("read result exceeds the 64 KiB wire budget; request a smaller page")
 		}
 		return string(encoded), nil
@@ -921,7 +926,7 @@ func historyCatalogScope(entries []historyCatalogEntry) string {
 // listHistory browses or searches older committed conversation messages and
 // their delivered artifact references within this attempt's frozen readScope.
 // Only matched entries for the requested page read message previews from SQLite.
-func (e *Engine) listHistory(ctx context.Context, run w.Run, step w.Step, scope *readScope, raw json.RawMessage) (string, error) {
+func (e *Engine) listHistory(ctx context.Context, run domexec.Run, step domexec.Step, scope *readScope, raw json.RawMessage) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -1079,11 +1084,11 @@ func (e *Engine) listHistory(ctx context.Context, run w.Run, step w.Step, scope 
 
 // readSource pages the exact captured version, never the current file or web
 // page, and keeps capture metadata next to a legal JSON payload.
-func (e *Engine) readSource(ctx context.Context, run w.Run, sources []w.Source, raw json.RawMessage) (string, error) {
+func (e *Engine) readSource(ctx context.Context, run domexec.Run, sources []domconv.Source, raw json.RawMessage) (string, error) {
 	return e.readSourceForAttempt(ctx, run, sources, raw, "")
 }
 
-func (e *Engine) readSourceForAttempt(ctx context.Context, run w.Run, sources []w.Source, raw json.RawMessage, attemptID string) (string, error) {
+func (e *Engine) readSourceForAttempt(ctx context.Context, run domexec.Run, sources []domconv.Source, raw json.RawMessage, attemptID string) (string, error) {
 	var in struct {
 		SourceID string `json:"source_id"`
 		Cursor   string `json:"cursor"`
@@ -1103,12 +1108,12 @@ func (e *Engine) readSourceForAttempt(ctx context.Context, run w.Run, sources []
 	}
 	maxBytes := in.MaxBytes
 	if maxBytes == 0 {
-		maxBytes = w.MaxTextPageBytes
+		maxBytes = domid.MaxTextPageBytes
 	}
-	if maxBytes < 1 || maxBytes > w.MaxTextPageBytes {
-		return "", fmt.Errorf("read_source max_bytes must be between 1 and %d", w.MaxTextPageBytes)
+	if maxBytes < 1 || maxBytes > domid.MaxTextPageBytes {
+		return "", fmt.Errorf("read_source max_bytes must be between 1 and %d", domid.MaxTextPageBytes)
 	}
-	var source w.Source
+	var source domconv.Source
 	visible := false
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var err error
@@ -1142,7 +1147,7 @@ func (e *Engine) readSourceForAttempt(ctx context.Context, run w.Run, sources []
 // InputPlanDigest covers canonical inputs only: role/instruction/task,
 // exact references with content digests, and the actual model/connection/CLI.
 // Attempt/session/time/cursor/timeout policy never enter it.
-func inputPlanDigest(tx *store.Tx, step w.Step, run w.Run, modelName string, connection agent.ConnectionInfo, adapter agent.AdapterInfo, scope *readScope, toolNames []string, sources []w.Source) (string, error) {
+func inputPlanDigest(tx *store.Tx, step domexec.Step, run domexec.Run, modelName string, connection agent.ConnectionInfo, adapter agent.AdapterInfo, scope *readScope, toolNames []string, sources []domconv.Source) (string, error) {
 	type plan struct {
 		AgentID       string   `json:"agent_id"`
 		AgentName     string   `json:"agent_name"`
@@ -1170,8 +1175,8 @@ func inputPlanDigest(tx *store.Tx, step w.Step, run w.Run, modelName string, con
 		System        string   `json:"system_identity"`
 		Refs          []string `json:"refs"`
 	}
-	member := w.Agent{ID: step.AgentID}
-	if index := slices.IndexFunc(run.Agents, func(a w.Agent) bool { return a.ID == step.AgentID }); index >= 0 {
+	member := domws.Agent{ID: step.AgentID}
+	if index := slices.IndexFunc(run.Agents, func(a domws.Agent) bool { return a.ID == step.AgentID }); index >= 0 {
 		member = run.Agents[index]
 	}
 	in := run.Input
@@ -1182,7 +1187,7 @@ func inputPlanDigest(tx *store.Tx, step w.Step, run w.Run, modelName string, con
 			return "", err
 		}
 		if manifest.TaskID != run.TaskID || manifest.TaskRevision != run.TaskRevision {
-			return "", w.ErrConflict
+			return "", domid.ErrConflict
 		}
 		value.Refs = append(value.Refs, "task:"+run.TaskID+":"+fmt.Sprint(run.TaskRevision)+":"+run.InputDigest, "context:"+manifest.ID+":"+manifest.ScopeDigest+":"+manifest.RenderedDigest)
 	}
@@ -1190,7 +1195,7 @@ func inputPlanDigest(tx *store.Tx, step w.Step, run w.Run, modelName string, con
 		value.Skills = append(value.Skills, id+"@"+run.SkillVersions[id])
 	}
 	roster := slices.Clone(run.Agents)
-	slices.SortFunc(roster, func(a, b w.Agent) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(roster, func(a, b domws.Agent) int { return strings.Compare(a.ID, b.ID) })
 	for _, a := range roster {
 		current, err := tx.WorkspaceAgent(run.WorkspaceID, a.ID)
 		enabled := err == nil && !current.Disabled
@@ -1198,7 +1203,7 @@ func inputPlanDigest(tx *store.Tx, step w.Step, run w.Run, modelName string, con
 		if enabled {
 			// The roster advertises the runtime standard catalog; the legacy
 			// member array is history and never narrows a new execution.
-			effective = w.StandardToolCatalog()
+			effective = domperm.StandardToolCatalog()
 		}
 		slices.Sort(effective)
 		value.Roster = append(value.Roster, fmt.Sprintf("%s:%s:%s:%t:%s", a.ID, a.Executor, a.Model, enabled, strings.Join(effective, ",")))
@@ -1246,9 +1251,9 @@ func inputPlanDigest(tx *store.Tx, step w.Step, run w.Run, modelName string, con
 // planDigestFor re-derives the canonical input digest from the current
 // persisted inputs and verified runtime identity. Timeouts, attempts, session
 // IDs and clocks are deliberately absent.
-func (e *Engine) planDigestFor(tx *store.Tx, run w.Run, step w.Step, adapter agent.AdapterInfo, connection agent.ConnectionInfo, sourceIDs []string) (string, error) {
-	member := w.Agent{ID: step.AgentID}
-	if index := slices.IndexFunc(run.Agents, func(a w.Agent) bool { return a.ID == step.AgentID }); index >= 0 {
+func (e *Engine) planDigestFor(tx *store.Tx, run domexec.Run, step domexec.Step, adapter agent.AdapterInfo, connection agent.ConnectionInfo, sourceIDs []string) (string, error) {
+	member := domws.Agent{ID: step.AgentID}
+	if index := slices.IndexFunc(run.Agents, func(a domws.Agent) bool { return a.ID == step.AgentID }); index >= 0 {
 		member = run.Agents[index]
 	}
 	previews, err := tx.MessagePreviews(run.ThreadID, e.historyPreviewBytes(run))
@@ -1272,7 +1277,7 @@ func (e *Engine) planDigestFor(tx *store.Tx, run w.Run, step w.Step, adapter age
 	return inputPlanDigest(tx, step, run, member.Model, connection, adapter, scope, e.allowedTools(run, member, step), sources)
 }
 
-func sourceVisibleToRun(tx *store.Tx, run w.Run, source w.Source) (bool, error) {
+func sourceVisibleToRun(tx *store.Tx, run domexec.Run, source domconv.Source) (bool, error) {
 	if source.ThreadID == run.ThreadID {
 		return true, nil
 	}
@@ -1333,7 +1338,7 @@ func sourceVisibleToRun(tx *store.Tx, run w.Run, source w.Source) (bool, error) 
 	return thread.Internal, nil
 }
 
-func taskChainSources(tx *store.Tx, run w.Run) ([]w.Source, error) {
+func taskChainSources(tx *store.Tx, run domexec.Run) ([]domconv.Source, error) {
 	sources, err := tx.SourceMetadata(run.ThreadID)
 	if err != nil || run.TaskID == "" {
 		return sources, err
@@ -1376,7 +1381,7 @@ func taskChainSources(tx *store.Tx, run w.Run) ([]w.Source, error) {
 
 // sourcesByIDs reconstructs exactly the capture metadata an attempt was
 // dispatched with. Missing IDs fail closed rather than shrinking the plan.
-func sourcesByIDs(tx *store.Tx, run w.Run, ids []string) ([]w.Source, error) {
+func sourcesByIDs(tx *store.Tx, run domexec.Run, ids []string) ([]domconv.Source, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -1384,11 +1389,11 @@ func sourcesByIDs(tx *store.Tx, run w.Run, ids []string) ([]w.Source, error) {
 	if err != nil {
 		return nil, err
 	}
-	byID := map[string]w.Source{}
+	byID := map[string]domconv.Source{}
 	for _, source := range available {
 		byID[source.ID] = source
 	}
-	out := make([]w.Source, 0, len(ids))
+	out := make([]domconv.Source, 0, len(ids))
 	for _, id := range ids {
 		source, ok := byID[id]
 		if !ok {
@@ -1403,7 +1408,7 @@ func sourcesByIDs(tx *store.Tx, run w.Run, ids []string) ([]w.Source, error) {
 // source captures and committed or draft deliverables. It deduplicates the
 // content set so a repeated capture under a new UUID is not new progress, and
 // attributes captures to this logical step instead of every sibling step.
-func checkpointDigest(tx *store.Tx, runID, threadID, stepID string, sourceIDs []string, draft *w.Artifact) (string, error) {
+func checkpointDigest(tx *store.Tx, runID, threadID, stepID string, sourceIDs []string, draft *domconv.Artifact) (string, error) {
 	messages, err := tx.MessagesMetadata(threadID)
 	if err != nil {
 		return "", err
@@ -1497,7 +1502,7 @@ func checkpointDigest(tx *store.Tx, runID, threadID, stepID string, sourceIDs []
 // sealHandoff adds exact refs and content digests without adding full bodies.
 func sealHandoff(tx *store.Tx, handoff *Handoff) error {
 	handoff.MessageRefs = []string{}
-	handoff.ArtifactRefs = []w.ArtifactRef{}
+	handoff.ArtifactRefs = []domconv.ArtifactRef{}
 	handoff.Digests = map[string]string{}
 	for _, message := range handoff.Messages {
 		digest, _, _, err := messageDigest(tx, message.ID)
@@ -1512,7 +1517,7 @@ func sealHandoff(tx *store.Tx, handoff *Handoff) error {
 		if err != nil {
 			return err
 		}
-		handoff.ArtifactRefs = append(handoff.ArtifactRefs, w.ArtifactRef{ID: artifact.ID, Version: artifact.Version})
+		handoff.ArtifactRefs = append(handoff.ArtifactRefs, domconv.ArtifactRef{ID: artifact.ID, Version: artifact.Version})
 		handoff.Digests[fmt.Sprintf("artifact:%s@%d", artifact.ID, artifact.Version)] = artifactDigest(exact)
 	}
 	for _, id := range handoff.SourceIDs {

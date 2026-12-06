@@ -20,13 +20,13 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // TestBrowserServer is a test-binary fixture; it is never linked into the product server.
@@ -366,7 +366,7 @@ func browserP0Fixtures(request model.Request, emit func(string) error) (model.Re
 	}
 	call := func(name string, payload any) (model.Response, bool, error) {
 		raw, err := json.Marshal(payload)
-		return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: w.NewID(), Name: name, Input: raw}}}, true, err
+		return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: domid.NewID(), Name: name, Input: raw}}}, true, err
 	}
 	answer := func(text string) (model.Response, bool, error) {
 		if err := emit(text); err != nil {
@@ -462,7 +462,7 @@ func browserCollaboration(request model.Request, emit func(string) error) (model
 	}
 	call := func(name string, value any) (model.Response, error) {
 		raw, err := json.Marshal(value)
-		return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: w.NewID(), Name: name, Input: raw}}}, err
+		return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: domid.NewID(), Name: name, Input: raw}}}, err
 	}
 	answer := func(text string) (model.Response, error) {
 		if err := emit(text); err != nil {

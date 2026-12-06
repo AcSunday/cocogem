@@ -4,16 +4,17 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func lookupSources(tx *store.Tx, workspaceID string, refs []string) ([]w.Source, error) {
-	sources := make([]w.Source, 0, len(refs))
+func lookupSources(tx *store.Tx, workspaceID string, refs []string) ([]domconv.Source, error) {
+	sources := make([]domconv.Source, 0, len(refs))
 	for _, id := range refs {
 		source, err := tx.Source(id)
 		if err != nil {
@@ -30,7 +31,7 @@ func lookupSources(tx *store.Tx, workspaceID string, refs []string) ([]w.Source,
 // derivedMessageDisclosure combines explicit evidence with everything the host
 // can prove was exposed to the producing attempt. A body without refs is not a
 // clean-room declaration: the attempt/session binding is the disclosure input.
-func derivedMessageDisclosure(tx *store.Tx, sender w.Task, senderAttemptID string, refs []string) (string, string, error) {
+func derivedMessageDisclosure(tx *store.Tx, sender domtask.Task, senderAttemptID string, refs []string) (string, string, error) {
 	materials, err := lookupSources(tx, sender.WorkspaceID, refs)
 	if err != nil {
 		return "", "", err
@@ -40,10 +41,10 @@ func derivedMessageDisclosure(tx *store.Tx, sender w.Task, senderAttemptID strin
 		// that a model-generated body had a clean room. Explicit references still
 		// constrain it; an otherwise direct user question carries no derivation.
 		if len(refs) == 0 {
-			visibility, exposure := w.DisclosureForSources([]w.Source{{ID: "host_input", Visibility: "project"}})
+			visibility, exposure := domconv.DisclosureForSources([]domconv.Source{{ID: "host_input", Visibility: "project"}})
 			return visibility, exposure, nil
 		}
-		visibility, exposure := w.DisclosureForSources(materials)
+		visibility, exposure := domconv.DisclosureForSources(materials)
 		return visibility, exposure, nil
 	}
 	attempt, err := tx.Attempt(senderAttemptID)
@@ -88,7 +89,7 @@ func derivedMessageDisclosure(tx *store.Tx, sender w.Task, senderAttemptID strin
 		return "", "", errorf("disclosure_denied", "sender session exposure proof is inconsistent")
 	}
 	materials = append(materials, exposureMaterials(tx, sender, attempt, run, session)...)
-	visibility, exposure := w.DisclosureForSources(materials)
+	visibility, exposure := domconv.DisclosureForSources(materials)
 	return visibility, exposure, nil
 }
 
@@ -97,11 +98,11 @@ func exposureRefsDigest(refs []string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func exposureMaterials(tx *store.Tx, sender w.Task, attempt w.Attempt, run w.Run, session w.ExecutionSession) []w.Source {
-	materials := []w.Source{}
+func exposureMaterials(tx *store.Tx, sender domtask.Task, attempt domexec.Attempt, run domexec.Run, session domexec.ExecutionSession) []domconv.Source {
+	materials := []domconv.Source{}
 	unknown := false
-	var manifest *w.ContextManifest
-	contextItems := []w.ContextItem{}
+	var manifest *domtask.ContextManifest
+	contextItems := []domtask.ContextItem{}
 	exposedContextItems := map[string]bool{}
 	if run.ContextRef != "" {
 		exact, err := tx.ContextManifest(run.ContextRef)
@@ -191,7 +192,7 @@ func exposureMaterials(tx *store.Tx, sender w.Task, attempt w.Attempt, run w.Run
 			if visibility == "" {
 				visibility = "task_chain"
 			}
-			materials = append(materials, w.Source{ID: item.Ref, Visibility: visibility, ContentDigest: item.Digest})
+			materials = append(materials, domconv.Source{ID: item.Ref, Visibility: visibility, ContentDigest: item.Digest})
 		case "source":
 			source, err := tx.Source(item.Ref)
 			if err != nil || source.WorkspaceID != sender.WorkspaceID || capturedSourceDigest(source) != item.Digest {
@@ -216,7 +217,7 @@ func exposureMaterials(tx *store.Tx, sender w.Task, attempt w.Attempt, run w.Run
 	return materials
 }
 
-func capturedSourceDigest(source w.Source) string {
+func capturedSourceDigest(source domconv.Source) string {
 	if source.ContentDigest != "" {
 		return source.ContentDigest
 	}
@@ -224,20 +225,20 @@ func capturedSourceDigest(source w.Source) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func messageExposureMaterial(tx *store.Tx, workspaceID, id, expectedDigest string) (w.Source, bool) {
+func messageExposureMaterial(tx *store.Tx, workspaceID, id, expectedDigest string) (domconv.Source, bool) {
 	message, err := tx.Message(id)
 	if err != nil {
-		return w.Source{}, false
+		return domconv.Source{}, false
 	}
 	digest, _, _, err := tx.MessageDigest(id)
 	if err != nil || digest != expectedDigest {
-		return w.Source{}, false
+		return domconv.Source{}, false
 	}
 	material, _, ok := originalAttemptExposure(tx, workspaceID, message.RunID, message.StepID, message.AttemptID)
 	return material, ok
 }
 
-func artifactExposureMaterials(tx *store.Tx, workspaceID, ref, expectedDigest string) ([]w.Source, bool) {
+func artifactExposureMaterials(tx *store.Tx, workspaceID, ref, expectedDigest string) ([]domconv.Source, bool) {
 	id, rawVersion, ok := strings.Cut(ref, "@")
 	version, err := strconv.Atoi(rawVersion)
 	if !ok || err != nil || version < 1 {
@@ -247,7 +248,7 @@ func artifactExposureMaterials(tx *store.Tx, workspaceID, ref, expectedDigest st
 	if err != nil {
 		return nil, false
 	}
-	materials := []w.Source{{ID: "artifact:" + ref, ContentDigest: expectedDigest, Visibility: artifact.Visibility, ExposureDigest: artifact.ExposureDigest}}
+	materials := []domconv.Source{{ID: "artifact:" + ref, ContentDigest: expectedDigest, Visibility: artifact.Visibility, ExposureDigest: artifact.ExposureDigest}}
 	sources, err := lookupSources(tx, workspaceID, artifact.SourceIDs)
 	if err != nil {
 		return nil, false
@@ -263,16 +264,16 @@ func artifactExposureMaterials(tx *store.Tx, workspaceID, ref, expectedDigest st
 // originalAttemptExposure attributes a committed message or artifact to the
 // exact producing run and step. A project-visible label cannot erase a private
 // exposure inherited from its producer.
-func originalAttemptExposure(tx *store.Tx, workspaceID, runID, stepID, attemptID string) (w.Source, string, bool) {
+func originalAttemptExposure(tx *store.Tx, workspaceID, runID, stepID, attemptID string) (domconv.Source, string, bool) {
 	run, err := tx.Run(runID)
 	if err != nil || run.WorkspaceID != workspaceID || run.TaskID == "" {
-		return w.Source{}, "", false
+		return domconv.Source{}, "", false
 	}
 	attempts, err := tx.StepAttempts(stepID)
 	if err != nil {
-		return w.Source{}, "", false
+		return domconv.Source{}, "", false
 	}
-	matches := []w.Attempt{}
+	matches := []domexec.Attempt{}
 	for _, candidate := range attempts {
 		if candidate.RunID != runID || candidate.ExecutionSessionRef == "" || attemptID != "" && candidate.ID != attemptID {
 			continue
@@ -280,33 +281,33 @@ func originalAttemptExposure(tx *store.Tx, workspaceID, runID, stepID, attemptID
 		matches = append(matches, candidate)
 	}
 	if len(matches) != 1 {
-		return w.Source{}, "", false
+		return domconv.Source{}, "", false
 	}
 	producer, ok, err := producerExposure(tx, workspaceID, run.TaskID, matches[0].ID)
 	return producer, matches[0].ID, ok && err == nil
 }
 
-func derivedContextMaterial(tx *store.Tx, workspaceID string, item w.ContextItem) (w.Source, bool) {
+func derivedContextMaterial(tx *store.Tx, workspaceID string, item domtask.ContextItem) (domconv.Source, bool) {
 	id, version, ok := strings.Cut(item.Ref, "@")
 	if !ok {
-		return w.Source{}, false
+		return domconv.Source{}, false
 	}
 	revision, err := strconv.Atoi(version)
 	if err != nil || revision < 1 {
-		return w.Source{}, false
+		return domconv.Source{}, false
 	}
-	material := w.Source{ID: item.Ref, ContentDigest: item.Digest}
+	material := domconv.Source{ID: item.Ref, ContentDigest: item.Digest}
 	switch item.Kind {
 	case "dataset":
 		tasks, err := tx.Tasks(workspaceID)
 		if err != nil {
-			return w.Source{}, false
+			return domconv.Source{}, false
 		}
 		found := false
 		for _, task := range tasks {
 			datasets, err := tx.Datasets(task.ID)
 			if err != nil {
-				return w.Source{}, false
+				return domconv.Source{}, false
 			}
 			for _, dataset := range datasets {
 				if dataset.ID == id && dataset.Revision == revision {
@@ -315,10 +316,10 @@ func derivedContextMaterial(tx *store.Tx, workspaceID string, item w.ContextItem
 			}
 		}
 		if !found {
-			return w.Source{}, false
+			return domconv.Source{}, false
 		}
 	default:
-		return w.Source{}, false
+		return domconv.Source{}, false
 	}
 	if material.Visibility == "" {
 		material.Visibility = "private"
@@ -326,41 +327,41 @@ func derivedContextMaterial(tx *store.Tx, workspaceID string, item w.ContextItem
 	return material, true
 }
 
-func unknownExposure(id string) w.Source {
-	return w.Source{ID: fmt.Sprintf("unknown:%s", id), Visibility: "private", ContentDigest: "unknown"}
+func unknownExposure(id string) domconv.Source {
+	return domconv.Source{ID: fmt.Sprintf("unknown:%s", id), Visibility: "private", ContentDigest: "unknown"}
 }
 
 // producerExposure folds an attempt's complete exposure into any derived
 // record, including records whose author omitted explicit source references.
-func producerExposure(tx *store.Tx, workspaceID, taskID, attemptID string) (w.Source, bool, error) {
+func producerExposure(tx *store.Tx, workspaceID, taskID, attemptID string) (domconv.Source, bool, error) {
 	if attemptID == "" {
-		return w.Source{}, false, nil
+		return domconv.Source{}, false, nil
 	}
 	if taskID == "" {
 		attempt, err := tx.Attempt(attemptID)
 		if err != nil {
-			return w.Source{}, false, errorf("disclosure_denied", "producer attempt is unavailable")
+			return domconv.Source{}, false, errorf("disclosure_denied", "producer attempt is unavailable")
 		}
 		run, err := tx.Run(attempt.RunID)
 		if err != nil {
-			return w.Source{}, false, err
+			return domconv.Source{}, false, err
 		}
 		taskID = run.TaskID
 	}
 	task, err := tx.Task(taskID)
 	if err != nil || task.WorkspaceID != workspaceID {
-		return w.Source{}, false, errorf("disclosure_denied", "producer attempt task is outside this workspace")
+		return domconv.Source{}, false, errorf("disclosure_denied", "producer attempt task is outside this workspace")
 	}
 	visibility, exposure, err := derivedMessageDisclosure(tx, task, attemptID, nil)
 	if err != nil {
-		return w.Source{}, false, err
+		return domconv.Source{}, false, err
 	}
-	return w.Source{ID: "attempt:" + attemptID, Visibility: visibility, ExposureDigest: exposure}, true, nil
+	return domconv.Source{ID: "attempt:" + attemptID, Visibility: visibility, ExposureDigest: exposure}, true, nil
 }
 
 // InheritAttemptDisclosure is used by artifact publication so explicit citations
 // cannot launder private manifest, memory or later paged-read exposure.
-func InheritAttemptDisclosure(tx *store.Tx, run w.Run, attemptID string, sources []w.Source) (string, string, error) {
+func InheritAttemptDisclosure(tx *store.Tx, run domexec.Run, attemptID string, sources []domconv.Source) (string, string, error) {
 	materials := slices.Clone(sources)
 	if run.TaskID != "" && attemptID != "" {
 		producer, ok, err := producerExposure(tx, run.WorkspaceID, run.TaskID, attemptID)
@@ -371,6 +372,6 @@ func InheritAttemptDisclosure(tx *store.Tx, run w.Run, attemptID string, sources
 			materials = append(materials, producer)
 		}
 	}
-	visibility, exposure := w.DisclosureForSources(materials)
+	visibility, exposure := domconv.DisclosureForSources(materials)
 	return visibility, exposure, nil
 }

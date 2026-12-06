@@ -12,17 +12,20 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// This fixture chooses a tool explicitly; semantic quality is covered by the
+	// separate opt-in native-provider test, not claimed by deterministic tests.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// This fixture chooses a tool explicitly; semantic quality is covered by the
-// separate opt-in native-provider test, not claimed by deterministic tests.
 type taskIntakeRunner struct{ calls atomic.Int32 }
 
 func (runner *taskIntakeRunner) Run(ctx context.Context, request model.Request, execute agent.Execute, observe agent.Observe) error {
@@ -62,24 +65,24 @@ func TestChatStaysLightweightThenPromotesInPlace(t *testing.T) {
 	}
 	defer func() { cancel(); engine.Wait() }()
 	api := newDeliveryAPI(t, root, db, engine)
-	var ws w.Workspace
+	var ws domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "按需任务"}, nil, 200, &ws)
-	var members Page[w.Agent]
+	var members Page[domws.Agent]
 	api.call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, nil, 200, &members)
 	member := members.Items[0]
 	member.Executor = "claude"
 	api.call("PATCH", "/api/v1/agents/"+member.ID, member, map[string]string{"If-Match": fmt.Sprint(member.Revision)}, 200, &member)
-	var th w.Thread
-	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", w.Thread{Title: "先讨论", AgentIDs: []string{member.ID}, CoordinatorID: member.ID}, nil, 200, &th)
-	submit := func(message, key string) w.Run {
-		in := w.RunInput{Message: message, ResearchScope: "auto"}
-		var run w.Run
+	var th domconv.Thread
+	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", domconv.Thread{Title: "先讨论", AgentIDs: []string{member.ID}, CoordinatorID: member.ID}, nil, 200, &th)
+	submit := func(message, key string) domexec.Run {
+		in := domexec.RunInput{Message: message, ResearchScope: "auto"}
+		var run domexec.Run
 		api.call("POST", "/api/v1/threads/"+th.ID+"/runs", in, map[string]string{"Idempotency-Key": key}, 202, &run)
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
 			var view RunView
 			api.call("GET", "/api/v1/runs/"+run.ID, nil, nil, 200, &view)
-			if w.Terminal(view.Run.Status) {
+			if domexec.Terminal(view.Run.Status) {
 				if view.Run.Status != "succeeded" {
 					t.Fatalf("run: %+v", view.Run)
 				}
@@ -88,7 +91,7 @@ func TestChatStaysLightweightThenPromotesInPlace(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		t.Fatal("intake did not settle")
-		return w.Run{}
+		return domexec.Run{}
 	}
 	first := submit("解释一下方案的取舍", "chat-first-stable-key")
 	if first.TaskID != "" {

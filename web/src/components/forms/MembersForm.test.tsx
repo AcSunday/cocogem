@@ -59,7 +59,6 @@ const member = (extra: Partial<Agent> = {}): Agent => ({
   role_description: "研究",
   model: "default",
   executor: "claude",
-  tools: ["read_file"],
   disabled: false,
   revision: 3,
   ...extra,
@@ -156,7 +155,6 @@ it("keeps the created identity and configures a CLI without granting tools", asy
       model: "default",
     }),
   );
-  expect(save.mock.calls.at(-1)?.[0].tools ?? null).toBeNull();
   await user.type(
     screen.getByLabelText("模型（留空使用 CLI 默认）"),
     "chosen-model",
@@ -207,7 +205,6 @@ it("requires an explicit CLI choice when editing an old API member", async () =>
       id: "old",
       executor: "claude",
       model: "default",
-      tools: ["read_file"],
     }),
   );
 });
@@ -220,14 +217,12 @@ it("edits the global profile separately from workspace permissions", async () =>
     handle: "shared",
     capabilities: ["资料分析"],
     executor: "codex",
-    tools: ["read_file", "web_search"],
     revision: 4,
   });
   const membership = {
     workspace_id: "ws",
     agent_id: agent.id,
     enabled: true,
-    tools: ["read_file"],
     revision: 2,
   };
   const save = vi.fn(async (value: Agent) => ({ ...value, revision: 5 }));
@@ -236,7 +231,7 @@ it("edits the global profile separately from workspace permissions", async () =>
   render(
     <MembersForm
       agents={[
-        { ...agent, workspace_id: "ws", tools: ["read_file"], membership },
+        { ...agent, workspace_id: "ws", membership },
       ]}
       catalog={[agent]}
       system={system()}
@@ -259,7 +254,6 @@ it("edits the global profile separately from workspace permissions", async () =>
       revision: 4,
       display_name: "统一新名称",
       // The legacy array travels back untouched; it is never re-edited here.
-      tools: ["read_file", "web_search"],
       capabilities: ["资料分析", "技术复核"],
     }),
   );
@@ -702,7 +696,6 @@ it("preserves OpenCode member identity and its native model variant", async () =
       revision: 3,
       executor: "opencode",
       model: "fixture/model#high",
-      tools: ["read_file"],
     }),
   );
 });

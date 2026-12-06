@@ -12,10 +12,11 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func TestStepAndRunDeadlinesPersistAcrossServiceRestart(t *testing.T) {
@@ -46,11 +47,11 @@ func TestStepAndRunDeadlinesPersistAcrossServiceRestart(t *testing.T) {
 		wait()
 		t.Fatal("first attempt did not start")
 	}
-	awaitCondition(t, s, run.ID, func(_ w.Run, _ []w.Step, attempts []w.Attempt) bool { return len(attempts) > 0 })
+	awaitCondition(t, s, run.ID, func(_ domexec.Run, _ []domexec.Step, attempts []domexec.Attempt) bool { return len(attempts) > 0 })
 	cancel()
 	wait()
-	var before w.Run
-	var beforeSteps []w.Step
+	var before domexec.Run
+	var beforeSteps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var readErr error
 		before, readErr = tx.Run(run.ID)
@@ -76,7 +77,7 @@ func TestStepAndRunDeadlinesPersistAcrossServiceRestart(t *testing.T) {
 	if got.Status != "succeeded" || got.RecoveryCount != 1 {
 		t.Fatalf("restart did not continue: %+v", got)
 	}
-	var afterSteps []w.Step
+	var afterSteps []domexec.Step
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var readErr error
 		afterSteps, readErr = tx.Steps(run.ID)
@@ -240,7 +241,7 @@ func TestResumeRefusesLiveOwnedProcess(t *testing.T) {
 	}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		run.Status = "interrupted"
-		run.FinishedAt = w.Now()
+		run.FinishedAt = domid.Now()
 		if err := tx.SaveRun(run); err != nil {
 			return err
 		}
@@ -252,7 +253,7 @@ func TestResumeRefusesLiveOwnedProcess(t *testing.T) {
 		if err := tx.SaveStep(steps[0]); err != nil {
 			return err
 		}
-		return tx.SaveAttempt(w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: stepID, Number: 1, Status: "interrupted", StartedAt: w.Now(), FinishedAt: w.Now(), Process: &w.ProcessRef{PID: identity.PID, PGID: identity.PGID, Start: identity.Start}})
+		return tx.SaveAttempt(domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: stepID, Number: 1, Status: "interrupted", StartedAt: domid.Now(), FinishedAt: domid.Now(), Process: &domexec.ProcessRef{PID: identity.PID, PGID: identity.PGID, Start: identity.Start}})
 	}); err != nil {
 		t.Fatal(err)
 	}

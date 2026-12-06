@@ -11,10 +11,11 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func callJSON(t *testing.T, ctx context.Context, execute agent.Execute, name string, input any) (map[string]any, error) {
@@ -72,13 +73,13 @@ func TestReadContextFrozenScopePagingAndRevocation(t *testing.T) {
 	defer s.Close()
 	run := seedRun(t, s)
 	enableExecutor(t, s, &run, "claude")
-	ambiguous := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: w.NewID(), Type: "code_analysis", Title: "Versioned", Body: "ambiguous version one", Feedback: "unreviewed"}
+	ambiguous := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: domid.NewID(), Type: "code_analysis", Title: "Versioned", Body: "ambiguous version one", Feedback: "unreviewed"}
 	second := ambiguous
 	second.Version, second.Body = 2, "ambiguous version two"
-	otherThread := w.Thread{ID: w.NewID(), WorkspaceID: run.WorkspaceID, Revision: 1, UpdatedAt: w.Now()}
-	otherArtifact := w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: otherThread.ID, RunID: run.ID, StepID: w.NewID(), Type: "note", Title: "Other", Body: "other thread body", Feedback: "unreviewed"}
-	siblingHalf := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: w.NewID(), AgentID: run.Agents[1].ID, Role: "assistant", Status: "processing", Content: "half reply from a sibling", CreatedAt: w.Now()}
-	run.Input.ArtifactRefs = []w.ArtifactRef{{ID: ambiguous.ID, Version: 1}, {ID: ambiguous.ID, Version: 2}}
+	otherThread := domconv.Thread{ID: domid.NewID(), WorkspaceID: run.WorkspaceID, Revision: 1, UpdatedAt: domid.Now()}
+	otherArtifact := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: otherThread.ID, RunID: run.ID, StepID: domid.NewID(), Type: "note", Title: "Other", Body: "other thread body", Feedback: "unreviewed"}
+	siblingHalf := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: domid.NewID(), AgentID: run.Agents[1].ID, Role: "assistant", Status: "processing", Content: "half reply from a sibling", CreatedAt: domid.Now()}
+	run.Input.ArtifactRefs = []domconv.ArtifactRef{{ID: ambiguous.ID, Version: 1}, {ID: ambiguous.ID, Version: 2}}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveRun(run); err != nil {
 			return err
@@ -101,7 +102,7 @@ func TestReadContextFrozenScopePagingAndRevocation(t *testing.T) {
 		}
 		// Historical intermediate artifacts stay readable; new intermediate
 		// steps cannot publish a formal artifact.
-		if err := tx.SaveArtifact(w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, Type: "note", Title: "Researcher note", Body: "researcher artifact body", Feedback: "unreviewed"}); err != nil {
+		if err := tx.SaveArtifact(domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: steps[0].ID, Type: "note", Title: "Researcher note", Body: "researcher artifact body", Feedback: "unreviewed"}); err != nil {
 			return err
 		}
 		return tx.SaveMessage(siblingHalf)
@@ -265,7 +266,7 @@ func TestReadSourceAndReadFilePagesAndManyCalls(t *testing.T) {
 		if sourceID == "" || read["source_truncated"] == nil || read["has_more"] == nil {
 			return errors.New("read_file result lacks structured capture metadata")
 		}
-		var captured w.Source
+		var captured domconv.Source
 		if err := s.Read(ctx, func(tx *store.Tx) error {
 			var readErr error
 			captured, readErr = tx.Source(sourceID)
@@ -302,7 +303,7 @@ func TestReadSourceAndReadFilePagesAndManyCalls(t *testing.T) {
 	if got.Status != "succeeded" {
 		t.Fatalf("bounded reads or >100 tool calls did not complete: %+v", got)
 	}
-	var artifacts []w.Artifact
+	var artifacts []domconv.Artifact
 	if err := s.Read(t.Context(), func(tx *store.Tx) error {
 		var readErr error
 		artifacts, readErr = tx.Artifacts(run.ThreadID)
@@ -341,7 +342,7 @@ func TestReadContextSupportsLegacyInlineReferences(t *testing.T) {
 	defer s.Close()
 	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "read legacy"}})
 	legacy := strings.Repeat("旧格式正文", 4000)
-	message := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: w.NewID(), AgentID: run.Agents[1].ID, Role: "assistant", Status: "completed", Content: legacy, CreatedAt: w.Now()}
+	message := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: domid.NewID(), AgentID: run.Agents[1].ID, Role: "assistant", Status: "completed", Content: legacy, CreatedAt: domid.Now()}
 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveMessage(message); err != nil {
 			return err

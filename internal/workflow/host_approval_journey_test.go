@@ -13,23 +13,28 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/project"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// hostApprovalJourney is the exact production path Codex flagged: a member calls
+	// request_tool_access with the intended operation, the user decides, and the
+	// follow-up real call must consume that approval exactly once and actually run.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// hostApprovalJourney is the exact production path Codex flagged: a member calls
-// request_tool_access with the intended operation, the user decides, and the
-// follow-up real call must consume that approval exactly once and actually run.
 type hostApprovalJourney struct {
 	db      *store.Store
 	service *project.Service
 	engine  *Engine
-	run     w.Run
-	step    w.Step
-	attempt w.Attempt
+	run     domexec.Run
+	step    domexec.Step
+	attempt domexec.Attempt
 	root    string
 	outside string
 	runtime *stepRuntime
@@ -59,10 +64,9 @@ func newHostApprovalJourney(t *testing.T) *hostApprovalJourney {
 		outsideDir = resolved
 	}
 	outside := filepath.Join(outsideDir, "external.txt")
-	ws := w.Workspace{ID: "ws", Name: "项目", Root: root, Revision: 1, CreatedAt: w.Now()}
-	member := w.Agent{ID: "member", WorkspaceID: ws.ID, DisplayName: "成员", Handle: "member", Model: "test", Revision: 1,
-		Tools: []string{"read_file", "write_file", "run_test", "publish_artifact", "request_tool_access"}}
-	th := w.Thread{ID: "th", WorkspaceID: ws.ID, Title: "任务", CoordinatorID: member.ID, AgentIDs: []string{member.ID}, Revision: 1, UpdatedAt: w.Now()}
+	ws := domws.Workspace{ID: "ws", Name: "项目", Root: root, Revision: 1, CreatedAt: domid.Now()}
+	member := domws.Agent{ID: "member", WorkspaceID: ws.ID, DisplayName: "成员", Handle: "member", Model: "test", Revision: 1}
+	th := domconv.Thread{ID: "th", WorkspaceID: ws.ID, Title: "任务", CoordinatorID: member.ID, AgentIDs: []string{member.ID}, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -70,7 +74,7 @@ func newHostApprovalJourney(t *testing.T) *hostApprovalJourney {
 		if err := tx.SaveAgent(member); err != nil {
 			return err
 		}
-		if err := tx.SaveMember(w.WorkspaceMember{WorkspaceID: ws.ID, AgentID: member.ID, Enabled: true, Tools: member.Tools, Revision: 1}); err != nil {
+		if err := tx.SaveMember(domws.WorkspaceMember{WorkspaceID: ws.ID, AgentID: member.ID, Enabled: true, Revision: 1}); err != nil {
 			return err
 		}
 		return tx.SaveThread(th)
@@ -87,11 +91,11 @@ func newHostApprovalJourney(t *testing.T) *hostApprovalJourney {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := w.Run{
+	run := domexec.Run{
 		ID: "journey-run", WorkspaceID: ws.ID, ThreadID: th.ID, TaskID: created.Task.ID,
 		TaskRevision: created.Task.CurrentRevision, BudgetAccountID: created.Budget.ID,
-		Input:  w.RunInput{Message: "Write the external report", Targets: []string{member.ID}},
-		Agents: []w.Agent{member}, CoordinatorID: member.ID, Status: "running", CreatedAt: w.Now(),
+		Input:  domexec.RunInput{Message: "Write the external report", Targets: []string{member.ID}},
+		Agents: []domws.Agent{member}, CoordinatorID: member.ID, Status: "running", CreatedAt: domid.Now(),
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		live, err := tx.Workspace(ws.ID)
@@ -112,8 +116,8 @@ func newHostApprovalJourney(t *testing.T) *hostApprovalJourney {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	step := w.Step{ID: "journey-step", RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "responder", Instruction: "write", Status: "running"}
-	attempt := w.Attempt{ID: "journey-attempt", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: w.Now()}
+	step := domexec.Step{ID: "journey-step", RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "responder", Instruction: "write", Status: "running"}
+	attempt := domexec.Attempt{ID: "journey-attempt", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveStep(step); err != nil {
 			return err
@@ -151,7 +155,7 @@ func (j *hostApprovalJourney) startClicker(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 				continue
 			}
-			var pending []w.ToolPermissionRequest
+			var pending []domperm.ToolPermissionRequest
 			_ = j.db.Read(context.Background(), func(tx *store.Tx) error {
 				var err error
 				pending, err = tx.PendingPreApprovalsOrRequests(j.run.ThreadID)
@@ -189,7 +193,7 @@ func (j *hostApprovalJourney) requestArgs(t *testing.T, path string) json.RawMes
 
 func (j *hostApprovalJourney) callRequest(t *testing.T, path string) string {
 	t.Helper()
-	return j.callRequestWithID(t, "call-request-"+w.NewID()[:8], path, map[string]any{"path": path, "content": "approved payload"})
+	return j.callRequestWithID(t, "call-request-"+domid.NewID()[:8], path, map[string]any{"path": path, "content": "approved payload"})
 }
 
 func (j *hostApprovalJourney) callWrite(t *testing.T, callID, path string) (string, error) {
@@ -208,7 +212,7 @@ func (j *hostApprovalJourney) callWriteArgs(t *testing.T, callID, path string, a
 
 // callRequestArgs asks for an operation with arbitrary arguments.
 func (j *hostApprovalJourney) callRequestArgs(t *testing.T, path string, args map[string]any) string {
-	return j.callRequestWithID(t, "call-request-"+w.NewID()[:8], path, args)
+	return j.callRequestWithID(t, "call-request-"+domid.NewID()[:8], path, args)
 }
 
 // callRequestWithID asks for an operation under an explicit request call id.
@@ -237,7 +241,7 @@ func (j *hostApprovalJourney) callRequestWithID(t *testing.T, callID, path strin
 func TestHostApprovalOnceProducesExactlyOneEffect(t *testing.T) {
 	j := newHostApprovalJourney(t)
 	j.startClicker(t)
-	j.queueDecision(w.DecisionAllowOnce)
+	j.queueDecision(domperm.DecisionAllowOnce)
 	result := j.callRequest(t, j.outside)
 	if !strings.Contains(result, `"decision":"allowed_once"`) && !strings.Contains(result, `"decision":"allowed_conversation"`) {
 		t.Fatalf("request was not approved: %s", result)
@@ -249,7 +253,7 @@ func TestHostApprovalOnceProducesExactlyOneEffect(t *testing.T) {
 		t.Fatalf("approved effect missing: %q %v", data, err)
 	}
 	// The second call with the same arguments must request again, not reuse.
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	if _, err := j.callWrite(t, "call-real-2", j.outside); err == nil {
 		t.Fatal("a consumed one-time approval authorized a second effect")
 	}
@@ -262,13 +266,13 @@ func TestHostApprovalOnceProducesExactlyOneEffect(t *testing.T) {
 func TestHostApprovalDenyProducesNoEffect(t *testing.T) {
 	j := newHostApprovalJourney(t)
 	j.startClicker(t)
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	result := j.callRequest(t, j.outside)
 	if !strings.Contains(result, `"decision":"denied"`) {
 		t.Fatalf("denial was not reported: %s", result)
 	}
 	// The real call is a new, distinct operation: it asks again and is denied.
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	if _, err := j.callWrite(t, "call-real-1", j.outside); err == nil {
 		t.Fatal("a denied request still executed the effect")
 	}
@@ -282,10 +286,10 @@ func TestHostApprovalDenyProducesNoEffect(t *testing.T) {
 func TestHostApprovalDoesNotCoverADifferentOperation(t *testing.T) {
 	j := newHostApprovalJourney(t)
 	j.startClicker(t)
-	j.queueDecision(w.DecisionAllowOnce)
+	j.queueDecision(domperm.DecisionAllowOnce)
 	j.callRequest(t, j.outside)
 	other := filepath.Join(filepath.Dir(j.outside), "other.txt")
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	if _, err := j.callWrite(t, "call-real-1", other); err == nil {
 		t.Fatal("an approval for one path authorized a different path")
 	}
@@ -300,13 +304,13 @@ func TestHostApprovalDoesNotCoverADifferentOperation(t *testing.T) {
 func TestHostApprovalConversationGrantIsToolScoped(t *testing.T) {
 	j := newHostApprovalJourney(t)
 	j.startClicker(t)
-	j.queueDecision(w.DecisionAllowConversation)
+	j.queueDecision(domperm.DecisionAllowConversation)
 	j.callRequest(t, j.outside)
 	if _, err := j.callWrite(t, "call-real-1", j.outside); err != nil {
 		t.Fatalf("conversation grant did not admit the real call: %v", err)
 	}
 	// Another path is still outside the approved scope.
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	other := filepath.Join(filepath.Dir(j.outside), "second.txt")
 	if _, err := j.callWrite(t, "call-real-2", other); err == nil {
 		t.Fatal("conversation grant admitted an unapproved scope")
@@ -323,14 +327,14 @@ func TestHostToolCallIdentityIsPerInvocation(t *testing.T) {
 	if first == second {
 		t.Fatalf("two calls shared the identity %q", first)
 	}
-	j.queueDecision(w.DecisionAllowOnce)
+	j.queueDecision(domperm.DecisionAllowOnce)
 	j.callRequest(t, j.outside)
 	if _, err := j.callWrite(t, "call-real-1", j.outside); err != nil {
 		t.Fatal(err)
 	}
 	// The single approval is spent: the next call must request again, and this
 	// click denies it. Only the first effect may exist.
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	if _, err := j.callWrite(t, "call-real-2", j.outside); err == nil {
 		t.Fatal("a second call reused the same one-time approval")
 	}
@@ -341,12 +345,12 @@ func TestHostToolCallIdentityIsPerInvocation(t *testing.T) {
 func TestHostAdmissionSettlementRecordsFailure(t *testing.T) {
 	j := newHostApprovalJourney(t)
 	j.startClicker(t)
-	j.queueDecision(w.DecisionAllowOnce)
+	j.queueDecision(domperm.DecisionAllowOnce)
 	j.callRequest(t, j.outside)
 	if _, err := j.callWrite(t, "call-real-1", j.outside); err != nil {
 		t.Fatal(err)
 	}
-	var admissions []w.ToolInvocationAdmission
+	var admissions []domperm.ToolInvocationAdmission
 	if err := j.db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		admissions, err = tx.AdmissionsByRun(j.run.ID)
@@ -354,19 +358,19 @@ func TestHostAdmissionSettlementRecordsFailure(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(admissions) != 1 || admissions[0].Status != w.AdmissionCompleted {
+	if len(admissions) != 1 || admissions[0].Status != domperm.AdmissionCompleted {
 		t.Fatalf("successful effect settlement = %+v", admissions)
 	}
-	j.queueDecision(w.DecisionAllowOnce)
+	j.queueDecision(domperm.DecisionAllowOnce)
 	j.callRequest(t, j.outside)
 	// The same path now exists, so a different body without expected_sha256 is
 	// rejected by write_file; the consumed allowance must settle as failed.
-	j.queueDecision(w.DecisionAllowOnce)
+	j.queueDecision(domperm.DecisionAllowOnce)
 	j.callRequestArgs(t, j.outside, map[string]any{"path": j.outside, "content": "different payload"})
 	if _, err := j.callWriteArgs(t, "call-real-2", j.outside, map[string]any{"path": j.outside, "content": "different payload"}); err == nil {
 		t.Fatal("a stale write unexpectedly succeeded")
 	}
-	var latest []w.ToolInvocationAdmission
+	var latest []domperm.ToolInvocationAdmission
 	if err := j.db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		latest, err = tx.AdmissionsByRun(j.run.ID)
@@ -381,7 +385,7 @@ func TestHostAdmissionSettlementRecordsFailure(t *testing.T) {
 		if admission.ID == admissions[0].ID {
 			continue
 		}
-		if admission.Status == w.AdmissionCompleted {
+		if admission.Status == domperm.AdmissionCompleted {
 			t.Fatalf("failed effect settled as completed: %+v", admission)
 		}
 	}
@@ -391,7 +395,7 @@ func TestHostAdmissionSettlementRecordsFailure(t *testing.T) {
 // so a denied effect is not an unexplained failure.
 func TestHostRequestToolIsDiscoverable(t *testing.T) {
 	j := newHostApprovalJourney(t)
-	request, err := j.engine.buildRequest(t.Context(), j.run, j.step, j.run.Agents[0], []string{"read_file", "write_file"}, "", agent.ConnectionInfo{}, agent.AdapterInfo{}, w.Message{}, Handoff{}, nil, nil, nil, nil, nil, j.attempt)
+	request, err := j.engine.buildRequest(t.Context(), j.run, j.step, j.run.Agents[0], []string{"read_file", "write_file"}, "", agent.ConnectionInfo{}, agent.AdapterInfo{}, domconv.Message{}, Handoff{}, nil, nil, nil, nil, nil, j.attempt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,8 +428,8 @@ func TestIntakeChatToolsStayReadOnlyWithoutApproval(t *testing.T) {
 	// global policy, effective mode is the deliberate read-only projection.
 	run := j.run
 	run.TaskID, run.TaskRevision, run.TaskIntake = "", 0, true
-	run.RequestedExecutionMode = w.ExecutionWorkspaceAutonomous
-	run.EffectiveExecutionMode = w.ExecutionWorkspaceAutonomous
+	run.RequestedExecutionMode = domperm.ExecutionWorkspaceAutonomous
+	run.EffectiveExecutionMode = domperm.ExecutionWorkspaceAutonomous
 	// Intake's ceiling is the read-only catalog the runtime authorization
 	// already froze for it.
 	run.GrantActions = []string{"read", "network", "collaborate", "publish_artifact"}
@@ -444,7 +448,7 @@ func TestIntakeChatToolsStayReadOnlyWithoutApproval(t *testing.T) {
 	if !decision.Allowed {
 		t.Fatalf("intake read required an approval: %+v", decision)
 	}
-	var pending []w.ToolPermissionRequest
+	var pending []domperm.ToolPermissionRequest
 	if err := j.db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		pending, err = tx.PendingPreApprovalsOrRequests(j.run.ThreadID)
@@ -474,8 +478,8 @@ func TestIntakeChatToolsStayReadOnlyWithoutApproval(t *testing.T) {
 func TestOutsideCommandApprovalHonorsSandboxAvailability(t *testing.T) {
 	j := newHostApprovalJourney(t)
 	j.startClicker(t)
-	mode := w.ExecutionWorkspaceAutonomous
-	var current w.Settings
+	mode := domperm.ExecutionWorkspaceAutonomous
+	var current domws.Settings
 	if err := j.db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		current, err = tx.Settings()
@@ -501,7 +505,7 @@ func TestOutsideCommandApprovalHonorsSandboxAvailability(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	j.runtime.allowed = w.StandardToolCatalog()
+	j.runtime.allowed = domperm.StandardToolCatalog()
 	// The target is outside the bound workspace, so it is exactly the case that
 	// still requires a decision in the autonomous tier. Appending to an existing
 	// file proves the effect without needing a directory-create permission.
@@ -525,7 +529,7 @@ func TestOutsideCommandApprovalHonorsSandboxAvailability(t *testing.T) {
 		return string(data)
 	}
 	// Denial: no marker, no effect.
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	if _, err := j.runtime.executeTool(agent.WithToolCall(t.Context(), "cmd-deny"), "run_command", command()); err == nil {
 		t.Fatal("a denied command executed")
 	}
@@ -533,7 +537,7 @@ func TestOutsideCommandApprovalHonorsSandboxAvailability(t *testing.T) {
 		t.Fatal("denied command produced its marker")
 	}
 	// Approval executes only when the platform has a verified sandbox.
-	j.queueDecision(w.DecisionAllowOnce)
+	j.queueDecision(domperm.DecisionAllowOnce)
 	_, err := j.runtime.executeTool(agent.WithToolCall(t.Context(), "cmd-allow"), "run_command", command())
 	if runtime.GOOS == "darwin" {
 		if err != nil {
@@ -554,7 +558,7 @@ func TestOutsideCommandApprovalHonorsSandboxAvailability(t *testing.T) {
 		}
 	}
 	// The one-time approval is spent, so the identical command asks again.
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	if _, err := j.runtime.executeTool(agent.WithToolCall(t.Context(), "cmd-replay"), "run_command", command()); err == nil || !strings.Contains(err.Error(), "permission_denied") {
 		t.Fatalf("a second command did not require a new decision: %v", err)
 	}
@@ -581,12 +585,12 @@ func TestApprovedOutsideReadReturnsRealBytesOnce(t *testing.T) {
 		return j.runtime.executeTool(agent.WithToolCall(t.Context(), callID), "read_file", raw)
 	}
 	// Denial: the real bytes must not leak.
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	if output, err := read("read-deny"); err == nil || strings.Contains(output, content) {
 		t.Fatalf("denied outside read returned bytes: %q %v", output, err)
 	}
 	// Approval once: the actual content is returned exactly once.
-	j.queueDecision(w.DecisionAllowOnce)
+	j.queueDecision(domperm.DecisionAllowOnce)
 	output, err := read("read-allow")
 	if err != nil {
 		t.Fatalf("approved outside read failed: %v", err)
@@ -595,7 +599,7 @@ func TestApprovedOutsideReadReturnsRealBytesOnce(t *testing.T) {
 		t.Fatalf("approved outside read did not return real bytes: %q", output)
 	}
 	// Second read needs a fresh decision.
-	j.queueDecision(w.DecisionDeny)
+	j.queueDecision(domperm.DecisionDeny)
 	if second, err := read("read-replay"); err == nil || strings.Contains(second, content) {
 		t.Fatalf("a consumed read approval was reused: %q %v", second, err)
 	}

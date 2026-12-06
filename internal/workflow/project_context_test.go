@@ -5,9 +5,11 @@ import (
 	"strings"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func TestManagedCaptureAppendsScopeAndWritesDeliveredPageReceipt(t *testing.T) {
@@ -23,7 +25,7 @@ func TestManagedCaptureAppendsScopeAndWritesDeliveredPageReceipt(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	source := w.Source{ID: "during-run", WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "file", Content: "0123456789abcdef"}
+	source := domconv.Source{ID: "during-run", WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "file", Content: "0123456789abcdef"}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveSource(source) }); err != nil {
 		t.Fatal(err)
 	}
@@ -71,9 +73,9 @@ func TestRetryContextRebindsRecordsWithoutChangingObjective(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.SaveQuestion(w.Question{
+		return tx.SaveQuestion(domtask.Question{
 			ID: "new-decision", TaskID: created.Task.ID, TaskRevision: created.Task.CurrentRevision,
-			BlockingScope: "branch", Body: "后续执行段的新有效决定", Status: "open", CreatedAt: w.Now(),
+			BlockingScope: "branch", Body: "后续执行段的新有效决定", Status: "open", CreatedAt: domid.Now(),
 		})
 	}); err != nil {
 		t.Fatal(err)
@@ -91,8 +93,8 @@ func TestRetryContextRebindsRecordsWithoutChangingObjective(t *testing.T) {
 	}
 }
 
-func dbManifest(db *store.Store, id string) (w.ContextManifest, error) {
-	var manifest w.ContextManifest
+func dbManifest(db *store.Store, id string) (domtask.ContextManifest, error) {
+	var manifest domtask.ContextManifest
 	err := db.Read(context.Background(), func(tx *store.Tx) error {
 		var err error
 		manifest, err = tx.ContextManifest(id)

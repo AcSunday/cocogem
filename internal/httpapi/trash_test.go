@@ -6,8 +6,9 @@ import (
 	"testing"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestTrashLifecycleUsesConfiguredRetention(t *testing.T) {
@@ -24,7 +25,7 @@ func TestTrashLifecycleUsesConfiguredRetention(t *testing.T) {
 			t.Fatalf("purge window=%v, want about %d days", got, days)
 		}
 	}
-	deleteThread := func(thread w.Thread) DeleteReply {
+	deleteThread := func(thread domconv.Thread) DeleteReply {
 		t.Helper()
 		rw := apiCall(s, "DELETE", "/api/v1/threads/"+thread.ID, nil, cookie, csrf, nil)
 		if rw.Code != 200 {
@@ -36,22 +37,22 @@ func TestTrashLifecycleUsesConfiguredRetention(t *testing.T) {
 		}
 		return reply
 	}
-	settings := func() w.Settings {
+	settings := func() domws.Settings {
 		t.Helper()
 		rw := apiCall(s, "GET", "/api/v1/settings", nil, cookie, csrf, nil)
-		var value w.Settings
+		var value domws.Settings
 		if err := json.Unmarshal(rw.Body.Bytes(), &value); err != nil {
 			t.Fatal(err)
 		}
 		return value
 	}
-	setRetention := func(days, revision int) w.Settings {
+	setRetention := func(days, revision int) domws.Settings {
 		t.Helper()
 		rw := apiCall(s, "PATCH", "/api/v1/settings", SettingsInput{RetentionDays: &days}, cookie, csrf, map[string]string{"If-Match": strconv.Itoa(revision)})
 		if rw.Code != 200 {
 			t.Fatalf("retention update got %d: %s", rw.Code, rw.Body.String())
 		}
-		var value w.Settings
+		var value domws.Settings
 		if err := json.Unmarshal(rw.Body.Bytes(), &value); err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +67,7 @@ func TestTrashLifecycleUsesConfiguredRetention(t *testing.T) {
 		}
 		return value
 	}
-	find := func(list TrashList, id string) w.Thread {
+	find := func(list TrashList, id string) domconv.Thread {
 		t.Helper()
 		for _, item := range list.Items {
 			if item.Thread.ID == id {
@@ -74,12 +75,12 @@ func TestTrashLifecycleUsesConfiguredRetention(t *testing.T) {
 			}
 		}
 		t.Fatalf("trash has no thread %s: %+v", id, list.Items)
-		return w.Thread{}
+		return domconv.Thread{}
 	}
 
 	// No configured value keeps the 7-day default.
 	first, _ := seedThread(t, db)
-	purgeWindow(deleteThread(first).PurgeAt, w.DefaultRetentionDays)
+	purgeWindow(deleteThread(first).PurgeAt, domws.DefaultRetentionDays)
 
 	// A changed retention also reschedules conversations already in the trash.
 	current := settings()
@@ -103,7 +104,7 @@ func TestTrashLifecycleUsesConfiguredRetention(t *testing.T) {
 	if rw.Code != 200 {
 		t.Fatalf("restore got %d: %s", rw.Code, rw.Body.String())
 	}
-	var restored w.Thread
+	var restored domconv.Thread
 	if err := json.Unmarshal(rw.Body.Bytes(), &restored); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func TestTrashLifecycleUsesConfiguredRetention(t *testing.T) {
 		t.Fatalf("trash still lists deleted threads")
 	}
 
-	for _, days := range []int{0, w.MaxRetentionDays + 1} {
+	for _, days := range []int{0, domws.MaxRetentionDays + 1} {
 		value := days
 		rw = apiCall(s, "PATCH", "/api/v1/settings", SettingsInput{RetentionDays: &value}, cookie, csrf, map[string]string{"If-Match": strconv.Itoa(shortened.Revision)})
 		if rw.Code != 400 {

@@ -1,20 +1,21 @@
 package project
 
 import (
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestDelegateTaskBindsAttemptBudgetAndRetry(t *testing.T) {
 	db, service, th := setup(t)
 	parent := create(t, service, th)
-	member := w.Agent{ID: "owner", WorkspaceID: th.WorkspaceID, DisplayName: "owner", Handle: "owner", Revision: 1, Tools: []string{"read"}}
-	run := w.Run{ID: "delegate-parent-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: parent.Task.ID, TaskRevision: 1, Status: "running", CreatedAt: w.Now(), GrantActions: []string{"read", "collaborate"}}
-	session := w.ExecutionSession{ID: "delegate-parent-session", TaskID: parent.Task.ID, MemberID: member.ID, VisibilityEpoch: 1, Status: "fresh_only", ExposedRefs: []string{}, CreatedAt: w.Now(), UpdatedAt: w.Now()}
+	member := domws.Agent{ID: "owner", WorkspaceID: th.WorkspaceID, DisplayName: "owner", Handle: "owner", Revision: 1}
+	run := domexec.Run{ID: "delegate-parent-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: parent.Task.ID, TaskRevision: 1, Status: "running", CreatedAt: domid.Now(), GrantActions: []string{"read", "collaborate"}}
+	session := domexec.ExecutionSession{ID: "delegate-parent-session", TaskID: parent.Task.ID, MemberID: member.ID, VisibilityEpoch: 1, Status: "fresh_only", ExposedRefs: []string{}, CreatedAt: domid.Now(), UpdatedAt: domid.Now()}
 	session.ExposureDigest = exposureRefsDigest(session.ExposedRefs)
-	attempt := w.Attempt{ID: "delegate-parent-attempt", RunID: run.ID, StepID: "delegate-parent-step", Number: 1, Status: "running", ExecutionSessionRef: session.ID, StartedAt: w.Now()}
+	attempt := domexec.Attempt{ID: "delegate-parent-attempt", RunID: run.ID, StepID: "delegate-parent-step", Number: 1, Status: "running", ExecutionSessionRef: session.ID, StartedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveAgent(member); err != nil {
 			return err
@@ -22,7 +23,7 @@ func TestDelegateTaskBindsAttemptBudgetAndRetry(t *testing.T) {
 		if err := tx.InsertRun(run, "delegate-parent", "delegate-parent-digest"); err != nil {
 			return err
 		}
-		if err := tx.SaveStep(w.Step{ID: attempt.StepID, RunID: run.ID, AgentID: member.ID, Status: "running"}); err != nil {
+		if err := tx.SaveStep(domexec.Step{ID: attempt.StepID, RunID: run.ID, AgentID: member.ID, Status: "running"}); err != nil {
 			return err
 		}
 		if err := tx.SaveSession(session); err != nil {

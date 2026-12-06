@@ -11,10 +11,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestThinkingEventsPreserveChronologicalOrderAroundTools(t *testing.T) {
@@ -65,8 +67,8 @@ func TestThinkingEventsPreserveChronologicalOrderAroundTools(t *testing.T) {
 	if result.Status != "succeeded" {
 		t.Fatalf("run status=%s error=%q", result.Status, result.Error)
 	}
-	var events []w.Event
-	var messages []w.Message
+	var events []domconv.Event
+	var messages []domconv.Message
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		if events, err = tx.Events(run.ID, 0); err != nil {
@@ -120,14 +122,14 @@ func TestThinkingWriterUTF8BoundaryAlwaysEmitsTruncatedMarker(t *testing.T) {
 	defer db.Close()
 	run := seedRun(t, db)
 	var stepID string
-	attemptID := w.NewID()
+	attemptID := domid.NewID()
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		steps, err := tx.Steps(run.ID)
 		if err != nil {
 			return err
 		}
 		stepID = steps[0].ID
-		return tx.SaveAttempt(w.Attempt{ID: attemptID, RunID: run.ID, StepID: stepID, Number: 1, Status: "running"})
+		return tx.SaveAttempt(domexec.Attempt{ID: attemptID, RunID: run.ID, StepID: stepID, Number: 1, Status: "running"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +156,7 @@ func TestThinkingWriterUTF8BoundaryAlwaysEmitsTruncatedMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var events []w.Event
+	var events []domconv.Event
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		events, err = tx.Events(run.ID, 0)

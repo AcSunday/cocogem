@@ -12,12 +12,15 @@ import (
 	"strings"
 	"time"
 
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// ErrPermissionExpired means the request's epoch is no longer current.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 )
 
-// ErrPermissionExpired means the request's epoch is no longer current.
 var ErrPermissionExpired = errors.New("project: permission request expired")
 
 // ErrInvocationMismatch rejects an allowance used by another invocation.
@@ -63,8 +66,8 @@ func DigestArguments(raw json.RawMessage) string {
 
 // RequestToolPermission persists a pending request. Creating a request is one
 // short write; it never holds a transaction while waiting for the user.
-func (s *Service) RequestToolPermission(ctx context.Context, in CreatePermissionRequestInput) (w.ToolPermissionRequest, error) {
-	var request w.ToolPermissionRequest
+func (s *Service) RequestToolPermission(ctx context.Context, in CreatePermissionRequestInput) (domperm.ToolPermissionRequest, error) {
+	var request domperm.ToolPermissionRequest
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
 		var err error
 		request, err = s.requestToolPermissionInTx(tx, in)
@@ -73,29 +76,29 @@ func (s *Service) RequestToolPermission(ctx context.Context, in CreatePermission
 	return request, err
 }
 
-func (s *Service) requestToolPermissionInTx(tx *store.Tx, in CreatePermissionRequestInput) (w.ToolPermissionRequest, error) {
+func (s *Service) requestToolPermissionInTx(tx *store.Tx, in CreatePermissionRequestInput) (domperm.ToolPermissionRequest, error) {
 	if in.ThreadID == "" || in.RunID == "" || in.StepID == "" || in.AttemptID == "" || in.ToolCallID == "" || in.Action == "" || in.ToolName == "" || in.MemberID == "" {
-		return w.ToolPermissionRequest{}, errorf("invalid_request", "a permission request requires thread, run, step, attempt, member, call, action and tool")
+		return domperm.ToolPermissionRequest{}, errorf("invalid_request", "a permission request requires thread, run, step, attempt, member, call, action and tool")
 	}
 	// The requesting member must still be an enabled member of this workspace;
 	// a stale client cannot create authority for a removed or disabled member.
 	member, err := tx.WorkspaceAgent(in.WorkspaceID, in.MemberID)
 	if err != nil || member.Disabled {
-		return w.ToolPermissionRequest{}, errorf("authority_revoked", "the requesting member is not enabled in this workspace")
+		return domperm.ToolPermissionRequest{}, errorf("authority_revoked", "the requesting member is not enabled in this workspace")
 	}
 	// The same invocation (run+step+attempt+tool_call) reuses its request. Native
 	// ids restart at native-1 per attempt, so reusing run+call alone would bind a
 	// different operation to an earlier decision.
 	existing, err := tx.PermissionRequestsByInvocation(in.RunID, in.StepID, in.AttemptID, in.ToolCallID)
 	if err != nil {
-		return w.ToolPermissionRequest{}, err
+		return domperm.ToolPermissionRequest{}, err
 	}
 	digest := DigestArguments(in.Arguments)
 	for _, candidate := range existing {
-		if candidate.Status == w.PermissionPending || candidate.Status == w.PermissionAllowedOnce || candidate.Status == w.PermissionAllowedConversation {
+		if candidate.Status == domperm.PermissionPending || candidate.Status == domperm.PermissionAllowedOnce || candidate.Status == domperm.PermissionAllowedConversation {
 			// Same call identity must describe the same immutable operation.
 			if candidate.Action != in.Action || candidate.ToolName != in.ToolName || candidate.NormalizedResourceScope != in.NormalizedResourceScope || candidate.ArgumentsDigest != digest {
-				return w.ToolPermissionRequest{}, errorf("conflict", "this invocation already has a permission request for a different operation")
+				return domperm.ToolPermissionRequest{}, errorf("conflict", "this invocation already has a permission request for a different operation")
 			}
 			return candidate, nil
 		}
@@ -105,7 +108,7 @@ func (s *Service) requestToolPermissionInTx(tx *store.Tx, in CreatePermissionReq
 	if in.PreApproval {
 		pending, err := tx.PendingPreApprovals(in.RunID, in.StepID, in.AttemptID)
 		if err != nil {
-			return w.ToolPermissionRequest{}, err
+			return domperm.ToolPermissionRequest{}, err
 		}
 		for _, candidate := range pending {
 			if candidate.Action == in.Action && candidate.ToolName == in.ToolName && candidate.NormalizedResourceScope == in.NormalizedResourceScope && candidate.ArgumentsDigest == digest {
@@ -115,11 +118,11 @@ func (s *Service) requestToolPermissionInTx(tx *store.Tx, in CreatePermissionReq
 	}
 	policy, err := s.CurrentPolicy(tx)
 	if err != nil {
-		return w.ToolPermissionRequest{}, err
+		return domperm.ToolPermissionRequest{}, err
 	}
 	now := s.now()
-	request := w.ToolPermissionRequest{
-		ID: w.NewID(), ThreadID: in.ThreadID, WorkspaceID: in.WorkspaceID,
+	request := domperm.ToolPermissionRequest{
+		ID: domid.NewID(), ThreadID: in.ThreadID, WorkspaceID: in.WorkspaceID,
 		RunID: in.RunID, StepID: in.StepID, AttemptID: in.AttemptID,
 		MemberID: in.MemberID, MemberName: in.MemberName, ToolCallID: in.ToolCallID,
 		Origin: in.Origin, Adapter: in.Adapter, Action: in.Action, ToolName: in.ToolName,
@@ -127,10 +130,10 @@ func (s *Service) requestToolPermissionInTx(tx *store.Tx, in CreatePermissionReq
 		ArgumentsDigest:         digest,
 		Reason:                  in.Reason, OperationSummary: in.OperationSummary, PermissionEpoch: policy.Epoch,
 		PreApproval: in.PreApproval, Risk: in.Risk,
-		Status: w.PermissionPending, RequestID: in.RequestID, Revision: 1, CreatedAt: now,
+		Status: domperm.PermissionPending, RequestID: in.RequestID, Revision: 1, CreatedAt: now,
 	}
 	if err := tx.SavePermissionRequest(request); err != nil {
-		return w.ToolPermissionRequest{}, err
+		return domperm.ToolPermissionRequest{}, err
 	}
 	return request, nil
 }
@@ -148,8 +151,8 @@ type DecisionInput struct {
 // replay returns the stored decision; a conflicting replay is rejected. The
 // decision revalidates the persisted execution truth: an attempt or run that
 // already ended cannot receive a late approval.
-func (s *Service) DecidePermissionRequest(ctx context.Context, id string, expected int, in DecisionInput) (w.ToolPermissionRequest, error) {
-	var request w.ToolPermissionRequest
+func (s *Service) DecidePermissionRequest(ctx context.Context, id string, expected int, in DecisionInput) (domperm.ToolPermissionRequest, error) {
+	var request domperm.ToolPermissionRequest
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
 		var err error
 		request, err = s.decideInTx(tx, id, expected, in)
@@ -158,25 +161,25 @@ func (s *Service) DecidePermissionRequest(ctx context.Context, id string, expect
 	return request, err
 }
 
-func (s *Service) decideInTx(tx *store.Tx, id string, expected int, in DecisionInput) (w.ToolPermissionRequest, error) {
+func (s *Service) decideInTx(tx *store.Tx, id string, expected int, in DecisionInput) (domperm.ToolPermissionRequest, error) {
 	request, err := tx.PermissionRequest(id)
 	if err != nil {
 		return request, errorf("not_found", "permission request was not found")
 	}
-	if !w.ValidDecision(in.Decision) {
+	if !domperm.ValidDecision(in.Decision) {
 		return request, errorf("invalid_request", "decision must be allow_once, allow_conversation or deny")
 	}
 	// A sensitive credential target is a one-time, per-call risk acknowledgement.
 	// It never becomes a lasting conversation grant, because "the same directory"
 	// for a secret file would authorize every secret beside it.
-	if request.Risk == "sensitive_path" && in.Decision == w.DecisionAllowConversation {
+	if request.Risk == "sensitive_path" && in.Decision == domperm.DecisionAllowConversation {
 		return request, errorf("invalid_request", "a sensitive-path request can only be allowed once; a conversation grant is not available")
 	}
 	if len(in.RequestID) < 8 || len(in.RequestID) > 100 {
 		return request, errorf("invalid_request", "a request_id of 8–100 characters is required for idempotent decisions")
 	}
-	if request.Status != w.PermissionPending {
-		if request.RequestID == in.RequestID && request.Status == w.DecisionStatus(in.Decision) {
+	if request.Status != domperm.PermissionPending {
+		if request.RequestID == in.RequestID && request.Status == domperm.DecisionStatus(in.Decision) {
 			return request, nil
 		}
 		return request, errorf("conflict", "permission request was already decided")
@@ -190,7 +193,7 @@ func (s *Service) decideInTx(tx *store.Tx, id string, expected int, in DecisionI
 	}
 	now := s.now()
 	if request.PermissionEpoch != policy.Epoch {
-		request.Status, request.ResolvedAt, request.Revision = w.PermissionExpired, now, request.Revision+1
+		request.Status, request.ResolvedAt, request.Revision = domperm.PermissionExpired, now, request.Revision+1
 		if err := tx.SavePermissionRequest(request); err != nil {
 			return request, err
 		}
@@ -199,20 +202,20 @@ func (s *Service) decideInTx(tx *store.Tx, id string, expected int, in DecisionI
 	if err := s.validateLiveInvocation(tx, request); err != nil {
 		// The invocation is gone; settle the request as canceled instead of
 		// creating authority for an execution that will never run.
-		request.Status, request.ResolvedAt, request.Revision = w.PermissionCanceled, now, request.Revision+1
+		request.Status, request.ResolvedAt, request.Revision = domperm.PermissionCanceled, now, request.Revision+1
 		if err := tx.SavePermissionRequest(request); err != nil {
 			return request, err
 		}
 		return request, err
 	}
-	request.Status = w.DecisionStatus(in.Decision)
+	request.Status = domperm.DecisionStatus(in.Decision)
 	request.RequestID = in.RequestID
 	request.ResolvedAt = now
 	request.Revision++
 	if err := tx.SavePermissionRequest(request); err != nil {
 		return request, err
 	}
-	if in.Decision == w.DecisionAllowConversation {
+	if in.Decision == domperm.DecisionAllowConversation {
 		grantTarget := request.NormalizedResourceScope
 		if in.GrantScope == "directory" && filepath.IsAbs(grantTarget) {
 			if info, statErr := os.Stat(grantTarget); statErr != nil || !info.IsDir() {
@@ -228,8 +231,8 @@ func (s *Service) decideInTx(tx *store.Tx, id string, expected int, in DecisionI
 		if pathscope.BroadDirectoryScope(grantTarget) {
 			return request, errorf("invalid_request", "a conversation grant must name a bounded directory subtree, not a system-level root")
 		}
-		grant := w.ConversationGrant{
-			ID: w.NewID(), ThreadID: request.ThreadID, Action: request.Action,
+		grant := domperm.ConversationGrant{
+			ID: domid.NewID(), ThreadID: request.ThreadID, Action: request.Action,
 			ToolMatcher: request.ToolName, NormalizedResourceScope: grantTarget,
 			PermissionEpoch: policy.Epoch, SourceRequestID: request.ID, Status: "active", CreatedAt: now,
 		}
@@ -247,7 +250,7 @@ func (s *Service) decideInTx(tx *store.Tx, id string, expected int, in DecisionI
 
 // settleSiblingsUnderGrant resolves pending requests of other members that the
 // new conversation grant now covers by action level and physical directory subtree.
-func (s *Service) settleSiblingsUnderGrant(tx *store.Tx, grant w.ConversationGrant, sourceRequestID, now string) error {
+func (s *Service) settleSiblingsUnderGrant(tx *store.Tx, grant domperm.ConversationGrant, sourceRequestID, now string) error {
 	pending, err := tx.PendingPermissionRequests()
 	if err != nil {
 		return err
@@ -259,15 +262,15 @@ func (s *Service) settleSiblingsUnderGrant(tx *store.Tx, grant w.ConversationGra
 		if sibling.Risk == "sensitive_path" {
 			continue
 		}
-		if !w.GrantCoversAction(grant.Action, sibling.Action) || !pathscope.ScopeContains(grant.NormalizedResourceScope, sibling.NormalizedResourceScope) {
+		if !domperm.GrantCoversAction(grant.Action, sibling.Action) || !pathscope.ScopeContains(grant.NormalizedResourceScope, sibling.NormalizedResourceScope) {
 			continue
 		}
 		// A waiting member only adopts the shared grant while its own execution is
 		// still live; an ended attempt is canceled, never handed authority.
 		if err := s.validateLiveInvocation(tx, sibling); err != nil {
-			sibling.Status, sibling.ResolvedAt, sibling.Revision = w.PermissionCanceled, now, sibling.Revision+1
+			sibling.Status, sibling.ResolvedAt, sibling.Revision = domperm.PermissionCanceled, now, sibling.Revision+1
 		} else {
-			sibling.Status, sibling.ResolvedAt, sibling.Revision = w.PermissionAllowedConversation, now, sibling.Revision+1
+			sibling.Status, sibling.ResolvedAt, sibling.Revision = domperm.PermissionAllowedConversation, now, sibling.Revision+1
 		}
 		if err := tx.SavePermissionRequest(sibling); err != nil {
 			return err
@@ -278,12 +281,12 @@ func (s *Service) settleSiblingsUnderGrant(tx *store.Tx, grant w.ConversationGra
 
 // validateLiveInvocation checks that the request still describes a live run,
 // step and attempt belonging to a current task and an enabled member.
-func (s *Service) validateLiveInvocation(tx *store.Tx, request w.ToolPermissionRequest) error {
+func (s *Service) validateLiveInvocation(tx *store.Tx, request domperm.ToolPermissionRequest) error {
 	run, err := tx.Run(request.RunID)
 	if err != nil {
 		return errorf("authority_revoked", "the run for this permission request no longer exists")
 	}
-	if w.Terminal(run.Status) || run.Status == "canceling" || run.Status != "running" && run.Status != "queued" {
+	if domexec.Terminal(run.Status) || run.Status == "canceling" || run.Status != "running" && run.Status != "queued" {
 		return errorf("authority_revoked", "the run for this permission request is no longer active")
 	}
 	if run.ThreadID != request.ThreadID {
@@ -319,25 +322,25 @@ func (s *Service) validateLiveInvocation(tx *store.Tx, request w.ToolPermissionR
 	return nil
 }
 
-func stepForAttempt(tx *store.Tx, runID, stepID string) (w.Step, error) {
+func stepForAttempt(tx *store.Tx, runID, stepID string) (domexec.Step, error) {
 	steps, err := tx.Steps(runID)
 	if err != nil {
-		return w.Step{}, err
+		return domexec.Step{}, err
 	}
 	for _, step := range steps {
 		if step.ID == stepID {
 			return step, nil
 		}
 	}
-	return w.Step{}, errorf("not_found", "the step for this permission request no longer exists")
+	return domexec.Step{}, errorf("not_found", "the step for this permission request no longer exists")
 }
 
 // RevokeConversationGrant revokes one grant idempotently and closes the
 // authority it was still granting: pending requests for the same operation in
 // that thread are canceled, and any execution still running is reported so the
 // caller can stop and verify it outside this transaction.
-func (s *Service) RevokeConversationGrant(ctx context.Context, id string) (w.ConversationGrant, error) {
-	var grant w.ConversationGrant
+func (s *Service) RevokeConversationGrant(ctx context.Context, id string) (domperm.ConversationGrant, error) {
+	var grant domperm.ConversationGrant
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
 		var err error
 		grant, err = tx.ConversationGrant(id)
@@ -357,7 +360,7 @@ func (s *Service) RevokeConversationGrant(ctx context.Context, id string) (w.Con
 			return err
 		}
 		for _, request := range pending {
-			request.Status, request.ResolvedAt, request.Revision = w.PermissionCanceled, now, request.Revision+1
+			request.Status, request.ResolvedAt, request.Revision = domperm.PermissionCanceled, now, request.Revision+1
 			if err := tx.SavePermissionRequest(request); err != nil {
 				return err
 			}
@@ -368,7 +371,7 @@ func (s *Service) RevokeConversationGrant(ctx context.Context, id string) (w.Con
 		}
 		affected := 0
 		for _, run := range runs {
-			if !w.Terminal(run.Status) && run.Status != "canceling" {
+			if !domexec.Terminal(run.Status) && run.Status != "canceling" {
 				affected++
 			}
 		}
@@ -379,8 +382,8 @@ func (s *Service) RevokeConversationGrant(ctx context.Context, id string) (w.Con
 }
 
 // ThreadPermissionRequests lists a thread's pending requests and bounded history.
-func (s *Service) ThreadPermissionRequests(ctx context.Context, threadID string, limit int) ([]w.ToolPermissionRequest, error) {
-	items := []w.ToolPermissionRequest{}
+func (s *Service) ThreadPermissionRequests(ctx context.Context, threadID string, limit int) ([]domperm.ToolPermissionRequest, error) {
+	items := []domperm.ToolPermissionRequest{}
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
 		if _, err := tx.Thread(threadID); err != nil {
 			return err
@@ -393,8 +396,8 @@ func (s *Service) ThreadPermissionRequests(ctx context.Context, threadID string,
 }
 
 // ThreadConversationGrants lists a thread's conversation grants.
-func (s *Service) ThreadConversationGrants(ctx context.Context, threadID string) ([]w.ConversationGrant, error) {
-	items := []w.ConversationGrant{}
+func (s *Service) ThreadConversationGrants(ctx context.Context, threadID string) ([]domperm.ConversationGrant, error) {
+	items := []domperm.ConversationGrant{}
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
 		if _, err := tx.Thread(threadID); err != nil {
 			return err
@@ -411,10 +414,10 @@ type AccessDecision struct {
 	// Allowed means the tool may execute now without a user decision.
 	Allowed bool
 	// Request is the pending request the caller must wait on.
-	Request *w.ToolPermissionRequest
+	Request *domperm.ToolPermissionRequest
 	// Settlement is an existing admission for an already-consumed one-time
 	// allowance. The caller must not execute again.
-	Settlement *w.ToolInvocationAdmission
+	Settlement *domperm.ToolInvocationAdmission
 	// Requestable reports whether the caller may create a request for this call.
 	Requestable bool
 	// GrantID records the conversation grant that admitted the call.
@@ -423,7 +426,7 @@ type AccessDecision struct {
 
 // AccessRequest is one concrete tool call under evaluation.
 type AccessRequest struct {
-	Run     w.Run
+	Run     domexec.Run
 	StepID  string
 	Attempt string
 	CallID  string
@@ -457,7 +460,7 @@ func (s *Service) CheckToolAccess(ctx context.Context, in AccessRequest) (Access
 		}
 		action := in.Action
 		if action == "" {
-			action = w.ActionForTool(in.Name)
+			action = domperm.ActionForTool(in.Name)
 		}
 		if action == "" {
 			return nil
@@ -490,7 +493,7 @@ func (s *Service) CheckToolAccess(ctx context.Context, in AccessRequest) (Access
 			// command instead of being permanently unable to request it.
 			return nil
 		}
-		if !taskAdmits && !slices.Contains(w.RequestableActions(policy.Mode), action) {
+		if !taskAdmits && !slices.Contains(domperm.RequestableActions(policy.Mode), action) {
 			return nil
 		}
 		// A capability the accepted task never admitted is never auto-run; it may
@@ -504,7 +507,7 @@ func (s *Service) CheckToolAccess(ctx context.Context, in AccessRequest) (Access
 		// adapter graded as risky is never auto-allowed: the user must accept that
 		// exact operation (except sensitive_path under full_access, which is
 		// explicitly unconstrained).
-		riskBlocked := in.Risk != "" && !(policy.Mode == w.ExecutionFullAccess && in.Risk == "sensitive_path")
+		riskBlocked := in.Risk != "" && !(policy.Mode == domperm.ExecutionFullAccess && in.Risk == "sensitive_path")
 		if !needsDecision && !riskBlocked && s.insideProjectBoundary(in.Run, action, in.Name, requestedScope) {
 			decision.Allowed = true
 			return nil
@@ -515,7 +518,7 @@ func (s *Service) CheckToolAccess(ctx context.Context, in AccessRequest) (Access
 			return err
 		}
 		for _, request := range requests {
-			if request.Status != w.PermissionPending {
+			if request.Status != domperm.PermissionPending {
 				continue
 			}
 			held := request
@@ -557,7 +560,7 @@ func (s *Service) CheckToolAccess(ctx context.Context, in AccessRequest) (Access
 		}
 		// 4. A settled one-time allowance for this exact invocation.
 		for _, request := range requests {
-			if request.Status != w.PermissionAllowedOnce || request.PermissionEpoch != policy.Epoch || request.ArgumentsDigest != digest || request.Revision < 2 {
+			if request.Status != domperm.PermissionAllowedOnce || request.PermissionEpoch != policy.Epoch || request.ArgumentsDigest != digest || request.Revision < 2 {
 				continue
 			}
 			record, err := tx.AdmissionByRequestCall(request.ID, in.CallID)
@@ -573,7 +576,7 @@ func (s *Service) CheckToolAccess(ctx context.Context, in AccessRequest) (Access
 			return nil
 		}
 		// 5. Nothing admits it: a request may be created for this action class.
-		decision.Requestable = slices.Contains(w.RequestableActions(policy.Mode), action)
+		decision.Requestable = slices.Contains(domperm.RequestableActions(policy.Mode), action)
 		return nil
 	})
 	return decision, err
@@ -583,8 +586,8 @@ func (s *Service) CheckToolAccess(ctx context.Context, in AccessRequest) (Access
 // the live mode's boundary. The comparison is on resolved real paths, so a
 // symlink, a `..` segment or a sibling prefix cannot be mistaken for the
 // project tree.
-func (s *Service) insideProjectBoundary(run w.Run, action, name, scope string) bool {
-	if run.EffectiveExecutionMode == w.ExecutionFullAccess {
+func (s *Service) insideProjectBoundary(run domexec.Run, action, name, scope string) bool {
+	if run.EffectiveExecutionMode == domperm.ExecutionFullAccess {
 		return true
 	}
 	root := normalizeRunRoot(run)
@@ -600,7 +603,7 @@ func (s *Service) insideProjectBoundary(run w.Run, action, name, scope string) b
 		return false
 	}
 	switch run.EffectiveExecutionMode {
-	case w.ExecutionWorkspaceAutonomous:
+	case domperm.ExecutionWorkspaceAutonomous:
 		switch action {
 		case "collaborate":
 			return true
@@ -634,7 +637,7 @@ func (s *Service) insideProjectBoundary(run w.Run, action, name, scope string) b
 
 // scopeInsideProject compares normalized real paths against the run's project
 // and task directories, never a string prefix.
-func (s *Service) scopeInsideProject(run w.Run, scope string) bool {
+func (s *Service) scopeInsideProject(run domexec.Run, scope string) bool {
 	roots := []string{normalizeRunRoot(run)}
 	if roots[0] == "" && run.TaskDirectory == "" {
 		// No bound tree: a read of a captured source or a relative target has no
@@ -658,7 +661,7 @@ func (s *Service) scopeInsideProject(run w.Run, scope string) bool {
 	return false
 }
 
-func normalizeRunRoot(run w.Run) string {
+func normalizeRunRoot(run domexec.Run) string {
 	root := run.ProjectRoot()
 	if root == "" {
 		return ""
@@ -681,15 +684,15 @@ func isLocalPublish(name string) bool {
 // ConsumeAllowance records the durable admission for an allowed one-time
 // request. The caller's invocation must match the request exactly; a mismatch is
 // an error, never another authorization.
-func (s *Service) ConsumeAllowance(ctx context.Context, requestID string, run w.Run, stepID, attemptID, toolCallID string) (w.ToolInvocationAdmission, bool, error) {
-	admission := w.ToolInvocationAdmission{}
+func (s *Service) ConsumeAllowance(ctx context.Context, requestID string, run domexec.Run, stepID, attemptID, toolCallID string) (domperm.ToolInvocationAdmission, bool, error) {
+	admission := domperm.ToolInvocationAdmission{}
 	created := false
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
 		current, err := tx.PermissionRequest(requestID)
 		if err != nil {
 			return err
 		}
-		if current.Status != w.PermissionAllowedOnce {
+		if current.Status != domperm.PermissionAllowedOnce {
 			return errorf("authority_revoked", "the one-time allowance is no longer valid")
 		}
 		if current.RunID != run.ID || current.StepID != stepID || current.AttemptID != attemptID || current.ToolCallID != toolCallID {
@@ -702,11 +705,11 @@ func (s *Service) ConsumeAllowance(ctx context.Context, requestID string, run w.
 		if current.PermissionEpoch != policy.Epoch {
 			return errorf("revision_conflict", "the allowance belongs to an earlier permission epoch")
 		}
-		candidate := w.ToolInvocationAdmission{
-			ID: w.NewID(), PermissionRequestID: current.ID, RunID: run.ID,
+		candidate := domperm.ToolInvocationAdmission{
+			ID: domid.NewID(), PermissionRequestID: current.ID, RunID: run.ID,
 			StepID: stepID, AttemptID: attemptID, ToolCallID: toolCallID,
 			ArgumentsDigest: current.ArgumentsDigest, PermissionEpoch: policy.Epoch,
-			Status: w.AdmissionReserved, ReservedAt: s.now(),
+			Status: domperm.AdmissionReserved, ReservedAt: s.now(),
 		}
 		ok, err := tx.ReserveAdmission(candidate)
 		if err != nil {
@@ -733,15 +736,15 @@ func (s *Service) ConsumeAllowance(ctx context.Context, requestID string, run w.
 // The operation is bound by run/step/attempt plus the exact action, tool, scope
 // and argument digest the user approved; the call identity belongs to the real
 // call and is recorded on the admission.
-func (s *Service) ConsumePreApproval(ctx context.Context, requestID string, run w.Run, stepID, attemptID, toolCallID, action, toolName, scope string, arguments json.RawMessage) (w.ToolInvocationAdmission, bool, error) {
-	admission := w.ToolInvocationAdmission{}
+func (s *Service) ConsumePreApproval(ctx context.Context, requestID string, run domexec.Run, stepID, attemptID, toolCallID, action, toolName, scope string, arguments json.RawMessage) (domperm.ToolInvocationAdmission, bool, error) {
+	admission := domperm.ToolInvocationAdmission{}
 	created := false
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
 		current, err := tx.PermissionRequest(requestID)
 		if err != nil {
 			return err
 		}
-		if current.Status != w.PermissionAllowedOnce || !current.PreApproval {
+		if current.Status != domperm.PermissionAllowedOnce || !current.PreApproval {
 			return errorf("authority_revoked", "the one-time allowance is no longer valid")
 		}
 		digest := DigestArguments(arguments)
@@ -757,11 +760,11 @@ func (s *Service) ConsumePreApproval(ctx context.Context, requestID string, run 
 		if current.PermissionEpoch != policy.Epoch {
 			return errorf("revision_conflict", "the allowance belongs to an earlier permission epoch")
 		}
-		candidate := w.ToolInvocationAdmission{
-			ID: w.NewID(), PermissionRequestID: current.ID, RunID: run.ID,
+		candidate := domperm.ToolInvocationAdmission{
+			ID: domid.NewID(), PermissionRequestID: current.ID, RunID: run.ID,
 			StepID: stepID, AttemptID: attemptID, ToolCallID: toolCallID,
 			ArgumentsDigest: current.ArgumentsDigest, PermissionEpoch: policy.Epoch,
-			Status: w.AdmissionReserved, ReservedAt: s.now(),
+			Status: domperm.AdmissionReserved, ReservedAt: s.now(),
 		}
 		ok, err := tx.ReserveAdmission(candidate)
 		if err != nil {
@@ -789,7 +792,7 @@ func (s *Service) SettleAdmission(ctx context.Context, id, status, resultRef str
 		if err != nil {
 			return err
 		}
-		if admission.Status == w.AdmissionCompleted || admission.Status == w.AdmissionFailed || admission.Status == w.AdmissionUnknown {
+		if admission.Status == domperm.AdmissionCompleted || admission.Status == domperm.AdmissionFailed || admission.Status == domperm.AdmissionUnknown {
 			return nil
 		}
 		admission.Status, admission.ResultRef, admission.SettledAt = status, resultRef, s.now()
@@ -805,10 +808,10 @@ func (s *Service) MarkAdmissionStarted(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
-		if admission.Status != w.AdmissionReserved {
+		if admission.Status != domperm.AdmissionReserved {
 			return nil
 		}
-		admission.Status, admission.StartedAt = w.AdmissionStarted, s.now()
+		admission.Status, admission.StartedAt = domperm.AdmissionStarted, s.now()
 		return tx.SaveAdmission(admission)
 	})
 }
@@ -816,14 +819,14 @@ func (s *Service) MarkAdmissionStarted(ctx context.Context, id string) error {
 // WaitForDecision blocks without holding a database transaction until the
 // request is settled, the epoch changes, or the context ends. Each poll is a
 // bounded read; the workflow treats this state as activity, not silence.
-func (s *Service) WaitForDecision(ctx context.Context, id string, interval time.Duration) (w.ToolPermissionRequest, error) {
+func (s *Service) WaitForDecision(ctx context.Context, id string, interval time.Duration) (domperm.ToolPermissionRequest, error) {
 	if interval <= 0 {
 		interval = 150 * time.Millisecond
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		var request w.ToolPermissionRequest
+		var request domperm.ToolPermissionRequest
 		var expired, granted bool
 		err := s.store.Read(ctx, func(tx *store.Tx) error {
 			var err error
@@ -831,7 +834,7 @@ func (s *Service) WaitForDecision(ctx context.Context, id string, interval time.
 			if err != nil {
 				return err
 			}
-			if request.Status != w.PermissionPending {
+			if request.Status != domperm.PermissionPending {
 				return nil
 			}
 			policy, err := s.CurrentPolicy(tx)
@@ -856,7 +859,7 @@ func (s *Service) WaitForDecision(ctx context.Context, id string, interval time.
 		if err != nil {
 			return request, err
 		}
-		if request.Status != w.PermissionPending {
+		if request.Status != domperm.PermissionPending {
 			return request, nil
 		}
 		if expired {
@@ -866,13 +869,13 @@ func (s *Service) WaitForDecision(ctx context.Context, id string, interval time.
 			// Adoption happens under a write transaction that revalidates the
 			// grant, the live epoch and the execution itself, so a concurrent
 			// revocation or stop cannot be resurrected by a stale read.
-			var settled w.ToolPermissionRequest
+			var settled domperm.ToolPermissionRequest
 			if err := s.store.Write(ctx, func(tx *store.Tx) error {
 				current, err := tx.PermissionRequest(id)
 				if err != nil {
 					return err
 				}
-				if current.Status != w.PermissionPending {
+				if current.Status != domperm.PermissionPending {
 					settled = current
 					return nil
 				}
@@ -881,7 +884,7 @@ func (s *Service) WaitForDecision(ctx context.Context, id string, interval time.
 					return err
 				}
 				if current.PermissionEpoch != policy.Epoch {
-					current.Status, current.ResolvedAt, current.Revision = w.PermissionExpired, s.now(), current.Revision+1
+					current.Status, current.ResolvedAt, current.Revision = domperm.PermissionExpired, s.now(), current.Revision+1
 					settled = current
 					return tx.SavePermissionRequest(current)
 				}
@@ -900,17 +903,17 @@ func (s *Service) WaitForDecision(ctx context.Context, id string, interval time.
 					return err
 				}
 				if err := s.validateLiveInvocation(tx, current); err != nil {
-					current.Status, current.ResolvedAt, current.Revision = w.PermissionCanceled, s.now(), current.Revision+1
+					current.Status, current.ResolvedAt, current.Revision = domperm.PermissionCanceled, s.now(), current.Revision+1
 					settled = current
 					return tx.SavePermissionRequest(current)
 				}
-				current.Status, current.ResolvedAt, current.Revision = w.PermissionAllowedConversation, s.now(), current.Revision+1
+				current.Status, current.ResolvedAt, current.Revision = domperm.PermissionAllowedConversation, s.now(), current.Revision+1
 				settled = current
 				return tx.SavePermissionRequest(current)
 			}); err != nil {
 				return request, err
 			}
-			if settled.Status != w.PermissionPending {
+			if settled.Status != domperm.PermissionPending {
 				return settled, nil
 			}
 		}
@@ -931,7 +934,7 @@ func (s *Service) CancelRunPermissionRequestsInTx(tx *store.Tx, runID string) er
 		return err
 	}
 	for _, request := range items {
-		request.Status, request.ResolvedAt, request.Revision = w.PermissionCanceled, s.now(), request.Revision+1
+		request.Status, request.ResolvedAt, request.Revision = domperm.PermissionCanceled, s.now(), request.Revision+1
 		if err := tx.SavePermissionRequest(request); err != nil {
 			return err
 		}
@@ -943,14 +946,14 @@ func (s *Service) CancelRunPermissionRequestsInTx(tx *store.Tx, runID string) er
 // the request and whose physical scope contains the exact target. A grant is a
 // bounded subtree decision, not an exact-file token: an approved directory admits
 // every new file inside it, and a read grant never admits a write.
-func (s *Service) grantCoversTarget(tx *store.Tx, threadID, action, target string, epoch int) (w.ConversationGrant, error) {
-	grantedLevel := w.ActionLevel(action)
+func (s *Service) grantCoversTarget(tx *store.Tx, threadID, action, target string, epoch int) (domperm.ConversationGrant, error) {
+	grantedLevel := domperm.ActionLevel(action)
 	if grantedLevel == 0 {
-		return w.ConversationGrant{}, store.ErrNotFound
+		return domperm.ConversationGrant{}, store.ErrNotFound
 	}
 	grants, err := tx.ThreadConversationGrants(threadID)
 	if err != nil {
-		return w.ConversationGrant{}, err
+		return domperm.ConversationGrant{}, err
 	}
 	requested := target
 	if target == "" || target == "network:public" || strings.HasPrefix(target, "external:") || strings.HasPrefix(target, "http") {
@@ -962,7 +965,7 @@ func (s *Service) grantCoversTarget(tx *store.Tx, threadID, action, target strin
 		if grant.Status != "active" || grant.PermissionEpoch != epoch {
 			continue
 		}
-		if !w.GrantCoversAction(grant.Action, action) {
+		if !domperm.GrantCoversAction(grant.Action, action) {
 			continue
 		}
 		// A network/外部 grant is bound to its exact synthetic scope; only a
@@ -981,5 +984,5 @@ func (s *Service) grantCoversTarget(tx *store.Tx, threadID, action, target strin
 			return grant, nil
 		}
 	}
-	return w.ConversationGrant{}, store.ErrNotFound
+	return domperm.ConversationGrant{}, store.ErrNotFound
 }

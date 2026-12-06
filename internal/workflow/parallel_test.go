@@ -6,11 +6,13 @@ import (
 	"testing"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 type gatedModel struct {
@@ -32,12 +34,12 @@ func (m *gatedModel) Complete(ctx context.Context, request model.Request, emit f
 	return m.inner.Complete(ctx, request, emit)
 }
 
-func seedParallelFreeRun(t *testing.T, s *store.Store) w.Run {
+func seedParallelFreeRun(t *testing.T, s *store.Store) domexec.Run {
 	t.Helper()
-	ws := w.Workspace{ID: w.NewID(), Name: "parallel", Revision: 1}
-	agent := w.Agent{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: "并行成员", Handle: "parallel-cat", Model: "test", Tools: tools.Names, Revision: 1}
-	thread := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, Title: "parallel", AgentIDs: []string{agent.ID}, CoordinatorID: agent.ID, Revision: 1, UpdatedAt: w.Now()}
-	run := w.Run{ID: w.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: thread.ID, Status: "queued", CreatedAt: w.Now(), Agents: []w.Agent{agent}, CoordinatorID: agent.ID, Input: w.RunInput{Message: "独立会话并行", Targets: []string{agent.ID}, ResearchScope: "given_sources"}, Delivery: &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}}
+	ws := domws.Workspace{ID: domid.NewID(), Name: "parallel", Revision: 1}
+	agent := domws.Agent{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: "并行成员", Handle: "parallel-cat", Model: "test", Revision: 1}
+	thread := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, Title: "parallel", AgentIDs: []string{agent.ID}, CoordinatorID: agent.ID, Revision: 1, UpdatedAt: domid.Now()}
+	run := domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: thread.ID, Status: "queued", CreatedAt: domid.Now(), Agents: []domws.Agent{agent}, CoordinatorID: agent.ID, Input: domexec.RunInput{Message: "独立会话并行", Targets: []string{agent.ID}, ResearchScope: "given_sources"}, Delivery: &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}}
 	steps, err := Plan(run.ID, run.Input, run.Agents)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +54,7 @@ func seedParallelFreeRun(t *testing.T, s *store.Store) w.Run {
 		if err := tx.SaveThread(thread); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(run, w.NewID(), "parallel-"+run.ID); err != nil {
+		if err := tx.InsertRun(run, domid.NewID(), "parallel-"+run.ID); err != nil {
 			return err
 		}
 		for _, step := range steps {
@@ -91,7 +93,7 @@ func TestIndependentConversationsRunConcurrently(t *testing.T) {
 		}
 	}
 	close(model.release)
-	for _, run := range []w.Run{first, second} {
+	for _, run := range []domexec.Run{first, second} {
 		if got := awaitRun(t, s, run.ID); got.Status != "succeeded" {
 			t.Fatalf("parallel run %s: %s", got.Status, got.Error)
 		}

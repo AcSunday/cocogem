@@ -18,16 +18,20 @@ import (
 	"sync"
 	"time"
 
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// gitEnvironment keeps every worktree command hermetic: no system or global
+	// user config (e.g. diff.noprefix), no credential prompt, and no hooks can run.
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
 const leaseTTL = 2 * time.Minute
 
-// gitEnvironment keeps every worktree command hermetic: no system or global
-// user config (e.g. diff.noprefix), no credential prompt, and no hooks can run.
 func gitEnvironment() []string {
 	return []string{
 		"PATH=" + os.Getenv("PATH"),
@@ -57,7 +61,7 @@ type Manager struct {
 
 func New(db *store.Store, base, owner string) *Manager {
 	if owner == "" {
-		owner = w.NewID()
+		owner = domid.NewID()
 	}
 	return &Manager{
 		store: db,
@@ -132,34 +136,34 @@ func isGitWorktree(ctx context.Context, root string) bool {
 // Prepare returns the live candidate for this scope and root, or derives a new
 // one. A scope keeps one unapplied candidate across turns; applying or
 // discarding it settles the record so the next write derives a fresh worktree.
-func (m *Manager) Prepare(ctx context.Context, run w.Run) (w.WorkspaceExecution, error) {
+func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.WorkspaceExecution, error) {
 	if run.Workspace.Root == "" {
-		return w.WorkspaceExecution{}, errors.New("execution requires a bound source root")
+		return domexec.WorkspaceExecution{}, errors.New("execution requires a bound source root")
 	}
 	scope := run.TaskID
 	if scope == "" {
 		scope = run.ThreadID
 	}
 	if scope == "" {
-		return w.WorkspaceExecution{}, errors.New("execution requires a task or conversation")
+		return domexec.WorkspaceExecution{}, errors.New("execution requires a task or conversation")
 	}
 	root, err := canonical(run.Workspace.Root)
 	if err != nil {
-		return w.WorkspaceExecution{}, err
+		return domexec.WorkspaceExecution{}, err
 	}
 	if err := os.MkdirAll(m.base, 0700); err != nil {
-		return w.WorkspaceExecution{}, err
+		return domexec.WorkspaceExecution{}, err
 	}
 	base, err := canonical(m.base)
 	if err != nil {
-		return w.WorkspaceExecution{}, err
+		return domexec.WorkspaceExecution{}, err
 	}
 	if info, err := os.Lstat(base); err != nil || !info.IsDir() {
-		return w.WorkspaceExecution{}, errors.New("execution base is not a private directory")
+		return domexec.WorkspaceExecution{}, errors.New("execution base is not a private directory")
 	}
 	now := m.now().UTC()
-	candidate := w.WorkspaceExecution{
-		ID: w.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, TaskID: run.TaskID,
+	candidate := domexec.WorkspaceExecution{
+		ID: domid.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, TaskID: run.TaskID,
 		CanonicalRoot: root, Path: filepath.Join(base, scope+"-"+run.ID),
 		OwnerMemberID: run.CoordinatorID, LeaseOwner: m.owner, LeaseEpoch: 1,
 		LeaseExpiresAt: now.Add(leaseTTL).Format(time.RFC3339Nano), Status: "active",
@@ -170,7 +174,7 @@ func (m *Manager) Prepare(ctx context.Context, run w.Run) (w.WorkspaceExecution,
 	err = m.store.Write(ctx, func(tx *store.Tx) error {
 		if run.TaskID != "" {
 			if task, taskErr := tx.Task(run.TaskID); taskErr == nil && task.PR != nil && task.PR.BranchName != "" &&
-				task.PR.Status != w.PRStatusMerged && task.PR.Status != w.PRStatusClosed {
+				task.PR.Status != domtask.PRStatusMerged && task.PR.Status != domtask.PRStatusClosed {
 				existingPRBranch = task.PR.BranchName
 			}
 		}
@@ -197,7 +201,7 @@ func (m *Manager) Prepare(ctx context.Context, run w.Run) (w.WorkspaceExecution,
 			}
 			expires, parseErr := time.Parse(time.RFC3339Nano, item.LeaseExpiresAt)
 			if item.LeaseOwner != m.owner || parseErr != nil || !expires.After(now) {
-				return fmt.Errorf("%w: prior execution owner has not been verified stopped; quarantine is required", w.ErrConflict)
+				return fmt.Errorf("%w: prior execution owner has not been verified stopped; quarantine is required", domid.ErrConflict)
 			}
 			candidate = item
 			candidate.LeaseEpoch = item.LeaseEpoch + 1
@@ -231,7 +235,7 @@ func (m *Manager) Prepare(ctx context.Context, run w.Run) (w.WorkspaceExecution,
 
 // sameScope reports whether one execution record belongs to the given owning
 // scope. A task-scoped record is matched by task, a thread-scoped one by thread.
-func sameScope(item w.WorkspaceExecution, scope string) bool {
+func sameScope(item domexec.WorkspaceExecution, scope string) bool {
 	if item.TaskID != "" {
 		return item.TaskID == scope
 	}
@@ -239,7 +243,7 @@ func sameScope(item w.WorkspaceExecution, scope string) bool {
 }
 
 // materialize derives the candidate directory from the current source tree.
-func (m *Manager) materialize(ctx context.Context, root string, ws w.Workspace, existingPRBranch string, candidate *w.WorkspaceExecution) error {
+func (m *Manager) materialize(ctx context.Context, root string, ws domws.Workspace, existingPRBranch string, candidate *domexec.WorkspaceExecution) error {
 	if _, err := os.Stat(candidate.Path); !os.IsNotExist(err) {
 		return errors.New("candidate path already exists")
 	}
@@ -281,7 +285,7 @@ func (m *Manager) materialize(ctx context.Context, root string, ws w.Workspace, 
 // In PR mode (remote repo_url configured), it fetches origin (throttled per repo),
 // derives cleanly from origin/<base_branch> (falling back to <base_branch>/HEAD)
 // without syncing local dirty files, and stays detached until net changes commit.
-func (m *Manager) materializeWorktree(ctx context.Context, root string, ws w.Workspace, existingPRBranch string, candidate *w.WorkspaceExecution) error {
+func (m *Manager) materializeWorktree(ctx context.Context, root string, ws domws.Workspace, existingPRBranch string, candidate *domexec.WorkspaceExecution) error {
 	candidate.Kind = "git_worktree"
 	if err := os.MkdirAll(filepath.Dir(candidate.Path), 0700); err != nil {
 		return err
@@ -520,7 +524,7 @@ func (m *Manager) gitBinary(ctx context.Context, dir string, args ...string) ([]
 
 // materializeCopy is the bounded fallback for a non-git directory or an unborn
 // HEAD repository; it snapshots regular files only.
-func (m *Manager) materializeCopy(ctx context.Context, root string, candidate *w.WorkspaceExecution) error {
+func (m *Manager) materializeCopy(ctx context.Context, root string, candidate *domexec.WorkspaceExecution) error {
 	candidate.Kind = "file_copy"
 	before, err := m.digestTree(root)
 	if err != nil {
@@ -549,20 +553,20 @@ func (m *Manager) materializeCopy(ctx context.Context, root string, candidate *w
 }
 
 // Renew advances the lease epoch so late owners cannot renew or write back.
-func (m *Manager) Renew(ctx context.Context, id string, expectedEpoch int) (w.WorkspaceExecution, error) {
-	var renewed w.WorkspaceExecution
+func (m *Manager) Renew(ctx context.Context, id string, expectedEpoch int) (domexec.WorkspaceExecution, error) {
+	var renewed domexec.WorkspaceExecution
 	err := m.store.Write(ctx, func(tx *store.Tx) error {
 		candidate, err := tx.Execution(id)
 		if err != nil {
 			return err
 		}
 		if candidate.Status != "active" || candidate.LeaseOwner != m.owner || candidate.LeaseEpoch != expectedEpoch {
-			return w.ErrConflict
+			return domid.ErrConflict
 		}
 		now := m.now().UTC()
 		expires, err := time.Parse(time.RFC3339Nano, candidate.LeaseExpiresAt)
 		if err != nil || !expires.After(now) {
-			return fmt.Errorf("%w: expired execution lease requires quarantine", w.ErrConflict)
+			return fmt.Errorf("%w: expired execution lease requires quarantine", domid.ErrConflict)
 		}
 		candidate.LeaseEpoch++
 		candidate.LeaseExpiresAt = now.Add(leaseTTL).Format(time.RFC3339Nano)
@@ -585,7 +589,7 @@ func (m *Manager) Heartbeat(ctx context.Context, id string, report func(error)) 
 			return err
 		}
 		if candidate.Status != "active" || candidate.LeaseOwner != m.owner {
-			return w.ErrConflict
+			return domid.ErrConflict
 		}
 		epoch = candidate.LeaseEpoch
 		return nil
@@ -613,7 +617,7 @@ func (m *Manager) Heartbeat(ctx context.Context, id string, report func(error)) 
 						if report != nil {
 							report(err)
 						}
-						if errors.Is(err, w.ErrConflict) {
+						if errors.Is(err, domid.ErrConflict) {
 							return
 						}
 					}
@@ -638,7 +642,7 @@ func (m *Manager) Finish(ctx context.Context, id string) error {
 	if id == "" {
 		return nil
 	}
-	var candidate w.WorkspaceExecution
+	var candidate domexec.WorkspaceExecution
 	if err := m.store.Read(ctx, func(tx *store.Tx) error {
 		current, err := tx.Execution(id)
 		if err != nil {
@@ -648,7 +652,7 @@ func (m *Manager) Finish(ctx context.Context, id string) error {
 			return nil
 		}
 		if current.LeaseOwner != m.owner {
-			return w.ErrConflict
+			return domid.ErrConflict
 		}
 		candidate = current
 		return nil
@@ -681,7 +685,7 @@ func (m *Manager) Finish(ctx context.Context, id string) error {
 			if err := tx.SaveExecutionEpoch(candidate, candidate.LeaseEpoch); err != nil {
 				return err
 			}
-			effect := w.EffectRecord{ID: w.NewID(), TaskID: candidate.TaskID, IdempotencyKey: "execution:" + candidate.ID,
+			effect := domtask.EffectRecord{ID: domid.NewID(), TaskID: candidate.TaskID, IdempotencyKey: "execution:" + candidate.ID,
 				RequestDigest: digest(before), Status: "applied", BeforeDigest: before, AfterDigest: after,
 				Observation: "candidate tree reconciled; integration and external side effects are not observed", CreatedAt: candidate.CreatedAt, UpdatedAt: candidate.UpdatedAt}
 			if previous, err := tx.EffectByKey(candidate.TaskID, effect.IdempotencyKey); err == nil {
@@ -696,7 +700,7 @@ func (m *Manager) Finish(ctx context.Context, id string) error {
 					return tx.SaveEffect(previous)
 				}
 				if previous.RequestDigest != effect.RequestDigest {
-					return w.ErrConflict
+					return domid.ErrConflict
 				}
 				return nil
 			} else if !errors.Is(err, store.ErrNotFound) {
@@ -719,14 +723,14 @@ var ErrApplyConflict = errors.New("execution: the project changed after this can
 // ApplyResult carries the settled execution record together with the workspace-
 // relative file paths written or removed during Apply.
 type ApplyResult struct {
-	Execution    w.WorkspaceExecution
+	Execution    domexec.WorkspaceExecution
 	AppliedPaths []string
 }
 
 // Apply writes the candidate back to the bound project. It refuses to overwrite
 // a file the user changed since the candidate was derived, then removes the
 // worktree so the next write derives a clean candidate from the live tree.
-func (m *Manager) Apply(ctx context.Context, id string) (w.WorkspaceExecution, error) {
+func (m *Manager) Apply(ctx context.Context, id string) (domexec.WorkspaceExecution, error) {
 	result, err := m.ApplyWithDetails(ctx, id)
 	return result.Execution, err
 }
@@ -734,7 +738,7 @@ func (m *Manager) Apply(ctx context.Context, id string) (w.WorkspaceExecution, e
 // ApplyWithDetails performs Apply and also returns the exact workspace-relative
 // paths applied to the bound project directory.
 func (m *Manager) ApplyWithDetails(ctx context.Context, id string) (ApplyResult, error) {
-	var candidate w.WorkspaceExecution
+	var candidate domexec.WorkspaceExecution
 	var running bool
 	if err := m.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
@@ -748,10 +752,10 @@ func (m *Manager) ApplyWithDetails(ctx context.Context, id string) (ApplyResult,
 		return ApplyResult{Execution: candidate}, err
 	}
 	if running {
-		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: candidate is locked while a run is active", w.ErrConflict)
+		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: candidate is locked while a run is active", domid.ErrConflict)
 	}
 	if candidate.Status != "completed" && candidate.Status != "active" && candidate.Status != "uncertain" {
-		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: candidate is not applicable", w.ErrConflict)
+		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: candidate is not applicable", domid.ErrConflict)
 	}
 	if candidate.Kind == "git_worktree" {
 		return m.applyWorktree(ctx, candidate)
@@ -761,7 +765,7 @@ func (m *Manager) ApplyWithDetails(ctx context.Context, id string) (ApplyResult,
 
 // candidateBaseRef returns the authoritative baseline commit for diffing and
 // conflict checks, preferring BaseSnapshotOID over BaseRevision and HEAD.
-func candidateBaseRef(candidate w.WorkspaceExecution) string {
+func candidateBaseRef(candidate domexec.WorkspaceExecution) string {
 	if candidate.BaseSnapshotOID != "" {
 		return candidate.BaseSnapshotOID
 	}
@@ -774,7 +778,7 @@ func candidateBaseRef(candidate w.WorkspaceExecution) string {
 // worktreeChangedPaths returns all workspace-relative paths modified, added, or
 // deleted between the candidate's baseline snapshot and its current working tree
 // (surviving any git commits made inside the candidate worktree).
-func (m *Manager) worktreeChangedPaths(ctx context.Context, candidate w.WorkspaceExecution) ([]string, error) {
+func (m *Manager) worktreeChangedPaths(ctx context.Context, candidate domexec.WorkspaceExecution) ([]string, error) {
 	baseRef := candidateBaseRef(candidate)
 	currentOID, err := m.snapshotWorktreeCommit(ctx, candidate.Path, baseRef)
 	if err != nil {
@@ -790,7 +794,7 @@ func (m *Manager) worktreeChangedPaths(ctx context.Context, candidate w.Workspac
 // CandidateDiff returns a bounded unified diff of the candidate against its
 // derived baseline so users can review changes before clicking Apply.
 func (m *Manager) CandidateDiff(ctx context.Context, id string) (string, error) {
-	var candidate w.WorkspaceExecution
+	var candidate domexec.WorkspaceExecution
 	if err := m.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		candidate, err = tx.Execution(id)
@@ -841,7 +845,7 @@ func (m *Manager) CandidateDiff(ctx context.Context, id string) (string, error) 
 // the user's current branch or touching their working tree. This provides a
 // safe escape hatch whenever Apply reports a 409 conflict.
 func (m *Manager) ExportBranch(ctx context.Context, id string) (string, error) {
-	var candidate w.WorkspaceExecution
+	var candidate domexec.WorkspaceExecution
 	if err := m.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		candidate, err = tx.Execution(id)
@@ -850,10 +854,10 @@ func (m *Manager) ExportBranch(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 	if candidate.Kind != "git_worktree" {
-		return "", fmt.Errorf("%w: exporting a git branch requires a git worktree candidate", w.ErrConflict)
+		return "", fmt.Errorf("%w: exporting a git branch requires a git worktree candidate", domid.ErrConflict)
 	}
 	if candidate.Status != "completed" && candidate.Status != "active" && candidate.Status != "uncertain" {
-		return "", fmt.Errorf("%w: candidate is no longer active", w.ErrConflict)
+		return "", fmt.Errorf("%w: candidate is no longer active", domid.ErrConflict)
 	}
 	baseRef := candidateBaseRef(candidate)
 	commitOID, err := m.snapshotWorktreeCommit(ctx, candidate.Path, baseRef)
@@ -874,7 +878,7 @@ func (m *Manager) ExportBranch(ctx context.Context, id string) (string, error) {
 	return branch, nil
 }
 
-func (m *Manager) applyWorktree(ctx context.Context, candidate w.WorkspaceExecution) (ApplyResult, error) {
+func (m *Manager) applyWorktree(ctx context.Context, candidate domexec.WorkspaceExecution) (ApplyResult, error) {
 	names, err := m.worktreeChangedPaths(ctx, candidate)
 	if err != nil {
 		return ApplyResult{Execution: candidate}, err
@@ -906,7 +910,7 @@ func (m *Manager) applyWorktree(ctx context.Context, candidate w.WorkspaceExecut
 // files edited in CanonicalRoot (or applied by another parallel child task) are
 // never compared, while external edits AND external deletions of affected files
 // are accurately detected as conflicts.
-func (m *Manager) worktreeTargetUnchanged(ctx context.Context, candidate w.WorkspaceExecution, baseRef, name string) bool {
+func (m *Manager) worktreeTargetUnchanged(ctx context.Context, candidate domexec.WorkspaceExecution, baseRef, name string) bool {
 	baseBytes, baseErr := m.gitBinary(ctx, candidate.Path, "show", baseRef+":"+filepath.ToSlash(name))
 	existedInBase := baseErr == nil
 
@@ -933,7 +937,7 @@ func (m *Manager) worktreeTargetUnchanged(ctx context.Context, candidate w.Works
 // copyCandidateFilesAtomic validates all paths first and stages writes via
 // temporary files + os.Rename so a mid-loop validation/I/O error does not leave
 // the user's repository half-mutated.
-func (m *Manager) copyCandidateFilesAtomic(candidate w.WorkspaceExecution, names []string) error {
+func (m *Manager) copyCandidateFilesAtomic(candidate domexec.WorkspaceExecution, names []string) error {
 	type plannedWrite struct {
 		source string
 		target string
@@ -1018,7 +1022,7 @@ func (m *Manager) copyCandidateFilesAtomic(candidate w.WorkspaceExecution, names
 // copyChangedPaths lists files added, modified, or deleted in a file_copy
 // candidate relative to candidate.BaseFiles (ignoring unrelated user edits in
 // CanonicalRoot).
-func (m *Manager) copyChangedPaths(candidate w.WorkspaceExecution) ([]string, error) {
+func (m *Manager) copyChangedPaths(candidate domexec.WorkspaceExecution) ([]string, error) {
 	current, err := digestFiles(candidate.Path)
 	if err != nil {
 		return nil, err
@@ -1038,7 +1042,7 @@ func (m *Manager) copyChangedPaths(candidate w.WorkspaceExecution) ([]string, er
 }
 
 // applyCopy writes a bounded file-copy candidate back to a non-git directory.
-func (m *Manager) applyCopy(ctx context.Context, candidate w.WorkspaceExecution) (ApplyResult, error) {
+func (m *Manager) applyCopy(ctx context.Context, candidate domexec.WorkspaceExecution) (ApplyResult, error) {
 	changed, err := m.copyChangedPaths(candidate)
 	if err != nil {
 		return ApplyResult{Execution: candidate}, err
@@ -1252,8 +1256,8 @@ func (m *Manager) CommitAppliedPaths(ctx context.Context, root string, paths []s
 // it is refused while an active run still uses the candidate, so a user cannot
 // delete a worktree that a native process is writing to. Host reclamation on
 // permanent delete, purge and workspace deletion does not go through here.
-func (m *Manager) Discard(ctx context.Context, id string) (w.WorkspaceExecution, error) {
-	var candidate w.WorkspaceExecution
+func (m *Manager) Discard(ctx context.Context, id string) (domexec.WorkspaceExecution, error) {
+	var candidate domexec.WorkspaceExecution
 	var running bool
 	if err := m.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
@@ -1267,7 +1271,7 @@ func (m *Manager) Discard(ctx context.Context, id string) (w.WorkspaceExecution,
 		return candidate, err
 	}
 	if running {
-		return candidate, fmt.Errorf("%w: candidate is locked while a run is active", w.ErrConflict)
+		return candidate, fmt.Errorf("%w: candidate is locked while a run is active", domid.ErrConflict)
 	}
 	return m.settle(ctx, candidate, "discarded", true)
 }
@@ -1288,7 +1292,7 @@ func candidateInUse(tx *store.Tx, id string) (bool, error) {
 }
 
 // settle marks the record terminal and reclaims the derived directory.
-func (m *Manager) settle(ctx context.Context, candidate w.WorkspaceExecution, status string, remove bool) (w.WorkspaceExecution, error) {
+func (m *Manager) settle(ctx context.Context, candidate domexec.WorkspaceExecution, status string, remove bool) (domexec.WorkspaceExecution, error) {
 	if remove {
 		if err := m.removeDirectory(ctx, candidate); err != nil {
 			return candidate, err
@@ -1305,7 +1309,7 @@ func (m *Manager) settle(ctx context.Context, candidate w.WorkspaceExecution, st
 
 // removeDirectory reclaims the derived directory and prunes the source
 // repository's worktree metadata so no zombie handle survives.
-func (m *Manager) removeDirectory(ctx context.Context, candidate w.WorkspaceExecution) error {
+func (m *Manager) removeDirectory(ctx context.Context, candidate domexec.WorkspaceExecution) error {
 	if candidate.Path == "" {
 		return nil
 	}
@@ -1551,7 +1555,7 @@ func (m *Manager) PruneRoot(ctx context.Context, root string) error {
 
 // RemoveDirectories reclaims derived directories whose durable records are
 // about to be or were just deleted, plus any orphan left under the private base.
-func (m *Manager) RemoveDirectories(ctx context.Context, candidates []w.WorkspaceExecution) error {
+func (m *Manager) RemoveDirectories(ctx context.Context, candidates []domexec.WorkspaceExecution) error {
 	var releaseErr error
 	for _, candidate := range candidates {
 		if err := m.removeDirectory(ctx, candidate); err != nil {

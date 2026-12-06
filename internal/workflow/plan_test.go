@@ -2,14 +2,15 @@ package workflow
 
 import (
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"strings"
 	"testing"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func planAgents() []w.Agent {
-	return []w.Agent{
+func planAgents() []domws.Agent {
+	return []domws.Agent{
 		{ID: "coord", DisplayName: "协调者", Handle: "coord", Model: "default"},
 		{ID: "one", DisplayName: "甲", Handle: "one", Model: "default"},
 		{ID: "two", DisplayName: "乙", Handle: "two", Model: "default"},
@@ -21,7 +22,7 @@ func planAgents() []w.Agent {
 // single dynamic kernel: a run materializes exactly one responder step per
 // addressed member and never expands a preset template.
 func TestPlanCreatesOneIndependentStepPerRecipient(t *testing.T) {
-	steps, err := Plan("run", w.RunInput{Message: "看一下", Targets: []string{"one"}}, planAgents())
+	steps, err := Plan("run", domexec.RunInput{Message: "看一下", Targets: []string{"one"}}, planAgents())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +36,7 @@ func TestPlanCreatesOneIndependentStepPerRecipient(t *testing.T) {
 		t.Fatalf("an addressed member must not depend on a sibling: %+v", steps[0].DependsOn)
 	}
 
-	parallel, err := Plan("run", w.RunInput{Message: "各自评估", Targets: []string{"one", "two"}}, planAgents())
+	parallel, err := Plan("run", domexec.RunInput{Message: "各自评估", Targets: []string{"one", "two"}}, planAgents())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,14 +59,14 @@ func TestPlanCreatesOneIndependentStepPerRecipient(t *testing.T) {
 // TestPlanRejectsUnusableRecipientSets covers the boundary checks that replaced
 // the preset workflow roster validation.
 func TestPlanRejectsUnusableRecipientSets(t *testing.T) {
-	tooMany := make([]string, 0, w.MaxThreadMembers+1)
+	tooMany := make([]string, 0, domws.MaxThreadMembers+1)
 	extraAgents := planAgents()
-	for i := 0; i <= w.MaxThreadMembers; i++ {
+	for i := 0; i <= domws.MaxThreadMembers; i++ {
 		id := fmt.Sprintf("m-%02d", i)
 		tooMany = append(tooMany, id)
-		extraAgents = append(extraAgents, w.Agent{ID: id, DisplayName: id, Handle: id})
+		extraAgents = append(extraAgents, domws.Agent{ID: id, DisplayName: id, Handle: id})
 	}
-	cases := map[string]w.RunInput{
+	cases := map[string]domexec.RunInput{
 		"no recipient":    {Message: "x"},
 		"too many":        {Message: "x", Targets: tooMany},
 		"duplicate":       {Message: "x", Targets: []string{"one", "one"}},
@@ -81,7 +82,7 @@ func TestPlanRejectsUnusableRecipientSets(t *testing.T) {
 	}
 	// Addressing more than four valid members is allowed up to MaxThreadMembers.
 	sixTargets := tooMany[:6]
-	steps, err := Plan("run", w.RunInput{Message: "x", Targets: sixTargets}, extraAgents)
+	steps, err := Plan("run", domexec.RunInput{Message: "x", Targets: sixTargets}, extraAgents)
 	if err != nil || len(steps) != 6 {
 		t.Fatalf("six valid targets = %d, %v", len(steps), err)
 	}
@@ -91,7 +92,7 @@ func TestPlanRejectsUnusableRecipientSets(t *testing.T) {
 // coordinator responsibility: the coordinator is only a member the user may
 // address, and it produces exactly one responder step like everyone else.
 func TestPlanDoesNotDuplicateTheCoordinatorRole(t *testing.T) {
-	steps, err := Plan("run", w.RunInput{Message: "x", Targets: []string{"coord"}}, planAgents())
+	steps, err := Plan("run", domexec.RunInput{Message: "x", Targets: []string{"coord"}}, planAgents())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,29 +104,29 @@ func TestPlanDoesNotDuplicateTheCoordinatorRole(t *testing.T) {
 // TestArtifactSourceCustody keeps the first-hand evidence guarantee after the
 // preset report types are removed.
 func TestArtifactSourceCustody(t *testing.T) {
-	sources := []w.Source{
+	sources := []domconv.Source{
 		{ID: "file-1", Kind: "file"},
 		{ID: "lead-1", Kind: "search_result", URL: "https://example.com/search?q=x"},
 	}
-	ok := w.Artifact{Type: "note", Title: "结论", Body: "正文", SourceIDs: []string{"file-1"},
-		Findings: []w.Finding{{Title: "f", Detail: "d", Status: "supported", SourceIDs: []string{"file-1"}}}}
+	ok := domconv.Artifact{Type: "note", Title: "结论", Body: "正文", SourceIDs: []string{"file-1"},
+		Findings: []domconv.Finding{{Title: "f", Detail: "d", Status: "supported", SourceIDs: []string{"file-1"}}}}
 	if err := ValidateArtifact(ok, "", sources); err != nil {
 		t.Fatalf("valid note rejected: %v", err)
 	}
-	if err := ValidateArtifact(w.Artifact{Type: "note", Title: "t", Body: "b", SourceIDs: []string{"missing"}}, "", sources); err == nil {
+	if err := ValidateArtifact(domconv.Artifact{Type: "note", Title: "t", Body: "b", SourceIDs: []string{"missing"}}, "", sources); err == nil {
 		t.Fatal("unavailable source accepted")
 	}
 	// A search result page is a lead, never evidence for a supported finding.
-	lead := w.Artifact{Type: "note", Title: "t", Body: "b", SourceIDs: []string{"lead-1"},
-		Findings: []w.Finding{{Title: "f", Detail: "d", Status: "supported", SourceIDs: []string{"lead-1"}}}}
+	lead := domconv.Artifact{Type: "note", Title: "t", Body: "b", SourceIDs: []string{"lead-1"},
+		Findings: []domconv.Finding{{Title: "f", Detail: "d", Status: "supported", SourceIDs: []string{"lead-1"}}}}
 	if err := ValidateArtifact(lead, "", sources); err == nil {
 		t.Fatal("search-result lead accepted as supported evidence")
 	}
 	// The retired preset report types cannot be published any more.
-	if err := ValidateArtifact(w.Artifact{Type: "engineering_report", Title: "t", Body: "b"}, "", sources); err == nil {
+	if err := ValidateArtifact(domconv.Artifact{Type: "engineering_report", Title: "t", Body: "b"}, "", sources); err == nil {
 		t.Fatal("retired engineering_report is still publishable")
 	}
-	if err := ValidateArtifact(w.Artifact{Type: "code_analysis", Title: "t", Body: "b"}, "", sources); err == nil {
+	if err := ValidateArtifact(domconv.Artifact{Type: "code_analysis", Title: "t", Body: "b"}, "", sources); err == nil {
 		t.Fatal("retired code_analysis is still publishable")
 	}
 }
@@ -133,7 +134,7 @@ func TestArtifactSourceCustody(t *testing.T) {
 // TestUnknownArtifactRequiredTypeRejected keeps the required-type contract
 // strict for any caller that still passes an explicit requirement.
 func TestUnknownArtifactRequiredTypeRejected(t *testing.T) {
-	err := ValidateArtifact(w.Artifact{Type: "research_report", Title: "t", Body: "b"}, "note", nil)
+	err := ValidateArtifact(domconv.Artifact{Type: "research_report", Title: "t", Body: "b"}, "note", nil)
 	if err == nil || !strings.Contains(err.Error(), "wrong artifact type") {
 		t.Fatalf("mismatched required type accepted: %v", err)
 	}
@@ -143,7 +144,7 @@ func TestUnknownArtifactRequiredTypeRejected(t *testing.T) {
 // explicit plan-only turn inspects and proposes without acquiring the write
 // candidate, and it never changes the global mode or the epoch.
 func TestPlanOnlyTurnsTheSingleRecipientStepReadOnly(t *testing.T) {
-	steps, err := Plan("run", w.RunInput{Message: "先给方案，别改代码", Targets: []string{"one"}, PlanOnly: true}, planAgents())
+	steps, err := Plan("run", domexec.RunInput{Message: "先给方案，别改代码", Targets: []string{"one"}, PlanOnly: true}, planAgents())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +154,7 @@ func TestPlanOnlyTurnsTheSingleRecipientStepReadOnly(t *testing.T) {
 	if !strings.Contains(steps[0].Instruction, "read-only") {
 		t.Fatalf("plan-only instruction must state the read-only boundary: %q", steps[0].Instruction)
 	}
-	_, err = Plan("run", w.RunInput{Message: "实现它", Targets: []string{"one"}}, planAgents())
+	_, err = Plan("run", domexec.RunInput{Message: "实现它", Targets: []string{"one"}}, planAgents())
 	if err != nil {
 		t.Fatal(err)
 	}

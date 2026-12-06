@@ -3,17 +3,18 @@ package workflow
 import (
 	"context"
 	"errors"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"sync"
 	"time"
 	"unicode/utf8"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// messageWriter is the only writer of one streamed assistant message. It
+	// keeps a bounded preview and immutable 8 KiB chunks; the complete body never
+	// lives in memory or in the message row.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 )
 
-// messageWriter is the only writer of one streamed assistant message. It
-// keeps a bounded preview and immutable 8 KiB chunks; the complete body never
-// lives in memory or in the message row.
 type messageWriter struct {
 	store     *store.Store
 	ctx       context.Context
@@ -28,7 +29,7 @@ type messageWriter struct {
 	closeErr  error
 
 	mu            sync.Mutex
-	message       w.Message
+	message       domconv.Message
 	seq           int
 	pending       []byte
 	progress      bool
@@ -41,7 +42,7 @@ type messageWriter struct {
 	done          chan struct{}
 }
 
-func newMessageWriter(s *store.Store, ctx context.Context, interval time.Duration, runID, stepID, agentID, attemptID string, message w.Message, seq int, onFailure func(error)) *messageWriter {
+func newMessageWriter(s *store.Store, ctx context.Context, interval time.Duration, runID, stepID, agentID, attemptID string, message domconv.Message, seq int, onFailure func(error)) *messageWriter {
 	preview := []byte(message.Content)
 	writer := &messageWriter{
 		store:         s,
@@ -143,9 +144,9 @@ func (m *messageWriter) append(text string, progress bool) error {
 	return nil
 }
 
-func (m *messageWriter) MaxChunk() int { return w.MaxMessageChunkBytes }
+func (m *messageWriter) MaxChunk() int { return domid.MaxMessageChunkBytes }
 
-func (m *messageWriter) MaxPreviewBytes() int { return w.MaxMessagePreviewBytes }
+func (m *messageWriter) MaxPreviewBytes() int { return domid.MaxMessagePreviewBytes }
 
 func trimBytes(value string, maxBytes int) string {
 	if len(value) <= maxBytes {
@@ -265,7 +266,7 @@ func (m *messageWriter) flushLocked(maxChunk int) error {
 
 func (m *messageWriter) now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
-func (m *messageWriter) snapshotLocked() w.Message {
+func (m *messageWriter) snapshotLocked() domconv.Message {
 	message := m.message
 	message.Content = string(m.preview)
 	message.ContentFormat = m.ContentFormat()
@@ -274,10 +275,10 @@ func (m *messageWriter) snapshotLocked() w.Message {
 	return message
 }
 
-func (m *messageWriter) ContentFormat() string { return w.ContentFormatChunksV1 }
+func (m *messageWriter) ContentFormat() string { return domid.ContentFormatChunksV1 }
 
 // Snapshot returns the current bounded message projection of committed bytes.
-func (m *messageWriter) Snapshot() w.Message {
+func (m *messageWriter) Snapshot() domconv.Message {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.snapshotLocked()

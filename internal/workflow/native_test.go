@@ -12,14 +12,17 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestNativeSourceOnlyComesFromActualSuccessfulOutput(t *testing.T) {
-	run := w.Run{ThreadID: "thread", Workspace: w.Workspace{Root: "/workspace"}}
+	run := domexec.Run{ThreadID: "thread", Workspace: domws.Workspace{Root: "/workspace"}}
 	input := json.RawMessage(`{"file_path":"/workspace/pkg/main.go"}`)
 	if _, ok := nativeSource(run, map[string]any{"name": "Read", "status": "error", "output": "denied", "input": input, "origin": "native"}); ok {
 		t.Fatal("a failed native result became evidence")
@@ -63,7 +66,7 @@ func TestNativeDiffSourcesCaptureOnlySuccessfulInRootEdits(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("secret\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	run := w.Run{ThreadID: "thread", Workspace: w.Workspace{Root: root}}
+	run := domexec.Run{ThreadID: "thread", Workspace: domws.Workspace{Root: root}}
 
 	// Failed edit produces no diff evidence.
 	if got := nativeDiffSources(run, map[string]any{"name": "Edit", "status": "error", "input": json.RawMessage(fmt.Sprintf(`{"file_path":%q}`, target))}); len(got) != 0 {
@@ -109,7 +112,7 @@ func TestNativeFileMetadataCannotBypassEventBound(t *testing.T) {
 }
 
 func TestNativeReadUsesReturnedFileBodyWithoutHostReread(t *testing.T) {
-	run := w.Run{ThreadID: "thread", Workspace: w.Workspace{Root: "/workspace"}}
+	run := domexec.Run{ThreadID: "thread", Workspace: domws.Workspace{Root: "/workspace"}}
 	body := strings.Repeat("actual returned line\n", 1000)
 	source, ok := nativeSource(run, map[string]any{
 		"name": "Read", "status": "ok", "origin": "native",
@@ -137,7 +140,7 @@ func TestNativeReadUsesReturnedFileBodyWithoutHostReread(t *testing.T) {
 }
 
 func TestNativeReadKeepsCLIFileRangeAndTruncation(t *testing.T) {
-	run := w.Run{ThreadID: "thread", Workspace: w.Workspace{Root: "/workspace"}}
+	run := domexec.Run{ThreadID: "thread", Workspace: domws.Workspace{Root: "/workspace"}}
 	input := json.RawMessage(`{"file_path":"/workspace/big.md"}`)
 	read := func(file any, output string) map[string]any {
 		data := map[string]any{"name": "Read", "status": "ok", "output": output, "input": input, "origin": "native"}
@@ -169,11 +172,11 @@ func TestNativeReadKeepsCLIFileRangeAndTruncation(t *testing.T) {
 }
 
 func TestNativeEvidenceCannotMasqueradeAsOriginal(t *testing.T) {
-	artifact := func(kind string, sourceIDs ...string) w.Artifact {
-		return w.Artifact{Type: kind, Title: "title", Body: "body", SourceIDs: sourceIDs,
-			Findings: []w.Finding{{Title: "f", Detail: "d", Status: "supported", Severity: "high", SourceIDs: sourceIDs}}}
+	artifact := func(kind string, sourceIDs ...string) domconv.Artifact {
+		return domconv.Artifact{Type: kind, Title: "title", Body: "body", SourceIDs: sourceIDs,
+			Findings: []domconv.Finding{{Title: "f", Detail: "d", Status: "supported", Severity: "high", SourceIDs: sourceIDs}}}
 	}
-	sources := []w.Source{
+	sources := []domconv.Source{
 		{ID: "native-search", Kind: "native_search"},
 		{ID: "native-web", Kind: "native_web"},
 		{ID: "native-file", Kind: "native_file"},
@@ -203,24 +206,24 @@ func TestNativeEvidenceCannotMasqueradeAsOriginal(t *testing.T) {
 }
 
 func TestNativeWebDisclosureIsAddedToArtifacts(t *testing.T) {
-	artifact := w.Artifact{Title: "report", SourceIDs: []string{"w"}, Limitations: []string{"scope", "原生工具曾失败一次"}}
-	ensureNativeObservationDisclosure(&artifact, []w.Source{{ID: "w", Kind: "native_web"}})
+	artifact := domconv.Artifact{Title: "report", SourceIDs: []string{"w"}, Limitations: []string{"scope", "原生工具曾失败一次"}}
+	ensureNativeObservationDisclosure(&artifact, []domconv.Source{{ID: "w", Kind: "native_web"}})
 	if len(artifact.Limitations) != 3 || artifact.Limitations[2] != nativeWebLimitation {
 		t.Fatalf("native web limitation missing or suppressed by an unrelated word: %v", artifact.Limitations)
 	}
-	ensureNativeObservationDisclosure(&artifact, []w.Source{{ID: "w", Kind: "native_web"}})
+	ensureNativeObservationDisclosure(&artifact, []domconv.Source{{ID: "w", Kind: "native_web"}})
 	if len(artifact.Limitations) != 3 {
 		t.Fatal("native web limitation was duplicated")
 	}
 }
 
 func TestLegacyWebSearchPageRemainsALead(t *testing.T) {
-	sources := []w.Source{
+	sources := []domconv.Source{
 		{ID: "legacy-serp", ThreadID: "thread", Kind: "web", URL: "https://www.bing.com/search?q=debank"},
 		{ID: "legacy-google", ThreadID: "thread", Kind: "web", URL: "https://www.google.com/search?q=debank"},
 		{ID: "article", ThreadID: "thread", Kind: "web", URL: "https://docs.example/debank"},
 	}
-	out, err := (&Engine{}).listSources(t.Context(), w.Run{ThreadID: "thread"}, sources, json.RawMessage(`{}`))
+	out, err := (&Engine{}).listSources(t.Context(), domexec.Run{ThreadID: "thread"}, sources, json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,16 +246,16 @@ func TestLegacyWebSearchPageRemainsALead(t *testing.T) {
 }
 
 func TestListSourcesPaginatesMetadataWithoutBodies(t *testing.T) {
-	run := w.Run{ThreadID: "thread"}
-	sources := make([]w.Source, 0, 45)
+	run := domexec.Run{ThreadID: "thread"}
+	sources := make([]domconv.Source, 0, 45)
 	for i := 0; i < 45; i++ {
 		kind := "native_search"
 		if i%3 == 0 {
 			kind = "native_web"
 		}
-		sources = append(sources, w.Source{ID: fmt.Sprintf("source-%02d", i), ThreadID: "thread", Kind: kind, Title: "title", Content: "SECRET_CAPTURE_BODY", CapturedAt: w.Now()})
+		sources = append(sources, domconv.Source{ID: fmt.Sprintf("source-%02d", i), ThreadID: "thread", Kind: kind, Title: "title", Content: "SECRET_CAPTURE_BODY", CapturedAt: domid.Now()})
 	}
-	sources = append(sources, w.Source{ID: "other-thread", ThreadID: "elsewhere", Kind: "web", Content: "SECRET_CAPTURE_BODY"})
+	sources = append(sources, domconv.Source{ID: "other-thread", ThreadID: "elsewhere", Kind: "web", Content: "SECRET_CAPTURE_BODY"})
 	e := Engine{}
 	page := func(cursor string) ([]map[string]any, string, bool) {
 		raw, _ := json.Marshal(map[string]any{"cursor": cursor})
@@ -296,7 +299,7 @@ func TestListSourcesPaginatesMetadataWithoutBodies(t *testing.T) {
 	if _, err := e.listSources(t.Context(), run, sources, json.RawMessage(`{"cursor":"not-a-cursor"}`)); err == nil {
 		t.Fatal("malformed cursor was accepted")
 	}
-	changed := append(append([]w.Source{}, sources...), w.Source{ID: "new", ThreadID: "thread", Kind: "web"})
+	changed := append(append([]domconv.Source{}, sources...), domconv.Source{ID: "new", ThreadID: "thread", Kind: "web"})
 	raw, _ := json.Marshal(map[string]any{"cursor": secondCursor})
 	if _, err := e.listSources(t.Context(), run, changed, raw); err == nil {
 		t.Fatal("cursor from a different source set was accepted")
@@ -304,10 +307,10 @@ func TestListSourcesPaginatesMetadataWithoutBodies(t *testing.T) {
 }
 
 func TestListSourcesPagesByWireBytesAndKeepsEveryEntry(t *testing.T) {
-	run := w.Run{ThreadID: "thread"}
-	sources := make([]w.Source, 20)
+	run := domexec.Run{ThreadID: "thread"}
+	sources := make([]domconv.Source, 20)
 	for i := range sources {
-		sources[i] = w.Source{ID: fmt.Sprintf("source-%02d", i), ThreadID: "thread", Kind: "web", Title: strings.Repeat("😀", 300), URL: "https://example.org/" + strings.Repeat("😀", 500), CapturedAt: w.Now()}
+		sources[i] = domconv.Source{ID: fmt.Sprintf("source-%02d", i), ThreadID: "thread", Kind: "web", Title: strings.Repeat("😀", 300), URL: "https://example.org/" + strings.Repeat("😀", 500), CapturedAt: domid.Now()}
 	}
 	e := Engine{}
 	cursor := ""

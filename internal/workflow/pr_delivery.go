@@ -10,10 +10,13 @@ import (
 	"strings"
 
 	"github.com/AcSunday/cocogem/internal/codehost"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 type deliveryToolInput struct {
@@ -25,7 +28,7 @@ type deliveryToolInput struct {
 // deliveryTools mounts the strictly validated submit_delivery tool ONLY when
 // the run targets a PR-mode repository and the current step is a writable code
 // task step (never in taskless chats, local-only projects, PlanOnly, or QA/review).
-func deliveryTools(run w.Run, step w.Step) []model.Tool {
+func deliveryTools(run domexec.Run, step domexec.Step) []model.Tool {
 	if !run.Workspace.PRModeConfigured() || run.TaskID == "" || !run.WriteBranch || step.ReadOnly || isIndependentReview(step) {
 		return nil
 	}
@@ -38,28 +41,28 @@ func deliveryTools(run w.Run, step w.Step) []model.Tool {
 				"commit_subject": map[string]any{
 					"type":        "string",
 					"minLength":   1,
-					"maxLength":   w.MaxCommitSubjectChars,
+					"maxLength":   domexec.MaxCommitSubjectChars,
 					"description": "Single-line Conventional Commits subject without newlines (<= 72 chars, e.g. 'feat(workflow): add lazy task branch').",
 				},
 				"summary_bullets": map[string]any{
 					"type":     "array",
-					"minItems": w.MinSummaryBullets,
-					"maxItems": w.MaxSummaryBullets,
+					"minItems": domexec.MinSummaryBullets,
+					"maxItems": domexec.MaxSummaryBullets,
 					"items": map[string]any{
 						"type":      "string",
 						"minLength": 1,
-						"maxLength": w.MaxSummaryBulletChars,
+						"maxLength": domexec.MaxSummaryBulletChars,
 					},
 					"description": "1 to 5 single-line bullets (<= 120 chars each) summarizing net changes relative to base and why.",
 				},
 				"risks": map[string]any{
 					"type":     "array",
 					"minItems": 0,
-					"maxItems": w.MaxRiskBullets,
+					"maxItems": domexec.MaxRiskBullets,
 					"items": map[string]any{
 						"type":      "string",
 						"minLength": 1,
-						"maxLength": w.MaxRiskBulletChars,
+						"maxLength": domexec.MaxRiskBulletChars,
 					},
 					"description": "Optional 0 to 3 single-line bullets (<= 120 chars each) noting edge-case risks or review focus areas.",
 				},
@@ -73,7 +76,7 @@ func deliveryTools(run w.Run, step w.Step) []model.Tool {
 // submitDelivery validates and persists the structured commit & PR summary on
 // the active Run. Invalid inputs return an explicit self-correctable error
 // with exact lengths/counts and are never silently truncated.
-func (e *Engine) submitDelivery(ctx context.Context, run w.Run, sender w.Step, raw json.RawMessage) (string, error) {
+func (e *Engine) submitDelivery(ctx context.Context, run domexec.Run, sender domexec.Step, raw json.RawMessage) (string, error) {
 	if !run.Workspace.PRModeConfigured() || run.TaskID == "" || !run.WriteBranch || sender.ReadOnly || isIndependentReview(sender) {
 		return "", errors.New("submit_delivery is only available in writable PR-mode task steps")
 	}
@@ -81,15 +84,15 @@ func (e *Engine) submitDelivery(ctx context.Context, run w.Run, sender w.Step, r
 	if err := tools.Decode(raw, &in); err != nil {
 		return "", err
 	}
-	candidate := w.StructuredDelivery{
+	candidate := domexec.StructuredDelivery{
 		CommitSubject:  in.CommitSubject,
 		SummaryBullets: in.SummaryBullets,
 		Risks:          in.Risks,
 		SubmittedBy:    sender.AgentID,
 		StepID:         sender.ID,
-		SubmittedAt:    w.Now(),
+		SubmittedAt:    domid.Now(),
 	}
-	if err := w.ValidateStructuredDelivery(candidate); err != nil {
+	if err := domexec.ValidateStructuredDelivery(candidate); err != nil {
 		return "", err
 	}
 	// Trim outer whitespace only after hard validation passed.
@@ -132,7 +135,7 @@ func (e *Engine) submitDelivery(ctx context.Context, run w.Run, sender w.Step, r
 	return string(encoded), err
 }
 
-func (e *Engine) resolvePRProvider(ws w.Workspace) codehost.ChangeRequestProvider {
+func (e *Engine) resolvePRProvider(ws domws.Workspace) codehost.ChangeRequestProvider {
 	if e.PRProviderFactory != nil {
 		if custom := e.PRProviderFactory(ws); custom != nil {
 			return custom
@@ -141,7 +144,7 @@ func (e *Engine) resolvePRProvider(ws w.Workspace) codehost.ChangeRequestProvide
 	return codehost.Resolve(ws.RepoURL, ws.PRProvider, ws.PRCustomCommand)
 }
 
-func fallbackCommitSubject(task w.Task, revision w.TaskRevision) string {
+func fallbackCommitSubject(task domtask.Task, revision domtask.TaskRevision) string {
 	subject := strings.TrimSpace(task.Title)
 	if subject == "" {
 		subject = strings.TrimSpace(revision.Goal)
@@ -149,8 +152,8 @@ func fallbackCommitSubject(task w.Task, revision w.TaskRevision) string {
 	if nl := strings.IndexAny(subject, "\r\n"); nl >= 0 {
 		subject = strings.TrimSpace(subject[:nl])
 	}
-	if runes := []rune(subject); len(runes) > w.MaxCommitSubjectChars {
-		subject = strings.TrimSpace(string(runes[:w.MaxCommitSubjectChars]))
+	if runes := []rune(subject); len(runes) > domexec.MaxCommitSubjectChars {
+		subject = strings.TrimSpace(string(runes[:domexec.MaxCommitSubjectChars]))
 	}
 	if subject == "" {
 		shortID := task.ID
@@ -165,7 +168,7 @@ func fallbackCommitSubject(task w.Task, revision w.TaskRevision) string {
 // AssembleCommitMessage builds the formal Git commit message from either the
 // validated StructuredDelivery or the pure-objective fallback template (never
 // from free-form chat prose).
-func AssembleCommitMessage(task w.Task, revision w.TaskRevision, structured *w.StructuredDelivery, diffStat string) string {
+func AssembleCommitMessage(task domtask.Task, revision domtask.TaskRevision, structured *domexec.StructuredDelivery, diffStat string) string {
 	if structured != nil && strings.TrimSpace(structured.CommitSubject) != "" {
 		var b strings.Builder
 		b.WriteString(strings.TrimSpace(structured.CommitSubject))
@@ -202,18 +205,18 @@ func AssembleCommitMessage(task w.Task, revision w.TaskRevision, structured *w.S
 // StructuredDelivery (or objective fallback) with host-extracted test commands,
 // the final approved QA verdict summary, and folded diff stat metadata.
 func AssemblePRDraft(
-	task w.Task,
-	revision w.TaskRevision,
-	structured *w.StructuredDelivery,
+	task domtask.Task,
+	revision domtask.TaskRevision,
+	structured *domexec.StructuredDelivery,
 	passingTests []string,
 	qaApprovedSummary string,
 	diffStat string,
 	changedPaths []string,
 	hygieneHints []string,
 	draftFlag bool,
-	existing *w.TaskPRDraft,
-) w.TaskPRDraft {
-	now := w.Now()
+	existing *domtask.TaskPRDraft,
+) domtask.TaskPRDraft {
+	now := domid.Now()
 	fallbackUsed := structured == nil || strings.TrimSpace(structured.CommitSubject) == ""
 	subject := fallbackCommitSubject(task, revision)
 	var bullets, risks []string
@@ -271,7 +274,7 @@ func AssemblePRDraft(
 	body.WriteString("Cocogem-Task: " + task.ID + "\n")
 	body.WriteString("</details>\n")
 
-	draft := w.TaskPRDraft{
+	draft := domtask.TaskPRDraft{
 		CommitSubject:  subject,
 		Title:          subject,
 		Body:           body.String(),
@@ -300,12 +303,12 @@ func AssemblePRDraft(
 // collectRunPRFacts gathers objective host facts from this run: passing host
 // run_test commands and ONLY the final approved independent-review summary
 // (discarding any earlier changes_requested rework chatter).
-func collectRunPRFacts(tx *store.Tx, run w.Run) (passingTests []string, qaApprovedSummary string, qaRejected bool, err error) {
+func collectRunPRFacts(tx *store.Tx, run domexec.Run) (passingTests []string, qaApprovedSummary string, qaRejected bool, err error) {
 	steps, err := tx.Steps(run.ID)
 	if err != nil {
 		return nil, "", false, err
 	}
-	var lastReviewStep *w.Step
+	var lastReviewStep *domexec.Step
 	for i := range steps {
 		s := steps[i]
 		if isIndependentReview(s) && s.Status == "succeeded" {
@@ -364,20 +367,20 @@ func collectRunPRFacts(tx *store.Tx, run w.Run) (passingTests []string, qaApprov
 //   - If effective policy auto_push_on_qa_pass is true, pushes and creates/updates
 //     the PR (gracefully degrading to push_failed on network/auth failure without
 //     blocking task review)
-func (e *Engine) finalizePRDelivery(ctx context.Context, run w.Run) {
+func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 	if e.Executions == nil || run.TaskID == "" || run.ExecutionRef == "" || !run.Workspace.PRModeConfigured() {
 		return
 	}
 	var (
-		currentRun        w.Run
-		task              w.Task
-		revision          w.TaskRevision
-		ws                w.Workspace
-		policy            w.PRDeliveryPolicy
+		currentRun        domexec.Run
+		task              domtask.Task
+		revision          domtask.TaskRevision
+		ws                domws.Workspace
+		policy            domws.PRDeliveryPolicy
 		passingTests      []string
 		qaApprovedSummary string
 		qaRejected        bool
-		execRecord        w.WorkspaceExecution
+		execRecord        domexec.WorkspaceExecution
 	)
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var err error
@@ -400,9 +403,9 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run w.Run) {
 		if err != nil {
 			return err
 		}
-		policy, err = w.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.PRDeliveryOverride)
+		policy, err = domws.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.PRDeliveryOverride)
 		if err != nil {
-			policy = w.DefaultPRDeliveryPolicy()
+			policy = domws.DefaultPRDeliveryPolicy()
 		}
 		passingTests, qaApprovedSummary, qaRejected, err = collectRunPRFacts(tx, currentRun)
 		return err
@@ -418,7 +421,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run w.Run) {
 		// without creating a branch or pushing prematurely.
 		return
 	}
-	priorActivePR := task.PR != nil && task.PR.Status != w.PRStatusMerged && task.PR.Status != w.PRStatusClosed
+	priorActivePR := task.PR != nil && task.PR.Status != domtask.PRStatusMerged && task.PR.Status != domtask.PRStatusClosed
 	alreadyPushed := priorActivePR && task.PR.PushedCommitSHA != ""
 	prelimStat := ""
 	if currentRun.StructuredDelivery == nil {
@@ -440,7 +443,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run w.Run) {
 		// Zero net changes relative to baseline/last commit: zero branches created.
 		return
 	}
-	var existingDraft *w.TaskPRDraft
+	var existingDraft *domtask.TaskPRDraft
 	if priorActivePR {
 		existingDraft = task.PR.Draft
 	}
@@ -450,9 +453,9 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run w.Run) {
 		commitRes.HygieneHints, policy.PRDraft, existingDraft,
 	)
 	provider := e.resolvePRProvider(ws)
-	now := w.Now()
-	prState := w.TaskPRState{
-		Status:        w.PRStatusDraftReady,
+	now := domid.Now()
+	prState := domtask.TaskPRState{
+		Status:        domtask.PRStatusDraftReady,
 		Provider:      string(provider.Kind()),
 		RepoURL:       ws.RepoURL,
 		BaseBranch:    commitRes.BaseBranch,
@@ -467,7 +470,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run w.Run) {
 		prState.PRNumber = task.PR.PRNumber
 		prState.PRURL = task.PR.PRURL
 		prState.CreateURL = task.PR.CreateURL
-		if task.PR.Status == w.PRStatusOpen || task.PR.Status == w.PRStatusDraft || task.PR.Status == w.PRStatusPushed {
+		if task.PR.Status == domtask.PRStatusOpen || task.PR.Status == domtask.PRStatusDraft || task.PR.Status == domtask.PRStatusPushed {
 			prState.Status = task.PR.Status
 		}
 	}
@@ -508,16 +511,16 @@ type PushTaskPROptions struct {
 // created, it reuses the exact same PR (never duplicating) and appends a short
 // update comment. On failure it persists Status="push_failed" & LastError while
 // preserving the local branch and worktree intact.
-func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPROptions) (w.TaskPRState, error) {
+func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPROptions) (domtask.TaskPRState, error) {
 	if e.Executions == nil {
-		return w.TaskPRState{}, errors.New("execution manager is unavailable")
+		return domtask.TaskPRState{}, errors.New("execution manager is unavailable")
 	}
 	var (
-		task       w.Task
-		revision   w.TaskRevision
-		ws         w.Workspace
-		policy     w.PRDeliveryPolicy
-		execRecord w.WorkspaceExecution
+		task       domtask.Task
+		revision   domtask.TaskRevision
+		ws         domws.Workspace
+		policy     domws.PRDeliveryPolicy
+		execRecord domexec.WorkspaceExecution
 		running    bool
 	)
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
@@ -535,9 +538,9 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 		if err != nil {
 			return err
 		}
-		policy, err = w.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.PRDeliveryOverride)
+		policy, err = domws.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.PRDeliveryOverride)
 		if err != nil {
-			policy = w.DefaultPRDeliveryPolicy()
+			policy = domws.DefaultPRDeliveryPolicy()
 		}
 		activeRuns, err := tx.Active()
 		if err != nil {
@@ -564,42 +567,42 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 		}
 		return nil
 	}); err != nil {
-		return w.TaskPRState{}, err
+		return domtask.TaskPRState{}, err
 	}
 	if running {
-		return w.TaskPRState{}, fmt.Errorf("%w: task has an active run; wait for it to finish before pushing PR", w.ErrConflict)
+		return domtask.TaskPRState{}, fmt.Errorf("%w: task has an active run; wait for it to finish before pushing PR", domid.ErrConflict)
 	}
 	if !ws.PRModeConfigured() {
-		return w.TaskPRState{}, fmt.Errorf("%w: workspace is not configured with a remote repository URL", w.ErrConflict)
+		return domtask.TaskPRState{}, fmt.Errorf("%w: workspace is not configured with a remote repository URL", domid.ErrConflict)
 	}
 	if task.PR == nil || task.PR.BranchName == "" {
 		// If a live worktree exists with uncommitted changes (e.g. user chose to
 		// push manually), lazily commit first.
 		if execRecord.ID == "" {
-			return w.TaskPRState{}, fmt.Errorf("%w: task has no branch or code changes to push", w.ErrConflict)
+			return domtask.TaskPRState{}, fmt.Errorf("%w: task has no branch or code changes to push", domid.ErrConflict)
 		}
 		commitRes, err := e.Executions.CommitPRCandidate(ctx, execRecord.ID, task.ID, AssembleCommitMessage(task, revision, nil, ""), false)
 		if err != nil {
-			return w.TaskPRState{}, err
+			return domtask.TaskPRState{}, err
 		}
 		if !commitRes.HasChanges {
-			return w.TaskPRState{}, fmt.Errorf("%w: task has no code changes relative to base branch", w.ErrConflict)
+			return domtask.TaskPRState{}, fmt.Errorf("%w: task has no code changes relative to base branch", domid.ErrConflict)
 		}
 		draft := AssemblePRDraft(task, revision, nil, nil, "", commitRes.DiffStat, commitRes.ChangedPaths, commitRes.HygieneHints, policy.PRDraft, nil)
-		task.PR = &w.TaskPRState{
-			Status:        w.PRStatusDraftReady,
+		task.PR = &domtask.TaskPRState{
+			Status:        domtask.PRStatusDraftReady,
 			RepoURL:       ws.RepoURL,
 			BaseBranch:    commitRes.BaseBranch,
 			BranchName:    commitRes.BranchName,
 			HeadCommitSHA: commitRes.CommitOID,
 			CommitCount:   commitRes.CommitCount,
 			Draft:         &draft,
-			UpdatedAt:     w.Now(),
+			UpdatedAt:     domid.Now(),
 		}
 	}
 	state := *task.PR
-	if state.Status == w.PRStatusMerged {
-		return state, fmt.Errorf("%w: PR is already merged", w.ErrConflict)
+	if state.Status == domtask.PRStatusMerged {
+		return state, fmt.Errorf("%w: PR is already merged", domid.ErrConflict)
 	}
 	if state.Draft == nil {
 		d := AssemblePRDraft(task, revision, nil, nil, "", "", nil, nil, policy.PRDraft, nil)
@@ -621,7 +624,7 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 			state.Draft.Draft = *opts.Draft
 			state.Draft.UserEdited = true
 		}
-		state.Draft.UpdatedAt = w.Now()
+		state.Draft.UpdatedAt = domid.Now()
 	}
 
 	provider := e.resolvePRProvider(ws)
@@ -664,10 +667,10 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 		}
 	}
 
-	saveFailed := func(cause error) (w.TaskPRState, error) {
-		state.Status = w.PRStatusPushFailed
+	saveFailed := func(cause error) (domtask.TaskPRState, error) {
+		state.Status = domtask.PRStatusPushFailed
 		state.LastError = cause.Error()
-		state.UpdatedAt = w.Now()
+		state.UpdatedAt = domid.Now()
 		_ = e.saveTaskPRState(ctx, task.ID, state)
 		return state, cause
 	}
@@ -736,15 +739,15 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 		state.Status = cr.State
 	} else if state.PRURL != "" || state.PRNumber > 0 {
 		if state.Draft.Draft {
-			state.Status = w.PRStatusDraft
+			state.Status = domtask.PRStatusDraft
 		} else {
-			state.Status = w.PRStatusOpen
+			state.Status = domtask.PRStatusOpen
 		}
 	} else {
-		state.Status = w.PRStatusPushed
+		state.Status = domtask.PRStatusPushed
 	}
 	state.LastError = ""
-	state.UpdatedAt = w.Now()
+	state.UpdatedAt = domid.Now()
 	if err := e.saveTaskPRState(ctx, task.ID, state); err != nil {
 		return state, err
 	}
@@ -757,14 +760,14 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 //   - "merge_pr": calls provider.Merge; if merged (or already merged), cleans
 //     local worktree and deletes local temporary branch; if merge fails, records
 //     PRMergeError without losing the acceptance record or local worktree/branch.
-func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeStrategy string) (*w.CompletionDelivery, error) {
+func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeStrategy string) (*domtask.CompletionDelivery, error) {
 	if e.Executions == nil {
 		return nil, nil
 	}
 	var (
-		task       w.Task
-		ws         w.Workspace
-		execRecord w.WorkspaceExecution
+		task       domtask.Task
+		ws         domws.Workspace
+		execRecord domexec.WorkspaceExecution
 	)
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var err error
@@ -805,27 +808,27 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 		if execRecord.ID != "" && execRecord.BranchName == "" {
 			cleaned, _, _ := e.Executions.CleanupPRWorktree(ctx, execRecord.ID, repoRoot, "", true, false)
 			if cleaned {
-				return &w.CompletionDelivery{Action: action, WorktreeClean: true}, nil
+				return &domtask.CompletionDelivery{Action: action, WorktreeClean: true}, nil
 			}
 		}
-		return &w.CompletionDelivery{Action: action}, nil
+		return &domtask.CompletionDelivery{Action: action}, nil
 	}
 
 	state := *task.PR
-	delivery := &w.CompletionDelivery{
+	delivery := &domtask.CompletionDelivery{
 		Action:     action,
 		PRNumber:   state.PRNumber,
 		PRURL:      state.PRURL,
 		BranchName: state.BranchName,
 	}
 
-	if action == w.PROnAcceptMergePR {
-		if state.Status == w.PRStatusMerged {
+	if action == domws.PROnAcceptMergePR {
+		if state.Status == domtask.PRStatusMerged {
 			cleaned, deleted, _ := e.Executions.CleanupPRWorktree(ctx, execRecord.ID, repoRoot, state.BranchName, false, true)
 			state.WorktreeCleaned = state.WorktreeCleaned || cleaned
 			state.BranchDeleted = state.BranchDeleted || deleted
 			state.LastError = ""
-			state.UpdatedAt = w.Now()
+			state.UpdatedAt = domid.Now()
 			_ = e.saveTaskPRState(ctx, task.ID, state)
 			delivery.PRMerged = true
 			delivery.WorktreeClean = state.WorktreeCleaned
@@ -835,7 +838,7 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 		if state.PRNumber == 0 && state.PRURL == "" {
 			msg := "尚无已创建的远端 PR，已保留验收完成记录和本地分支；请先推送创建 PR 后再合并"
 			state.LastError = msg
-			state.UpdatedAt = w.Now()
+			state.UpdatedAt = domid.Now()
 			_ = e.saveTaskPRState(ctx, task.ID, state)
 			delivery.PRMergeError = msg
 			return delivery, nil
@@ -843,7 +846,7 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 		if state.HeadCommitSHA != "" && state.PushedCommitSHA != state.HeadCommitSHA {
 			msg := "本地存在尚未推送的最新提交，已保留验收完成记录和本地分支；请先推送更新到 PR 后再合并"
 			state.LastError = msg
-			state.UpdatedAt = w.Now()
+			state.UpdatedAt = domid.Now()
 			_ = e.saveTaskPRState(ctx, task.ID, state)
 			delivery.PRMergeError = msg
 			return delivery, nil
@@ -861,12 +864,12 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 		})
 		if mergeErr != nil {
 			state.LastError = mergeErr.Error()
-			state.UpdatedAt = w.Now()
+			state.UpdatedAt = domid.Now()
 			_ = e.saveTaskPRState(ctx, task.ID, state)
 			delivery.PRMergeError = mergeErr.Error()
 			return delivery, nil
 		}
-		state.Status = w.PRStatusMerged
+		state.Status = domtask.PRStatusMerged
 		if mergedCR.URL != "" {
 			state.PRURL = mergedCR.URL
 			delivery.PRURL = mergedCR.URL
@@ -882,7 +885,7 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 		}
 		state.WorktreeCleaned = state.WorktreeCleaned || cleaned
 		state.BranchDeleted = state.BranchDeleted || deleted
-		state.UpdatedAt = w.Now()
+		state.UpdatedAt = domid.Now()
 		_ = e.saveTaskPRState(ctx, task.ID, state)
 		delivery.PRMerged = true
 		delivery.WorktreeClean = state.WorktreeCleaned
@@ -895,8 +898,8 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 	// delete local branch ref or unpushed worktrees!
 	isPushedAndSynced := state.PushedCommitSHA != "" &&
 		state.PushedCommitSHA == state.HeadCommitSHA &&
-		state.Status != w.PRStatusPushFailed &&
-		state.Status != w.PRStatusDraftReady
+		state.Status != domtask.PRStatusPushFailed &&
+		state.Status != domtask.PRStatusDraftReady
 	if isPushedAndSynced && execRecord.ID != "" {
 		cleaned, _, cleanupErr := e.Executions.CleanupPRWorktree(ctx, execRecord.ID, repoRoot, state.BranchName, true, false)
 		if cleanupErr != nil {
@@ -904,7 +907,7 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 		}
 		if cleaned {
 			state.WorktreeCleaned = true
-			state.UpdatedAt = w.Now()
+			state.UpdatedAt = domid.Now()
 			_ = e.saveTaskPRState(ctx, task.ID, state)
 			delivery.WorktreeClean = true
 		}
@@ -912,7 +915,7 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 	return delivery, nil
 }
 
-func (e *Engine) saveTaskPRState(ctx context.Context, taskID string, state w.TaskPRState) error {
+func (e *Engine) saveTaskPRState(ctx context.Context, taskID string, state domtask.TaskPRState) error {
 	return e.Store.Write(ctx, func(tx *store.Tx) error {
 		task, err := tx.Task(taskID)
 		if err != nil {
@@ -920,14 +923,14 @@ func (e *Engine) saveTaskPRState(ctx context.Context, taskID string, state w.Tas
 		}
 		copied := state
 		task.PR = &copied
-		task.UpdatedAt = w.Now()
+		task.UpdatedAt = domid.Now()
 		return tx.SaveTask(task, task.CurrentRevision)
 	})
 }
 
 // buildQASnapshotContext builds a bounded incremental diff note for QA/review
 // rework rounds (round >= 2) using the hidden snapshot OIDs captured on verifyDir.
-func (e *Engine) buildQASnapshotContext(ctx context.Context, verifyDir *w.WorkspaceExecution) string {
+func (e *Engine) buildQASnapshotContext(ctx context.Context, verifyDir *domexec.WorkspaceExecution) string {
 	if e.Executions == nil || verifyDir == nil || !verifyDir.PRMode || len(verifyDir.SnapshotOIDs) == 0 {
 		return ""
 	}

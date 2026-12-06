@@ -7,11 +7,15 @@ import (
 	"path/filepath"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestThreadExposesOpenQuestionsAndEmitsYieldEvents(t *testing.T) {
@@ -22,9 +26,9 @@ func TestThreadExposesOpenQuestionsAndEmitsYieldEvents(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	ws := w.Workspace{ID: "ws-q", Name: "QuestionsRepo", Root: root, Revision: 1, CreatedAt: w.Now()}
-	member := w.Agent{ID: "coord", WorkspaceID: ws.ID, DisplayName: "协调者", Handle: "coord", Model: "default", Revision: 1, Tools: []string{"read_file"}}
-	th := w.Thread{ID: "th-q", WorkspaceID: ws.ID, Title: "带确认问题会话", AgentIDs: []string{member.ID}, CoordinatorID: member.ID, Revision: 1, UpdatedAt: w.Now()}
+	ws := domws.Workspace{ID: "ws-q", Name: "QuestionsRepo", Root: root, Revision: 1, CreatedAt: domid.Now()}
+	member := domws.Agent{ID: "coord", WorkspaceID: ws.ID, DisplayName: "协调者", Handle: "coord", Model: "default", Revision: 1}
+	th := domconv.Thread{ID: "th-q", WorkspaceID: ws.ID, Title: "带确认问题会话", AgentIDs: []string{member.ID}, CoordinatorID: member.ID, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -63,14 +67,14 @@ func TestThreadExposesOpenQuestionsAndEmitsYieldEvents(t *testing.T) {
 	api := newDeliveryAPI(t, root, db, engine)
 
 	// Start a run on the root task, ask a question, and yield the run.
-	run := w.Run{
+	run := domexec.Run{
 		ID: "run-yield-q", WorkspaceID: ws.ID, ThreadID: th.ID, TaskID: created.Task.ID,
 		TaskRevision: created.Task.CurrentRevision, BudgetAccountID: created.Budget.ID,
-		Agents: []w.Agent{member}, CoordinatorID: member.ID, Status: "running", CreatedAt: w.Now(),
+		Agents: []domws.Agent{member}, CoordinatorID: member.ID, Status: "running", CreatedAt: domid.Now(),
 	}
-	step := w.Step{ID: "step-q", RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "coordinator", Instruction: "check", Status: "running"}
-	attempt := w.Attempt{ID: "att-q", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: w.Now()}
-	msg := w.Message{ID: "msg-q", ThreadID: th.ID, RunID: run.ID, StepID: step.ID, AgentID: member.ID, Role: "assistant", Content: "需要你确认", Status: "processing", CreatedAt: w.Now()}
+	step := domexec.Step{ID: "step-q", RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "coordinator", Instruction: "check", Status: "running"}
+	attempt := domexec.Attempt{ID: "att-q", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: domid.Now()}
+	msg := domconv.Message{ID: "msg-q", ThreadID: th.ID, RunID: run.ID, StepID: step.ID, AgentID: member.ID, Role: "assistant", Content: "需要你确认", Status: "processing", CreatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.ReserveTaskRun(&run); err != nil {
 			return err
@@ -105,7 +109,7 @@ func TestThreadExposesOpenQuestionsAndEmitsYieldEvents(t *testing.T) {
 	}
 
 	// Verify YieldRun emitted question_opened and run_finished events for live SSE clients.
-	var evs []w.Event
+	var evs []domconv.Event
 	if err := db.Read(context.Background(), func(tx *store.Tx) error {
 		var readErr error
 		evs, readErr = tx.Events(run.ID, 0)
@@ -134,7 +138,7 @@ func TestThreadExposesOpenQuestionsAndEmitsYieldEvents(t *testing.T) {
 	}
 
 	// 2. Answering q1 via HTTP wakes the yielded task and drops q1 from open_questions.
-	var answered w.Question
+	var answered domtask.Question
 	api.call("POST", "/api/v1/tasks/"+created.Task.ID+"/questions/"+q1.ID+"/answers",
 		QuestionAnswerInput{Answer: "确认继续", AnswerRef: "ans-1"},
 		map[string]string{"If-Match": "1"},

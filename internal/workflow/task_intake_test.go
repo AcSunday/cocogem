@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func TestTaskPromotionBindsCurrentMessageOnceAndPreservesHistory(t *testing.T) {
@@ -17,7 +17,7 @@ func TestTaskPromotionBindsCurrentMessageOnceAndPreservesHistory(t *testing.T) {
 		if err := tx.SaveRun(run); err != nil {
 			return err
 		}
-		return tx.SaveMessage(w.Message{ID: "current-user", ThreadID: run.ThreadID, RunID: run.ID, Role: "user", Content: run.Input.Message, Status: "completed"})
+		return tx.SaveMessage(domconv.Message{ID: "current-user", ThreadID: run.ThreadID, RunID: run.ID, Role: "user", Content: run.Input.Message, Status: "completed"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestPromotedIntakeResumeCompletesReceiptWithoutExecutingAgain(t *testing.T)
 		if err := tx.SaveRun(run); err != nil {
 			return err
 		}
-		return tx.SaveMessage(w.Message{ID: "resume-user", RunID: run.ID, ThreadID: run.ThreadID, Role: "user", Content: run.Input.Message, Status: "completed"})
+		return tx.SaveMessage(domconv.Message{ID: "resume-user", RunID: run.ID, ThreadID: run.ThreadID, Role: "user", Content: run.Input.Message, Status: "completed"})
 	}); err != nil {
 		t.Fatal(err)
 	}

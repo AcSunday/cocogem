@@ -7,14 +7,18 @@ import (
 	"net/http"
 	"strings"
 
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// TaskList and the other list contracts remain stable as project views grow.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// TaskList and the other list contracts remain stable as project views grow.
 type TaskList struct {
 	Items []project.TaskView `json:"items"`
 }
@@ -25,7 +29,7 @@ type TaskActionInput struct {
 }
 
 type TaskBudgetInput struct {
-	Policy w.BudgetPolicy `json:"policy"`
+	Policy domtask.BudgetPolicy `json:"policy"`
 }
 
 type TaskDeleteInput struct {
@@ -74,7 +78,7 @@ func (s *Server) deleteProjectTasks(rw http.ResponseWriter, r *http.Request) {
 	// Capture the derived directories before the rows disappear: once the task
 	// aggregate is deleted there is no longer a record naming its workfolder.
 	roots := []string{}
-	candidates := []w.WorkspaceExecution{}
+	candidates := []domexec.WorkspaceExecution{}
 	if err := s.store.Read(r.Context(), func(tx *store.Tx) error {
 		seen := map[string]bool{}
 		for _, taskID := range in.TaskIDs {
@@ -141,14 +145,14 @@ func (s *Server) completeProjectTask(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, err)
 		return
 	}
-	var delivery *w.CompletionDelivery
+	var delivery *domtask.CompletionDelivery
 	if willAccept && in.EvidenceProducer == "human_confirmed" && s.engine != nil {
 		settings, settingsErr := s.projects.Settings(r.Context())
 		if settingsErr != nil {
 			respond(rw, r, nil, settingsErr)
 			return
 		}
-		var ws w.Workspace
+		var ws domws.Workspace
 		if wsErr := s.store.Read(r.Context(), func(tx *store.Tx) error {
 			var err error
 			ws, err = tx.Workspace(view.Task.WorkspaceID)
@@ -158,9 +162,9 @@ func (s *Server) completeProjectTask(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if ws.PRModeConfigured() {
-			effectivePolicy, polErr := w.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.PRDeliveryOverride)
+			effectivePolicy, polErr := domws.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.PRDeliveryOverride)
 			if polErr != nil {
-				effectivePolicy = w.DefaultPRDeliveryPolicy()
+				effectivePolicy = domws.DefaultPRDeliveryPolicy()
 			}
 			action := effectivePolicy.OnAcceptAction
 			if in.AcceptAction != "" {
@@ -170,7 +174,7 @@ func (s *Server) completeProjectTask(rw http.ResponseWriter, r *http.Request) {
 			if prErr != nil {
 				slog.Warn("PR post-acceptance action returned error (acceptance preserved)", "task_id", taskID, "action", action, "error", prErr)
 				if prDelivery == nil {
-					prDelivery = &w.CompletionDelivery{Action: action, PRMergeError: prErr.Error()}
+					prDelivery = &domtask.CompletionDelivery{Action: action, PRMergeError: prErr.Error()}
 				}
 			}
 			delivery = prDelivery
@@ -181,7 +185,7 @@ func (s *Server) completeProjectTask(rw http.ResponseWriter, r *http.Request) {
 					writeError(rw, r, 409, "candidate_conflict", "验收前自动应用变更失败：项目目录中的相关文件已被外部修改，请先处理冲突或导出分支后再验收："+applyErr.Error())
 					return
 				}
-				if errors.Is(applyErr, w.ErrConflict) {
+				if errors.Is(applyErr, domid.ErrConflict) {
 					writeError(rw, r, 409, "candidate_locked", "验收前自动应用变更失败：当前仍有运行中的执行占用工作区，请等待结束后再验收："+applyErr.Error())
 					return
 				}
@@ -189,7 +193,7 @@ func (s *Server) completeProjectTask(rw http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if batch.TotalFiles > 0 {
-				delivery = &w.CompletionDelivery{AppliedFiles: batch.TotalFiles}
+				delivery = &domtask.CompletionDelivery{AppliedFiles: batch.TotalFiles}
 				if settings.EffectiveAutoCommitOnAccept() {
 					sha, commitErr := s.engine.CommitAppliedBatch(r.Context(), batch, acceptanceCommitMessage(view))
 					if commitErr != nil {
@@ -235,7 +239,7 @@ func (s *Server) pushTaskPR(rw http.ResponseWriter, r *http.Request) {
 		Draft: in.Draft,
 	})
 	if err != nil {
-		if errors.Is(err, w.ErrConflict) || errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, domid.ErrConflict) || errors.Is(err, store.ErrNotFound) {
 			respond(rw, r, nil, err)
 			return
 		}
@@ -301,7 +305,7 @@ func (s *Server) submitTaskInbox(rw http.ResponseWriter, r *http.Request) {
 }
 
 type QuestionList struct {
-	Items []w.Question `json:"items"`
+	Items []domtask.Question `json:"items"`
 }
 
 type QuestionAnswerInput struct {

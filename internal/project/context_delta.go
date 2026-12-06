@@ -7,15 +7,15 @@ import (
 	"strings"
 
 	"github.com/AcSunday/cocogem/internal/contextplan"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 // ResolveContextItem returns the exact body admitted by a manifest. Required
 // records come from the immutable rendered plan: their live database projection
 // may already have advanced when a run starts. Exact reference-only evidence is
 // still read from its immutable durable record and checked against the digest.
-func ResolveContextItem(tx *store.Tx, manifest w.ContextManifest, task w.Task, item w.ContextItem) (string, error) {
+func ResolveContextItem(tx *store.Tx, manifest domtask.ContextManifest, task domtask.Task, item domtask.ContextItem) (string, error) {
 	if item.Mode == "inline" {
 		header := fmt.Sprintf("\n[%s %s digest=%s]\n", item.Kind, item.Ref, item.Digest)
 		start := strings.Index(manifest.Brief, header)
@@ -78,9 +78,9 @@ func ResolveContextItem(tx *store.Tx, manifest w.ContextManifest, task w.Task, i
 			return "", err
 		}
 		return encode(struct {
-			Task        w.Task               `json:"task"`
-			Completions []w.CompletionRecord `json:"completions"`
-			Effects     []w.EffectRecord     `json:"effects"`
+			Task        domtask.Task               `json:"task"`
+			Completions []domtask.CompletionRecord `json:"completions"`
+			Effects     []domtask.EffectRecord     `json:"effects"`
 		}{Task: related, Completions: completions, Effects: effects})
 	case "dataset":
 		id := strings.TrimPrefix(identity, "dataset:")

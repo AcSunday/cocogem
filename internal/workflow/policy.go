@@ -1,16 +1,15 @@
 package workflow
 
 import (
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"time"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // policyFromLimits freezes the parsed execution policy at the queue/dispatch
 // boundary. Zero keeps its explicit "disabled" meaning; defaults were already
 // applied when configuration was parsed.
-func policyFromLimits(limits Limits) w.ExecutionPolicy {
-	return w.ExecutionPolicy{
+func policyFromLimits(limits Limits) domexec.ExecutionPolicy {
+	return domexec.ExecutionPolicy{
 		RunTimeout:    limits.RunTimeout,
 		StepTimeout:   limits.StepTimeout,
 		FirstResponse: limits.FirstResponse,
@@ -25,7 +24,7 @@ func policyFromLimits(limits Limits) w.ExecutionPolicy {
 // applies from the moment it is first adopted. StartedAt remains a historical
 // fact (earliest reliable dispatch, blocked preflight excluded). It returns the
 // persisted adoption time and whether adoption happened in this call.
-func adoptPolicy(run *w.Run, fallback Limits, attempts []w.Attempt, now time.Time) (time.Time, bool) {
+func adoptPolicy(run *domexec.Run, fallback Limits, attempts []domexec.Attempt, now time.Time) (time.Time, bool) {
 	adopted := false
 	if run.ExecutionPolicy == nil {
 		policy := policyFromLimits(fallback)
@@ -58,7 +57,7 @@ func adoptPolicy(run *w.Run, fallback Limits, attempts []w.Attempt, now time.Tim
 // measured from the policy adoption. A step that never dispatched keeps its
 // clock unset until its first actual dispatch. It reports whether any step
 // changed.
-func adoptStepClocks(steps []w.Step, attempts []w.Attempt, policy w.ExecutionPolicy, adoptedAt time.Time) bool {
+func adoptStepClocks(steps []domexec.Step, attempts []domexec.Attempt, policy domexec.ExecutionPolicy, adoptedAt time.Time) bool {
 	if adoptedAt.IsZero() {
 		return false
 	}
@@ -85,8 +84,8 @@ func adoptStepClocks(steps []w.Step, attempts []w.Attempt, policy w.ExecutionPol
 	return changed
 }
 
-func attemptsOf(attempts []w.Attempt, stepID string) []w.Attempt {
-	var result []w.Attempt
+func attemptsOf(attempts []domexec.Attempt, stepID string) []domexec.Attempt {
+	var result []domexec.Attempt
 	for _, attempt := range attempts {
 		if attempt.StepID == stepID {
 			result = append(result, attempt)
@@ -98,7 +97,7 @@ func attemptsOf(attempts []w.Attempt, stepID string) []w.Attempt {
 // earliestAttemptStart finds the earliest reliable dispatch time recorded for
 // a logical step. Blocked preflight attempts never launched a runner, so they
 // must not shorten or extend the step's clock.
-func earliestAttemptStart(attempts []w.Attempt) time.Time {
+func earliestAttemptStart(attempts []domexec.Attempt) time.Time {
 	var earliest time.Time
 	for _, attempt := range attempts {
 		if attempt.Status == "blocked" {
@@ -119,7 +118,7 @@ func earliestAttemptStart(attempts []w.Attempt) time.Time {
 // attempt, then evaluates the frozen absolute deadline. A step that has never
 // dispatched keeps an empty start; the caller starts the clock only when it is
 // about to hand work to a runner.
-func applyStepDeadline(step *w.Step, attempts []w.Attempt, policy w.ExecutionPolicy, now time.Time) (time.Time, bool) {
+func applyStepDeadline(step *domexec.Step, attempts []domexec.Attempt, policy domexec.ExecutionPolicy, now time.Time) (time.Time, bool) {
 	if step.StartedAt == "" {
 		if earliest := earliestAttemptStart(attempts); !earliest.IsZero() {
 			step.StartedAt = earliest.UTC().Format(time.RFC3339Nano)
@@ -142,7 +141,7 @@ func applyStepDeadline(step *w.Step, attempts []w.Attempt, policy w.ExecutionPol
 
 // startStepClock starts a logical step exactly once, immediately before its
 // first actual dispatch.
-func startStepClock(step *w.Step, policy w.ExecutionPolicy, now time.Time) {
+func startStepClock(step *domexec.Step, policy domexec.ExecutionPolicy, now time.Time) {
 	if step.StartedAt == "" {
 		step.StartedAt = now.UTC().Format(time.RFC3339Nano)
 	}
@@ -154,7 +153,7 @@ func startStepClock(step *w.Step, policy w.ExecutionPolicy, now time.Time) {
 }
 
 // runDeadline is the frozen absolute end of the run's dispatch window.
-func runDeadline(run w.Run) time.Time { return parseMoment(run.DeadlineAt) }
+func runDeadline(run domexec.Run) time.Time { return parseMoment(run.DeadlineAt) }
 
 func parseMoment(value string) time.Time {
 	if value == "" {

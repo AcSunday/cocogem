@@ -14,24 +14,29 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func seedMultiMemberRun(t *testing.T, db *store.Store, root string, targets []string, taskIntake bool) (w.Run, []w.Agent) {
+func seedMultiMemberRun(t *testing.T, db *store.Store, root string, targets []string, taskIntake bool) (domexec.Run, []domws.Agent) {
 	t.Helper()
-	ws := w.Workspace{ID: w.NewID(), Name: "a2a-project", Root: root, Revision: 1, ExecutionMode: w.ExecutionWorkspaceAutonomous}
-	members := []w.Agent{
-		{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: "协调者", Handle: "coord", Model: "default", Executor: "claude", Tools: w.StandardToolCatalog(), Revision: 1},
-		{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: "执行者", Handle: "exec", Model: "default", Executor: "claude", Tools: w.StandardToolCatalog(), Revision: 1},
-		{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: "质疑者", Handle: "rev", Model: "default", Executor: "claude", Tools: w.StandardToolCatalog(), Revision: 1},
+	ws := domws.Workspace{ID: domid.NewID(), Name: "a2a-project", Root: root, Revision: 1}
+	members := []domws.Agent{
+		{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: "协调者", Handle: "coord", Model: "default", Executor: "claude", Revision: 1},
+		{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: "执行者", Handle: "exec", Model: "default", Executor: "claude", Revision: 1},
+		{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: "质疑者", Handle: "rev", Model: "default", Executor: "claude", Revision: 1},
 	}
 	agentIDs := []string{members[0].ID, members[1].ID, members[2].ID}
-	th := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, AgentIDs: agentIDs, CoordinatorID: members[0].ID, Revision: 1, UpdatedAt: w.Now()}
-	in := w.RunInput{
+	th := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, AgentIDs: agentIDs, CoordinatorID: members[0].ID, Revision: 1, UpdatedAt: domid.Now()}
+	in := domexec.RunInput{
 		Message:       "修复边界空指针问题并验证",
 		ResearchScope: "given_sources",
 		Targets:       targets,
@@ -39,28 +44,28 @@ func seedMultiMemberRun(t *testing.T, db *store.Store, root string, targets []st
 	if len(in.Targets) == 0 {
 		in.Targets = []string{members[0].ID}
 	}
-	runID := w.NewID()
+	runID := domid.NewID()
 	steps, err := Plan(runID, in, members)
 	if err != nil {
 		t.Fatal(err)
 	}
-	userMessage := w.Message{
-		ID: w.NewID(), ThreadID: th.ID, RunID: runID, Role: "user",
-		Content: in.Message, Status: "completed", CreatedAt: w.Now(),
+	userMessage := domconv.Message{
+		ID: domid.NewID(), ThreadID: th.ID, RunID: runID, Role: "user",
+		Content: in.Message, Status: "completed", CreatedAt: domid.Now(),
 	}
-	run := w.Run{
+	run := domexec.Run{
 		ID:            runID,
 		WorkspaceID:   ws.ID,
 		Workspace:     ws,
 		ThreadID:      th.ID,
 		CoordinatorID: members[0].ID,
 		Status:        "queued",
-		CreatedAt:     w.Now(),
+		CreatedAt:     domid.Now(),
 		Agents:        members,
 		Input:         in,
-		Routing:       w.Routing{Decision: "discuss", Targets: slices.Clone(in.Targets)},
+		Routing:       domexec.Routing{Decision: "discuss", Targets: slices.Clone(in.Targets)},
 		TaskIntake:    taskIntake,
-		Delivery:      &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}},
+		Delivery:      &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}},
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
@@ -74,7 +79,7 @@ func seedMultiMemberRun(t *testing.T, db *store.Store, root string, targets []st
 		if err := tx.SaveThread(th); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(run, w.NewID(), "a2a-seed"); err != nil {
+		if err := tx.InsertRun(run, domid.NewID(), "a2a-seed"); err != nil {
 			return err
 		}
 		if err := tx.SaveMessage(userMessage); err != nil {
@@ -113,7 +118,7 @@ func TestSessionResumePreservesReviewerHandoffAcrossRounds(t *testing.T) {
 	run, members := seedMultiMemberRun(t, db, root, nil, false)
 	attachSessionTask(t, db, &run)
 	service := project.New(db)
-	if _, err := setGlobalMode(t, db, service, w.ExecutionWorkspaceAutonomous); err != nil {
+	if _, err := setGlobalMode(t, db, service, domperm.ExecutionWorkspaceAutonomous); err != nil {
 		t.Fatal(err)
 	}
 
@@ -215,7 +220,7 @@ func TestSingleTurnPromoteAndRelayA2AConvergesInOneRound(t *testing.T) {
 
 	run, members := seedMultiMemberRun(t, db, root, nil, true)
 	service := project.New(db)
-	if _, err := setGlobalMode(t, db, service, w.ExecutionWorkspaceAutonomous); err != nil {
+	if _, err := setGlobalMode(t, db, service, domperm.ExecutionWorkspaceAutonomous); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
@@ -337,7 +342,7 @@ func TestRelayA2APingPongWhenReviewerRequestsChanges(t *testing.T) {
 	run, members := seedMultiMemberRun(t, db, root, nil, false)
 	attachSessionTask(t, db, &run)
 	service := project.New(db)
-	if _, err := setGlobalMode(t, db, service, w.ExecutionWorkspaceAutonomous); err != nil {
+	if _, err := setGlobalMode(t, db, service, domperm.ExecutionWorkspaceAutonomous); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
@@ -442,7 +447,7 @@ func TestReviewerApprovalConvergesWithoutAnotherRound(t *testing.T) {
 	defer db.Close()
 	run, members := seedMultiMemberRun(t, db, root, nil, false)
 	service := project.New(db)
-	if _, err := setGlobalMode(t, db, service, w.ExecutionWorkspaceAutonomous); err != nil {
+	if _, err := setGlobalMode(t, db, service, domperm.ExecutionWorkspaceAutonomous); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
@@ -525,7 +530,7 @@ func TestReworkLimitStopsTheThirdRelayRound(t *testing.T) {
 	defer db.Close()
 	run, members := seedMultiMemberRun(t, db, root, nil, false)
 	service := project.New(db)
-	if _, err := setGlobalMode(t, db, service, w.ExecutionWorkspaceAutonomous); err != nil {
+	if _, err := setGlobalMode(t, db, service, domperm.ExecutionWorkspaceAutonomous); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
@@ -598,7 +603,7 @@ func TestReworkLimitStopsTheThirdRelayRound(t *testing.T) {
 	if !strings.Contains(thirdRejected, "rework limit reached (5/5") {
 		t.Fatalf("unexpected rejection reason: %q", thirdRejected)
 	}
-	if reviewerRounds.Load() != int32(w.DefaultBudgetPolicy().ReworkRounds) {
+	if reviewerRounds.Load() != int32(domtask.DefaultBudgetPolicy().ReworkRounds) {
 		_ = db.Read(t.Context(), func(tx *store.Tx) error {
 			steps, _ := tx.Steps(run.ID)
 			for _, step := range steps {
@@ -606,6 +611,6 @@ func TestReworkLimitStopsTheThirdRelayRound(t *testing.T) {
 			}
 			return nil
 		})
-		t.Fatalf("expected exactly %d reviewer rounds before the rework limit, got %d", w.DefaultBudgetPolicy().ReworkRounds, reviewerRounds.Load())
+		t.Fatalf("expected exactly %d reviewer rounds before the rework limit, got %d", domtask.DefaultBudgetPolicy().ReworkRounds, reviewerRounds.Load())
 	}
 }

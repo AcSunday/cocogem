@@ -1,11 +1,11 @@
 package project
 
 import (
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"strings"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestThreadSubmissionRevisesGoalAndAppliesInboxOnce(t *testing.T) {
@@ -25,7 +25,7 @@ func TestThreadSubmissionRevisesGoalAndAppliesInboxOnce(t *testing.T) {
 			return err
 		}
 		var reviseErr error
-		revised, reviseErr = service.EnsureThreadTask(tx, current, w.RunInput{Message: "实现兼容旧客户端的幂等创建"}, "new-message", "new-run")
+		revised, reviseErr = service.EnsureThreadTask(tx, current, domexec.RunInput{Message: "实现兼容旧客户端的幂等创建"}, "new-message", "new-run")
 		return reviseErr
 	}); err != nil {
 		t.Fatal(err)
@@ -36,8 +36,8 @@ func TestThreadSubmissionRevisesGoalAndAppliesInboxOnce(t *testing.T) {
 	if !strings.Contains(revised.Revision.Goal, "兼容旧客户端") || !strings.Contains(revised.Revision.Goal, "不能新增 Redis") {
 		t.Fatalf("new goal omitted current or steered requirements: %q", revised.Revision.Goal)
 	}
-	old, err := func() (w.TaskRevision, error) {
-		var revision w.TaskRevision
+	old, err := func() (domtask.TaskRevision, error) {
+		var revision domtask.TaskRevision
 		err := db.Read(t.Context(), func(tx *store.Tx) error {
 			var readErr error
 			revision, readErr = tx.TaskRevision(created.Task.ID, 1)
@@ -71,7 +71,7 @@ func TestFollowUpInboxIsNotSilentlyFoldedIntoCurrentGoal(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = service.EnsureThreadTask(tx, current, w.RunInput{Message: "完成当前幂等目标"}, "new-message", "new-run")
+		_, err = service.EnsureThreadTask(tx, current, domexec.RunInput{Message: "完成当前幂等目标"}, "new-message", "new-run")
 		return err
 	}); err != nil {
 		t.Fatal(err)

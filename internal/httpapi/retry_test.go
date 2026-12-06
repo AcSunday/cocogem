@@ -3,22 +3,24 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	"net/http"
+	"testing"
 )
 
-func seedRetrySource(t *testing.T, db *store.Store, status string) (w.Thread, w.Run) {
+func seedRetrySource(t *testing.T, db *store.Store, status string) (domconv.Thread, domexec.Run) {
 	t.Helper()
-	ws := w.Workspace{ID: w.NewID(), Name: "retry", Revision: 1}
-	thread := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, Title: "retry", Revision: 1, UpdatedAt: w.Now()}
-	agent := w.Agent{ID: w.NewID(), WorkspaceID: ws.ID, DisplayName: "重试成员", Handle: "retry-member", Model: "test", Tools: []string{"read_file", "publish_artifact"}, Revision: 1}
+	ws := domws.Workspace{ID: domid.NewID(), Name: "retry", Revision: 1}
+	thread := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, Title: "retry", Revision: 1, UpdatedAt: domid.Now()}
+	agent := domws.Agent{ID: domid.NewID(), WorkspaceID: ws.ID, DisplayName: "重试成员", Handle: "retry-member", Model: "test", Revision: 1}
 	thread.AgentIDs, thread.CoordinatorID = []string{agent.ID}, agent.ID
-	run := w.Run{ID: w.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: thread.ID, Status: status, CreatedAt: w.Now(), FinishedAt: w.Now(), Agents: []w.Agent{agent}, CoordinatorID: agent.ID, Input: w.RunInput{Message: "需要重试的任务", Targets: []string{agent.ID}, ResearchScope: "given_sources"}, Delivery: &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}}
+	run := domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: thread.ID, Status: status, CreatedAt: domid.Now(), FinishedAt: domid.Now(), Agents: []domws.Agent{agent}, CoordinatorID: agent.ID, Input: domexec.RunInput{Message: "需要重试的任务", Targets: []string{agent.ID}, ResearchScope: "given_sources"}, Delivery: &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}}
 	if status == "failed" {
 		run.Error = "protocol failure"
 	}
@@ -36,7 +38,7 @@ func seedRetrySource(t *testing.T, db *store.Store, status string) (w.Thread, w.
 		if err := tx.SaveThread(thread); err != nil {
 			return err
 		}
-		if err := tx.InsertRun(run, w.NewID(), "retry-"+run.ID); err != nil {
+		if err := tx.InsertRun(run, domid.NewID(), "retry-"+run.ID); err != nil {
 			return err
 		}
 		for _, step := range steps {
@@ -74,7 +76,7 @@ func TestRetryEndpointQueuesLinkedRunAndIsIdempotent(t *testing.T) {
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("retry status=%d body=%s", response.Code, response.Body.String())
 	}
-	var retried w.Run
+	var retried domexec.Run
 	if err := json.Unmarshal(response.Body.Bytes(), &retried); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +87,7 @@ func TestRetryEndpointQueuesLinkedRunAndIsIdempotent(t *testing.T) {
 	if again.Code != http.StatusAccepted {
 		t.Fatalf("repeated retry status=%d body=%s", again.Code, again.Body.String())
 	}
-	var duplicate w.Run
+	var duplicate domexec.Run
 	if err := json.Unmarshal(again.Body.Bytes(), &duplicate); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +142,7 @@ func TestRetryEndpointAcceptsExactFailedStepAndRequiresStableKey(t *testing.T) {
 	server.engine.Model = testutil.Model{}
 	server.engine.AllowedModels = []string{"test"}
 	_, source := seedRetrySource(t, db, "failed")
-	var failed w.Step
+	var failed domexec.Step
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		steps, err := tx.Steps(source.ID)
 		if err != nil {
@@ -163,7 +165,7 @@ func TestRetryEndpointAcceptsExactFailedStepAndRequiresStableKey(t *testing.T) {
 		t.Fatalf("retry failed: %d %s", response.Code, response.Body.String())
 	}
 	validateResponse(t, "/api/v1/runs/{id}/retry", "post", 202, response.Body.Bytes())
-	var retry w.Run
+	var retry domexec.Run
 	if err := json.Unmarshal(response.Body.Bytes(), &retry); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +175,7 @@ func TestRetryEndpointAcceptsExactFailedStepAndRequiresStableKey(t *testing.T) {
 	if got := apiCall(server, http.MethodPost, path, input, cookie, csrf, headers); got.Code != 202 {
 		t.Fatalf("retry replay failed: %s", got.Body.String())
 	}
-	if got := apiCall(server, http.MethodPost, path, RetryInput{StepID: w.NewID()}, cookie, csrf, headers); got.Code != 409 {
+	if got := apiCall(server, http.MethodPost, path, RetryInput{StepID: domid.NewID()}, cookie, csrf, headers); got.Code != 409 {
 		t.Fatal("reused a retry key for another step")
 	}
 }
@@ -183,7 +185,7 @@ func TestRetryEndpointRequiresStepIDAndAllowsSkippedRootStep(t *testing.T) {
 	server.engine.Model = testutil.Model{}
 	server.engine.AllowedModels = []string{"test"}
 	_, source := seedRetrySource(t, db, "canceled")
-	var skipped w.Step
+	var skipped domexec.Step
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		steps, err := tx.Steps(source.ID)
 		if err != nil {
@@ -204,7 +206,7 @@ func TestRetryEndpointRequiresStepIDAndAllowsSkippedRootStep(t *testing.T) {
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("skipped root retry status=%d body=%s", response.Code, response.Body.String())
 	}
-	var retried w.Run
+	var retried domexec.Run
 	if err := json.Unmarshal(response.Body.Bytes(), &retried); err != nil {
 		t.Fatal(err)
 	}

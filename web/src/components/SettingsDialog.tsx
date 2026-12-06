@@ -1841,12 +1841,6 @@ export function SnapshotDialog({
               : agent.model}
           </p>
           {agent.role_description && <p>{agent.role_description}</p>}
-          <p className={cx("muted")}>
-            {t(
-              `可用工具：${agent.tools?.length ?? 0} 项`,
-              `Available tools: ${agent.tools?.length ?? 0}`,
-            )}
-          </p>
         </section>
       ))}
       {run.skill_versions && (

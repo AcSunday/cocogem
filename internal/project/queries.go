@@ -2,13 +2,12 @@ package project
 
 import (
 	"context"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
-func (s *Service) Questions(ctx context.Context, taskID string) ([]w.Question, error) {
-	var items []w.Question
+func (s *Service) Questions(ctx context.Context, taskID string) ([]domtask.Question, error) {
+	var items []domtask.Question
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		items, err = tx.Questions(taskID)

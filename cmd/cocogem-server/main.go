@@ -17,15 +17,16 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/httpapi"
 	"github.com/AcSunday/cocogem/internal/nativecli"
 	"github.com/AcSunday/cocogem/internal/project"
 	"github.com/AcSunday/cocogem/internal/skill"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
 	builtinassets "github.com/AcSunday/cocogem/skills"
 )
 
@@ -165,7 +166,7 @@ func loadParallelRuns() (int, error) {
 func loadTransientRetryLimit() (int, error) {
 	value := strings.TrimSpace(os.Getenv("COCOGEM_TRANSIENT_RETRY_LIMIT"))
 	if value == "" {
-		return w.DefaultRuntimePolicy().TransientRetryLimit, nil
+		return domws.DefaultRuntimePolicy().TransientRetryLimit, nil
 	}
 	retries, err := strconv.Atoi(value)
 	if err != nil || retries < 0 || retries > 20 {
@@ -195,24 +196,24 @@ func loadHistoryLimits() (workflow.HistoryLimits, error) {
 	return limits, nil
 }
 
-func loadRuntimePolicy() (w.RuntimePolicy, workflow.Limits, workflow.HistoryLimits, error) {
+func loadRuntimePolicy() (domws.RuntimePolicy, workflow.Limits, workflow.HistoryLimits, error) {
 	limits, err := loadLimits()
 	if err != nil {
-		return w.RuntimePolicy{}, limits, workflow.HistoryLimits{}, err
+		return domws.RuntimePolicy{}, limits, workflow.HistoryLimits{}, err
 	}
 	parallelRuns, err := loadParallelRuns()
 	if err != nil {
-		return w.RuntimePolicy{}, limits, workflow.HistoryLimits{}, err
+		return domws.RuntimePolicy{}, limits, workflow.HistoryLimits{}, err
 	}
 	transientRetries, err := loadTransientRetryLimit()
 	if err != nil {
-		return w.RuntimePolicy{}, limits, workflow.HistoryLimits{}, err
+		return domws.RuntimePolicy{}, limits, workflow.HistoryLimits{}, err
 	}
 	historyLimits, err := loadHistoryLimits()
 	if err != nil {
-		return w.RuntimePolicy{}, limits, historyLimits, err
+		return domws.RuntimePolicy{}, limits, historyLimits, err
 	}
-	rp := w.RuntimePolicy{
+	rp := domws.RuntimePolicy{
 		MaxParallelRuns:             parallelRuns,
 		TransientRetryLimit:         transientRetries,
 		FirstResponseTimeoutSeconds: int(limits.FirstResponse.Seconds()),

@@ -3,13 +3,14 @@ package project
 import (
 	"context"
 	"errors"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"strings"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// SubmitInboxInput is one user steering operation, applied only at a declared boundary.
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 )
 
-// SubmitInboxInput is one user steering operation, applied only at a declared boundary.
 type SubmitInboxInput struct {
 	SourceMessageID   string `json:"source_message_id"`
 	ExpectedRevision  int    `json:"expected_revision"`
@@ -20,8 +21,8 @@ type SubmitInboxInput struct {
 }
 
 // SubmitInbox durably accepts input even while a native invocation cannot receive it.
-func (s *Service) SubmitInbox(ctx context.Context, taskID string, in SubmitInboxInput) (w.InboxItem, error) {
-	var item w.InboxItem
+func (s *Service) SubmitInbox(ctx context.Context, taskID string, in SubmitInboxInput) (domtask.InboxItem, error) {
+	var item domtask.InboxItem
 	if strings.TrimSpace(in.Body) == "" || len([]rune(in.Body)) > 16000 || in.SourceMessageID == "" || in.IdempotencyKey == "" {
 		return item, errorf("invalid_request", "inbox requires a body, source message and stable idempotency key")
 	}
@@ -56,8 +57,8 @@ func (s *Service) SubmitInbox(ctx context.Context, taskID string, in SubmitInbox
 			return errorf("revision_conflict", "inbox input targets an older task revision")
 		}
 		now := s.now()
-		item = w.InboxItem{
-			ID: w.NewID(), TaskID: taskID, SourceMessageID: in.SourceMessageID,
+		item = domtask.InboxItem{
+			ID: domid.NewID(), TaskID: taskID, SourceMessageID: in.SourceMessageID,
 			ExpectedRevision: in.ExpectedRevision, Kind: in.Kind, Body: in.Body,
 			ApplicationPolicy: in.ApplicationPolicy, Status: "pending", RunID: task.CurrentRunID,
 			IdempotencyKey: in.IdempotencyKey, RequestDigest: requestDigest, CreatedAt: now, UpdatedAt: now,
@@ -68,8 +69,8 @@ func (s *Service) SubmitInbox(ctx context.Context, taskID string, in SubmitInbox
 }
 
 // Inbox returns durable steering receipts, including items not yet applied by a runner.
-func (s *Service) Inbox(ctx context.Context, taskID string) ([]w.InboxItem, error) {
-	var items []w.InboxItem
+func (s *Service) Inbox(ctx context.Context, taskID string) ([]domtask.InboxItem, error) {
+	var items []domtask.InboxItem
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
 		if _, err := tx.Task(taskID); err != nil {
 			return err

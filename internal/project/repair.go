@@ -1,17 +1,18 @@
 package project
 
 import (
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// PrepareRepairStart binds an automatic run to a stable issue chain and charges
+	// only explicit repair retries against the fix-round policy. The caller commits
+	// a true limit result so the original queued run remains available after a
+	// versioned budget expansion.
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 )
 
-// PrepareRepairStart binds an automatic run to a stable issue chain and charges
-// only explicit repair retries against the fix-round policy. The caller commits
-// a true limit result so the original queued run remains available after a
-// versioned budget expansion.
-func (s *Service) PrepareRepairStart(tx *store.Tx, run *w.Run) (bool, error) {
+func (s *Service) PrepareRepairStart(tx *store.Tx, run *domexec.Run) (bool, error) {
 	if run.TaskID == "" || !run.AutomaticContinuation {
 		return false, nil
 	}
@@ -63,14 +64,14 @@ func (s *Service) PrepareRepairStart(tx *store.Tx, run *w.Run) (bool, error) {
 // wording, heartbeat events and summary-only artifact edits never enter this
 // digest. A retry carries forward the last proven digest so repeating the same
 // evidence remains a no-progress failure rather than looking new by object ID.
-func (s *Service) RecordRunProgress(tx *store.Tx, run *w.Run, status string) error {
+func (s *Service) RecordRunProgress(tx *store.Tx, run *domexec.Run, status string) error {
 	if run.TaskID == "" {
 		return nil
 	}
 	if run.BudgetIssueID == "" {
 		run.BudgetIssueID = run.ID
 	}
-	previous := w.Run{}
+	previous := domexec.Run{}
 	previousID := run.ContinuedFromRun
 	if previousID == "" {
 		previousID = run.Input.RetryOfRunID
@@ -144,7 +145,7 @@ func (s *Service) RecordRunProgress(tx *store.Tx, run *w.Run, status string) err
 	return nil
 }
 
-func substantiveProgress(tx *store.Tx, run w.Run) ([]string, error) {
+func substantiveProgress(tx *store.Tx, run domexec.Run) ([]string, error) {
 	tokens := []string{}
 	sources, err := tx.Sources(run.ThreadID)
 	if err != nil {
@@ -178,8 +179,8 @@ func substantiveProgress(tx *store.Tx, run w.Run) ([]string, error) {
 	}
 	for _, completion := range completions {
 		tokens = append(tokens, "completion:"+Digest(struct {
-			Subject string              `json:"subject"`
-			Results []w.CriterionResult `json:"results"`
+			Subject string                    `json:"subject"`
+			Results []domtask.CriterionResult `json:"results"`
 		}{completion.SubjectDigest, completion.Results}))
 	}
 	return tokens, nil

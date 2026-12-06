@@ -4,16 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func (s *Service) AskQuestion(ctx context.Context, taskID, blockingScope, body string, options []string, recommended string) (w.Question, error) {
-	var question w.Question
+func (s *Service) AskQuestion(ctx context.Context, taskID, blockingScope, body string, options []string, recommended string) (domtask.Question, error) {
+	var question domtask.Question
 	if strings.TrimSpace(body) == "" || !slices.Contains([]string{"task", "branch"}, blockingScope) {
 		return question, errorf("invalid_request", "question requires a body and task or branch blocking scope")
 	}
@@ -25,8 +28,8 @@ func (s *Service) AskQuestion(ctx context.Context, taskID, blockingScope, body s
 		if err != nil {
 			return err
 		}
-		question = w.Question{
-			ID: w.NewID(), TaskID: taskID, TaskRevision: task.CurrentRevision,
+		question = domtask.Question{
+			ID: domid.NewID(), TaskID: taskID, TaskRevision: task.CurrentRevision,
 			BlockingScope: blockingScope, Body: body, Options: nonNil(options), Recommended: recommended,
 			Status: "open", CreatedAt: s.now(),
 		}
@@ -49,8 +52,8 @@ func (s *Service) AskQuestion(ctx context.Context, taskID, blockingScope, body s
 	return question, err
 }
 
-func (s *Service) AnswerQuestion(ctx context.Context, taskID, questionID, answer, answerRef string, expectedRevision int) (w.Question, error) {
-	var question w.Question
+func (s *Service) AnswerQuestion(ctx context.Context, taskID, questionID, answer, answerRef string, expectedRevision int) (domtask.Question, error) {
+	var question domtask.Question
 	var outcomeErr error
 	if answer == "" || answerRef == "" {
 		return question, errorf("invalid_request", "answer and stable answer reference are required")
@@ -123,9 +126,9 @@ func validWakePredicate(predicate string) bool {
 	return false
 }
 
-func (s *Service) YieldRun(ctx context.Context, runID, predicate, cursor, source, eventID, satisfiedBy string) (w.Wakeup, w.Run, error) {
-	var wakeup w.Wakeup
-	var continuation w.Run
+func (s *Service) YieldRun(ctx context.Context, runID, predicate, cursor, source, eventID, satisfiedBy string) (domtask.Wakeup, domexec.Run, error) {
+	var wakeup domtask.Wakeup
+	var continuation domexec.Run
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
 		waitingReason := "external"
 		if source == "question" {
@@ -155,9 +158,9 @@ func (s *Service) YieldRun(ctx context.Context, runID, predicate, cursor, source
 // YieldForSubtasks suspends a parent task run after it returns normally from a
 // turn that created one or more delegated child tasks, and immediately queues
 // the parent continuation if all delegated children already settled.
-func (s *Service) YieldForSubtasks(ctx context.Context, runID string, childTaskIDs []string) (w.Wakeup, w.Run, error) {
-	var wakeup w.Wakeup
-	var continuation w.Run
+func (s *Service) YieldForSubtasks(ctx context.Context, runID string, childTaskIDs []string) (domtask.Wakeup, domexec.Run, error) {
+	var wakeup domtask.Wakeup
+	var continuation domexec.Run
 	normalized := normalizeChildTaskIDs(childTaskIDs)
 	if len(normalized) == 0 {
 		return wakeup, continuation, errorf("invalid_request", "subtask yield requires at least one child task")
@@ -185,8 +188,8 @@ func (s *Service) YieldForSubtasks(ctx context.Context, runID string, childTaskI
 	return wakeup, continuation, err
 }
 
-func (s *Service) yieldRunInTx(tx *store.Tx, runID, predicate, cursor, source, eventID, waitingReason, stepError string) (w.Wakeup, error) {
-	var wakeup w.Wakeup
+func (s *Service) yieldRunInTx(tx *store.Tx, runID, predicate, cursor, source, eventID, waitingReason, stepError string) (domtask.Wakeup, error) {
+	var wakeup domtask.Wakeup
 	run, err := tx.Run(runID)
 	if err != nil {
 		return wakeup, err
@@ -205,7 +208,7 @@ func (s *Service) yieldRunInTx(tx *store.Tx, runID, predicate, cursor, source, e
 	if err != nil {
 		return wakeup, err
 	}
-	running := []w.Step{}
+	running := []domexec.Step{}
 	for _, step := range steps {
 		if step.Status == "running" {
 			running = append(running, step)
@@ -258,8 +261,8 @@ func (s *Service) yieldRunInTx(tx *store.Tx, runID, predicate, cursor, source, e
 		}
 	}
 	task.WaitGeneration++
-	wakeup = w.Wakeup{
-		ID: w.NewID(), TaskID: task.ID, TaskRevision: task.CurrentRevision, WaitGeneration: task.WaitGeneration,
+	wakeup = domtask.Wakeup{
+		ID: domid.NewID(), TaskID: task.ID, TaskRevision: task.CurrentRevision, WaitGeneration: task.WaitGeneration,
 		Predicate: predicate, ObservationCursor: cursor, WakeSource: source, EventID: eventID,
 		YieldedRunID: run.ID, Status: "pending", CreatedAt: now, UpdatedAt: now,
 	}
@@ -269,6 +272,9 @@ func (s *Service) yieldRunInTx(tx *store.Tx, runID, predicate, cursor, source, e
 	run.Status = "yielded"
 	run.FinishedAt = now
 	if err := tx.SaveRun(run); err != nil {
+		return wakeup, err
+	}
+	if err := tx.TaskRunFinished(run); err != nil {
 		return wakeup, err
 	}
 	task.Status = "waiting"
@@ -293,8 +299,8 @@ func (s *Service) yieldRunInTx(tx *store.Tx, runID, predicate, cursor, source, e
 
 // OnChildTaskSettled evaluates any pending subtask convergence barrier on the
 // child task's parent and wakes the parent once all delegated children settle.
-func (s *Service) OnChildTaskSettled(ctx context.Context, childTaskID, satisfiedBy string) (w.Run, error) {
-	var continuation w.Run
+func (s *Service) OnChildTaskSettled(ctx context.Context, childTaskID, satisfiedBy string) (domexec.Run, error) {
+	var continuation domexec.Run
 	if childTaskID == "" {
 		return continuation, nil
 	}
@@ -306,8 +312,8 @@ func (s *Service) OnChildTaskSettled(ctx context.Context, childTaskID, satisfied
 	return continuation, err
 }
 
-func (s *Service) onChildTaskSettledInTx(tx *store.Tx, childTaskID, satisfiedBy string) (w.Run, error) {
-	var continuation w.Run
+func (s *Service) onChildTaskSettledInTx(tx *store.Tx, childTaskID, satisfiedBy string) (domexec.Run, error) {
+	var continuation domexec.Run
 	child, err := tx.Task(childTaskID)
 	if errors.Is(err, store.ErrNotFound) || err != nil || child.ParentID == "" {
 		return continuation, err
@@ -395,13 +401,13 @@ func isChildTaskSettled(tx *store.Tx, childID string) (bool, error) {
 	return last == "succeeded" || last == "failed" || last == "canceled", nil
 }
 
-func (s *Service) WakeTask(ctx context.Context, source, eventID, satisfiedBy string) (w.Run, error) {
-	var continuation w.Run
+func (s *Service) WakeTask(ctx context.Context, source, eventID, satisfiedBy string) (domexec.Run, error) {
+	var continuation domexec.Run
 	if source == "" || eventID == "" || satisfiedBy == "" {
 		return continuation, errorf("invalid_request", "wake event requires source, event ID and observation")
 	}
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
-		if err := tx.SaveWakeEvent(w.WakeEvent{WakeSource: source, EventID: eventID, SatisfiedBy: satisfiedBy, ObservedAt: s.now()}); err != nil {
+		if err := tx.SaveWakeEvent(domtask.WakeEvent{WakeSource: source, EventID: eventID, SatisfiedBy: satisfiedBy, ObservedAt: s.now()}); err != nil {
 			return err
 		}
 		observed, err := tx.WakeEvent(source, eventID)
@@ -431,10 +437,10 @@ func (s *Service) WakeTask(ctx context.Context, source, eventID, satisfiedBy str
 
 // WakeDue scans durable predicates after restart; no in-memory timer is source
 // of truth. Arbitrary model-written expressions are never evaluated here.
-func (s *Service) WakeDue(ctx context.Context, now string) ([]w.Run, error) {
-	continuations := []w.Run{}
-	pending, err := func() ([]w.Wakeup, error) {
-		var values []w.Wakeup
+func (s *Service) WakeDue(ctx context.Context, now string) ([]domexec.Run, error) {
+	continuations := []domexec.Run{}
+	pending, err := func() ([]domtask.Wakeup, error) {
+		var values []domtask.Wakeup
 		err := s.store.Read(ctx, func(tx *store.Tx) error {
 			var err error
 			values, err = tx.PendingWakeups()
@@ -456,7 +462,7 @@ func (s *Service) WakeDue(ctx context.Context, now string) ([]w.Run, error) {
 		if err != nil || currentErr != nil || at.After(current) {
 			continue
 		}
-		var continuation w.Run
+		var continuation domexec.Run
 		err = s.store.Write(ctx, func(tx *store.Tx) error {
 			current, err := tx.Wakeup(wakeup.ID)
 			if err != nil {
@@ -480,8 +486,8 @@ func (s *Service) WakeDue(ctx context.Context, now string) ([]w.Run, error) {
 	return continuations, errors.Join(errs...)
 }
 
-func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *w.Wakeup, satisfiedBy string) (w.Run, error) {
-	var continuation w.Run
+func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *domtask.Wakeup, satisfiedBy string) (domexec.Run, error) {
+	var continuation domexec.Run
 	task, err := tx.Task(wakeup.TaskID)
 	if err != nil {
 		return continuation, err
@@ -512,7 +518,7 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *w.Wakeup, satisfiedBy stri
 	if previous.TaskID != task.ID || previous.Status != "yielded" {
 		return continuation, errorf("conflict", "wakeup is not bound to its yielded task run")
 	}
-	member := w.Agent{}
+	member := domws.Agent{}
 	for _, candidate := range previous.Agents {
 		if candidate.ID == task.OwnerMemberID {
 			member = candidate
@@ -523,7 +529,7 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *w.Wakeup, satisfiedBy stri
 	}
 	now := s.now()
 	continuation = previous
-	continuation.ID = w.NewID()
+	continuation.ID = domid.NewID()
 	continuation.Status = "queued"
 	continuation.TaskRevision = task.CurrentRevision
 	continuation.Input.RetryOfRunID = ""
@@ -531,7 +537,7 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *w.Wakeup, satisfiedBy stri
 	if previous.Input.RetryOfRunID != "" || previous.RetryOfStepID != "" {
 		continuation.BudgetIssueID = ""
 	}
-	continuation.Routing = w.Routing{
+	continuation.Routing = domexec.Routing{
 		Decision:    "discuss",
 		Targets:     []string{member.ID},
 		Explanation: "交给任务负责人继续推进",
@@ -544,7 +550,7 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *w.Wakeup, satisfiedBy stri
 	continuation.PolicyAdoptedAt = ""
 	continuation.Error = ""
 	continuation.FailureKind = ""
-	continuation.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
+	continuation.Delivery = &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}
 	continuation.StructuredDelivery = nil
 	continuation.ContinuedFromRun = previous.ID
 	continuation.ExecutionRef = ""
@@ -560,12 +566,12 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *w.Wakeup, satisfiedBy stri
 	continuation.RecoveryNote = ""
 	if len(previous.Agents) > 1 {
 		agents := slices.Clone(previous.Agents)
-		if !slices.ContainsFunc(agents, func(a w.Agent) bool { return a.ID == member.ID }) {
+		if !slices.ContainsFunc(agents, func(a domws.Agent) bool { return a.ID == member.ID }) {
 			agents = append(agents, member)
 		}
 		continuation.Agents = agents
 	} else {
-		continuation.Agents = []w.Agent{member}
+		continuation.Agents = []domws.Agent{member}
 	}
 	continuation.CoordinatorID = member.ID
 	if err := s.EnsureRunAuthorization(tx, &continuation, "wakeup:"+wakeup.ID); err != nil {
@@ -582,7 +588,7 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *w.Wakeup, satisfiedBy stri
 	continuation.ContextRef = manifest.ID
 	continuation.InputDigest = ContextInputDigest(taskView, manifest, "wakeup:"+wakeup.ID, continuation.Input)
 	budgetExhausted := false
-	if err := tx.ReserveTaskRun(&continuation); errors.Is(err, w.ErrBudgetExhausted) {
+	if err := tx.ReserveTaskRun(&continuation); errors.Is(err, domid.ErrBudgetExhausted) {
 		// The answer remains authoritative. Keep an unreserved continuation queued
 		// so expanding the existing account resumes it instead of losing the answer.
 		budgetExhausted = true
@@ -592,8 +598,8 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *w.Wakeup, satisfiedBy stri
 	if err := tx.InsertRun(continuation, "wakeup:"+wakeup.ID, Digest(*wakeup)); err != nil {
 		return continuation, err
 	}
-	if err := tx.SaveStep(w.Step{
-		ID: w.NewID(), RunID: continuation.ID, AgentID: member.ID, AgentName: member.DisplayName,
+	if err := tx.SaveStep(domexec.Step{
+		ID: domid.NewID(), RunID: continuation.ID, AgentID: member.ID, AgentName: member.DisplayName,
 		Role: "responder", Instruction: "continue from the durable work record after predicate: " + wakeup.Predicate,
 		Status: "pending",
 	}); err != nil {

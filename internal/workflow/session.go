@@ -7,23 +7,26 @@ import (
 	"strings"
 
 	"github.com/AcSunday/cocogem/internal/agent"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 type sessionInput struct {
-	run        w.Run
-	step       w.Step
-	member     w.Agent
+	run        domexec.Run
+	step       domexec.Step
+	member     domws.Agent
 	adapter    agent.AdapterInfo
 	connection agent.ConnectionInfo
-	attempt    w.Attempt
-	sources    []w.Source
+	attempt    domexec.Attempt
+	sources    []domconv.Source
 }
 
-func prepareExecutionSession(tx *store.Tx, in sessionInput) (w.ExecutionSession, error) {
+func prepareExecutionSession(tx *store.Tx, in sessionInput) (domexec.ExecutionSession, error) {
 	if in.run.TaskID == "" && in.run.ThreadID == "" {
-		return w.ExecutionSession{}, nil
+		return domexec.ExecutionSession{}, nil
 	}
 	// Visibility is bound to the global permission epoch frozen on this Run.
 	// Retired workspace grants are history: their epoch must not keep an old
@@ -33,7 +36,7 @@ func prepareExecutionSession(tx *store.Tx, in sessionInput) (w.ExecutionSession,
 	for _, source := range in.sources {
 		digest, err := sourceDigest(tx, source)
 		if err != nil {
-			return w.ExecutionSession{}, err
+			return domexec.ExecutionSession{}, err
 		}
 		exposed = append(exposed, "source_id:"+source.ID+":"+digest)
 	}
@@ -50,7 +53,7 @@ func prepareExecutionSession(tx *store.Tx, in sessionInput) (w.ExecutionSession,
 	if in.run.ContextRef != "" {
 		manifest, err := tx.ContextManifest(in.run.ContextRef)
 		if err != nil {
-			return w.ExecutionSession{}, err
+			return domexec.ExecutionSession{}, err
 		}
 		contextProtocol = "contextplan/v1;fresh-full-input"
 		exposed = append(exposed, "context:"+manifest.ID+":"+manifest.ScopeDigest)
@@ -59,7 +62,7 @@ func prepareExecutionSession(tx *store.Tx, in sessionInput) (w.ExecutionSession,
 		}
 		appended, err := tx.ContextScopeEntries(manifest.ID)
 		if err != nil {
-			return w.ExecutionSession{}, err
+			return domexec.ExecutionSession{}, err
 		}
 		for _, item := range appended {
 			exposed = append(exposed, item.Ref+":"+item.Digest)
@@ -118,22 +121,22 @@ func prepareExecutionSession(tx *store.Tx, in sessionInput) (w.ExecutionSession,
 	}
 	encoded, err := json.Marshal(fingerprintInput)
 	if err != nil {
-		return w.ExecutionSession{}, err
+		return domexec.ExecutionSession{}, err
 	}
 	fingerprint := contentDigest(string(encoded))
 	contextEpoch := 1
 	existing, err := tx.Sessions(sessionScope(in.run))
 	if err != nil {
-		return w.ExecutionSession{}, err
+		return domexec.ExecutionSession{}, err
 	}
 	for _, session := range existing {
 		if session.MemberID == in.member.ID {
 			contextEpoch = max(contextEpoch, session.ContextEpoch+1)
 		}
 	}
-	now := w.Now()
-	prepared := w.ExecutionSession{
-		ID: w.NewID(), ThreadID: in.run.ThreadID, TaskID: in.run.TaskID, MemberID: in.member.ID, Role: in.step.Role,
+	now := domid.Now()
+	prepared := domexec.ExecutionSession{
+		ID: domid.NewID(), ThreadID: in.run.ThreadID, TaskID: in.run.TaskID, MemberID: in.member.ID, Role: in.step.Role,
 		WorkRoot:        in.run.ProjectRoot(),
 		ExecutionBranch: in.run.ExecutionRef, Fingerprint: fingerprint,
 		ContextEpoch: contextEpoch, VisibilityEpoch: visibilityEpoch,
@@ -175,12 +178,12 @@ func prepareExecutionSession(tx *store.Tx, in sessionInput) (w.ExecutionSession,
 	return prepared, nil
 }
 
-func sessionReuseEligible(session w.ExecutionSession, fingerprint string, visibilityEpoch int) bool {
+func sessionReuseEligible(session domexec.ExecutionSession, fingerprint string, visibilityEpoch int) bool {
 	acknowledged := session.Acknowledgement == "fresh_acknowledged" || session.Acknowledgement == "resume_acknowledged"
 	return session.Status == "active" && acknowledged && session.Fingerprint == fingerprint && session.VisibilityEpoch == visibilityEpoch
 }
 
-func updateNativeSession(tx *store.Tx, attempt w.Attempt, nativeSessionID string) error {
+func updateNativeSession(tx *store.Tx, attempt domexec.Attempt, nativeSessionID string) error {
 	if attempt.ExecutionSessionRef == "" {
 		return nil
 	}
@@ -205,13 +208,13 @@ func updateNativeSession(tx *store.Tx, attempt w.Attempt, nativeSessionID string
 	if session.Status == "active" {
 		session.AcknowledgedExposedRefs = slices.Clone(session.ExposedRefs)
 	}
-	session.UpdatedAt = w.Now()
+	session.UpdatedAt = domid.Now()
 	return tx.SaveSession(session)
 }
 
 // sessionScope is the owning scope of a managed native session: the durable task
 // when present, else the conversation.
-func sessionScope(run w.Run) string {
+func sessionScope(run domexec.Run) string {
 	if run.TaskID != "" {
 		return run.TaskID
 	}
@@ -238,6 +241,6 @@ func sealExecutionSession(tx *store.Tx, sessionID string) error {
 	}
 	session.Status = "sealed"
 	session.Acknowledgement = "sealed"
-	session.UpdatedAt = w.Now()
+	session.UpdatedAt = domid.Now()
 	return tx.SaveSession(session)
 }

@@ -8,11 +8,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 type taskPromotionInput struct {
@@ -21,7 +22,7 @@ type taskPromotionInput struct {
 	EvidenceQuote string `json:"evidence_quote"`
 }
 
-func taskIntakeTools(run w.Run) []model.Tool {
+func taskIntakeTools(run domexec.Run) []model.Tool {
 	if !run.TaskIntake || run.TaskID != "" {
 		return nil
 	}
@@ -31,7 +32,7 @@ func taskIntakeTools(run w.Run) []model.Tool {
 	return []model.Tool{{Name: "promote_to_task", Description: "Record a durable, user-requested objective in this conversation before executing deliverable work. Use for implementation/testing, producing a requested file or report, multiple dependent deliverables, or ongoing work. Simple explanations, quick comparisons, single lookups, hypothetical or negated requests stay as chat. Naming a member, choosing a workflow or using a tool alone is not a task. Quote an exact unquoted instruction from the current user message; resolve short acceptances using the visible conversation and preserve its constraints. The host binds the message, conversation, permissions and task identity. After acceptance, finish this invocation immediately; a fresh execution step continues the same conversation.", Schema: map[string]any{"type": "object", "properties": map[string]any{"title": text(150), "goal": text(16000), "evidence_quote": text(16000)}, "required": []string{"title", "goal", "evidence_quote"}, "additionalProperties": false}}}
 }
 
-func (e *Engine) promoteTask(ctx context.Context, run w.Run, sender w.Step, raw json.RawMessage) (string, error) {
+func (e *Engine) promoteTask(ctx context.Context, run domexec.Run, sender domexec.Step, raw json.RawMessage) (string, error) {
 	var in taskPromotionInput
 	if err := tools.Decode(raw, &in); err != nil {
 		return "", err
@@ -46,11 +47,11 @@ func (e *Engine) promoteTask(ctx context.Context, run w.Run, sender w.Step, raw 
 			return err
 		}
 		if current.Status != "running" || !current.TaskIntake {
-			return w.ErrConflict
+			return domid.ErrConflict
 		}
 		if current.TaskID != "" {
 			if current.TaskPromotionDigest != project.Digest(in) || current.TaskPromotionStepID != sender.ID {
-				return w.ErrConflict
+				return domid.ErrConflict
 			}
 			taskID = current.TaskID
 			return nil
@@ -62,9 +63,9 @@ func (e *Engine) promoteTask(ctx context.Context, run w.Run, sender w.Step, raw 
 		if err != nil {
 			return err
 		}
-		index := slices.IndexFunc(steps, func(s w.Step) bool { return s.ID == sender.ID && s.Status == "running" })
+		index := slices.IndexFunc(steps, func(s domexec.Step) bool { return s.ID == sender.ID && s.Status == "running" })
 		if index < 0 {
-			return w.ErrConflict
+			return domid.ErrConflict
 		}
 		origin := steps[index]
 		th, err := tx.Thread(current.ThreadID)
@@ -72,7 +73,7 @@ func (e *Engine) promoteTask(ctx context.Context, run w.Run, sender w.Step, raw 
 			return err
 		}
 		if th.TaskID != "" {
-			return w.ErrConflict
+			return domid.ErrConflict
 		}
 		messages, err := tx.MessagesMetadata(th.ID)
 		if err != nil {
@@ -152,7 +153,7 @@ func (e *Engine) promoteTask(ctx context.Context, run w.Run, sender w.Step, raw 
 			return err
 		}
 		next := origin
-		next.ID, next.Status, next.Kind, next.FromStepID = w.NewID(), "pending", "continuation", origin.ID
+		next.ID, next.Status, next.Kind, next.FromStepID = domid.NewID(), "pending", "continuation", origin.ID
 		next.DependsOn = []string{origin.ID}
 		next.Instruction = "Continue the accepted durable objective with its frozen task context. " + origin.Instruction
 		for _, step := range steps {

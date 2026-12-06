@@ -9,33 +9,37 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/execution"
 	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// stepPreparation is the committed input of one attempt. A stopped preparation
+	// has already persisted its terminal or blocked state and must not launch a CLI.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// stepPreparation is the committed input of one attempt. A stopped preparation
-// has already persisted its terminal or blocked state and must not launch a CLI.
 type stepPreparation struct {
-	step           w.Step
-	agent          w.Agent
+	step           domexec.Step
+	agent          domws.Agent
 	allowed        []string
 	required       string
-	message        w.Message
+	message        domconv.Message
 	messageSeq     int
-	attempt        w.Attempt
+	attempt        domexec.Attempt
 	handoff        Handoff
 	scope          *readScope
 	stepDeadline   time.Time
-	previousDraft  *w.Artifact
+	previousDraft  *domconv.Artifact
 	retiredSession string
 	adapter        agent.AdapterInfo
 	connection     agent.ConnectionInfo
 	// verifyDir is the independent reviewer sandbox derived before dispatch. It
 	// is destroyed after settlement and the author candidate must be unchanged.
-	verifyDir *w.WorkspaceExecution
+	verifyDir *domexec.WorkspaceExecution
 	workRoot  string
 	stopped   bool
 }
@@ -48,7 +52,7 @@ func isIndependentReviewRole(role string) bool {
 
 // isIndependentReview reports whether this step must run in its own sandbox and
 // a fresh native session, never inside the author's candidate.
-func isIndependentReview(step w.Step) bool {
+func isIndependentReview(step domexec.Step) bool {
 	return isIndependentReviewRole(step.Role)
 }
 
@@ -57,7 +61,7 @@ func isIndependentReview(step w.Step) bool {
 // When a non-git root exceeds isolated copy limits, it reports sandboxSkipped=true
 // so the caller atomically degrades the step to read-only before computing allowed
 // tools, InputPlanDigest, and step_started.
-func (e *Engine) prepareReviewSandbox(ctx context.Context, run w.Run, step w.Step) (*w.WorkspaceExecution, bool, error) {
+func (e *Engine) prepareReviewSandbox(ctx context.Context, run domexec.Run, step domexec.Step) (*domexec.WorkspaceExecution, bool, error) {
 	if e.Executions == nil || !isIndependentReview(step) {
 		return nil, false, nil
 	}
@@ -83,8 +87,8 @@ func (e *Engine) prepareReviewSandbox(ctx context.Context, run w.Run, step w.Ste
 	return nil, false, nil
 }
 
-func (e *Engine) prepareStepAttempt(ctx context.Context, run w.Run, step w.Step, history, all []w.Message, sourceSnapshot []w.Source) stepPreparation {
-	memberIndex := slices.IndexFunc(run.Agents, func(a w.Agent) bool { return a.ID == step.AgentID })
+func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step domexec.Step, history, all []domconv.Message, sourceSnapshot []domconv.Source) stepPreparation {
+	memberIndex := slices.IndexFunc(run.Agents, func(a domws.Agent) bool { return a.ID == step.AgentID })
 	if memberIndex < 0 {
 		step.Status, step.Error = "failed", "member is outside this run roster"
 		step.FailureKind = failureUnknown
@@ -117,7 +121,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run w.Run, step w.Step,
 	// Materialize the reviewer's independent sandbox before computing allowed
 	// tools, InputPlanDigest, and step_started so any oversized non-git read-only
 	// degradation is reflected consistently across prompt, policy, and events.
-	var verifyDir *w.WorkspaceExecution
+	var verifyDir *domexec.WorkspaceExecution
 	var sandboxSkipped bool
 	var sandboxErr error
 	if a.Executor == "" || e.Adapters == nil || adapter.Supported {
@@ -132,13 +136,13 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run w.Run, step w.Step,
 		}
 		cleanCtx, stopClean := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer stopClean()
-		if cleanErr := e.Executions.RemoveDirectories(cleanCtx, []w.WorkspaceExecution{*verifyDir}); cleanErr != nil {
+		if cleanErr := e.Executions.RemoveDirectories(cleanCtx, []domexec.WorkspaceExecution{*verifyDir}); cleanErr != nil {
 			e.report(cleanErr)
 		}
 		verifyDir = nil
 	}
 	if sandboxErr != nil {
-		now := w.Now()
+		now := domid.Now()
 		step.Status = "failed"
 		step.FailureKind = failureUnknown
 		step.Error = sandboxErr.Error()
@@ -148,8 +152,8 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run w.Run, step w.Step,
 				return err
 			}
 			number := len(existing) + 1
-			failedAttempt := w.Attempt{
-				ID: w.NewID(), RunID: run.ID, StepID: step.ID, Number: number,
+			failedAttempt := domexec.Attempt{
+				ID: domid.NewID(), RunID: run.ID, StepID: step.ID, Number: number,
 				Status: "failed", FailureKind: failureUnknown, Error: sandboxErr.Error(),
 				Reason: "initial", StartedAt: now, LastProgress: now, FinishedAt: now,
 				Executor: a.Executor, Model: a.Model, ResolvedModel: connection.ResolvedModel,
@@ -178,14 +182,14 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run w.Run, step w.Step,
 	}
 	allowed := e.allowedTools(run, a, step)
 	required := ""
-	message := w.Message{ID: w.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: step.ID, AgentID: a.ID, AgentName: a.DisplayName, Role: "assistant", Status: "processing", ContentFormat: w.ContentFormatChunksV1, CreatedAt: w.Now()}
+	message := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: step.ID, AgentID: a.ID, AgentName: a.DisplayName, Role: "assistant", Status: "processing", ContentFormat: domid.ContentFormatChunksV1, CreatedAt: domid.Now()}
 	messageSeq := 0
 	step.Status = "running"
 	var handoff Handoff
-	var attempt w.Attempt
+	var attempt domexec.Attempt
 	var scope *readScope
 	var stepDeadline time.Time
-	var previousDraft *w.Artifact
+	var previousDraft *domconv.Artifact
 	var retiredSession string
 	err := e.Store.Write(ctx, func(tx *store.Tx) error {
 		current, err := tx.Run(run.ID)
@@ -238,7 +242,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run w.Run, step w.Step,
 		if reason == autoRetryReason {
 			previous, findErr := tx.LatestStepMessage(run.ID, step.ID)
 			switch {
-			case findErr == nil && previous.Status != "completed" && previous.Status != "canceled" && previous.ContentFormat == w.ContentFormatChunksV1:
+			case findErr == nil && previous.Status != "completed" && previous.Status != "canceled" && previous.ContentFormat == domid.ContentFormatChunksV1:
 				seq, seqErr := tx.MessageLastChunkSeq(previous.ID)
 				if seqErr != nil {
 					return seqErr
@@ -257,13 +261,13 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run w.Run, step w.Step,
 			connectionChange = connectionChanged(existing[i], connection, connectionKnown)
 			break
 		}
-		policy := w.ExecutionPolicy{}
+		policy := domexec.ExecutionPolicy{}
 		if run.ExecutionPolicy != nil {
 			policy = *run.ExecutionPolicy
 		}
 		dispatchNow := time.Now()
 		deadline, alreadyExpired := applyStepDeadline(&step, existing, policy, dispatchNow)
-		attempt = w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: step.ID, Number: number, Status: "running", Reason: reason, Recovery: recovery, RecoveredFrom: recoveredFrom, SourceIDs: sourceIDs(sourceSnapshot), StartedAt: dispatchNow.UTC().Format(time.RFC3339Nano), LastProgress: dispatchNow.UTC().Format(time.RFC3339Nano), Executor: a.Executor, Model: a.Model, ResolvedModel: connection.ResolvedModel, ConnectionID: connection.Identity, Adapter: adapter.Adapter, CLIVersion: adapter.Version, CLIProgram: adapter.Program, CLIIdentity: adapter.Identity, SessionMode: "fresh"}
+		attempt = domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: step.ID, Number: number, Status: "running", Reason: reason, Recovery: recovery, RecoveredFrom: recoveredFrom, SourceIDs: sourceIDs(sourceSnapshot), StartedAt: dispatchNow.UTC().Format(time.RFC3339Nano), LastProgress: dispatchNow.UTC().Format(time.RFC3339Nano), Executor: a.Executor, Model: a.Model, ResolvedModel: connection.ResolvedModel, ConnectionID: connection.Identity, Adapter: adapter.Adapter, CLIVersion: adapter.Version, CLIProgram: adapter.Program, CLIIdentity: adapter.Identity, SessionMode: "fresh"}
 		// The message belongs to this exact attempt, so a retry cannot make the
 		// UI attribute it to a newer attempt's model.
 		message.AttemptID, message.Model, message.ResolvedModel = attempt.ID, attempt.Model, attempt.ResolvedModel
@@ -291,7 +295,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run w.Run, step w.Step,
 			if strings.HasPrefix(attempt.Error, connectionBlockedPrefix) || strings.HasPrefix(attempt.Error, connectionChangedPrefix) {
 				attempt.FailureKind = "connection_blocked"
 			}
-			attempt.FinishedAt = w.Now()
+			attempt.FinishedAt = domid.Now()
 			step.Error = attempt.Error
 			step.FailureKind = attempt.FailureKind
 			step.AttemptCount = number
@@ -340,7 +344,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run w.Run, step w.Step,
 			attempt.Status = "failed"
 			attempt.FailureKind = failureStepTimeout
 			attempt.Error = "step_timeout: the frozen step deadline elapsed before dispatch"
-			attempt.FinishedAt = w.Now()
+			attempt.FinishedAt = domid.Now()
 			step.Status = "failed"
 			step.FailureKind = failureStepTimeout
 			step.Error = attempt.Error

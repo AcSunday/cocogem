@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"io"
 	"net/url"
 	"os"
@@ -12,11 +13,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// nativeEventLimit bounds the persisted UI event; the full bounded native
+	// observation lives in the captured source and is read through read_source.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 )
 
-// nativeEventLimit bounds the persisted UI event; the full bounded native
-// observation lives in the captured source and is read through read_source.
 const nativeEventLimit = 64 << 10
 const nativeWebLimitation = "原生联网工具返回的是 CLI 处理后的观察或摘要，可能不是原始网页全文。"
 
@@ -123,9 +125,9 @@ func nativeReadMetadata(data map[string]any) (nativeReadFile, bool) {
 // Failed results and blank web/search observations never become evidence. A
 // blank Read is kept only when the CLI's own file metadata proves the file
 // exists (an empty file), which is not the same as a blank web page.
-func nativeSource(run w.Run, data map[string]any) (w.Source, bool) {
+func nativeSource(run domexec.Run, data map[string]any) (domconv.Source, bool) {
 	if stringValue(data["status"]) != "ok" {
-		return w.Source{}, false
+		return domconv.Source{}, false
 	}
 	output := stringValue(data["output"])
 	var input struct {
@@ -145,9 +147,9 @@ func nativeSource(run w.Run, data map[string]any) (w.Source, bool) {
 		output = *fileMeta.Content
 	}
 	if strings.TrimSpace(output) == "" && !(name == "Read" && fileKnown) {
-		return w.Source{}, false
+		return domconv.Source{}, false
 	}
-	source := w.Source{Content: output, CapturedAt: w.Now()}
+	source := domconv.Source{Content: output, CapturedAt: domid.Now()}
 	switch name {
 	case "Read":
 		source.Kind = "native_file"
@@ -183,7 +185,7 @@ func nativeSource(run w.Run, data map[string]any) (w.Source, bool) {
 		source.Path = nativePath(run.ProjectRoot(), input.Path)
 		source.Title = "Glob: " + input.Pattern
 	default:
-		return w.Source{}, false
+		return domconv.Source{}, false
 	}
 	source.Title = boundedField(strings.TrimSpace(source.Title), 300)
 	source.Truncated, _ = data["truncated"].(bool)
@@ -240,7 +242,7 @@ func nativePath(root, path string) string {
 // file-editing tool completes successfully inside the run's project root. Only
 // files that exist strictly inside the project root (verified via os.OpenRoot)
 // produce a diff source; failed calls and outside paths are ignored.
-func nativeDiffSources(run w.Run, data map[string]any) []w.Source {
+func nativeDiffSources(run domexec.Run, data map[string]any) []domconv.Source {
 	if stringValue(data["status"]) != "ok" {
 		return nil
 	}
@@ -280,9 +282,9 @@ func nativeDiffSources(run w.Run, data map[string]any) []w.Source {
 	if len(output) > nativeEventLimit {
 		output, truncated = trimRunes(output, nativeEventLimit)
 	}
-	now := w.Now()
+	now := domid.Now()
 	seen := map[string]bool{}
-	sources := make([]w.Source, 0, len(rawPaths))
+	sources := make([]domconv.Source, 0, len(rawPaths))
 	for _, rawPath := range rawPaths {
 		rel := nativePath(rootPath, rawPath)
 		if rel == "" || rel == "." || filepath.IsAbs(rel) || !filepath.IsLocal(filepath.FromSlash(rel)) || seen[rel] {
@@ -308,7 +310,7 @@ func nativeDiffSources(run w.Run, data map[string]any) []w.Source {
 		if strings.TrimSpace(content) == "" {
 			content = "updated " + rel
 		}
-		sources = append(sources, w.Source{
+		sources = append(sources, domconv.Source{
 			Kind:       "diff",
 			Title:      boundedField(rel, 300),
 			Path:       rel,
@@ -335,11 +337,11 @@ func urlHost(raw string) string {
 // ensureNativeObservationDisclosure adds one explicit limitation when a
 // deliverable cites a native web observation, so an artifact cannot present it
 // as raw page text.
-func ensureNativeObservationDisclosure(artifact *w.Artifact, sources []w.Source) {
+func ensureNativeObservationDisclosure(artifact *domconv.Artifact, sources []domconv.Source) {
 	if artifact == nil {
 		return
 	}
-	byID := map[string]w.Source{}
+	byID := map[string]domconv.Source{}
 	for _, source := range sources {
 		byID[source.ID] = source
 	}

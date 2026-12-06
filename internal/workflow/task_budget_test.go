@@ -5,21 +5,24 @@ import (
 	"path/filepath"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func seedTaskRun(t *testing.T) (*store.Store, project.TaskView, w.Run) {
+func seedTaskRun(t *testing.T) (*store.Store, project.TaskView, domexec.Run) {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	ws := w.Workspace{ID: "budget-ws", Name: "预算", Revision: 1}
-	th := w.Thread{ID: "budget-thread", WorkspaceID: ws.ID, Revision: 1, UpdatedAt: w.Now()}
+	ws := domws.Workspace{ID: "budget-ws", Name: "预算", Revision: 1}
+	th := domconv.Thread{ID: "budget-thread", WorkspaceID: ws.ID, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -34,11 +37,11 @@ func seedTaskRun(t *testing.T) (*store.Store, project.TaskView, w.Run) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := w.Run{
+	run := domexec.Run{
 		ID: "budget-run", WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID,
-		TaskID: created.Task.ID, TaskRevision: 1, Status: "queued", CreatedAt: w.Now(),
-		Input: w.RunInput{Message: "继续"}, AutomaticContinuation: true,
-		Delivery: &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}},
+		TaskID: created.Task.ID, TaskRevision: 1, Status: "queued", CreatedAt: domid.Now(),
+		Input: domexec.RunInput{Message: "继续"}, AutomaticContinuation: true,
+		Delivery: &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}},
 	}
 	return db, created, run
 }
@@ -67,8 +70,11 @@ func TestTaskBudgetSettlesStartFinishAndQueuedCancellation(t *testing.T) {
 			return err
 		}
 		current.Status = "succeeded"
-		current.FinishedAt = w.Now()
-		return tx.SaveRun(current)
+		current.FinishedAt = domid.Now()
+		if err := tx.SaveRun(current); err != nil {
+			return err
+		}
+		return tx.TaskRunFinished(current)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +162,7 @@ func TestTaskBudgetExhaustionKeepsQueuedRunForAdjustment(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := Engine{Store: db, Model: testutil.Model{}, Limits: DefaultLimits()}
-	if _, err := engine.admitRun(t.Context(), run); !errors.Is(err, w.ErrBudgetExhausted) {
+	if _, err := engine.admitRun(t.Context(), run); !errors.Is(err, domid.ErrBudgetExhausted) {
 		t.Fatalf("exhausted admission = %v", err)
 	}
 	view, err := project.New(db).Task(t.Context(), created.Task.ID)

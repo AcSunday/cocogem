@@ -5,25 +5,28 @@ import (
 	"errors"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// runAdmission is the committed state a worker needs to start a run.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 )
 
-// runAdmission is the committed state a worker needs to start a run.
 type runAdmission struct {
-	run     w.Run
-	history []w.Message
-	steps   []w.Step
+	run     domexec.Run
+	history []domconv.Message
+	steps   []domexec.Step
 }
 
 // admitRun freezes the policy, validates the workspace and members, and moves
 // the queued run to running in one transaction. It returns the latest run even
 // on failure so the caller can settle or suspend the correct snapshot.
-func (e *Engine) admitRun(ctx context.Context, run w.Run) (runAdmission, error) {
-	var history []w.Message
-	var steps []w.Step
+func (e *Engine) admitRun(ctx context.Context, run domexec.Run) (runAdmission, error) {
+	var history []domconv.Message
+	var steps []domexec.Step
 	var adopted bool
 	var admissionErr error
 	// The policy, start and absolute deadline are adopted and persisted in the
@@ -37,7 +40,7 @@ func (e *Engine) admitRun(ctx context.Context, run w.Run) (runAdmission, error) 
 			return err
 		}
 		if current.Status != "queued" {
-			return w.ErrConflict
+			return domid.ErrConflict
 		}
 		currentAttempts, err := tx.Attempts(run.ID)
 		if err != nil {
@@ -63,7 +66,7 @@ func (e *Engine) admitRun(ctx context.Context, run w.Run) (runAdmission, error) 
 			// explicit empty delivery. A failure before it succeeds must not
 			// look like legacy history that exposes draft artifacts. Legacy
 			// runs already succeeded stay nil and are settled by recovery.
-			run.Delivery = &w.Delivery{MessageIDs: []string{}, ArtifactRefs: []w.ArtifactRef{}}
+			run.Delivery = &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}
 		}
 		if run.SkillSnapshot != "" {
 			hash, skillErr := e.SkillRegistry().SnapshotHashFor(run.Workspace.Root, run.Workspace.SkillIDs)
@@ -103,7 +106,7 @@ func (e *Engine) admitRun(ctx context.Context, run w.Run) (runAdmission, error) 
 			return err
 		}
 		if run.AutomaticContinuation && !run.BudgetReserved && !run.BudgetStarted {
-			if err := tx.ReserveTaskRun(&run); errors.Is(err, w.ErrBudgetExhausted) {
+			if err := tx.ReserveTaskRun(&run); errors.Is(err, domid.ErrBudgetExhausted) {
 				task, taskErr := tx.Task(run.TaskID)
 				if taskErr != nil {
 					return taskErr
@@ -111,15 +114,15 @@ func (e *Engine) admitRun(ctx context.Context, run w.Run) (runAdmission, error) 
 				if task.Status != "paused" && task.Status != "canceled" {
 					task.Status = "waiting"
 					task.WaitingReason = "budget"
-					task.UpdatedAt = w.Now()
+					task.UpdatedAt = domid.Now()
 					if err := tx.SaveTask(task, task.CurrentRevision); err != nil {
 						return err
 					}
 				}
-				admissionErr = w.ErrBudgetExhausted
+				admissionErr = domid.ErrBudgetExhausted
 				return nil
-			} else if errors.Is(err, w.ErrRepairLimit) {
-				admissionErr = w.ErrRepairLimit
+			} else if errors.Is(err, domid.ErrRepairLimit) {
+				admissionErr = domid.ErrRepairLimit
 				return nil
 			} else if err != nil {
 				return err
@@ -130,7 +133,7 @@ func (e *Engine) admitRun(ctx context.Context, run w.Run) (runAdmission, error) 
 			return err
 		}
 		if limited {
-			admissionErr = w.ErrRepairLimit
+			admissionErr = domid.ErrRepairLimit
 			return nil
 		}
 		run.Status = "running"

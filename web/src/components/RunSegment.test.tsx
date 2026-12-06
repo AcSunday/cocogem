@@ -27,7 +27,6 @@ const agent: Agent = {
   model: "default",
   executor: "claude",
   avatar: "🐱",
-  tools: [],
   disabled: false,
   revision: 1,
 };

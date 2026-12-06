@@ -9,15 +9,17 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// TestHandoffBoundsStructuredArtifactAndKeepsArtifactJSONRetrieval covers a
+	// deliverable whose body is short but whose structured tail is far beyond a
+	// bounded host input. The handoff must stay bounded and explicit, while the
+	// dependent step can still page the complete artifact_json.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
 )
 
-// TestHandoffBoundsStructuredArtifactAndKeepsArtifactJSONRetrieval covers a
-// deliverable whose body is short but whose structured tail is far beyond a
-// bounded host input. The handoff must stay bounded and explicit, while the
-// dependent step can still page the complete artifact_json.
 func TestHandoffBoundsStructuredArtifactAndKeepsArtifactJSONRetrieval(t *testing.T) {
 	s, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {
@@ -33,18 +35,18 @@ func TestHandoffBoundsStructuredArtifactAndKeepsArtifactJSONRetrieval(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := w.Source{ID: w.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "web", URL: "https://example.org/counter", Content: "exact counter evidence", CaptureStepID: steps[0].ID, ContentDigest: contentDigest("exact counter evidence"), CapturedAt: w.Now()}
+	source := domconv.Source{ID: domid.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Kind: "web", URL: "https://example.org/counter", Content: "exact counter evidence", CaptureStepID: steps[0].ID, ContentDigest: contentDigest("exact counter evidence"), CapturedAt: domid.Now()}
 	tail := "counter-evidence-tail-не-omitted"
-	findings := make([]w.Finding, 0, 50)
+	findings := make([]domconv.Finding, 0, 50)
 	for i := 0; i < 50; i++ {
 		detail := fmt.Sprintf("finding-%02d ", i) + strings.Repeat("证", 1200)
 		if i == 49 {
 			detail = fmt.Sprintf("finding-%02d ", i) + tail + strings.Repeat("据", 1200)
 		}
-		findings = append(findings, w.Finding{Title: fmt.Sprintf("Condition %02d", i), Detail: detail, Status: "supported", SourceIDs: []string{source.ID}})
+		findings = append(findings, domconv.Finding{Title: fmt.Sprintf("Condition %02d", i), Detail: detail, Status: "supported", SourceIDs: []string{source.ID}})
 	}
-	makeArtifact := func(stepID string) w.Artifact {
-		return w.Artifact{ID: w.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: stepID, Type: "research_report", Title: "Structured report", Body: "short body", Findings: findings, SourceIDs: []string{source.ID}, Limitations: []string{strings.Repeat("limitation ", 500)}, Feedback: "unreviewed", CreatedAt: w.Now()}
+	makeArtifact := func(stepID string) domconv.Artifact {
+		return domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: run.ThreadID, RunID: run.ID, StepID: stepID, Type: "research_report", Title: "Structured report", Body: "short body", Findings: findings, SourceIDs: []string{source.ID}, Limitations: []string{strings.Repeat("limitation ", 500)}, Feedback: "unreviewed", CreatedAt: domid.Now()}
 	}
 	dependent := makeArtifact(steps[0].ID)
 	referenced := makeArtifact(steps[2].ID)
@@ -53,7 +55,7 @@ func TestHandoffBoundsStructuredArtifactAndKeepsArtifactJSONRetrieval(t *testing
 		if err := tx.SaveSource(source); err != nil {
 			return err
 		}
-		for _, artifact := range []w.Artifact{dependent, referenced} {
+		for _, artifact := range []domconv.Artifact{dependent, referenced} {
 			if err := tx.SaveArtifact(artifact); err != nil {
 				return err
 			}
@@ -69,7 +71,7 @@ func TestHandoffBoundsStructuredArtifactAndKeepsArtifactJSONRetrieval(t *testing
 		if err != nil {
 			return err
 		}
-		previews := []w.Artifact{}
+		previews := []domconv.Artifact{}
 		for _, artifact := range metadata {
 			if artifact.StepID != steps[0].ID {
 				continue
@@ -80,7 +82,7 @@ func TestHandoffBoundsStructuredArtifactAndKeepsArtifactJSONRetrieval(t *testing
 			}
 			previews = append(previews, preview)
 		}
-		handoff = prepareHandoff(steps[1], run.Input.Message, nil, previews, []w.Source{source})
+		handoff = prepareHandoff(steps[1], run.Input.Message, nil, previews, []domconv.Source{source})
 		if err := addReferencedInputs(tx, steps[1], run.ThreadID, &handoff); err != nil {
 			return err
 		}
@@ -134,7 +136,7 @@ func TestHandoffBoundsStructuredArtifactAndKeepsArtifactJSONRetrieval(t *testing
 			t.Fatal("artifact_json has_more without a cursor")
 		}
 	}
-	var complete w.Artifact
+	var complete domconv.Artifact
 	if err := json.Unmarshal([]byte(canonical.String()), &complete); err != nil {
 		t.Fatalf("complete artifact_json did not round-trip: %v", err)
 	}

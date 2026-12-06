@@ -9,22 +9,27 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/agent"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/model"
 	"github.com/AcSunday/cocogem/internal/nativecli"
 	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	// TestFreeFileTaskExposesNativeWriteThroughRealCatalog is the acceptance that
+	// caught the gap: a free (non-engineering) responder in project_autonomous must
+	// receive both the host write_file and the CLI-native Write/Edit tools from the
+	// real catalog path, and the run must produce the actual bytes in a temporary
+	// directory. A reviewer step must stay read-only.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// TestFreeFileTaskExposesNativeWriteThroughRealCatalog is the acceptance that
-// caught the gap: a free (non-engineering) responder in project_autonomous must
-// receive both the host write_file and the CLI-native Write/Edit tools from the
-// real catalog path, and the run must produce the actual bytes in a temporary
-// directory. A reviewer step must stay read-only.
 func TestFreeFileTaskExposesNativeWriteThroughRealCatalog(t *testing.T) {
 	db, service, th, member, root := newFreeTaskFixture(t)
-	mode := w.ExecutionWorkspaceAutonomous
-	var current w.Settings
+	mode := domperm.ExecutionWorkspaceAutonomous
+	var current domws.Settings
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		current, err = tx.Settings()
@@ -42,14 +47,14 @@ func TestFreeFileTaskExposesNativeWriteThroughRealCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := w.Run{
+	run := domexec.Run{
 		ID: "free-native-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID,
 		TaskRevision: created.Task.CurrentRevision, BudgetAccountID: created.Budget.ID,
-		Input:  w.RunInput{Message: "写一个文件到临时目录", Targets: []string{member.ID}},
-		Agents: []w.Agent{member}, CoordinatorID: member.ID, Status: "running", CreatedAt: w.Now(),
+		Input:  domexec.RunInput{Message: "写一个文件到临时目录", Targets: []string{member.ID}},
+		Agents: []domws.Agent{member}, CoordinatorID: member.ID, Status: "running", CreatedAt: domid.Now(),
 	}
-	step := w.Step{ID: "free-native-step", RunID: run.ID, AgentID: member.ID, Role: "responder", Status: "running"}
-	attempt := w.Attempt{ID: "free-native-attempt", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: w.Now()}
+	step := domexec.Step{ID: "free-native-step", RunID: run.ID, AgentID: member.ID, Role: "responder", Status: "running"}
+	attempt := domexec.Attempt{ID: "free-native-attempt", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: domid.Now()}
 	engine := &Engine{Store: db, AllowedRoots: []string{root}, AllowedModels: []string{"default"}}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		live, err := tx.Workspace(th.WorkspaceID)
@@ -77,7 +82,7 @@ func TestFreeFileTaskExposesNativeWriteThroughRealCatalog(t *testing.T) {
 	if !slices.Contains(allowed, "write_file") {
 		t.Fatalf("free responder catalog lacks write_file: %v", allowed)
 	}
-	request, err := engine.buildRequest(t.Context(), run, step, member, allowed, "", agent.ConnectionInfo{}, agent.AdapterInfo{}, w.Message{}, Handoff{}, nil, nil, nil, nil, nil, attempt)
+	request, err := engine.buildRequest(t.Context(), run, step, member, allowed, "", agent.ConnectionInfo{}, agent.AdapterInfo{}, domconv.Message{}, Handoff{}, nil, nil, nil, nil, nil, attempt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +110,7 @@ func TestFreeFileTaskExposesNativeWriteThroughRealCatalog(t *testing.T) {
 	}
 	// A read-only step stays read-only: the kernel locks writing per step, not per
 	// hard-coded role name.
-	readOnlyStep := w.Step{ID: "free-native-review", RunID: run.ID, AgentID: member.ID, Role: "reviewer", Status: "running", ReadOnly: true}
+	readOnlyStep := domexec.Step{ID: "free-native-review", RunID: run.ID, AgentID: member.ID, Role: "reviewer", Status: "running", ReadOnly: true}
 	readOnlyAllowed := engine.allowedTools(run, member, readOnlyStep)
 	if slices.Contains(readOnlyAllowed, "write_file") || slices.Contains(readOnlyAllowed, "patch_file") {
 		t.Fatalf("a read-only step received a write tool: %v", readOnlyAllowed)

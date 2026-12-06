@@ -2,17 +2,21 @@ package httpapi
 
 import (
 	"encoding/json"
-	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	"testing"
 )
 
 func TestWorkspaceStudioSnapshotAggregatesActivityRelaysPermissionsAndArtifacts(t *testing.T) {
 	s, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
 
-	var workspace w.Workspace
+	var workspace domws.Workspace
 	rw := apiCall(s, "POST", "/api/v1/workspaces", WorkspaceInput{Name: "猫猫研发室"}, cookie, csrf, nil)
 	if rw.Code != 200 {
 		t.Fatalf("create workspace: %d %s", rw.Code, rw.Body.String())
@@ -22,7 +26,7 @@ func TestWorkspaceStudioSnapshotAggregatesActivityRelaysPermissionsAndArtifacts(
 	}
 
 	var agentsResp struct {
-		Items []w.Agent `json:"items"`
+		Items []domws.Agent `json:"items"`
 	}
 	rw = apiCall(s, "GET", "/api/v1/workspaces/"+workspace.ID+"/agents", nil, cookie, csrf, nil)
 	if rw.Code != 200 {
@@ -36,24 +40,24 @@ func TestWorkspaceStudioSnapshotAggregatesActivityRelaysPermissionsAndArtifacts(
 	}
 	a0, a1, a2 := agentsResp.Items[0], agentsResp.Items[1], agentsResp.Items[2]
 
-	now := w.Now()
-	thread := w.Thread{
-		ID:          w.NewID(),
+	now := domid.Now()
+	thread := domconv.Thread{
+		ID:          domid.NewID(),
 		WorkspaceID: workspace.ID,
 		Title:       "Fix auth token refresh race",
 		Revision:    1,
 		UpdatedAt:   now,
 	}
-	run := w.Run{
-		ID:          w.NewID(),
+	run := domexec.Run{
+		ID:          domid.NewID(),
 		WorkspaceID: workspace.ID,
 		ThreadID:    thread.ID,
 		Status:      "running",
 		CreatedAt:   now,
 		StartedAt:   now,
 	}
-	step1 := w.Step{
-		ID:          w.NewID(),
+	step1 := domexec.Step{
+		ID:          domid.NewID(),
 		RunID:       run.ID,
 		AgentID:     a0.ID,
 		AgentName:   a0.DisplayName,
@@ -62,8 +66,8 @@ func TestWorkspaceStudioSnapshotAggregatesActivityRelaysPermissionsAndArtifacts(
 		Status:      "running",
 		StartedAt:   now,
 	}
-	step2 := w.Step{
-		ID:          w.NewID(),
+	step2 := domexec.Step{
+		ID:          domid.NewID(),
 		RunID:       run.ID,
 		AgentID:     a1.ID,
 		AgentName:   a1.DisplayName,
@@ -74,30 +78,30 @@ func TestWorkspaceStudioSnapshotAggregatesActivityRelaysPermissionsAndArtifacts(
 		Status:      "running",
 		StartedAt:   now,
 	}
-	perm := w.ToolPermissionRequest{
-		ID:                      w.NewID(),
+	perm := domperm.ToolPermissionRequest{
+		ID:                      domid.NewID(),
 		WorkspaceID:             workspace.ID,
 		ThreadID:                thread.ID,
 		RunID:                   run.ID,
 		StepID:                  step2.ID,
-		AttemptID:               w.NewID(),
+		AttemptID:               domid.NewID(),
 		MemberID:                a2.ID,
 		MemberName:              a2.DisplayName,
 		ToolCallID:              "call-1",
-		Origin:                  w.OriginHost,
+		Origin:                  domperm.OriginHost,
 		ToolName:                "run_command",
 		Action:                  "execute",
 		NormalizedResourceScope: "/tmp/repo",
 		ArgumentsDigest:         "digest-1",
 		Reason:                  "commit fix",
 		OperationSummary:        "git commit -m fix",
-		Status:                  w.PermissionPending,
+		Status:                  domperm.PermissionPending,
 		PermissionEpoch:         1,
-		RequestID:               w.NewID(),
+		RequestID:               domid.NewID(),
 		Revision:                1,
 		CreatedAt:               now,
 	}
-	artV1 := w.Artifact{
+	artV1 := domconv.Artifact{
 		ID:        "art-1",
 		Version:   1,
 		Revision:  1,
@@ -109,7 +113,7 @@ func TestWorkspaceStudioSnapshotAggregatesActivityRelaysPermissionsAndArtifacts(
 		Body:      "v1",
 		CreatedAt: now,
 	}
-	artV2 := w.Artifact{
+	artV2 := domconv.Artifact{
 		ID:        "art-1",
 		Version:   2,
 		Revision:  1,
@@ -202,33 +206,33 @@ func TestWorkspaceStudioSnapshotShowsCurrentAcceptedDeliveryVersion(t *testing.T
 			if rw.Code != 200 {
 				t.Fatalf("create workspace: %d %s", rw.Code, rw.Body.String())
 			}
-			var workspace w.Workspace
+			var workspace domws.Workspace
 			if err := json.Unmarshal(rw.Body.Bytes(), &workspace); err != nil {
 				t.Fatal(err)
 			}
-			now := w.Now()
-			task := w.Task{
-				ID: w.NewID(), WorkspaceID: workspace.ID, ThreadID: w.NewID(),
+			now := domid.Now()
+			task := domtask.Task{
+				ID: domid.NewID(), WorkspaceID: workspace.ID, ThreadID: domid.NewID(),
 				CurrentRevision: 1, OwnerRevision: 1, Status: "completed",
 				EvaluationGeneration: 2, UpdatedAt: now, CreatedAt: now,
 			}
-			thread := w.Thread{ID: task.ThreadID, WorkspaceID: workspace.ID, TaskID: task.ID, Title: "Audit", Revision: 1, UpdatedAt: now}
-			revision := w.TaskRevision{TaskID: task.ID, Revision: 1, Digest: "inputs"}
-			artifact := w.Artifact{
-				ID: w.NewID(), Version: 1, Revision: 1, ThreadID: thread.ID, RunID: w.NewID(),
+			thread := domconv.Thread{ID: task.ThreadID, WorkspaceID: workspace.ID, TaskID: task.ID, Title: "Audit", Revision: 1, UpdatedAt: now}
+			revision := domtask.TaskRevision{TaskID: task.ID, Revision: 1, Digest: "inputs"}
+			artifact := domconv.Artifact{
+				ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: thread.ID, RunID: domid.NewID(),
 				Type: "report", Title: "Accepted report", Body: "accepted", CreatedAt: now,
 			}
 			draft := artifact
 			draft.Version = 2
 			draft.Title = "Edited report"
-			deliveredRef := w.ArtifactRef{ID: artifact.ID, Version: scenario.deliveredVersion}
-			run := w.Run{
+			deliveredRef := domconv.ArtifactRef{ID: artifact.ID, Version: scenario.deliveredVersion}
+			run := domexec.Run{
 				ID: artifact.RunID, WorkspaceID: workspace.ID, ThreadID: thread.ID,
 				TaskID: task.ID, Status: "succeeded", CreatedAt: now,
-				Delivery: &w.Delivery{ArtifactRefs: []w.ArtifactRef{deliveredRef}},
+				Delivery: &domconv.Delivery{ArtifactRefs: []domconv.ArtifactRef{deliveredRef}},
 			}
-			completion := w.CompletionRecord{
-				ID: w.NewID(), TaskID: task.ID, TaskRevision: 1, EvaluationGeneration: scenario.completionGeneration,
+			completion := domtask.CompletionRecord{
+				ID: domid.NewID(), TaskID: task.ID, TaskRevision: 1, EvaluationGeneration: scenario.completionGeneration,
 				InputSnapshotDigest: revision.Digest, Validity: "current",
 				CandidateRefs: []string{"artifact:" + artifact.ID + "@v1"}, CreatedAt: now,
 			}

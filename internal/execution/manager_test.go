@@ -2,18 +2,21 @@ package execution
 
 import (
 	"errors"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	"github.com/AcSunday/cocogem/internal/tools"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
-func executionFixture(t *testing.T) (*store.Store, string, w.Run) {
+func executionFixture(t *testing.T) (*store.Store, string, domexec.Run) {
 	t.Helper()
 	dir := t.TempDir()
 	db, err := store.Open(filepath.Join(dir, "state.sqlite"))
@@ -31,8 +34,8 @@ func executionFixture(t *testing.T) (*store.Store, string, w.Run) {
 	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("secret"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ws := w.Workspace{ID: "ws", Root: root, Revision: 1, CreatedAt: w.Now()}
-	th := w.Thread{ID: "th", WorkspaceID: ws.ID, Revision: 1, UpdatedAt: w.Now()}
+	ws := domws.Workspace{ID: "ws", Root: root, Revision: 1, CreatedAt: domid.Now()}
+	th := domconv.Thread{ID: "th", WorkspaceID: ws.ID, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -40,19 +43,19 @@ func executionFixture(t *testing.T) (*store.Store, string, w.Run) {
 		if err := tx.SaveThread(th); err != nil {
 			return err
 		}
-		task := w.Task{ID: "task", WorkspaceID: ws.ID, ThreadID: th.ID, RootTaskID: "task", BudgetAccountID: "budget", CollaborationScopeID: "scope", CurrentRevision: 1, Status: "ready", CreatedAt: w.Now(), UpdatedAt: w.Now()}
+		task := domtask.Task{ID: "task", WorkspaceID: ws.ID, ThreadID: th.ID, RootTaskID: "task", BudgetAccountID: "budget", CollaborationScopeID: "scope", CurrentRevision: 1, Status: "ready", CreatedAt: domid.Now(), UpdatedAt: domid.Now()}
 		if err := tx.InsertTask(task); err != nil {
 			return err
 		}
-		revision := w.TaskRevision{TaskID: task.ID, Revision: 1, Goal: "develop", Digest: "digest", CreatedAt: w.Now()}
+		revision := domtask.TaskRevision{TaskID: task.ID, Revision: 1, Goal: "develop", Digest: "digest", CreatedAt: domid.Now()}
 		if err := tx.InsertTaskRevision(revision); err != nil {
 			return err
 		}
-		return tx.InsertBudgetAccount(w.BudgetAccount{ID: "budget", RootTaskID: task.ID, Revision: 1, Policy: w.DefaultBudgetPolicy(), UpdatedAt: w.Now()})
+		return tx.InsertBudgetAccount(domtask.BudgetAccount{ID: "budget", RootTaskID: task.ID, Revision: 1, Policy: domtask.DefaultBudgetPolicy(), UpdatedAt: domid.Now()})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	run := w.Run{ID: "run", WorkspaceID: ws.ID, ThreadID: th.ID, TaskID: "task", Workspace: ws, WriteBranch: true}
+	run := domexec.Run{ID: "run", WorkspaceID: ws.ID, ThreadID: th.ID, TaskID: "task", Workspace: ws, WriteBranch: true}
 	return db, root, run
 }
 
@@ -205,14 +208,14 @@ func TestApplyAndDiscardAreLockedWhileARunUsesTheCandidate(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(candidate.Path, "main.txt"), []byte("in progress"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	active := w.Run{ID: "active-run", WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, TaskID: run.TaskID, Status: "running", ExecutionRef: candidate.ID, CreatedAt: w.Now()}
+	active := domexec.Run{ID: "active-run", WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, TaskID: run.TaskID, Status: "running", ExecutionRef: candidate.ID, CreatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.InsertRun(active, "lock-key", "lock-hash") }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := manager.Apply(t.Context(), candidate.ID); !errors.Is(err, w.ErrConflict) {
+	if _, err := manager.Apply(t.Context(), candidate.ID); !errors.Is(err, domid.ErrConflict) {
 		t.Fatalf("apply during a run = %v, want a conflict", err)
 	}
-	if _, err := manager.Discard(t.Context(), candidate.ID); !errors.Is(err, w.ErrConflict) {
+	if _, err := manager.Discard(t.Context(), candidate.ID); !errors.Is(err, domid.ErrConflict) {
 		t.Fatalf("discard during a run = %v, want a conflict", err)
 	}
 	if _, err := os.Stat(candidate.Path); err != nil {
@@ -327,7 +330,7 @@ func TestExpiredLeaseRequiresQuarantineNotTakeover(t *testing.T) {
 	now = now.Add(3 * time.Minute)
 	otherRun := run
 	otherRun.ID = "retry"
-	if _, err := manager.Prepare(t.Context(), otherRun); !errors.Is(err, w.ErrConflict) {
+	if _, err := manager.Prepare(t.Context(), otherRun); !errors.Is(err, domid.ErrConflict) {
 		t.Fatalf("expired lease was silently taken over: %+v, %v", candidate, err)
 	}
 }
@@ -345,7 +348,7 @@ func TestConcurrentManagersHaveOneWinner(t *testing.T) {
 		go func(m *Manager) {
 			defer wg.Done()
 			other := run
-			other.ID = w.NewID()
+			other.ID = domid.NewID()
 			_, err := m.Prepare(t.Context(), other)
 			results <- err
 		}(manager)
@@ -356,7 +359,7 @@ func TestConcurrentManagersHaveOneWinner(t *testing.T) {
 	for err := range results {
 		if err == nil {
 			success++
-		} else if errors.Is(err, w.ErrConflict) {
+		} else if errors.Is(err, domid.ErrConflict) {
 			conflicts++
 		} else {
 			t.Fatal(err)

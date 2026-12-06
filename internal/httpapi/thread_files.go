@@ -15,14 +15,18 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
-	"github.com/AcSunday/cocogem/internal/store"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	// ThreadFileView is the bounded file, line-range, image and diff payload opened
+	// from a member message or tool activity row.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// ThreadFileView is the bounded file, line-range, image and diff payload opened
-// from a member message or tool activity row.
 type ThreadFileView struct {
 	Kind           string `json:"kind"`
 	Path           string `json:"path"`
@@ -126,21 +130,21 @@ type resolvedThreadTarget struct {
 	displayPath string
 	rootKind    string
 	rootDir     string
-	candidate   w.WorkspaceExecution
+	candidate   domexec.WorkspaceExecution
 	wsRoot      string
-	sources     []w.Source
+	sources     []domconv.Source
 }
 
 func (s *Server) resolveThreadFileTarget(ctx context.Context, threadID, rawPath string) (resolvedThreadTarget, error) {
 	if strings.TrimSpace(rawPath) == "" {
 		return resolvedThreadTarget{}, &RequestError{400, "invalid_request", "文件路径不能为空"}
 	}
-	var th w.Thread
-	var ws w.Workspace
-	var settings w.Settings
-	var executions []w.WorkspaceExecution
-	var runs []w.Run
-	var sources []w.Source
+	var th domconv.Thread
+	var ws domws.Workspace
+	var settings domws.Settings
+	var executions []domexec.WorkspaceExecution
+	var runs []domexec.Run
+	var sources []domconv.Source
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		th, err = tx.Thread(threadID)
@@ -163,7 +167,7 @@ func (s *Server) resolveThreadFileTarget(ctx context.Context, threadID, rawPath 
 	if threadFileSensitive(rawPath) {
 		return resolvedThreadTarget{}, &RequestError{403, "sensitive_path", "处于安全策略保护下的凭证文件不可通过文件查看器打开"}
 	}
-	var liveCandidate w.WorkspaceExecution
+	var liveCandidate domexec.WorkspaceExecution
 	type searchRoot struct {
 		dir  string
 		kind string
@@ -287,10 +291,10 @@ func (s *Server) resolveThreadFileTarget(ctx context.Context, threadID, rawPath 
 			}
 		}
 		// 3. Full access or captured source path allows opening host files directly.
-		capturedMatch := slices.ContainsFunc(sources, func(src w.Source) bool {
+		capturedMatch := slices.ContainsFunc(sources, func(src domconv.Source) bool {
 			return src.Path == rawPath || src.Path == cleaned || src.Path == slash
 		})
-		if settings.ExecutionMode == w.ExecutionFullAccess || capturedMatch {
+		if settings.ExecutionMode == domperm.ExecutionFullAccess || capturedMatch {
 			if target, ok := checkRegular(cleaned, "", "host"); ok {
 				return target, nil
 			}
@@ -443,7 +447,7 @@ func (s *Server) threadFile(rw http.ResponseWriter, r *http.Request) {
 
 	// Fallback: check captured sources (e.g. deleted files, diff sources, native_file captures).
 	norm := strings.TrimPrefix(filepath.ToSlash(cleanPath), "./")
-	var matchedFile, matchedDiff *w.Source
+	var matchedFile, matchedDiff *domconv.Source
 	for i := len(target.sources) - 1; i >= 0; i-- {
 		src := target.sources[i]
 		srcPath := strings.TrimPrefix(filepath.ToSlash(src.Path), "./")
