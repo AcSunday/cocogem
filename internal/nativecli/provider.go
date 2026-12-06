@@ -92,7 +92,7 @@ func mcpOnly(request model.Request) model.Request {
 	request.TrustedExecution, request.WorkingDirectory = false, ""
 	request.NativeTools, request.WorkspaceRoot, request.NativeProxy = nil, "", ""
 	request.ExecutionMode, request.SessionMode, request.SessionID = "", "", ""
-	request.SessionStorageRoot, request.SessionContextEpoch = "", 0
+	request.SessionKey, request.SessionContextEpoch = "", 0
 	request.AuthorizeNative = nil
 	return request
 }
@@ -239,7 +239,7 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 	// running it, and their parsers note each one.
 	gate.reportsEveryTool = request.Executor == "claude" || request.Executor == "agy"
 	managed := managedNativeSession(request)
-	if request.SessionStorageRoot != "" && !request.EphemeralSession {
+	if request.SessionKey != "" && !request.EphemeralSession {
 		switch request.Executor {
 		case "claude", "codex", "agy", "pi", "opencode":
 		default:
@@ -249,25 +249,21 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 	if request.SessionMode == "resume" && (!managed || request.SessionID == "") {
 		return errors.New("a managed session resume requires its exact native session identity")
 	}
-	base := request.SessionStorageRoot
 	if managed {
-		lock, err := prepareManagedSessionDirectory(ctx, base, request.Executor)
+		unlock, err := acquireManagedSessionLock(ctx, request.SessionKey, request.Executor)
 		if err != nil {
 			return err
 		}
-		if lock != nil {
-			defer lock.Close()
-		}
-	} else {
-		var err error
-		base, err = os.MkdirTemp("", "cocogem-native-*")
-		if err != nil {
-			return errors.New("create isolated CLI directory")
-		}
-		defer os.RemoveAll(base)
+		defer unlock()
 	}
-	// Managed sessions retain the server-owned cwd. Disposable runs remove it
-	// after the invocation.
+	// Every invocation gets an isolated ephemeral temp dir for per-attempt config
+	// (mcp.json, settings.json, models.json, staging). Native CLI session state
+	// lives exclusively in the CLI's own home directory.
+	base, err := os.MkdirTemp("", "cocogem-native-*")
+	if err != nil {
+		return errors.New("create isolated CLI directory")
+	}
+	defer os.RemoveAll(base)
 	workdir := filepath.Join(base, ".cocogem")
 	if err := os.MkdirAll(workdir, 0700); err != nil {
 		return errors.New("create isolated CLI directory")
@@ -277,15 +273,6 @@ func (p Provider) run(ctx context.Context, request model.Request, execute agent.
 	// the CLI enforces that boundary and the adapter refuses to expose the
 	// settings directory.
 	configDir, cwdDir := workdir, workdir
-	if managed && request.Executor == "pi" {
-		// Keep the session cwd stable, but isolate the connection files,
-		// extensions and MCP bridge credentials for each invocation.
-		configDir, err = os.MkdirTemp("", "cocogem-pi-config-*")
-		if err != nil {
-			return errors.New("create private Pi configuration directory")
-		}
-		defer os.RemoveAll(configDir)
-	}
 	if request.Executor == "claude" || request.Executor == "agy" {
 		configDir = filepath.Join(workdir, "config")
 		if err := os.MkdirAll(configDir, 0700); err != nil {

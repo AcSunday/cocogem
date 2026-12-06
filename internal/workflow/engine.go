@@ -50,9 +50,6 @@ type Engine struct {
 	// (used by tests to inject deterministic code-host stubs).
 	PRProviderFactory func(ws domws.Workspace) codehost.ChangeRequestProvider
 	NativeProxy       string
-	// NativeSessionRoot is the private, server-owned parent for resumable CLI
-	// state. It never points at a user's terminal history.
-	NativeSessionRoot string
 	AllowedRoots      []string
 	AllowedModels     []string
 	Limits            Limits
@@ -143,9 +140,9 @@ func (e *Engine) EffectiveHistoryLimits() HistoryLimits {
 	configured, p := e.runtimeConfigured, e.runtime
 	e.runtimeMu.RUnlock()
 	if configured {
-		return HistoryLimits{Messages: p.HistoryMessages, Tokens: p.HistoryTokens}.normalized()
+		return HistoryLimits{Messages: p.HistoryMessages, Tokens: p.HistoryTokens}.Normalized()
 	}
-	return e.History.normalized()
+	return e.History.Normalized()
 }
 
 // MaxParallelRunsLimit returns the live cross-conversation concurrency cap.
@@ -191,7 +188,7 @@ func (e *Engine) RuntimePolicySnapshot() domws.RuntimePolicy {
 	if stallAction == "" {
 		stallAction = "warn"
 	}
-	history := e.History.normalized()
+	history := e.History.Normalized()
 	return domws.RuntimePolicy{
 		MaxParallelRuns:             e.MaxParallelRunsLimit(),
 		TransientRetryLimit:         autoRetryLimit,

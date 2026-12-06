@@ -75,7 +75,7 @@ func TestContextOverflowSealsTheNativeSession(t *testing.T) {
 		t.Fatalf("continuation did not open a fresh session: %v", openings)
 	}
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
-		sessions, err := tx.Sessions(run.TaskID)
+		sessions, err := tx.Sessions(tx.ResolveContinuityScope(run.ThreadID, run.TaskID))
 		if err != nil {
 			return err
 		}
@@ -150,7 +150,7 @@ func TestResumedFailureAutoSealsAndOpensFreshSession(t *testing.T) {
 		adapter:    agent.AdapterInfo{ID: "claude", Supported: true, Installed: true, Version: "2.1.318", Identity: "claude-v1", Adapter: "claude-stream-json", Capabilities: []string{"stream_json", "managed_session", "session_resume_ack=supported"}},
 		connection: agent.ConnectionInfo{ResolvedModel: "claude-actual", Identity: "claude-provider"},
 	}
-	engine := Engine{Store: db, Runners: map[string]agent.Runner{"claude": runner}, Adapters: checker, NativeSessionRoot: filepath.Join(t.TempDir(), "native-sessions")}
+	engine := Engine{Store: db, Runners: map[string]agent.Runner{"claude": runner}, Adapters: checker}
 	cancel, wait := startEngine(t, &engine)
 	defer func() {
 		cancel()
@@ -188,7 +188,7 @@ func TestResumedFailureAutoSealsAndOpensFreshSession(t *testing.T) {
 		t.Fatalf("observed session modes = %v, want [fresh resume fresh]", modes)
 	}
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
-		sessions, err := tx.Sessions(run2.TaskID)
+		sessions, err := tx.Sessions(tx.ResolveContinuityScope(run2.ThreadID, run2.TaskID))
 		if err != nil {
 			return err
 		}

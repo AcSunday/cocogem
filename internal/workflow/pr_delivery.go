@@ -555,7 +555,11 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 				}
 			}
 		}
-		execs, err := tx.ScopeExecutions(task.ID)
+		scopeID := task.ContinuityScopeID
+		if scopeID == "" {
+			scopeID = tx.ResolveContinuityScope(task.ThreadID, task.ID)
+		}
+		execs, err := tx.ScopeExecutions(scopeID)
 		if err != nil {
 			return err
 		}
@@ -777,7 +781,11 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 		if ws, err = tx.Workspace(task.WorkspaceID); err != nil {
 			return err
 		}
-		execs, err := tx.ScopeExecutions(task.ID)
+		scopeID := task.ContinuityScopeID
+		if scopeID == "" {
+			scopeID = tx.ResolveContinuityScope(task.ThreadID, task.ID)
+		}
+		execs, err := tx.ScopeExecutions(scopeID)
 		if err != nil {
 			return err
 		}

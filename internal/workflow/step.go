@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/agent"
@@ -13,6 +12,7 @@ import (
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/nativecli"
 	"github.com/AcSunday/cocogem/internal/project"
+	"github.com/AcSunday/cocogem/internal/session"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
@@ -284,27 +284,7 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 // signature after Stop) or missing/invalid native session identity, so the
 // host can seal the session and transparently restart with a Continuity Capsule.
 func shouldAutoSealResumeError(err error) bool {
-	if err == nil {
-		return false
-	}
-	lower := strings.ToLower(err.Error())
-	var nf *nativecli.Failure
-	if errors.As(err, &nf) {
-		switch nf.Kind {
-		case nativecli.FailureContextOverflow, nativecli.FailureProtocol, nativecli.FailureHostInputLimit:
-			return true
-		}
-	}
-	for _, marker := range []string{
-		"context_length_exceeded", "context window", "prompt is too long", "maximum context length",
-		"thinking", "signature", "session not found", "no conversation found", "invalid session",
-		"could not resume", "resume failed", "corrupt",
-	} {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
+	return session.ShouldAutoSealError(string(nativecli.FailureKindOf(err)), err)
 }
 
 func (e *Engine) sealAndResetFreshAttempt(ctx context.Context, run domexec.Run, step domexec.Step, a domws.Agent, adapter agent.AdapterInfo, connection agent.ConnectionInfo, sourceSnapshot []domconv.Source, attemptID, fallbackSessionID string) (domexec.Attempt, string, error) {

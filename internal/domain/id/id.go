@@ -6,10 +6,10 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
-	"unicode/utf8"
 )
 
 // ErrConflict is returned on stale revisions, duplicate keys or terminal writes.
@@ -61,17 +61,23 @@ func ContentDigestString(s string) string {
 	return ContentDigest([]byte(s))
 }
 
-// EstimateTokens provides a conservative single-source token estimate for text
-// (approximately 1 token per 3 UTF-8 bytes, matching mixed CJK/ASCII budgets).
+// ContentDigestJSON computes the canonical SHA-256 hex digest of a JSON-encoded struct.
+func ContentDigestJSON(v any) string {
+	encoded, _ := json.Marshal(v)
+	return ContentDigest(encoded)
+}
+
+// EstimateTokens returns a conservative single-source token estimate without a
+// provider tokenizer. ASCII is counted at roughly four bytes per token; every
+// non-ASCII rune is counted as one token.
 func EstimateTokens(text string) int {
-	if text == "" {
-		return 0
+	ascii, other := 0, 0
+	for _, r := range text {
+		if r < 128 {
+			ascii++
+			continue
+		}
+		other++
 	}
-	// UTF-8 byte length / 3 + 1 naturally charges ~1 token per CJK char (3 bytes)
-	// and ~1 token per 3 ASCII bytes, staying safely conservative for context budgets.
-	n := len(text)
-	if !utf8.ValidString(text) {
-		return n/3 + 1
-	}
-	return n/3 + 1
+	return (ascii+3)/4 + other
 }

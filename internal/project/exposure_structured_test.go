@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/AcSunday/cocogem/internal/contextplan"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
@@ -23,7 +22,7 @@ func TestDerivedBodyInheritsStructuredRecordExposure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item := domtask.ContextItem{Ref: ref, Kind: kind, Digest: contextplan.Digest(string(encoded)), Visibility: "private", Mode: "inline", Required: true, Reason: "exact structured read"}
+	item := domtask.ContextItem{Ref: ref, Kind: kind, Digest: domid.ContentDigest(encoded), Visibility: "private", Mode: "inline", Required: true, Reason: "exact structured read", Content: string(encoded)}
 	manifest := domtask.ContextManifest{ID: "structured-manifest-" + kind, TaskID: sender.Task.ID, TaskRevision: 1, Items: []domtask.ContextItem{item}}
 	run := domexec.Run{ID: "structured-run-" + kind, WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: sender.Task.ID, TaskRevision: 1, ContextRef: manifest.ID, Status: "succeeded", CreatedAt: domid.Now()}
 	step := domexec.Step{ID: "structured-step-" + kind, RunID: run.ID, AgentID: "owner", Status: "succeeded"}

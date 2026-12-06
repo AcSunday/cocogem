@@ -310,14 +310,28 @@ func (t *Tx) ExpiredThreads(now string) ([]conversation.Thread, error) {
 	return list[conversation.Thread](t, "SELECT body FROM threads WHERE deleted_at<>'' AND purge_at<>'' AND purge_at<=? ORDER BY purge_at,id", now)
 }
 
-// SaveThread persists configuration and activity order.
+// SaveThread persists configuration and activity order, preserving or
+// generating an immutable ContinuityScopeID.
 func (t *Tx) SaveThread(v conversation.Thread) error {
 	v.LastRunID, v.LastRunStatus, v.ActiveRunID, v.ActiveRunStatus = "", "", "", ""
 	v.PendingPermissions, v.OpenQuestions, v.TaskStatus, v.TaskWaitingReason = 0, 0, "", ""
-	return t.exec(`INSERT INTO threads(id,workspace_id,task_id,title,internal,deleted_at,purge_at,updated_at,revision,body)
-		VALUES(?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(id) DO UPDATE SET task_id=excluded.task_id,title=excluded.title,internal=excluded.internal,deleted_at=excluded.deleted_at,purge_at=excluded.purge_at,updated_at=excluded.updated_at,revision=excluded.revision,body=excluded.body`,
-		v.ID, v.WorkspaceID, v.TaskID, v.Title, boolInt(v.Internal), v.DeletedAt, v.PurgeAt, v.UpdatedAt, v.Revision, body(v))
+	if v.ContinuityScopeID == "" {
+		var existing string
+		if err := t.tx.QueryRowContext(t.ctx, "SELECT continuity_scope_id FROM threads WHERE id=?", v.ID).Scan(&existing); err == nil && existing != "" {
+			v.ContinuityScopeID = existing
+		} else if v.TaskID != "" {
+			if err := t.tx.QueryRowContext(t.ctx, "SELECT continuity_scope_id FROM tasks WHERE id=?", v.TaskID).Scan(&existing); err == nil && existing != "" {
+				v.ContinuityScopeID = existing
+			}
+		}
+		if v.ContinuityScopeID == "" {
+			v.ContinuityScopeID = id.NewID()
+		}
+	}
+	return t.exec(`INSERT INTO threads(id,workspace_id,task_id,continuity_scope_id,title,internal,deleted_at,purge_at,updated_at,revision,body)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET task_id=excluded.task_id,continuity_scope_id=CASE WHEN threads.continuity_scope_id<>'' THEN threads.continuity_scope_id ELSE excluded.continuity_scope_id END,title=excluded.title,internal=excluded.internal,deleted_at=excluded.deleted_at,purge_at=excluded.purge_at,updated_at=excluded.updated_at,revision=excluded.revision,body=excluded.body`,
+		v.ID, v.WorkspaceID, v.TaskID, v.ContinuityScopeID, v.Title, boolInt(v.Internal), v.DeletedAt, v.PurgeAt, v.UpdatedAt, v.Revision, body(v))
 }
 
 // Run reads a run snapshot.

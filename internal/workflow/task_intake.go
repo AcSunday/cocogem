@@ -116,28 +116,9 @@ func (e *Engine) promoteTask(ctx context.Context, run domexec.Run, sender domexe
 		if current.Workspace.Root != "" && !current.Input.PlanOnly && len(current.Input.Targets) <= 1 {
 			current.WriteBranch = true
 		}
-		// Attach task_id to existing thread executions and sessions so the
-		// promoted task inherits continuity cleanly instead of orphaning rows.
-		if existingExecs, execErr := tx.ThreadExecutions(th.ID); execErr == nil {
-			for _, execItem := range existingExecs {
-				if execItem.TaskID == "" {
-					execItem.TaskID = view.Task.ID
-					if err := tx.SaveExecution(execItem); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		if existingSessions, sessErr := tx.Sessions(th.ID); sessErr == nil {
-			for _, sess := range existingSessions {
-				if sess.TaskID == "" {
-					sess.TaskID = view.Task.ID
-					if err := tx.SaveSession(sess); err != nil {
-						return err
-					}
-				}
-			}
-		}
+		// Existing thread executions and sessions already carry the immutable
+		// ContinuityScopeID inherited by the promoted task; no cross-table FK
+		// rewrite is needed.
 		if err := service.EnsureRunAuthorization(tx, &current, messageID); err != nil {
 			return err
 		}

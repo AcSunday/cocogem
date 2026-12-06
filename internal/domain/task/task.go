@@ -243,6 +243,7 @@ type Task struct {
 	WorkspaceID          string       `json:"workspace_id"`
 	ParentID             string       `json:"parent_id,omitempty"`
 	ThreadID             string       `json:"thread_id"`
+	ContinuityScopeID    string       `json:"continuity_scope_id,omitempty"`
 	Title                string       `json:"title,omitempty"`
 	CurrentRevision      int          `json:"current_revision"`
 	OwnerMemberID        string       `json:"owner_member_id"`
@@ -537,6 +538,7 @@ type ContextItem struct {
 	Mode       string `json:"mode"`
 	Required   bool   `json:"required"`
 	Reason     string `json:"reason"`
+	Content    string `json:"content,omitempty"`
 }
 
 // ContextManifest is an immutable host-submission record, not a claim about model attention.

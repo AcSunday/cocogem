@@ -62,7 +62,7 @@ func (s *Server) startTaskRun(ctx context.Context, taskID string) (domexec.Run, 
 				title = strings.SplitN(revision.Goal, "\n", 2)[0]
 				title = string([]rune(title)[:min(100, len([]rune(title)))])
 			}
-			th = domconv.Thread{ID: domid.NewID(), WorkspaceID: task.WorkspaceID, TaskID: task.ID, Title: title, CoordinatorID: task.OwnerMemberID, Revision: 1, UpdatedAt: domid.Now(), Internal: task.ParentID != ""}
+			th = domconv.Thread{ID: domid.NewID(), WorkspaceID: task.WorkspaceID, TaskID: task.ID, ContinuityScopeID: task.ContinuityScopeID, Title: title, CoordinatorID: task.OwnerMemberID, Revision: 1, UpdatedAt: domid.Now(), Internal: task.ParentID != ""}
 			applyThreadDefaults(&th, agents, settings)
 			if !slices.Contains(th.AgentIDs, th.CoordinatorID) {
 				th.AgentIDs = append([]string{th.CoordinatorID}, th.AgentIDs...)

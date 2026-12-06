@@ -139,7 +139,7 @@ func TestSharedHistoryAndCurrentRunInliningStayInsideFrozenScope(t *testing.T) {
 	}
 	// The history ID advertised in the prompt is readable through the same
 	// frozen scope, not just display text.
-	if _, ok := scope.messages[historyReply.ID]; !ok {
+	if _, ok := scope.Messages[historyReply.ID]; !ok {
 		t.Fatal("shared history message is not readable through read_context")
 	}
 }
@@ -324,11 +324,11 @@ func TestDeliveredHistoryArtifactExactVersionIsReadableAndHandedOff(t *testing.T
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if versions := scope.artifacts[report.ID]; len(versions) != 1 || versions[0].version != 1 {
+	if versions := scope.Artifacts[report.ID]; len(versions) != 1 || versions[0].Version != 1 {
 		t.Fatalf("delivered artifact versions = %+v", versions)
 	}
 	for _, id := range []string{undelivered.ID, legacyArtifact.ID, otherArtifact.ID} {
-		if len(scope.artifacts[id]) != 0 {
+		if len(scope.Artifacts[id]) != 0 {
 			t.Fatalf("artifact %s outside the selected delivery entered the frozen scope", id)
 		}
 	}
@@ -451,7 +451,7 @@ func TestDeliveredHistoryArtifactExactVersionIsReadableAndHandedOff(t *testing.T
 	if !slices.Equal(prepared.ArtifactRefs, []domconv.ArtifactRef{{ID: report.ID, Version: 1}}) {
 		t.Fatalf("reviewer handoff artifact refs = %+v", prepared.ArtifactRefs)
 	}
-	if versions := childScope.artifacts[report.ID]; len(versions) != 1 || versions[0].version != 1 {
+	if versions := childScope.Artifacts[report.ID]; len(versions) != 1 || versions[0].Version != 1 {
 		t.Fatalf("reviewer frozen versions = %+v", versions)
 	}
 	reviewed, err := readAll(child, childScope, report.ID, 1)

@@ -100,7 +100,7 @@ func TestHistoryLimitsScaleWithMemberContextAndStayBounded(t *testing.T) {
 	if fallback != DefaultHistoryLimits() || fallback.Messages != 256 || fallback.Tokens != 120000 {
 		t.Fatalf("fallback history limits = %+v", fallback)
 	}
-	if preview := fallback.previewBytes(); preview != 30000 {
+	if preview := fallback.PreviewBytes(); preview != 30000 {
 		t.Fatalf("fallback preview = %d, want 30000", preview)
 	}
 	small := e.historyLimitsFor(domws.Agent{ContextSize: 100000})
@@ -111,7 +111,7 @@ func TestHistoryLimitsScaleWithMemberContextAndStayBounded(t *testing.T) {
 	if large.Tokens != 2_400_000 {
 		t.Fatalf("large member history tokens = %d, want 2400000", large.Tokens)
 	}
-	if preview := large.previewBytes(); preview != 128000 {
+	if preview := large.PreviewBytes(); preview != 128000 {
 		t.Fatalf("large member preview = %d, want capped 128000", preview)
 	}
 	run := domexec.Run{Agents: []domws.Agent{{ContextSize: 100000}, {ContextSize: 4_000_000}}}

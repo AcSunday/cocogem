@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AcSunday/cocogem/internal/contextplan"
+	appctx "github.com/AcSunday/cocogem/internal/context"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
@@ -71,7 +71,7 @@ func TestPrepareContextUsesOnlyCurrentRequirementsAndExactSources(t *testing.T) 
 			t.Fatalf("brief exposed stale/private/full content %q: %s", forbidden, manifest.Brief)
 		}
 	}
-	page, receipt, err := contextplan.ReadPage(manifest, source.ID, source.Content, contextplan.Digest(source.Content), "", 8)
+	page, receipt, err := appctx.ReadManifestPage(manifest, source.ID, source.Content, domid.ContentDigestString(source.Content), "", 8)
 	if err != nil || page.Content != "完整" || receipt.Bytes == 0 {
 		t.Fatalf("authorized exact page = %+v %+v %v", page, receipt, err)
 	}

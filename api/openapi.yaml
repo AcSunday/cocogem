@@ -1002,6 +1002,9 @@
                   "null"
                 ]
               },
+              "continuity_scope_id": {
+                "type": "string"
+              },
               "coordinator_id": {
                 "type": "string"
               },
@@ -1453,6 +1456,9 @@
                       "type": "string"
                     },
                     "canonical_root": {
+                      "type": "string"
+                    },
+                    "continuity_scope_id": {
                       "type": "string"
                     },
                     "created_at": {
@@ -3307,6 +3313,9 @@
                       "type": "string"
                     },
                     "collaboration_scope_id": {
+                      "type": "string"
+                    },
+                    "continuity_scope_id": {
                       "type": "string"
                     },
                     "created_at": {
@@ -7908,6 +7917,9 @@
           "collaboration_scope_id": {
             "type": "string"
           },
+          "continuity_scope_id": {
+            "type": "string"
+          },
           "created_at": {
             "type": "string"
           },
@@ -8791,6 +8803,9 @@
                       "type": "string"
                     },
                     "collaboration_scope_id": {
+                      "type": "string"
+                    },
+                    "continuity_scope_id": {
                       "type": "string"
                     },
                     "created_at": {
@@ -10614,6 +10629,9 @@
                     "collaboration_scope_id": {
                       "type": "string"
                     },
+                    "continuity_scope_id": {
+                      "type": "string"
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -11778,6 +11796,9 @@
               "collaboration_scope_id": {
                 "type": "string"
               },
+              "continuity_scope_id": {
+                "type": "string"
+              },
               "created_at": {
                 "type": "string"
               },
@@ -12031,6 +12052,9 @@
               "null"
             ]
           },
+          "continuity_scope_id": {
+            "type": "string"
+          },
           "coordinator_id": {
             "type": "string"
           },
@@ -12173,6 +12197,9 @@
               "array",
               "null"
             ]
+          },
+          "continuity_scope_id": {
+            "type": "string"
           },
           "coordinator_id": {
             "type": "string"
@@ -13243,6 +13270,9 @@
                   "null"
                 ]
               },
+              "continuity_scope_id": {
+                "type": "string"
+              },
               "coordinator_id": {
                 "type": "string"
               },
@@ -13495,6 +13525,9 @@
                   "null"
                 ]
               },
+              "continuity_scope_id": {
+                "type": "string"
+              },
               "coordinator_id": {
                 "type": "string"
               },
@@ -13589,6 +13622,9 @@
                         "array",
                         "null"
                       ]
+                    },
+                    "continuity_scope_id": {
+                      "type": "string"
                     },
                     "coordinator_id": {
                       "type": "string"
@@ -14850,6 +14886,9 @@
             "type": "string"
           },
           "canonical_root": {
+            "type": "string"
+          },
+          "continuity_scope_id": {
             "type": "string"
           },
           "created_at": {

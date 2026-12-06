@@ -132,7 +132,7 @@ func checkLiveCoordinator(t *testing.T, profile liveCoordinatorProfile) {
 		Store: db, Model: provider, Runners: map[string]agent.Runner{profile.Executor: provider, "fixture": liveCoordinatorWorker{}},
 		Adapters: liveCoordinatorAdapters{provider}, AllowedRoots: []string{root}, AllowedModels: []string{profile.Model},
 		Web: tools.NewWeb(""), Executions: execution.New(db, filepath.Join(area, "executions"), "coordinator-check"),
-		NativeSessionRoot: filepath.Join(area, "sessions"), Limits: workflow.Limits{FirstResponse: 90 * time.Second, Stall: 90 * time.Second, StallAction: "stop"},
+		Limits: workflow.Limits{FirstResponse: 90 * time.Second, Stall: 90 * time.Second, StallAction: "stop"},
 	}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)

@@ -3,7 +3,6 @@ package nativecli
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,10 +16,9 @@ func TestClaudeManagedSessionKeepsTheCLIsOwnStateAndResumes(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	storage := filepath.Join(t.TempDir(), "server-session")
 	request := model.Request{
 		ExecutionMode: "full_access", NativeTools: []string{"Write", "Bash"},
-		SessionStorageRoot: storage, SessionMode: "fresh",
+		SessionKey: "sess-author-1", SessionMode: "fresh",
 	}
 	args, env, cwd := runNativeFixture(t, request, workspace)
 	if capturedArg(args, "--resume") != "" || strings.Contains(args, "--no-session-persistence") {
@@ -32,17 +30,14 @@ func TestClaudeManagedSessionKeepsTheCLIsOwnStateAndResumes(t *testing.T) {
 	if cwd != workspace && !strings.Contains(cwd, strings.TrimPrefix(workspace, "/private")) {
 		t.Fatalf("native execution cwd=%q, want authorized workspace %q", cwd, workspace)
 	}
-	// A managed session now stays in the CLI's own state directory so OAuth
-	// refresh, prompt cache and the user's own history are preserved. The
-	// server-owned storage key is a ledger identity, not a temporary home.
+	// A managed session stays in the CLI's own state directory so OAuth
+	// refresh, prompt cache and the user's own history are preserved. SessionKey
+	// is an opaque ledger identity, never a directory created on disk.
 	if !strings.Contains(env, "CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude")+"\n") {
 		t.Fatalf("managed Claude did not keep its native state: %s", env)
 	}
-	if info, err := os.Stat(storage); err != nil || info.Mode().Perm() != 0700 {
-		t.Fatalf("managed session storage is not private: info=%v err=%v", info, err)
-	}
-	if _, err := os.Stat(filepath.Join(storage, ".cocogem", "config", "settings.json")); err != nil {
-		t.Fatalf("the scoped MCP settings snapshot was not kept: %v", err)
+	if capturedArg(args, "--settings") == "" {
+		t.Fatalf("the scoped MCP settings argument was missing: %s", args)
 	}
 
 	request.SessionMode, request.SessionID = "resume", "11111111-1111-4111-8111-111111111111"

@@ -117,7 +117,7 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 		}
 		now := s.now()
 		thread := domconv.Thread{
-			ID: threadID, WorkspaceID: parent.WorkspaceID, Title: "委派任务", Internal: true,
+			ID: threadID, WorkspaceID: parent.WorkspaceID, ContinuityScopeID: domid.NewID(), Title: "委派任务", Internal: true,
 			AgentIDs: []string{member.ID}, CoordinatorID: member.ID, Revision: 1, UpdatedAt: now,
 		}
 		if err := tx.SaveThread(thread); err != nil {

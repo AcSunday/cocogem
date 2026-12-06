@@ -2,30 +2,46 @@ package nativecli
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/AcSunday/cocogem/internal/model"
 )
 
-// Pi and Codex share a native history or a model catalog across
-// invocations of one managed session. Its directory lock lasts through exit.
-func prepareManagedSessionDirectory(ctx context.Context, dir, executor string) (*os.File, error) {
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, errors.New("create private managed CLI session directory")
-	}
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return nil, errors.New("managed CLI session directory is not private")
-	}
-	if err := os.Chmod(dir, 0700); err != nil {
-		return nil, errors.New("secure private managed CLI session directory")
+var (
+	managedSessionLocksMu sync.Mutex
+	managedSessionLocks   = map[string]chan struct{}{}
+)
+
+// acquireManagedSessionLock serializes concurrent Pi/Codex launches that share
+// one opaque SessionKey in memory, without creating fake session directories on disk.
+func acquireManagedSessionLock(ctx context.Context, sessionKey, executor string) (func(), error) {
+	if sessionKey == "" {
+		return func() {}, nil
 	}
 	switch executor {
 	case "pi", "codex":
-		return lockSessionDirectory(ctx, dir)
 	default:
-		return nil, nil
+		return func() {}, nil
+	}
+	key := executor + ":" + sessionKey
+	managedSessionLocksMu.Lock()
+	ch, ok := managedSessionLocks[key]
+	if !ok {
+		ch = make(chan struct{}, 1)
+		managedSessionLocks[key] = ch
+	}
+	managedSessionLocksMu.Unlock()
+
+	select {
+	case ch <- struct{}{}:
+		var once sync.Once
+		return func() {
+			once.Do(func() { <-ch })
+		}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
 
@@ -35,7 +51,7 @@ func prepareManagedSessionDirectory(ctx context.Context, dir, executor string) (
 // so moving it would fork the user's identity. Each CLI keeps its documented
 // location, and a user-set environment variable wins.
 //
-// A reviewer's disposable verify_dir run opts out (SessionStorageRoot == "" and
+// A reviewer's disposable verify_dir run opts out (SessionKey == "" and
 // ephemeral flags) so a destroyed directory never pollutes that same history.
 func nativeStateRoot(executor string) string {
 	home, err := os.UserHomeDir()
@@ -73,7 +89,7 @@ func nativeStateRoot(executor string) string {
 // in the CLI's own state directory. A one-shot reviewer run is explicitly
 // ephemeral even when the adapter supports resume.
 func managedNativeSession(request model.Request) bool {
-	if request.SessionStorageRoot == "" {
+	if request.SessionKey == "" {
 		return false
 	}
 	if request.EphemeralSession {

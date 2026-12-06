@@ -22,6 +22,7 @@ type Thread struct {
 	AgentIDs           []string `json:"agent_ids"`
 	CoordinatorID      string   `json:"coordinator_id"`
 	TaskID             string   `json:"task_id,omitempty"`
+	ContinuityScopeID  string   `json:"continuity_scope_id,omitempty"`
 	Internal           bool     `json:"internal,omitempty"`
 	Revision           int      `json:"revision"`
 	UpdatedAt          string   `json:"updated_at"`

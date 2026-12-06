@@ -46,7 +46,7 @@ func checkInstalledResume(t *testing.T, request model.Request) {
 		t.Fatal(err)
 	}
 	request.ExpectedConnection = model.Connection{Identity: info.Identity, ResolvedModel: info.ResolvedModel}
-	request.SessionStorageRoot = t.TempDir()
+	request.SessionKey = "installed-resume-" + request.Executor
 	request.WorkspaceRoot = t.TempDir()
 	for _, turn := range []struct{ mode, input, reply string }{
 		{"fresh", "first synthetic message", resumeFirstReply},

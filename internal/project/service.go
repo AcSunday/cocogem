@@ -338,8 +338,16 @@ func (s *Service) CreateTaskInTx(tx *store.Tx, in CreateTaskInput) (TaskView, er
 		AcceptanceEvidence: in.SourceMessageID, CreatedAt: now,
 	}
 	revision.Digest = Digest(revision)
+	continuityScopeID := th.ContinuityScopeID
+	if continuityScopeID == "" && th.ID != "" {
+		continuityScopeID = tx.ResolveContinuityScope(th.ID, "")
+		th.ContinuityScopeID = continuityScopeID
+	}
+	if continuityScopeID == "" {
+		continuityScopeID = domid.NewID()
+	}
 	task := domtask.Task{
-		ID: taskID, WorkspaceID: ws.ID, ParentID: in.ParentID, ThreadID: th.ID, Title: strings.TrimSpace(in.Title),
+		ID: taskID, WorkspaceID: ws.ID, ParentID: in.ParentID, ThreadID: th.ID, ContinuityScopeID: continuityScopeID, Title: strings.TrimSpace(in.Title),
 		CurrentRevision: 1, OwnerMemberID: in.OwnerMemberID, OwnerRevision: 1,
 		RootTaskID: rootID, RootControlEpoch: rootEpoch, BudgetAccountID: accountID,
 		CollaborationScopeID: scopeID, Status: "ready", Kind: in.Kind, Priority: in.Priority,
@@ -411,7 +419,7 @@ func (s *Service) EnsureThreadTask(tx *store.Tx, th domconv.Thread, in domexec.R
 		if item.ApplicationPolicy == "follow_up" {
 			now := s.now()
 			followThread := domconv.Thread{
-				ID: domid.NewID(), WorkspaceID: th.WorkspaceID, Title: "后续任务",
+				ID: domid.NewID(), WorkspaceID: th.WorkspaceID, ContinuityScopeID: domid.NewID(), Title: "后续任务",
 				AgentIDs: slices.Clone(th.AgentIDs), CoordinatorID: th.CoordinatorID,
 				Internal: true, Revision: 1, UpdatedAt: now,
 			}
@@ -1342,8 +1350,14 @@ func assembleTaskViews(
 		}
 	}
 	executionByTask := map[string]domexec.WorkspaceExecution{}
+	executionByScope := map[string]domexec.WorkspaceExecution{}
 	for _, execution := range executions {
-		executionByTask[execution.TaskID] = execution
+		if execution.TaskID != "" {
+			executionByTask[execution.TaskID] = execution
+		}
+		if execution.ContinuityScopeID != "" {
+			executionByScope[execution.ContinuityScopeID] = execution
+		}
 	}
 	children := map[string][]domtask.Task{}
 	for _, task := range tasks {
@@ -1381,7 +1395,11 @@ func assembleTaskViews(
 			view.LastRunStartedAt = run.StartedAt
 			view.LastRunFinishedAt = run.FinishedAt
 		}
-		if execution, ok := executionByTask[task.ID]; ok {
+		execution, hasExecution := executionByTask[task.ID]
+		if !hasExecution && task.ContinuityScopeID != "" {
+			execution, hasExecution = executionByScope[task.ContinuityScopeID]
+		}
+		if hasExecution {
 			view.CandidateVerification = &CandidateSummary{
 				ExecutionID: execution.ID, State: "unapplied", Path: execution.Path,
 				Reason: "候选变更尚未应用；精确验证状态见会话",

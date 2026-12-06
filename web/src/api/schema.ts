@@ -1268,6 +1268,7 @@ export interface components {
         active_run_id?: string;
         active_run_status?: string;
         agent_ids: string[] | null;
+        continuity_scope_id?: string;
         coordinator_id: string;
         deleted_at?: string;
         id: string;
@@ -1380,6 +1381,7 @@ export interface components {
               base_tree_digest?: string;
               branch_name?: string;
               canonical_root: string;
+              continuity_scope_id?: string;
               created_at: string;
               id: string;
               kind: string;
@@ -1815,6 +1817,7 @@ export interface components {
             task: {
               budget_account_id: string;
               collaboration_scope_id: string;
+              continuity_scope_id?: string;
               created_at: string;
               current_revision: number;
               current_run_id?: string;
@@ -2881,6 +2884,7 @@ export interface components {
     Task: {
       budget_account_id: string;
       collaboration_scope_id: string;
+      continuity_scope_id?: string;
       created_at: string;
       current_revision: number;
       current_run_id?: string;
@@ -3092,6 +3096,7 @@ export interface components {
             task: {
               budget_account_id: string;
               collaboration_scope_id: string;
+              continuity_scope_id?: string;
               created_at: string;
               current_revision: number;
               current_run_id?: string;
@@ -3512,6 +3517,7 @@ export interface components {
             task: {
               budget_account_id: string;
               collaboration_scope_id: string;
+              continuity_scope_id?: string;
               created_at: string;
               current_revision: number;
               current_run_id?: string;
@@ -3774,6 +3780,7 @@ export interface components {
       task: {
         budget_account_id: string;
         collaboration_scope_id: string;
+        continuity_scope_id?: string;
         created_at: string;
         current_revision: number;
         current_run_id?: string;
@@ -3833,6 +3840,7 @@ export interface components {
       active_run_id?: string;
       active_run_status?: string;
       agent_ids: string[] | null;
+      continuity_scope_id?: string;
       coordinator_id: string;
       deleted_at?: string;
       id: string;
@@ -3872,6 +3880,7 @@ export interface components {
       active_run_id?: string;
       active_run_status?: string;
       agent_ids?: string[] | null;
+      continuity_scope_id?: string;
       coordinator_id?: string;
       deleted_at?: string;
       id?: string;
@@ -4126,6 +4135,7 @@ export interface components {
         active_run_id?: string;
         active_run_status?: string;
         agent_ids: string[] | null;
+        continuity_scope_id?: string;
         coordinator_id: string;
         deleted_at?: string;
         id: string;
@@ -4192,6 +4202,7 @@ export interface components {
         active_run_id?: string;
         active_run_status?: string;
         agent_ids: string[] | null;
+        continuity_scope_id?: string;
         coordinator_id: string;
         deleted_at?: string;
         id: string;
@@ -4218,6 +4229,7 @@ export interface components {
               active_run_id?: string;
               active_run_status?: string;
               agent_ids: string[] | null;
+              continuity_scope_id?: string;
               coordinator_id: string;
               deleted_at?: string;
               id: string;
@@ -4537,6 +4549,7 @@ export interface components {
       base_tree_digest?: string;
       branch_name?: string;
       canonical_root: string;
+      continuity_scope_id?: string;
       created_at: string;
       id: string;
       kind: string;

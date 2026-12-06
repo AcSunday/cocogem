@@ -114,7 +114,7 @@ func TestReadContextMessageCursorIsStrictAndBounded(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	scope := &readScope{messages: map[string]scopedMessage{message.ID: {digest: digest, version: version, format: format}}, artifacts: map[string][]scopedArtifact{}, sources: map[string]scopedSource{}}
+	scope := &readScope{Messages: map[string]scopedMessage{message.ID: {Digest: digest, Version: version, Format: format}}, Artifacts: map[string][]scopedArtifact{}, Sources: map[string]scopedSource{}}
 	e := Engine{Store: s, Runners: map[string]agent.Runner{"claude": nativeRunnerFunc(func(context.Context, model.Request, agent.Execute, agent.Observe) error { return nil })}}
 	read := func(cursor string) error {
 		raw, _ := json.Marshal(map[string]any{"kind": "message", "id": message.ID, "cursor": cursor})
@@ -180,7 +180,7 @@ func TestArtifactJSONPagesTheCompleteStructuredDeliverable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scope := &readScope{messages: map[string]scopedMessage{}, sources: map[string]scopedSource{}, artifacts: map[string][]scopedArtifact{artifact.ID: {{version: 1, digest: artifactDigest(artifact)}}}}
+	scope := &readScope{Messages: map[string]scopedMessage{}, Sources: map[string]scopedSource{}, Artifacts: map[string][]scopedArtifact{artifact.ID: {{Version: 1, Digest: artifactDigest(artifact)}}}}
 	e := Engine{Store: s, Runners: map[string]agent.Runner{"claude": nativeRunnerFunc(func(context.Context, model.Request, agent.Execute, agent.Observe) error { return nil })}}
 	read := func(input map[string]any) (map[string]any, error) {
 		raw, _ := json.Marshal(input)

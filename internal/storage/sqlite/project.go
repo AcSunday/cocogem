@@ -10,20 +10,59 @@ import (
 	"github.com/AcSunday/cocogem/internal/domain/task"
 )
 
+// ResolveContinuityScope returns the immutable continuity scope identifier for
+// a thread or task. A thread created first owns the scope and any task promoted
+// from it inherits the exact same scope; a threadless task owns its scope until
+// its first thread inherits it.
+func (t *Tx) ResolveContinuityScope(threadID, taskID string) string {
+	var scope string
+	if threadID != "" {
+		if err := t.tx.QueryRowContext(t.ctx, "SELECT continuity_scope_id FROM threads WHERE id=?", threadID).Scan(&scope); err == nil && scope != "" {
+			return scope
+		}
+	}
+	if taskID != "" {
+		if err := t.tx.QueryRowContext(t.ctx, "SELECT continuity_scope_id FROM tasks WHERE id=?", taskID).Scan(&scope); err == nil && scope != "" {
+			return scope
+		}
+		return taskID
+	}
+	return threadID
+}
+
 // InsertTask creates the durable identity; revisions and budget commit together.
 func (t *Tx) InsertTask(v task.Task) error {
-	return t.exec(`INSERT INTO tasks(id,workspace_id,parent_id,thread_id,title,waiting_reason,evaluation_generation,current_revision,root_task_id,budget_account_id,status,updated_at,body)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		v.ID, v.WorkspaceID, nullable(v.ParentID), nullable(v.ThreadID), v.Title, v.WaitingReason, v.EvaluationGeneration,
+	if v.ContinuityScopeID == "" {
+		if v.ThreadID != "" {
+			var existing string
+			if err := t.tx.QueryRowContext(t.ctx, "SELECT continuity_scope_id FROM threads WHERE id=?", v.ThreadID).Scan(&existing); err == nil && existing != "" {
+				v.ContinuityScopeID = existing
+			}
+		}
+		if v.ContinuityScopeID == "" {
+			v.ContinuityScopeID = id.NewID()
+		}
+	}
+	return t.exec(`INSERT INTO tasks(id,workspace_id,parent_id,thread_id,continuity_scope_id,title,waiting_reason,evaluation_generation,current_revision,root_task_id,budget_account_id,status,updated_at,body)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		v.ID, v.WorkspaceID, nullable(v.ParentID), nullable(v.ThreadID), v.ContinuityScopeID, v.Title, v.WaitingReason, v.EvaluationGeneration,
 		v.CurrentRevision, v.RootTaskID, v.BudgetAccountID, v.Status, v.UpdatedAt, body(v))
 }
 
 // SaveTask advances mutable projections with CAS on the task revision.
 func (t *Tx) SaveTask(v task.Task, expectedRevision int) error {
+	if v.ContinuityScopeID == "" {
+		var existing string
+		if err := t.tx.QueryRowContext(t.ctx, "SELECT continuity_scope_id FROM tasks WHERE id=?", v.ID).Scan(&existing); err == nil && existing != "" {
+			v.ContinuityScopeID = existing
+		} else {
+			v.ContinuityScopeID = t.ResolveContinuityScope(v.ThreadID, v.ID)
+		}
+	}
 	result, err := t.tx.ExecContext(t.ctx, `UPDATE tasks
-		SET parent_id=?,thread_id=?,title=?,waiting_reason=?,evaluation_generation=?,current_revision=?,status=?,updated_at=?,body=?
+		SET parent_id=?,thread_id=?,continuity_scope_id=?,title=?,waiting_reason=?,evaluation_generation=?,current_revision=?,status=?,updated_at=?,body=?
 		WHERE id=? AND current_revision=?`,
-		nullable(v.ParentID), nullable(v.ThreadID), v.Title, v.WaitingReason, v.EvaluationGeneration,
+		nullable(v.ParentID), nullable(v.ThreadID), v.ContinuityScopeID, v.Title, v.WaitingReason, v.EvaluationGeneration,
 		v.CurrentRevision, v.Status, v.UpdatedAt, body(v), v.ID, expectedRevision)
 	if err != nil {
 		return err
@@ -157,21 +196,27 @@ func (t *Tx) SaveDependencyValidity(v task.TaskDependency) error {
 
 // SaveExecution creates or updates an execution directory projection.
 func (t *Tx) SaveExecution(v execution.WorkspaceExecution) error {
-	return t.exec(`INSERT INTO workspace_executions(id,workspace_id,thread_id,task_id,kind,canonical_root,lease_owner,lease_epoch,lease_expires_at,status,body)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(id) DO UPDATE SET thread_id=excluded.thread_id,task_id=excluded.task_id,kind=excluded.kind,lease_owner=excluded.lease_owner,lease_epoch=excluded.lease_epoch,lease_expires_at=excluded.lease_expires_at,status=excluded.status,body=excluded.body`,
-		v.ID, v.WorkspaceID, nullable(v.ThreadID), nullable(v.TaskID), v.Kind, v.CanonicalRoot, v.LeaseOwner, v.LeaseEpoch, v.LeaseExpiresAt, v.Status, body(v))
+	if v.ContinuityScopeID == "" {
+		v.ContinuityScopeID = t.ResolveContinuityScope(v.ThreadID, v.TaskID)
+	}
+	return t.exec(`INSERT INTO workspace_executions(id,workspace_id,thread_id,task_id,continuity_scope_id,kind,canonical_root,lease_owner,lease_epoch,lease_expires_at,status,body)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET thread_id=excluded.thread_id,task_id=excluded.task_id,continuity_scope_id=CASE WHEN workspace_executions.continuity_scope_id<>'' THEN workspace_executions.continuity_scope_id ELSE excluded.continuity_scope_id END,kind=excluded.kind,lease_owner=excluded.lease_owner,lease_epoch=excluded.lease_epoch,lease_expires_at=excluded.lease_expires_at,status=excluded.status,body=excluded.body`,
+		v.ID, v.WorkspaceID, nullable(v.ThreadID), nullable(v.TaskID), v.ContinuityScopeID, v.Kind, v.CanonicalRoot, v.LeaseOwner, v.LeaseEpoch, v.LeaseExpiresAt, v.Status, body(v))
 }
 
 // AcquireExecution atomically rejects a second live candidate for the same
-// owning scope and source root.
+// continuity scope and source root.
 func (t *Tx) AcquireExecution(v execution.WorkspaceExecution) error {
-	result, err := t.tx.ExecContext(t.ctx, `INSERT INTO workspace_executions(id,workspace_id,thread_id,task_id,kind,canonical_root,lease_owner,lease_epoch,lease_expires_at,status,body)
-		SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (
+	if v.ContinuityScopeID == "" {
+		v.ContinuityScopeID = t.ResolveContinuityScope(v.ThreadID, v.TaskID)
+	}
+	result, err := t.tx.ExecContext(t.ctx, `INSERT INTO workspace_executions(id,workspace_id,thread_id,task_id,continuity_scope_id,kind,canonical_root,lease_owner,lease_epoch,lease_expires_at,status,body)
+		SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (
 			SELECT 1 FROM workspace_executions WHERE status IN ('active','quarantined','uncertain')
-			AND COALESCE(task_id, thread_id)=COALESCE(?, ?)
+			AND continuity_scope_id=?
 			AND canonical_root=?
-		)`, v.ID, v.WorkspaceID, nullable(v.ThreadID), nullable(v.TaskID), v.Kind, v.CanonicalRoot, v.LeaseOwner, v.LeaseEpoch, v.LeaseExpiresAt, v.Status, body(v), nullable(v.TaskID), v.ThreadID, v.CanonicalRoot)
+		)`, v.ID, v.WorkspaceID, nullable(v.ThreadID), nullable(v.TaskID), v.ContinuityScopeID, v.Kind, v.CanonicalRoot, v.LeaseOwner, v.LeaseEpoch, v.LeaseExpiresAt, v.Status, body(v), v.ContinuityScopeID, v.CanonicalRoot)
 	if err != nil {
 		return err
 	}
@@ -222,7 +267,10 @@ func (t *Tx) Executions(workspaceID string) ([]execution.WorkspaceExecution, err
 
 // SaveSession persists a disposable native execution cache and its exposure.
 func (t *Tx) SaveSession(v execution.ExecutionSession) error {
-	return t.exec("INSERT INTO execution_sessions(id,thread_id,task_id,member_id,fingerprint,visibility_epoch,status,body) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET thread_id=excluded.thread_id,task_id=excluded.task_id,visibility_epoch=excluded.visibility_epoch,status=excluded.status,body=excluded.body", v.ID, nullable(v.ThreadID), nullable(v.TaskID), v.MemberID, v.Fingerprint, v.VisibilityEpoch, v.Status, body(v))
+	if v.ContinuityScopeID == "" {
+		v.ContinuityScopeID = t.ResolveContinuityScope(v.ThreadID, v.TaskID)
+	}
+	return t.exec("INSERT INTO execution_sessions(id,thread_id,task_id,continuity_scope_id,member_id,fingerprint,visibility_epoch,status,body) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET thread_id=excluded.thread_id,task_id=excluded.task_id,continuity_scope_id=CASE WHEN execution_sessions.continuity_scope_id<>'' THEN execution_sessions.continuity_scope_id ELSE excluded.continuity_scope_id END,visibility_epoch=excluded.visibility_epoch,status=excluded.status,body=excluded.body", v.ID, nullable(v.ThreadID), nullable(v.TaskID), v.ContinuityScopeID, v.MemberID, v.Fingerprint, v.VisibilityEpoch, v.Status, body(v))
 }
 
 // Session reads one managed native session.
@@ -230,9 +278,9 @@ func (t *Tx) Session(sessionID string) (execution.ExecutionSession, error) {
 	return get[execution.ExecutionSession](t, "SELECT body FROM execution_sessions WHERE id=?", sessionID)
 }
 
-// Sessions lists the native sessions of one owning scope (task or thread).
-func (t *Tx) Sessions(scopeID string) ([]execution.ExecutionSession, error) {
-	return list[execution.ExecutionSession](t, "SELECT body FROM execution_sessions WHERE COALESCE(task_id, thread_id)=? ORDER BY rowid", scopeID)
+// Sessions lists the native sessions of one continuity scope.
+func (t *Tx) Sessions(continuityScopeID string) ([]execution.ExecutionSession, error) {
+	return list[execution.ExecutionSession](t, "SELECT body FROM execution_sessions WHERE continuity_scope_id=? ORDER BY rowid", continuityScopeID)
 }
 
 // ThreadExecutions lists one conversation's candidate directories.
@@ -385,7 +433,7 @@ func (t *Tx) TaskRuns(taskID string) ([]execution.Run, error) {
 
 // SealThreadSessions retires every managed native session of one conversation.
 func (t *Tx) SealThreadSessions(threadID string) error {
-	return t.exec("UPDATE execution_sessions SET status='sealed',body=json_set(body,'$.status','sealed','$.acknowledgement','sealed') WHERE thread_id=?", threadID)
+	return t.exec("UPDATE execution_sessions SET status='sealed',body=json_set(body,'$.status','sealed','$.acknowledgement','sealed') WHERE thread_id=? OR continuity_scope_id=(SELECT continuity_scope_id FROM threads WHERE id=? AND continuity_scope_id<>'')", threadID, threadID)
 }
 
 // SessionsByMember lists every managed native session of one member in a workspace.
@@ -396,9 +444,9 @@ func (t *Tx) SessionsByMember(workspaceID, memberID string) ([]execution.Executi
 	) ORDER BY rowid`, memberID, workspaceID, workspaceID)
 }
 
-// ScopeExecutions lists every candidate directory of one owning scope.
-func (t *Tx) ScopeExecutions(scopeID string) ([]execution.WorkspaceExecution, error) {
-	return list[execution.WorkspaceExecution](t, "SELECT body FROM workspace_executions WHERE COALESCE(task_id, thread_id)=? ORDER BY rowid", scopeID)
+// ScopeExecutions lists every candidate directory of one continuity scope.
+func (t *Tx) ScopeExecutions(continuityScopeID string) ([]execution.WorkspaceExecution, error) {
+	return list[execution.WorkspaceExecution](t, "SELECT body FROM workspace_executions WHERE continuity_scope_id=? ORDER BY rowid", continuityScopeID)
 }
 
 // AllTaskRevisions lists current task revisions in one bounded query for the global board.
@@ -543,15 +591,15 @@ func (t *Tx) PendingPermissionRequestsForTaskScope(taskIDs, threadIDs []string) 
 
 // UnappliedExecutions lists live candidate directories across tasks (excluding verify_dir).
 func (t *Tx) UnappliedExecutions() ([]execution.WorkspaceExecution, error) {
-	return list[execution.WorkspaceExecution](t, "SELECT body FROM workspace_executions WHERE task_id IS NOT NULL AND status IN ('active','completed','uncertain') AND kind<>'verify_dir' ORDER BY task_id")
+	return list[execution.WorkspaceExecution](t, "SELECT body FROM workspace_executions WHERE (task_id IS NOT NULL OR continuity_scope_id IN (SELECT continuity_scope_id FROM tasks WHERE continuity_scope_id<>'')) AND status IN ('active','completed','uncertain') AND kind<>'verify_dir' ORDER BY rowid")
 }
 
 // WorkspaceUnappliedExecutions lists live candidate directories scoped to workspaceID.
 func (t *Tx) WorkspaceUnappliedExecutions(workspaceID string) ([]execution.WorkspaceExecution, error) {
-	return list[execution.WorkspaceExecution](t, "SELECT body FROM workspace_executions WHERE workspace_id=? AND task_id IS NOT NULL AND status IN ('active','completed','uncertain') AND kind<>'verify_dir' ORDER BY task_id", workspaceID)
+	return list[execution.WorkspaceExecution](t, "SELECT body FROM workspace_executions WHERE workspace_id=? AND (task_id IS NOT NULL OR continuity_scope_id IN (SELECT continuity_scope_id FROM tasks WHERE workspace_id=? AND continuity_scope_id<>'')) AND status IN ('active','completed','uncertain') AND kind<>'verify_dir' ORDER BY rowid", workspaceID, workspaceID)
 }
 
 // UnappliedExecutionForTask returns the single live candidate directory for taskID, if any.
 func (t *Tx) UnappliedExecutionForTask(taskID string) (execution.WorkspaceExecution, error) {
-	return get[execution.WorkspaceExecution](t, "SELECT body FROM workspace_executions WHERE task_id=? AND status IN ('active','completed','uncertain') AND kind<>'verify_dir' ORDER BY rowid DESC LIMIT 1", taskID)
+	return get[execution.WorkspaceExecution](t, "SELECT body FROM workspace_executions WHERE (task_id=? OR continuity_scope_id=(SELECT continuity_scope_id FROM tasks WHERE id=? AND continuity_scope_id<>'')) AND status IN ('active','completed','uncertain') AND kind<>'verify_dir' ORDER BY rowid DESC LIMIT 1", taskID, taskID)
 }

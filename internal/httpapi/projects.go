@@ -91,7 +91,11 @@ func (s *Server) deleteProjectTasks(rw http.ResponseWriter, r *http.Request) {
 				seen[workspace.Root] = true
 				roots = append(roots, workspace.Root)
 			}
-			items, err := tx.ScopeExecutions(taskID)
+			scopeID := task.ContinuityScopeID
+			if scopeID == "" {
+				scopeID = tx.ResolveContinuityScope(task.ThreadID, task.ID)
+			}
+			items, err := tx.ScopeExecutions(scopeID)
 			if err != nil {
 				return err
 			}

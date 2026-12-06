@@ -107,13 +107,12 @@ func TestInstalledClaudeManagedResumeAndNativeEffects(t *testing.T) {
 	}
 	t.Setenv("COCOGEM_REAL_CLAUDE", path)
 	t.Setenv("CLAUDECODE", "")
-	storage := filepath.Join(area, "managed-session")
 	request := model.Request{
 		Executor: "claude", Model: "cocogem-fixture", ExecutionMode: "full_access",
 		System:      "Use the explicitly enabled native tools for the fixture operation.",
 		Messages:    []model.Message{{Role: "user", Content: []model.Block{{Type: "text", Text: "initial full ContextPlan"}}}},
 		NativeTools: []string{"Write", "Bash"}, WorkspaceRoot: workspace,
-		SessionStorageRoot: storage, SessionMode: "fresh",
+		SessionKey: "managed-session", SessionMode: "fresh",
 		FirstResponseTimeout: 30 * time.Second, StallTimeout: 30 * time.Second, StallAction: "stop",
 	}
 	options := runOptions{

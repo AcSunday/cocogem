@@ -2,6 +2,7 @@ package execution
 
 import (
 	"errors"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
@@ -25,21 +26,32 @@ func leaseFixture(t *testing.T) (*store.Store, string, domexec.Run) {
 func TestActiveCandidateIsUniquePerScopeAndRoot(t *testing.T) {
 	db, root, run := leaseFixture(t)
 	now := time.Now().UTC()
+	plainThread := domconv.Thread{ID: "plain-thread", WorkspaceID: run.WorkspaceID, Revision: 1, UpdatedAt: domid.Now()}
 	base := domexec.WorkspaceExecution{
 		WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, CanonicalRoot: root,
 		LeaseOwner: "one", LeaseEpoch: 1,
 		LeaseExpiresAt: now.Add(time.Hour).Format(time.RFC3339Nano), Status: "active",
 	}
 	err := db.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.SaveThread(plainThread); err != nil {
+			return err
+		}
 		taskScoped := base
 		taskScoped.ID, taskScoped.TaskID = "task-scoped", run.TaskID
 		if err := tx.AcquireExecution(taskScoped); err != nil {
 			return err
 		}
+		// Same continuity scope (thread promoted to task) cannot fork a second live candidate.
+		sameScopeDup := base
+		sameScopeDup.ID = "same-scope-duplicate"
+		if err := tx.AcquireExecution(sameScopeDup); !errors.Is(err, domid.ErrConflict) {
+			t.Fatalf("same continuity-scope candidate conflict = %v, want ErrConflict", err)
+		}
+		// A separate plain conversation holds its own immutable ContinuityScopeID.
 		threadScoped := base
-		threadScoped.ID = "thread-scoped"
+		threadScoped.ID, threadScoped.ThreadID = "thread-scoped", plainThread.ID
 		if err := tx.AcquireExecution(threadScoped); err != nil {
-			t.Fatalf("thread-scoped candidate rejected: %v", err)
+			t.Fatalf("plain-thread candidate rejected: %v", err)
 		}
 		taskDuplicate := taskScoped
 		taskDuplicate.ID = "task-duplicate"

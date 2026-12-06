@@ -193,7 +193,7 @@ func TestSessionResumePreservesReviewerHandoffAcrossRounds(t *testing.T) {
 		adapter:    agent.AdapterInfo{ID: "claude", Supported: true, Installed: true, Version: "2.1.318", Identity: "claude-v1", Adapter: "claude-stream-json", Capabilities: []string{"stream_json", "managed_session", "session_resume_ack=supported"}},
 		connection: agent.ConnectionInfo{ResolvedModel: "claude-actual", Identity: "claude-provider"},
 	}
-	e := Engine{Store: db, Runners: map[string]agent.Runner{"claude": runner}, Adapters: checker, NativeSessionRoot: filepath.Join(t.TempDir(), "sessions"), Web: testutil.Web{}}
+	e := Engine{Store: db, Runners: map[string]agent.Runner{"claude": runner}, Adapters: checker, Web: testutil.Web{}}
 	cancel, wait := startEngine(t, &e)
 	defer wait()
 	defer cancel()
@@ -415,7 +415,7 @@ func TestRelayA2APingPongWhenReviewerRequestsChanges(t *testing.T) {
 		adapter:    agent.AdapterInfo{ID: "claude", Supported: true, Installed: true, Version: "2.1.318", Identity: "claude-v1", Adapter: "claude-stream-json", Capabilities: []string{"stream_json", "managed_session", "session_resume_ack=supported"}},
 		connection: agent.ConnectionInfo{ResolvedModel: "claude-actual", Identity: "claude-provider"},
 	}
-	e := Engine{Store: db, Runners: map[string]agent.Runner{"claude": runner}, Adapters: checker, NativeSessionRoot: filepath.Join(t.TempDir(), "sessions"), Web: testutil.Web{}}
+	e := Engine{Store: db, Runners: map[string]agent.Runner{"claude": runner}, Adapters: checker, Web: testutil.Web{}}
 	cancel, wait := startEngine(t, &e)
 	defer wait()
 	defer cancel()

@@ -43,7 +43,7 @@ func TestCodexPlanOnlyDisablesNativeMutations(t *testing.T) {
 		t.Run(transport, func(t *testing.T) {
 			dir := t.TempDir()
 			request := model.Request{Executor: "codex", Model: "fixture", ExecutionMode: "full_access", ReadOnly: true,
-				NativeTools: []string{nativeCodexCommand, nativeCodexFile}, SessionStorageRoot: t.TempDir()}
+				NativeTools: []string{nativeCodexCommand, nativeCodexFile}, SessionKey: "codex-plan-only"}
 			gate := newTestGate(t, nil, discardObserve)
 			gate.trustedNative = true
 			var args []string
@@ -80,7 +80,7 @@ func TestCodexPlanOnlyDisablesNativeMutations(t *testing.T) {
 func TestPiManagedSessionRequiresPersistentStorageAndExactID(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("PI_HOME", root)
-	request := model.Request{SessionStorageRoot: t.TempDir(), SessionMode: "resume", SessionID: "some-session.jsonl"}
+	request := model.Request{SessionKey: "pi-sess-key", SessionMode: "resume", SessionID: "some-session.jsonl"}
 	if _, err := piSessionArgs(request); err == nil {
 		t.Fatal("a path was accepted in place of the recorded session ID")
 	}
@@ -101,7 +101,7 @@ func TestPiManagedSessionRequiresPersistentStorageAndExactID(t *testing.T) {
 func TestCodexExecResumePreservesParentFlags(t *testing.T) {
 	t.Setenv("CODEX_HOME", t.TempDir())
 	request := model.Request{Executor: "codex", Model: "fixture", ReadOnly: true,
-		SessionStorageRoot: t.TempDir(), SessionMode: "resume", SessionID: fakeSession}
+		SessionKey: "codex-resume-key", SessionMode: "resume", SessionID: fakeSession}
 	plan := &connectionPlan{codexResolved: "fixture", codexEnv: map[string]string{"COCOGEM_CODEX_CONNECTION_HEADER_0": "synthetic"}}
 	args, _, err := prepareCodex(request, t.TempDir(), newTestGate(t, nil, discardObserve), false, plan)
 	if err != nil {
@@ -129,11 +129,7 @@ func TestPiManagedPrintResumesWithAnExistingConfiguration(t *testing.T) {
 	t.Setenv("PI_CODING_AGENT_DIR", dir)
 	t.Setenv("PI_HOME", t.TempDir())
 	writePiFixture(t, dir, "settings.json", piProbeSettings)
-	request := model.Request{Executor: "pi", Model: "default", ExecutionMode: "full_access", SessionStorageRoot: t.TempDir(), SessionMode: "fresh"}
-	// Older releases left their per-step settings in the stable session cwd.
-	if err := os.MkdirAll(filepath.Join(request.SessionStorageRoot, ".cocogem", "pi"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	request := model.Request{Executor: "pi", Model: "default", ExecutionMode: "full_access", SessionKey: "pi-print-key", SessionMode: "fresh"}
 	for _, mode := range []string{"fresh", "resume"} {
 		request.SessionMode = mode
 		var observedID, observedMode string

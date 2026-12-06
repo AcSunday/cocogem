@@ -318,16 +318,16 @@ func TestArchivedHistoryListAndLazyReadScope(t *testing.T) {
 
 	// Old messages and artifact must NOT have been eagerly hashed into hot scope,
 	// and promotion directive step must stay completely excluded.
-	if _, hot := scope.messages[oldReplyID]; hot {
+	if _, hot := scope.Messages[oldReplyID]; hot {
 		t.Fatal("slid-out message should live in lazy archive, not eager hot scope")
 	}
-	if _, archived := scope.archiveMessages[oldReplyID]; !archived {
+	if _, archived := scope.ArchiveMessages[oldReplyID]; !archived {
 		t.Fatal("slid-out message missing from frozen archive")
 	}
-	if scope.archiveMessages[oldReplyID].digest != "" {
+	if scope.ArchiveMessages[oldReplyID].Digest != "" {
 		t.Fatal("archived message digest should be computed lazily, not eagerly in buildReadScope")
 	}
-	if _, leaked := scope.archiveMessages[promoMsgID]; leaked {
+	if _, leaked := scope.ArchiveMessages[promoMsgID]; leaked {
 		t.Fatal("historical task promotion directive leaked into archive")
 	}
 
@@ -345,7 +345,7 @@ func TestArchivedHistoryListAndLazyReadScope(t *testing.T) {
 	if err != nil || !strings.Contains(readMsg, "锁竞争") {
 		t.Fatalf("read_context archived message failed: %q, %v", readMsg, err)
 	}
-	if scope.archiveMessages[oldReplyID].digest == "" {
+	if scope.ArchiveMessages[oldReplyID].Digest == "" {
 		t.Fatal("lazy digest was not cached after first read_context")
 	}
 	readArt, err := e.readContext(t.Context(), run, steps[0], scope, collaborationJSON(t, map[string]any{"kind": "artifact", "id": oldArtifactID, "version": 1}))

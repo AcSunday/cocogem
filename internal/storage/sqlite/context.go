@@ -1,10 +1,6 @@
 package sqlite
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-
 	"github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/domain/task"
@@ -33,12 +29,10 @@ func (t *Tx) appendSourceContext(source conversation.Source) error {
 	if manifest.TaskID != run.TaskID || manifest.TaskRevision != run.TaskRevision {
 		return id.ErrConflict
 	}
-	encoded, _ := json.Marshal(source.Content)
-	sum := sha256.Sum256(encoded)
 	item := task.ContextItem{
 		Ref:    source.ID,
 		Kind:   "source",
-		Digest: hex.EncodeToString(sum[:]),
+		Digest: id.ContentDigestString(source.Content),
 		Mode:   "ref",
 		Reason: "managed capture by this run",
 	}

@@ -327,31 +327,32 @@ type RunClaim struct {
 
 // WorkspaceExecution owns an isolated candidate directory and its durable lease.
 type WorkspaceExecution struct {
-	ID               string            `json:"id"`
-	WorkspaceID      string            `json:"workspace_id"`
-	ThreadID         string            `json:"thread_id"`
-	TaskID           string            `json:"task_id,omitempty"`
-	Kind             string            `json:"kind"`
-	Path             string            `json:"path"`
-	CanonicalRoot    string            `json:"canonical_root"`
-	BaseRevision     string            `json:"base_revision"`
-	BaseSnapshotOID  string            `json:"base_snapshot_oid,omitempty"`
-	PRMode           bool              `json:"pr_mode,omitempty"`
-	BaseBranch       string            `json:"base_branch,omitempty"`
-	BranchName       string            `json:"branch_name,omitempty"`
-	SnapshotOIDs     []string          `json:"snapshot_oids,omitempty"`
-	LastCommittedOID string            `json:"last_committed_oid,omitempty"`
-	BaseTreeDigest   string            `json:"base_tree_digest,omitempty"`
-	BaseFiles        map[string]string `json:"base_files,omitempty"`
-	TreeDigest       string            `json:"tree_digest"`
-	OwnerMemberID    string            `json:"owner_member_id"`
-	LeaseOwner       string            `json:"lease_owner"`
-	LeaseEpoch       int               `json:"lease_epoch"`
-	LeaseExpiresAt   string            `json:"lease_expires_at"`
-	Status           string            `json:"status"`
-	Observation      string            `json:"observation_completeness"`
-	CreatedAt        string            `json:"created_at"`
-	UpdatedAt        string            `json:"updated_at"`
+	ID                string            `json:"id"`
+	WorkspaceID       string            `json:"workspace_id"`
+	ThreadID          string            `json:"thread_id"`
+	TaskID            string            `json:"task_id,omitempty"`
+	ContinuityScopeID string            `json:"continuity_scope_id,omitempty"`
+	Kind              string            `json:"kind"`
+	Path              string            `json:"path"`
+	CanonicalRoot     string            `json:"canonical_root"`
+	BaseRevision      string            `json:"base_revision"`
+	BaseSnapshotOID   string            `json:"base_snapshot_oid,omitempty"`
+	PRMode            bool              `json:"pr_mode,omitempty"`
+	BaseBranch        string            `json:"base_branch,omitempty"`
+	BranchName        string            `json:"branch_name,omitempty"`
+	SnapshotOIDs      []string          `json:"snapshot_oids,omitempty"`
+	LastCommittedOID  string            `json:"last_committed_oid,omitempty"`
+	BaseTreeDigest    string            `json:"base_tree_digest,omitempty"`
+	BaseFiles         map[string]string `json:"base_files,omitempty"`
+	TreeDigest        string            `json:"tree_digest"`
+	OwnerMemberID     string            `json:"owner_member_id"`
+	LeaseOwner        string            `json:"lease_owner"`
+	LeaseEpoch        int               `json:"lease_epoch"`
+	LeaseExpiresAt    string            `json:"lease_expires_at"`
+	Status            string            `json:"status"`
+	Observation       string            `json:"observation_completeness"`
+	CreatedAt         string            `json:"created_at"`
+	UpdatedAt         string            `json:"updated_at"`
 }
 
 // ExecutionSession is disposable native context with explicit exposure and
@@ -360,6 +361,7 @@ type ExecutionSession struct {
 	ID                      string   `json:"id"`
 	ThreadID                string   `json:"thread_id"`
 	TaskID                  string   `json:"task_id,omitempty"`
+	ContinuityScopeID       string   `json:"continuity_scope_id,omitempty"`
 	MemberID                string   `json:"member_id"`
 	Role                    string   `json:"role"`
 	WorkRoot                string   `json:"work_root,omitempty"`

@@ -72,8 +72,7 @@ func TestManagedSessionResumesWithExactDeltaAfterProcessRestart(t *testing.T) {
 		adapter:    agent.AdapterInfo{ID: "claude", Supported: true, Installed: true, Version: "2.1.318", Identity: "claude-v1", Adapter: "claude-stream-json", Capabilities: []string{"stream_json", "managed_session", "session_resume_ack=supported"}},
 		connection: agent.ConnectionInfo{ResolvedModel: "claude-actual", Identity: "claude-provider"},
 	}
-	sessionRoot := filepath.Join(t.TempDir(), "native-sessions")
-	firstEngine := Engine{Store: db, Runners: map[string]agent.Runner{"claude": runner}, Adapters: checker, NativeSessionRoot: sessionRoot}
+	firstEngine := Engine{Store: db, Runners: map[string]agent.Runner{"claude": runner}, Adapters: checker}
 	firstCancel, firstWait := startEngine(t, &firstEngine)
 	if got := awaitRun(t, db, run.ID); got.Status != "succeeded" {
 		firstCancel()
@@ -142,7 +141,7 @@ func TestManagedSessionResumesWithExactDeltaAfterProcessRestart(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	secondEngine := Engine{Store: db, Runners: map[string]agent.Runner{"claude": runner}, Adapters: checker, NativeSessionRoot: sessionRoot}
+	secondEngine := Engine{Store: db, Runners: map[string]agent.Runner{"claude": runner}, Adapters: checker}
 	secondCancel, secondWait := startEngine(t, &secondEngine)
 	defer secondWait()
 	if got := awaitRun(t, db, second.ID); got.Status != "succeeded" {
@@ -169,8 +168,8 @@ func TestManagedSessionResumesWithExactDeltaAfterProcessRestart(t *testing.T) {
 			t.Fatalf("resume delta omitted %q: %s", wanted, resumeText)
 		}
 	}
-	if requests[1].SessionStorageRoot == "" || requests[1].SessionStorageRoot != requests[0].SessionStorageRoot || requests[1].SessionContextEpoch <= requests[0].SessionContextEpoch {
-		t.Fatalf("managed storage or context epoch regressed: first=%+v second=%+v", requests[0], requests[1])
+	if requests[1].SessionKey == "" || requests[1].SessionKey != requests[0].SessionKey || requests[1].SessionContextEpoch <= requests[0].SessionContextEpoch {
+		t.Fatalf("managed session key or context epoch regressed: first=%+v second=%+v", requests[0], requests[1])
 	}
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		session, err := tx.Session(firstAttempt.ExecutionSessionRef)

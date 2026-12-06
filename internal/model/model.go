@@ -68,15 +68,15 @@ type Request struct {
 	IOInputs         string `json:"-"`
 	TrustedExecution bool   `json:"-"`
 	NativeProxy      string `json:"-"`
-	// Managed native sessions live only under SessionStorageRoot. SessionID is
-	// populated solely after an earlier runner acknowledged the exact session.
+	// ExecutionMode and SessionMode govern whether a native CLI session may be
+	// resumed. SessionID is populated solely after an earlier runner ack.
 	ExecutionMode string `json:"-"`
 	SessionMode   string `json:"-"`
 	SessionID     string `json:"-"`
-	// SessionStorageRoot is the server-owned continuity ledger key for this
-	// attempt. The native session itself lives in the CLI's own home directory;
-	// this value only names which Cocogem row may reuse it.
-	SessionStorageRoot string `json:"-"`
+	// SessionKey is the opaque Cocogem continuity ledger key (ExecutionSession.ID)
+	// for this attempt. Native CLI session files live exclusively in each CLI's
+	// own home directory; SessionKey is never a filesystem path.
+	SessionKey string `json:"-"`
 	// EphemeralSession marks a disposable reviewer/verify run: the CLI must not
 	// persist a session, so a destroyed directory never enters native history.
 	EphemeralSession bool `json:"-"`

@@ -28,15 +28,15 @@ const (
 )
 
 func TestManagedCodexWaitsBeforeRefreshingAnActiveSession(t *testing.T) {
-	root := t.TempDir()
-	lock, err := lockSessionDirectory(t.Context(), root)
+	sessionKey := "codex-lock-" + t.Name()
+	unlock, err := acquireManagedSessionLock(t.Context(), sessionKey, "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { lock.Close() })
+	t.Cleanup(unlock)
 	request := testRequest()
 	request.Executor, request.Model = "codex", "fixture-model"
-	request.SessionStorageRoot, request.SessionMode, request.SessionID = root, "resume", fakeSession
+	request.SessionKey, request.SessionMode, request.SessionID = sessionKey, "resume", fakeSession
 	request.ExecutionMode = "full_access"
 	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
 	defer cancel()
@@ -47,12 +47,7 @@ func TestManagedCodexWaitsBeforeRefreshingAnActiveSession(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("attempt overlapping the same session: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".cocogem")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("waiting attempt touched the active configuration: %v", err)
-	}
-	if err := lock.Close(); err != nil {
-		t.Fatal(err)
-	}
+	unlock()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CODEX_HOME", t.TempDir())
 	if err := fakeProvider("notice").run(t.Context(), request, execute, discardObserve, runOptions{skipCheck: true}); err != nil {
@@ -63,17 +58,17 @@ func TestManagedCodexWaitsBeforeRefreshingAnActiveSession(t *testing.T) {
 func TestPiAndCodexSerializeManagedSessionLaunches(t *testing.T) {
 	for _, executor := range []string{"pi", "codex"} {
 		t.Run(executor, func(t *testing.T) {
-			root := t.TempDir()
-			lock, err := prepareManagedSessionDirectory(t.Context(), root, executor)
-			if err != nil || lock == nil {
-				t.Fatalf("first launch: lock=%v err=%v", lock, err)
+			sessionKey := "serialize-" + executor + "-" + t.Name()
+			unlock, err := acquireManagedSessionLock(t.Context(), sessionKey, executor)
+			if err != nil {
+				t.Fatalf("first launch: err=%v", err)
 			}
-			defer lock.Close()
+			defer unlock()
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 			defer cancel()
-			second, err := prepareManagedSessionDirectory(ctx, root, executor)
-			if second != nil {
-				second.Close()
+			secondUnlock, err := acquireManagedSessionLock(ctx, sessionKey, executor)
+			if secondUnlock != nil {
+				secondUnlock()
 			}
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("overlapping launch: %v", err)

@@ -86,7 +86,7 @@ func (s *Server) bootstrap(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		out.Thread = domconv.Thread{ID: domid.NewID(), WorkspaceID: out.Workspace.ID, Title: strings.TrimSpace(in.Title), Revision: 1, UpdatedAt: domid.Now()}
+		out.Thread = domconv.Thread{ID: domid.NewID(), WorkspaceID: out.Workspace.ID, ContinuityScopeID: domid.NewID(), Title: strings.TrimSpace(in.Title), Revision: 1, UpdatedAt: domid.Now()}
 		applyThreadDefaults(&out.Thread, out.Agents, settings)
 		if err := validateThread(out.Thread, out.Agents); err != nil {
 			return err

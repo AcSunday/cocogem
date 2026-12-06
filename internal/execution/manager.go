@@ -162,16 +162,22 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 		return domexec.WorkspaceExecution{}, errors.New("execution base is not a private directory")
 	}
 	now := m.now().UTC()
-	candidate := domexec.WorkspaceExecution{
-		ID: domid.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, TaskID: run.TaskID,
-		CanonicalRoot: root, Path: filepath.Join(base, scope+"-"+run.ID),
-		OwnerMemberID: run.CoordinatorID, LeaseOwner: m.owner, LeaseEpoch: 1,
-		LeaseExpiresAt: now.Add(leaseTTL).Format(time.RFC3339Nano), Status: "active",
-		Observation: "candidate_tree_only; external_effects=unknown",
-		CreatedAt:   now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano),
-	}
+	var candidate domexec.WorkspaceExecution
 	var existingPRBranch string
 	err = m.store.Write(ctx, func(tx *store.Tx) error {
+		continuityScope := tx.ResolveContinuityScope(run.ThreadID, run.TaskID)
+		if continuityScope == "" {
+			continuityScope = scope
+		}
+		candidate = domexec.WorkspaceExecution{
+			ID: domid.NewID(), WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, TaskID: run.TaskID,
+			ContinuityScopeID: continuityScope,
+			CanonicalRoot:     root, Path: filepath.Join(base, continuityScope+"-"+run.ID),
+			OwnerMemberID: run.CoordinatorID, LeaseOwner: m.owner, LeaseEpoch: 1,
+			LeaseExpiresAt: now.Add(leaseTTL).Format(time.RFC3339Nano), Status: "active",
+			Observation: "candidate_tree_only; external_effects=unknown",
+			CreatedAt:   now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano),
+		}
 		if run.TaskID != "" {
 			if task, taskErr := tx.Task(run.TaskID); taskErr == nil && task.PR != nil && task.PR.BranchName != "" &&
 				task.PR.Status != domtask.PRStatusMerged && task.PR.Status != domtask.PRStatusClosed {
@@ -185,7 +191,7 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 		for _, item := range existing {
 			// A completed candidate is still unapplied work: the next turn keeps
 			// evolving it. Only applied/discarded/delivered records end continuity.
-			if (item.Status != "active" && item.Status != "completed") || item.CanonicalRoot != root || !sameScope(item, scope) {
+			if (item.Status != "active" && item.Status != "completed") || item.CanonicalRoot != root || !sameScope(item, continuityScope) {
 				continue
 			}
 			if item.Status == "completed" {
@@ -233,13 +239,16 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 	return candidate, nil
 }
 
-// sameScope reports whether one execution record belongs to the given owning
-// scope. A task-scoped record is matched by task, a thread-scoped one by thread.
-func sameScope(item domexec.WorkspaceExecution, scope string) bool {
-	if item.TaskID != "" {
-		return item.TaskID == scope
+// sameScope reports whether one execution record belongs to the given
+// immutable continuity scope.
+func sameScope(item domexec.WorkspaceExecution, continuityScope string) bool {
+	if item.ContinuityScopeID != "" {
+		return item.ContinuityScopeID == continuityScope
 	}
-	return item.ThreadID == scope
+	if item.TaskID != "" {
+		return item.TaskID == continuityScope
+	}
+	return item.ThreadID == continuityScope
 }
 
 // materialize derives the candidate directory from the current source tree.

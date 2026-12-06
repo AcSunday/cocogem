@@ -79,8 +79,7 @@ func TestLivePermissionFlowDefaultAutonomous(t *testing.T) {
 	engine := &workflow.Engine{
 		Store: db, Model: provider, Runners: map[string]agent.Runner{cli: provider}, Adapters: provider,
 		AllowedRoots: []string{area}, AllowedModels: []string{"default"}, Web: tools.NewWeb(""),
-		Executions:        execution.New(db, filepath.Join(area, "executions"), "live-permission"),
-		NativeSessionRoot: filepath.Join(area, "sessions"),
+		Executions: execution.New(db, filepath.Join(area, "executions"), "live-permission"),
 	}
 	ctx, cancelEngine := context.WithCancel(ctx)
 	defer cancelEngine()

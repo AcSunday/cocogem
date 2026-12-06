@@ -40,10 +40,10 @@ func TestNativeStateRootKeepsEachCLIPersistentState(t *testing.T) {
 // TestManagedNativeSessionSkipsEphemeralReviewer keeps the disposable verify_dir
 // run out of native history while the ordinary author session stays resumable.
 func TestManagedNativeSessionSkipsEphemeralReviewer(t *testing.T) {
-	if managedNativeSession(model.Request{SessionStorageRoot: "/ledger/author"}) != true {
+	if managedNativeSession(model.Request{SessionKey: "sess-author"}) != true {
 		t.Fatal("an author session was not resumable")
 	}
-	if managedNativeSession(model.Request{SessionStorageRoot: "/ledger/review", EphemeralSession: true}) {
+	if managedNativeSession(model.Request{SessionKey: "sess-review", EphemeralSession: true}) {
 		t.Fatal("an ephemeral reviewer session was treated as resumable")
 	}
 	if managedNativeSession(model.Request{}) {

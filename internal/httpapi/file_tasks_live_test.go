@@ -60,7 +60,7 @@ func liveFileTask(t *testing.T, cli string) {
 	}
 	defer db.Close()
 	provider := nativecli.Provider{}
-	engine := &workflow.Engine{Store: db, Model: provider, Runners: map[string]agent.Runner{cli: provider}, Adapters: provider, AllowedRoots: []string{root}, AllowedModels: []string{"default"}, Web: tools.NewWeb(""), Executions: execution.New(db, filepath.Join(area, "executions"), "live-files"), NativeSessionRoot: filepath.Join(area, "sessions")}
+	engine := &workflow.Engine{Store: db, Model: provider, Runners: map[string]agent.Runner{cli: provider}, Adapters: provider, AllowedRoots: []string{root}, AllowedModels: []string{"default"}, Web: tools.NewWeb(""), Executions: execution.New(db, filepath.Join(area, "executions"), "live-files")}
 	coordinatorCLI := os.Getenv("COCOGEM_FILE_TASK_COORDINATOR")
 	if coordinatorCLI != "" {
 		engine.Runners[coordinatorCLI] = provider

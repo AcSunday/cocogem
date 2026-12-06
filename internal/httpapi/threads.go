@@ -65,6 +65,7 @@ func (s *Server) createThread(rw http.ResponseWriter, r *http.Request) {
 	}
 	th.ID = domid.NewID()
 	th.WorkspaceID = r.PathValue("id")
+	th.ContinuityScopeID = domid.NewID()
 	th.Revision = 1
 	th.UpdatedAt = domid.Now()
 	th.DeletedAt, th.PurgeAt = "", ""

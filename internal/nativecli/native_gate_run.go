@@ -58,11 +58,11 @@ func (p Provider) runGateAdapter(ctx context.Context, request model.Request, exe
 		return errors.New("a managed session resume requires its exact native session identity")
 	}
 	if adapter == "pi" && managedNativeSession(request) {
-		lock, err := prepareManagedSessionDirectory(ctx, request.SessionStorageRoot, adapter)
+		unlock, err := acquireManagedSessionLock(ctx, request.SessionKey, adapter)
 		if err != nil {
 			return err
 		}
-		defer lock.Close()
+		defer unlock()
 	}
 	base, err := os.MkdirTemp("", "cocogem-native-*")
 	if err != nil {

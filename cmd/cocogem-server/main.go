@@ -314,7 +314,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	engine := &workflow.Engine{Store: db, Executions: execution.New(db, filepath.Join(dataDir, "executions"), ""), Skills: skillRegistry, NativeSessionRoot: filepath.Join(dataDir, "native-sessions"), AllowedRoots: roots, AllowedModels: models, Model: native, Runners: runners, Fallback: native, Adapters: native, Limits: limits, History: historyLimits, MaxParallelRuns: startupRuntime.MaxParallelRuns, Web: web, NativeProxy: web.ProxyURL(), Egress: egress}
+	engine := &workflow.Engine{Store: db, Executions: execution.New(db, filepath.Join(dataDir, "executions"), ""), Skills: skillRegistry, AllowedRoots: roots, AllowedModels: models, Model: native, Runners: runners, Fallback: native, Adapters: native, Limits: limits, History: historyLimits, MaxParallelRuns: startupRuntime.MaxParallelRuns, Web: web, NativeProxy: web.ProxyURL(), Egress: egress}
 	if effectiveSettings, err := project.NewWithDefaults(db, startupRuntime).Settings(ctx); err == nil {
 		engine.ApplyRuntimePolicy(effectiveSettings.RuntimePolicy)
 	} else {

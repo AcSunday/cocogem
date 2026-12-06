@@ -179,11 +179,17 @@ func captureThreadCleanup(tx *store.Tx, thread domconv.Thread) ([]domexec.Worksp
 	ioScopes := []string{thread.ID}
 	if thread.TaskID != "" {
 		ioScopes = append(ioScopes, thread.TaskID)
-		taskItems, err := tx.ScopeExecutions(thread.TaskID)
+	}
+	scopeID := thread.ContinuityScopeID
+	if scopeID == "" {
+		scopeID = tx.ResolveContinuityScope(thread.ID, thread.TaskID)
+	}
+	if scopeID != "" {
+		scopeItems, err := tx.ScopeExecutions(scopeID)
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		for _, item := range taskItems {
+		for _, item := range scopeItems {
 			if !seenExec[item.ID] {
 				seenExec[item.ID] = true
 				items = append(items, item)
