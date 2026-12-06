@@ -1,5 +1,13 @@
 import type { components } from "./schema";
-import { isEnglish, t } from "../lib/i18n";
+import { isEnglish } from "../lib/i18n";
+import { api } from "./http";
+
+export { api, APIError, isConflict, setCSRF, uploadSource } from "./http";
+export * from "./system";
+export * from "./workspaces";
+export * from "./threads";
+export * from "./tasks";
+export * from "./permissions";
 
 export type Workspace = components["schemas"]["Workspace"];
 export type Agent = components["schemas"]["Agent"];
@@ -29,19 +37,13 @@ export type ProjectOverview = components["schemas"]["Overview"];
 export type ProjectTaskView = components["schemas"]["TaskView"];
 export type TaskBoard = components["schemas"]["TaskBoard"];
 export type UsageReport = components["schemas"]["UsageReport"];
-export type UsageTotals = components["schemas"]["UsageTotals"];
 export type UsageBucket = components["schemas"]["UsageBucket"];
 export type UsageBreakdown = components["schemas"]["UsageBreakdown"];
-export type UsageTarget = components["schemas"]["UsageTarget"];
-export type UsageEntry = components["schemas"]["UsageEntry"];
 export type StudioSnapshot = components["schemas"]["StudioSnapshot"];
-export type StudioThread = components["schemas"]["StudioThread"];
 export type StudioAgentActivity = components["schemas"]["StudioAgentActivity"];
-export type StudioRelay = components["schemas"]["StudioRelay"];
-export type StudioPermission = components["schemas"]["StudioPermission"];
 export type StudioArtifact = components["schemas"]["StudioArtifact"];
 export type UsageRange = "today" | "7d" | "30d" | "all";
-export type UsageQuery = {
+type UsageQuery = {
   range?: UsageRange;
   workspaceID?: string;
   executor?: string;
@@ -49,45 +51,27 @@ export type UsageQuery = {
   tzOffsetMinutes?: number;
 };
 export type TaskDeletion = components["schemas"]["TaskDeletion"];
-export type ProjectRecord = components["schemas"]["ProjectRecord"];
-export type BudgetPolicy = components["schemas"]["BudgetPolicy"];
-export type RuntimePolicy = components["schemas"]["RuntimePolicy"];
 export type BudgetAccount = components["schemas"]["BudgetAccount"];
-export type BudgetPolicyOverride =
-  components["schemas"]["BudgetPolicyOverride"];
 export type PRDeliveryPolicy = components["schemas"]["PRDeliveryPolicy"];
 export type PRDeliveryPolicyOverride =
   components["schemas"]["PRDeliveryPolicyOverride"];
-export type TaskPRDraft = components["schemas"]["TaskPRDraft"];
 export type TaskPRState = components["schemas"]["TaskPRState"];
 export type GitRepoInfo = components["schemas"]["GitRepoInfo"];
-export type TaskPRPushInput = components["schemas"]["TaskPRPushInput"];
-export type UpdateTaskPRDraftInput =
+type TaskPRPushInput = components["schemas"]["TaskPRPushInput"];
+type UpdateTaskPRDraftInput =
   components["schemas"]["UpdateTaskPRDraftInput"];
-export type BootstrapInput = components["schemas"]["BootstrapInput"];
 export type BootstrapReply = components["schemas"]["BootstrapReply"];
-export type InboxItem = components["schemas"]["InboxItem"];
-export type ProjectTask = components["schemas"]["Task"];
-export type TaskRevision = components["schemas"]["TaskRevision"];
 export type Question = components["schemas"]["Question"];
 export type CompletionRecord = components["schemas"]["CompletionRecord"];
-export type CriterionResult = components["schemas"]["CriterionResult"];
-export type Grant = components["schemas"]["Grant"];
-export type Claim = components["schemas"]["Claim"];
-export type DatasetManifest = components["schemas"]["DatasetManifest"];
-export type CollaborationMessage =
-  components["schemas"]["CollaborationMessage"];
-export type Wakeup = components["schemas"]["Wakeup"];
-export type TaskDeliveries = components["schemas"]["TaskDeliveries"];
 export type ToolPermissionRequest =
   components["schemas"]["ToolPermissionRequest"];
-export type PermissionRequestList =
+type PermissionRequestList =
   components["schemas"]["PermissionRequestList"];
 export type ConversationGrant = components["schemas"]["ConversationGrant"];
-export type ConversationGrantList =
+type ConversationGrantList =
   components["schemas"]["ConversationGrantList"];
-export type WorkspaceExecution = components["schemas"]["WorkspaceExecution"];
-export type CandidateVerification =
+type WorkspaceExecution = components["schemas"]["WorkspaceExecution"];
+type CandidateVerification =
   components["schemas"]["CandidateVerification"];
 /** One unapplied candidate directory and its settlement verdict. */
 export type CandidateView = {
@@ -274,172 +258,6 @@ export function applyMessageDelta(
   return copy;
 }
 
-let csrf = "";
-export class APIError extends Error {
-  constructor(
-    message: string,
-    public readonly status: number,
-  ) {
-    super(message);
-  }
-}
-export function setCSRF(value: string) {
-  csrf = value;
-}
-export async function uploadSource(
-  threadID: string,
-  file: File,
-): Promise<SourceImport> {
-  const form = new FormData();
-  form.append("file", file);
-  let response: Response;
-  try {
-    response = await fetch(
-      `/api/v1/threads/${encodeURIComponent(threadID)}/sources`,
-      {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "X-CSRF-Token": csrf },
-        body: form,
-      },
-    );
-  } catch {
-    throw new APIError(
-      t(
-        "无法连接本地服务；请确认服务正在运行。",
-        "Cannot connect to local service; please make sure it is running.",
-      ),
-      0,
-    );
-  }
-  let text: string;
-  try {
-    text = await response.text();
-  } catch {
-    throw new APIError(
-      t(
-        "读取本地服务响应失败；请确认服务正在运行。",
-        "Failed to read local service response; please make sure it is running.",
-      ),
-      0,
-    );
-  }
-  let result: { error?: { message?: string } } | undefined;
-  if (text.trim()) {
-    try {
-      result = JSON.parse(text) as { error?: { message?: string } };
-    } catch {
-      result = undefined;
-    }
-  }
-  if (!response.ok) {
-    if (response.status === 401)
-      window.dispatchEvent(new Event("cocogem:unauthorized"));
-    throw new APIError(
-      result?.error?.message ??
-        t(
-          `资料上传失败（HTTP ${response.status}）`,
-          `File upload failed (HTTP ${response.status})`,
-        ),
-      response.status,
-    );
-  }
-  if (result === undefined)
-    throw new APIError(
-      t(
-        "本地服务返回了空响应；请确认服务正在运行。",
-        "Local service returned an empty response; please make sure it is running.",
-      ),
-      0,
-    );
-  return result as SourceImport;
-}
-
-/** True for a local-service conflict that the caller can resolve by re-reading. */
-export const isConflict = (error: unknown) =>
-  error instanceof APIError && error.status === 409;
-
-export async function api<T>(
-  path: string,
-  method = "GET",
-  body?: unknown,
-  headers: Record<string, string> = {},
-): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(path, {
-      method,
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-        ...(method !== "GET" ? { "X-CSRF-Token": csrf } : {}),
-        ...headers,
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-  } catch (error) {
-    // A stopped local service or proxy failure rejects before any HTTP status.
-    // Keep a caller-supplied message, but localize the browser's network text.
-    const raw = error instanceof Error ? error.message : "";
-    const unavailable =
-      !raw ||
-      /fetch failed|failed to fetch|networkerror|load failed/i.test(raw);
-    throw new APIError(
-      unavailable
-        ? t(
-            "无法连接本地服务；请确认服务正在运行。",
-            "Cannot connect to local service; please make sure it is running.",
-          )
-        : raw,
-      0,
-    );
-  }
-  // A proxy or an aborted upstream can answer with an empty or non-JSON body.
-  // Parsing it blindly would surface a raw browser SyntaxError instead of a
-  // retryable service error.
-  let text: string;
-  try {
-    text = await response.text();
-  } catch {
-    throw new APIError(
-      t(
-        "读取本地服务响应失败；请确认服务正在运行。",
-        "Failed to read local service response; please make sure it is running.",
-      ),
-      0,
-    );
-  }
-  let result: { error?: { message?: string } } | undefined;
-  if (text.trim()) {
-    try {
-      result = JSON.parse(text) as { error?: { message?: string } };
-    } catch {
-      result = undefined;
-    }
-  }
-  if (!response.ok) {
-    if (response.status === 401 && path.startsWith("/api/"))
-      window.dispatchEvent(new Event("cocogem:unauthorized"));
-    const fallback =
-      response.status >= 500
-        ? t(
-            "本地服务暂时不可用；请确认服务正在运行。",
-            "Local service is temporarily unavailable; please make sure it is running.",
-          )
-        : `HTTP ${response.status}`;
-    throw new APIError(result?.error?.message ?? fallback, response.status);
-  }
-  if (result === undefined) {
-    throw new APIError(
-      t(
-        "本地服务返回了空响应；请确认服务正在运行。",
-        "Local service returned an empty response; please make sure it is running.",
-      ),
-      0,
-    );
-  }
-  return result as T;
-}
 export const terminal = (status: string) =>
   ["succeeded", "failed", "canceled", "interrupted", "yielded"].includes(
     status,
@@ -573,28 +391,6 @@ export async function threadPermissionRequests(
   return page.items ?? [];
 }
 
-/**
- * The three-way decision. The scope always comes from the original request; a
- * retried identical submission returns the stored decision, so callers can pass
- * the request id as the idempotency key.
- */
-export async function decidePermissionRequest(
-  request: ToolPermissionRequest,
-  decision: "allow_once" | "allow_conversation" | "deny",
-  grantScope?: "file" | "directory",
-): Promise<ToolPermissionRequest> {
-  return api<ToolPermissionRequest>(
-    `/api/v1/permission-requests/${encodeURIComponent(request.id)}/decisions`,
-    "POST",
-    {
-      decision,
-      request_id: request.request_id,
-      ...(grantScope ? { grant_scope: grantScope } : {}),
-    },
-    { "If-Match": String(request.revision) },
-  );
-}
-
 export async function threadPermissionGrants(
   threadID: string,
 ): Promise<ConversationGrant[]> {
@@ -602,16 +398,6 @@ export async function threadPermissionGrants(
     `/api/v1/threads/${encodeURIComponent(threadID)}/permission-grants`,
   );
   return page.items ?? [];
-}
-
-export async function revokePermissionGrant(
-  grantID: string,
-): Promise<ConversationGrant> {
-  return api<ConversationGrant>(
-    `/api/v1/permission-grants/${encodeURIComponent(grantID)}/revoke`,
-    "POST",
-    {},
-  );
 }
 
 /** Unapplied candidate directories of one conversation and their verdicts. */
@@ -674,13 +460,6 @@ export async function exportCandidateBranch(
     {},
   );
   return reply.branch ?? "";
-}
-
-/** Narrow delivery projection used by TaskDetail; never loads sources. */
-export function taskDeliveries(taskID: string): Promise<TaskDeliveries> {
-  return api<TaskDeliveries>(
-    `/api/v1/tasks/${encodeURIComponent(taskID)}/deliveries`,
-  );
 }
 
 /** Detects whether a local directory is a Git repo and its origin/base branch. */

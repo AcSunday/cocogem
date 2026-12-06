@@ -5,19 +5,18 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 )
 
 // PermissionRequestList keeps pending requests first, then bounded history.
 type PermissionRequestList struct {
-	Items []w.ToolPermissionRequest `json:"items"`
+	Items []domperm.ToolPermissionRequest `json:"items"`
 }
 
 // ConversationGrantList returns a thread's conversation-scoped grants.
 type ConversationGrantList struct {
-	Items []w.ConversationGrant `json:"items"`
+	Items []domperm.ConversationGrant `json:"items"`
 }
 
 // PermissionDecisionInput is the fixed three-way decision. GrantScope optionally
@@ -39,7 +38,7 @@ func (s *Server) threadPermissionRequests(rw http.ResponseWriter, r *http.Reques
 		}
 		limit = value
 	}
-	items, err := s.projects.ThreadPermissionRequests(r.Context(), r.PathValue("id"), limit)
+	items, err := s.perms.ThreadPermissionRequests(r.Context(), r.PathValue("id"), limit)
 	respond(rw, r, PermissionRequestList{Items: items}, err)
 }
 
@@ -48,22 +47,22 @@ func (s *Server) decidePermissionRequest(rw http.ResponseWriter, r *http.Request
 	if !decode(rw, r, &in) {
 		return
 	}
-	expected, err := project.ParseRevision(r.Header.Get("If-Match"))
+	expected, err := permissionsvc.ParseRevision(r.Header.Get("If-Match"))
 	if err != nil {
 		respond(rw, r, nil, err)
 		return
 	}
-	request, err := s.projects.DecidePermissionRequest(r.Context(), r.PathValue("id"), expected, project.DecisionInput{Decision: in.Decision, RequestID: in.RequestID, GrantScope: in.GrantScope})
+	request, err := s.perms.DecidePermissionRequest(r.Context(), r.PathValue("id"), expected, permissionsvc.DecisionInput{Decision: in.Decision, RequestID: in.RequestID, GrantScope: in.GrantScope})
 	respond(rw, r, request, err)
 }
 
 func (s *Server) threadPermissionGrants(rw http.ResponseWriter, r *http.Request) {
-	items, err := s.projects.ThreadConversationGrants(r.Context(), r.PathValue("id"))
+	items, err := s.perms.ThreadConversationGrants(r.Context(), r.PathValue("id"))
 	respond(rw, r, ConversationGrantList{Items: items}, err)
 }
 
 func (s *Server) revokePermissionGrant(rw http.ResponseWriter, r *http.Request) {
-	grant, err := s.projects.RevokeConversationGrant(r.Context(), r.PathValue("id"))
+	grant, err := s.perms.RevokeConversationGrant(r.Context(), r.PathValue("id"))
 	if err == nil && grant.AffectedActiveRuns > 0 && s.engine != nil {
 		// Revocation is committed; the running process is stopped next and any
 		// uncertainty is surfaced rather than reported as a clean stop.
@@ -78,18 +77,6 @@ func (s *Server) revokePermissionGrant(rw http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) projectTaskDeliveries(rw http.ResponseWriter, r *http.Request) {
-	value, err := s.projects.Deliveries(r.Context(), r.PathValue("id"))
+	value, err := s.tasks.Deliveries(r.Context(), r.PathValue("id"))
 	respond(rw, r, value, err)
-}
-
-// deliveryTaskWorkspace is used by tests and callers that need the task's
-// workspace without loading a full thread.
-func (s *Server) deliveryTaskWorkspace(r *http.Request) (w.Task, error) {
-	var task w.Task
-	err := s.store.Read(r.Context(), func(tx *store.Tx) error {
-		var err error
-		task, err = tx.Task(r.PathValue("id"))
-		return err
-	})
-	return task, err
 }

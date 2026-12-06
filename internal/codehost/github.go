@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"os/exec"
 	"strconv"
 	"strings"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // GitHubProvider delegates PR lifecycle actions to the user's already-logged-in
@@ -75,14 +75,14 @@ func (item ghPRItem) toChangeRequest() ChangeRequest {
 	state := strings.ToLower(strings.TrimSpace(item.State))
 	switch state {
 	case "merged":
-		state = w.PRStatusMerged
+		state = domtask.PRStatusMerged
 	case "closed":
-		state = w.PRStatusClosed
+		state = domtask.PRStatusClosed
 	default:
 		if item.IsDraft {
-			state = w.PRStatusDraft
+			state = domtask.PRStatusDraft
 		} else {
-			state = w.PRStatusOpen
+			state = domtask.PRStatusOpen
 		}
 	}
 	num := item.Number
@@ -156,9 +156,9 @@ func (p *GitHubProvider) Create(ctx context.Context, req CreateRequest) (ChangeR
 		}
 	}
 	prNum := ParsePRNumberFromURL(prURL)
-	state := w.PRStatusOpen
+	state := domtask.PRStatusOpen
 	if req.Draft {
-		state = w.PRStatusDraft
+		state = domtask.PRStatusDraft
 	}
 	if prNum == 0 || prURL == "" {
 		if found, findErr := p.FindOpen(ctx, req.WorkDir, req.RepoURL, req.HeadBranch); findErr == nil && found != nil {
@@ -202,9 +202,9 @@ func (p *GitHubProvider) Update(ctx context.Context, req UpdateRequest) (ChangeR
 		// Best-effort mark ready if transitioning out of draft; ignored if already open.
 		_, _ = p.runGH(ctx, req.WorkDir, "pr", "ready", target)
 	}
-	state := w.PRStatusOpen
+	state := domtask.PRStatusOpen
 	if req.Draft {
-		state = w.PRStatusDraft
+		state = domtask.PRStatusDraft
 	}
 	return ChangeRequest{
 		Number: req.Number,
@@ -230,16 +230,16 @@ func (p *GitHubProvider) Merge(ctx context.Context, req MergeRequest) (ChangeReq
 	}
 	strategyFlag := "--squash"
 	switch req.Strategy {
-	case w.PRMergeStrategyMerge:
+	case domws.PRMergeStrategyMerge:
 		strategyFlag = "--merge"
-	case w.PRMergeStrategyRebase:
+	case domws.PRMergeStrategyRebase:
 		strategyFlag = "--rebase"
 	}
 	out, err := p.runGH(ctx, req.WorkDir, "pr", "merge", target, strategyFlag)
 	if err != nil {
 		lower := strings.ToLower(out + " " + err.Error())
 		if strings.Contains(lower, "already merged") || strings.Contains(lower, "was already merged") {
-			return ChangeRequest{Number: req.Number, URL: req.URL, State: w.PRStatusMerged}, nil
+			return ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
 		}
 		// Double-check live PR state: if merged manually in browser, treat as success.
 		if viewOut, viewErr := p.runGH(ctx, req.WorkDir, "pr", "view", target, "--json", "number,url,state,isDraft,title"); viewErr == nil {
@@ -250,5 +250,5 @@ func (p *GitHubProvider) Merge(ctx context.Context, req MergeRequest) (ChangeReq
 		}
 		return ChangeRequest{}, err
 	}
-	return ChangeRequest{Number: req.Number, URL: req.URL, State: w.PRStatusMerged}, nil
+	return ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
 }

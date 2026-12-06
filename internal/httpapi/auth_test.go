@@ -4,6 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,9 +17,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 const testPassword = "a local test passphrase"
@@ -225,9 +227,9 @@ func TestEventStreamStopsAfterSessionRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	ws := w.Workspace{ID: w.NewID(), Name: "private", Revision: 1}
-	thread := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, Revision: 1, UpdatedAt: w.Now()}
-	run := w.Run{ID: w.NewID(), WorkspaceID: ws.ID, ThreadID: thread.ID, Status: "running", CreatedAt: w.Now()}
+	ws := domws.Workspace{ID: domid.NewID(), Name: "private", Revision: 1}
+	thread := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, Revision: 1, UpdatedAt: domid.Now()}
+	run := domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, ThreadID: thread.ID, Status: "running", CreatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err

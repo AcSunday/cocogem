@@ -7,10 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/skills"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+
+	"github.com/AcSunday/cocogem/internal/app/admission"
 )
 
 func (s *Server) system(rw http.ResponseWriter, r *http.Request) {
@@ -30,18 +31,18 @@ func (s *Server) system(rw http.ResponseWriter, r *http.Request) {
 	for k, v := range s.verified {
 		verified[k] = v
 	}
-	runtimePolicy := s.projects.DefaultRuntimePolicy()
+	runtimePolicy := s.perms.DefaultRuntimePolicy()
 	if s.engine != nil {
 		runtimePolicy = s.engine.RuntimePolicySnapshot()
 	}
-	queuedCap := max(workflow.MaxActiveRuns, runtimePolicy.MaxParallelRuns*20)
+	queuedCap := max(admission.MaxActiveRuns, runtimePolicy.MaxParallelRuns*20)
 	if s.engine != nil {
 		queuedCap = s.engine.MaxActiveRunsLimit()
 	}
 	limits := map[string]int{
 		"parallel_runs":          runtimePolicy.MaxParallelRuns,
 		"queued_runs":            queuedCap,
-		"thread_members":         w.MaxThreadMembers,
+		"thread_members":         domws.MaxThreadMembers,
 		"run_seconds":            runtimePolicy.RunTimeoutSeconds,
 		"step_seconds":           runtimePolicy.StepTimeoutSeconds,
 		"first_response_seconds": runtimePolicy.FirstResponseTimeoutSeconds,
@@ -49,13 +50,6 @@ func (s *Server) system(rw http.ResponseWriter, r *http.Request) {
 		"transient_retries":      runtimePolicy.TransientRetryLimit,
 		"history_messages":       runtimePolicy.HistoryMessages,
 		"history_tokens":         runtimePolicy.HistoryTokens,
-	}
-	for key, value := range s.config.Limits {
-		// tool_calls is retired; an older overlay must not advertise it again.
-		if key == "tool_calls" {
-			continue
-		}
-		limits[key] = value
 	}
 	executorCopy := append([]ExecutorInfo{}, executors...)
 	for i := range executorCopy {
@@ -66,7 +60,7 @@ func (s *Server) system(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.mu.Unlock()
-	writeJSON(rw, 200, SystemInfo{Models: append([]string{}, s.config.Models...), Roots: append([]string{}, s.config.Roots...), ModelStatus: state(s.modelConfigured(executorCopy)), SearchStatus: state(s.config.SearchConfigured), SearchProvider: s.config.SearchProvider, Verified: verified, CSRFToken: session.csrf, Limits: limits, Executors: executorCopy, Skills: skills.List()})
+	writeJSON(rw, 200, SystemInfo{Models: append([]string{}, s.config.Models...), Roots: append([]string{}, s.config.Roots...), ModelStatus: state(s.modelConfigured(executorCopy)), SearchStatus: state(s.config.SearchConfigured), SearchProvider: s.config.SearchProvider, Verified: verified, CSRFToken: session.csrf, Limits: limits, Executors: executorCopy, Skills: s.skills.List()})
 }
 
 func (s *Server) refreshExecutors(ctx context.Context) []ExecutorInfo {
@@ -104,7 +98,7 @@ func (s *Server) verify(rw http.ResponseWriter, r *http.Request) {
 	if in.Model == "" {
 		in.Model = "default"
 	}
-	if err := w.ValidateExecutionOptions(in.Executor, in.ContextSize, in.ThinkingLevel); err != nil {
+	if err := domws.ValidateExecutionOptions(in.Executor, in.ContextSize, in.ThinkingLevel); err != nil {
 		respond(rw, r, nil, err)
 		return
 	}
@@ -117,7 +111,7 @@ func (s *Server) verify(rw http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	_, err := s.config.Model.Complete(ctx, model.Request{Executor: in.Executor, Model: in.Model, ContextSize: in.ContextSize, ThinkingLevel: in.ThinkingLevel, System: "Reply with OK only. Do not call tools.", Messages: []model.Message{{Role: "user", Content: []model.Block{{Type: "text", Text: "Connection test using public text only."}}}}, MaxTokens: 16}, func(string) error { return nil })
+	_, err := s.config.Model.Complete(ctx, contract.Request{Executor: in.Executor, Model: in.Model, ContextSize: in.ContextSize, ThinkingLevel: in.ThinkingLevel, System: "Reply with OK only. Do not call tools.", Messages: []contract.Message{{Role: "user", Content: []contract.Block{{Type: "text", Text: "Connection test using public text only."}}}}, MaxTokens: 16}, func(string) error { return nil })
 	if err != nil {
 		respond(rw, r, nil, fmt.Errorf("CLI 验证失败：%w", err))
 		return
@@ -126,7 +120,7 @@ func (s *Server) verify(rw http.ResponseWriter, r *http.Request) {
 	if in.Executor == "" {
 		key = "model"
 	}
-	at := w.Now()
+	at := domid.Now()
 	s.mu.Lock()
 	if s.verified == nil {
 		s.verified = map[string]string{}

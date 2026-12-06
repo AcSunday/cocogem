@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,23 +12,25 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	"github.com/AcSunday/cocogem/internal/worktree"
+
+	// This fixture chooses a tool explicitly; semantic quality is covered by the
+	// separate opt-in native-provider test, not claimed by deterministic tests.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// This fixture chooses a tool explicitly; semantic quality is covered by the
-// separate opt-in native-provider test, not claimed by deterministic tests.
 type taskIntakeRunner struct{ calls atomic.Int32 }
 
-func (runner *taskIntakeRunner) Run(ctx context.Context, request model.Request, execute agent.Execute, observe agent.Observe) error {
+func (runner *taskIntakeRunner) Run(ctx context.Context, request contract.Request, execute contract.Execute, observe contract.Observe) error {
 	runner.calls.Add(1)
-	if slices.ContainsFunc(request.Tools, func(tool model.Tool) bool { return tool.Name == "promote_to_task" }) {
+	if slices.ContainsFunc(request.Tools, func(tool contract.Tool) bool { return tool.Name == "promote_to_task" }) {
 		text := request.Messages[0].Content[0].Text
 		if len(request.NativeTools) == 0 && !request.TrustedExecution {
 			if strings.Contains(text, "按方案交付报告") {
@@ -55,31 +58,31 @@ func TestChatStaysLightweightThenPromotesInPlace(t *testing.T) {
 	}
 	defer db.Close()
 	runner := &taskIntakeRunner{}
-	engine := &workflow.Engine{Store: db, Model: testutil.Model{}, Runners: map[string]agent.Runner{"claude": runner}, Executions: execution.New(db, filepath.Join(root, "executions"), "intake-fixture"), AllowedModels: []string{"default"}}
+	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{"claude": runner}, Executions: worktree.New(db, filepath.Join(root, "executions"), "intake-fixture"), AllowedModels: []string{"default"}}
 	ctx, cancel := context.WithCancel(t.Context())
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { cancel(); engine.Wait() }()
 	api := newDeliveryAPI(t, root, db, engine)
-	var ws w.Workspace
+	var ws domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "按需任务"}, nil, 200, &ws)
-	var members Page[w.Agent]
+	var members Page[domws.Agent]
 	api.call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, nil, 200, &members)
 	member := members.Items[0]
 	member.Executor = "claude"
 	api.call("PATCH", "/api/v1/agents/"+member.ID, member, map[string]string{"If-Match": fmt.Sprint(member.Revision)}, 200, &member)
-	var th w.Thread
-	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", w.Thread{Title: "先讨论", AgentIDs: []string{member.ID}, CoordinatorID: member.ID}, nil, 200, &th)
-	submit := func(message, key string) w.Run {
-		in := w.RunInput{Message: message, ResearchScope: "auto"}
-		var run w.Run
+	var th domconv.Thread
+	api.call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", domconv.Thread{Title: "先讨论", AgentIDs: []string{member.ID}, CoordinatorID: member.ID}, nil, 200, &th)
+	submit := func(message, key string) domexec.Run {
+		in := domexec.RunInput{Message: message, ResearchScope: "auto"}
+		var run domexec.Run
 		api.call("POST", "/api/v1/threads/"+th.ID+"/runs", in, map[string]string{"Idempotency-Key": key}, 202, &run)
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
 			var view RunView
 			api.call("GET", "/api/v1/runs/"+run.ID, nil, nil, 200, &view)
-			if w.Terminal(view.Run.Status) {
+			if domexec.Terminal(view.Run.Status) {
 				if view.Run.Status != "succeeded" {
 					t.Fatalf("run: %+v", view.Run)
 				}
@@ -88,13 +91,13 @@ func TestChatStaysLightweightThenPromotesInPlace(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		t.Fatal("intake did not settle")
-		return w.Run{}
+		return domexec.Run{}
 	}
 	first := submit("解释一下方案的取舍", "chat-first-stable-key")
 	if first.TaskID != "" {
 		t.Fatal("ordinary chat created a task")
 	}
-	var board project.TaskBoard
+	var board tasksvc.TaskBoard
 	api.call("GET", "/api/v1/tasks", nil, nil, 200, &board)
 	if len(board.Tasks) != 0 {
 		t.Fatal("chat polluted task board")

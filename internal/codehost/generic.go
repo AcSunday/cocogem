@@ -6,11 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	"os/exec"
 	"strconv"
 	"strings"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // GenericGitProvider handles any Git remote (`git_only`) without platform CLIs:
@@ -30,7 +29,7 @@ func (p *GenericGitProvider) Create(_ context.Context, req CreateRequest) (Chang
 	createURL := ParseRemoteCreateURL(req.PushOutput)
 	return ChangeRequest{
 		CreateURL: createURL,
-		State:     w.PRStatusPushed,
+		State:     domtask.PRStatusPushed,
 		Title:     req.Title,
 	}, nil
 }
@@ -40,7 +39,7 @@ func (p *GenericGitProvider) Update(_ context.Context, req UpdateRequest) (Chang
 		Number:    req.Number,
 		URL:       req.URL,
 		CreateURL: createURL,
-		State:     w.PRStatusPushed,
+		State:     domtask.PRStatusPushed,
 		Title:     req.Title,
 	}, nil
 }
@@ -164,7 +163,7 @@ func (p *CustomHookProvider) FindOpen(ctx context.Context, workDir, repoURL, hea
 	}
 	state := resp.State
 	if state == "" {
-		state = w.PRStatusOpen
+		state = domtask.PRStatusOpen
 	}
 	return &ChangeRequest{Number: resp.Number, URL: resp.URL, CreateURL: resp.CreateURL, State: state, Title: resp.Title}, nil
 }
@@ -180,9 +179,9 @@ func (p *CustomHookProvider) Create(ctx context.Context, req CreateRequest) (Cha
 	state := resp.State
 	if state == "" {
 		if req.Draft {
-			state = w.PRStatusDraft
+			state = domtask.PRStatusDraft
 		} else {
-			state = w.PRStatusOpen
+			state = domtask.PRStatusOpen
 		}
 	}
 	num := resp.Number
@@ -203,9 +202,9 @@ func (p *CustomHookProvider) Update(ctx context.Context, req UpdateRequest) (Cha
 	state := resp.State
 	if state == "" {
 		if req.Draft {
-			state = w.PRStatusDraft
+			state = domtask.PRStatusDraft
 		} else {
-			state = w.PRStatusOpen
+			state = domtask.PRStatusOpen
 		}
 	}
 	num := resp.Number
@@ -234,7 +233,7 @@ func (p *CustomHookProvider) Merge(ctx context.Context, req MergeRequest) (Chang
 	})
 	if err != nil {
 		if strings.Contains(strings.ToLower(raw+" "+err.Error()), "already merged") {
-			return ChangeRequest{Number: req.Number, URL: req.URL, State: w.PRStatusMerged}, nil
+			return ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
 		}
 		return ChangeRequest{}, err
 	}
@@ -246,5 +245,5 @@ func (p *CustomHookProvider) Merge(ctx context.Context, req MergeRequest) (Chang
 	if url == "" {
 		url = req.URL
 	}
-	return ChangeRequest{Number: num, URL: url, State: w.PRStatusMerged}, nil
+	return ChangeRequest{Number: num, URL: url, State: domtask.PRStatusMerged}, nil
 }

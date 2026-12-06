@@ -5,6 +5,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/adapter"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"log/slog"
 	"net"
 	"net/http"
@@ -16,15 +18,20 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
-	"github.com/AcSunday/cocogem/internal/execution"
+	"github.com/AcSunday/cocogem/internal/app/admission"
+	"github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
+	"github.com/AcSunday/cocogem/internal/app/usagesvc"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/httpapi"
-	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	"github.com/AcSunday/cocogem/internal/skill"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	"github.com/AcSunday/cocogem/internal/tool"
+	toolweb "github.com/AcSunday/cocogem/internal/tool/web"
+	"github.com/AcSunday/cocogem/internal/worktree"
+
+	builtinassets "github.com/AcSunday/cocogem/skills"
 )
 
 type rootsFlag []string
@@ -70,20 +77,20 @@ func envProxyURL() string {
 	return ""
 }
 
-func newWeb(searchKey, provider, proxy string) (*tools.Web, error) {
+func newWeb(searchKey, provider, proxy string) (*toolweb.Web, error) {
 	if provider == "" {
 		provider = "auto"
 	}
-	var web *tools.Web
+	var web *toolweb.Web
 	switch provider {
 	case "auto":
-		web = tools.NewWebWithFallback(searchKey)
+		web = toolweb.NewWebWithFallback(searchKey)
 	case "brave":
-		web = tools.NewWeb(searchKey)
+		web = toolweb.NewWeb(searchKey)
 	case "bing", "duckduckgo", "public":
-		web = tools.NewWebKeyless()
+		web = toolweb.NewWebKeyless()
 	case "off":
-		web = tools.NewWeb("")
+		web = toolweb.NewWeb("")
 	default:
 		return nil, fmt.Errorf("COCOGEM_SEARCH_PROVIDER must be auto, brave, bing, duckduckgo, public or off")
 	}
@@ -117,8 +124,8 @@ func newWeb(searchKey, provider, proxy string) (*tools.Web, error) {
 
 // loadLimits resolves the execution policy once at startup; explicit zero
 // disables a check, while invalid or negative values refuse to start.
-func loadLimits() (workflow.Limits, error) {
-	limits := workflow.DefaultLimits()
+func loadLimits() (engine.Limits, error) {
+	limits := engine.DefaultLimits()
 	limits.StallAction = os.Getenv("COCOGEM_STALL_ACTION")
 	if limits.StallAction == "" {
 		limits.StallAction = "warn"
@@ -145,21 +152,12 @@ func loadLimits() (workflow.Limits, error) {
 	return limits, nil
 }
 
-func limitSeconds(limits workflow.Limits) map[string]int {
-	return map[string]int{
-		"run_seconds":            int(limits.RunTimeout.Seconds()),
-		"step_seconds":           int(limits.StepTimeout.Seconds()),
-		"first_response_seconds": int(limits.FirstResponse.Seconds()),
-		"stall_seconds":          int(limits.Stall.Seconds()),
-	}
-}
-
 // loadParallelRuns resolves how many independent conversations may execute at
 // once. The database still allows only one active run per conversation.
 func loadParallelRuns() (int, error) {
 	value := strings.TrimSpace(os.Getenv("COCOGEM_MAX_PARALLEL_RUNS"))
 	if value == "" {
-		return workflow.DefaultMaxParallelRuns, nil
+		return engine.DefaultMaxParallelRuns, nil
 	}
 	parallel, err := strconv.Atoi(value)
 	if err != nil || parallel < 1 || parallel > 32 {
@@ -172,7 +170,7 @@ func loadParallelRuns() (int, error) {
 func loadTransientRetryLimit() (int, error) {
 	value := strings.TrimSpace(os.Getenv("COCOGEM_TRANSIENT_RETRY_LIMIT"))
 	if value == "" {
-		return w.DefaultRuntimePolicy().TransientRetryLimit, nil
+		return domws.DefaultRuntimePolicy().TransientRetryLimit, nil
 	}
 	retries, err := strconv.Atoi(value)
 	if err != nil || retries < 0 || retries > 20 {
@@ -183,8 +181,8 @@ func loadTransientRetryLimit() (int, error) {
 
 // loadHistoryLimits resolves the fallback shared-history budget. Members with
 // an explicit context_size scale their own window instead.
-func loadHistoryLimits() (workflow.HistoryLimits, error) {
-	limits := workflow.DefaultHistoryLimits()
+func loadHistoryLimits() (engine.HistoryLimits, error) {
+	limits := engine.DefaultHistoryLimits()
 	if value := strings.TrimSpace(os.Getenv("COCOGEM_HISTORY_MESSAGES")); value != "" {
 		messages, err := strconv.Atoi(value)
 		if err != nil || messages < 1 || messages > 2000 {
@@ -202,24 +200,24 @@ func loadHistoryLimits() (workflow.HistoryLimits, error) {
 	return limits, nil
 }
 
-func loadRuntimePolicy() (w.RuntimePolicy, workflow.Limits, workflow.HistoryLimits, error) {
+func loadRuntimePolicy() (domws.RuntimePolicy, engine.Limits, engine.HistoryLimits, error) {
 	limits, err := loadLimits()
 	if err != nil {
-		return w.RuntimePolicy{}, limits, workflow.HistoryLimits{}, err
+		return domws.RuntimePolicy{}, limits, engine.HistoryLimits{}, err
 	}
 	parallelRuns, err := loadParallelRuns()
 	if err != nil {
-		return w.RuntimePolicy{}, limits, workflow.HistoryLimits{}, err
+		return domws.RuntimePolicy{}, limits, engine.HistoryLimits{}, err
 	}
 	transientRetries, err := loadTransientRetryLimit()
 	if err != nil {
-		return w.RuntimePolicy{}, limits, workflow.HistoryLimits{}, err
+		return domws.RuntimePolicy{}, limits, engine.HistoryLimits{}, err
 	}
 	historyLimits, err := loadHistoryLimits()
 	if err != nil {
-		return w.RuntimePolicy{}, limits, historyLimits, err
+		return domws.RuntimePolicy{}, limits, historyLimits, err
 	}
-	rp := w.RuntimePolicy{
+	rp := domws.RuntimePolicy{
 		MaxParallelRuns:             parallelRuns,
 		TransientRetryLimit:         transientRetries,
 		FirstResponseTimeoutSeconds: int(limits.FirstResponse.Seconds()),
@@ -284,17 +282,17 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	native := nativecli.Provider{DefaultProxy: web.ProxyURL()}
+	native := adapter.Provider{DefaultProxy: web.ProxyURL()}
 	// External publish/deploy/install is offered only when an exact allowlist is
 	// configured. There is no implicit public-web write path.
-	var egress tools.Egress
+	var egress toolweb.Egress
 	if hosts := strings.Split(os.Getenv("COCOGEM_EXTERNAL_EGRESS_HOSTS"), ","); len(hosts) > 0 && strings.TrimSpace(strings.Join(hosts, "")) != "" {
-		egress = tools.NewHTTPEgress(hosts, nil)
+		egress = toolweb.NewHTTPEgress(hosts, nil)
 	}
-	runners := map[string]agent.Runner{}
+	runners := map[string]contract.Runner{}
 	discover := func(ctx context.Context) []httpapi.ExecutorInfo {
 		result := []httpapi.ExecutorInfo{}
-		for _, item := range nativecli.Discover(ctx) {
+		for _, item := range adapter.Discover(ctx) {
 			result = append(result, httpapi.ExecutorInfo{ID: item.ID, Installed: item.Installed, Version: item.Version, Supported: item.Supported, Reason: item.Reason, Adapter: item.Adapter, Isolation: item.Isolation, Protocol: "runtime", Capabilities: item.Capabilities, CheckedAt: time.Now().UTC().Format(time.RFC3339Nano), Identity: item.Identity})
 		}
 		return result
@@ -316,23 +314,45 @@ func run() error {
 	defer db.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	engine := &workflow.Engine{Store: db, Executions: execution.New(db, filepath.Join(dataDir, "executions"), ""), NativeSessionRoot: filepath.Join(dataDir, "native-sessions"), AllowedRoots: roots, AllowedModels: models, Model: native, Runners: runners, Fallback: native, Adapters: native, Limits: limits, History: historyLimits, MaxParallelRuns: startupRuntime.MaxParallelRuns, Web: web, NativeProxy: web.ProxyURL(), Egress: egress}
-	if effectiveSettings, err := project.NewWithDefaults(db, startupRuntime).Settings(ctx); err == nil {
-		engine.ApplyRuntimePolicy(effectiveSettings.RuntimePolicy)
-	} else {
-		engine.ApplyRuntimePolicy(startupRuntime)
-	}
-	server, err := httpapi.New(httpapi.Config{Host: *listen, AuthFile: filepath.Join(dataDir, "auth.json"), WebDir: *webDir, Models: models, Roots: roots, ModelConfigured: configured, SearchConfigured: web.SearchEnabled(), SearchProvider: web.SearchProvider(), Model: native, Executors: executors, Discover: discover, DefaultRuntimePolicy: startupRuntime}, db, engine)
+	skillRegistry, err := skill.New(builtinassets.BuiltinFS)
 	if err != nil {
 		return err
 	}
-	if err := engine.Start(ctx); err != nil {
+	permSvc := permissionsvc.NewWithDefaults(db, startupRuntime)
+	taskSvc := tasksvc.New(db, permSvc)
+	usageSvc := usagesvc.New(db)
+	admitSvc := admission.New(db, permSvc, taskSvc, skillRegistry)
+	toolRegistry := tool.Default()
+	eng := &engine.Engine{
+		Store: db, Executions: worktree.New(db, filepath.Join(dataDir, "executions"), ""),
+		Skills: skillRegistry, Tools: toolRegistry, Permissions: permSvc, Tasks: taskSvc,
+		AllowedRoots: roots, AllowedModels: models, Runners: runners, Fallback: native, Adapters: native,
+		Limits: limits, History: historyLimits, MaxParallelRuns: startupRuntime.MaxParallelRuns,
+		Web: web, NativeProxy: web.ProxyURL(), Egress: egress,
+	}
+	if effectiveSettings, err := permSvc.Settings(ctx); err == nil {
+		eng.ApplyRuntimePolicy(effectiveSettings.RuntimePolicy)
+	} else {
+		eng.ApplyRuntimePolicy(startupRuntime)
+	}
+	server, err := httpapi.New(httpapi.Config{
+		Host: *listen, AuthFile: filepath.Join(dataDir, "auth.json"), WebDir: *webDir,
+		Models: models, Roots: roots, ModelConfigured: configured,
+		SearchConfigured: web.SearchEnabled(), SearchProvider: web.SearchProvider(),
+		Model: native, Executors: executors, Discover: discover,
+		DefaultRuntimePolicy: startupRuntime, Skills: skillRegistry,
+		Permissions: permSvc, Tasks: taskSvc, Usage: usageSvc, Admission: admitSvc,
+	}, db, eng)
+	if err != nil {
+		return err
+	}
+	if err := eng.Start(ctx); err != nil {
 		return err
 	}
 	maintenanceDone := server.StartMaintenance(ctx)
 	// Cancel first, then wait for the scheduler and maintenance goroutine so
 	// the deferred db.Close below cannot race a cleanup write.
-	defer func() { stop(); engine.Wait(); maintenanceDone() }()
+	defer func() { stop(); eng.Wait(); maintenanceDone() }()
 	httpServer := &http.Server{Addr: *listen, Handler: server.Handler(), BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	fmt.Printf("Cocogem: http://%s/\n", *listen)
 	fmt.Printf("Data: %s\n", dataDir)
@@ -342,7 +362,7 @@ func run() error {
 	errCh := make(chan error, 1)
 	go func() { errCh <- httpServer.ListenAndServe() }()
 	select {
-	case err := <-engine.Errors:
+	case err := <-eng.Errors:
 		stop()
 		_ = httpServer.Close()
 		return fmt.Errorf("scheduler failed: %w", err)

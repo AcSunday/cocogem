@@ -34,24 +34,104 @@ export function runTurns(runs: Run[]): RunTurn[] {
     .map((root) => ({ root, runs: groups.get(root.id) ?? [root] }));
 }
 
+/** Whether an accepted retry run already covers this step directly or via replanned downstream steps. */
+export function hasAcceptedRetryForStep(
+  runID: string,
+  stepID: string,
+  runs: Run[],
+  steps: Record<string, Step[]> = {},
+): boolean {
+  return runs.some(
+    (retry) =>
+      retry.input?.retry_of_run_id === runID &&
+      (retry.retry_of_step_id === stepID ||
+        (steps[retry.id] ?? []).some((s) => s.retry_of_step_id === stepID)),
+  );
+}
+
+/** Whether a step is eligible for single-step retry under Guardrail 1. */
+export function isStepRetryable(
+  run: Run,
+  step: Step,
+  runSteps: Step[],
+  runs: Run[] = [],
+  stepsByRun: Record<string, Step[]> = {},
+): boolean {
+  if (run.status !== "failed" && run.status !== "canceled") {
+    return false;
+  }
+  const succeededIDs = new Set(
+    runSteps.filter((s) => s.status === "succeeded").map((s) => s.id),
+  );
+  for (const retry of runs) {
+    if (
+      retry.input?.retry_of_run_id !== run.id ||
+      retry.status !== "succeeded"
+    ) {
+      continue;
+    }
+    const retrySteps = stepsByRun[retry.id] ?? [];
+    for (const s of retrySteps) {
+      if (s.retry_of_step_id && s.status === "succeeded") {
+        succeededIDs.add(s.retry_of_step_id);
+      }
+    }
+    if (
+      retry.retry_of_step_id &&
+      !retrySteps.some((s) => s.retry_of_step_id === retry.retry_of_step_id)
+    ) {
+      succeededIDs.add(retry.retry_of_step_id);
+    }
+  }
+  if (succeededIDs.has(step.id)) {
+    return false;
+  }
+  if (step.status === "failed" || step.status === "canceled") {
+    return true;
+  }
+  if (step.status !== "skipped") {
+    return false;
+  }
+  return (step.depends_on ?? []).every((depID) => succeededIDs.has(depID));
+}
+
+/** Selects the primary retryable step for a run without falling back to empty-body retries. */
+export function selectRetryableStep(
+  run: Run,
+  steps: Step[],
+  runs: Run[] = [],
+  stepsByRun: Record<string, Step[]> = {},
+): Step | undefined {
+  const candidates = steps.filter(
+    (step) => !hasAcceptedRetryForStep(run.id, step.id, runs, stepsByRun),
+  );
+  return (
+    candidates.find(
+      (step) =>
+        (step.status === "failed" || step.status === "canceled") &&
+        isStepRetryable(run, step, steps, runs, stepsByRun),
+    ) ??
+    candidates.find((step) =>
+      isStepRetryable(run, step, steps, runs, stepsByRun),
+    )
+  );
+}
+
 /** The newest failed step that has not already been replaced by a retry run. */
 export function outstandingStepFailures(
   runs: Run[],
   steps: Record<string, Step[]>,
 ): RetryRef[] {
-  return runs.flatMap((run) =>
-    (steps[run.id] ?? [])
+  return runs.flatMap((run) => {
+    const runSteps = steps[run.id] ?? [];
+    return runSteps
       .filter(
         (step) =>
-          ["failed", "canceled"].includes(step.status) &&
-          !runs.some(
-            (retry) =>
-              retry.input?.retry_of_run_id === run.id &&
-              retry.retry_of_step_id === step.id,
-          ),
+          isStepRetryable(run, step, runSteps, runs, steps) &&
+          !hasAcceptedRetryForStep(run.id, step.id, runs, steps),
       )
-      .map((step) => ({ runID: run.id, step })),
-  );
+      .map((step) => ({ runID: run.id, step }));
+  });
 }
 
 /** Outstanding failures in the latest user turn, including its member retries. */

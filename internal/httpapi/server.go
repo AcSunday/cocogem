@@ -16,11 +16,19 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"github.com/AcSunday/cocogem/internal/app/admission"
+	"github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
+	"github.com/AcSunday/cocogem/internal/app/usagesvc"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+
+	"github.com/AcSunday/cocogem/internal/skill"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	builtinassets "github.com/AcSunday/cocogem/skills"
 )
 
 // Config contains public capabilities and server-only dependencies.
@@ -33,19 +41,27 @@ type Config struct {
 	ModelConfigured      bool
 	SearchConfigured     bool
 	SearchProvider       string
-	Model                model.Model
+	Model                contract.Model
 	Executors            []ExecutorInfo
 	Discover             func(context.Context) []ExecutorInfo
-	Limits               map[string]int
-	DefaultRuntimePolicy w.RuntimePolicy
+	DefaultRuntimePolicy domws.RuntimePolicy
+	Skills               *skill.Registry
+	Permissions          *permissionsvc.Service
+	Tasks                *tasksvc.Service
+	Usage                *usagesvc.Service
+	Admission            *admission.Service
 }
 
 // Server owns routing previews and local authentication, never provider credentials.
 type Server struct {
 	config          Config
 	store           *store.Store
-	engine          *workflow.Engine
-	projects        *project.Service
+	engine          *engine.Engine
+	perms           *permissionsvc.Service
+	tasks           *tasksvc.Service
+	usage           *usagesvc.Service
+	admission       *admission.Service
+	skills          *skill.Registry
 	auth            *authentication
 	mu              sync.Mutex
 	verified        map[string]string
@@ -56,7 +72,7 @@ type Server struct {
 }
 
 // New validates static resources and configures the finite API surface.
-func New(config Config, db *store.Store, engine *workflow.Engine) (*Server, error) {
+func New(config Config, db *store.Store, eng *engine.Engine) (*Server, error) {
 	if _, err := os.Stat(filepath.Join(config.WebDir, "index.html")); err != nil {
 		return nil, errors.New("frontend build missing: run make build")
 	}
@@ -65,10 +81,48 @@ func New(config Config, db *store.Store, engine *workflow.Engine) (*Server, erro
 		return nil, fmt.Errorf("initialize local authentication: %w", err)
 	}
 	defaultRuntime := config.DefaultRuntimePolicy
-	if defaultRuntime.MaxParallelRuns == 0 && defaultRuntime.StallAction == "" && engine != nil {
-		defaultRuntime = engine.RuntimePolicySnapshot()
+	if defaultRuntime.MaxParallelRuns == 0 && defaultRuntime.StallAction == "" && eng != nil {
+		defaultRuntime = eng.RuntimePolicySnapshot()
 	}
-	s := &Server{config: config, store: db, engine: engine, projects: project.NewWithDefaults(db, defaultRuntime), auth: auth, verified: map[string]string{}, verifiedProgram: map[string]string{}}
+	skillReg := config.Skills
+	if skillReg == nil && eng != nil {
+		skillReg = eng.SkillRegistry()
+	}
+	if skillReg == nil {
+		skillReg, err = skill.New(builtinassets.BuiltinFS)
+		if err != nil {
+			return nil, fmt.Errorf("initialize built-in skills: %w", err)
+		}
+	}
+	permSvc := config.Permissions
+	if permSvc == nil && eng != nil && eng.Permissions != nil {
+		permSvc = eng.Permissions
+	}
+	if permSvc == nil {
+		permSvc = permissionsvc.NewWithDefaults(db, defaultRuntime)
+	}
+	if eng != nil && eng.Permissions == nil {
+		eng.Permissions = permSvc
+	}
+	taskSvc := config.Tasks
+	if taskSvc == nil && eng != nil && eng.Tasks != nil {
+		taskSvc = eng.Tasks
+	}
+	if taskSvc == nil {
+		taskSvc = tasksvc.New(db, permSvc)
+	}
+	if eng != nil && eng.Tasks == nil {
+		eng.Tasks = taskSvc
+	}
+	usageSvc := config.Usage
+	if usageSvc == nil {
+		usageSvc = usagesvc.New(db)
+	}
+	admitSvc := config.Admission
+	if admitSvc == nil {
+		admitSvc = admission.New(db, permSvc, taskSvc, skillReg)
+	}
+	s := &Server{config: config, store: db, engine: eng, perms: permSvc, tasks: taskSvc, usage: usageSvc, admission: admitSvc, skills: skillReg, auth: auth, verified: map[string]string{}, verifiedProgram: map[string]string{}}
 	return s, nil
 }
 
@@ -97,7 +151,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/workspaces/{id}/members/{agentID}", s.linkMember)
 	mux.HandleFunc("PATCH /api/v1/workspaces/{id}/members/{agentID}", s.updateMember)
 	mux.HandleFunc("DELETE /api/v1/workspaces/{id}/members/{agentID}", s.unlinkMember)
-	mux.HandleFunc("POST /api/v1/workspaces/{id}/agents", s.createAgent)
 	mux.HandleFunc("PATCH /api/v1/agents/{id}", s.updateAgent)
 	mux.HandleFunc("DELETE /api/v1/agents/{id}", s.deleteAgent)
 	mux.HandleFunc("GET /api/v1/workspaces/{id}/threads", s.threads)
@@ -110,7 +163,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/threads/{id}/permanent", s.permanentDeleteThread)
 	mux.HandleFunc("POST /api/v1/threads/{id}/runs", s.submit)
 	mux.HandleFunc("POST /api/v1/threads/{id}/sources", s.importSource)
-	mux.HandleFunc("GET /api/v1/threads/{id}/sources", s.sourceImports)
 	mux.HandleFunc("GET /api/v1/sources/{id}/original", s.sourceOriginal)
 	mux.HandleFunc("DELETE /api/v1/sources/{id}", s.deleteSourceImport)
 	mux.HandleFunc("GET /api/v1/tasks", s.projectTaskBoard)
@@ -123,43 +175,20 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/tasks/{id}", s.projectTask)
 	mux.HandleFunc("GET /api/v1/tasks/{id}/deliveries", s.projectTaskDeliveries)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/start", s.startProjectTask)
-	mux.HandleFunc("POST /api/v1/tasks/{id}/revisions", s.reviseProjectTask)
-	mux.HandleFunc("GET /api/v1/tasks/{id}/revisions", s.projectTaskRevisions)
-	mux.HandleFunc("POST /api/v1/tasks/{id}/dependencies", s.addTaskDependency)
-	mux.HandleFunc("GET /api/v1/tasks/{id}/dependencies", s.taskDependencies)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/completions", s.completeProjectTask)
 	mux.HandleFunc("PATCH /api/v1/tasks/{id}/pr-draft", s.updateTaskPRDraft)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/pr/push", s.pushTaskPR)
-	mux.HandleFunc("GET /api/v1/tasks/{id}/inbox", s.taskInbox)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/inbox", s.submitTaskInbox)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/actions", s.projectTaskAction)
 	mux.HandleFunc("GET /api/v1/tasks/{id}/questions", s.taskQuestions)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/questions/{questionID}/answers", s.answerTaskQuestion)
-	mux.HandleFunc("GET /api/v1/tasks/{id}/messages", s.taskMessages)
-	mux.HandleFunc("POST /api/v1/tasks/{id}/messages", s.sendTaskMessage)
-	mux.HandleFunc("GET /api/v1/collaboration-messages/{id}", s.collaborationMessage)
-	mux.HandleFunc("POST /api/v1/tasks/{id}/delegations", s.delegateTask)
-	mux.HandleFunc("POST /api/v1/tasks/{id}/handoffs", s.handoffTask)
-	mux.HandleFunc("GET /api/v1/tasks/{id}/wakeups", s.taskWakeups)
-	mux.HandleFunc("POST /api/v1/wake-events", s.observeWakeEvent)
-	mux.HandleFunc("GET /api/v1/tasks/{id}/claims", s.taskClaims)
-	mux.HandleFunc("POST /api/v1/tasks/{id}/claims", s.saveTaskClaim)
-	mux.HandleFunc("GET /api/v1/tasks/{id}/datasets", s.taskDatasets)
-	mux.HandleFunc("POST /api/v1/tasks/{id}/datasets", s.saveTaskDataset)
-	mux.HandleFunc("GET /api/v1/workspaces/{id}/memories", s.projectMemories)
-	mux.HandleFunc("POST /api/v1/workspaces/{id}/memories", s.saveProjectMemory)
-	mux.HandleFunc("GET /api/v1/executions/{id}", s.execution)
-	mux.HandleFunc("GET /api/v1/effects/{id}", s.effect)
 	mux.HandleFunc("GET /api/v1/tasks/{id}/budget", s.projectTaskBudget)
 	mux.HandleFunc("PATCH /api/v1/tasks/{id}/budget", s.adjustProjectTaskBudget)
-	mux.HandleFunc("GET /api/v1/workspaces/{id}/records", s.projectRecords)
-	mux.HandleFunc("POST /api/v1/workspaces/{id}/records", s.saveProjectRecord)
 	mux.HandleFunc("GET /api/v1/threads/{id}/permission-requests", s.threadPermissionRequests)
 	mux.HandleFunc("POST /api/v1/permission-requests/{id}/decisions", s.decidePermissionRequest)
 	mux.HandleFunc("GET /api/v1/threads/{id}/permission-grants", s.threadPermissionGrants)
 	mux.HandleFunc("POST /api/v1/permission-grants/{id}/revoke", s.revokePermissionGrant)
 	mux.HandleFunc("GET /api/v1/runs/{id}", s.run)
-	mux.HandleFunc("GET /api/v1/runs/{id}/context", s.runContext)
 	mux.HandleFunc("POST /api/v1/runs/{id}/cancel", s.cancel)
 	mux.HandleFunc("POST /api/v1/runs/{id}/resume", s.resume)
 	mux.HandleFunc("POST /api/v1/runs/{id}/retry", s.retry)
@@ -175,7 +204,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/threads/{id}/candidates/{executionID}/apply", s.applyCandidate)
 	mux.HandleFunc("POST /api/v1/threads/{id}/candidates/{executionID}/discard", s.discardCandidate)
 	mux.HandleFunc("GET /api/v1/threads/{id}/artifacts", s.artifacts)
-	mux.HandleFunc("GET /api/v1/artifacts/{id}/versions/{version}", s.artifact)
 	mux.HandleFunc("PATCH /api/v1/artifacts/{id}/versions/{version}", s.feedback)
 	mux.HandleFunc("GET /api/v1/artifacts/{id}/versions/{version}/export", s.export)
 	mux.HandleFunc("GET /api/v1/artifacts/{id}/versions/{version}/files/{sourceID}", s.artifactFile)
@@ -203,7 +231,7 @@ func writeJSON(rw http.ResponseWriter, status int, value any) {
 }
 
 func writeError(rw http.ResponseWriter, r *http.Request, status int, code, message string) {
-	writeJSON(rw, status, map[string]any{"error": map[string]any{"code": code, "message": message, "request_id": w.NewID(), "details": map[string]any{}}})
+	writeJSON(rw, status, map[string]any{"error": map[string]any{"code": code, "message": message, "request_id": domid.NewID(), "details": map[string]any{}}})
 }
 
 func decode(rw http.ResponseWriter, r *http.Request, out any) bool {
@@ -241,36 +269,39 @@ func respond(rw http.ResponseWriter, r *http.Request, value any, err error) {
 		writeError(rw, r, requestError.Status, requestError.Code, requestError.Message)
 		return
 	}
-	var projectError *project.Error
-	if errors.As(err, &projectError) {
+	var coded interface {
+		error
+		ErrorCode() string
+	}
+	if errors.As(err, &coded) {
 		status := 400
-		switch projectError.Code {
+		switch coded.ErrorCode() {
 		case "not_found":
 			status = 404
-		case "revision_conflict", "dependency_cycle", "conflict", "evidence_stale", "revocation_uncertain":
+		case "revision_conflict", "dependency_cycle", "conflict", "evidence_stale", "revocation_uncertain",
+			"effect_outcome_uncertain", "avatar_in_use", "candidate_pending", "run_active",
+			"source_in_use", "task_not_ready", "routing_clarification":
 			status = 409
 		case "authority_revoked", "disclosure_denied":
 			status = 403
 		case "budget_exhausted", "queue_full":
 			status = 429
-		case "capability_unavailable", "recipient_unavailable":
+		case "capability_unavailable", "recipient_unavailable", "model_unavailable", "search_unavailable":
 			status = 503
-		case "effect_outcome_uncertain":
-			status = 409
 		}
-		writeError(rw, r, status, projectError.Code, projectError.Message)
+		writeError(rw, r, status, coded.ErrorCode(), coded.Error())
 		return
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		status, code = 404, "not_found"
 	}
-	if errors.Is(err, w.ErrConflict) {
+	if errors.Is(err, domid.ErrConflict) {
 		status, code = 409, "conflict"
 	}
-	if errors.Is(err, workflow.ErrRecoveryUncertain) {
+	if errors.Is(err, engine.ErrRecoveryUncertain) {
 		status, code = 409, "recovery_uncertain"
 	}
-	if errors.Is(err, workflow.ErrQueueFull) {
+	if errors.Is(err, admission.ErrQueueFull) {
 		status, code = 429, "queue_full"
 	}
 	if strings.Contains(err.Error(), "capability_blocked:") {
@@ -288,7 +319,7 @@ func respond(rw http.ResponseWriter, r *http.Request, value any, err error) {
 	writeError(rw, r, status, code, err.Error())
 }
 
-var errRevision = errors.New("配置已更新，请刷新后重新编辑")
+var errRevision = tasksvc.ErrPreconditionFailed
 
 // RequestError keeps actionable API status independent of internal error strings.
 type RequestError struct {

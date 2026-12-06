@@ -12,8 +12,9 @@ import (
 	"strings"
 
 	"github.com/AcSunday/cocogem/internal/codehost"
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/tools"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
+	toolfs "github.com/AcSunday/cocogem/internal/tool/fs"
+	"github.com/AcSunday/cocogem/internal/worktree"
 )
 
 // Directory is a selectable local folder, without file contents or metadata.
@@ -39,15 +40,15 @@ func (s *Server) directories(rw http.ResponseWriter, r *http.Request) {
 func (s *Server) directoryGitInfo(rw http.ResponseWriter, r *http.Request) {
 	rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
 	if rawPath == "" {
-		respond(rw, r, execution.GitRepoInfo{}, nil)
+		respond(rw, r, worktree.GitRepoInfo{}, nil)
 		return
 	}
-	resolved, err := tools.ResolveSourceRoot(rawPath, s.config.Roots)
+	resolved, err := toolfs.ResolveSourceRoot(rawPath, s.config.Roots)
 	if err != nil {
 		respond(rw, r, nil, err)
 		return
 	}
-	info := execution.InspectGitRepo(r.Context(), resolved)
+	info := worktree.InspectGitRepo(r.Context(), resolved)
 	if info.RepoURL != "" {
 		info.Provider = string(codehost.DetectKind(info.RepoURL, ""))
 	}
@@ -59,7 +60,7 @@ func browseDirectories(ctx context.Context, path string, allowed []string) (Dire
 	if strings.TrimSpace(path) == "" {
 		if len(allowed) > 0 {
 			for _, limit := range allowed {
-				root, err := tools.ResolveSourceRoot(limit, allowed)
+				root, err := toolfs.ResolveSourceRoot(limit, allowed)
 				if err == nil && root != "" {
 					listing.Items = append(listing.Items, Directory{Name: root, Path: root})
 				}
@@ -75,14 +76,14 @@ func browseDirectories(ctx context.Context, path string, allowed []string) (Dire
 			return listing, errors.New("无法确定本机用户目录，请手动输入目录路径")
 		}
 	}
-	root, err := tools.ResolveSourceRoot(path, allowed)
+	root, err := toolfs.ResolveSourceRoot(path, allowed)
 	if err != nil {
 		return listing, err
 	}
 	listing.Path = root
 	parent := filepath.Dir(root)
 	if parent != root {
-		if resolved, err := tools.ResolveSourceRoot(parent, allowed); err == nil {
+		if resolved, err := toolfs.ResolveSourceRoot(parent, allowed); err == nil {
 			listing.Parent = resolved
 		}
 	}
@@ -109,11 +110,11 @@ func browseDirectories(ctx context.Context, path string, allowed []string) (Dire
 		if err := ctx.Err(); err != nil {
 			return listing, err
 		}
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || tools.DeniedPath(entry.Name()) {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || pathscope.DeniedPath(entry.Name()) {
 			continue
 		}
 		child := filepath.Join(root, entry.Name())
-		if resolved, err := tools.ResolveSourceRoot(child, allowed); err == nil && resolved == child {
+		if resolved, err := toolfs.ResolveSourceRoot(child, allowed); err == nil && resolved == child {
 			listing.Items = append(listing.Items, Directory{Name: entry.Name(), Path: child})
 		}
 	}

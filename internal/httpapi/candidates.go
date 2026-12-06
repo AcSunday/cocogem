@@ -4,14 +4,14 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/workflow"
+	"github.com/AcSunday/cocogem/internal/app/engine"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	"github.com/AcSunday/cocogem/internal/worktree"
 )
 
 // CandidateList is the unapplied candidate directories of one conversation.
 type CandidateList struct {
-	Items []workflow.CandidateView `json:"items"`
+	Items []engine.CandidateView `json:"items"`
 }
 
 // threadCandidates lists unapplied candidate directories and their verification.
@@ -37,7 +37,7 @@ func (s *Server) applyCandidate(rw http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.engine.ApplyCandidate(r.Context(), r.PathValue("id"), r.PathValue("executionID"))
 	if err != nil {
-		if errors.Is(err, execution.ErrApplyConflict) {
+		if errors.Is(err, worktree.ErrApplyConflict) {
 			writeError(rw, r, 409, "candidate_conflict", "项目目录中的相关文件已被外部修改，请先核对再应用："+err.Error())
 			return
 		}

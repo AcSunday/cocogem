@@ -1,0 +1,604 @@
+// Package skill manages the read-only collaboration skill registry, combining
+// injected built-in skills, optional user skills, and bounded project skills
+// with per-run snapshot caching.
+package skill
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
+)
+
+// SharedSkillID is the read-only pseudoskill exposing the cross-skill reference
+// layer. It is never an enableable skill.
+const SharedSkillID = "_shared"
+
+// ErrNotFound indicates an unknown skill or a resource outside its allowlist.
+var ErrNotFound = errors.New("skill or resource not found")
+
+const (
+	maxDescription   = 240
+	maxBodyLines     = 90
+	maxProjectSkills = 8
+	maxUserSkills    = 16
+)
+
+var requiredDescriptionMarkers = []string{"Use when", "Not for", "Output"}
+
+// Info is the discovery metadata for one skill. Version hashes the entrypoint,
+// its references, and (for built-ins) the shared reference layer.
+type Info struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Category    string `json:"category,omitempty"`
+	Version     string `json:"version"`
+	// Project marks a skill discovered read-only from the bound project's
+	// .agents/skills directory (or user skill layer) instead of the built-in library.
+	Project bool `json:"project,omitempty"`
+}
+
+// Option configures a Registry constructed with New.
+type Option func(*Registry)
+
+// WithUserDir configures an optional read-only user skill directory merged
+// between built-in skills and project skills (Built-in < User < Project, where
+// built-in skills are never shadowed and project skills override user skills).
+func WithUserDir(dir string) Option {
+	return func(r *Registry) {
+		r.userDir = strings.TrimSpace(dir)
+	}
+}
+
+// Registry owns the immutable built-in skill bundle and discovers bounded
+// user/project skills on demand.
+type Registry struct {
+	bootstrap       string
+	infos           []Info
+	resources       map[string]map[string]string
+	sharedResources map[string]string
+	userDir         string
+}
+
+// Snapshot is a frozen point-in-time view of Built-in + User + Project skills
+// for one project root, intended to be created once per Run admission or Step
+// execution so repeated List/Catalogue/SnapshotHash/Read calls avoid redundant
+// filesystem walks.
+type Snapshot struct {
+	reg       *Registry
+	extra     []Info
+	extraBody map[string]string
+}
+
+// New validates and loads a built-in skill library from builtinFS. Unlike the
+// legacy singleton loader, it does not panic on error and does not enforce a
+// hardcoded built-in skill count.
+func New(builtinFS fs.FS, opts ...Option) (*Registry, error) {
+	if builtinFS == nil {
+		return nil, errors.New("builtin skill filesystem is required")
+	}
+	bootstrap, err := fs.ReadFile(builtinFS, "BOOTSTRAP.md")
+	if err != nil {
+		return nil, fmt.Errorf("read bootstrap: %w", err)
+	}
+	reg := &Registry{
+		bootstrap:       string(bootstrap),
+		infos:           []Info{},
+		resources:       map[string]map[string]string{},
+		sharedResources: map[string]string{},
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(reg)
+		}
+	}
+
+	sharedHash := sha256.New()
+	if err := fs.WalkDir(builtinFS, SharedSkillID, func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			if errors.Is(walkErr, fs.ErrNotExist) {
+				return nil
+			}
+			return walkErr
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		resource := strings.TrimPrefix(name, SharedSkillID+"/")
+		if !strings.HasPrefix(resource, "references/") || !strings.HasSuffix(resource, ".md") {
+			return fmt.Errorf("unsupported shared resource %q", resource)
+		}
+		content, readErr := fs.ReadFile(builtinFS, name)
+		if readErr != nil {
+			return readErr
+		}
+		reg.sharedResources[resource] = string(content)
+		fmt.Fprintf(sharedHash, "%s\x00%s\x00", resource, content)
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("read shared references: %w", err)
+	}
+	sharedDigest := fmt.Sprintf("%x", sharedHash.Sum(nil))
+
+	entries, err := fs.ReadDir(builtinFS, ".")
+	if err != nil {
+		return nil, fmt.Errorf("read skill library: %w", err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || entry.Name() == SharedSkillID {
+			continue
+		}
+		id := entry.Name()
+		if !validID(id) {
+			return nil, fmt.Errorf("invalid skill ID %q", id)
+		}
+		resources := map[string]string{}
+		hash := sha256.New()
+		fmt.Fprintf(hash, "%s\x00", sharedDigest)
+		err := fs.WalkDir(builtinFS, id, func(name string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if d.IsDir() {
+				return nil
+			}
+			resource := strings.TrimPrefix(name, id+"/")
+			if resource != "SKILL.md" && !(strings.HasPrefix(resource, "references/") && strings.HasSuffix(resource, ".md")) {
+				return fmt.Errorf("unsupported skill resource %q", resource)
+			}
+			content, readErr := fs.ReadFile(builtinFS, name)
+			if readErr != nil {
+				return readErr
+			}
+			resources[resource] = string(content)
+			fmt.Fprintf(hash, "%s\x00%s\x00", resource, content)
+			return nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("read skill %q: %w", id, err)
+		}
+		info, err := parseInfo(id, resources["SKILL.md"])
+		if err != nil {
+			return nil, err
+		}
+		info.Version = fmt.Sprintf("%x", hash.Sum(nil))
+		reg.infos = append(reg.infos, info)
+		reg.resources[id] = resources
+	}
+	if len(reg.infos) == 0 {
+		return nil, errors.New("built-in skill library must contain at least one skill")
+	}
+	return reg, nil
+}
+
+// List returns a copy of the built-in skill index.
+func (r *Registry) List() []Info {
+	return slices.Clone(r.infos)
+}
+
+// SharedReferences returns the sorted cross-skill reference resource paths.
+func (r *Registry) SharedReferences() []string {
+	out := make([]string, 0, len(r.sharedResources))
+	for name := range r.sharedResources {
+		out = append(out, name)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Read returns one built-in Markdown resource (or a "_shared" reference). Empty
+// resource selects SKILL.md.
+func (r *Registry) Read(id, resource string) (string, error) {
+	if resource == "" {
+		resource = "SKILL.md"
+	}
+	if !fs.ValidPath(resource) || strings.Contains(resource, "\\") {
+		return "", ErrNotFound
+	}
+	if id == SharedSkillID {
+		content, ok := r.sharedResources[resource]
+		if !ok {
+			return "", ErrNotFound
+		}
+		return content, nil
+	}
+	if !validID(id) {
+		return "", ErrNotFound
+	}
+	content, ok := r.resources[id][resource]
+	if !ok {
+		return "", ErrNotFound
+	}
+	return content, nil
+}
+
+// Catalogue returns the bootstrap and enabled built-in metadata without bodies.
+func (r *Registry) Catalogue(enabledIDs []string) (string, error) {
+	return r.catalogue(enabledIDs, nil)
+}
+
+// SnapshotHash identifies the bootstrap and exact enabled built-in skill versions.
+func (r *Registry) SnapshotHash(enabledIDs []string) (string, error) {
+	return r.snapshotHash(enabledIDs, nil)
+}
+
+// Snapshot discovers and freezes the merged Built-in < User < Project skills
+// for root once so a run admission or step can reuse the result without
+// repeated disk scans.
+func (r *Registry) Snapshot(root string) *Snapshot {
+	extra, bodies := r.discoverMerged(root)
+	return &Snapshot{reg: r, extra: extra, extraBody: bodies}
+}
+
+// ListFor returns the built-in index plus any merged user and project skills.
+func (r *Registry) ListFor(root string) []Info {
+	return r.Snapshot(root).List()
+}
+
+// ReadFor reads one skill or resource visible to root.
+func (r *Registry) ReadFor(root, id, resource string) (string, error) {
+	if id == SharedSkillID {
+		return r.Read(id, resource)
+	}
+	if _, builtin := r.resources[id]; builtin {
+		return r.Read(id, resource)
+	}
+	return r.Snapshot(root).Read(id, resource)
+}
+
+// CatalogueFor returns the bootstrap and metadata visible to root.
+func (r *Registry) CatalogueFor(root string, enabledIDs []string) (string, error) {
+	return r.Snapshot(root).Catalogue(enabledIDs)
+}
+
+// SnapshotHashFor folds merged user and project skills into the run snapshot.
+func (r *Registry) SnapshotHashFor(root string, enabledIDs []string) (string, error) {
+	return r.Snapshot(root).SnapshotHash(enabledIDs)
+}
+
+// List returns the frozen skill index (built-in plus discovered user/project).
+func (s *Snapshot) List() []Info {
+	combined := slices.Clone(s.reg.infos)
+	return append(combined, s.extra...)
+}
+
+// Read returns one Markdown resource from this frozen snapshot.
+func (s *Snapshot) Read(id, resource string) (string, error) {
+	if id == SharedSkillID {
+		return s.reg.Read(id, resource)
+	}
+	if _, builtin := s.reg.resources[id]; builtin {
+		return s.reg.Read(id, resource)
+	}
+	content, ok := s.extraBody[id]
+	if !ok || (resource != "" && resource != "SKILL.md") {
+		return "", ErrNotFound
+	}
+	return content, nil
+}
+
+// Catalogue renders the frozen skill index for enabledIDs.
+func (s *Snapshot) Catalogue(enabledIDs []string) (string, error) {
+	builtinEnabled, selectedExtra, err := s.partitionEnabled(enabledIDs)
+	if err != nil {
+		return "", err
+	}
+	return s.reg.catalogue(builtinEnabled, selectedExtra)
+}
+
+// SnapshotHash computes the content hash for enabledIDs in this frozen snapshot.
+func (s *Snapshot) SnapshotHash(enabledIDs []string) (string, error) {
+	builtinEnabled, selectedExtra, err := s.partitionEnabled(enabledIDs)
+	if err != nil {
+		return "", err
+	}
+	return s.reg.snapshotHash(builtinEnabled, selectedExtra)
+}
+
+func (s *Snapshot) partitionEnabled(enabledIDs []string) ([]string, []Info, error) {
+	if enabledIDs == nil {
+		return nil, s.extra, nil
+	}
+	builtinEnabled := []string{}
+	for _, id := range enabledIDs {
+		if _, builtin := s.reg.resources[id]; builtin {
+			builtinEnabled = append(builtinEnabled, id)
+		} else if !slices.ContainsFunc(s.extra, func(candidate Info) bool { return candidate.ID == id }) {
+			return nil, nil, fmt.Errorf("unknown skill %q", id)
+		}
+	}
+	selectedExtra := []Info{}
+	for _, info := range s.extra {
+		if slices.Contains(enabledIDs, info.ID) {
+			selectedExtra = append(selectedExtra, info)
+		}
+	}
+	return builtinEnabled, selectedExtra, nil
+}
+
+func (r *Registry) selectInfos(enabledIDs []string) ([]Info, error) {
+	if enabledIDs == nil {
+		return r.infos, nil
+	}
+	for _, id := range enabledIDs {
+		if _, ok := r.resources[id]; !ok {
+			return nil, fmt.Errorf("unknown skill %q", id)
+		}
+	}
+	selected := []Info{}
+	for _, info := range r.infos {
+		if slices.Contains(enabledIDs, info.ID) {
+			selected = append(selected, info)
+		}
+	}
+	return selected, nil
+}
+
+func (r *Registry) catalogue(enabledIDs []string, extra []Info) (string, error) {
+	infos, err := r.selectInfos(enabledIDs)
+	if err != nil || len(infos) == 0 && len(extra) == 0 {
+		return "", err
+	}
+	var out strings.Builder
+	out.WriteString(r.bootstrap)
+	out.WriteString("\n## 本轮启用的技能\n\n")
+	for _, info := range infos {
+		fmt.Fprintf(&out, "- `%s` — %s（版本 `%s`）\n", info.ID, info.Description, info.Version)
+	}
+	for _, info := range extra {
+		fmt.Fprintf(&out, "- `%s` — %s（项目技能，版本 `%s`）\n", info.ID, info.Description, info.Version)
+	}
+	if len(r.sharedResources) > 0 {
+		out.WriteString("\n## 共享参考\n\n")
+		out.WriteString("跨技能方法通过 `read_skill` 读取 `skill_id=\"" + SharedSkillID + "\"`，例如 `references/claim-grounding.md`。\n")
+	}
+	return out.String(), nil
+}
+
+func (r *Registry) snapshotHash(enabledIDs []string, extra []Info) (string, error) {
+	infos, err := r.selectInfos(enabledIDs)
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.New()
+	if len(infos) > 0 || len(extra) > 0 {
+		fmt.Fprintf(hash, "%s\x00", r.bootstrap)
+	}
+	for _, info := range infos {
+		fmt.Fprintf(hash, "%s\x00%s\x00", info.ID, info.Version)
+	}
+	for _, info := range extra {
+		fmt.Fprintf(hash, "project:%s\x00%s\x00", info.ID, info.Version)
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+func (r *Registry) discoverMerged(root string) ([]Info, map[string]string) {
+	merged := map[string]Info{}
+	bodies := map[string]string{}
+	if r.userDir != "" {
+		if userInfos, userBodies, err := r.discoverDir(r.userDir, r.userDir, maxUserSkills); err == nil {
+			for _, info := range userInfos {
+				merged[info.ID] = info
+				bodies[info.ID] = userBodies[info.ID]
+			}
+		}
+	}
+	if projInfos, projBodies, err := r.projectSkills(root); err == nil {
+		for _, info := range projInfos {
+			merged[info.ID] = info
+			bodies[info.ID] = projBodies[info.ID]
+		}
+	}
+	ids := make([]string, 0, len(merged))
+	for id := range merged {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	out := make([]Info, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, merged[id])
+	}
+	return out, bodies
+}
+
+// projectSkills discovers read-only project skills from
+// <root>/.agents/skills/<id>/SKILL.md. Rejects symlinked .agents or skills
+// directories, never follows symlinks, never reads sensitive paths, and never
+// shadows a built-in skill.
+func (r *Registry) projectSkills(root string) ([]Info, map[string]string, error) {
+	if root == "" {
+		return nil, map[string]string{}, nil
+	}
+	agentsDir := filepath.Join(root, ".agents")
+	agentsInfo, err := os.Lstat(agentsDir)
+	if err != nil {
+		return nil, map[string]string{}, nil
+	}
+	if agentsInfo.Mode()&os.ModeSymlink != 0 || !agentsInfo.IsDir() {
+		return nil, map[string]string{}, fmt.Errorf("project .agents path is not a real directory")
+	}
+	dir := filepath.Join(agentsDir, "skills")
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return nil, map[string]string{}, nil
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return nil, map[string]string{}, fmt.Errorf("project skills path is not a real directory")
+	}
+	return r.discoverDir(root, dir, maxProjectSkills)
+}
+
+func (r *Registry) discoverDir(relBase, dir string, limit int) ([]Info, map[string]string, error) {
+	infos := []Info{}
+	resources := map[string]string{}
+	dirInfo, err := os.Lstat(dir)
+	if err != nil {
+		return infos, resources, nil
+	}
+	if dirInfo.Mode()&os.ModeSymlink != 0 || !dirInfo.IsDir() {
+		return infos, resources, fmt.Errorf("skills path is not a real directory")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return infos, resources, nil
+	}
+	ids := []string{}
+	for _, entry := range entries {
+		if !entry.IsDir() || !validID(entry.Name()) {
+			continue
+		}
+		if _, builtin := r.resources[entry.Name()]; builtin {
+			continue
+		}
+		ids = append(ids, entry.Name())
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		if len(infos) >= limit {
+			break
+		}
+		skillDir := filepath.Join(dir, id)
+		if entryInfo, err := os.Lstat(skillDir); err != nil || entryInfo.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		path := filepath.Join(skillDir, "SKILL.md")
+		fileInfo, err := os.Lstat(path)
+		if err != nil || fileInfo.Mode()&os.ModeSymlink != 0 || !fileInfo.Mode().IsRegular() {
+			continue
+		}
+		if fileInfo.Size() > 128<<10 {
+			continue
+		}
+		relative, err := filepath.Rel(relBase, path)
+		if err != nil || pathscope.SensitivePath(relative) {
+			continue
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		parsed, err := parseProjectInfo(id, string(content))
+		if err != nil {
+			continue
+		}
+		parsed.Version = contentDigest(string(content))
+		parsed.Project = true
+		infos = append(infos, parsed)
+		resources[id] = string(content)
+	}
+	return infos, resources, nil
+}
+
+func parseInfo(id, content string) (Info, error) {
+	return parseInfoWithMarkers(id, content, true)
+}
+
+func parseProjectInfo(id, content string) (Info, error) {
+	return parseInfoWithMarkers(id, content, false)
+}
+
+func parseInfoWithMarkers(id, content string, requireMarkers bool) (Info, error) {
+	info := Info{ID: id}
+	content = strings.ReplaceAll(content, "\r\n", "\n")
+	if !strings.HasPrefix(content, "---\n") {
+		return info, fmt.Errorf("skill %q requires frontmatter", id)
+	}
+	frontmatter, body, ok := strings.Cut(content[4:], "\n---\n")
+	if !ok || strings.TrimSpace(body) == "" {
+		return info, fmt.Errorf("skill %q requires instructions", id)
+	}
+	if lines := strings.Count(strings.TrimRight(body, "\n"), "\n") + 1; lines > maxBodyLines {
+		return info, fmt.Errorf("skill %q body is %d lines, over the %d-line budget", id, lines, maxBodyLines)
+	}
+	fields := map[string]string{}
+	lines := strings.Split(frontmatter, "\n")
+	for index := 0; index < len(lines); index++ {
+		line := lines[index]
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		key, value, found := strings.Cut(line, ":")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if !found || key == "" {
+			return info, fmt.Errorf("skill %q has invalid frontmatter", id)
+		}
+		if key != "name" && key != "description" && key != "category" {
+			return info, fmt.Errorf("skill %q has an unknown frontmatter field %q", id, key)
+		}
+		if _, exists := fields[key]; exists {
+			return info, fmt.Errorf("skill %q repeats the frontmatter field %q", id, key)
+		}
+		switch value {
+		case ">", "|", ">-", "|-":
+			block := []string{}
+			for index+1 < len(lines) {
+				next := lines[index+1]
+				if strings.HasPrefix(next, " ") || strings.HasPrefix(next, "\t") {
+					index++
+					block = append(block, strings.TrimSpace(next))
+					continue
+				}
+				if strings.TrimSpace(next) == "" && index+2 < len(lines) && (strings.HasPrefix(lines[index+2], " ") || strings.HasPrefix(lines[index+2], "\t")) {
+					index++
+					block = append(block, "")
+					continue
+				}
+				break
+			}
+			separator := " "
+			if strings.HasPrefix(value, "|") {
+				separator = "\n"
+			}
+			value = strings.TrimSpace(strings.Join(block, separator))
+		default:
+			if len(value) >= 2 && ((value[0] == '"' && value[len(value)-1] == '"') || (value[0] == '\'' && value[len(value)-1] == '\'')) {
+				value = strings.TrimSpace(value[1 : len(value)-1])
+			}
+		}
+		fields[key] = value
+	}
+	if fields["name"] != id {
+		return info, fmt.Errorf("skill %q must declare name: %s", id, id)
+	}
+	description := strings.TrimSpace(fields["description"])
+	if description == "" {
+		return info, fmt.Errorf("skill %q requires a description", id)
+	}
+	if len([]rune(description)) > maxDescription {
+		return info, fmt.Errorf("skill %q description is %d characters, over the %d-character budget", id, len([]rune(description)), maxDescription)
+	}
+	if requireMarkers {
+		for _, marker := range requiredDescriptionMarkers {
+			if !strings.Contains(description, marker) {
+				return info, fmt.Errorf("skill %q description must contain %q", id, marker)
+			}
+		}
+	}
+	info.Name, info.Description, info.Category = fields["name"], description, fields["category"]
+	return info, nil
+}
+
+func validID(id string) bool {
+	if id == "" || len(id) > 64 || id[0] == '-' || id[len(id)-1] == '-' || strings.Contains(id, "--") {
+		return false
+	}
+	for _, c := range id {
+		if c != '-' && (c < 'a' || c > 'z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}
+
+func contentDigest(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return fmt.Sprintf("%x", sum[:])
+}

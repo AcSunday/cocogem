@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"fmt"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,8 +11,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
 )
 
 func TestBrowseDirectories(t *testing.T) {

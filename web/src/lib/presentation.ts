@@ -8,12 +8,6 @@ import type {
 } from "../api/client";
 import { isEnglish, t, translateBackendMessage } from "./i18n";
 
-/** The single dynamic collaboration kernel has no preset workflow choices. */
-export const workflows = {
-  get free() {
-    return t("协作会话", "Collaborative conversation");
-  },
-};
 export const errorText = (error: unknown) =>
   error instanceof Error
     ? runErrorText(error.message)
@@ -125,13 +119,8 @@ export const roleLabel = labels(
     coordinator: "汇总",
     engineer: "执行",
     analyst: "分析",
-    developer: "开发",
     reviewer: "复核",
     qa: "验收",
-    final_reviewer: "最终复核",
-    discussant: "讨论",
-    synthesizer: "综合草案",
-    checker: "原作者复查",
     responder: "回复",
     member: "成员",
   },
@@ -141,13 +130,8 @@ export const roleLabel = labels(
     coordinator: "Coordinate",
     engineer: "Execute",
     analyst: "Analyze",
-    developer: "Develop",
     reviewer: "Review",
     qa: "QA",
-    final_reviewer: "Final review",
-    discussant: "Discuss",
-    synthesizer: "Draft synthesis",
-    checker: "Author re-check",
     responder: "Reply",
     member: "Member",
   },
@@ -180,7 +164,9 @@ export function runMethod(run: Pick<Run, "method" | "retry_of_step_id">) {
       ),
     };
   const method = run.method || "";
-  const label = method ? methodLabel(method) : workflows.free;
+  const label = method
+    ? methodLabel(method)
+    : t("协作会话", "Collaborative conversation");
   return { method, label, reason: "" };
 }
 
@@ -934,9 +920,9 @@ export function executionPolicyRows(
   ];
 }
 
-export const policyNote =
+const policyNote =
   "以上是本次协作创建时冻结的执行策略，不是当前系统全局值；环境变量变化只影响新协作。";
-export const legacyPolicyNote =
+const legacyPolicyNote =
   "旧记录没有保存执行策略，无法推断当时限制；不套用当前默认值。";
 export const getPolicyNote = () =>
   t(

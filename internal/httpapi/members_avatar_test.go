@@ -4,15 +4,16 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/AcSunday/cocogem/internal/app/engine"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
 	"image"
 	"image/color"
 	"image/png"
 	"strconv"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func validAvatarPNG(t *testing.T) string {
@@ -27,7 +28,7 @@ func validAvatarPNG(t *testing.T) string {
 }
 
 func TestMemberAvatarUploadLegacyPreservationAndClear(t *testing.T) {
-	s, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	s, db, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 	call := func(method, path string, in, out any, revision int, want int) {
 		t.Helper()
 		var headers map[string]string
@@ -44,12 +45,12 @@ func TestMemberAvatarUploadLegacyPreservationAndClear(t *testing.T) {
 			}
 		}
 	}
-	var workspace w.Workspace
+	var workspace domws.Workspace
 	call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "avatar"}, &workspace, 0, 200)
 
 	avatar := validAvatarPNG(t)
-	agent := w.Agent{DisplayName: "avatar", Handle: "avatar", Executor: "claude", Model: "default", ContextSize: 50000, ThinkingLevel: "high", Tools: []string{}, Avatar: avatar}
-	var created w.Agent
+	agent := domws.Agent{DisplayName: "avatar", Handle: "avatar", Executor: "claude", Model: "default", ContextSize: 50000, ThinkingLevel: "high", Avatar: avatar}
+	var created domws.Agent
 	call("POST", "/api/v1/agents", agent, &created, 0, 200)
 	if created.Avatar != avatar || created.ContextSize != 50000 || created.ThinkingLevel != "high" {
 		t.Fatalf("execution options or avatar not persisted: %+v", created)
@@ -59,7 +60,7 @@ func TestMemberAvatarUploadLegacyPreservationAndClear(t *testing.T) {
 	call("POST", "/api/v1/agents", agent, nil, 0, 400)
 
 	// A legacy emoji already stored may survive unrelated edits...
-	legacy := w.Agent{ID: w.NewID(), DisplayName: "legacy", Handle: "legacy", Model: "default", Tools: []string{}, Avatar: "🐼", Revision: 1}
+	legacy := domws.Agent{ID: domid.NewID(), DisplayName: "legacy", Handle: "legacy", Model: "default", Avatar: "🐼", Revision: 1}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveAgent(legacy) }); err != nil {
 		t.Fatal(err)
 	}
@@ -71,17 +72,17 @@ func TestMemberAvatarUploadLegacyPreservationAndClear(t *testing.T) {
 	// Clearing it is allowed and leaves the rest of the profile intact.
 	legacy.Avatar = ""
 	legacy.Revision++
-	var cleared w.Agent
+	var cleared domws.Agent
 	call("PATCH", "/api/v1/agents/"+legacy.ID, legacy, &cleared, legacy.Revision, 200)
 	if cleared.Avatar != "" || cleared.RoleDescription != "updated" {
 		t.Fatalf("avatar clear damaged the profile: %+v", cleared)
 	}
 
 	// The same global member is reusable by another workspace.
-	link := w.WorkspaceMember{Enabled: true, Tools: []string{"read_source"}, Revision: 1}
+	link := domws.WorkspaceMember{Enabled: true, Revision: 1}
 	call("PUT", "/api/v1/workspaces/"+workspace.ID+"/members/"+created.ID, link, nil, 0, 200)
 	var linked struct {
-		Items []w.Agent `json:"items"`
+		Items []domws.Agent `json:"items"`
 	}
 	call("GET", "/api/v1/workspaces/"+workspace.ID+"/agents", nil, &linked, 0, 200)
 	found := false
@@ -96,7 +97,7 @@ func TestMemberAvatarUploadLegacyPreservationAndClear(t *testing.T) {
 }
 
 func TestBuiltInCatAvatarUniquenessAndDefaults(t *testing.T) {
-	s, _, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	s, _, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 	call := func(method, path string, in, out any, revision int, want int) {
 		t.Helper()
 		var headers map[string]string
@@ -114,11 +115,11 @@ func TestBuiltInCatAvatarUniquenessAndDefaults(t *testing.T) {
 		}
 	}
 
-	var workspace w.Workspace
+	var workspace domws.Workspace
 	call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "cat-studio"}, &workspace, 0, 200)
 
 	var initial struct {
-		Items []w.Agent `json:"items"`
+		Items []domws.Agent `json:"items"`
 	}
 	call("GET", "/api/v1/workspaces/"+workspace.ID+"/agents", nil, &initial, 0, 200)
 	wantDefaults := map[string]string{
@@ -138,12 +139,12 @@ func TestBuiltInCatAvatarUniquenessAndDefaults(t *testing.T) {
 	}
 
 	// Creating a member with an already-used cat preset fails with 409.
-	dup := w.Agent{DisplayName: "另一只橘猫", Handle: "orange2", Executor: "claude", Model: "default", Avatar: "cat:orange"}
+	dup := domws.Agent{DisplayName: "另一只橘猫", Handle: "orange2", Executor: "claude", Model: "default", Avatar: "cat:orange"}
 	call("POST", "/api/v1/agents", dup, nil, 0, 409)
 
 	// Unused cat preset succeeds.
-	siamese := w.Agent{DisplayName: "暹罗猫", Handle: "siamese", Executor: "claude", Model: "default", Avatar: "cat:siamese"}
-	var created w.Agent
+	siamese := domws.Agent{DisplayName: "暹罗猫", Handle: "siamese", Executor: "claude", Model: "default", Avatar: "cat:siamese"}
+	var created domws.Agent
 	call("POST", "/api/v1/agents", siamese, &created, 0, 200)
 	if created.Avatar != "cat:siamese" {
 		t.Fatalf("created avatar=%q want cat:siamese", created.Avatar)
@@ -151,7 +152,7 @@ func TestBuiltInCatAvatarUniquenessAndDefaults(t *testing.T) {
 
 	// Updating unrelated fields while keeping own cat preset succeeds.
 	created.RoleDescription = "专注协议与边界核查"
-	var updated w.Agent
+	var updated domws.Agent
 	call("PATCH", "/api/v1/agents/"+created.ID, created, &updated, created.Revision, 200)
 	if updated.Avatar != "cat:siamese" {
 		t.Fatalf("updated avatar=%q want cat:siamese", updated.Avatar)
@@ -163,7 +164,7 @@ func TestBuiltInCatAvatarUniquenessAndDefaults(t *testing.T) {
 
 	// Deleting the member frees the cat preset for a new profile.
 	call("DELETE", "/api/v1/agents/"+created.ID, nil, nil, updated.Revision, 200)
-	var recreated w.Agent
+	var recreated domws.Agent
 	call("POST", "/api/v1/agents", siamese, &recreated, 0, 200)
 	if recreated.Avatar != "cat:siamese" {
 		t.Fatalf("recreated avatar=%q want cat:siamese", recreated.Avatar)

@@ -7,6 +7,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	tooldoc "github.com/AcSunday/cocogem/internal/tool/doc"
 	"io"
 	"mime"
 	"net/http"
@@ -15,20 +19,11 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 const maxSourceUploadBytes = 8 << 20
 
 func digestBytes(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
-
-// SourceImportList is the bounded, body-free attachment manager projection.
-type SourceImportList struct {
-	Items []w.SourceImport `json:"items"`
-}
 
 func sourceUploadName(name string) (string, error) {
 	name = strings.TrimSpace(path.Base(strings.ReplaceAll(name, "\\", "/")))
@@ -43,7 +38,7 @@ func sourceUploadName(name string) (string, error) {
 	return name, nil
 }
 
-func publicSourceImport(v w.SourceImport) w.SourceImport {
+func publicSourceImport(v domconv.SourceImport) domconv.SourceImport {
 	v.Content = ""
 	v.OriginalContent = ""
 	return v
@@ -90,28 +85,28 @@ func (s *Server) importSource(rw http.ResponseWriter, r *http.Request) {
 		writeError(rw, r, 413, "source_too_large", "资料原件不能超过 8 MiB")
 		return
 	}
-	parsed, supported, parseErr := tools.AdaptDocument(r.Context(), name, content)
+	parsed, supported, parseErr := tooldoc.AdaptDocument(r.Context(), name, content)
 	if !supported && utf8.Valid(content) && !bytes.ContainsRune(content, 0) {
-		parsed = w.Source{Kind: "file", MediaType: "text/plain; charset=utf-8", Content: string(content), ParseQuality: "text", ParserVersion: "utf8-v1"}
+		parsed = domconv.Source{Kind: "file", MediaType: "text/plain; charset=utf-8", Content: string(content), ParseQuality: "text", ParserVersion: "utf8-v1"}
 		supported = true
 	}
 	if !supported {
-		media := tools.FileMediaType(name, content)
+		media := tooldoc.FileMediaType(name, content)
 		kind := "attachment"
 		if strings.HasPrefix(media, "image/") {
 			kind = "image"
 		}
-		parsed = w.Source{Kind: kind, MediaType: media, Content: "Attached original file. Use view_image for image pixels, or inspect/convert the original in the task directory with run_command. This metadata is not the file contents.", ParseStatus: "available"}
+		parsed = domconv.Source{Kind: kind, MediaType: media, Content: "Attached original file. Use view_image for image pixels, or inspect/convert the original in the task directory with run_command. This metadata is not the file contents.", ParseStatus: "available"}
 	}
 	if err := r.Context().Err(); err != nil {
 		respond(rw, r, nil, err)
 		return
 	}
-	imported := w.SourceImport{
-		ID: w.NewID(), ThreadID: r.PathValue("id"), Kind: parsed.Kind, Title: name, FileName: name,
+	imported := domconv.SourceImport{
+		ID: domid.NewID(), ThreadID: r.PathValue("id"), Kind: parsed.Kind, Title: name, FileName: name,
 		MediaType: parsed.MediaType, Content: parsed.Content, ContentDigest: digest(parsed.Content),
 		OriginalContent: base64.StdEncoding.EncodeToString(content), OriginalDigest: digestBytes(content),
-		SHA256: digestBytes(content), CapturedAt: w.Now(), Truncated: parsed.Truncated,
+		SHA256: digestBytes(content), CapturedAt: domid.Now(), Truncated: parsed.Truncated,
 		StartLine: parsed.StartLine, EndLine: parsed.EndLine, ParseStatus: "parsed",
 		ParseQuality: parsed.ParseQuality, ParserVersion: parsed.ParserVersion,
 		SourceLocator: parsed.SourceLocator, Visibility: "task_chain",
@@ -135,18 +130,8 @@ func (s *Server) importSource(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, err)
 		return
 	}
-	err = s.store.Write(r.Context(), func(tx *store.Tx) error {
-		thread, err := tx.Thread(imported.ThreadID)
-		if err != nil {
-			return err
-		}
-		imported.WorkspaceID = thread.WorkspaceID
-		if err := r.Context().Err(); err != nil {
-			return err
-		}
-		return tx.SaveSourceImport(imported)
-	})
-	if errors.Is(err, w.ErrConflict) {
+	imported, err = s.tasks.SaveSourceImport(r.Context(), imported)
+	if errors.Is(err, domid.ErrConflict) {
 		writeError(rw, r, 409, "source_limit", "每个会话最多保留 100 份上传资料，请删除未使用的导入")
 		return
 	}
@@ -155,19 +140,6 @@ func (s *Server) importSource(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(rw, 201, publicSourceImport(imported))
-}
-
-func (s *Server) sourceImports(rw http.ResponseWriter, r *http.Request) {
-	var result SourceImportList
-	err := s.store.Read(r.Context(), func(tx *store.Tx) error {
-		thread, err := tx.Thread(r.PathValue("id"))
-		if err != nil {
-			return err
-		}
-		result.Items, err = tx.SourceImportMetadata(thread.ID)
-		return err
-	})
-	respond(rw, r, result, err)
 }
 
 func (s *Server) sourceOriginal(rw http.ResponseWriter, r *http.Request) {
@@ -212,7 +184,7 @@ func (s *Server) sourceOriginal(rw http.ResponseWriter, r *http.Request) {
 	switch mediaType {
 	case "text/csv", "text/tab-separated-values", "application/pdf",
 		"image/png", "image/jpeg", "image/gif", "image/webp",
-		tools.DocxMediaType, tools.XlsxMediaType, tools.PptxMediaType,
+		tooldoc.DocxMediaType, tooldoc.XlsxMediaType, tooldoc.PptxMediaType,
 		"application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint",
 		"application/rtf", "application/vnd.oasis.opendocument.text", "application/xml", "application/webarchive":
 	default:
@@ -232,21 +204,7 @@ func (s *Server) sourceOriginal(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteSourceImport(rw http.ResponseWriter, r *http.Request) {
-	err := s.store.Write(r.Context(), func(tx *store.Tx) error {
-		imported, err := tx.SourceImport(r.PathValue("id"))
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Thread(imported.ThreadID); err != nil {
-			return err
-		}
-		if _, err := tx.Source(imported.ID); err == nil {
-			return &RequestError{409, "source_in_use", "该资料已进入任务证据链，不能删除；历史原件和解析记录会继续保留"}
-		} else if !errors.Is(err, store.ErrNotFound) {
-			return err
-		}
-		return tx.DeleteSourceImport(imported.ID)
-	})
+	err := s.tasks.DeleteSourceImport(r.Context(), r.PathValue("id"))
 	respond(rw, r, DeleteReply{ID: r.PathValue("id")}, err)
 }
 

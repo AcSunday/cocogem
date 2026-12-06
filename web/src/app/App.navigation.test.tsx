@@ -18,7 +18,7 @@ it("keeps conversations under home when switching from the task list or browser 
     if (path.startsWith("/api/v1/workspaces/ws/threads")) return Response.json({ items: [thread] });
     if (path.startsWith("/api/v1/threads/thread") && !path.includes("artifacts")) return Response.json({ thread, messages: { items: [] }, runs: [], sources: [] });
     if (path === "/api/v1/tasks") return Response.json({ tasks: [], needs_attention: [], workspaces: { ws: "测试空间" } });
-    if (path.endsWith("/overview")) return Response.json({ workspace: { id: "ws", name: "测试空间" }, tasks: [], needs_attention: [], records: [] });
+    if (path.endsWith("/overview")) return Response.json({ workspace: { id: "ws", name: "测试空间" }, tasks: [], needs_attention: [] });
     return Response.json({ items: [] });
   }));
   render(<App />);

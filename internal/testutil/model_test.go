@@ -4,16 +4,16 @@ import (
 	"context"
 
 	"encoding/json"
-	"github.com/AcSunday/cocogem/internal/model"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"strings"
 	"testing"
 )
 
-func fixtureStep(t *testing.T, system string, tools ...string) model.Response {
+func fixtureStep(t *testing.T, system string, tools ...string) contract.Response {
 	t.Helper()
-	r := model.Request{System: system}
+	r := contract.Request{System: system}
 	for _, name := range tools {
-		r.Tools = append(r.Tools, model.Tool{Name: name})
+		r.Tools = append(r.Tools, contract.Tool{Name: name})
 	}
 	resp, err := Model{Delay: 1}.Complete(context.Background(), r, func(string) error { return nil })
 	if err != nil {
@@ -38,7 +38,7 @@ func TestFixtureRolesReadDifferentSourcesAndReplyDifferently(t *testing.T) {
 	texts := map[string]bool{}
 	for _, system := range []string{"(@ragdoll) role=researcher", "(@maine) role=critic", "(@ragdoll) role=discussant", "(@maine) role=discussant"} {
 		var streamed strings.Builder
-		resp, err := Model{Delay: 1}.Complete(context.Background(), model.Request{System: system}, func(s string) error { streamed.WriteString(s); return nil })
+		resp, err := Model{Delay: 1}.Complete(context.Background(), contract.Request{System: system}, func(s string) error { streamed.WriteString(s); return nil })
 		if err != nil || resp.Blocks[0].Text != streamed.String() {
 			t.Fatal("stream does not match final text", err)
 		}

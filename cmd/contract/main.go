@@ -1,4 +1,4 @@
-// Command contract regenerates the OpenAPI contract from shared Go wire objects.
+// Command contract regenerates the OpenAPI contract exclusively from internal/httpapi/dto.
 package main
 
 import (
@@ -7,13 +7,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/httpapi"
-	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/skills"
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	"github.com/AcSunday/cocogem/internal/httpapi/dto"
 )
 
 func schema(t reflect.Type) map[string]any {
@@ -53,20 +47,47 @@ func schema(t reflect.Type) map[string]any {
 	}
 	return map[string]any{}
 }
+
 func ref(name string) map[string]any { return map[string]any{"$ref": "#/components/schemas/" + name} }
+
 func main() {
 	schemas := map[string]any{}
-	for _, value := range []any{w.Workspace{}, w.Agent{}, w.WorkspaceMember{}, w.Settings{}, w.PRDeliveryPolicy{}, w.PRDeliveryPolicyOverride{}, w.StructuredDelivery{}, w.TaskPRDraft{}, w.TaskPRState{}, w.Thread{}, w.RunInput{}, w.Run{}, w.Delivery{}, w.Step{}, w.Attempt{}, w.ProcessRef{}, w.Message{}, w.Source{}, w.SourceImport{}, httpapi.SourceImportList{}, w.Artifact{}, w.Event{}, w.Finding{}, w.ArtifactRef{}, w.ArtifactFile{}, skills.Info{}, httpapi.SystemInfo{}, httpapi.ThreadView{}, httpapi.RunView{}, httpapi.RetryInput{}, httpapi.WorkspaceInput{}, httpapi.SettingsInput{}, httpapi.TaskPRPushInput{}, httpapi.ThreadUpdate{}, httpapi.AuthStatus{}, httpapi.PasswordInput{}, httpapi.SessionReply{}, httpapi.FeedbackInput{}, httpapi.VerifyReply{}, httpapi.VerifyInput{}, httpapi.ExecutorInfo{}, httpapi.DeleteReply{}, httpapi.TrashItem{}, httpapi.TrashList{}, httpapi.DirectoryListing{}, execution.GitRepoInfo{}, httpapi.StudioSnapshot{}, httpapi.StudioThread{}, httpapi.StudioAgentActivity{}, httpapi.StudioRelay{}, httpapi.StudioPermission{}, httpapi.StudioArtifact{}, workflow.Routing{}, store.MessageContentPage{}, store.EventPage{}, w.BudgetPolicy{}, w.RuntimePolicy{}, w.BudgetPolicyOverride{}, w.BudgetSources{}, w.BudgetAccount{}, w.AcceptanceCriterion{}, w.TaskRevision{}, w.Task{}, w.ProjectRecord{}, w.TaskDependency{}, w.CriterionResult{}, w.CompletionDelivery{}, w.CompletionRecord{}, w.Grant{}, w.ToolPermissionRequest{}, w.ConversationGrant{}, w.ToolInvocationAdmission{}, project.TaskDeliveries{}, project.UpdateTaskPRDraftInput{}, httpapi.PermissionRequestList{}, httpapi.ConversationGrantList{}, httpapi.PermissionDecisionInput{}, project.SettingsPatch{}, w.WorkspaceExecution{}, w.ExecutionSession{}, w.EffectRecord{}, w.InboxItem{}, w.Question{}, w.CollaborationMessage{}, w.DeliveryReceipt{}, w.Wakeup{}, w.HandoffSummary{}, w.MemoryRecord{}, w.Claim{}, w.DatasetManifest{}, w.ContextEntry{}, w.EligibleScope{}, w.ContextBudget{}, w.ContextItem{}, w.ContextManifest{}, w.ReadReceipt{}, httpapi.ContextView{}, project.TaskView{}, project.Overview{}, project.TaskBoardMember{}, project.TaskBoard{}, project.TaskDeletion{}, project.UsageTotals{}, project.UsageBucket{}, project.UsageBreakdown{}, project.UsageTarget{}, project.UsageEntry{}, project.UsageReport{}, project.CreateTaskInput{}, project.ReviseTaskInput{}, project.RecordCompletionInput{}, project.SubmitInboxInput{}, httpapi.TaskList{}, httpapi.InboxList{}, httpapi.RevisionList{}, httpapi.DependencyList{}, httpapi.RecordList{}, httpapi.TaskActionInput{}, httpapi.TaskBudgetInput{}, httpapi.TaskDeleteInput{}, httpapi.ExecutionPolicyInput{}, httpapi.QuestionList{}, httpapi.QuestionAnswerInput{}, httpapi.TaskMessageInput{}, project.MessageView{}, httpapi.CollaborationMessageList{}, httpapi.CandidateList{}, httpapi.CandidateDiffReply{}, httpapi.CandidateBranchReply{}, httpapi.ThreadFileView{}, execution.CandidateVerification{}, httpapi.UserDelegationInput{}, project.DelegationView{}, httpapi.HandoffInput{}, httpapi.WakeupList{}, httpapi.WakeEventInput{}, httpapi.ClaimList{}, httpapi.DatasetList{}, httpapi.MemoryList{}, httpapi.BootstrapInput{}, httpapi.BootstrapReply{}} {
+	for _, value := range []any{
+		dto.Workspace{}, dto.Agent{}, dto.WorkspaceMember{}, dto.Settings{},
+		dto.PRDeliveryPolicy{}, dto.PRDeliveryPolicyOverride{}, dto.StructuredDelivery{},
+		dto.TaskPRDraft{}, dto.TaskPRState{}, dto.Thread{}, dto.RunInput{}, dto.Run{},
+		dto.Delivery{}, dto.Step{}, dto.Attempt{}, dto.ProcessRef{}, dto.Message{},
+		dto.Source{}, dto.SourceImport{}, dto.Artifact{}, dto.Event{}, dto.Finding{},
+		dto.ArtifactRef{}, dto.ArtifactFile{}, dto.Info{}, dto.SystemInfo{}, dto.ThreadView{},
+		dto.RunView{}, dto.RetryInput{}, dto.WorkspaceInput{}, dto.SettingsInput{},
+		dto.TaskPRPushInput{}, dto.ThreadUpdate{}, dto.AuthStatus{}, dto.PasswordInput{},
+		dto.SessionReply{}, dto.FeedbackInput{}, dto.VerifyReply{}, dto.VerifyInput{},
+		dto.ExecutorInfo{}, dto.DeleteReply{}, dto.TrashItem{}, dto.TrashList{},
+		dto.DirectoryListing{}, dto.GitRepoInfo{}, dto.StudioSnapshot{}, dto.StudioThread{},
+		dto.StudioAgentActivity{}, dto.StudioRelay{}, dto.StudioPermission{}, dto.StudioArtifact{},
+		dto.Routing{}, dto.MessageContentPage{}, dto.EventPage{}, dto.BudgetPolicy{},
+		dto.RuntimePolicy{}, dto.BudgetSources{}, dto.BudgetAccount{}, dto.AcceptanceCriterion{},
+		dto.TaskRevision{}, dto.Task{}, dto.CriterionResult{}, dto.CompletionDelivery{},
+		dto.CompletionRecord{}, dto.ToolPermissionRequest{}, dto.ConversationGrant{},
+		dto.ToolInvocationAdmission{}, dto.TaskDeliveries{}, dto.UpdateTaskPRDraftInput{},
+		dto.PermissionRequestList{}, dto.ConversationGrantList{}, dto.PermissionDecisionInput{},
+		dto.SettingsPatch{}, dto.WorkspaceExecution{}, dto.InboxItem{}, dto.Question{},
+		dto.TaskView{}, dto.Overview{}, dto.TaskBoardMember{}, dto.TaskBoard{}, dto.TaskDeletion{},
+		dto.UsageTotals{}, dto.UsageBucket{}, dto.UsageBreakdown{}, dto.UsageTarget{},
+		dto.UsageEntry{}, dto.UsageReport{}, dto.CreateTaskInput{}, dto.RecordCompletionInput{},
+		dto.SubmitInboxInput{}, dto.TaskList{}, dto.TaskActionInput{}, dto.TaskBudgetInput{},
+		dto.TaskDeleteInput{}, dto.QuestionList{}, dto.QuestionAnswerInput{}, dto.CandidateList{},
+		dto.CandidateDiffReply{}, dto.CandidateBranchReply{}, dto.ThreadFileView{},
+		dto.CandidateVerification{}, dto.BootstrapInput{}, dto.BootstrapReply{},
+	} {
 		t := reflect.TypeOf(value)
 		schemas[t.Name()] = schema(t)
 	}
-	schemas["ModelOptions"] = schema(reflect.TypeFor[httpapi.ModelOptions]())
+	schemas["ModelOptions"] = schema(reflect.TypeFor[dto.ModelOptions]())
 	schemas["ModelOptions"].(map[string]any)["properties"].(map[string]any)["thinking_levels"].(map[string]any)["type"] = "array"
 	schemas["PasswordInput"].(map[string]any)["properties"].(map[string]any)["password"] = map[string]any{"type": "string", "minLength": 12, "maxLength": 128, "writeOnly": true}
 	schemas["Event"].(map[string]any)["description"] = "Persisted per-run event. seq is strictly increasing; clients deduplicate (run_id,seq)."
 	props := func(name string) map[string]any { return schemas[name].(map[string]any)["properties"].(map[string]any) }
-	// A content page reuses the Message entity for author/model snapshots;
-	// reference it instead of inlining a second copy of the same schema.
 	props("MessageContentPage")["message"] = ref("Message")
 	for name, description := range map[string]string{
 		"id":           "Accepted for compatibility; ignored. The path id is authoritative.",
@@ -93,8 +114,6 @@ func main() {
 	for _, name := range []string{"message_ids", "artifact_refs"} {
 		props("Delivery")[name].(map[string]any)["type"] = "array"
 	}
-	// Run is inlined inside RunView and ThreadView; point every copy at the one
-	// named Delivery schema so clients do not get incompatible duplicate types.
 	var normalizeDelivery func(any)
 	normalizeDelivery = func(value any) {
 		switch node := value.(type) {
@@ -153,7 +172,7 @@ func main() {
 		schemas[name] = map[string]any{"type": "object", "required": []string{"items"}, "properties": map[string]any{"items": map[string]any{"type": []string{"array", "null"}, "items": ref(item)}, "next_cursor": map[string]any{"type": "string"}}, "additionalProperties": false}
 	}
 	schemas["EmptyInput"] = map[string]any{"type": "object", "additionalProperties": false}
-	schemas["RunRequest"] = schema(reflect.TypeFor[w.RunInput]())
+	schemas["RunRequest"] = schema(reflect.TypeFor[dto.RunInput]())
 	schemas["RunRequest"].(map[string]any)["required"] = []string{"message"}
 	for _, properties := range []map[string]any{
 		props("RunInput"), props("RunRequest"),
@@ -162,39 +181,34 @@ func main() {
 		properties["research_scope"].(map[string]any)["description"] = "auto: research proactively with granted tools as needed, including URLs in the message; given_sources: supplied URLs, bound files and captured sources only; web_discovery: explicitly require online search. Empty retains legacy given-source behavior."
 	}
 	schemas["WorkspaceInput"].(map[string]any)["required"] = []string{"name"}
-	schemas["AgentInput"] = schema(reflect.TypeFor[w.Agent]())
-	// Member tool configuration is retired input: a new profile is valid without
-	// any tool array, and a legacy array is only preserved history.
+	schemas["AgentInput"] = schema(reflect.TypeFor[dto.Agent]())
 	schemas["AgentInput"].(map[string]any)["required"] = []string{"display_name", "handle", "model"}
-	schemas["WorkspaceMemberInput"] = schema(reflect.TypeFor[w.WorkspaceMember]())
+	schemas["WorkspaceMemberInput"] = schema(reflect.TypeFor[dto.WorkspaceMember]())
 	schemas["WorkspaceMemberInput"].(map[string]any)["required"] = []string{"enabled"}
-	schemas["ThreadInput"] = schema(reflect.TypeFor[w.Thread]())
+	schemas["ThreadInput"] = schema(reflect.TypeFor[dto.Thread]())
 	schemas["ThreadInput"].(map[string]any)["required"] = []string{"title"}
 	for _, endpoint := range [][5]string{
 		{"/api/v1/system/model-options", "get", "modelOptions", "ModelOptions", ""},
 		{"/api/v1/directories", "get", "directories", "DirectoryListing", ""}, {"/api/v1/directories/git-info", "get", "directoryGitInfo", "GitRepoInfo", ""}, {"/api/v1/bootstrap", "post", "bootstrap", "BootstrapReply", "BootstrapInput"},
 		{"/auth/status", "get", "authStatus", "AuthStatus", ""}, {"/auth/setup", "post", "setupPassword", "SessionReply", "PasswordInput"}, {"/auth/login", "post", "login", "SessionReply", "PasswordInput"}, {"/api/v1/auth/logout", "post", "logout", "AuthStatus", "EmptyInput"}, {"/api/v1/system", "get", "system", "SystemInfo", ""}, {"/api/v1/system/verify", "post", "verify", "VerifyReply", "VerifyInput"},
 		{"/api/v1/workspaces", "get", "workspaces", "WorkspaceList", ""}, {"/api/v1/workspaces", "post", "createWorkspace", "Workspace", "WorkspaceInput"}, {"/api/v1/workspaces/{id}", "patch", "updateWorkspace", "Workspace", "WorkspaceInput"}, {"/api/v1/workspaces/{id}", "delete", "deleteWorkspace", "DeleteReply", ""},
-		{"/api/v1/workspaces/{id}/agents", "get", "agents", "AgentList", ""}, {"/api/v1/workspaces/{id}/agents", "post", "createAgent", "Agent", "AgentInput"}, {"/api/v1/agents/{id}", "patch", "updateAgent", "Agent", "AgentInput"}, {"/api/v1/agents/{id}", "delete", "deleteAgent", "DeleteReply", ""},
+		{"/api/v1/workspaces/{id}/agents", "get", "agents", "AgentList", ""}, {"/api/v1/agents/{id}", "patch", "updateAgent", "Agent", "AgentInput"}, {"/api/v1/agents/{id}", "delete", "deleteAgent", "DeleteReply", ""},
 		{"/api/v1/agents", "get", "globalAgents", "AgentList", ""}, {"/api/v1/agents", "post", "createGlobalAgent", "Agent", "AgentInput"},
 		{"/api/v1/settings", "get", "settings", "Settings", ""}, {"/api/v1/settings", "patch", "updateSettings", "Settings", "SettingsInput"},
 		{"/api/v1/workspaces/{id}/members/{agentID}", "put", "linkMember", "Agent", "WorkspaceMemberInput"}, {"/api/v1/workspaces/{id}/members/{agentID}", "patch", "updateMember", "Agent", "WorkspaceMemberInput"}, {"/api/v1/workspaces/{id}/members/{agentID}", "delete", "unlinkMember", "DeleteReply", ""},
 		{"/api/v1/workspaces/{id}/threads", "get", "threads", "ThreadList", ""}, {"/api/v1/workspaces/{id}/threads", "post", "createThread", "Thread", "ThreadInput"}, {"/api/v1/threads/{id}", "get", "thread", "ThreadView", ""}, {"/api/v1/threads/{id}", "patch", "updateThread", "Thread", "ThreadUpdate"}, {"/api/v1/threads/{id}", "delete", "deleteThread", "DeleteReply", ""},
 		{"/api/v1/trash", "get", "trash", "TrashList", ""}, {"/api/v1/threads/{id}/restore", "post", "restoreThread", "Thread", "EmptyInput"}, {"/api/v1/threads/{id}/permanent", "delete", "permanentDeleteThread", "DeleteReply", ""},
-		{"/api/v1/threads/{id}/runs", "post", "submitRun", "Run", "RunRequest"}, {"/api/v1/runs/{id}", "get", "run", "RunView", ""}, {"/api/v1/runs/{id}/context", "get", "runContext", "ContextView", ""}, {"/api/v1/runs/{id}/cancel", "post", "cancelRun", "Run", "EmptyInput"}, {"/api/v1/runs/{id}/resume", "post", "resumeRun", "Run", "EmptyInput"}, {"/api/v1/runs/{id}/retry", "post", "retryRun", "Run", "RetryInput"},
+		{"/api/v1/threads/{id}/runs", "post", "submitRun", "Run", "RunRequest"}, {"/api/v1/runs/{id}", "get", "run", "RunView", ""}, {"/api/v1/runs/{id}/cancel", "post", "cancelRun", "Run", "EmptyInput"}, {"/api/v1/runs/{id}/resume", "post", "resumeRun", "Run", "EmptyInput"}, {"/api/v1/runs/{id}/retry", "post", "retryRun", "Run", "RetryInput"},
 		{"/api/v1/tasks", "get", "projectTaskBoard", "TaskBoard", ""}, {"/api/v1/usage", "get", "usageReport", "UsageReport", ""}, {"/api/v1/tasks/delete", "post", "deleteProjectTasks", "TaskDeletion", "TaskDeleteInput"}, {"/api/v1/workspaces/{id}/overview", "get", "projectOverview", "Overview", ""}, {"/api/v1/workspaces/{id}/studio", "get", "workspaceStudio", "StudioSnapshot", ""}, {"/api/v1/workspaces/{id}/tasks", "get", "projectTasks", "TaskList", ""}, {"/api/v1/workspaces/{id}/tasks", "post", "createProjectTask", "TaskView", "CreateTaskInput"}, {"/api/v1/tasks/{id}", "get", "projectTask", "TaskView", ""},
-		{"/api/v1/tasks/{id}/revisions", "get", "projectTaskRevisions", "RevisionList", ""}, {"/api/v1/tasks/{id}/revisions", "post", "reviseProjectTask", "TaskView", "ReviseTaskInput"}, {"/api/v1/tasks/{id}/dependencies", "get", "taskDependencies", "DependencyList", ""}, {"/api/v1/tasks/{id}/dependencies", "post", "addTaskDependency", "TaskDependency", "TaskDependency"}, {"/api/v1/tasks/{id}/completions", "post", "completeProjectTask", "CompletionRecord", "RecordCompletionInput"}, {"/api/v1/tasks/{id}/pr-draft", "patch", "updateTaskPRDraft", "TaskPRState", "UpdateTaskPRDraftInput"}, {"/api/v1/tasks/{id}/pr/push", "post", "pushTaskPR", "TaskPRState", "TaskPRPushInput"}, {"/api/v1/tasks/{id}/inbox", "get", "taskInbox", "InboxList", ""}, {"/api/v1/tasks/{id}/inbox", "post", "submitTaskInbox", "InboxItem", "SubmitInboxInput"},
+		{"/api/v1/tasks/{id}/completions", "post", "completeProjectTask", "CompletionRecord", "RecordCompletionInput"}, {"/api/v1/tasks/{id}/pr-draft", "patch", "updateTaskPRDraft", "TaskPRState", "UpdateTaskPRDraftInput"}, {"/api/v1/tasks/{id}/pr/push", "post", "pushTaskPR", "TaskPRState", "TaskPRPushInput"}, {"/api/v1/tasks/{id}/inbox", "post", "submitTaskInbox", "InboxItem", "SubmitInboxInput"},
 		{"/api/v1/tasks/{id}/actions", "post", "projectTaskAction", "Task", "TaskActionInput"},
 		{"/api/v1/tasks/{id}/start", "post", "startProjectTask", "Run", "EmptyInput"},
 		{"/api/v1/tasks/{id}/questions", "get", "taskQuestions", "QuestionList", ""}, {"/api/v1/tasks/{id}/questions/{questionID}/answers", "post", "answerTaskQuestion", "Question", "QuestionAnswerInput"},
-		{"/api/v1/tasks/{id}/messages", "get", "taskMessages", "CollaborationMessageList", ""}, {"/api/v1/tasks/{id}/messages", "post", "sendTaskMessage", "MessageView", "TaskMessageInput"}, {"/api/v1/collaboration-messages/{id}", "get", "collaborationMessage", "MessageView", ""},
-		{"/api/v1/tasks/{id}/delegations", "post", "delegateTask", "DelegationView", "UserDelegationInput"}, {"/api/v1/tasks/{id}/handoffs", "post", "handoffTask", "Task", "HandoffInput"}, {"/api/v1/tasks/{id}/wakeups", "get", "taskWakeups", "WakeupList", ""}, {"/api/v1/wake-events", "post", "observeWakeEvent", "Run", "WakeEventInput"},
-		{"/api/v1/tasks/{id}/claims", "get", "taskClaims", "ClaimList", ""}, {"/api/v1/tasks/{id}/claims", "post", "saveTaskClaim", "Claim", "Claim"}, {"/api/v1/tasks/{id}/datasets", "get", "taskDatasets", "DatasetList", ""}, {"/api/v1/tasks/{id}/datasets", "post", "saveTaskDataset", "DatasetManifest", "DatasetManifest"}, {"/api/v1/workspaces/{id}/memories", "get", "projectMemories", "MemoryList", ""}, {"/api/v1/workspaces/{id}/memories", "post", "saveProjectMemory", "MemoryRecord", "MemoryRecord"},
-		{"/api/v1/threads/{id}/sources", "get", "sourceImports", "SourceImportList", ""}, {"/api/v1/threads/{id}/sources", "post", "importSource", "SourceImport", ""}, {"/api/v1/sources/{id}/original", "get", "sourceOriginal", "Source", ""}, {"/api/v1/artifacts/{id}/versions/{version}/files/{sourceID}", "get", "artifactFile", "ArtifactFile", ""}, {"/api/v1/executions/{id}", "get", "execution", "WorkspaceExecution", ""}, {"/api/v1/effects/{id}", "get", "effect", "EffectRecord", ""},
-		{"/api/v1/tasks/{id}/budget", "get", "projectTaskBudget", "BudgetAccount", ""}, {"/api/v1/tasks/{id}/budget", "patch", "adjustProjectTaskBudget", "BudgetAccount", "TaskBudgetInput"}, {"/api/v1/workspaces/{id}/records", "get", "projectRecords", "RecordList", ""}, {"/api/v1/workspaces/{id}/records", "post", "saveProjectRecord", "ProjectRecord", "ProjectRecord"},
+		{"/api/v1/threads/{id}/sources", "post", "importSource", "SourceImport", ""}, {"/api/v1/sources/{id}/original", "get", "sourceOriginal", "Source", ""}, {"/api/v1/artifacts/{id}/versions/{version}/files/{sourceID}", "get", "artifactFile", "ArtifactFile", ""},
+		{"/api/v1/tasks/{id}/budget", "get", "projectTaskBudget", "BudgetAccount", ""}, {"/api/v1/tasks/{id}/budget", "patch", "adjustProjectTaskBudget", "BudgetAccount", "TaskBudgetInput"},
 		{"/api/v1/tasks/{id}/deliveries", "get", "projectTaskDeliveries", "TaskDeliveries", ""},
 		{"/api/v1/threads/{id}/permission-requests", "get", "threadPermissionRequests", "PermissionRequestList", ""}, {"/api/v1/permission-requests/{id}/decisions", "post", "decidePermissionRequest", "ToolPermissionRequest", "PermissionDecisionInput"}, {"/api/v1/threads/{id}/permission-grants", "get", "threadPermissionGrants", "ConversationGrantList", ""}, {"/api/v1/permission-grants/{id}/revoke", "post", "revokePermissionGrant", "ConversationGrant", "EmptyInput"},
-		{"/api/v1/runs/{id}/events", "get", "runEvents", "Event", ""}, {"/api/v1/runs/{id}/event-history", "get", "runEventHistory", "EventPage", ""}, {"/api/v1/runs/{id}/messages/{messageID}/content", "get", "runMessageContent", "MessageContentPage", ""}, {"/api/v1/sources/{id}", "get", "source", "Source", ""}, {"/api/v1/threads/{id}/file", "get", "threadFile", "ThreadFileView", ""}, {"/api/v1/threads/{id}/artifacts", "get", "artifacts", "ArtifactList", ""}, {"/api/v1/threads/{id}/candidates", "get", "threadCandidates", "CandidateList", ""}, {"/api/v1/threads/{id}/candidates/{executionID}/diff", "get", "candidateDiff", "CandidateDiffReply", ""}, {"/api/v1/threads/{id}/candidates/{executionID}/apply", "post", "applyCandidate", "WorkspaceExecution", "EmptyInput"}, {"/api/v1/threads/{id}/candidates/{executionID}/discard", "post", "discardCandidate", "WorkspaceExecution", "EmptyInput"}, {"/api/v1/threads/{id}/candidates/{executionID}/export-branch", "post", "exportCandidateBranch", "CandidateBranchReply", "EmptyInput"}, {"/api/v1/artifacts/{id}/versions/{version}", "get", "artifact", "Artifact", ""}, {"/api/v1/artifacts/{id}/versions/{version}", "patch", "feedback", "Artifact", "FeedbackInput"}, {"/api/v1/artifacts/{id}/versions/{version}/export", "get", "exportArtifact", "Artifact", ""},
+		{"/api/v1/runs/{id}/events", "get", "runEvents", "Event", ""}, {"/api/v1/runs/{id}/event-history", "get", "runEventHistory", "EventPage", ""}, {"/api/v1/runs/{id}/messages/{messageID}/content", "get", "runMessageContent", "MessageContentPage", ""}, {"/api/v1/sources/{id}", "get", "source", "Source", ""}, {"/api/v1/threads/{id}/file", "get", "threadFile", "ThreadFileView", ""}, {"/api/v1/threads/{id}/artifacts", "get", "artifacts", "ArtifactList", ""}, {"/api/v1/threads/{id}/candidates", "get", "threadCandidates", "CandidateList", ""}, {"/api/v1/threads/{id}/candidates/{executionID}/diff", "get", "candidateDiff", "CandidateDiffReply", ""}, {"/api/v1/threads/{id}/candidates/{executionID}/apply", "post", "applyCandidate", "WorkspaceExecution", "EmptyInput"}, {"/api/v1/threads/{id}/candidates/{executionID}/discard", "post", "discardCandidate", "WorkspaceExecution", "EmptyInput"}, {"/api/v1/threads/{id}/candidates/{executionID}/export-branch", "post", "exportCandidateBranch", "CandidateBranchReply", "EmptyInput"}, {"/api/v1/artifacts/{id}/versions/{version}", "patch", "feedback", "Artifact", "FeedbackInput"}, {"/api/v1/artifacts/{id}/versions/{version}/export", "get", "exportArtifact", "Artifact", ""},
 	} {
 		add(endpoint[0], endpoint[1], endpoint[2], endpoint[3], endpoint[4])
 	}
@@ -220,7 +234,7 @@ func main() {
 			if method != "get" && !strings.HasPrefix(path, "/auth/") {
 				params = append(params, map[string]any{"in": "header", "name": "X-CSRF-Token", "required": true, "schema": map[string]any{"type": "string"}})
 			}
-			if strings.HasSuffix(path, "/file-execution") || method == "patch" || method == "delete" && (strings.Contains(path, "/members/") || strings.HasSuffix(path, "/permanent") || strings.HasPrefix(path, "/api/v1/agents/")) || path == "/api/v1/threads/{id}/restore" || (strings.HasSuffix(path, "/revisions") || strings.HasSuffix(path, "/answers")) && method == "post" {
+			if method == "patch" || method == "delete" && (strings.Contains(path, "/members/") || strings.HasSuffix(path, "/permanent") || strings.HasPrefix(path, "/api/v1/agents/")) || path == "/api/v1/threads/{id}/restore" || strings.HasSuffix(path, "/answers") && method == "post" {
 				params = append(params, map[string]any{"in": "header", "name": "If-Match", "required": true, "schema": map[string]any{"type": "string"}})
 			}
 			if path == "/api/v1/bootstrap" {
@@ -231,7 +245,7 @@ func main() {
 					params = append(params, map[string]any{"in": "header", "name": "Idempotency-Key", "required": true, "schema": map[string]any{"type": "string", "minLength": 16, "maxLength": 100}})
 				}
 				if strings.HasSuffix(path, "/retry") {
-					params = append(params, map[string]any{"in": "header", "name": "Idempotency-Key", "description": "Required when retrying a specific step; reuse the same key after a lost response.", "schema": map[string]any{"type": "string", "minLength": 16, "maxLength": 100}})
+					params = append(params, map[string]any{"in": "header", "name": "Idempotency-Key", "required": true, "description": "Required when retrying a failed, canceled, or unstarted root step; reuse the same key after a lost response.", "schema": map[string]any{"type": "string", "minLength": 16, "maxLength": 100}})
 				}
 				responses := op["responses"].(map[string]any)
 				responses["202"] = responses["200"]
@@ -271,8 +285,6 @@ func main() {
 	}
 	stream := paths["/api/v1/runs/{id}/events"].(map[string]any)["get"].(map[string]any)
 	stream["responses"].(map[string]any)["200"] = map[string]any{"description": "SSE: each data field is an Event JSON object; id is seq. Heartbeats carry no business sequence.", "content": map[string]any{"text/event-stream": map[string]any{"schema": ref("Event")}}}
-	// context_size is a member-facing token budget, not a byte limit. The same
-	// property appears in agents, run/thread snapshots and verification inputs.
 	var describeContextSize func(any)
 	describeContextSize = func(value any) {
 		switch node := value.(type) {

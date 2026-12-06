@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"io"
 	"net/http"
 	"os"
@@ -13,20 +14,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AcSunday/cocogem/internal/agent"
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/tools"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	"github.com/AcSunday/cocogem/internal/worktree"
 )
 
 type fileTaskRunner struct{ t *testing.T }
 
-func (runner fileTaskRunner) Run(ctx context.Context, request model.Request, execute agent.Execute, observe agent.Observe) error {
-	if slices.ContainsFunc(request.Tools, func(tool model.Tool) bool { return tool.Name == "promote_to_task" }) {
+func (runner fileTaskRunner) Run(ctx context.Context, request contract.Request, execute contract.Execute, observe contract.Observe) error {
+	if slices.ContainsFunc(request.Tools, func(tool contract.Tool) bool { return tool.Name == "promote_to_task" }) {
 		text := request.Messages[0].Content[0].Text
 		goal := strings.SplitN(strings.SplitN(text, "Original user task:\n", 2)[1], "\n", 2)[0]
 		raw, _ := json.Marshal(map[string]string{"title": "文件交付测试", "goal": goal, "evidence_quote": goal})
@@ -36,11 +37,11 @@ func (runner fileTaskRunner) Run(ctx context.Context, request model.Request, exe
 	if !request.TrustedExecution || request.WorkingDirectory == "" {
 		return fmt.Errorf("free file task did not receive trusted execution")
 	}
-	if !slices.ContainsFunc(request.Tools, func(tool model.Tool) bool { return tool.Name == "run_command" }) {
+	if !slices.ContainsFunc(request.Tools, func(tool contract.Tool) bool { return tool.Name == "run_command" }) {
 		return fmt.Errorf("command tool missing")
 	}
 	if strings.Contains(request.Messages[0].Content[0].Text, "保留报告") {
-		data, _ := json.Marshal(map[string]any{"type": "note", "title": "原报告", "body": "保留原报告正文", "findings": []w.Finding{}, "source_ids": []string{}, "limitations": []string{"保留这条限制"}})
+		data, _ := json.Marshal(map[string]any{"type": "note", "title": "原报告", "body": "保留原报告正文", "findings": []domconv.Finding{}, "source_ids": []string{}, "limitations": []string{"保留这条限制"}})
 		if _, err := execute(ctx, "publish_artifact", data); err != nil {
 			return err
 		}
@@ -80,7 +81,7 @@ func TestFreeTaskPublishesImmutableDownloadWithoutEngineeringMode(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer db.Close()
-	engine := &workflow.Engine{Store: db, Model: testutil.Model{}, Fallback: fileTaskRunner{t}, AllowedRoots: []string{root}, AllowedModels: []string{"default"}, Executions: execution.New(db, filepath.Join(area, "executions"), "test")}
+	engine := &appengine.Engine{Store: db, Fallback: fileTaskRunner{t}, AllowedRoots: []string{root}, AllowedModels: []string{"default"}, Executions: worktree.New(db, filepath.Join(area, "executions"), "test")}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	if err := engine.Start(ctx); err != nil {
@@ -88,22 +89,21 @@ func TestFreeTaskPublishesImmutableDownloadWithoutEngineeringMode(t *testing.T) 
 	}
 	defer func() { cancel(); engine.Wait() }()
 	api := newDeliveryAPI(t, area, db, engine)
-	var workspace w.Workspace
+	var workspace domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "文件任务", Root: root}, nil, 200, &workspace)
-	setGlobalMode(t, api, w.ExecutionFullAccess)
-	var members Page[w.Agent]
+	setGlobalMode(t, api, domperm.ExecutionFullAccess)
+	var members Page[domws.Agent]
 	api.call("GET", "/api/v1/workspaces/"+workspace.ID+"/agents", nil, nil, 200, &members)
 	member := members.Items[0]
 	member.Executor = "claude"
-	member.Tools = tools.AllNames
 	api.call("PATCH", "/api/v1/agents/"+member.ID, member, map[string]string{"If-Match": fmt.Sprint(member.Revision)}, 200, &member)
-	var thread w.Thread
-	api.call("POST", "/api/v1/workspaces/"+workspace.ID+"/threads", w.Thread{Title: "文件", AgentIDs: []string{member.ID}, CoordinatorID: member.ID}, nil, 200, &thread)
+	var thread domconv.Thread
+	api.call("POST", "/api/v1/workspaces/"+workspace.ID+"/threads", domconv.Thread{Title: "文件", AgentIDs: []string{member.ID}, CoordinatorID: member.ID}, nil, 200, &thread)
 	files := liveSubmitFileTask(t, api, thread, "交付处理后的文件。", "fixture")
 	if len(files) != 1 || !bytes.Equal(files[0].data, []byte{0, 1, 2, 255}) {
 		t.Fatalf("wrong immutable download: %+v", files)
 	}
-	var artifacts Page[w.Artifact]
+	var artifacts Page[domconv.Artifact]
 	api.call("GET", "/api/v1/threads/"+thread.ID+"/artifacts", nil, nil, 200, &artifacts)
 	a := artifacts.Items[0]
 	url := api.server.URL + fmt.Sprintf("/api/v1/artifacts/%s/versions/%d/files/%s", a.ID, a.Version, a.Files[0].SourceID)

@@ -151,7 +151,6 @@ it("keeps linked drafts and exact artifact versions through theme and stream upd
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   };
@@ -340,7 +339,6 @@ it("applies edited collaboration defaults to a new conversation without losing t
     role_description: "",
     model: "default",
     executor: "codex",
-    tools: [],
     disabled: false,
     revision: 1,
   }));
@@ -428,7 +426,6 @@ it("shows a visible coordinator fallback when the global default is unavailable"
     role_description: "",
     model: "default",
     executor: "codex",
-    tools: ["publish_artifact"],
     disabled: false,
     revision: 1,
   }));
@@ -471,7 +468,6 @@ it.each([
       role_description: "",
       model: "default",
       executor: "codex",
-      tools: ["publish_artifact"],
       disabled: false,
       revision: 1,
     }));
@@ -538,7 +534,6 @@ it("loads persisted handoffs and stops their whole collaboration with the compos
     role_description: "",
     model: "default",
     executor: "codex",
-    tools: [],
     disabled: false,
     revision: 1,
   }));
@@ -668,7 +663,6 @@ it("uses the run's member snapshot for message avatars, not the current profile"
     role_description: "",
     model: "default",
     executor: "codex",
-    tools: [],
     disabled: false,
     revision: 2,
     avatar: currentAvatar,
@@ -738,7 +732,6 @@ it("keeps the conversation content when the same sidebar conversation is clicked
     role_description: "",
     model: "default",
     executor: "codex",
-    tools: [],
     disabled: false,
     revision: 1,
   };
@@ -898,7 +891,6 @@ it("preserves the current conversation while saving coordinator and workspace di
     role_description: "",
     model: "default",
     executor: "codex",
-    tools: [],
     disabled: false,
     revision: 1,
   }));
@@ -1051,7 +1043,6 @@ it("renames a conversation with If-Match, keeps its members and retains a failed
     role_description: "",
     model: "default",
     executor: "codex",
-    tools: [],
     disabled: false,
     revision: 1,
   }));
@@ -1140,7 +1131,6 @@ it("clears a stale tool-wait warning after confirmed progress", async () => {
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   } as Agent;
@@ -1260,7 +1250,6 @@ it("pages conversation history one page at a time without accumulating it", asyn
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   };
@@ -1348,7 +1337,6 @@ it("keeps a liveness warning after activity events evict it from the window", as
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   } as Agent;
@@ -1477,7 +1465,6 @@ it("restores a warning outside the 500-event window from the attempt snapshot an
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   } as Agent;
@@ -1660,7 +1647,6 @@ it("loads one page of run event history only when asked", async () => {
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   } as Agent;
@@ -1821,7 +1807,6 @@ it("seeds the recent event window and resumes live from the snapshot cursor", as
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   } as Agent;
@@ -1934,7 +1919,6 @@ it("merges a bounded seed history into the run view without repeating or droppin
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   } as Agent;
@@ -2059,7 +2043,6 @@ it("applies a terminal seed snapshot before one bounded refresh replaces the pag
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   } as Agent;
@@ -2225,7 +2208,6 @@ it("keeps newer streamed text when an earlier thread refresh resolves late", asy
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   } as Agent;
@@ -2351,7 +2333,6 @@ it("discards steps loaded by a refresh generation that started earlier", async (
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   } as Agent;
@@ -2467,7 +2448,6 @@ it("ignores replayed and cross-run SSE frames without regressing state", async (
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   } as Agent;
@@ -2632,7 +2612,6 @@ it("submits engineering as auto without an analysis/development selector", async
     role_description: "",
     model: "default",
     executor: "codex",
-    tools: ["read_file", "write_file", "run_test", "publish_artifact"],
     disabled: false,
     revision: 1,
   }));
@@ -2691,7 +2670,6 @@ it("moves a conversation to the trash without a confirmation dialog", async () =
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   };
@@ -2766,7 +2744,6 @@ it("keeps the conversation and reports why an immediate trash move was refused",
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   };
@@ -2887,7 +2864,6 @@ it("saves retention with the current revision and keeps collaboration settings",
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   };
@@ -2952,7 +2928,6 @@ it("restores a selected trashed conversation, refreshes the sidebar and keeps se
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   };
@@ -3040,7 +3015,6 @@ it("shows an unapplied candidate and applies it only after confirmation", async 
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   };
@@ -3172,7 +3146,6 @@ it("renders a replying member's chat card, thinking chain, and collapsed tools i
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   } as Agent;
@@ -3312,7 +3285,6 @@ it("still applies live SSE message_delta and thinking_delta after event-history 
     role_description: "",
     model: "default",
     executor: "claude",
-    tools: [],
     disabled: false,
     revision: 1,
   } as Agent;

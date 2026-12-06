@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/AcSunday/cocogem/internal/workflow"
+	"github.com/AcSunday/cocogem/internal/app/engine"
 )
 
 func TestRemovedModesCannotStartOrCreateData(t *testing.T) {
@@ -88,15 +88,12 @@ func TestLongTaskLimitsAreConfigurable(t *testing.T) {
 	if _, err := loadLimits(); err == nil {
 		t.Fatal("invalid stall action accepted")
 	}
-	if seconds := limitSeconds(workflow.DefaultLimits()); seconds["run_seconds"] != 0 || seconds["step_seconds"] != 0 || seconds["first_response_seconds"] != 600 || seconds["stall_seconds"] != 900 {
-		t.Fatalf("system limits did not reflect disabled wall-clock limits: %v", seconds)
-	}
 }
 
 func TestParallelRunConfiguration(t *testing.T) {
 	t.Setenv("COCOGEM_MAX_PARALLEL_RUNS", "")
 	parallel, err := loadParallelRuns()
-	if err != nil || parallel != workflow.DefaultMaxParallelRuns {
+	if err != nil || parallel != engine.DefaultMaxParallelRuns {
 		t.Fatalf("default parallel runs = %d, %v", parallel, err)
 	}
 	t.Setenv("COCOGEM_MAX_PARALLEL_RUNS", "7")
@@ -117,7 +114,7 @@ func TestHistoryBudgetConfiguration(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	limits, err := loadHistoryLimits()
-	if err != nil || limits != workflow.DefaultHistoryLimits() {
+	if err != nil || limits != engine.DefaultHistoryLimits() {
 		t.Fatalf("default history limits = %+v, %v", limits, err)
 	}
 	t.Setenv("COCOGEM_HISTORY_MESSAGES", "320")

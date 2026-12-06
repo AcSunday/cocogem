@@ -11,14 +11,14 @@ check-contract: contract
 	git diff --exit-code -- api/openapi.yaml web/src/api/schema.ts
 
 probe-cli:
-	COCOGEM_CHECK_INSTALLED_CLAUDE=1 COCOGEM_CHECK_INSTALLED_CODEX=1 COCOGEM_CHECK_INSTALLED_AGY=1 COCOGEM_CHECK_INSTALLED_PI=1 COCOGEM_CHECK_INSTALLED_OPENCODE=1 go test -run 'TestInstalled(Claude|Codex|Agy|Pi|OpenCode)' -v ./internal/nativecli
+	COCOGEM_CHECK_INSTALLED_CLAUDE=1 COCOGEM_CHECK_INSTALLED_CODEX=1 COCOGEM_CHECK_INSTALLED_AGY=1 COCOGEM_CHECK_INSTALLED_PI=1 COCOGEM_CHECK_INSTALLED_OPENCODE=1 go test -run 'TestInstalled(Claude|Codex|Agy|Pi|OpenCode)' -v ./internal/adapter/...
 
 probe-isolation:
-	COCOGEM_CHECK_INSTALLED_ISOLATION=1 go test -run TestInstalledIsolationProbes -v ./internal/nativecli
+	COCOGEM_CHECK_INSTALLED_ISOLATION=1 go test -run TestInstalledIsolationProbes -v ./internal/adapter
 
 test:
 	node --test scripts/*.test.mjs
-	test -z "$$(gofmt -l $$(find cmd internal -type f -name '*.go'))"
+	test -z "$$(gofmt -l $$(find cmd internal skills -type f -name '*.go'))"
 	go vet ./...
 	go test -race -shuffle=on ./...
 	cd web && npm run lint && npm run typecheck && npm test

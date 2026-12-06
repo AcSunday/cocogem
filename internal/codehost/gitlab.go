@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"os/exec"
 	"strconv"
 	"strings"
-
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 // GitLabProvider prioritizes zero-dependency `git push -o merge_request.*`
@@ -132,14 +132,14 @@ func (item glabMRItem) toChangeRequest() ChangeRequest {
 	state := strings.ToLower(strings.TrimSpace(item.State))
 	switch state {
 	case "merged":
-		state = w.PRStatusMerged
+		state = domtask.PRStatusMerged
 	case "closed":
-		state = w.PRStatusClosed
+		state = domtask.PRStatusClosed
 	default:
 		if item.Draft || strings.HasPrefix(strings.ToLower(item.Title), "draft:") {
-			state = w.PRStatusDraft
+			state = domtask.PRStatusDraft
 		} else {
-			state = w.PRStatusOpen
+			state = domtask.PRStatusOpen
 		}
 	}
 	return ChangeRequest{
@@ -173,9 +173,9 @@ func (p *GitLabProvider) FindOpen(ctx context.Context, workDir, repoURL, headBra
 // falling back to `glab mr list`/`glab mr create` only when push output did not
 // yield an MR URL.
 func (p *GitLabProvider) Create(ctx context.Context, req CreateRequest) (ChangeRequest, error) {
-	state := w.PRStatusOpen
+	state := domtask.PRStatusOpen
 	if req.Draft {
-		state = w.PRStatusDraft
+		state = domtask.PRStatusDraft
 	}
 	if parsedURL := ParseRemoteCreateURL(req.PushOutput); parsedURL != "" {
 		if num := ParsePRNumberFromURL(parsedURL); num > 0 {
@@ -183,14 +183,14 @@ func (p *GitLabProvider) Create(ctx context.Context, req CreateRequest) (ChangeR
 		}
 		// Remote returned a manual create URL instead of an existing MR link.
 		if !p.hasGLab() {
-			return ChangeRequest{CreateURL: parsedURL, State: w.PRStatusPushed, Title: req.Title}, nil
+			return ChangeRequest{CreateURL: parsedURL, State: domtask.PRStatusPushed, Title: req.Title}, nil
 		}
 	}
 	if existing, err := p.FindOpen(ctx, req.WorkDir, req.RepoURL, req.HeadBranch); err == nil && existing != nil {
 		return *existing, nil
 	}
 	if !p.hasGLab() {
-		return ChangeRequest{State: w.PRStatusPushed, Title: req.Title}, nil
+		return ChangeRequest{State: domtask.PRStatusPushed, Title: req.Title}, nil
 	}
 	args := []string{
 		"mr", "create",
@@ -217,9 +217,9 @@ func (p *GitLabProvider) Create(ctx context.Context, req CreateRequest) (ChangeR
 }
 
 func (p *GitLabProvider) Update(ctx context.Context, req UpdateRequest) (ChangeRequest, error) {
-	state := w.PRStatusOpen
+	state := domtask.PRStatusOpen
 	if req.Draft {
-		state = w.PRStatusDraft
+		state = domtask.PRStatusDraft
 	}
 	if !p.hasGLab() {
 		// git push already updated the branch commits (and push options if supported).
@@ -231,7 +231,7 @@ func (p *GitLabProvider) Update(ctx context.Context, req UpdateRequest) (ChangeR
 			}
 		}
 		if url == "" && num == 0 {
-			state = w.PRStatusPushed
+			state = domtask.PRStatusPushed
 		}
 		return ChangeRequest{Number: num, URL: url, State: state, Title: req.Title}, nil
 	}
@@ -290,18 +290,18 @@ func (p *GitLabProvider) Merge(ctx context.Context, req MergeRequest) (ChangeReq
 	}
 	args := []string{"mr", "merge", target, "--yes"}
 	switch req.Strategy {
-	case w.PRMergeStrategySquash:
+	case domws.PRMergeStrategySquash:
 		args = append(args, "--squash")
-	case w.PRMergeStrategyRebase:
+	case domws.PRMergeStrategyRebase:
 		args = append(args, "--rebase")
 	}
 	out, err := p.runGLab(ctx, req.WorkDir, args...)
 	if err != nil {
 		lower := strings.ToLower(out + " " + err.Error())
 		if strings.Contains(lower, "already merged") || strings.Contains(lower, "already been merged") {
-			return ChangeRequest{Number: req.Number, URL: req.URL, State: w.PRStatusMerged}, nil
+			return ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
 		}
 		return ChangeRequest{}, err
 	}
-	return ChangeRequest{Number: req.Number, URL: req.URL, State: w.PRStatusMerged}, nil
+	return ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
 }

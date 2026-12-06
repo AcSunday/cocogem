@@ -38,7 +38,6 @@ const agent = (id: string, extra: Partial<Agent> = {}): Agent => ({
   role_description: "",
   model: "default",
   executor: "claude",
-  tools: [],
   disabled: false,
   revision: 1,
   ...extra,

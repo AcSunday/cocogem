@@ -3,15 +3,13 @@ package httpapi
 import (
 	"context"
 	"errors"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"net/http"
-	"slices"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func (s *Server) settings(rw http.ResponseWriter, r *http.Request) {
-	value, err := s.projects.Settings(r.Context())
+	value, err := s.perms.Settings(r.Context())
 	respond(rw, r, value, err)
 }
 
@@ -25,7 +23,7 @@ func (s *Server) updateSettings(rw http.ResponseWriter, r *http.Request) {
 	if !decode(rw, r, &in) {
 		return
 	}
-	var current w.Settings
+	var current domws.Settings
 	if err := s.store.Read(r.Context(), func(tx *store.Tx) error {
 		var err error
 		current, err = tx.Settings()
@@ -38,13 +36,13 @@ func (s *Server) updateSettings(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, err)
 		return
 	}
-	change, err := s.projects.UpdateSettings(r.Context(), current.Revision, in.patch())
+	change, err := s.perms.UpdateSettings(r.Context(), current.Revision, settingsInputPatch(in))
 	if err != nil {
 		respond(rw, r, nil, err)
 		return
 	}
 	if in.RetentionDays != nil {
-		if err := s.projects.RescheduleTrash(r.Context(), change.Settings.RetentionDays); err != nil {
+		if err := s.perms.RescheduleTrash(r.Context(), change.Settings.RetentionDays); err != nil {
 			respond(rw, r, nil, err)
 			return
 		}
@@ -58,7 +56,7 @@ func (s *Server) updateSettings(rw http.ResponseWriter, r *http.Request) {
 		// mode never cancels newer work. The settings change is already
 		// committed, so a failed or uncertain stop is reported instead of being
 		// hidden behind a normal 200.
-		var workspaces []w.Workspace
+		var workspaces []domws.Workspace
 		if err := s.store.Read(r.Context(), func(tx *store.Tx) error {
 			var err error
 			workspaces, err = tx.Workspaces()
@@ -77,51 +75,4 @@ func (s *Server) updateSettings(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	respond(rw, r, change.Settings, nil)
-}
-
-// applyThreadDefaults fills an omitted coordinator from the global default and
-// then from the selected workspace members. Explicit choices win unchanged, and
-// defaults never append a member to a roster the user selected explicitly.
-func applyThreadDefaults(th *w.Thread, agents []w.Agent, settings w.Settings) {
-	enabled := map[string]bool{}
-	for _, agent := range agents {
-		if !agent.Disabled {
-			enabled[agent.ID] = true
-		}
-	}
-	if len(th.AgentIDs) == 0 {
-		if enabled[settings.DefaultCoordinatorID] {
-			th.AgentIDs = append(th.AgentIDs, settings.DefaultCoordinatorID)
-		}
-		for _, agent := range agents {
-			if !agent.Disabled && !slices.Contains(th.AgentIDs, agent.ID) {
-				th.AgentIDs = append(th.AgentIDs, agent.ID)
-			}
-		}
-		if len(th.AgentIDs) > w.MaxThreadMembers {
-			th.AgentIDs = th.AgentIDs[:w.MaxThreadMembers]
-		}
-	}
-	if th.CoordinatorID != "" {
-		return
-	}
-	if slices.Contains(th.AgentIDs, settings.DefaultCoordinatorID) && enabled[settings.DefaultCoordinatorID] {
-		th.CoordinatorID = settings.DefaultCoordinatorID
-		return
-	}
-	if len(th.AgentIDs) > 0 {
-		// Preserve the pre-settings fallback: the third selected member, or the
-		// first enabled member when fewer are available.
-		preferred := th.AgentIDs[min(2, len(th.AgentIDs)-1)]
-		if enabled[preferred] {
-			th.CoordinatorID = preferred
-			return
-		}
-		for _, id := range th.AgentIDs {
-			if enabled[id] {
-				th.CoordinatorID = id
-				break
-			}
-		}
-	}
 }

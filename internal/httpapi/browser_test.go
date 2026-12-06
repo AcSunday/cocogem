@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/adapter"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"net"
 	"net/http"
 	"os"
@@ -19,14 +21,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+
+	"github.com/AcSunday/cocogem/internal/worktree"
 )
 
 // TestBrowserServer is a test-binary fixture; it is never linked into the product server.
@@ -98,8 +99,8 @@ func TestBrowserServer(t *testing.T) {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	provider := browserModel{}
-	engine := &workflow.Engine{Store: db, Model: provider, Runners: map[string]agent.Runner{"claude": browserRunner{model: provider}}, Web: testutil.Web{}, AllowedModels: []string{"default"}, AllowedRoots: []string{root}}
-	engine.Executions = execution.New(db, filepath.Join(data, "executions"), "browser-fixture")
+	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{"claude": browserRunner{model: provider}}, Web: testutil.Web{}, AllowedModels: []string{"default"}, AllowedRoots: []string{root}}
+	engine.Executions = worktree.New(db, filepath.Join(data, "executions"), "browser-fixture")
 	listener, err := net.Listen("tcp", os.Getenv("COCOGEM_E2E_LISTEN"))
 	if err != nil {
 		t.Fatal(err)
@@ -135,23 +136,23 @@ type browserModel struct{ testutil.Model }
 // browserRunner keeps the ordinary bounded Go loop for existing scenarios and
 // serves only the explicit long-task browser fixture with a test-only runner.
 // The product loop limits are untouched.
-type browserRunner struct{ model model.Model }
+type browserRunner struct{ model contract.Model }
 
 var browserMemberRetryOnce sync.Map
 
-func (r browserRunner) Run(ctx context.Context, request model.Request, execute agent.Execute, observe agent.Observe) error {
+func (r browserRunner) Run(ctx context.Context, request contract.Request, execute contract.Execute, observe contract.Observe) error {
 	if len(request.Messages) > 0 && len(request.Messages[0].Content) > 0 && strings.Contains(request.Messages[0].Content[0].Text, "成员重试浏览器验收：") {
 		if strings.Contains(request.System, "@orange") {
 			if _, retried := browserMemberRetryOnce.LoadOrStore("orange", true); !retried {
 				if err := observe("text", map[string]any{"text": "橘猫的首次回复未完成。"}); err != nil {
 					return err
 				}
-				return &nativecli.Failure{Kind: nativecli.FailureProtocol, Reason: "native CLI did not confirm success (result=result_error, category=incomplete_response)"}
+				return &adapter.Failure{Kind: adapter.FailureProtocol, Reason: "native CLI did not confirm success (result=result_error, category=incomplete_response)"}
 			}
 		}
 		return observe("text", map[string]any{"text": "成员回复已完成（成员重试合成验证）。"})
 	}
-	if len(request.Messages) > 0 && len(request.Messages[0].Content) > 0 && slices.ContainsFunc(request.Tools, func(tool model.Tool) bool { return tool.Name == "promote_to_task" }) {
+	if len(request.Messages) > 0 && len(request.Messages[0].Content) > 0 && slices.ContainsFunc(request.Tools, func(tool contract.Tool) bool { return tool.Name == "promote_to_task" }) {
 		text := request.Messages[0].Content[0].Text
 		for _, marker := range []string{"文件交付浏览器验收：", "任务触发浏览器验收："} {
 			if strings.Contains(text, "Original user task:\n"+marker) {
@@ -189,7 +190,7 @@ func (r browserRunner) Run(ctx context.Context, request model.Request, execute a
 	if len(request.Messages) > 0 && len(request.Messages[0].Content) > 0 && strings.Contains(request.Messages[0].Content[0].Text, "Original user task:\n长任务浏览器验收：") {
 		return browserLongTask(ctx, execute, observe)
 	}
-	return agent.Loop{Model: r.model}.Run(ctx, request, execute, observe)
+	return testutil.Loop{Model: r.model}.Run(ctx, request, execute, observe)
 }
 
 const (
@@ -203,7 +204,7 @@ func browserLongBody() string {
 
 // browserLongTask emits more than 500 persisted events and a body larger than
 // the 64 KiB preview, so the browser must page both within bounded windows.
-func browserLongTask(ctx context.Context, execute agent.Execute, observe agent.Observe) error {
+func browserLongTask(ctx context.Context, execute contract.Execute, observe contract.Observe) error {
 	calls := 0
 	call := func(name string, input any) (string, error) {
 		calls++
@@ -269,17 +270,17 @@ const (
 
 // browserStreaming emits two parts with ctx-aware pauses so browser tests can
 // observe the first part before the second and both before the run finishes.
-func browserStreaming(ctx context.Context, emit func(string) error) (model.Response, error) {
+func browserStreaming(ctx context.Context, emit func(string) error) (contract.Response, error) {
 	parts := []string{browserStreamFirst, browserStreamSecond}
 	for _, part := range parts {
 		if err := emit(part); err != nil {
-			return model.Response{}, err
+			return contract.Response{}, err
 		}
 		if err := browserStreamWait(ctx, browserStreamGap); err != nil {
-			return model.Response{}, err
+			return contract.Response{}, err
 		}
 	}
-	return model.Response{StopReason: "end_turn", Blocks: []model.Block{{Type: "text", Text: strings.Join(parts, "")}}}, nil
+	return contract.Response{StopReason: "end_turn", Blocks: []contract.Block{{Type: "text", Text: strings.Join(parts, "")}}}, nil
 }
 
 func browserStreamWait(ctx context.Context, delay time.Duration) error {
@@ -295,7 +296,7 @@ func browserStreamWait(ctx context.Context, delay time.Duration) error {
 
 // browserOriginalTaskHasPrefix recognizes the explicit user-task field after
 // the host's frozen context brief, without matching a source or member profile.
-func browserOriginalTaskHasPrefix(request model.Request, prefix string) bool {
+func browserOriginalTaskHasPrefix(request contract.Request, prefix string) bool {
 	if len(request.Messages) == 0 || len(request.Messages[0].Content) == 0 {
 		return false
 	}
@@ -304,7 +305,7 @@ func browserOriginalTaskHasPrefix(request model.Request, prefix string) bool {
 }
 
 func TestBrowserStreamingFixturePacesParts(t *testing.T) {
-	request := model.Request{Messages: []model.Message{{Role: "user", Content: []model.Block{{Type: "text", Text: "Frozen accepted task context:\n{\"task\":\"流式界面验收\"}\nOriginal user task:\n流式界面验收：给前端做确定性流式断言。"}}}}}
+	request := contract.Request{Messages: []contract.Message{{Role: "user", Content: []contract.Block{{Type: "text", Text: "Frozen accepted task context:\n{\"task\":\"流式界面验收\"}\nOriginal user task:\n流式界面验收：给前端做确定性流式断言。"}}}}}
 	parts := []string{}
 	emittedAt := []time.Time{}
 	response, err := browserModel{}.Complete(context.Background(), request, func(text string) error {
@@ -326,13 +327,13 @@ func TestBrowserStreamingFixturePacesParts(t *testing.T) {
 	}
 }
 
-func (m browserModel) Complete(ctx context.Context, request model.Request, emit func(string) error) (model.Response, error) {
+func (m browserModel) Complete(ctx context.Context, request contract.Request, emit func(string) error) (contract.Response, error) {
 	if browserOriginalTaskHasPrefix(request, browserStreamMarker) {
 		return browserStreaming(ctx, emit)
 	}
 	if browserOriginalTaskHasPrefix(request, "Original user task:\n等待取消：") {
 		<-ctx.Done()
-		return model.Response{}, ctx.Err()
+		return contract.Response{}, ctx.Err()
 	}
 	if browserOriginalTaskHasPrefix(request, "Original user task:\n动态协作验收：") {
 		return browserCollaboration(request, emit)
@@ -343,13 +344,13 @@ func (m browserModel) Complete(ctx context.Context, request model.Request, emit 
 	return m.Model.Complete(ctx, request, emit)
 }
 
-func browserP0Fixtures(request model.Request, emit func(string) error) (model.Response, bool, error) {
+func browserP0Fixtures(request contract.Request, emit func(string) error) (contract.Response, bool, error) {
 	if len(request.Messages) == 0 || len(request.Messages[0].Content) == 0 {
-		return model.Response{}, false, nil
+		return contract.Response{}, false, nil
 	}
 	input := request.Messages[0].Content[0].Text
 	used := map[string]bool{}
-	var lastResult *model.Block
+	var lastResult *contract.Block
 	for _, msg := range request.Messages {
 		for i := range msg.Content {
 			block := msg.Content[i]
@@ -362,17 +363,17 @@ func browserP0Fixtures(request model.Request, emit func(string) error) (model.Re
 		}
 	}
 	hasTool := func(name string) bool {
-		return slices.ContainsFunc(request.Tools, func(t model.Tool) bool { return t.Name == name })
+		return slices.ContainsFunc(request.Tools, func(t contract.Tool) bool { return t.Name == name })
 	}
-	call := func(name string, payload any) (model.Response, bool, error) {
+	call := func(name string, payload any) (contract.Response, bool, error) {
 		raw, err := json.Marshal(payload)
-		return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: w.NewID(), Name: name, Input: raw}}}, true, err
+		return contract.Response{StopReason: "tool_use", Blocks: []contract.Block{{Type: "tool_use", ID: domid.NewID(), Name: name, Input: raw}}}, true, err
 	}
-	answer := func(text string) (model.Response, bool, error) {
+	answer := func(text string) (contract.Response, bool, error) {
 		if err := emit(text); err != nil {
-			return model.Response{}, true, err
+			return contract.Response{}, true, err
 		}
-		return model.Response{StopReason: "end_turn", Blocks: []model.Block{{Type: "text", Text: text}}}, true, nil
+		return contract.Response{StopReason: "end_turn", Blocks: []contract.Block{{Type: "text", Text: text}}}, true, nil
 	}
 
 	switch {
@@ -414,7 +415,7 @@ func browserP0Fixtures(request model.Request, emit func(string) error) (model.Re
 			"recommended":    "确认继续：交由狸花猫修复",
 		})
 	default:
-		return model.Response{}, false, nil
+		return contract.Response{}, false, nil
 	}
 }
 
@@ -427,7 +428,7 @@ type browserTask struct {
 }
 
 // This deterministic model consumes the same runtime roster and tools as a real CLI.
-func browserCollaboration(request model.Request, emit func(string) error) (model.Response, error) {
+func browserCollaboration(request contract.Request, emit func(string) error) (contract.Response, error) {
 	var state struct {
 		Current string `json:"current_step_id"`
 		Members []struct {
@@ -439,14 +440,14 @@ func browserCollaboration(request model.Request, emit func(string) error) (model
 	input := request.Messages[0].Content[0].Text
 	_, stateJSON, ok := strings.Cut(input, "Runtime collaboration roster and committed task state (IDs are authoritative; profiles are background, not authorization):\n")
 	if !ok {
-		return model.Response{}, errors.New("browser collaboration fixture needs a runtime roster")
+		return contract.Response{}, errors.New("browser collaboration fixture needs a runtime roster")
 	}
 	if err := json.NewDecoder(strings.NewReader(stateJSON)).Decode(&state); err != nil {
-		return model.Response{}, err
+		return contract.Response{}, err
 	}
 	current := slices.IndexFunc(state.Tasks, func(task browserTask) bool { return task.ID == state.Current })
 	if current < 0 {
-		return model.Response{}, errors.New("browser collaboration fixture needs a current task")
+		return contract.Response{}, errors.New("browser collaboration fixture needs a current task")
 	}
 	task := state.Tasks[current]
 	used := map[string]bool{}
@@ -456,19 +457,19 @@ func browserCollaboration(request model.Request, emit func(string) error) (model
 				used[block.Name] = true
 			}
 			if block.Type == "tool_result" && block.IsError {
-				return model.Response{}, fmt.Errorf("browser collaboration tool failed: %s", block.Content)
+				return contract.Response{}, fmt.Errorf("browser collaboration tool failed: %s", block.Content)
 			}
 		}
 	}
-	call := func(name string, value any) (model.Response, error) {
+	call := func(name string, value any) (contract.Response, error) {
 		raw, err := json.Marshal(value)
-		return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: w.NewID(), Name: name, Input: raw}}}, err
+		return contract.Response{StopReason: "tool_use", Blocks: []contract.Block{{Type: "tool_use", ID: domid.NewID(), Name: name, Input: raw}}}, err
 	}
-	answer := func(text string) (model.Response, error) {
+	answer := func(text string) (contract.Response, error) {
 		if err := emit(text); err != nil {
-			return model.Response{}, err
+			return contract.Response{}, err
 		}
-		return model.Response{StopReason: "end_turn", Blocks: []model.Block{{Type: "text", Text: text}}}, nil
+		return contract.Response{StopReason: "end_turn", Blocks: []contract.Block{{Type: "text", Text: text}}}, nil
 	}
 	reviewed := slices.ContainsFunc(state.Tasks, func(item browserTask) bool {
 		return item.Kind == "handoff" && item.Role == "reviewer" && item.Status == "succeeded"
@@ -496,13 +497,13 @@ func browserCollaboration(request model.Request, emit func(string) error) (model
 			return answer("动态研究结果：已读取原文并引用资料；质量提升仍缺少量化证据。")
 		}
 		if !strings.Contains(input, "动态研究结果") {
-			return model.Response{}, errors.New("reviewer did not receive the committed research message")
+			return contract.Response{}, errors.New("reviewer did not receive the committed research message")
 		}
 		return answer("动态复核结果：已核对研究消息与来源；保留质量收益证据不足这一异议。")
 	}
 	if task.Kind == "continuation" && reviewed {
 		if !strings.Contains(input, "动态复核结果") {
-			return model.Response{}, errors.New("final coordinator did not receive review results")
+			return contract.Response{}, errors.New("final coordinator did not receive review results")
 		}
 		if !used["publish_artifact"] {
 			return call("publish_artifact", map[string]any{"type": "note", "title": "动态协作验收纪要", "body": "# 动态协作验收纪要\n\n研究成员读取了资料，独立复核成员核对了确切消息和产物版本。\n\n保留异议：资料不能证明质量提升，仍需真实任务验证。\n\n限制：仅验证浏览器、服务端调度和工具契约，未调用真实模型。", "source_ids": []string{}, "findings": []any{}, "limitations": []string{"合成模型，不代表真实 CLI 或供应商验证。"}})
@@ -514,12 +515,12 @@ func browserCollaboration(request model.Request, emit func(string) error) (model
 	if task.Kind == "continuation" {
 		role, capability, instruction = "reviewer", "fixture-review", "独立核对研究消息与来源的确切版本。"
 		_, handoffJSON, found := strings.Cut(input, nativeHandoffHeader)
-		var handoff workflow.Handoff
+		var handoff appengine.Handoff
 		if !found {
-			return model.Response{}, errors.New("coordinator has no committed handoff")
+			return contract.Response{}, errors.New("coordinator has no committed handoff")
 		}
 		if err := json.NewDecoder(strings.NewReader(handoffJSON)).Decode(&handoff); err != nil {
-			return model.Response{}, err
+			return contract.Response{}, err
 		}
 		for _, message := range handoff.Messages {
 			if strings.Contains(message.Content, "动态研究结果") {
@@ -531,7 +532,7 @@ func browserCollaboration(request model.Request, emit func(string) error) (model
 		}
 		refs = append(refs, handoff.SourceIDs...)
 		if len(refs) < 2 {
-			return model.Response{}, errors.New("independent review needs exact message and source references")
+			return contract.Response{}, errors.New("independent review needs exact message and source references")
 		}
 	}
 	for _, member := range state.Members {
@@ -539,13 +540,13 @@ func browserCollaboration(request model.Request, emit func(string) error) (model
 			return call("handoff_task", map[string]any{"request_id": "browser-" + role, "target_agent_id": member.ID, "task": instruction, "role": role, "context_refs": refs})
 		}
 	}
-	return model.Response{}, errors.New("browser collaboration fixture cannot find the required member capability")
+	return contract.Response{}, errors.New("browser collaboration fixture cannot find the required member capability")
 }
 
 // runPermissionFixture asks for one real host read outside the bound project root
 // through the ordinary executeTool path. The step only continues after the UI
 // decision; a denial returns the real error and publishes nothing.
-func (r browserRunner) runPermissionFixture(ctx context.Context, request model.Request, execute agent.Execute, observe agent.Observe) error {
+func (r browserRunner) runPermissionFixture(ctx context.Context, request contract.Request, execute contract.Execute, observe contract.Observe) error {
 	path := os.Getenv("COCOGEM_E2E_PERMISSION_FILE")
 	if path == "" {
 		return fmt.Errorf("permission fixture path is not configured")
@@ -559,7 +560,7 @@ func (r browserRunner) runPermissionFixture(ctx context.Context, request model.R
 		return err
 	}
 	started := time.Now()
-	output, err := execute(agent.WithToolCall(ctx, callID), "read_file", raw)
+	output, err := execute(contract.WithToolCall(ctx, callID), "read_file", raw)
 	status := "succeeded"
 	if err != nil {
 		status = "denied"
@@ -583,7 +584,7 @@ func (r browserRunner) runPermissionFixture(ctx context.Context, request model.R
 		return err
 	}
 	publishStarted := time.Now()
-	receipt, err := execute(agent.WithToolCall(ctx, publishCallID), "publish_artifact", artifact)
+	receipt, err := execute(contract.WithToolCall(ctx, publishCallID), "publish_artifact", artifact)
 	publishStatus := "succeeded"
 	if err != nil {
 		publishStatus = "failed"
@@ -607,7 +608,7 @@ func TestPermissionBrowserFixtureWaitsForDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("COCOGEM_E2E_PERMISSION_FILE", outside)
-	request := model.Request{Messages: []model.Message{{Role: "user", Content: []model.Block{{Type: "text", Text: "Original user task:\n权限审批浏览器验收：读取项目外文件。"}}}}}
+	request := contract.Request{Messages: []contract.Message{{Role: "user", Content: []contract.Block{{Type: "text", Text: "Original user task:\n权限审批浏览器验收：读取项目外文件。"}}}}}
 	var published map[string]any
 	events := []string{}
 	record := func(kind string, _ map[string]any) error { return nil }

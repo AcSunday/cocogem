@@ -15,13 +15,19 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	tooldoc "github.com/AcSunday/cocogem/internal/tool/doc"
+	toolexec "github.com/AcSunday/cocogem/internal/tool/exec"
+
+	// ThreadFileView is the bounded file, line-range, image and diff payload opened
+	// from a member message or tool activity row.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// ThreadFileView is the bounded file, line-range, image and diff payload opened
-// from a member message or tool activity row.
 type ThreadFileView struct {
 	Kind           string `json:"kind"`
 	Path           string `json:"path"`
@@ -101,13 +107,13 @@ func threadFileSensitive(path string) bool {
 			if strings.EqualFold(part, ".env.example") || strings.EqualFold(part, ".env.sample") || strings.EqualFold(part, ".env.template") {
 				continue
 			}
-			if tools.SensitivePath(part) {
+			if pathscope.SensitivePath(part) {
 				return true
 			}
 		}
 		return false
 	}
-	return tools.SensitivePath(path)
+	return pathscope.SensitivePath(path)
 }
 
 func isPreviewableImageMedia(mediaType string) bool {
@@ -125,21 +131,21 @@ type resolvedThreadTarget struct {
 	displayPath string
 	rootKind    string
 	rootDir     string
-	candidate   w.WorkspaceExecution
+	candidate   domexec.WorkspaceExecution
 	wsRoot      string
-	sources     []w.Source
+	sources     []domconv.Source
 }
 
 func (s *Server) resolveThreadFileTarget(ctx context.Context, threadID, rawPath string) (resolvedThreadTarget, error) {
 	if strings.TrimSpace(rawPath) == "" {
 		return resolvedThreadTarget{}, &RequestError{400, "invalid_request", "文件路径不能为空"}
 	}
-	var th w.Thread
-	var ws w.Workspace
-	var settings w.Settings
-	var executions []w.WorkspaceExecution
-	var runs []w.Run
-	var sources []w.Source
+	var th domconv.Thread
+	var ws domws.Workspace
+	var settings domws.Settings
+	var executions []domexec.WorkspaceExecution
+	var runs []domexec.Run
+	var sources []domconv.Source
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		th, err = tx.Thread(threadID)
@@ -162,7 +168,7 @@ func (s *Server) resolveThreadFileTarget(ctx context.Context, threadID, rawPath 
 	if threadFileSensitive(rawPath) {
 		return resolvedThreadTarget{}, &RequestError{403, "sensitive_path", "处于安全策略保护下的凭证文件不可通过文件查看器打开"}
 	}
-	var liveCandidate w.WorkspaceExecution
+	var liveCandidate domexec.WorkspaceExecution
 	type searchRoot struct {
 		dir  string
 		kind string
@@ -214,7 +220,7 @@ func (s *Server) resolveThreadFileTarget(ctx context.Context, threadID, rawPath 
 			if rootErr != nil {
 				return resolvedThreadTarget{}, false
 			}
-			if !w.ScopeContains(realRoot, realPath) {
+			if !pathscope.ScopeContains(realRoot, realPath) {
 				return resolvedThreadTarget{}, false
 			}
 			if r, relErr := filepath.Rel(realRoot, realPath); relErr == nil {
@@ -250,7 +256,7 @@ func (s *Server) resolveThreadFileTarget(ctx context.Context, threadID, rawPath 
 		// relative path first (fall back to workspace if deleted in candidate).
 		if ws.Root != "" {
 			if realWS, wsErr := filepath.EvalSymlinks(ws.Root); wsErr == nil {
-				if realTarget, tErr := filepath.EvalSymlinks(cleaned); tErr == nil && w.ScopeContains(realWS, realTarget) {
+				if realTarget, tErr := filepath.EvalSymlinks(cleaned); tErr == nil && pathscope.ScopeContains(realWS, realTarget) {
 					if rel, relErr := filepath.Rel(realWS, realTarget); relErr == nil && filepath.IsLocal(rel) {
 						for _, root := range roots {
 							if target, ok := checkRegular(filepath.Join(root.dir, rel), root.dir, root.kind); ok {
@@ -286,10 +292,10 @@ func (s *Server) resolveThreadFileTarget(ctx context.Context, threadID, rawPath 
 			}
 		}
 		// 3. Full access or captured source path allows opening host files directly.
-		capturedMatch := slices.ContainsFunc(sources, func(src w.Source) bool {
+		capturedMatch := slices.ContainsFunc(sources, func(src domconv.Source) bool {
 			return src.Path == rawPath || src.Path == cleaned || src.Path == slash
 		})
-		if settings.ExecutionMode == w.ExecutionFullAccess || capturedMatch {
+		if settings.ExecutionMode == domperm.ExecutionFullAccess || capturedMatch {
 			if target, ok := checkRegular(cleaned, "", "host"); ok {
 				return target, nil
 			}
@@ -344,9 +350,9 @@ func (s *Server) lookupFileDiff(ctx context.Context, target resolvedThreadTarget
 	if target.rootKind == "candidate" && target.rootDir != "" {
 		gitRoot = target.rootDir
 	}
-	if gitRoot != "" && rel != "" && filepath.IsLocal(rel) && !tools.DeniedPath(rel) {
+	if gitRoot != "" && rel != "" && filepath.IsLocal(rel) && !pathscope.DeniedPath(rel) {
 		for _, rev := range []string{"HEAD", ""} {
-			raw, err := tools.GitInspect(ctx, gitRoot, tools.GitInspectInput{
+			raw, err := toolexec.GitInspect(ctx, gitRoot, toolexec.GitInspectInput{
 				Subcommand: "diff",
 				Path:       rel,
 				Revision:   rev,
@@ -399,7 +405,7 @@ func (s *Server) threadFile(rw http.ResponseWriter, r *http.Request) {
 			respond(rw, r, nil, readErr)
 			return
 		}
-		media := tools.FileMediaType(target.absPath, data)
+		media := tooldoc.FileMediaType(target.absPath, data)
 		if isPreviewableImageMedia(media) {
 			diffText, diffSourceID := s.lookupFileDiff(r.Context(), target)
 			respond(rw, r, ThreadFileView{
@@ -419,7 +425,7 @@ func (s *Server) threadFile(rw http.ResponseWriter, r *http.Request) {
 			data = data[:maxThreadFileReadBytes]
 		}
 		text := ""
-		if parsed, ok, parseErr := tools.AdaptDocument(r.Context(), target.absPath, data); ok && parseErr == nil && parsed.Content != "" {
+		if parsed, ok, parseErr := tooldoc.AdaptDocument(r.Context(), target.absPath, data); ok && parseErr == nil && parsed.Content != "" {
 			text = parsed.Content
 			if parsed.Truncated {
 				fileTruncated = true
@@ -442,7 +448,7 @@ func (s *Server) threadFile(rw http.ResponseWriter, r *http.Request) {
 
 	// Fallback: check captured sources (e.g. deleted files, diff sources, native_file captures).
 	norm := strings.TrimPrefix(filepath.ToSlash(cleanPath), "./")
-	var matchedFile, matchedDiff *w.Source
+	var matchedFile, matchedDiff *domconv.Source
 	for i := len(target.sources) - 1; i >= 0; i-- {
 		src := target.sources[i]
 		srcPath := strings.TrimPrefix(filepath.ToSlash(src.Path), "./")
@@ -584,7 +590,7 @@ func (s *Server) threadFileRaw(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, &RequestError{413, "file_too_large", "图片文件超过 16 MiB 预览上限"})
 		return
 	}
-	media := tools.FileMediaType(target.absPath, data)
+	media := tooldoc.FileMediaType(target.absPath, data)
 	if !isPreviewableImageMedia(media) {
 		respond(rw, r, nil, &RequestError{415, "unsupported_media", "仅支持预览常见图片格式"})
 		return

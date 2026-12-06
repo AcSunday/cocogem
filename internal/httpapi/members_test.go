@@ -3,6 +3,12 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/AcSunday/cocogem/internal/app/engine"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,15 +16,11 @@ import (
 	"slices"
 	"strconv"
 	"testing"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestDeleteGlobalAgentRemovesWorkspaceLinksAtomically(t *testing.T) {
-	server, _, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
-	var workspace w.Workspace
+	server, _, cookie, csrf := pagingServer(t, engine.DefaultLimits())
+	var workspace domws.Workspace
 	response := apiCall(server, http.MethodPost, "/api/v1/workspaces", WorkspaceInput{Name: "删除成员"}, cookie, csrf, nil)
 	if response.Code != http.StatusOK {
 		t.Fatalf("create workspace: %d %s", response.Code, response.Body.String())
@@ -26,7 +28,7 @@ func TestDeleteGlobalAgentRemovesWorkspaceLinksAtomically(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &workspace); err != nil {
 		t.Fatal(err)
 	}
-	var globals struct{ Items []w.Agent }
+	var globals struct{ Items []domws.Agent }
 	response = apiCall(server, http.MethodGet, "/api/v1/agents", nil, cookie, csrf, nil)
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &globals) != nil || len(globals.Items) != 5 {
 		t.Fatalf("global agents: %d %s", response.Code, response.Body.String())
@@ -48,7 +50,7 @@ func TestDeleteGlobalAgentRemovesWorkspaceLinksAtomically(t *testing.T) {
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &globals) != nil || len(globals.Items) != 4 {
 		t.Fatalf("deleted profile still listed: %d %s", response.Code, response.Body.String())
 	}
-	var linked struct{ Items []w.Agent }
+	var linked struct{ Items []domws.Agent }
 	response = apiCall(server, http.MethodGet, "/api/v1/workspaces/"+workspace.ID+"/agents", nil, cookie, csrf, nil)
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &linked) != nil || len(linked.Items) != 4 {
 		t.Fatalf("workspace link survived deletion: %d %s", response.Code, response.Body.String())
@@ -114,10 +116,10 @@ func TestGlobalMembersCanBeReusedAndLocallyRestricted(t *testing.T) {
 		}
 	}
 	call("POST", "/auth/setup", PasswordInput{Password: "local-members-test"}, nil, 0, 200)
-	var first, second w.Workspace
+	var first, second domws.Workspace
 	call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "one"}, &first, 0, 200)
 	call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "two"}, &second, 0, 200)
-	var globals, linked struct{ Items []w.Agent }
+	var globals, linked struct{ Items []domws.Agent }
 	call("GET", "/api/v1/agents", nil, &globals, 0, 200)
 	call("GET", "/api/v1/workspaces/"+second.ID+"/agents", nil, &linked, 0, 200)
 	if len(globals.Items) != 5 || len(linked.Items) != 5 {
@@ -136,17 +138,17 @@ func TestGlobalMembersCanBeReusedAndLocallyRestricted(t *testing.T) {
 		t.Fatal("global edit did not reach second workspace", linked.Items[0])
 	}
 	memberPath := "/api/v1/workspaces/" + first.ID + "/members/" + agent.ID
-	grant := w.WorkspaceMember{Enabled: false, Tools: []string{"read_file"}}
-	var effective w.Agent
+	grant := domws.WorkspaceMember{Enabled: false}
+	var effective domws.Agent
 	call("PATCH", memberPath, grant, &effective, 1, 200)
 	// Enablement is enforced; the legacy workspace tool array is audit data and
 	// no longer strips the profile's inherited capabilities.
-	if !effective.Disabled || len(effective.Tools) != len(agent.Tools) || effective.Membership == nil || effective.Membership.Revision != 2 {
+	if !effective.Disabled || effective.Membership == nil || effective.Membership.Revision != 2 {
 		t.Fatal("local enablement not applied", effective)
 	}
 	call("PATCH", memberPath, grant, nil, 1, 412)
 	call("GET", "/api/v1/workspaces/"+second.ID+"/agents", nil, &linked, 0, 200)
-	if linked.Items[0].Disabled || len(linked.Items[0].Tools) != len(agent.Tools) {
+	if linked.Items[0].Disabled {
 		t.Fatal("workspace restriction leaked to another workspace", linked.Items[0])
 	}
 	call("DELETE", memberPath, nil, nil, 1, 412)
@@ -174,18 +176,18 @@ func TestGlobalMembersCanBeReusedAndLocallyRestricted(t *testing.T) {
 // applies to it, and an old restricted profile keeps its history while still
 // running with the standard catalog.
 func TestMemberProfileWithoutToolsIsUsable(t *testing.T) {
-	server, _, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
-	response := apiCall(server, http.MethodPost, "/api/v1/agents", w.Agent{
+	server, _, cookie, csrf := pagingServer(t, engine.DefaultLimits())
+	response := apiCall(server, http.MethodPost, "/api/v1/agents", domws.Agent{
 		DisplayName: "无工具成员", Handle: "no-tools", Aliases: []string{}, Model: "default",
 	}, cookie, csrf, nil)
 	if response.Code != http.StatusOK {
 		t.Fatalf("create member without tools: %d %s", response.Code, response.Body.String())
 	}
-	var created w.Agent
+	var created domws.Agent
 	if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	if created.ID == "" || len(created.Tools) != 0 {
+	if created.ID == "" {
 		t.Fatalf("new profile = %+v", created)
 	}
 	// It can be edited without sending a tool array, and a legacy profile keeps
@@ -196,19 +198,19 @@ func TestMemberProfileWithoutToolsIsUsable(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("edit member without tools: %d %s", response.Code, response.Body.String())
 	}
-	var edited w.Agent
+	var edited domws.Agent
 	if err := json.Unmarshal(response.Body.Bytes(), &edited); err != nil {
 		t.Fatal(err)
 	}
-	if edited.DisplayName != created.DisplayName || len(edited.Tools) != 0 {
+	if edited.DisplayName != created.DisplayName {
 		t.Fatalf("edited profile = %+v", edited)
 	}
 	// The runtime catalog, not the profile array, decides what a member may run.
-	if len(w.StandardToolCatalog()) == 0 {
+	if len(domperm.StandardToolCatalog()) == 0 {
 		t.Fatal("runtime catalog is empty")
 	}
 	for _, tool := range []string{"read_file", "write_file", "run_test", "publish_artifact", "run_command"} {
-		if !slices.Contains(w.StandardToolCatalog(), tool) {
+		if !slices.Contains(domperm.StandardToolCatalog(), tool) {
 			t.Fatalf("runtime catalog lacks %s", tool)
 		}
 	}
@@ -234,13 +236,13 @@ func TestDefaultFiveMembersUsePreferredCLIsAndKeepOrangeCoordinator(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	var globals struct{ Items []w.Agent }
+	var globals struct{ Items []domws.Agent }
 	setup := apiCall(s, http.MethodPost, "/auth/setup", PasswordInput{Password: "default-five-test"}, nil, "", nil)
 	cookie := setup.Result().Cookies()[0]
 	var session SessionReply
 	_ = json.Unmarshal(setup.Body.Bytes(), &session)
 	wsResp := apiCall(s, http.MethodPost, "/api/v1/workspaces", WorkspaceInput{Name: "五猫默认测试"}, cookie, session.CSRFToken, nil)
-	var ws w.Workspace
+	var ws domws.Workspace
 	if wsResp.Code != http.StatusOK || json.Unmarshal(wsResp.Body.Bytes(), &ws) != nil {
 		t.Fatalf("create workspace = %d %s", wsResp.Code, wsResp.Body.String())
 	}
@@ -274,8 +276,8 @@ func TestDefaultFiveMembersUsePreferredCLIsAndKeepOrangeCoordinator(t *testing.T
 		}
 	}
 	// Default thread creation includes all 5 members and still resolves orange as coordinator.
-	thResp := apiCall(s, http.MethodPost, "/api/v1/workspaces/"+ws.ID+"/threads", w.Thread{Title: "默认五猫协作"}, cookie, session.CSRFToken, nil)
-	var th w.Thread
+	thResp := apiCall(s, http.MethodPost, "/api/v1/workspaces/"+ws.ID+"/threads", domconv.Thread{Title: "默认五猫协作"}, cookie, session.CSRFToken, nil)
+	var th domconv.Thread
 	if thResp.Code != http.StatusOK || json.Unmarshal(thResp.Body.Bytes(), &th) != nil {
 		t.Fatalf("create thread = %d %s", thResp.Code, thResp.Body.String())
 	}

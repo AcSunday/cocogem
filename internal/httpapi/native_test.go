@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"github.com/AcSunday/cocogem/internal/testutil"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -16,12 +18,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
-	"github.com/AcSunday/cocogem/internal/model"
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	toolweb "github.com/AcSunday/cocogem/internal/tool/web"
 )
 
 const nativeEvidence = "Public fixture: source custody must survive an agent handoff."
@@ -173,7 +177,7 @@ func runNativeHTTPFixture() error {
 		names = append(names, "mcp__cocogem__"+tool.Name)
 	}
 	encoder := json.NewEncoder(os.Stdout)
-	if err := encoder.Encode(map[string]any{"type": "system", "subtype": "init", "session_id": w.NewID(), "tools": names}); err != nil {
+	if err := encoder.Encode(map[string]any{"type": "system", "subtype": "init", "session_id": domid.NewID(), "tools": names}); err != nil {
 		return err
 	}
 	callTool := func(name string, args any, target any) error {
@@ -199,7 +203,7 @@ func runNativeHTTPFixture() error {
 		}
 		return encoder.Encode(map[string]any{"type": "result", "subtype": "success", "is_error": false})
 	}
-	var source w.Source
+	var source domconv.Source
 	if err := callTool("read_file", map[string]any{"path": "evidence.md"}, &source); err != nil {
 		return err
 	}
@@ -238,7 +242,7 @@ func TestHostToolBoundaryPreservesSourceCustody(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	engine := &workflow.Engine{Store: db, Model: &sourceCustodyModel{}, Runners: map[string]agent.Runner{"claude": custodyRunner{}}, AllowedRoots: []string{dir}, AllowedModels: []string{"default"}, Web: tools.NewWeb("")}
+	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{"claude": custodyRunner{}}, AllowedRoots: []string{dir}, AllowedModels: []string{"default"}, Web: toolweb.NewWeb("")}
 	ctx, cancel := context.WithCancel(t.Context())
 	if err := engine.Start(ctx); err != nil {
 		cancel()
@@ -291,9 +295,9 @@ func TestHostToolBoundaryPreservesSourceCustody(t *testing.T) {
 	var session SessionReply
 	call("POST", "/auth/setup", PasswordInput{Password: "native-test-password"}, nil, 200, &session)
 	csrf = session.CSRFToken
-	var ws w.Workspace
+	var ws domws.Workspace
 	call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "Public research fixture", Root: dir}, nil, 200, &ws)
-	var members Page[w.Agent]
+	var members Page[domws.Agent]
 	call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, nil, 200, &members)
 	if len(members.Items) != 5 {
 		t.Fatalf("members=%+v", members.Items)
@@ -305,10 +309,10 @@ func TestHostToolBoundaryPreservesSourceCustody(t *testing.T) {
 		}
 		ids = append(ids, member.ID)
 	}
-	var thread w.Thread
-	call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", w.Thread{Title: "Trace host tool custody", AgentIDs: ids, CoordinatorID: ids[2]}, nil, 200, &thread)
-	input := w.RunInput{Message: "Trace custody of the supplied public fixture", ResearchScope: "given_sources"}
-	var run w.Run
+	var thread domconv.Thread
+	call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", domconv.Thread{Title: "Trace host tool custody", AgentIDs: ids, CoordinatorID: ids[2]}, nil, 200, &thread)
+	input := domexec.RunInput{Message: "Trace custody of the supplied public fixture", ResearchScope: "given_sources"}
+	var run domexec.Run
 	call("POST", "/api/v1/threads/"+thread.ID+"/runs", input, map[string]string{"Idempotency-Key": "native-cli-http-research"}, 202, &run)
 	deadline := time.NewTimer(20 * time.Second)
 	defer deadline.Stop()
@@ -316,7 +320,7 @@ func TestHostToolBoundaryPreservesSourceCustody(t *testing.T) {
 		wake := db.Changed()
 		var view RunView
 		call("GET", "/api/v1/runs/"+run.ID, nil, nil, 200, &view)
-		if w.Terminal(view.Run.Status) {
+		if domexec.Terminal(view.Run.Status) {
 			if view.Run.Status != "succeeded" || len(view.Steps) != 1 {
 				t.Fatalf("run=%+v steps=%+v", view.Run, view.Steps)
 			}
@@ -328,12 +332,12 @@ func TestHostToolBoundaryPreservesSourceCustody(t *testing.T) {
 			t.Fatal("host tool run did not settle")
 		}
 	}
-	var artifacts Page[w.Artifact]
+	var artifacts Page[domconv.Artifact]
 	call("GET", "/api/v1/threads/"+thread.ID+"/artifacts", nil, nil, 200, &artifacts)
 	if len(artifacts.Items) != 1 || artifacts.Items[0].Type != "note" || len(artifacts.Items[0].SourceIDs) != 1 {
 		t.Fatalf("published artifacts=%+v", artifacts.Items)
 	}
-	var captured w.Source
+	var captured domconv.Source
 	call("GET", "/api/v1/sources/"+artifacts.Items[0].SourceIDs[0], nil, nil, 200, &captured)
 	if captured.Kind != "file" || captured.Content != nativeCapturedEvidence || captured.SHA256 == "" {
 		t.Fatalf("captured source=%+v", captured)
@@ -347,11 +351,11 @@ type sourceCustodyModel struct {
 	calls int
 }
 
-func (m *sourceCustodyModel) Complete(ctx context.Context, request model.Request, emit func(string) error) (model.Response, error) {
-	tool := func(name string, input any) model.Response {
+func (m *sourceCustodyModel) Complete(ctx context.Context, request contract.Request, emit func(string) error) (contract.Response, error) {
+	tool := func(name string, input any) contract.Response {
 		raw, _ := json.Marshal(input)
 		m.calls++
-		return model.Response{StopReason: "tool_use", Blocks: []model.Block{{Type: "tool_use", ID: fmt.Sprintf("custody-%s-%d", name, m.calls), Name: name, Input: raw}}}
+		return contract.Response{StopReason: "tool_use", Blocks: []contract.Block{{Type: "tool_use", ID: fmt.Sprintf("custody-%s-%d", name, m.calls), Name: name, Input: raw}}}
 	}
 	sourceID := ""
 	for i := len(request.Messages) - 1; i >= 0 && sourceID == ""; i-- {
@@ -380,12 +384,12 @@ func (m *sourceCustodyModel) Complete(ctx context.Context, request model.Request
 	}
 	_ = ctx
 	_ = emit
-	return model.Response{StopReason: "end_turn", Blocks: []model.Block{{Type: "text", Text: "captured evidence preserved"}}}, nil
+	return contract.Response{StopReason: "end_turn", Blocks: []contract.Block{{Type: "text", Text: "captured evidence preserved"}}}, nil
 }
 
 // custodyRunner runs the scripted custody model through the host tool loop.
 type custodyRunner struct{}
 
-func (custodyRunner) Run(ctx context.Context, request model.Request, execute agent.Execute, observe agent.Observe) error {
-	return (agent.Loop{Model: &sourceCustodyModel{}}).Run(ctx, request, execute, observe)
+func (custodyRunner) Run(ctx context.Context, request contract.Request, execute contract.Execute, observe contract.Observe) error {
+	return (testutil.Loop{Model: &sourceCustodyModel{}}).Run(ctx, request, execute, observe)
 }

@@ -3,17 +3,21 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/adapter"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
-	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func TestLiveTaskIntakeDecisions(t *testing.T) {
@@ -30,17 +34,17 @@ func TestLiveTaskIntakeDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	provider := nativecli.Provider{}
-	engine := &workflow.Engine{Store: db, Model: provider, Runners: map[string]agent.Runner{cli: provider}, Adapters: provider, AllowedModels: []string{"default"}}
+	provider := adapter.Provider{}
+	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{cli: provider}, Adapters: provider, AllowedModels: []string{"default"}}
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { cancel(); engine.Wait() }()
 	api := newDeliveryAPI(t, root, db, engine)
-	var ws w.Workspace
+	var ws domws.Workspace
 	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "真实意图评测"}, nil, 200, &ws)
-	var members Page[w.Agent]
+	var members Page[domws.Agent]
 	api.call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, nil, 200, &members)
 	member := members.Items[0]
 	member.Executor = cli
@@ -55,15 +59,15 @@ func TestLiveTaskIntakeDecisions(t *testing.T) {
 		{"deliverable", "请根据以下材料整理并交付一份简短报告：简单问答与持续任务应当分开；持续任务需要目标、进度和成果。报告包含结论与两条验收要求。", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var th w.Thread
-			api.call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", w.Thread{Title: tc.name, AgentIDs: []string{member.ID}, CoordinatorID: member.ID}, nil, 200, &th)
-			in := w.RunInput{Message: tc.prompt, ResearchScope: "given_sources"}
-			var run w.Run
-			api.call("POST", "/api/v1/threads/"+th.ID+"/runs", in, map[string]string{"Idempotency-Key": w.NewID()}, 202, &run)
+			var th domconv.Thread
+			api.call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", domconv.Thread{Title: tc.name, AgentIDs: []string{member.ID}, CoordinatorID: member.ID}, nil, 200, &th)
+			in := domexec.RunInput{Message: tc.prompt, ResearchScope: "given_sources"}
+			var run domexec.Run
+			api.call("POST", "/api/v1/threads/"+th.ID+"/runs", in, map[string]string{"Idempotency-Key": domid.NewID()}, 202, &run)
 			for {
 				var view RunView
 				api.call("GET", "/api/v1/runs/"+run.ID, nil, nil, 200, &view)
-				if w.Terminal(view.Run.Status) {
+				if domexec.Terminal(view.Run.Status) {
 					if view.Run.Status != "succeeded" {
 						t.Fatalf("native run failed: %s", view.Run.Error)
 					}
@@ -71,7 +75,7 @@ func TestLiveTaskIntakeDecisions(t *testing.T) {
 						t.Fatalf("task=%q want created=%v", view.Run.TaskID, tc.task)
 					}
 					if tc.task {
-						var task project.TaskView
+						var task tasksvc.TaskView
 						api.call("GET", "/api/v1/tasks/"+view.Run.TaskID, nil, nil, 200, &task)
 						if task.Task.Status == "completed" {
 							t.Fatal("run success bypassed acceptance")

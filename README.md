@@ -56,7 +56,7 @@ Open [http://127.0.0.1:5173](http://127.0.0.1:5173):
 
 1. Set a local access password of 12–128 characters on first use.
 2. Describe your goal directly. The first input creates an unnamed project, a conversation and editable default member profiles from your already-configured CLIs; no wizard is required.
-3. Research needs no project directory. Select a local directory for engineering work. Permission is global: new installations and the one-time migration default to project-autonomous mode; the Composer and Settings → Permissions stay synchronized.
+3. Research needs no project directory. Select a local directory for engineering work. Permission is global with two tiers: new installations default to sandboxed (`workspace_autonomous`) mode alongside `full_access`; the Composer and Settings → Permissions stay synchronized, and a per-turn **Plan only** toggle keeps a turn read-only without changing global permissions.
 4. Use `@` or natural language to address members, or let the coordinator choose. Durable tasks, goal revisions, budgets and completion records continue across sessions and restarts.
 
 Enter sends; Shift+Enter inserts a newline. Member completion and IME confirmation are supported. The local access password unlocks the web interface independently of the CLI's model credentials.
@@ -77,19 +77,18 @@ Use `COCOGEM_DATA_DIR` to choose the data directory and `--allow-root /absolute/
 | Capability | How it works |
 | --- | --- |
 | Projects and durable tasks | The project home keeps the welcome scenarios plus a small summary; a far-left rail switches to a linked todo list of durable tasks. Goal revisions keep their history, and delivery is distinct from acceptance |
-| Free collaboration | Use `@` or natural language; the coordinator answers directly, hands off parallel or peer-to-peer relay tasks (`mode="relay"`, e.g. engineer → reviewer with 1-round early exit on approval), or selects a built-in workflow in the same turn |
-| Team discussion | Members form independent views, challenge each other, and synthesize while preserving disagreements, skipping redundant contributor check rounds when consensus is clear |
-| Research | Search and read sources, challenge and respond, or converge early to the final research report when independent critique confirms sufficient evidence |
-| Engineering collaboration | Select it or let the coordinator choose it; authorized members read, reproduce, modify and test, followed by independent review—converging immediately on approval or adding rework rounds up to budget when defects remain |
+| Dynamic collaboration | Use `@` or natural language; a single dynamic kernel routes explicit `@` recipients directly or hands unaddressed turns to the coordinator, which answers directly, organizes intra-run `handoff_task` collaboration (`delegate` or peer-to-peer `relay`), or spawns durable child tasks with `delegate_task` and automatic convergence wakeup |
+| Research and analysis | Search and read sources, run deterministic `analyze_csv` statistics and SVG charts on captured CSVs, challenge findings via independent critique, and converge to cited research reports |
+| Engineering and PR delivery | Authorized members read, edit, and test across three execution tracks (direct sandboxed edits in taskless chats, isolated candidate worktrees for local tasks, or clean detached worktrees and lazy `cocogem/task-*` PRs for remote Git repos), followed by independent `verify_dir` review and bounded rework rounds (default 5) |
 | Reusable members | Share global profiles across workspaces with roles, models, execution options, and 10 unique built-in pixel cat personas (Ragdoll, Siamese, Maine Coon, Orange Tabby, Dragon Li, Tuxedo, Calico, British Blue, Silver Shaded, Black Cat); workspace membership manages links and enablement |
 | Pixel Cat R&D Studio | Switch to the Studio rail view for a workspace-level live pixel workshop synced with every member's cat persona, A2A relay flow, inline gatekeeper approvals, deliverable gem shelf, and quick command dispatch |
-| Global permissions | Choose controlled, project-autonomous or full-access mode; extra operations offer once, conversation-wide or deny, with exact tool and resource scope |
+| Global permissions | Choose sandboxed (`workspace_autonomous`) or full-access (`full_access`) mode plus per-turn `Plan only`; extra operations offer once, conversation-wide (by action tier and directory subtree) or deny |
 | Sources and deliverables | Inspect captured sources, exact report versions, and human feedback; download Markdown reports and delivered files |
 | Long tasks and recovery | Stream output, run independent tasks in parallel, stop tasks, retry failed member steps, wait and wake durably, and resume from checkpoints while retaining completed steps and history |
-| Collaboration budget | Configure future root defaults (20/4/2/3/2) globally; each root keeps a separate ledger shared by its children and retries, with explicit waiting at exhaustion |
+| Collaboration budget | Configure future root defaults (`5/80/150/8/4/8/4` for rework rounds, max handoffs, auto-continuations, parallel branches, writer branches, fix rounds, and no-progress failures) globally; each root keeps a separate ledger shared by its children and retries, adjustable live on the task |
 | Everyday workspace tools | Search, rename, and restore conversations; choose light, dark, or system appearance |
 
-Project-autonomous command execution currently uses the macOS boundary. Other operating systems fail closed where no verified execution boundary exists. A separate candidate directory is not guaranteed for every write, and restart recovery can requeue a step whose process stopped without a committed result. See the [product guide (Chinese)](docs/product.md#工具与执行边界) and [acceptance record](docs/2026-11-08-permissions-and-ui-acceptance.md) for tested versions, paths and remaining limits.
+Sandboxed (`workspace_autonomous`) command execution uses macOS Seatbelt or a probed Linux `bwrap` boundary, failing closed on unsupported or unverified hosts (`linux_bwrap_userns_unavailable`). Unpromoted single-member chats write directly to the bound directory inside the OS sandbox, pure-local tasks write to isolated candidate worktrees, and remote-connected Git projects use clean detached worktrees from `origin/<base_branch>` with lazy task branches; restart recovery can requeue a step whose process stopped without a committed result. See the [product guide (Chinese)](docs/product.md#工具与执行边界) and [historical acceptance record](docs/archive/2026-11-08-permissions-and-ui-acceptance.md) for tested versions, paths and remaining limits.
 
 ### Supported CLIs
 

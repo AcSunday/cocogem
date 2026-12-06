@@ -176,14 +176,15 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await expect(newThread).toHaveCSS("border-top-color", transparent);
   await page.screenshot({ path: `${SHOTS}/final-sidebar-desktop.png` });
 
-  for (const control of [workspaceSwitch, searchField]) {
-    await control.hover();
-    await expect(control).toHaveCSS("background-color", surface2);
-    await expect(control).toHaveCSS("border-top-color", border);
-  }
+  await workspaceSwitch.hover();
+  await expect(workspaceSwitch).toHaveCSS("background-color", surface2);
+  await expect(workspaceSwitch).toHaveCSS("border-top-color", transparent);
+  await searchField.hover();
+  await expect(searchField).toHaveCSS("background-color", surface2);
+  await expect(searchField).toHaveCSS("border-top-color", border);
   await newThread.hover();
   await expect(newThread).toHaveCSS("background-color", surface2);
-  await expect(newThread).toHaveCSS("border-top-color", border);
+  await expect(newThread).toHaveCSS("border-top-color", transparent);
 
   // Keyboard focus must show the same feedback with the pointer far away.
   await page.mouse.move(1, 1);
@@ -191,7 +192,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await page.keyboard.press("Tab");
   await expect(workspaceSwitch).toBeFocused();
   await expect(workspaceSwitch).toHaveCSS("background-color", surface2);
-  await expect(workspaceSwitch).toHaveCSS("border-top-color", border);
+  await expect(workspaceSwitch).toHaveCSS("border-top-color", transparent);
   await page.keyboard.press("Tab");
   await expect(search).toBeFocused();
   await expect(searchField).toHaveCSS("background-color", surface2);
@@ -200,7 +201,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await page.keyboard.press("Tab");
   await expect(newThread).toBeFocused();
   await expect(newThread).toHaveCSS("background-color", surface2);
-  await expect(newThread).toHaveCSS("border-top-color", border);
+  await expect(newThread).toHaveCSS("border-top-color", transparent);
   await expect.poll(placeholderOpacity).toBe("1");
   await search.fill("不存在的会话标题");
   await expect(sidebar.getByText("没有匹配的会话。")).toBeVisible();
@@ -299,7 +300,9 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "设置" });
   await settings.getByRole("tab", { name: "服务" }).click();
-  await expect(settings.getByText(/已安装不代表连接或模型可用/)).toBeVisible();
+  await settings.getByRole("button", { name: "查看服务运行说明" }).hover();
+  await expect(page.getByRole("tooltip")).toContainText(/已安装不代表模型连通/);
+  await page.mouse.move(1, 1);
   await expect(settings.getByText(/连接未验证/).first()).toBeVisible();
   await expect(
     settings.getByRole("button", { name: "锁定工作空间" }),

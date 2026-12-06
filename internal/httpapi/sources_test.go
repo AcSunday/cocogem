@@ -8,12 +8,12 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	"github.com/AcSunday/cocogem/internal/app/engine"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 )
 
 func TestSourceUploadAcceptsMultipartWithCSRF(t *testing.T) {
-	server, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	server, db, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 	thread, _ := seedThread(t, db)
 
 	var body bytes.Buffer
@@ -38,7 +38,7 @@ func TestSourceUploadAcceptsMultipartWithCSRF(t *testing.T) {
 	if recorder.Code != http.StatusCreated {
 		t.Fatalf("source upload = %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var imported w.SourceImport
+	var imported domconv.SourceImport
 	if err := json.Unmarshal(recorder.Body.Bytes(), &imported); err != nil {
 		t.Fatal(err)
 	}

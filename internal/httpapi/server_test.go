@@ -14,11 +14,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
@@ -30,7 +36,7 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 	}
 	defer db.Close()
 	ctx, cancel := context.WithCancel(context.Background())
-	engine := &workflow.Engine{Store: db, AllowedModels: []string{"default"}, Model: testutil.Model{}, Web: testutil.Web{}}
+	engine := &appengine.Engine{Store: db, AllowedModels: []string{"default"}, Runners: map[string]contract.Runner{"": testutil.Loop{Model: testutil.Model{}}}, Web: testutil.Web{}}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -87,12 +93,12 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 	if rw.Code != 200 {
 		t.Fatal(rw.Body.String())
 	}
-	var ws w.Workspace
+	var ws domws.Workspace
 	json.Unmarshal(rw.Body.Bytes(), &ws)
 	validateResponse(t, "/api/v1/workspaces", "post", 200, rw.Body.Bytes())
 	rw = call("GET", "/api/v1/workspaces/"+ws.ID+"/agents", nil, nil)
 	var members struct {
-		Items []w.Agent `json:"items"`
+		Items []domws.Agent `json:"items"`
 	}
 	json.Unmarshal(rw.Body.Bytes(), &members)
 	if len(members.Items) != 5 {
@@ -107,18 +113,18 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 	if got := call("PATCH", "/api/v1/agents/"+a[0].ID, a[0], map[string]string{"If-Match": "1"}).Code; got != 412 {
 		t.Fatal("stale edit accepted", got)
 	}
-	th := w.Thread{Title: "研究", AgentIDs: []string{a[0].ID, a[1].ID, a[2].ID}, CoordinatorID: a[2].ID}
+	th := domconv.Thread{Title: "研究", AgentIDs: []string{a[0].ID, a[1].ID, a[2].ID}, CoordinatorID: a[2].ID}
 	rw = call("POST", "/api/v1/workspaces/"+ws.ID+"/threads", th, nil)
 	if rw.Code != 200 {
 		t.Fatal(rw.Body.String())
 	}
 	json.Unmarshal(rw.Body.Bytes(), &th)
-	rw = call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", project.CreateTaskInput{ThreadID: th.ID, OwnerMemberID: th.CoordinatorID, Goal: "比较协作方法", AcceptedBy: "user"}, nil)
+	rw = call("POST", "/api/v1/workspaces/"+ws.ID+"/tasks", tasksvc.CreateTaskInput{ThreadID: th.ID, OwnerMemberID: th.CoordinatorID, Goal: "比较协作方法", AcceptedBy: "user"}, nil)
 	if rw.Code != 200 {
 		t.Fatal(rw.Body.String())
 	}
 
-	in := w.RunInput{SourceURLs: testutil.Sources, Message: "比较协作方法"}
+	in := domexec.RunInput{SourceURLs: testutil.Sources, Message: "比较协作方法"}
 	s.config.ModelConfigured = false
 	denied := call("POST", "/api/v1/threads/"+th.ID+"/runs", in, map[string]string{"Idempotency-Key": "test-idempotency-key"})
 	if denied.Code != 503 || !strings.Contains(denied.Body.String(), "model_unavailable") {
@@ -129,11 +135,11 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 	if rw.Code != 202 {
 		t.Fatal(rw.Body.String())
 	}
-	var run w.Run
+	var run domexec.Run
 	json.Unmarshal(rw.Body.Bytes(), &run)
 	validateResponse(t, "/api/v1/threads/{id}/runs", "post", 202, rw.Body.Bytes())
 	replay := call("POST", "/api/v1/threads/"+th.ID+"/runs", in, map[string]string{"Idempotency-Key": "test-idempotency-key"})
-	var duplicate w.Run
+	var duplicate domexec.Run
 	json.Unmarshal(replay.Body.Bytes(), &duplicate)
 	if duplicate.ID != run.ID {
 		t.Fatal("duplicate dispatch")
@@ -141,9 +147,9 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 	deadline := time.After(5 * time.Second)
 	for {
 		wake := db.Changed()
-		var settled w.Run
+		var settled domexec.Run
 		db.Read(ctx, func(tx *store.Tx) error { var err error; settled, err = tx.Run(run.ID); return err })
-		if w.Terminal(settled.Status) {
+		if domexec.Terminal(settled.Status) {
 			if settled.Status != "succeeded" {
 				t.Fatal(settled.Error)
 			}
@@ -165,7 +171,7 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 	}
 	rw = call("GET", "/api/v1/tasks/"+run.TaskID, nil, nil)
 	var taskView struct {
-		Task w.Task `json:"task"`
+		Task domtask.Task `json:"task"`
 	}
 	if err := json.Unmarshal(rw.Body.Bytes(), &taskView); err != nil {
 		t.Fatal(err)
@@ -249,7 +255,7 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 	}
 	rw = call("GET", "/api/v1/threads/"+th.ID+"/artifacts", nil, nil)
 	var artifacts struct {
-		Items []w.Artifact `json:"items"`
+		Items []domconv.Artifact `json:"items"`
 	}
 	json.Unmarshal(rw.Body.Bytes(), &artifacts)
 	if len(artifacts.Items) != 1 {
@@ -271,7 +277,7 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 	if got := call("GET", "/api/v1/threads/"+th.ID, nil, nil).Code; got != 404 {
 		t.Fatal("deleted thread still readable", got)
 	}
-	if got := call("GET", "/api/v1/artifacts/"+artifact.ID+"/versions/1", nil, nil).Code; got != 404 {
+	if got := call("GET", "/api/v1/artifacts/"+artifact.ID+"/versions/1/export", nil, nil).Code; got != 404 {
 		t.Fatal("deleted thread kept its artifact", got)
 	}
 	if got := call("GET", "/api/v1/runs/"+run.ID, nil, nil).Code; got != 404 {
@@ -285,7 +291,7 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 		t.Fatal(rw.Body.String())
 	}
 	var spaces struct {
-		Items []w.Workspace `json:"items"`
+		Items []domws.Workspace `json:"items"`
 	}
 	json.Unmarshal(call("GET", "/api/v1/workspaces", nil, nil).Body.Bytes(), &spaces)
 	if len(spaces.Items) != 0 {
@@ -299,9 +305,9 @@ func TestDeleteRefusesActiveRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	ws := w.Workspace{ID: w.NewID(), Name: "x", Revision: 1}
-	th := w.Thread{ID: w.NewID(), WorkspaceID: ws.ID, Revision: 1, UpdatedAt: w.Now()}
-	run := w.Run{ID: w.NewID(), WorkspaceID: ws.ID, ThreadID: th.ID, Status: "running", CreatedAt: w.Now()}
+	ws := domws.Workspace{ID: domid.NewID(), Name: "x", Revision: 1}
+	th := domconv.Thread{ID: domid.NewID(), WorkspaceID: ws.ID, Revision: 1, UpdatedAt: domid.Now()}
+	run := domexec.Run{ID: domid.NewID(), WorkspaceID: ws.ID, ThreadID: th.ID, Status: "running", CreatedAt: domid.Now()}
 	if err := db.Write(context.Background(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -313,7 +319,7 @@ func TestDeleteRefusesActiveRun(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{store: db}
+	s := &Server{store: db, tasks: tasksvc.New(db, nil)}
 	for _, path := range []string{"/api/v1/threads/" + th.ID, "/api/v1/workspaces/" + ws.ID} {
 		req := httptest.NewRequest("DELETE", path, nil)
 		rw := httptest.NewRecorder()

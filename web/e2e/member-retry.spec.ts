@@ -83,7 +83,7 @@ test("retries only the failed member from a dismissible Composer notice", async 
   await expect(notice).toBeVisible();
   await expect(notice).toContainText("上游返回了不完整或格式异常的响应");
   const box = (await notice.boundingBox())!;
-  expect(box.y + box.height).toBeLessThanOrEqual((await form.boundingBox())!.y);
+  expect(box.y + box.height).toBeLessThanOrEqual((await input.boundingBox())!.y);
   await page.screenshot({ path: testInfo.outputPath("member-retry.png") });
   await notice.getByRole("button", { name: "关闭提示", exact: true }).click();
   await expect(notice).toHaveCount(0);

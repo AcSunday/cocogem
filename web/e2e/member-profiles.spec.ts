@@ -258,9 +258,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
   await expect
     .poll(() => preview.evaluate((image) => (image as HTMLImageElement).naturalHeight))
     .toBe(PNG_HEIGHT);
-  await expect(
-    dialog.locator('span[aria-hidden="true"]').first(),
-  ).toHaveText("");
+  await expect(preview.locator("..")).toHaveText("");
 
   await dialog.getByLabel("显示名").fill("布偶猫验收");
   await dialog.getByLabel("职责").fill("研究资料，整理证据与不确定性。验收归档。");
@@ -339,7 +337,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
       reopenedAvatar.evaluate((image) => (image as HTMLImageElement).naturalHeight),
     )
     .toBe(PNG_HEIGHT);
-  await expect(dialog.locator('span[aria-hidden="true"]').first()).toHaveText("");
+  await expect(reopenedAvatar.locator("..")).toHaveText("");
 
   // Closing and reloading keeps the avatar without restoring color data.
   await dialog.getByRole("button", { name: "← 返回列表" }).click();
@@ -379,9 +377,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
         ),
       )
       .toBe(PNG_HEIGHT);
-    await expect(
-      reopened.dialog.locator('span[aria-hidden="true"]').first(),
-    ).toHaveText("");
+    await expect(reloadedAvatar.locator("..")).toHaveText("");
     await reopened.dialog
       .getByRole("button", { name: "关闭窗口" })
       .click();
@@ -432,7 +428,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
     await reopened.dialog.getByRole("button", { name: "← 返回列表" }).click();
     await reopened.list.getByRole("button", { name: /@ragdoll/ }).click();
     const fallback = reopened.dialog
-      .locator('span[aria-hidden="true"]')
+      .locator('span[aria-hidden="true"][class*="avatar"]')
       .first();
     await expect(fallback).toHaveText("布");
     await expect(fallback.locator("img")).toHaveCount(0);
@@ -578,7 +574,6 @@ test("default avatar colors remain readable in every appearance without storage"
       role_description: "头像配色测试",
       executor: "claude",
       model: "default",
-      tools: [],
     });
   }
   const luminance = (rgb: string) =>
@@ -639,7 +634,6 @@ test("workspace member cards align in a grid and contain long names on mobile", 
     aliases: [],
     executor: "claude",
     model: "default",
-    tools: ["read_file"],
   });
   await page.goto(`${baseURL}/w/${workspace.id}`);
   await page.getByRole("button", { name: /^成员 \d+$/ }).click();

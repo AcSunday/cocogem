@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/AcSunday/cocogem/internal/project"
+	"github.com/AcSunday/cocogem/internal/app/usagesvc"
 )
 
 func (s *Server) usageReport(rw http.ResponseWriter, r *http.Request) {
@@ -24,7 +24,7 @@ func (s *Server) usageReport(rw http.ResponseWriter, r *http.Request) {
 		}
 		tzOffset = parsed
 	}
-	value, err := s.projects.UsageReport(r.Context(), project.UsageQuery{
+	value, err := s.usage.UsageReport(r.Context(), usagesvc.UsageQuery{
 		Range:           rng,
 		WorkspaceID:     strings.TrimSpace(q.Get("workspace_id")),
 		Executor:        strings.TrimSpace(q.Get("executor")),

@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/AcSunday/cocogem/internal/adapter"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -16,27 +18,30 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/agent"
-	"github.com/AcSunday/cocogem/internal/nativecli"
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/tools"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	toolweb "github.com/AcSunday/cocogem/internal/tool/web"
+
+	// This opt-in acceptance uses real configured model services and only synthetic text.
+	// It never reads user project files, adds credentials, or changes native CLI settings.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// This opt-in acceptance uses real configured model services and only synthetic text.
-// It never reads user project files, adds credentials, or changes native CLI settings.
 func TestLiveMixedCLICollaboration(t *testing.T) {
 	if os.Getenv("COCOGEM_CHECK_LIVE_COLLABORATION") != "1" {
 		t.Skip("set COCOGEM_CHECK_LIVE_COLLABORATION=1 to use configured native models")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 14*time.Minute)
 	defer cancel()
-	provider := nativecli.Provider{}
+	provider := adapter.Provider{}
 	executors := []ExecutorInfo{}
 	available := []string{}
-	runners := map[string]agent.Runner{}
-	for _, info := range nativecli.Discover(ctx) {
+	runners := map[string]contract.Runner{}
+	for _, info := range adapter.Discover(ctx) {
 		executors = append(executors, ExecutorInfo{ID: info.ID, Installed: info.Installed, Supported: info.Supported, Version: info.Version, Reason: info.Reason})
 		t.Logf("CLI %s installed=%t supported=%t", info.ID, info.Installed, info.Supported)
 		if info.Installed && info.Supported {
@@ -84,7 +89,7 @@ func TestLiveMixedCLICollaboration(t *testing.T) {
 		t.Fatal("create isolated acceptance database")
 	}
 	defer db.Close()
-	engine := &workflow.Engine{Store: db, Model: provider, Runners: runners, AllowedModels: []string{"default"}, Web: tools.NewWeb("")}
+	engine := &appengine.Engine{Store: db, Runners: runners, AllowedModels: []string{"default"}, Web: toolweb.NewWeb("")}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal("start isolated scheduler")
 	}
@@ -139,24 +144,24 @@ func TestLiveMixedCLICollaboration(t *testing.T) {
 		}
 	}
 	var session SessionReply
-	call("POST", "/auth/setup", PasswordInput{Password: w.NewID()}, nil, http.StatusOK, &session)
+	call("POST", "/auth/setup", PasswordInput{Password: domid.NewID()}, nil, http.StatusOK, &session)
 	csrf = session.CSRFToken
-	profiles := []w.Agent{
-		{DisplayName: "调度成员", Handle: "acceptance-coordinator", RoleDescription: "根据运行时名册选择研究与独立复核成员，接收结果并发布最终 note。", Capabilities: []string{"fixture orchestration"}, Executor: coordinatorCLI, Model: "default", Tools: []string{"publish_artifact"}},
-		{DisplayName: "研究成员", Handle: "acceptance-researcher", RoleDescription: "计算合成资料中的加法，先读取 task-handoff 技能，输出 RESEARCH_PUBLIC_SUM=42；本任务不再委派。", Capabilities: []string{"fixture arithmetic researcher"}, Executor: researcherCLI, Model: "default", Tools: []string{}},
-		{DisplayName: "复核成员", Handle: "acceptance-reviewer", RoleDescription: "先读取 independent-review 技能，独立核对另一成员的已提交计算，输出 REVIEW_PUBLIC_SUM=42；本任务不再委派。", Capabilities: []string{"independent fixture reviewer"}, Executor: reviewerCLI, Model: "default", Tools: []string{}},
+	profiles := []domws.Agent{
+		{DisplayName: "调度成员", Handle: "acceptance-coordinator", RoleDescription: "根据运行时名册选择研究与独立复核成员，接收结果并发布最终 note。", Capabilities: []string{"fixture orchestration"}, Executor: coordinatorCLI, Model: "default"},
+		{DisplayName: "研究成员", Handle: "acceptance-researcher", RoleDescription: "计算合成资料中的加法，先读取 task-handoff 技能，输出 RESEARCH_PUBLIC_SUM=42；本任务不再委派。", Capabilities: []string{"fixture arithmetic researcher"}, Executor: researcherCLI, Model: "default"},
+		{DisplayName: "复核成员", Handle: "acceptance-reviewer", RoleDescription: "先读取 independent-review 技能，独立核对另一成员的已提交计算，输出 REVIEW_PUBLIC_SUM=42；本任务不再委派。", Capabilities: []string{"independent fixture reviewer"}, Executor: reviewerCLI, Model: "default"},
 	}
 	for i := range profiles {
 		call("POST", "/api/v1/agents", profiles[i], nil, http.StatusOK, &profiles[i])
 	}
-	var workspace w.Workspace
+	var workspace domws.Workspace
 	call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "Isolated public collaboration acceptance"}, nil, http.StatusOK, &workspace)
 	ids := []string{profiles[0].ID, profiles[1].ID, profiles[2].ID}
-	var thread w.Thread
-	call("POST", "/api/v1/workspaces/"+workspace.ID+"/threads", w.Thread{Title: "Public arithmetic handoff acceptance", AgentIDs: ids, CoordinatorID: ids[0]}, nil, http.StatusOK, &thread)
-	input := w.RunInput{Targets: []string{ids[0]}, ResearchScope: "given_sources", Message: liveCollaborationTask}
-	var run w.Run
-	call("POST", "/api/v1/threads/"+thread.ID+"/runs", input, map[string]string{"Idempotency-Key": "live-public-collaboration-" + w.NewID()}, http.StatusAccepted, &run)
+	var thread domconv.Thread
+	call("POST", "/api/v1/workspaces/"+workspace.ID+"/threads", domconv.Thread{Title: "Public arithmetic handoff acceptance", AgentIDs: ids, CoordinatorID: ids[0]}, nil, http.StatusOK, &thread)
+	input := domexec.RunInput{Targets: []string{ids[0]}, ResearchScope: "given_sources", Message: liveCollaborationTask}
+	var run domexec.Run
+	call("POST", "/api/v1/threads/"+thread.ID+"/runs", input, map[string]string{"Idempotency-Key": "live-public-collaboration-" + domid.NewID()}, http.StatusAccepted, &run)
 	t.Logf("real acceptance started: coordinator=%s researcher=%s reviewer=%s", coordinatorCLI, researcherCLI, reviewerCLI)
 
 	// Read the actual browser SSE stream, including each persisted terminal event.
@@ -174,7 +179,7 @@ func TestLiveMixedCLICollaboration(t *testing.T) {
 	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "text/event-stream" {
 		t.Fatal("acceptance SSE endpoint did not return an authenticated event stream")
 	}
-	events := []w.Event{}
+	events := []domconv.Event{}
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	for scanner.Scan() {
@@ -182,7 +187,7 @@ func TestLiveMixedCLICollaboration(t *testing.T) {
 		if !strings.HasPrefix(line, "data: ") {
 			continue
 		}
-		var event w.Event
+		var event domconv.Event
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &event); err != nil {
 			t.Fatal("invalid acceptance SSE data")
 		}
@@ -191,7 +196,7 @@ func TestLiveMixedCLICollaboration(t *testing.T) {
 		}
 		events = append(events, event)
 		if event.Type == "step_finished" {
-			var step w.Step
+			var step domexec.Step
 			if err := json.Unmarshal(event.Data, &step); err != nil {
 				t.Fatal("invalid terminal step event")
 			}
@@ -211,7 +216,7 @@ func TestLiveMixedCLICollaboration(t *testing.T) {
 	}
 	var conversation ThreadView
 	call("GET", "/api/v1/threads/"+thread.ID+"?limit=100", nil, nil, http.StatusOK, &conversation)
-	var artifacts Page[w.Artifact]
+	var artifacts Page[domconv.Artifact]
 	call("GET", "/api/v1/threads/"+thread.ID+"/artifacts", nil, nil, http.StatusOK, &artifacts)
 	verifyLiveCollaboration(t, view, events, conversation.Messages.Items, artifacts.Items, profiles)
 }
@@ -223,9 +228,9 @@ const liveCollaborationTask = `这是一次合成公开资料的多成员协作�
 3. 平台再次调用你并送回已提交复核结果后，读取 synthesize-results。确认两项任务均成功、复核者不是作者，然后调用 publish_artifact 发布且仅发布一份 type=note 的最终产物：标题为公开合成协作验收，正文含 ACCEPTANCE_PUBLIC_SUM=42、研究与复核的任务 ID、实际结果与局限；findings=[]、source_ids=[]，limitations 写明只有合成输入、没有外部资料或真实项目验证。完成最终回复并结束，不创建更多任务。
 同一交接在工具校验被拒时修正参数并保持 request_id，不轮询等待、不用 @ 重复派发、不把 accepted 回执当成完成结果。已接收的下游任务如果执行失败，不重新派发、不更换成员重试；发布说明失败的 note 并结束。如果实际计算、工具或任务失败，如实报告，不伪造验收通过。`
 
-func verifyLiveCollaboration(t *testing.T, view RunView, events []w.Event, messages []w.Message, artifacts []w.Artifact, profiles []w.Agent) {
+func verifyLiveCollaboration(t *testing.T, view RunView, events []domconv.Event, messages []domconv.Message, artifacts []domconv.Artifact, profiles []domws.Agent) {
 	t.Helper()
-	handoffs, continuations := []w.Step{}, 0
+	handoffs, continuations := []domexec.Step{}, 0
 	for _, step := range view.Steps {
 		if step.Status != "succeeded" {
 			t.Errorf("unsettled/failed acceptance step kind=%s role=%s status=%s", step.Kind, step.Role, step.Status)
@@ -243,7 +248,7 @@ func verifyLiveCollaboration(t *testing.T, view RunView, events []w.Event, messa
 	if handoffs[0].AgentID != profiles[1].ID || handoffs[0].Role != "researcher" || handoffs[1].AgentID != profiles[2].ID || handoffs[1].Role != "critic" {
 		t.Fatal("dynamic selections did not match current capability roster")
 	}
-	research := w.Message{}
+	research := domconv.Message{}
 	for _, message := range messages {
 		if message.StepID == handoffs[0].ID && message.Status == "completed" && strings.Contains(message.Content, "RESEARCH_PUBLIC_SUM=42") {
 			research = message
@@ -252,7 +257,7 @@ func verifyLiveCollaboration(t *testing.T, view RunView, events []w.Event, messa
 	if research.ID == "" || research.AgentID == handoffs[1].AgentID || !slices.Contains(handoffs[1].ContextRefs, research.ID) {
 		t.Fatal("independent review lacks the exact committed non-author research message")
 	}
-	if !slices.ContainsFunc(messages, func(message w.Message) bool {
+	if !slices.ContainsFunc(messages, func(message domconv.Message) bool {
 		return message.StepID == handoffs[1].ID && message.Status == "completed" && strings.Contains(message.Content, "REVIEW_PUBLIC_SUM=42")
 	}) {
 		t.Fatal("reviewer did not return a completed independent result")

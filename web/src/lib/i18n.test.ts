@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { statusText } from "../api/client";
-import { budgetFields, executionModes } from "../app/useGlobalSettings";
+import { budgetFields, executionModes } from "../features/settings/useGlobalSettings";
 import {
   getLanguage,
   isEnglish,
@@ -120,6 +120,7 @@ it("adapts presentation, status, execution modes, budget fields and tasks to Eng
   expect(taskFocusGroups[0].label).toBe("Needs you");
   expect(taskFocusFilters[0].label).toBe("Active tasks");
   expect(waitingLabels.question).toBe("Waiting for your answer");
+  expect(waitingLabels.subtasks).toBe("Waiting for subtasks");
   const sampleTask = {
     task: {
       id: "t1",

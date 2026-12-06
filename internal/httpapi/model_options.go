@@ -3,14 +3,13 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"net/http"
 	"strings"
 	"time"
-
-	"github.com/AcSunday/cocogem/internal/agent"
 )
 
-type ModelOptions = agent.ModelOptions
+type ModelOptions = contract.ModelOptions
 
 // modelOptions reads the CLI's local catalog; it never sends a model prompt.
 func (s *Server) modelOptions(rw http.ResponseWriter, r *http.Request) {
@@ -22,7 +21,7 @@ func (s *Server) modelOptions(rw http.ResponseWriter, r *http.Request) {
 	if selected == "" {
 		selected = "default"
 	}
-	provider, ok := s.config.Model.(agent.ModelOptionsProvider)
+	provider, ok := s.config.Model.(contract.ModelOptionsProvider)
 	if !ok {
 		writeError(rw, r, 503, "model_unavailable", "执行器暂不支持模型能力查询")
 		return

@@ -7,16 +7,21 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	"github.com/AcSunday/cocogem/internal/worktree"
+
+	// TestCandidateEndpointsApplyDiscardAndProtectExternalEdits is the A04/A29 HTTP
+	// journey: the bound project stays untouched until an explicit apply, a changed
+	// project file refuses the overwrite with 409, and discard leaves the project
+	// byte-identical while reclaiming the candidate directory.
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-// TestCandidateEndpointsApplyDiscardAndProtectExternalEdits is the A04/A29 HTTP
-// journey: the bound project stays untouched until an explicit apply, a changed
-// project file refuses the overwrite with 409, and discard leaves the project
-// byte-identical while reclaiming the candidate directory.
 func TestCandidateEndpointsApplyDiscardAndProtectExternalEdits(t *testing.T) {
 	dir := t.TempDir()
 	project := filepath.Join(dir, "project")
@@ -31,9 +36,9 @@ func TestCandidateEndpointsApplyDiscardAndProtectExternalEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	engine := &workflow.Engine{
-		Store: db, Limits: workflow.DefaultLimits(),
-		Executions: execution.New(db, filepath.Join(dir, "executions"), "owner"),
+	engine := &appengine.Engine{
+		Store: db, Limits: appengine.DefaultLimits(),
+		Executions: worktree.New(db, filepath.Join(dir, "executions"), "owner"),
 	}
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("test"), 0600); err != nil {
 		t.Fatal(err)
@@ -55,8 +60,8 @@ func TestCandidateEndpointsApplyDiscardAndProtectExternalEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ws := w.Workspace{ID: "ws", Name: "candidate", Root: project, Revision: 1, CreatedAt: w.Now()}
-	thread := w.Thread{ID: "thread", WorkspaceID: ws.ID, Title: "candidate", Revision: 1, UpdatedAt: w.Now()}
+	ws := domws.Workspace{ID: "ws", Name: "candidate", Root: project, Revision: 1, CreatedAt: domid.Now()}
+	thread := domconv.Thread{ID: "thread", WorkspaceID: ws.ID, Title: "candidate", Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -65,7 +70,7 @@ func TestCandidateEndpointsApplyDiscardAndProtectExternalEdits(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	run := w.Run{ID: "run", WorkspaceID: ws.ID, ThreadID: thread.ID, Workspace: ws, WriteBranch: true}
+	run := domexec.Run{ID: "run", WorkspaceID: ws.ID, ThreadID: thread.ID, Workspace: ws, WriteBranch: true}
 	first, err := engine.Executions.Prepare(t.Context(), run)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +95,7 @@ func TestCandidateEndpointsApplyDiscardAndProtectExternalEdits(t *testing.T) {
 		t.Fatalf("candidate list = %+v", listed)
 	}
 	// A changed candidate without test evidence is never presented as verified.
-	if listed.Items[0].Verification.State != execution.CandidateUnverifiedMutation {
+	if listed.Items[0].Verification.State != worktree.CandidateUnverifiedMutation {
 		t.Fatalf("verification = %+v", listed.Items[0].Verification)
 	}
 
@@ -98,7 +103,7 @@ func TestCandidateEndpointsApplyDiscardAndProtectExternalEdits(t *testing.T) {
 	if applied.Code != 200 {
 		t.Fatalf("apply candidate = %d %s", applied.Code, applied.Body.String())
 	}
-	var settled w.WorkspaceExecution
+	var settled domexec.WorkspaceExecution
 	if err := json.Unmarshal(applied.Body.Bytes(), &settled); err != nil {
 		t.Fatal(err)
 	}

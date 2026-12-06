@@ -1,28 +1,31 @@
 package httpapi
 
 import (
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"testing"
 	"time"
 
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	// permissionLifecycleFixture seeds a conversation with an active conversation
+	// grant and a pending request, plus a completed run they reference.
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 )
 
-// permissionLifecycleFixture seeds a conversation with an active conversation
-// grant and a pending request, plus a completed run they reference.
 func permissionLifecycleFixture(t *testing.T) (*deliveryAPI, *store.Store, string, string) {
 	t.Helper()
 	api, db, workspaceID, threadID, _ := permissionFixture(t)
-	run := w.Run{ID: "lifecycle-run", ThreadID: threadID, WorkspaceID: workspaceID, Status: "succeeded", CreatedAt: w.Now(), FinishedAt: w.Now()}
-	request := w.ToolPermissionRequest{
+	run := domexec.Run{ID: "lifecycle-run", ThreadID: threadID, WorkspaceID: workspaceID, Status: "succeeded", CreatedAt: domid.Now(), FinishedAt: domid.Now()}
+	request := domperm.ToolPermissionRequest{
 		ID: "lifecycle-request", ThreadID: threadID, WorkspaceID: workspaceID, RunID: run.ID,
 		StepID: "step", AttemptID: "attempt", MemberID: "member", ToolCallID: "call",
-		Origin: w.OriginHost, Action: "write", ToolName: "write_file",
+		Origin: domperm.OriginHost, Action: "write", ToolName: "write_file",
 		NormalizedResourceScope: "/tmp/outside", ArgumentsDigest: "digest",
-		PermissionEpoch: 1, Status: w.PermissionPending, Revision: 1, CreatedAt: w.Now(),
+		PermissionEpoch: 1, Status: domperm.PermissionPending, Revision: 1, CreatedAt: domid.Now(),
 	}
-	grant := w.ConversationGrant{ID: "lifecycle-grant", ThreadID: threadID, Action: "write", ToolMatcher: "write_file",
-		NormalizedResourceScope: "/tmp/outside", PermissionEpoch: 1, SourceRequestID: request.ID, Status: "active", CreatedAt: w.Now()}
+	grant := domperm.ConversationGrant{ID: "lifecycle-grant", ThreadID: threadID, Action: "write", ToolMatcher: "write_file",
+		NormalizedResourceScope: "/tmp/outside", PermissionEpoch: 1, SourceRequestID: request.ID, Status: "active", CreatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.InsertRun(run, "lifecycle-key", "lifecycle-hash"); err != nil {
 			return err
@@ -46,7 +49,7 @@ func TestTrashRevokesConversationAuthority(t *testing.T) {
 	if reply.PurgeAt == "" {
 		t.Fatal("trash did not schedule a purge time")
 	}
-	var request w.ToolPermissionRequest
+	var request domperm.ToolPermissionRequest
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		request, err = tx.PermissionRequest("lifecycle-request")
@@ -54,10 +57,10 @@ func TestTrashRevokesConversationAuthority(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if request.Status != w.PermissionCanceled {
+	if request.Status != domperm.PermissionCanceled {
 		t.Fatalf("pending request survived the trash: %+v", request)
 	}
-	var grant w.ConversationGrant
+	var grant domperm.ConversationGrant
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		var err error
 		grant, err = tx.ConversationGrant("lifecycle-grant")
@@ -140,7 +143,7 @@ func TestExpiredTrashPurgeRemovesPermissionRows(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	server := &Server{store: db}
+	server := &Server{store: db, tasks: tasksvc.New(db, nil)}
 	count, err := server.PurgeExpiredThreads(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -166,16 +169,16 @@ func TestExpiredTrashPurgeRemovesPermissionRows(t *testing.T) {
 // rather than claiming a clean stop.
 func TestRevokeGrantClosesPendingAndReportsActive(t *testing.T) {
 	api, db, workspaceID, threadID, _ := permissionFixture(t)
-	run := w.Run{ID: "active-run", ThreadID: threadID, WorkspaceID: workspaceID, Status: "running", CreatedAt: w.Now()}
-	request := w.ToolPermissionRequest{
+	run := domexec.Run{ID: "active-run", ThreadID: threadID, WorkspaceID: workspaceID, Status: "running", CreatedAt: domid.Now()}
+	request := domperm.ToolPermissionRequest{
 		ID: "covered-request", ThreadID: threadID, WorkspaceID: workspaceID, RunID: run.ID,
 		StepID: "step", AttemptID: "attempt", MemberID: "member", ToolCallID: "call",
-		Origin: w.OriginHost, Action: "write", ToolName: "write_file",
+		Origin: domperm.OriginHost, Action: "write", ToolName: "write_file",
 		NormalizedResourceScope: "/tmp/outside", ArgumentsDigest: "digest",
-		PermissionEpoch: 1, Status: w.PermissionPending, Revision: 1, CreatedAt: w.Now(),
+		PermissionEpoch: 1, Status: domperm.PermissionPending, Revision: 1, CreatedAt: domid.Now(),
 	}
-	grant := w.ConversationGrant{ID: "active-grant", ThreadID: threadID, Action: "write", ToolMatcher: "write_file",
-		NormalizedResourceScope: "/tmp/outside", PermissionEpoch: 1, SourceRequestID: request.ID, Status: "active", CreatedAt: w.Now()}
+	grant := domperm.ConversationGrant{ID: "active-grant", ThreadID: threadID, Action: "write", ToolMatcher: "write_file",
+		NormalizedResourceScope: "/tmp/outside", PermissionEpoch: 1, SourceRequestID: request.ID, Status: "active", CreatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.InsertRun(run, "active-key", "active-hash"); err != nil {
 			return err
@@ -187,7 +190,7 @@ func TestRevokeGrantClosesPendingAndReportsActive(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var revoked w.ConversationGrant
+	var revoked domperm.ConversationGrant
 	api.call("POST", "/api/v1/permission-grants/active-grant/revoke", map[string]any{}, nil, 200, &revoked)
 	if revoked.Status != "revoked" || revoked.AffectedActiveRuns != 1 {
 		t.Fatalf("revocation report = %+v", revoked)
@@ -197,7 +200,7 @@ func TestRevokeGrantClosesPendingAndReportsActive(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if stored.Status != w.PermissionCanceled {
+		if stored.Status != domperm.PermissionCanceled {
 			t.Fatalf("covered pending request survived revocation: %+v", stored)
 		}
 		return nil

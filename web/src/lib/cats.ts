@@ -23,22 +23,6 @@ export interface CatPreset {
   enTag: string;
   /** Portrait card tint for dark/light surfaces. */
   bg: string;
-  /** Primary fur color. */
-  coat: string;
-  /** Darker shade for ears, stripes, tail tip or seal points. */
-  accent: string;
-  /** Secondary patch / belly / muzzle tone. */
-  light: string;
-  /** Optional third patch color (e.g. calico orange + charcoal). */
-  patch?: string;
-  /** Eye color. */
-  eye: string;
-  /** Nose / blush color. */
-  nose: string;
-  /** Optional collar accent in Studio full-body sprites. */
-  collar: string;
-  /** Marking pattern rendered on both portraits and Studio sprites. */
-  pattern: "point" | "mask" | "mane" | "stripes" | "tuxedo" | "calico" | "solid" | "shaded";
 }
 
 export const CAT_PRESETS: readonly CatPreset[] = [
@@ -50,13 +34,6 @@ export const CAT_PRESETS: readonly CatPreset[] = [
     zhTag: "蓝眼双色",
     enTag: "Blue-eyed",
     bg: "#1d2738",
-    coat: "#f6f0e6",
-    accent: "#6e513e",
-    light: "#fffbf5",
-    eye: "#38bdf8",
-    nose: "#f3a8b0",
-    collar: "#3b82f6",
-    pattern: "point",
   },
   {
     id: "siamese",
@@ -66,13 +43,6 @@ export const CAT_PRESETS: readonly CatPreset[] = [
     zhTag: "重点色",
     enTag: "Seal-point",
     bg: "#26211e",
-    coat: "#ebd8bc",
-    accent: "#3b2920",
-    light: "#f6ead7",
-    eye: "#60a5fa",
-    nose: "#2c1e18",
-    collar: "#2dd4bf",
-    pattern: "mask",
   },
   {
     id: "maine",
@@ -82,13 +52,6 @@ export const CAT_PRESETS: readonly CatPreset[] = [
     zhTag: "蓬松长毛",
     enTag: "Tufted mane",
     bg: "#28201a",
-    coat: "#a87449",
-    accent: "#543722",
-    light: "#f3e3cc",
-    eye: "#a3e635",
-    nose: "#d97762",
-    collar: "#e06d53",
-    pattern: "mane",
   },
   {
     id: "orange",
@@ -98,13 +61,6 @@ export const CAT_PRESETS: readonly CatPreset[] = [
     zhTag: "元气橘纹",
     enTag: "Ginger",
     bg: "#2e2017",
-    coat: "#ef8d38",
-    accent: "#c45a16",
-    light: "#fdebd3",
-    eye: "#fbbf24",
-    nose: "#f28b82",
-    collar: "#f59e0b",
-    pattern: "stripes",
   },
   {
     id: "tabby",
@@ -114,13 +70,6 @@ export const CAT_PRESETS: readonly CatPreset[] = [
     zhTag: "经典虎斑",
     enTag: "Wild tabby",
     bg: "#1e2421",
-    coat: "#8d8272",
-    accent: "#36312b",
-    light: "#e2dcd2",
-    eye: "#34d399",
-    nose: "#c97a6b",
-    collar: "#10b981",
-    pattern: "stripes",
   },
   {
     id: "tuxedo",
@@ -130,13 +79,6 @@ export const CAT_PRESETS: readonly CatPreset[] = [
     zhTag: "黑白燕尾",
     enTag: "Black & white",
     bg: "#1b202b",
-    coat: "#262b36",
-    accent: "#151821",
-    light: "#f8fafc",
-    eye: "#bef264",
-    nose: "#f4a4b4",
-    collar: "#ef4444",
-    pattern: "tuxedo",
   },
   {
     id: "calico",
@@ -146,14 +88,6 @@ export const CAT_PRESETS: readonly CatPreset[] = [
     zhTag: "三色拼块",
     enTag: "Tricolor",
     bg: "#2a221d",
-    coat: "#f8f4ee",
-    accent: "#eb7c34",
-    light: "#ffffff",
-    patch: "#2e323d",
-    eye: "#f59e0b",
-    nose: "#f39aa6",
-    collar: "#ec4899",
-    pattern: "calico",
   },
   {
     id: "british",
@@ -163,13 +97,6 @@ export const CAT_PRESETS: readonly CatPreset[] = [
     zhTag: "圆脸蓝灰",
     enTag: "Plush blue",
     bg: "#1c2330",
-    coat: "#748399",
-    accent: "#4b586b",
-    light: "#9aa8bc",
-    eye: "#f97316",
-    nose: "#475569",
-    collar: "#6366f1",
-    pattern: "solid",
   },
   {
     id: "silver",
@@ -179,13 +106,6 @@ export const CAT_PRESETS: readonly CatPreset[] = [
     zhTag: "银白翡翠眼",
     enTag: "Emerald eye",
     bg: "#182628",
-    coat: "#e2e8f0",
-    accent: "#8e9eb2",
-    light: "#f8fafc",
-    eye: "#2dd4bf",
-    nose: "#e88f9a",
-    collar: "#06b6d4",
-    pattern: "shaded",
   },
   {
     id: "black",
@@ -195,13 +115,6 @@ export const CAT_PRESETS: readonly CatPreset[] = [
     zhTag: "金瞳黑猫",
     enTag: "Golden eye",
     bg: "#1a1829",
-    coat: "#1b1f29",
-    accent: "#323a4f",
-    light: "#2d3548",
-    eye: "#facc15",
-    nose: "#475569",
-    collar: "#2dd4bf",
-    pattern: "solid",
   },
 ] as const;
 

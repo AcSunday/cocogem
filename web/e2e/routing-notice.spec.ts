@@ -80,10 +80,9 @@ test("explicit recipients dispatch deterministically and notices open above the 
       .getByRole("alert")
       .filter({ hasText: "成员 @missing 不可用" });
     await expect(notice).toBeVisible();
-    const form = input.locator("xpath=ancestor::form");
     const box = (await notice.boundingBox())!;
-    const composer = (await form.boundingBox())!;
-    expect(box.y + box.height).toBeLessThanOrEqual(composer.y);
+    const inputBox = (await input.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(inputBox.y);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     const close = notice.getByRole("button", {

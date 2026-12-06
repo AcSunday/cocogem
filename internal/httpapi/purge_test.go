@@ -4,16 +4,20 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
 	"os"
 	"path/filepath"
 	"strconv"
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func TestPurgeRollbackReturnsZero(t *testing.T) {
@@ -24,12 +28,12 @@ func TestPurgeRollbackReturnsZero(t *testing.T) {
 	}
 	defer db.Close()
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		ws := w.Workspace{ID: "ws", Revision: 1, Name: "test"}
+		ws := domws.Workspace{ID: "ws", Revision: 1, Name: "test"}
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
 		}
 		for _, id := range []string{"t1", "t2"} {
-			if err := tx.SaveThread(w.Thread{ID: id, WorkspaceID: ws.ID, Revision: 1, UpdatedAt: w.Now(), DeletedAt: "2026-09-01T08:00:00Z", PurgeAt: "2026-10-01T08:00:00Z"}); err != nil {
+			if err := tx.SaveThread(domconv.Thread{ID: id, WorkspaceID: ws.ID, Revision: 1, UpdatedAt: domid.Now(), DeletedAt: "2026-09-01T08:00:00Z", PurgeAt: "2026-10-01T08:00:00Z"}); err != nil {
 				return err
 			}
 		}
@@ -45,7 +49,7 @@ func TestPurgeRollbackReturnsZero(t *testing.T) {
 	if _, err := raw.Exec(`CREATE TRIGGER review_force_rollback BEFORE DELETE ON threads WHEN OLD.id='t2' BEGIN SELECT RAISE(ABORT,'forced rollback'); END`); err != nil {
 		t.Fatal(err)
 	}
-	s := Server{store: db}
+	s := Server{store: db, tasks: tasksvc.New(db, nil)}
 	count, err := s.PurgeExpiredThreads(t.Context())
 	if err == nil {
 		t.Fatal("expected injected transaction failure")
@@ -66,7 +70,7 @@ func TestPurgeRollbackReturnsZero(t *testing.T) {
 }
 
 func TestPurgeAppliesCurrentRetentionToExistingTrash(t *testing.T) {
-	s, db, _, _ := pagingServer(t, workflow.DefaultLimits())
+	s, db, _, _ := pagingServer(t, engine.DefaultLimits())
 	thread, _ := seedThread(t, db)
 	deleted := time.Now().UTC().AddDate(0, 0, -10)
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
@@ -87,16 +91,16 @@ func TestPurgeAppliesCurrentRetentionToExistingTrash(t *testing.T) {
 }
 
 func TestPurgeKeepsActiveRunsThenRemovesExpiredTrash(t *testing.T) {
-	s, db, _, _ := pagingServer(t, workflow.DefaultLimits())
+	s, db, _, _ := pagingServer(t, engine.DefaultLimits())
 	thread, _ := seedThread(t, db)
-	active := w.Run{ID: w.NewID(), WorkspaceID: thread.WorkspaceID, ThreadID: thread.ID, Status: "running", CreatedAt: w.Now()}
+	active := domexec.Run{ID: domid.NewID(), WorkspaceID: thread.WorkspaceID, ThreadID: thread.ID, Status: "running", CreatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		thread.DeletedAt = "2026-09-01T08:00:00Z"
 		thread.PurgeAt = "2026-10-01T08:00:00Z"
 		if err := tx.SaveThread(thread); err != nil {
 			return err
 		}
-		return tx.InsertRun(active, w.NewID(), "active")
+		return tx.InsertRun(active, domid.NewID(), "active")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -146,10 +150,10 @@ func TestPurgeKeepsActiveRunsThenRemovesExpiredTrash(t *testing.T) {
 // A cleanup candidate scanned before its thread is restored and deleted again
 // must not use the stale expiry to purge the fresh trash entry.
 func TestPurgeSkipsRestoredAndRedeletedThread(t *testing.T) {
-	s, db, cookie, csrf := pagingServer(t, workflow.DefaultLimits())
+	s, db, cookie, csrf := pagingServer(t, engine.DefaultLimits())
 	thread, run := seedThread(t, db)
-	step := w.Step{ID: w.NewID(), RunID: run.ID, Status: "failed"}
-	attempt := w.Attempt{ID: w.NewID(), RunID: run.ID, StepID: step.ID, Number: 1, Status: "failed", Process: &w.ProcessRef{PID: 2000000000, PGID: 2000000000, Start: "test-process"}}
+	step := domexec.Step{ID: domid.NewID(), RunID: run.ID, Status: "failed"}
+	attempt := domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: step.ID, Number: 1, Status: "failed", Process: &domexec.ProcessRef{PID: 2000000000, PGID: 2000000000, Start: "test-process"}}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		thread.DeletedAt = "2026-09-01T08:00:00Z"
 		thread.PurgeAt = "2026-10-01T08:00:00Z"

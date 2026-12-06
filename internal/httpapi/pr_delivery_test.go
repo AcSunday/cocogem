@@ -13,12 +13,18 @@ import (
 	"sync"
 	"testing"
 
+	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	"github.com/AcSunday/cocogem/internal/codehost"
-	"github.com/AcSunday/cocogem/internal/execution"
-	"github.com/AcSunday/cocogem/internal/project"
-	"github.com/AcSunday/cocogem/internal/store"
-	"github.com/AcSunday/cocogem/internal/workflow"
-	w "github.com/AcSunday/cocogem/internal/workspace"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+
+	"github.com/AcSunday/cocogem/internal/worktree"
 )
 
 type httpPRStubProvider struct {
@@ -47,9 +53,9 @@ func (p *httpPRStubProvider) Create(_ context.Context, req codehost.CreateReques
 	if p.createErr != nil {
 		return codehost.ChangeRequest{}, p.createErr
 	}
-	state := w.PRStatusOpen
+	state := domtask.PRStatusOpen
 	if req.Draft {
-		state = w.PRStatusDraft
+		state = domtask.PRStatusDraft
 	}
 	return codehost.ChangeRequest{
 		Number: 101,
@@ -62,9 +68,9 @@ func (p *httpPRStubProvider) Update(_ context.Context, req codehost.UpdateReques
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.updateCount++
-	state := w.PRStatusOpen
+	state := domtask.PRStatusOpen
 	if req.Draft {
-		state = w.PRStatusDraft
+		state = domtask.PRStatusDraft
 	}
 	return codehost.ChangeRequest{Number: req.Number, URL: req.URL, State: state, Title: req.Title}, nil
 }
@@ -82,18 +88,18 @@ func (p *httpPRStubProvider) Merge(_ context.Context, req codehost.MergeRequest)
 	if p.mergeErr != nil {
 		return codehost.ChangeRequest{}, p.mergeErr
 	}
-	return codehost.ChangeRequest{Number: req.Number, URL: req.URL, State: w.PRStatusMerged}, nil
+	return codehost.ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
 }
 
 type prHTTPFixture struct {
 	server   *Server
 	db       *store.Store
-	engine   *workflow.Engine
+	engine   *appengine.Engine
 	provider *httpPRStubProvider
 	bareDir  string
 	repoDir  string
 	client   *acceptanceTestClient
-	ws       w.Workspace
+	ws       domws.Workspace
 }
 
 func runGitHTTPTest(t *testing.T, dir string, args ...string) string {
@@ -148,11 +154,11 @@ func setupPRHTTPFixture(t *testing.T) *prHTTPFixture {
 	t.Cleanup(func() { _ = db.Close() })
 
 	provider := &httpPRStubProvider{}
-	engine := &workflow.Engine{
+	engine := &appengine.Engine{
 		Store:      db,
-		Limits:     workflow.DefaultLimits(),
-		Executions: execution.New(db, filepath.Join(dir, "executions"), "owner-http"),
-		PRProviderFactory: func(ws w.Workspace) codehost.ChangeRequestProvider {
+		Limits:     appengine.DefaultLimits(),
+		Executions: worktree.New(db, filepath.Join(dir, "executions"), "owner-http"),
+		PRProviderFactory: func(ws domws.Workspace) codehost.ChangeRequestProvider {
 			return provider
 		},
 	}
@@ -176,13 +182,13 @@ func setupPRHTTPFixture(t *testing.T) *prHTTPFixture {
 	}
 	client := &acceptanceTestClient{t: t, server: server, cookie: auth.Result().Cookies()[0], csrf: session.CSRFToken}
 
-	var ws w.Workspace
+	var ws domws.Workspace
 	client.call("POST", "/api/v1/workspaces", WorkspaceInput{
 		Name:       "pr-repo",
 		Root:       repoDir,
 		RepoURL:    "https://github.com/org/repo.git",
 		BaseBranch: "main",
-		PRProvider: w.PRProviderGitHub,
+		PRProvider: domws.PRProviderGitHub,
 	}, nil, 200, &ws)
 
 	return &prHTTPFixture{
@@ -197,21 +203,21 @@ func setupPRHTTPFixture(t *testing.T) *prHTTPFixture {
 	}
 }
 
-func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (project.TaskView, w.Artifact, w.WorkspaceExecution) {
+func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (tasksvc.TaskView, domconv.Artifact, domexec.WorkspaceExecution) {
 	t.Helper()
-	var created project.TaskView
-	f.client.call("POST", "/api/v1/workspaces/"+f.ws.ID+"/tasks", project.CreateTaskInput{
+	var created tasksvc.TaskView
+	f.client.call("POST", "/api/v1/workspaces/"+f.ws.ID+"/tasks", tasksvc.CreateTaskInput{
 		RequestID: "req-" + suffix,
 		Title:     "实现功能 " + suffix,
 		Goal:      "实现功能并交付 PR " + suffix,
-		Acceptance: []w.AcceptanceCriterion{
+		Acceptance: []domtask.AcceptanceCriterion{
 			{CriterionID: "outcome", Statement: "实现功能并交付 PR " + suffix, Required: true},
 		},
 	}, nil, 200, &created)
 
 	thID := "th-" + suffix
 	if err := f.db.Write(t.Context(), func(tx *store.Tx) error {
-		if err := tx.SaveThread(w.Thread{ID: thID, WorkspaceID: f.ws.ID, TaskID: created.Task.ID, Title: created.Task.Title, Revision: 1, UpdatedAt: w.Now()}); err != nil {
+		if err := tx.SaveThread(domconv.Thread{ID: thID, WorkspaceID: f.ws.ID, TaskID: created.Task.ID, Title: created.Task.Title, Revision: 1, UpdatedAt: domid.Now()}); err != nil {
 			return err
 		}
 		task, err := tx.Task(created.Task.ID)
@@ -226,12 +232,12 @@ func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (projec
 	}
 
 	artID := "art-" + suffix
-	run := w.Run{
+	run := domexec.Run{
 		ID: "run-" + suffix, WorkspaceID: f.ws.ID, ThreadID: thID,
 		TaskID: created.Task.ID, TaskRevision: created.Task.CurrentRevision,
 		Workspace: f.ws, Status: "succeeded", WriteBranch: true,
-		Delivery:  &w.Delivery{ArtifactRefs: []w.ArtifactRef{{ID: artID, Version: 1}}},
-		CreatedAt: w.Now(),
+		Delivery:  &domconv.Delivery{ArtifactRefs: []domconv.ArtifactRef{{ID: artID, Version: 1}}},
+		CreatedAt: domid.Now(),
 	}
 	if err := f.db.Write(t.Context(), func(tx *store.Tx) error {
 		return tx.InsertRun(run, "idem-"+suffix, "hash-"+suffix)
@@ -249,14 +255,14 @@ func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (projec
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft := workflow.AssemblePRDraft(created.Task, created.Revision, &w.StructuredDelivery{
+	draft := appengine.AssemblePRDraft(created.Task, created.Revision, &domexec.StructuredDelivery{
 		CommitSubject:  "feat: add " + suffix,
 		SummaryBullets: []string{"Implement " + suffix},
 	}, []string{"go test ./..."}, "QA approved.", commitRes.DiffStat, commitRes.ChangedPaths, nil, true, nil)
 
-	artifact := w.Artifact{
+	artifact := domconv.Artifact{
 		ID: artID, Version: 1, ThreadID: thID, RunID: run.ID,
-		Type: "report", Title: "交付报告", Body: "已完成", Revision: 1, CreatedAt: w.Now(),
+		Type: "report", Title: "交付报告", Body: "已完成", Revision: 1, CreatedAt: domid.Now(),
 	}
 	if err := f.db.Write(t.Context(), func(tx *store.Tx) error {
 		if err := tx.SaveArtifact(artifact); err != nil {
@@ -266,22 +272,22 @@ func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (projec
 		if err != nil {
 			return err
 		}
-		task.PR = &w.TaskPRState{
-			Status:        w.PRStatusDraftReady,
-			Provider:      w.PRProviderGitHub,
+		task.PR = &domtask.TaskPRState{
+			Status:        domtask.PRStatusDraftReady,
+			Provider:      domws.PRProviderGitHub,
 			RepoURL:       f.ws.RepoURL,
 			BaseBranch:    commitRes.BaseBranch,
 			BranchName:    commitRes.BranchName,
 			HeadCommitSHA: commitRes.CommitOID,
 			CommitCount:   commitRes.CommitCount,
 			Draft:         &draft,
-			UpdatedAt:     w.Now(),
+			UpdatedAt:     domid.Now(),
 		}
 		return tx.SaveTask(task, task.CurrentRevision)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var refreshed project.TaskView
+	var refreshed tasksvc.TaskView
 	f.client.call("GET", "/api/v1/tasks/"+created.Task.ID, nil, nil, 200, &refreshed)
 	return refreshed, artifact, cand
 }
@@ -290,53 +296,53 @@ func TestSettingsFieldMergeGitInfoAndWorkspacePROverride(t *testing.T) {
 	fx := setupPRHTTPFixture(t)
 
 	// 1. GET /api/v1/directories/git-info detects Git origin & base branch.
-	var gitInfo execution.GitRepoInfo
+	var gitInfo worktree.GitRepoInfo
 	fx.client.call("GET", "/api/v1/directories/git-info?path="+url.QueryEscape(fx.repoDir), nil, nil, 200, &gitInfo)
 	if !gitInfo.IsGit || !gitInfo.HasCommits || gitInfo.RepoURL != fx.bareDir || gitInfo.BaseBranch != "main" {
 		t.Fatalf("unexpected git-info: %+v", gitInfo)
 	}
 	// Non-git directory returns is_git=false cleanly.
 	nonGit := t.TempDir()
-	var nonGitInfo execution.GitRepoInfo
+	var nonGitInfo worktree.GitRepoInfo
 	fx.client.call("GET", "/api/v1/directories/git-info?path="+url.QueryEscape(nonGit), nil, nil, 200, &nonGitInfo)
 	if nonGitInfo.IsGit {
 		t.Fatalf("expected non-git directory to report is_git=false, got: %+v", nonGitInfo)
 	}
 
 	// 2. Settings field-merge PATCH updates pr_delivery_policy without clobbering local-mode fields.
-	var initial w.Settings
+	var initial domws.Settings
 	fx.client.call("GET", "/api/v1/settings", nil, nil, 200, &initial)
 	if initial.EffectivePRDeliveryPolicy().AutoPushOnQAPass || !initial.EffectivePRDeliveryPolicy().PRDraft {
 		t.Fatalf("unexpected default PR policy: %+v", initial.EffectivePRDeliveryPolicy())
 	}
 
-	var updated w.Settings
+	var updated domws.Settings
 	fx.client.call("PATCH", "/api/v1/settings", SettingsInput{
-		PRDeliveryPolicy: &w.PRDeliveryPolicy{
+		PRDeliveryPolicy: &domws.PRDeliveryPolicy{
 			AutoPushOnQAPass: true,
 			PRDraft:          false,
-			OnAcceptAction:   w.PROnAcceptMergePR,
-			MergeStrategy:    w.PRMergeStrategyRebase,
+			OnAcceptAction:   domws.PROnAcceptMergePR,
+			MergeStrategy:    domws.PRMergeStrategyRebase,
 		},
 	}, map[string]string{"If-Match": fmt.Sprintf("%d", initial.Revision)}, 200, &updated)
 	if !updated.EffectiveAutoApplyOnAccept() || !updated.EffectiveAutoCommitOnAccept() {
 		t.Fatalf("field-merge PATCH must preserve local-mode fields: %+v", updated)
 	}
-	if !updated.EffectivePRDeliveryPolicy().AutoPushOnQAPass || updated.EffectivePRDeliveryPolicy().MergeStrategy != w.PRMergeStrategyRebase {
+	if !updated.EffectivePRDeliveryPolicy().AutoPushOnQAPass || updated.EffectivePRDeliveryPolicy().MergeStrategy != domws.PRMergeStrategyRebase {
 		t.Fatalf("PR policy did not persist: %+v", updated.EffectivePRDeliveryPolicy())
 	}
 
 	// 3. Project-level override merges over global defaults, and GET /api/v1/tasks returns batched pr_mode & effective_pr_policy.
-	squash := w.PRMergeStrategySquash
-	markOnly := w.PROnAcceptMarkCompleteOnly
-	var patchedWS w.Workspace
+	squash := domws.PRMergeStrategySquash
+	markOnly := domws.PROnAcceptMarkCompleteOnly
+	var patchedWS domws.Workspace
 	fx.client.call("PATCH", "/api/v1/workspaces/"+fx.ws.ID, WorkspaceInput{
 		Name:       fx.ws.Name,
 		Root:       fx.ws.Root,
 		RepoURL:    fx.ws.RepoURL,
 		BaseBranch: "main",
-		PRProvider: w.PRProviderGitHub,
-		PRDeliveryOverride: &w.PRDeliveryPolicyOverride{
+		PRProvider: domws.PRProviderGitHub,
+		PRDeliveryOverride: &domws.PRDeliveryPolicyOverride{
 			OnAcceptAction: &markOnly,
 			MergeStrategy:  &squash,
 		},
@@ -346,14 +352,14 @@ func TestSettingsFieldMergeGitInfoAndWorkspacePROverride(t *testing.T) {
 	view, _, _ := fx.seedCommittedPRTask(t, "board1")
 	if !view.PRMode || view.EffectivePRPolicy == nil ||
 		!view.EffectivePRPolicy.AutoPushOnQAPass ||
-		view.EffectivePRPolicy.OnAcceptAction != w.PROnAcceptMarkCompleteOnly ||
-		view.EffectivePRPolicy.MergeStrategy != w.PRMergeStrategySquash {
+		view.EffectivePRPolicy.OnAcceptAction != domws.PROnAcceptMarkCompleteOnly ||
+		view.EffectivePRPolicy.MergeStrategy != domws.PRMergeStrategySquash {
 		t.Fatalf("effective PR policy merge mismatch: pr_mode=%v policy=%+v", view.PRMode, view.EffectivePRPolicy)
 	}
 
-	var board project.TaskBoard
+	var board tasksvc.TaskBoard
 	fx.client.call("GET", "/api/v1/tasks", nil, nil, 200, &board)
-	if len(board.Tasks) != 1 || !board.Tasks[0].PRMode || board.Tasks[0].Task.PR == nil || board.Tasks[0].Task.PR.Status != w.PRStatusDraftReady {
+	if len(board.Tasks) != 1 || !board.Tasks[0].PRMode || board.Tasks[0].Task.PR == nil || board.Tasks[0].Task.PR.Status != domtask.PRStatusDraftReady {
 		t.Fatalf("batched task board missing PR state: %+v", board.Tasks)
 	}
 }
@@ -364,9 +370,9 @@ func TestPRDraftEditPushAndAcceptanceCleanupBoundaries(t *testing.T) {
 	// --- Task 1: unpushed task accepted with mark_complete_only MUST NOT delete worktree or branch ---
 	view1, art1, cand1 := fx.seedCommittedPRTask(t, "unpushed1")
 	// Edit draft with If-Match first.
-	var editedPR w.TaskPRState
+	var editedPR domtask.TaskPRState
 	draftFlag := true
-	fx.client.call("PATCH", "/api/v1/tasks/"+view1.Task.ID+"/pr-draft", project.UpdateTaskPRDraftInput{
+	fx.client.call("PATCH", "/api/v1/tasks/"+view1.Task.ID+"/pr-draft", tasksvc.UpdateTaskPRDraftInput{
 		Title: "feat(api): custom edited title",
 		Body:  "## Summary\n- Edited body",
 		Draft: &draftFlag,
@@ -377,8 +383,8 @@ func TestPRDraftEditPushAndAcceptanceCleanupBoundaries(t *testing.T) {
 
 	// Accept unpushed task with mark_complete_only -> worktree & branch MUST stay untouched!
 	comp1Input := makePassCompletion(view1, art1)
-	comp1Input.AcceptAction = w.PROnAcceptMarkCompleteOnly
-	var comp1 w.CompletionRecord
+	comp1Input.AcceptAction = domws.PROnAcceptMarkCompleteOnly
+	var comp1 domtask.CompletionRecord
 	fx.client.call("POST", "/api/v1/tasks/"+view1.Task.ID+"/completions", comp1Input, nil, 200, &comp1)
 	if comp1.AutoDelivery == nil || comp1.AutoDelivery.WorktreeClean || comp1.AutoDelivery.BranchDeleted {
 		t.Fatalf("unpushed task must NOT clean worktree or delete branch: %+v", comp1.AutoDelivery)
@@ -389,14 +395,14 @@ func TestPRDraftEditPushAndAcceptanceCleanupBoundaries(t *testing.T) {
 
 	// --- Task 2: pushed clean task accepted with mark_complete_only cleans worktree & PRESERVES local branch ---
 	view2, art2, cand2 := fx.seedCommittedPRTask(t, "pushed2")
-	var pushed2 w.TaskPRState
+	var pushed2 domtask.TaskPRState
 	fx.client.call("POST", "/api/v1/tasks/"+view2.Task.ID+"/pr/push", TaskPRPushInput{}, nil, 200, &pushed2)
-	if pushed2.PRNumber != 101 || pushed2.Status != w.PRStatusDraft {
+	if pushed2.PRNumber != 101 || pushed2.Status != domtask.PRStatusDraft {
 		t.Fatalf("push PR failed: %+v", pushed2)
 	}
 	comp2Input := makePassCompletion(view2, art2)
-	comp2Input.AcceptAction = w.PROnAcceptMarkCompleteOnly
-	var comp2 w.CompletionRecord
+	comp2Input.AcceptAction = domws.PROnAcceptMarkCompleteOnly
+	var comp2 domtask.CompletionRecord
 	fx.client.call("POST", "/api/v1/tasks/"+view2.Task.ID+"/completions", comp2Input, nil, 200, &comp2)
 	if comp2.AutoDelivery == nil || !comp2.AutoDelivery.WorktreeClean || comp2.AutoDelivery.BranchDeleted {
 		t.Fatalf("pushed mark_complete_only should clean worktree & preserve branch: %+v", comp2.AutoDelivery)
@@ -410,18 +416,18 @@ func TestPRDraftEditPushAndAcceptanceCleanupBoundaries(t *testing.T) {
 
 	// --- Task 3: merge_pr failure MUST preserve completed acceptance record & local branch/worktree ---
 	view3, art3, cand3 := fx.seedCommittedPRTask(t, "mergefail3")
-	var pushed3 w.TaskPRState
+	var pushed3 domtask.TaskPRState
 	fx.client.call("POST", "/api/v1/tasks/"+view3.Task.ID+"/pr/push", TaskPRPushInput{}, nil, 200, &pushed3)
 
 	fx.provider.mergeErr = errors.New("required CI status check failed")
 	comp3Input := makePassCompletion(view3, art3)
-	comp3Input.AcceptAction = w.PROnAcceptMergePR
-	var comp3 w.CompletionRecord
+	comp3Input.AcceptAction = domws.PROnAcceptMergePR
+	var comp3 domtask.CompletionRecord
 	fx.client.call("POST", "/api/v1/tasks/"+view3.Task.ID+"/completions", comp3Input, nil, 200, &comp3)
 	if comp3.AutoDelivery == nil || comp3.AutoDelivery.PRMerged || !strings.Contains(comp3.AutoDelivery.PRMergeError, "required CI status check failed") {
 		t.Fatalf("expected preserved acceptance with pr_merge_error, got: %+v", comp3.AutoDelivery)
 	}
-	var task3After project.TaskView
+	var task3After tasksvc.TaskView
 	fx.client.call("GET", "/api/v1/tasks/"+view3.Task.ID, nil, nil, 200, &task3After)
 	if task3After.Task.Status != "completed" {
 		t.Fatalf("task status must stay completed even if merge_pr fails, got %q", task3After.Task.Status)
@@ -436,11 +442,11 @@ func TestPRDraftEditPushAndAcceptanceCleanupBoundaries(t *testing.T) {
 	// --- Task 4: merge_pr success merges PR, cleans worktree AND deletes local branch ---
 	fx.provider.mergeErr = nil
 	view4, art4, cand4 := fx.seedCommittedPRTask(t, "mergeok4")
-	var pushed4 w.TaskPRState
+	var pushed4 domtask.TaskPRState
 	fx.client.call("POST", "/api/v1/tasks/"+view4.Task.ID+"/pr/push", TaskPRPushInput{}, nil, 200, &pushed4)
 	comp4Input := makePassCompletion(view4, art4)
-	comp4Input.AcceptAction = w.PROnAcceptMergePR
-	var comp4 w.CompletionRecord
+	comp4Input.AcceptAction = domws.PROnAcceptMergePR
+	var comp4 domtask.CompletionRecord
 	fx.client.call("POST", "/api/v1/tasks/"+view4.Task.ID+"/completions", comp4Input, nil, 200, &comp4)
 	if comp4.AutoDelivery == nil || !comp4.AutoDelivery.PRMerged || !comp4.AutoDelivery.WorktreeClean || !comp4.AutoDelivery.BranchDeleted {
 		t.Fatalf("merge_pr success should merge + clean worktree + delete local branch: %+v", comp4.AutoDelivery)

@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"net/http"
 	"strconv"
 	"time"
-
-	"github.com/AcSunday/cocogem/internal/store"
-	w "github.com/AcSunday/cocogem/internal/workspace"
 )
 
 func (s *Server) events(rw http.ResponseWriter, r *http.Request) {
@@ -44,14 +44,14 @@ func (s *Server) events(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		wake := s.store.Changed()
-		var events []w.Event
+		var events []domconv.Event
 		var terminal bool
 		err := s.store.Read(r.Context(), func(tx *store.Tx) error {
 			run, err := tx.Run(r.PathValue("id"))
 			if err != nil {
 				return err
 			}
-			terminal = w.Terminal(run.Status)
+			terminal = domexec.Terminal(run.Status)
 			events, err = tx.Events(run.ID, after)
 			return err
 		})
