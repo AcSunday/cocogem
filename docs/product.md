@@ -127,7 +127,7 @@ Cocogem 是面向本地单用户的多 Agent 协作项目空间。它调用本�
 
 平台接收任务不等于任务完成。`delegate` 模式下当前 CLI 调用结束后运行子任务并在收敛后回传发送者；`relay` 模式下直接调度下一位接力成员。独立步骤可并行，嵌套委派会延后消费者；单轮交接上限由协作预算 `max_handoffs` 显式控制（默认 80 次，支持设为 0 不限制）。运行期间立项/编排步与已完成的中间上游步骤收纳在协作过程抽屉展示。
 
-共享技能唯一源为 `internal/skills/library/`，随程序嵌入。固定 10 个内置工程技能：`task-orchestration`、`task-handoff`、`independent-review`、`synthesize-results`、`file-delivery`、`writing-plans`、`debugging`、`tdd`、`quality-gate`、`receive-review`。每条 `description` 必须包含 `Use when` / `Not for` / `Output` 且 ≤240 字符，单篇正文 ≤90 行，`library_test.go` 静态强校验，保证 bootstrap 索引稳定。跨技能方法位于 `library/_shared/references/*.md`，通过 `read_skill(skill_id="_shared")` 读取；任一技能或 `_shared` 内容变化都会改变 `SnapshotHash`。项目可在 `.agents/skills/<id>/SKILL.md` 只读提供最多 8 个项目技能：符号链接越界、敏感路径、同名内置技能均被拒绝，项目技能只读、只接受 `SKILL.md`，并纳入同一快照。
+共享技能唯一源为顶层 `skills/` 目录（由 `skills/embed.go` 精确通配嵌入，并由 `internal/skill` 注入加载）。内置 10 个工程技能：`task-orchestration`、`task-handoff`、`independent-review`、`synthesize-results`、`file-delivery`、`writing-plans`、`debugging`、`tdd`、`quality-gate`、`receive-review`。每条 `description` 必须包含 `Use when` / `Not for` / `Output` 且 ≤240 字符，单篇正文 ≤90 行，`internal/skill/registry_test.go` 静态强校验，保证 bootstrap 索引稳定。跨技能方法位于 `skills/_shared/references/*.md`，通过 `read_skill(skill_id="_shared")` 读取；任一技能或 `_shared` 内容变化都会改变 `SnapshotHash`。项目可在 `.agents/skills/<id>/SKILL.md` 只读提供最多 8 个项目技能：符号链接越界、敏感路径、同名内置技能均被拒绝，项目技能只读、只接受 `SKILL.md`，并纳入同一快照。
 
 启动时提供 bootstrap 与索引，正文和参考文件按需读取，不安装到用户 CLI 配置目录。技能只描述运行时角色、能力及方法，不绑定具体成员、handle、CLI 或模型。
 
@@ -321,38 +321,39 @@ auto 优先使用已配置的 Brave，否则回退公共搜索（Bing RSS，再�
 
 ```text
 cmd/
-  cocogem-server/   本地 Web 服务入口
-  contract/        OpenAPI 生成
-  checksecrets/    已跟踪文件的凭据扫描
-  smoke/           正式服务、持久化和备份恢复检查
-  release/         本地候选包与校验和
+  cocogem-server/     本地 Web 服务入口（Composition Root）
+  contract/           OpenAPI 生成（仅反射 internal/httpapi/dto）
+  checksecrets/       已跟踪文件的凭据扫描
+  smoke/              正式服务、持久化和备份恢复检查
+  release/            本地候选包与校验和
+skills/               唯一源内嵌共享技能资产（embed.go 精确通配 + BOOTSTRAP.md + _shared/ + 10 个技能）
 internal/
-  nativecli/       Web CLI 适配、配置转发、受限 MCP、隔离探测
-  agent/           内部执行接口与工具循环
-  model/           内部模型协议
-  workflow/        路由、计划、交接、调度、交付与恢复
-  project/         持久任务、授权、预算、资料、子任务与唤醒领域服务
-  execution/       候选目录、执行租约、并发 Git worktree 与惰性任务分支
-  codehost/        2+1 跨平台 PR/MR 提供者抽象（GitHub/GitLab/GenericGit/Custom Hook）
-  contextplan/     上下文清单、预算、分页读取与复用摘要
-  workspace/       领域对象、校验和不变式
-  store/           SQLite、事务、正文存储与 schema 初始化
-  tools/           文件、网页、工程写入与沙箱测试
-  proc/            进程身份和归属核实
-  skills/library/  单一源共享技能
-  httpapi/         REST、SSE、本地认证及契约
-  testutil/        仅测试使用的合成模型与网页
+  domain/             [L5] 零 IO 纯领域实体与不变式（id/workspace/conversation/task/execution/permission）
+  storage/sqlite/     [L5] Clean Cutover v2、writerDB 单写 + readerDB WAL 并发读池与按域仓储
+  security/           [L4] 统一安全底座（pathscope 符号链接与敏感路径 / shellast / sandbox Seatbelt & bwrap）
+  worktree/           [L4] 候选目录、并发 Git worktree、惰性任务分支与快照 QA
+  codehost/           [L4] 2+1 跨平台 PR/MR 提供者抽象（GitHub/GitLab/GenericGit/Custom Hook）
+  proc/               [L4] 进程身份和归属核实
+  tool/               [L4] 自包含 ToolSpec 宿主工具（registry/fs/exec/web/doc/preview）
+  adapter/            [L4] 原生 CLI 适配层（contract/bridge/probe/claude/codex/agy/pi/opencode）
+  context/            [L3] 单一上下文编译器、结构化 Manifest、历史滑窗、Handoff 与分页读取
+  session/            [L3] 执行会话引擎（稳定 ContinuityScopeID、指纹、session_delta/v1、ContinuityCapsule）
+  skill/              [L3] 注入式三层技能注册表、项目技能校验与单次 Run 准入缓存
+  app/                [L2] 应用编排服务层（admission/engine/tasksvc/permissionsvc/usagesvc）
+  httpapi/            [L1] 薄 REST/SSE/认证传输层与公开 wire 模型（dto/）
+  testutil/           仅测试使用的合成 Runner 与假上游服务
 web/src/
-  app/             页面状态、空间与会话交互
-  api/             HTTP 客户端及生成类型
-  components/      页面组件、表单和阅读器
-  lib/             展示与交付辅助函数
-  styles/          CSS Modules
-  test/            前端测试环境
-web/e2e/           浏览器行为测试
-api/openapi.yaml   生成的 HTTP 契约
-scripts/           开发进程与许可工具
-examples/          可公开的样例资料
+  app/                应用壳层、路由、模态与流合并状态
+  api/                统一类型化 API 客户端（http/system/workspaces/threads/tasks/permissions/client）及生成类型 schema.ts
+  features/           按领域拆分的页面与组件（workspace/conversation/tasks/permissions/members/settings/studio/usage）
+  components/ui/      通用纯展示原子组件
+  lib/                展示、重试、任务状态与交付辅助函数
+  styles/             CSS Modules
+  test/               前端测试环境
+web/e2e/              浏览器行为测试
+api/openapi.yaml      生成的 HTTP 契约
+scripts/              开发进程与许可工具
+examples/             可公开的样例资料
 ```
 
 入口保留在 cmd/，实现放在 internal/，测试与实现同目录。后端使用标准库 HTTP、显式依赖注入和 SQLite，前端使用 React、TypeScript、Vite。web/go.mod 只阻止 Go 工具遍历 node_modules，不是独立后端模块。

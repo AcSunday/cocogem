@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { statusText } from "../api/client";
-import { budgetFields, executionModes } from "../app/useGlobalSettings";
+import { budgetFields, executionModes } from "../features/settings/useGlobalSettings";
 import {
   getLanguage,
   isEnglish,

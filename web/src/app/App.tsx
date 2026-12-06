@@ -1,31 +1,40 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  api,
   APIError,
   setCSRF,
   terminal,
-  mergeEvents,
-  mergeMessage,
   loadThreadPage,
-  applyMessageDelta,
-  eventMessage,
-  eventHistory,
   uploadSource,
   threadCandidates,
   applyCandidate,
   discardCandidate,
   candidateDiff,
   exportCandidateBranch,
-  EVENT_WINDOW,
+  bootstrapWorkspace,
+  cancelRun,
+  createThread as createWorkspaceThread,
+  deleteSourceImport,
+  deleteThread,
+  getRun,
+  getSource,
+  getSystem,
+  listGlobalAgents,
+  listThreadArtifacts,
+  listWorkspaceAgents,
+  listWorkspaces,
+  listWorkspaceThreads,
+  logoutSession,
+  resumeRun,
+  retryRunStep,
+  submitTaskInbox,
+  submitThreadRun,
+  updateArtifactFeedback,
   type Agent,
   type Artifact,
   type Attempt,
-  type BootstrapReply,
   type CandidateView,
   type Event,
-  type Run,
   type RunInput,
-  type RunView,
   type Settings,
   type Source,
   type SourceImport,
@@ -34,64 +43,53 @@ import {
   type Thread,
   type ThreadView,
   type Workspace,
-  type ProjectTaskView,
 } from "../api/client";
-import { AuthScreen } from "../components/AuthScreen";
-import type { Appearance } from "../components/AppearanceSelect";
-import { Avatar } from "../components/Avatar";
-import { BrandLogo } from "../components/BrandLogo";
-import { Composer, type ComposerAttachment } from "../components/Composer";
-import { ContextPanel, type PanelTab } from "../components/ContextPanel";
-import { Icon } from "../components/Icon";
-import { QuestionPromptCard } from "../components/QuestionPromptCard";
-import { RunSegment } from "../components/RunSegment";
-import { ProjectHome } from "../components/ProjectHome";
-import { ProjectRail, type ProjectView } from "../components/ProjectRail";
-import { StudioPage } from "../components/StudioPage";
-import { TaskBoardPage } from "../components/TaskBoardPage";
-import { UsagePage } from "../components/UsagePage";
-import { TaskDetail } from "../components/TaskDetail";
-import { TaskCreateForm } from "../components/TaskCreateForm";
-import { Modal } from "../components/Modal";
-import { taskFocusMeta, taskTitle } from "../lib/tasks";
+import { AuthScreen } from "../features/settings/AuthScreen";
+import type { Appearance } from "../components/ui/AppearanceSelect";
+import { BrandLogo } from "../components/ui/BrandLogo";
+import { Composer, type ComposerAttachment } from "../features/conversation/Composer";
+import { ContextPanel, type PanelTab } from "../features/conversation/ContextPanel";
+import { Icon } from "../components/ui/Icon";
+import { QuestionPromptCard } from "../features/conversation/QuestionPromptCard";
+import { ProjectHome } from "../features/workspace/ProjectHome";
+import { ProjectRail, type ProjectView } from "../features/workspace/ProjectRail";
+import { WorkspaceTopbar } from "../features/workspace/WorkspaceTopbar";
+import { StudioPage } from "../features/studio/StudioPage";
+import { TaskBoardPage } from "../features/tasks/TaskBoardPage";
+import { UsagePage } from "../features/usage/UsagePage";
+import { TaskDetail } from "../features/tasks/TaskDetail";
+import { TaskCreateForm } from "../features/tasks/TaskCreateForm";
+import { Modal } from "../components/ui/Modal";
 import {
   failedMemberRetries,
   latestTurnRunID,
-  outstandingStepFailures,
   runTurns,
 } from "../lib/retry";
-import { Sidebar } from "../components/Sidebar";
-import { Welcome } from "../components/Welcome";
+import { Sidebar } from "../features/workspace/Sidebar";
+import { Welcome } from "../features/workspace/Welcome";
 import {
-  eventAttempt,
-  eventRun,
-  eventStep,
   mergeAttempt,
   mergeByID,
-  mergeRun,
   mergeStep,
   mergeThreadView,
   withRunWarnings,
 } from "./merge";
-import { collectRunWindow } from "./stream";
 import { AppModals, type ModalState } from "./AppModals";
 import {
-  PermissionDecision,
   submitPermissionDecision,
   usePermissionRequests,
   type PermissionGrantScope,
-} from "../components/PermissionDecision";
-import { PermissionQueue } from "../components/PermissionQueue";
-import { executionModeOf, useGlobalSettings } from "./useGlobalSettings";
+} from "../features/permissions/PermissionDecision";
+import { PermissionQueue } from "../features/permissions/PermissionQueue";
+import { executionModeOf, useGlobalSettings } from "../features/settings/useGlobalSettings";
+import { ConversationTimeline } from "../features/conversation/ConversationTimeline";
+import { useRunStream } from "../features/conversation/useRunStream";
 import { t, useLanguage } from "../lib/i18n";
 import { useUnhandledRejection } from "./useUnhandledRejection";
 import {
   conversationCoordinator,
   errorText,
-  livenessFromAttempts,
   mergeAttemptLiveness,
-  nextLiveness,
-  seedLiveness,
   threadTitle,
 } from "../lib/presentation";
 import { scoped } from "../styles/classes";
@@ -141,7 +139,7 @@ export function App() {
     // of flashing a one-off connection error.
     for (let attempt = 0; ; attempt++) {
       try {
-        const info = await api<System>("/api/v1/system");
+        const info = await getSystem();
         setCSRF(info.csrf_token);
         setSystem(info);
         setRequired(false);
@@ -183,7 +181,7 @@ export function App() {
     <WorkspaceApp
       initialSystem={system}
       lock={async () => {
-        await api("/api/v1/auth/logout", "POST", {});
+        await logoutSession();
         setCSRF("");
         setSystem(undefined);
         setRequired(true);
@@ -550,12 +548,12 @@ function WorkspaceApp({
     }
   }, []);
   const loadSpaces = useCallback(async () => {
-    const result = await api<{ items: Workspace[] }>("/api/v1/workspaces");
+    const result = await listWorkspaces();
     setWorkspaces(result.items ?? []);
     return result.items ?? [];
   }, []);
   const loadGlobalAgents = useCallback(async () => {
-    const result = await api<{ items: Agent[] }>("/api/v1/agents");
+    const result = await listGlobalAgents();
     setGlobalAgents(result.items ?? []);
   }, []);
   const refreshSettings = globalSettings.refresh;
@@ -563,18 +561,14 @@ function WorkspaceApp({
     await refreshSettings();
   }, [refreshSettings]);
   const loadMembers = useCallback(async (id: string) => {
-    const result = await api<{ items: Agent[] }>(
-      `/api/v1/workspaces/${id}/agents`,
-    );
+    const result = await listWorkspaceAgents(id);
     if (currentWorkspace.current === id) setAgents(result.items ?? []);
   }, []);
   const loadThreads = useCallback(async (id: string) => {
     const items: Thread[] = [];
     let cursor = "";
     do {
-      const result = await api<{ items: Thread[]; next_cursor: string }>(
-        `/api/v1/workspaces/${id}/threads?limit=100&cursor=${cursor}`,
-      );
+      const result = await listWorkspaceThreads(id, cursor);
       items.push(...(result.items ?? []));
       cursor = result.next_cursor;
     } while (cursor);
@@ -585,7 +579,7 @@ function WorkspaceApp({
   async function trashThread(thread: Thread) {
     setError("");
     try {
-      await api(`/api/v1/threads/${thread.id}`, "DELETE");
+      await deleteThread(thread.id);
       pendingSubmission.current.delete(thread.id);
       setThreads((current) =>
         current.filter((item) => item.id !== thread.id),
@@ -604,7 +598,7 @@ function WorkspaceApp({
       const startConfirmed = { ...confirmedSeq.current };
       const result = await loadThreadPage(id, cursor);
       const [deliverables, candidateItems] = await Promise.all([
-        api<{ items: Artifact[] }>(`/api/v1/threads/${id}/artifacts`),
+        listThreadArtifacts(id),
         threadCandidates(id),
       ]);
       if (
@@ -629,7 +623,7 @@ function WorkspaceApp({
         (run) => !settledSteps.current.has(run.id),
       );
       const loaded = await Promise.all(
-        stale.map((run) => api<RunView>(`/api/v1/runs/${run.id}`)),
+        stale.map((run) => getRun(run.id)),
       );
       if (
         currentThread.current !== id ||
@@ -777,395 +771,29 @@ function WorkspaceApp({
       void refreshThread(threadID).catch((error) => setError(errorText(error)));
     }
   }, [ready, threadID, refreshThread]);
-  useEffect(() => {
-    if (!inspectedRun) return;
-    const id = inspectedRun.id;
-    const thread = threadID;
-    let canceled = false;
-    async function seed() {
-      // The run view cursor is the end of the replay window, not proof that the
-      // loaded message page already contains those deltas. Apply the seed
-      // snapshots first and only then advance the confirmed high-water mark.
-      let cursor = 0;
-      let snapshotWarnings: Event[] | undefined;
-      try {
-        const detail = await api<RunView>(`/api/v1/runs/${id}`);
-        if (typeof detail.cursor === "number")
-          cursor = Math.max(cursor, detail.cursor);
-        if (canceled) return;
-        if (detail.run?.id === id) {
-          const snapshot = detail.run;
-          setView((current) => {
-            if (!current || current.thread.id !== thread) return current;
-            const runs = current.runs.map((run) =>
-              run.id === id ? mergeRun(run, snapshot) : run,
-            );
-            return runs.every((run, index) => run === current.runs[index])
-              ? current
-              : { ...current, runs };
-          });
-          if (terminal(snapshot.status)) settledSteps.current.add(id);
-        }
-        if (Array.isArray(detail.steps))
-          setStepsByRun((current) => ({
-            ...current,
-            [id]: mergeByID(current[id], detail.steps ?? [], mergeStep),
-          }));
-        const detailAttempts = detail.attempts ?? [];
-        if (Array.isArray(detail.attempts)) {
-          setAttemptsByRun((current) => ({
-            ...current,
-            [id]: mergeByID(current[id], detailAttempts, mergeAttempt),
-          }));
-          // Snapshots restore warnings older than the recent event window and
-          // a missing warning is the backend's clear signal.
-          if (detailAttempts.length) {
-            snapshotWarnings = livenessFromAttempts(detailAttempts, id);
-            setLivenessByRun((current) =>
-              withRunWarnings(
-                current,
-                id,
-                mergeAttemptLiveness(current[id] ?? [], detailAttempts, id),
-              ),
-            );
-          }
-        }
-      } catch (error) {
-        if (canceled) return;
-        setError(errorText(error));
-      }
-      if (canceled) return;
-      // Seed only the recent window; full history stays in EventHistory.
-      const after = Math.max(0, cursor - EVENT_WINDOW);
-      try {
-        const page = await eventHistory(
-          id,
-          after ? String(after) : "",
-          EVENT_WINDOW,
-        );
-        if (canceled) return;
-        const items = [...(page.items ?? [])].sort((a, b) => a.seq - b.seq);
-        const window = collectRunWindow(items, id);
-        const {
-          events: seeded,
-          messages,
-          steps,
-          attempts,
-          run: runSnapshot,
-          newest,
-        } = window;
-        setEvents(seeded);
-        const warningsSnapshot = snapshotWarnings;
-        setLivenessByRun((current) => {
-          const runEvents = items.filter((event) => event.run_id === id);
-          // Attempt snapshots were taken at cursor; older warnings in the
-          // replay window are already reflected (or cleared) there.
-          const warnings =
-            warningsSnapshot !== undefined
-              ? seedLiveness(
-                  warningsSnapshot,
-                  runEvents.filter((event) => event.seq > cursor),
-                )
-              : seedLiveness(current[id] ?? [], runEvents);
-          return withRunWarnings(current, id, warnings);
-        });
-        if (messages.length)
-          setView((current) => {
-            if (!current || current.thread.id !== thread) return current;
-            const index = new Map(
-              current.messages.items.map((message, at) => [message.id, at]),
-            );
-            const next = current.messages.items.slice();
-            for (const { message } of messages) {
-              const at = index.get(message.id);
-              if (at !== undefined) next[at] = mergeMessage(next[at], message);
-              else if (messageCursorRef.current === "") {
-                index.set(message.id, next.length);
-                next.push(message);
-              }
-            }
-            const changed =
-              next.length !== current.messages.items.length ||
-              next.some(
-                (message, at) => message !== current.messages.items[at],
-              );
-            return changed
-              ? { ...current, messages: { ...current.messages, items: next } }
-              : current;
-          });
-        for (const { seq, message } of messages)
-          messageWatermark.current[message.id] = Math.max(
-            messageWatermark.current[message.id] ?? 0,
-            seq,
-          );
-        if (runSnapshot)
-          setView((current) => {
-            if (!current || current.thread.id !== thread) return current;
-            const runs = current.runs.map((run) =>
-              run.id === id ? mergeRun(run, runSnapshot) : run,
-            );
-            return runs.every((run, index) => run === current.runs[index])
-              ? current
-              : { ...current, runs };
-          });
-        if (steps.length)
-          setStepsByRun((current) => ({
-            ...current,
-            [id]: mergeByID(current[id], steps, mergeStep),
-          }));
-        if (attempts.length)
-          setAttemptsByRun((current) => ({
-            ...current,
-            [id]: mergeByID(current[id], attempts, mergeAttempt),
-          }));
-        confirmedSeq.current[id] = Math.max(
-          confirmedSeq.current[id] ?? 0,
-          cursor,
-          newest,
-        );
-        // Only events actually merged into the loaded page may suppress later
-        // deltas; the run view cursor alone is not a message watermark.
-        snapshotSeq.current[id] = Math.max(
-          snapshotSeq.current[id] ?? 0,
-          newest,
-        );
-      } catch (error) {
-        if (canceled) return;
-        // Streaming still starts from the snapshot high-water mark; older
-        // events remain available through the on-demand history panel.
-        setError(errorText(error));
-        confirmedSeq.current[id] = Math.max(
-          confirmedSeq.current[id] ?? 0,
-          cursor,
-        );
-        // Initialize snapshotSeq from the run cursor on history failure so live
-        // message_delta frames emitted after cursor are not dropped forever.
-        snapshotSeq.current[id] = Math.max(
-          snapshotSeq.current[id] ?? 0,
-          cursor,
-        );
-      } finally {
-        if (!canceled) {
-          setSeededRunID(id);
-          // One bounded refresh makes the thread snapshot agree with the run
-          // view without polling; later frames still merge by message id.
-          void refreshThread(thread).catch((error) =>
-            setError(errorText(error)),
-          );
-        }
-      }
-    }
-    void seed();
-    return () => {
-      canceled = true;
-    };
-  }, [inspectedRun?.id, threadID, refreshThread]);
-  useEffect(() => {
-    if (!inspectedRun || seededRunID !== inspectedRun.id) return;
-    // Finished runs have nothing to stream; their history stays paged.
-    if (terminal(inspectedRun.status)) return;
-    const id = inspectedRun.id;
-    const thread = threadID;
-    const after = confirmedSeq.current[id] ?? 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let disposed = false;
-    let sseRefreshing = false;
-    let sseRefreshQueued = false;
-    const scheduleSSERefresh = () => {
-      if (disposed) return;
-      if (sseRefreshing) {
-        sseRefreshQueued = true;
-        return;
-      }
-      if (timer) return;
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (disposed) return;
-        sseRefreshing = true;
-        void refreshThread(thread)
-          .catch((error) => setError(errorText(error)))
-          .finally(() => {
-            sseRefreshing = false;
-            if (!disposed && sseRefreshQueued) {
-              sseRefreshQueued = false;
-              scheduleSSERefresh();
-            }
-          });
-      }, 80);
-    };
-    const stream = new EventSource(
-      `/api/v1/runs/${id}/events${after ? `?after=${after}` : ""}`,
-    );
-    setConnection(t("正在连接", "Connecting"));
-    stream.onopen = () => setConnection(t("实时连接", "Live"));
-    stream.onmessage = (message) => {
-      const event = JSON.parse(message.data) as Event;
-      // Replayed or cross-run frames must not move the cursor, apply a delta,
-      // clear a warning, or trigger a reload.
-      if (event.run_id !== id || event.seq <= (confirmedSeq.current[id] ?? 0))
-        return;
-      confirmedSeq.current[id] = event.seq;
-      setEvents((current) => mergeEvents(current, event, EVENT_WINDOW * 5));
-      setLivenessByRun((current) => {
-        const previous = current[event.run_id];
-        const next = nextLiveness(previous ?? [], event);
-        return withRunWarnings(current, event.run_id, next);
-      });
-      // Run, permission, question and task lifecycle frames change sidebar &
-      // header capsule projections; refresh them immediately instead of waiting
-      // for background polling.
-      if (
-        event.type.startsWith("run_") ||
-        event.type.startsWith("permission_") ||
-        event.type.startsWith("question_") ||
-        event.type.startsWith("task_")
-      ) {
-        void loadThreads(workspaceID);
-        if (
-          event.type.startsWith("permission_") ||
-          event.type === "run_finished"
-        ) {
-          void permissions.request();
-        }
-      }
-      // Fold run/step/attempt/message lifecycle frames straight from SSE so
-      // replying members and their chat bubbles appear immediately instead of
-      // waiting for an HTTP refresh round-trip.
-      const nextRun = eventRun(event);
-      if (nextRun?.id === id) {
-        setView((current) => {
-          if (!current || current.thread.id !== thread) return current;
-          const runs = current.runs.map((run) =>
-            run.id === id ? mergeRun(run, nextRun) : run,
-          );
-          return runs.every((run, index) => run === current.runs[index])
-            ? current
-            : { ...current, runs };
-        });
-      }
-      const nextStep = eventStep(event);
-      if (nextStep?.run_id === id) {
-        setStepsByRun((current) => ({
-          ...current,
-          [id]: mergeByID(current[id], [nextStep], mergeStep),
-        }));
-      }
-      const nextAttempt = eventAttempt(event);
-      if (nextAttempt?.run_id === id) {
-        setAttemptsByRun((current) => ({
-          ...current,
-          [id]: mergeByID(current[id], [nextAttempt], mergeAttempt),
-        }));
-      }
-      if (
-        event.type === "message_started" ||
-        event.type === "message_finished"
-      ) {
-        const incoming = eventMessage(event);
-        if (incoming && incoming.run_id === id) {
-          messageWatermark.current[incoming.id] = Math.max(
-            messageWatermark.current[incoming.id] ?? 0,
-            event.seq,
-          );
-          setView((current) => {
-            if (!current || current.thread.id !== thread) return current;
-            const at = current.messages.items.findIndex(
-              (item) => item.id === incoming.id,
-            );
-            if (at >= 0) {
-              const merged = mergeMessage(current.messages.items[at], incoming);
-              if (merged === current.messages.items[at]) return current;
-              const items = current.messages.items.slice();
-              items[at] = merged;
-              return { ...current, messages: { ...current.messages, items } };
-            }
-            if (messageCursorRef.current !== "") return current;
-            return {
-              ...current,
-              messages: {
-                ...current.messages,
-                items: [...current.messages.items, incoming],
-              },
-            };
-          });
-        }
-      }
-      // Replayed deltas predate the loaded snapshot; only newer ones update it.
-      if (
-        event.type === "message_delta" &&
-        event.seq > (appliedDelta.current[event.run_id] ?? 0) &&
-        event.seq >
-          (snapshotSeq.current[event.run_id] ?? Number.MAX_SAFE_INTEGER)
-      ) {
-        appliedDelta.current[event.run_id] = event.seq;
-        const data =
-          event.data && typeof event.data === "object"
-            ? (event.data as Record<string, unknown>)
-            : {};
-        const messageID =
-          typeof data.message_id === "string" ? data.message_id : "";
-        if (messageID) messageWatermark.current[messageID] = event.seq;
-        const snapshotMessage = eventMessage(event);
-        setView((current) => {
-          if (!current) return current;
-          const items = applyMessageDelta(current.messages.items, event);
-          if (items !== current.messages.items) {
-            return { ...current, messages: { ...current.messages, items } };
-          }
-          if (
-            snapshotMessage &&
-            snapshotMessage.run_id === id &&
-            messageCursorRef.current === "" &&
-            !current.messages.items.some(
-              (item) => item.id === snapshotMessage.id,
-            )
-          ) {
-            return {
-              ...current,
-              messages: {
-                ...current.messages,
-                items: [...current.messages.items, snapshotMessage],
-              },
-            };
-          }
-          return current;
-        });
-      }
-      scheduleSSERefresh();
-      if (event.type === "run_finished") {
-        stream.close();
-        setConnection("");
-        if (timer) {
-          clearTimeout(timer);
-          timer = undefined;
-        }
-        sseRefreshQueued = false;
-        void refreshThread(thread);
-      }
-    };
-    stream.onerror = () => {
-      setConnection(
-        t("连接中断，正在重新连接", "Connection interrupted, reconnecting"),
-      );
-      void api<System>("/api/v1/system").catch((error) => {
-        if (!(error instanceof APIError && error.status === 401))
-          setError(errorText(error));
-      });
-    };
-    return () => {
-      disposed = true;
-      stream.close();
-      if (timer) clearTimeout(timer);
-    };
-  }, [
-    inspectedRun?.id,
-    inspectedRun?.status,
+  useRunStream({
+    inspectedRun,
     seededRunID,
+    setSeededRunID,
     threadID,
     workspaceID,
     refreshThread,
     loadThreads,
-  ]);
+    requestPermissions: permissions.request,
+    setView,
+    setStepsByRun,
+    setAttemptsByRun,
+    setEvents,
+    setLivenessByRun,
+    setConnection,
+    setError,
+    messageCursorRef,
+    confirmedSeq,
+    appliedDelta,
+    snapshotSeq,
+    messageWatermark,
+    settledSteps,
+  });
   useEffect(() => {
     const element = timeline.current;
     if (!element || !view) return;
@@ -1181,11 +809,9 @@ function WorkspaceApp({
       const key =
         bootstrapKeys.current[draftKey] ??
         (bootstrapKeys.current[draftKey] = crypto.randomUUID());
-      const bootstrapped = await api<BootstrapReply>(
-        "/api/v1/bootstrap",
-        "POST",
+      const bootstrapped = await bootstrapWorkspace(
         { workspace_id: workspaceID, title: threadTitle(text) },
-        { "Idempotency-Key": key },
+        key,
       );
       thread = bootstrapped.thread;
       currentWorkspace.current = bootstrapped.workspace.id;
@@ -1199,17 +825,13 @@ function WorkspaceApp({
         mergeByID(current, bootstrapped.agents ?? [], (_old, next) => next),
       );
     } else {
-      thread = await api<Thread>(
-        `/api/v1/workspaces/${workspaceID}/threads`,
-        "POST",
-        {
-          title: threadTitle(text),
-          // The server applies the global default coordinator when omitted.
-          agent_ids: newThreadMembers
-            .slice(0, system.limits?.thread_members ?? 32)
-            .map((agent) => agent.id),
-        },
-      );
+      thread = await createWorkspaceThread(workspaceID, {
+        title: threadTitle(text),
+        // The server applies the global default coordinator when omitted.
+        agent_ids: newThreadMembers
+          .slice(0, system.limits?.thread_members ?? 32)
+          .map((agent) => agent.id),
+      });
     }
     currentThread.current = thread.id;
     setTaskID("");
@@ -1296,7 +918,7 @@ function WorkspaceApp({
             ),
           );
         const key = crypto.randomUUID();
-        await api(`/api/v1/tasks/${currentRun.task_id}/inbox`, "POST", {
+        await submitTaskInbox(currentRun.task_id, {
           source_message_id: crypto.randomUUID(),
           expected_revision: currentRun.task_revision,
           kind: "supplement",
@@ -1357,9 +979,7 @@ function WorkspaceApp({
       } else {
         input = pending.input;
       }
-      await api<Run>(`/api/v1/threads/${id}/runs`, "POST", input, {
-        "Idempotency-Key": pending.key,
-      });
+      await submitThreadRun(id, input, pending.key);
       pendingSubmission.current.delete(id);
       setPendingRequest(false);
       setAttachments([]);
@@ -1410,18 +1030,19 @@ function WorkspaceApp({
       threadID: threadID ?? previous?.threadID,
     };
     studioSubmissions.current.set(scope, submission);
-    const headers = { "Idempotency-Key": submission.key };
     try {
       if (!submission.threadID) {
-        const created = await api<BootstrapReply>("/api/v1/bootstrap", "POST", {
-          workspace_id: workspaceID,
-          title: threadTitle(text),
-        }, headers);
+        const created = await bootstrapWorkspace(
+          {
+            workspace_id: workspaceID,
+            title: threadTitle(text),
+          },
+          submission.key,
+        );
         submission.threadID = created.thread.id;
       }
-      await api<Run>(
-        `/api/v1/threads/${submission.threadID}/runs`,
-        "POST",
+      await submitThreadRun(
+        submission.threadID,
         {
           message: text,
           targets: [],
@@ -1431,7 +1052,7 @@ function WorkspaceApp({
           research_scope: "auto",
           retry_of_run_id: "",
         } satisfies RunInput,
-        headers,
+        submission.key,
       );
     } catch (failure) {
       if (failure instanceof APIError && failure.status >= 400 && failure.status < 500) {
@@ -1448,7 +1069,7 @@ function WorkspaceApp({
   async function stop() {
     if (!currentRun) return;
     try {
-      await api(`/api/v1/runs/${currentRun.id}/cancel`, "POST", {});
+      await cancelRun(currentRun.id);
       await refreshThread(threadID);
     } catch (error) {
       setError(errorText(error));
@@ -1459,7 +1080,7 @@ function WorkspaceApp({
     setBusy(true);
     setError("");
     try {
-      await api(`/api/v1/runs/${runID}/resume`, "POST", {});
+      await resumeRun(runID);
       settledSteps.current.delete(runID);
       follows.current = true;
       messageCursorRef.current = "";
@@ -1481,7 +1102,7 @@ function WorkspaceApp({
       const identity = `${runID}/${stepID}`;
       const key = memberRetryKeys.current.get(identity) ?? crypto.randomUUID();
       memberRetryKeys.current.set(identity, key);
-      await api(`/api/v1/runs/${runID}/retry`, "POST", { step_id: stepID }, { "Idempotency-Key": key });
+      await retryRunStep(runID, stepID, key);
       memberRetryKeys.current.delete(identity);
       settledSteps.current.delete(runID);
       follows.current = true;
@@ -1499,11 +1120,11 @@ function WorkspaceApp({
   async function saveFeedback(value: string) {
     if (!artifact) return;
     try {
-      const updated = await api<Artifact>(
-        `/api/v1/artifacts/${artifact.id}/versions/${artifact.version}`,
-        "PATCH",
-        { feedback: value },
-        { "If-Match": String(artifact.revision) },
+      const updated = await updateArtifactFeedback(
+        artifact.id,
+        artifact.version,
+        value,
+        artifact.revision,
       );
       setArtifact(updated);
       await refreshThread(threadID);
@@ -1520,7 +1141,7 @@ function WorkspaceApp({
     const generation = ++sourceGeneration.current;
     setSource(undefined);
     setSourceLoading(true);
-    void api<Source>(`/api/v1/sources/${id}`)
+    void getSource(id)
       .then((loaded) => {
         if (generation === sourceGeneration.current) setSource(loaded);
       })
@@ -1624,142 +1245,35 @@ function WorkspaceApp({
       />
       <section className={cx("workspace-main")}>
         {!studioView && (
-        <header className={cx("topbar")}>
-          {!hideWorkspaceSidebar && (
-            <button
-              className={cx("icon-button mobile-only")}
-              aria-label={t("打开导航", "Open navigation")}
-              aria-expanded={navOpen}
-              onClick={() => setNavOpen(true)}
-            >
-              <Icon name="menu" size={20} />
-            </button>
-          )}
-          <div className={cx("breadcrumb")}>
-            {view ? (
-              <>
-                <span>
-                  {workspace?.name} / {t("协作会话", "Conversation")}
-                </span>
-                <h1>{view.thread.title}</h1>
-              </>
-            ) : (
-              <strong>
-                {projectView === "tasks"
-                  ? t("任务清单", "Tasks")
-                  : projectView === "usage"
-                    ? t("Tokens 用量", "Token usage")
-                    : projectView === "studio"
-                      ? t("猫猫研发室", "Cat Studio")
-                      : workspace?.name ?? "Cocogem"}
-              </strong>
-            )}
-          </div>
-          <div className={cx("top-actions")}>
-            {!taskID && !threadID && projectView === "tasks" && (
-              <div ref={setTaskViewSwitchTarget} />
-            )}
-            {view?.thread.task_id && (
-              <button
-                className={cx("ghost desktop-only")}
-                aria-label={t("任务详情", "Task details")}
-                onClick={() =>
-                  navigate(workspaceID, "", true, view.thread.task_id)
-                }
-              >
-                {t("任务详情", "Task details")}
-              </button>
-            )}
-            {threadID && (
-              <button
-                className={cx("icon-button")}
-                aria-label={t("会话设置", "Conversation settings")}
-                title={t("会话设置", "Conversation settings")}
-                onClick={() => setModal({ kind: "edit-thread" })}
-              >
-                <Icon name="settings" size={18} />
-              </button>
-            )}
-            {!hideWorkspaceSidebar && (
-              <>
-                <button
-                  className={cx("ghost desktop-only")}
-                  onClick={() => setModal({ kind: "agents" })}
-                  disabled={!workspace}
-                  aria-label={t(
-                    `成员 ${agents.length}`,
-                    `Members ${agents.length}`,
-                  )}
-                >
-                  <span className={cx("avatar-stack")}>
-                    {agents.slice(0, 4).map((agent) => (
-                      <Avatar
-                        key={agent.id}
-                        name={agent.display_name}
-                        avatar={agent.avatar}
-                        executor={agent.executor}
-                        small
-                      />
-                    ))}
-                  </span>
-                  {t(
-                    `${agents.length} 位成员`,
-                    `${agents.length} member${agents.length === 1 ? "" : "s"}`,
-                  )}
-                </button>
-                {activeCandidates.length > 0 && (
-                  <button
-                    type="button"
-                    className={cx("changes-trigger")}
-                    id="changes-toggle"
-                    data-active={panelOpen && tab === "changes" ? "true" : undefined}
-                    aria-label={
-                      panelOpen && tab === "changes"
-                        ? t("收起变更面板", "Close changes panel")
-                        : t("查看变更文件", "View changed files")
-                    }
-                    aria-expanded={panelOpen && tab === "changes"}
-                    aria-controls="collaboration-panel"
-                    onClick={() => {
-                      if (panelOpen && tab === "changes") {
-                        setPanelOpen(false);
-                      } else {
-                        setTab("changes");
-                        setPanelOpen(true);
-                      }
-                    }}
-                  >
-                    <span
-                      className={cx("changes-trigger-dot")}
-                      data-tone={pendingCandidateTone}
-                      aria-hidden="true"
-                    />
-                    <Icon name="diff" size={14} />
-                    <span>{t("变更", "Changes")}</span>
-                    <span className={cx("changes-trigger-count")}>
-                      {pendingChangedFiles || activeCandidates.length}
-                    </span>
-                  </button>
-                )}
-                <button
-                  className={cx("ghost panel-toggle")}
-                  id="context-toggle"
-                  aria-label={
-                    panelOpen
-                      ? t("收起协作面板", "Close collaboration panel")
-                      : t("打开协作面板", "Open collaboration panel")
-                  }
-                  aria-expanded={panelOpen}
-                  aria-controls="collaboration-panel"
-                  onClick={() => setPanelOpen((current) => !current)}
-                >
-                  <Icon name="panel" size={16} />
-                  <span>{t("协作", "Deliverables")}</span>
-                </button>
-              </>
-            )}
-          </div>
-        </header>
+          <WorkspaceTopbar
+            hideWorkspaceSidebar={hideWorkspaceSidebar}
+            navOpen={navOpen}
+            onOpenNav={() => setNavOpen(true)}
+            view={view}
+            workspace={workspace}
+            projectView={projectView}
+            taskID={taskID}
+            threadID={threadID}
+            setTaskViewSwitchTarget={setTaskViewSwitchTarget}
+            agents={agents}
+            activeCandidates={activeCandidates}
+            pendingChangedFiles={pendingChangedFiles}
+            pendingCandidateTone={pendingCandidateTone}
+            panelOpen={panelOpen}
+            tab={tab}
+            onOpenTask={(id) => navigate(workspaceID, "", true, id)}
+            onEditThread={() => setModal({ kind: "edit-thread" })}
+            onOpenAgents={() => setModal({ kind: "agents" })}
+            onToggleChanges={() => {
+              if (panelOpen && tab === "changes") {
+                setPanelOpen(false);
+              } else {
+                setTab("changes");
+                setPanelOpen(true);
+              }
+            }}
+            onTogglePanel={() => setPanelOpen((current) => !current)}
+          />
         )}
         {error && hideWorkspaceSidebar && (
           <div role="alert" className={cx("error-banner")}>
@@ -1859,141 +1373,46 @@ function WorkspaceApp({
                     />
                   ))
                 )}
-                <div className={cx("timeline-inner")}>
-                  {view?.thread && <div className={cx("conversation-task-bar")}>
-                    {view.thread.task_id ? <ConversationTask taskID={view.thread.task_id} refreshKey={`${runs.map((run) => `${run.id}:${run.status}`).join("|")}|p:${permissions.pending.length}|q:${view.open_questions?.length ?? 0}`} hasOpenQuestions={Boolean(view.open_questions?.length)} onQuestionSync={() => void refreshThread(view.thread.id)} onAdjustBudget={() => { if (view.thread.task_id) setModal({ kind: "task-budget", taskID: view.thread.task_id }); }} onOpen={() => navigate(workspaceID, "", true, view.thread.task_id)} /> : <button className={cx("small")} disabled={runs.some((run) => !terminal(run.status))} onClick={() => setTaskConversion(true)}>{t("转为任务", "Convert to task")}</button>}
-                  </div>}
-                  {view && (messageCursor || view.messages.next_cursor) && (
-                    <div
-                      className={cx("timeline-paging")}
-                      role="group"
-                      aria-label={t("消息分页", "Message pagination")}
-                    >
-                      {messageCursor && (
-                        <button
-                          type="button"
-                          className={cx("ghost small")}
-                          disabled={messagePaging}
-                          onClick={() => void browseMessages("")}
-                        >
-                          {t("回到最新消息", "Back to latest messages")}
-                        </button>
-                      )}
-                      {view.messages.next_cursor && (
-                        <button
-                          type="button"
-                          className={cx("ghost small")}
-                          disabled={messagePaging}
-                          onClick={() =>
-                            void browseMessages(view.messages.next_cursor)
-                          }
-                        >
-                          {t("加载更早的消息", "Load earlier messages")}
-                        </button>
-                      )}
-                      {messagePaging && (
-                        <small className={cx("muted")} role="status">
-                          {t("正在加载消息…", "Loading messages…")}
-                        </small>
-                      )}
-                    </div>
-                  )}
-                  {turns.map((turn, index) => {
-                    // Each turn receives its own events so parallel and
-                    // retried runs never share one global "latest tool" line.
-                    const inspected = turn.runs.find(
-                      (run) => run.id === inspectedRun?.id,
-                    );
-                    const retries = turn.runs.slice(1).map((run) => ({
-                      run,
-                      steps: stepsByRun[run.id],
-                      attempts: attemptsByRun[run.id],
-                    }));
-                    return (
-                      <RunSegment
-                        key={turn.root.id}
-                        run={turn.root}
-                        retries={retries}
-                        retryableSteps={outstandingStepFailures(
-                          turn.runs,
-                          stepsByRun,
-                        )}
-                        index={index + 1}
-                        steps={stepsByRun[turn.root.id]}
-                        attempts={attemptsByRun[turn.root.id]}
-                        messages={messages}
-                        sources={view?.sources ?? []}
-                        artifacts={artifacts}
-                        members={agents}
-                        connection={inspected ? connection : ""}
-                        liveness={inspected ? latestLiveness : undefined}
-                        events={inspected ? events : undefined}
-                        latest={turn.runs.some(
-                          (run) => run.id === currentRun?.id,
-                        )}
-                        busy={busy || active}
-                        onSnapshot={() =>
-                          setModal({
-                            kind: "snapshot",
-                            run: turn.runs.at(-1) ?? turn.root,
-                          })
-                        }
-                        onRetry={(runID, stepID) =>
-                          void retry(runID, stepID)
-                        }
-                        onResume={(runID) => void resume(runID)}
-                        onRefresh={() =>
-                          void refreshThread(threadID).catch((error) =>
-                            setError(errorText(error)),
-                          )
-                        }
-                        onSource={openSource}
-                        onArtifact={(selected) => {
-                          setArtifact(selected);
-                          setModal({ kind: "artifact" });
-                        }}
-                        onOpenFile={(ref) =>
-                          setModal({
-                            kind: "file-viewer",
-                            threadID: turn.root.thread_id || threadID,
-                            path: ref.path,
-                            startLine: ref.startLine,
-                            endLine: ref.endLine,
-                            initialTab: ref.tab,
-                          })
-                        }
-                        onOpenImage={(preview) =>
-                          setModal({
-                            kind: "image-lightbox",
-                            src: preview.src,
-                            title: preview.title,
-                            downloadUrl: preview.downloadUrl,
-                          })
-                        }
-                        permissionSlot={(prompt) => (
-                          <PermissionDecision
-                            key={prompt.requestID || prompt.activityKey}
-                            prompt={prompt}
-                            request={permissionRequestFor(prompt.requestID)}
-                            onDecide={(decision, grantScope) =>
-                              decidePermission(prompt.requestID, decision, grantScope)
-                            }
-                          />
-                        )}
-                        onAdjustTaskBudget={(budgetTaskID, highlight) =>
-                          setModal({
-                            kind: "task-budget",
-                            taskID: budgetTaskID,
-                            highlight,
-                          })
-                        }
-                        onOpenCollaborationSettings={() =>
-                          setModal({ kind: "settings", tab: "collaboration" })
-                        }
-                      />
-                    );
-                  })}
-                </div>
+                <ConversationTimeline
+                  view={view}
+                  runs={runs}
+                  turns={turns}
+                  inspectedRun={inspectedRun}
+                  currentRun={currentRun}
+                  threadID={threadID}
+                  workspaceID={workspaceID}
+                  agents={agents}
+                  artifacts={artifacts}
+                  messages={messages}
+                  stepsByRun={stepsByRun}
+                  attemptsByRun={attemptsByRun}
+                  connection={connection}
+                  latestLiveness={latestLiveness}
+                  events={events}
+                  busy={busy}
+                  active={active}
+                  pendingPermissionsCount={permissions.pending.length}
+                  messageCursor={messageCursor}
+                  messagePaging={messagePaging}
+                  onBrowseMessages={(cursor) => void browseMessages(cursor)}
+                  onConvertToTask={() => setTaskConversion(true)}
+                  onRefreshThread={(id) =>
+                    void refreshThread(id).catch((failure) =>
+                      setError(errorText(failure)),
+                    )
+                  }
+                  onNavigateTask={(ws, id) => navigate(ws, "", true, id)}
+                  onSetModal={setModal}
+                  onOpenArtifact={(selected) => {
+                    setArtifact(selected);
+                    setModal({ kind: "artifact" });
+                  }}
+                  onOpenSource={openSource}
+                  onRetry={(runID, stepID) => void retry(runID, stepID)}
+                  onResume={(runID) => void resume(runID)}
+                  permissionRequestFor={permissionRequestFor}
+                  onDecidePermission={decidePermission}
+                />
               </div>
               {newMessages && (
                 <button
@@ -2084,10 +1503,9 @@ function WorkspaceApp({
                 );
                 const removed = attachments.find((item) => item.id === id);
                 if (removed?.source) {
-                  void api(
-                    `/api/v1/sources/${removed.source.id}`,
-                    "DELETE",
-                  ).catch((failure) => setError(errorText(failure)));
+                  void deleteSourceImport(removed.source.id).catch(
+                    (failure) => setError(errorText(failure)),
+                  );
                 }
               }}
               coordinator={coordinator}
@@ -2285,126 +1703,5 @@ function WorkspaceApp({
         onAppearance={changeAppearance}
       />
     </div>
-  );
-}
-
-/**
- * The conversation's task capsule. It refreshes immediately whenever this
- * conversation's SSE run state changes, and keeps a slow fallback so a change
- * made in another window still lands without a manual reload.
- */
-function ConversationTask({ taskID, refreshKey = "", hasOpenQuestions = false, onQuestionSync, onAdjustBudget, onOpen }: { taskID: string; refreshKey?: string; hasOpenQuestions?: boolean; onQuestionSync?: () => void; onAdjustBudget?: () => void; onOpen: () => void }) {
-  useLanguage();
-  const [task, setTask] = useState<ProjectTaskView>();
-  const [error, setError] = useState("");
-  const [popoverOpen, setPopoverOpen] = useState(false);
-  useEffect(() => {
-    let canceled = false;
-    const load = () => {
-      void api<ProjectTaskView>(`/api/v1/tasks/${taskID}`).then((value) => {
-        if (canceled) return;
-        setTask(value);
-        setError("");
-        if (value.task.waiting_reason === "question" && !hasOpenQuestions) {
-          onQuestionSync?.();
-        }
-      }).catch((failure) => { if (!canceled) setError(errorText(failure)); });
-    };
-    load();
-    const timer = window.setInterval(load, 30000);
-    return () => { canceled = true; window.clearInterval(timer); };
-  }, [taskID, refreshKey, hasOpenQuestions, onQuestionSync]);
-  if (error) {
-    return (
-      <span className={cx("notice")} role="status">
-        {t("关联任务状态暂不可用", "Linked task status temporarily unavailable")}
-      </span>
-    );
-  }
-  const meta = task ? taskFocusMeta(task) : undefined;
-  return (
-    <span style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: "4px" }}>
-      <button className={cx("ghost small")} onClick={onOpen}>
-        {task && meta
-          ? `${taskTitle(task)} · ${meta.label}`
-          : t("关联任务", "Linked task")}{" "}
-        <span>{t("查看任务 →", "View task →")}</span>
-      </button>
-      {task && meta && (
-        <button
-          type="button"
-          className={cx("ghost small")}
-          aria-expanded={popoverOpen}
-          aria-label={t("展开关联任务摘要", "Toggle linked task summary")}
-          title={t("查看关联任务摘要", "View linked task summary")}
-          onClick={() => setPopoverOpen((open) => !open)}
-        >
-          {popoverOpen ? "▴" : "▾"}
-        </button>
-      )}
-      {popoverOpen && task && meta && (
-        <div
-          role="dialog"
-          aria-label={t("关联任务摘要", "Linked task summary")}
-          style={{
-            position: "absolute",
-            top: "calc(100% + 6px)",
-            right: 0,
-            zIndex: 40,
-            width: "280px",
-            padding: "12px",
-            borderRadius: "10px",
-            border: "1px solid var(--border)",
-            background: "var(--surface)",
-            boxShadow: "0 8px 24px rgba(0, 0, 0, 0.12)",
-            display: "grid",
-            gap: "6px",
-            fontSize: "12px",
-          }}
-        >
-          <strong>{taskTitle(task)}</strong>
-          <div>{t(`状态：${meta.label}`, `Status: ${meta.label}`)}</div>
-          <div>{t(`当前：${meta.current}`, `Current: ${meta.current}`)}</div>
-          <div>{t(`下一步：${meta.next}`, `Next: ${meta.next}`)}</div>
-          <div style={{ display: "flex", gap: "8px", marginTop: "4px", flexWrap: "wrap" }}>
-            {meta.phase === "waiting_budget" && onAdjustBudget && (
-              <button
-                type="button"
-                className={cx("primary small")}
-                onClick={() => {
-                  setPopoverOpen(false);
-                  onAdjustBudget();
-                }}
-              >
-                {t("调整预算", "Adjust budget")}
-              </button>
-            )}
-            <button
-              type="button"
-              className={cx(
-                meta.phase === "waiting_budget" && onAdjustBudget
-                  ? "ghost small"
-                  : "primary small",
-              )}
-              onClick={() => {
-                setPopoverOpen(false);
-                onOpen();
-              }}
-            >
-              {meta.phase === "review" || meta.phase === "needs_revalidation"
-                ? t("去验收", "Review")
-                : t("查看详情", "View details")}
-            </button>
-            <button
-              type="button"
-              className={cx("ghost small")}
-              onClick={() => setPopoverOpen(false)}
-            >
-              {t("关闭", "Close")}
-            </button>
-          </div>
-        </div>
-      )}
-    </span>
   );
 }

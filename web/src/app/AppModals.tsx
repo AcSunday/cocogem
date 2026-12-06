@@ -10,23 +10,31 @@ import type {
   ThreadView,
   Workspace,
 } from "../api/client";
-import { ArtifactReader } from "../components/ArtifactReader";
-import { ConfirmDialog } from "../components/ConfirmDialog";
-import { FileViewerModal } from "../components/FileViewerModal";
-import { ImageLightboxModal } from "../components/ImageLightboxModal";
+import { ArtifactReader } from "../features/conversation/ArtifactReader";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { FileViewerModal } from "../features/conversation/FileViewerModal";
+import { ImageLightboxModal } from "../features/conversation/ImageLightboxModal";
 import {
   SettingsDialog,
   SnapshotDialog,
   type SettingsTab,
-} from "../components/SettingsDialog";
-import { TaskBudgetDialog } from "../components/TaskBudgetDialog";
-import { ThreadForm } from "../components/forms/ThreadForm";
-import { ThreadRenameForm } from "../components/forms/ThreadRenameForm";
-import { WorkspaceForm } from "../components/forms/WorkspaceForm";
-import { WorkspaceMembersForm } from "../components/forms/WorkspaceMembersForm";
-import { api } from "../api/client";
-import type { Appearance } from "../components/AppearanceSelect";
-import type { BudgetFieldKey, ExecutionMode } from "./useGlobalSettings";
+} from "../features/settings/SettingsDialog";
+import { TaskBudgetDialog } from "../features/tasks/TaskBudgetDialog";
+import { ThreadForm } from "../features/conversation/ThreadForm";
+import { ThreadRenameForm } from "../features/conversation/ThreadRenameForm";
+import { WorkspaceForm } from "../features/workspace/WorkspaceForm";
+import { WorkspaceMembersForm } from "../features/members/WorkspaceMembersForm";
+import {
+  createThread,
+  deleteGlobalAgent,
+  deleteWorkspace,
+  getSettings,
+  saveGlobalAgent,
+  saveWorkspace,
+  updateThread,
+} from "../api/client";
+import type { Appearance } from "../components/ui/AppearanceSelect";
+import type { BudgetFieldKey, ExecutionMode } from "../features/settings/useGlobalSettings";
 import { t, useLanguage } from "../lib/i18n";
 import { errorText } from "../lib/presentation";
 
@@ -166,11 +174,8 @@ export function AppModals({
                   value.pr_custom_command ||
                   value.pr_delivery_override,
               );
-              const saved = await api<Workspace>(
-                value.id
-                  ? `/api/v1/workspaces/${value.id}`
-                  : "/api/v1/workspaces",
-                value.id ? "PATCH" : "POST",
+              const saved = await saveWorkspace(
+                value.id,
                 {
                   name: value.name,
                   description: value.description,
@@ -187,7 +192,7 @@ export function AppModals({
                       }
                     : {}),
                 },
-                value.id ? { "If-Match": String(value.revision) } : {},
+                value.revision,
               );
               await loadSpaces();
               close();
@@ -217,18 +222,21 @@ export function AppModals({
             maxMembers={system?.limits?.thread_members ?? 32}
             close={close}
             save={async (value) => {
-              const th = await api<Thread>(
-                value.id
-                  ? `/api/v1/threads/${value.id}`
-                  : `/api/v1/workspaces/${workspaceID}/threads`,
-                value.id ? "PATCH" : "POST",
-                {
-                  title: value.title,
-                  agent_ids: value.agent_ids,
-                  coordinator_id: value.coordinator_id,
-                },
-                value.id ? { "If-Match": String(value.revision) } : {},
-              );
+              const th = value.id
+                ? await updateThread(
+                    value.id,
+                    {
+                      title: value.title,
+                      agent_ids: value.agent_ids,
+                      coordinator_id: value.coordinator_id,
+                    },
+                    value.revision,
+                  )
+                : await createThread(workspaceID, {
+                    title: value.title,
+                    agent_ids: value.agent_ids,
+                    coordinator_id: value.coordinator_id,
+                  });
               if (value.id)
                 setView((current) =>
                   current?.thread.id === th.id
@@ -256,23 +264,17 @@ export function AppModals({
           saveSettings={saveSettings}
           agents={globalAgents}
           saveAgent={async (value) => {
-            const saved = await api<Agent>(
-              value.id ? `/api/v1/agents/${value.id}` : "/api/v1/agents",
-              value.id ? "PATCH" : "POST",
+            const saved = await saveGlobalAgent(
+              value.id,
               value,
-              value.id ? { "If-Match": String(value.revision) } : {},
+              value.revision,
             );
             await loadGlobalAgents();
             if (workspaceID) await loadMembers(workspaceID);
             return saved;
           }}
           deleteAgent={async (agent) => {
-            await api(
-              `/api/v1/agents/${agent.id}`,
-              "DELETE",
-              undefined,
-              { "If-Match": String(agent.revision) },
-            );
+            await deleteGlobalAgent(agent.id, agent.revision);
             // The profile is gone even if a follow-up refresh fails; keep the
             // delete confirmed and let the next navigation reload stale lists.
             await loadGlobalAgents().catch(() => {});
@@ -296,7 +298,7 @@ export function AppModals({
                 },
               };
             });
-            await api<Settings>("/api/v1/settings")
+            await getSettings()
               .then(setSettings)
               .catch(() => {});
           }}
@@ -371,11 +373,10 @@ export function AppModals({
           close={close}
           save={async (title) => {
             // The title-only update leaves members, coordinator and workflow untouched.
-            const saved = await api<Thread>(
-              `/api/v1/threads/${modal.thread.id}`,
-              "PATCH",
+            const saved = await updateThread(
+              modal.thread.id,
               { title },
-              { "If-Match": String(modal.thread.revision) },
+              modal.thread.revision,
             );
             setView((current) =>
               current?.thread.id === saved.id
@@ -393,7 +394,7 @@ export function AppModals({
           action={t("删除工作空间", "Delete Project")}
           close={close}
           confirm={async () => {
-            await api(`/api/v1/workspaces/${modal.workspace.id}`, "DELETE");
+            await deleteWorkspace(modal.workspace.id);
             close();
             const spaces = await loadSpaces();
             navigate(spaces[0]?.id ?? "");

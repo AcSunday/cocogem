@@ -107,7 +107,14 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await expect(
     membersDialog.getByRole("button", { name: "＋ 新成员" }),
   ).toHaveCount(0);
-  await expect(membersDialog.getByText(/全局档案请到设置/)).toBeVisible();
+  const tipTrigger = membersDialog.getByRole("button", {
+    name: "查看工作空间成员说明",
+  });
+  await tipTrigger.hover();
+  const memberTip = page.getByRole("tooltip");
+  await expect(memberTip).toContainText(/全局档案请前往「设置/);
+  await expect(memberTip).toContainText(/成员的工具与命令边界由「设置 → 权限」统一决定.*移出/);
+  await page.mouse.move(1, 1);
   // D04: no workspace tool grants or effective intersection in the member modal.
   await expect(membersDialog.getByText("本工作空间权限")).toHaveCount(0);
   await expect(membersDialog.getByText(/当前实际生效：/)).toHaveCount(0);
@@ -115,9 +122,6 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await expect(
     membersDialog.getByRole("button", { name: "保存本空间权限" }),
   ).toHaveCount(0);
-  await expect(
-    membersDialog.getByText(/成员的工具与命令边界由设置中的全局权限决定。移出/),
-  ).toBeVisible();
   await expect(membersDialog.getByLabel("在本工作空间启用")).toBeVisible();
   await page.getByRole("button", { name: "关闭窗口" }).click();
   await expect(memberInput).toHaveValue("成员入口草稿");
@@ -167,10 +171,9 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await membersDialog.getByRole("button", { name: "加入本工作空间" }).click();
   const joinRequest = (await joined).request();
   expect(joinRequest.headers()["if-match"]).toBeUndefined();
-  // A fresh link starts empty; the boundary comes from the global permission.
-  expect(joinRequest.postDataJSON()).toMatchObject({
+  // A fresh link carries only enablement; the boundary comes from the global permission.
+  expect(joinRequest.postDataJSON()).toEqual({
     enabled: true,
-    tools: null,
   });
   await expect(membersDialog.getByRole("status")).toContainText(
     "本空间成员设置已保存",

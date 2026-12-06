@@ -66,7 +66,7 @@ test("the permission page shows the two tiers and no runtime internals", async (
   expect(text).not.toContain("代次");
   expect(text).not.toContain("permission_epoch");
   // The plain consequence is stated instead.
-  expect(text).toContain("都会失效");
+  expect(text).toContain("会失效");
 });
 
 test("saving the permission from settings updates the composer and survives a reload", async ({
