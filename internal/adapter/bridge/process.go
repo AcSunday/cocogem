@@ -138,7 +138,11 @@ func RunProcess(ctx context.Context, cmd *exec.Cmd, gate *Bridge, live *Liveness
 			return err
 		}
 		if finishStdin != nil {
-			defer func() { _ = finishStdin() }()
+			defer func() {
+				if finishStdin != nil {
+					_ = finishStdin()
+				}
+			}()
 		}
 	}
 	joinCancel := watchCancel(ctx, func() { terminateProcess(cmd) })
@@ -169,10 +173,11 @@ func RunProcess(ctx context.Context, cmd *exec.Cmd, gate *Bridge, live *Liveness
 		streamErr = hooks.ParseStdout(stdout)
 	}
 	if finishStdin != nil {
-		if controlErr := finishStdin(); controlErr != nil && streamErr == nil {
+		finish := finishStdin
+		finishStdin = nil
+		if controlErr := finish(); controlErr != nil && streamErr == nil {
 			streamErr = controlErr
 		}
-		finishStdin = nil
 	}
 	if streamErr != nil {
 		terminateProcess(cmd)
