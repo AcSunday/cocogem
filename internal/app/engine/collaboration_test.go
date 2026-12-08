@@ -29,22 +29,20 @@ import (
 func TestCollaborationTools(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name       string
-		members    int
-		skillIDs   []string
-		hasHistory bool
-		wantNames  []string
+		name      string
+		members   int
+		skillIDs  []string
+		wantNames []string
 	}{
-		{name: "multi member collaboration", members: 3, wantNames: []string{"read_context", "list_sources", "read_skill", "handoff_task", "get_task"}},
-		{name: "multi member with history", members: 3, hasHistory: true, wantNames: []string{"read_context", "list_history", "list_sources", "read_skill", "handoff_task", "get_task"}},
-		{name: "two members", members: 2, wantNames: []string{"read_context", "list_sources", "read_skill", "handoff_task", "get_task"}},
-		{name: "single member", members: 1, wantNames: []string{"read_context", "list_sources", "read_skill"}},
-		{name: "skills disabled", members: 3, skillIDs: []string{}, wantNames: []string{"read_context", "list_sources", "handoff_task", "get_task"}},
+		{name: "multi member collaboration", members: 3, wantNames: []string{"read_context", "list_history", "list_sources", "read_skill", "handoff_task", "get_task"}},
+		{name: "two members", members: 2, wantNames: []string{"read_context", "list_history", "list_sources", "read_skill", "handoff_task", "get_task"}},
+		{name: "single member", members: 1, wantNames: []string{"read_context", "list_history", "list_sources", "read_skill"}},
+		{name: "skills disabled", members: 3, skillIDs: []string{}, wantNames: []string{"read_context", "list_history", "list_sources", "handoff_task", "get_task"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			run := domexec.Run{Agents: make([]domws.Agent, tt.members), Workspace: domws.Workspace{SkillIDs: tt.skillIDs}}
-			defs := collaborationTools(run, tt.hasHistory)
+			defs := collaborationTools(run)
 			names := []string{}
 			for _, def := range defs {
 				names = append(names, def.Name)
@@ -54,7 +52,7 @@ func TestCollaborationTools(t *testing.T) {
 			}
 		})
 	}
-	defs := collaborationTools(domexec.Run{Agents: make([]domws.Agent, 2)}, true)
+	defs := collaborationTools(domexec.Run{Agents: make([]domws.Agent, 2)})
 	for _, def := range defs {
 		t.Run("schema/"+def.Name, func(t *testing.T) {
 			t.Parallel()
@@ -87,6 +85,92 @@ func TestCollaborationTools(t *testing.T) {
 				t.Fatal("schema allowed unknown fields")
 			}
 		})
+	}
+}
+
+func TestListHistoryMountedConsistentlyAcrossTurn1AndTurn2(t *testing.T) {
+	t.Parallel()
+	e, run, step := collaborationFixture(t)
+	allowed := e.allowedTools(run, run.Agents[0], step)
+	toolNames := func(tools []contract.Tool) []string {
+		names := make([]string, 0, len(tools))
+		for _, tool := range tools {
+			names = append(names, tool.Name)
+		}
+		return names
+	}
+
+	var turn1Scope *readScope
+	if err := e.Store.Read(t.Context(), func(tx *store.Tx) error {
+		var err error
+		turn1Scope, err = buildReadScope(tx, run, step, nil, nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if turn1Scope.HasHistory() {
+		t.Fatal("turn 1 fixture unexpectedly has prior history")
+	}
+
+	turn1Req, err := e.buildRequest(t.Context(), run, step, run.Agents[0], allowed, "", contract.ConnectionInfo{}, contract.AdapterInfo{}, domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: step.ID}, Handoff{}, turn1Scope, nil, nil, nil, nil, domexec.Attempt{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listed, err := e.listHistory(t.Context(), run, step, turn1Scope, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("list_history on empty turn 1 scope failed: %v", err)
+	}
+	var emptyResp struct {
+		Messages      json.RawMessage `json:"messages"`
+		TotalMessages int             `json:"total_messages"`
+		HasMore       bool            `json:"has_more"`
+		NextCursor    string          `json:"next_cursor"`
+	}
+	if err := json.Unmarshal([]byte(listed), &emptyResp); err != nil {
+		t.Fatalf("list_history returned invalid JSON %q: %v", listed, err)
+	}
+	if string(emptyResp.Messages) != "[]" || emptyResp.TotalMessages != 0 || emptyResp.HasMore || emptyResp.NextCursor != "" {
+		t.Fatalf("list_history on empty turn 1 scope = %s, want empty page", listed)
+	}
+
+	priorCompletedRun(t, e.Store, run, []domconv.Message{
+		{ID: domid.NewID(), Role: "user", Content: "turn 1 question"},
+		{ID: domid.NewID(), Role: "assistant", AgentName: run.Agents[0].DisplayName, Content: "turn 1 reply"},
+	})
+	var all []domconv.Message
+	var turn2Scope *readScope
+	if err := e.Store.Read(t.Context(), func(tx *store.Tx) error {
+		var readErr error
+		if all, readErr = tx.MessagePreviews(run.ThreadID, 6000); readErr != nil {
+			return readErr
+		}
+		selected := recentHistory(all, run.ID, historyMessages, historyTokens)
+		ids := make([]string, 0, len(selected))
+		for _, m := range selected {
+			ids = append(ids, m.ID)
+		}
+		turn2Scope, readErr = buildReadScope(tx, run, step, ids, nil)
+		return readErr
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !turn2Scope.HasHistory() {
+		t.Fatal("turn 2 fixture missing prior history")
+	}
+
+	turn2Req, err := e.buildRequest(t.Context(), run, step, run.Agents[0], allowed, "", contract.ConnectionInfo{}, contract.AdapterInfo{}, domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: step.ID}, Handoff{}, turn2Scope, all, all, nil, nil, domexec.Attempt{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	turn1Tools := toolNames(turn1Req.Tools)
+	turn2Tools := toolNames(turn2Req.Tools)
+	if !slices.Contains(turn1Tools, "list_history") {
+		t.Errorf("turn 1 request tools omitted list_history: got %v", turn1Tools)
+	}
+	if !slices.Equal(turn1Tools, turn2Tools) {
+		t.Fatalf("turn 1 tools diverged from turn 2 tools:\n  turn1 = %v\n  turn2 = %v", turn1Tools, turn2Tools)
 	}
 }
 
@@ -164,7 +248,7 @@ func TestReadSkillUsesSnapshotAndRecordsReceipt(t *testing.T) {
 			if result, err := e.readSkill(t.Context(), copy, sender, json.RawMessage(`{"skill_id":"task-handoff"}`)); err == nil || result != "" {
 				t.Fatalf("disabled or stale skill returned %q, %v", result, err)
 			}
-			for _, def := range collaborationTools(copy, false) {
+			for _, def := range collaborationTools(copy) {
 				if def.Name == "read_skill" {
 					t.Fatal("read_skill advertised without readable skills")
 				}
@@ -857,7 +941,7 @@ func TestSubmitHandoffUnicodeLimitMatchesSchema(t *testing.T) {
 	e, run, sender := collaborationFixture(t)
 	in := handoffInput{RequestID: "unicode-task", TargetAgentID: run.Agents[1].ID, Task: strings.Repeat("猫", 2100), Role: "member"}
 	var def contract.Tool
-	for _, tool := range collaborationTools(run, false) {
+	for _, tool := range collaborationTools(run) {
 		if tool.Name == "handoff_task" {
 			def = tool
 		}
