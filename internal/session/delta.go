@@ -134,6 +134,11 @@ func collectDeltaMessages(tx *store.Tx, run domexec.Run, step domexec.Step, seen
 	return nil
 }
 
+const (
+	workContentBudget  = 24000
+	maxDeltaSourceRefs = 32
+)
+
 func collectDeltaWork(tx *store.Tx, run domexec.Run, seen map[string]bool, payload *DeltaPayload) error {
 	if run.ContextRef == "" {
 		return nil
@@ -157,17 +162,55 @@ func collectDeltaWork(tx *store.Tx, run domexec.Run, seen map[string]bool, paylo
 		return err
 	}
 	items := append(append([]domtask.ContextItem{}, manifest.Items...), appended...)
+	emitted := make(map[string]bool, len(items))
+	contentBudget := workContentBudget
+	emitNonSource := func(requiredOnly bool) {
+		for _, item := range items {
+			if item.Kind == "source" {
+				continue
+			}
+			if requiredOnly && !(item.Required || item.Kind == "task" || item.Kind == "work") {
+				continue
+			}
+			key := item.Ref + ":" + item.Digest
+			if seen[key] || emitted[key] {
+				continue
+			}
+			emitted[key] = true
+			entry := DeltaWork{Ref: item.Ref, Kind: item.Kind, Digest: item.Digest}
+			if run.TaskID != "" && contentBudget > 0 {
+				if content, err := appctx.ResolveItem(tx, manifest, task, item); err == nil {
+					short := appctx.ShortTaskResult(content)
+					if len(short) <= contentBudget {
+						entry.Content = short
+						contentBudget -= len(short)
+					}
+				}
+			}
+			payload.NewOrChangedWork = append(payload.NewOrChangedWork, entry)
+		}
+	}
+	emitNonSource(true)
+	emitNonSource(false)
+	sourceRefs := 0
 	for _, item := range items {
-		if seen[item.Ref+":"+item.Digest] {
+		if item.Kind != "source" {
 			continue
 		}
-		entry := DeltaWork{Ref: item.Ref, Kind: item.Kind, Digest: item.Digest}
-		if run.TaskID != "" {
-			if content, err := appctx.ResolveItem(tx, manifest, task, item); err == nil {
-				entry.Content = appctx.ShortTaskResult(content)
-			}
+		key := item.Ref + ":" + item.Digest
+		if seen[key] || seen[sourceExposureRef(item.Ref, item.Digest)] || emitted[key] {
+			continue
 		}
-		payload.NewOrChangedWork = append(payload.NewOrChangedWork, entry)
+		if sourceRefs >= maxDeltaSourceRefs {
+			break
+		}
+		emitted[key] = true
+		sourceRefs++
+		payload.NewOrChangedWork = append(payload.NewOrChangedWork, DeltaWork{
+			Ref:    item.Ref,
+			Kind:   item.Kind,
+			Digest: item.Digest,
+		})
 	}
 	return nil
 }

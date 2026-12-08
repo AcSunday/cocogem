@@ -2,10 +2,13 @@ package session_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -325,6 +328,425 @@ func TestMultiTurnResumeDeltaAndOverflowSeal(t *testing.T) {
 	}
 	if sess3.ID == sess2.ID || sess3.NativeSessionID != "" {
 		t.Fatalf("sealed session was reused: %+v", sess3)
+	}
+}
+
+func TestBuildDeltaSkipsAcknowledgedSourcesAndBoundsPayload(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	now := domid.Now()
+	ws := domws.Workspace{ID: "ws-bd", Name: "ws", Root: "/tmp/repo", Revision: 1}
+	th := domconv.Thread{ID: "th-bd", WorkspaceID: ws.ID, ContinuityScopeID: "scope-bd", Revision: 1, UpdatedAt: now}
+	task := domtask.Task{
+		ID: "task-bd", WorkspaceID: ws.ID, ThreadID: th.ID, ContinuityScopeID: th.ContinuityScopeID,
+		Title: "delta bounds", CurrentRevision: 1, OwnerMemberID: "dev", RootTaskID: "task-bd",
+		BudgetAccountID: "b-bd", CollaborationScopeID: "collab-bd", Status: "active",
+		EvaluationGeneration: 1, EvaluationStatus: "incomplete", CreatedAt: now, UpdatedAt: now,
+	}
+	rev := domtask.TaskRevision{TaskID: task.ID, Revision: 1, Goal: "verify delta bounds", Digest: "rev-bd", CreatedAt: now}
+	member := domws.Agent{ID: "dev", DisplayName: "Dev", Executor: "claude", Model: "claude-sonnet"}
+	adapter := session.AdapterMeta{
+		Adapter: "claude-stream-json", Program: "/bin/claude", Identity: "cli-v1", Version: "2.1.0",
+		Capabilities: []string{"session_resume_ack=supported"},
+	}
+	conn := session.ConnectionMeta{ResolvedModel: "claude-sonnet", Identity: "acct-1"}
+
+	exposedSource := domconv.Source{
+		ID:            "0000-source-exposed",
+		WorkspaceID:   ws.ID,
+		ThreadID:      th.ID,
+		RunID:         "run-bd-1",
+		Kind:          "native_file",
+		Title:         "already_seen.txt",
+		Content:       "ALREADY_EXPOSED_SOURCE_SECRET_" + strings.Repeat("e", 2000),
+		ContentDigest: domid.ContentDigestString("ALREADY_EXPOSED_SOURCE_SECRET_" + strings.Repeat("e", 2000)),
+		Visibility:    "task_chain",
+		CapturedAt:    now,
+	}
+
+	var run2 domexec.Run
+	var sess2 domexec.ExecutionSession
+	step2 := domexec.Step{ID: "step-bd-2", RunID: "run-bd-2", AgentID: member.ID, Role: "developer", Instruction: "turn 2", Status: "running"}
+
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.SaveWorkspace(ws); err != nil {
+			return err
+		}
+		if err := tx.SaveThread(th); err != nil {
+			return err
+		}
+		if err := tx.InsertTask(task); err != nil {
+			return err
+		}
+		if err := tx.InsertTaskRevision(rev); err != nil {
+			return err
+		}
+		m1, err := appctx.CompileTaskManifest(tx, task.ID, 1, 64000, now)
+		if err != nil {
+			return err
+		}
+		run1 := domexec.Run{
+			ID: "run-bd-1", WorkspaceID: ws.ID, ThreadID: th.ID, TaskID: task.ID, TaskRevision: 1,
+			Workspace: ws, ContextRef: m1.ID, PermissionEpoch: 1,
+			RequestedExecutionMode: domperm.ExecutionFullAccess, EffectiveExecutionMode: domperm.ExecutionFullAccess,
+			Status: "succeeded", CreatedAt: now,
+		}
+		if err := tx.InsertRun(run1, "idem-bd-1", "h-bd-1"); err != nil {
+			return err
+		}
+		step1 := domexec.Step{ID: "step-bd-1", RunID: run1.ID, AgentID: member.ID, Role: "developer", Instruction: "turn 1", Status: "succeeded"}
+		sess1, err := session.Prepare(tx, session.PrepareInput{
+			Run: run1, Step: step1, Member: member, Adapter: adapter, Connection: conn,
+		})
+		if err != nil {
+			return err
+		}
+		if err := tx.SaveSession(sess1); err != nil {
+			return err
+		}
+		if err := session.RecordAck(tx, domexec.Attempt{ID: "att-bd-1", ExecutionSessionRef: sess1.ID, SessionMode: "fresh"}, "native-bd-1"); err != nil {
+			return err
+		}
+
+		if err := tx.SaveSource(exposedSource); err != nil {
+			return err
+		}
+		loaded, err := tx.Session(sess1.ID)
+		if err != nil {
+			return err
+		}
+		exposedRef := "source_id:" + exposedSource.ID + ":" + exposedSource.ContentDigest
+		loaded.ExposedRefs = append(loaded.ExposedRefs, exposedRef)
+		slices.Sort(loaded.ExposedRefs)
+		loaded.ExposedRefs = slices.Compact(loaded.ExposedRefs)
+		loaded.ExposureDigest = domid.ContentDigestString(strings.Join(loaded.ExposedRefs, "\n"))
+		loaded.AcknowledgedExposedRefs = slices.Clone(loaded.ExposedRefs)
+		if err := tx.SaveSession(loaded); err != nil {
+			return err
+		}
+
+		for i := range 40 {
+			body := fmt.Sprintf("NEW_SOURCE_BODY_%02d_%s", i, strings.Repeat("s", 1800))
+			if err := tx.SaveSource(domconv.Source{
+				ID:            fmt.Sprintf("0000-new-source-%02d", i),
+				WorkspaceID:   ws.ID,
+				ThreadID:      th.ID,
+				RunID:         run1.ID,
+				Kind:          "native_file",
+				Title:         fmt.Sprintf("file-%02d.txt", i),
+				Content:       body,
+				ContentDigest: domid.ContentDigestString(body),
+				Visibility:    "task_chain",
+				CapturedAt:    now,
+			}); err != nil {
+				return err
+			}
+		}
+
+		for i := 1; i <= 5; i++ {
+			if err := tx.SaveDataset(domtask.DatasetManifest{
+				ID: fmt.Sprintf("ds-large-%d", i), WorkspaceID: ws.ID, TaskID: task.ID, Revision: 1,
+				SourceRefs: []string{}, Schema: fmt.Sprintf("LARGE_DATASET_SCHEMA_%d_%s", i, strings.Repeat("d", 5500)),
+				MissingRules: "none", Visibility: "project", CreatedAt: now,
+			}); err != nil {
+				return err
+			}
+		}
+		if err := tx.SaveDataset(domtask.DatasetManifest{
+			ID: "ds-small", WorkspaceID: ws.ID, TaskID: task.ID, Revision: 1,
+			SourceRefs: []string{}, Schema: "SMALL_DATASET_SCHEMA_INLINE",
+			MissingRules: "none", Visibility: "project", CreatedAt: now,
+		}); err != nil {
+			return err
+		}
+
+		if err := tx.SaveQuestion(domtask.Question{
+			ID:            "q-bd-1",
+			TaskID:        task.ID,
+			TaskRevision:  1,
+			BlockingScope: "task",
+			Body:          "WORK_UPDATE_REQUIRED_MARKER_" + strings.Repeat("w", 1500),
+			Options:       []string{"proceed", "stop"},
+			Status:        "open",
+			CreatedAt:     now,
+		}); err != nil {
+			return err
+		}
+
+		m2, err := appctx.CompileTaskManifest(tx, task.ID, 1, 64000, now)
+		if err != nil {
+			return err
+		}
+		m2WithDups := m2
+		m2WithDups.ID = domid.NewID()
+		for _, item := range m2.Items {
+			if item.Ref == "0000-new-source-00" || item.Ref == "dataset:ds-small@1" {
+				m2WithDups.Items = append(m2WithDups.Items, item)
+			}
+		}
+		if err := tx.SaveContextManifest(m2WithDups); err != nil {
+			return err
+		}
+		run2 = run1
+		run2.ID = "run-bd-2"
+		run2.ContextRef = m2WithDups.ID
+		run2.Input = domexec.RunInput{Message: "check turn 2 delta"}
+		if err := tx.InsertRun(run2, "idem-bd-2", "h-bd-2"); err != nil {
+			return err
+		}
+		sess2, err = session.Prepare(tx, session.PrepareInput{
+			Run: run2, Step: step2, Member: member, Adapter: adapter, Connection: conn,
+		})
+		if err != nil {
+			return err
+		}
+		return tx.SaveSession(sess2)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	deltaText, _, err := session.BuildDelta(t.Context(), db, run2, step2, domexec.Attempt{
+		ID: "att-bd-2", ExecutionSessionRef: sess2.ID, SessionMode: "resume",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rawJSON, ok := strings.Cut(deltaText, "\n")
+	if !ok {
+		t.Fatalf("BuildDelta output missing JSON payload line: %q", deltaText)
+	}
+	var payload session.DeltaPayload
+	if err := json.Unmarshal([]byte(rawJSON), &payload); err != nil {
+		t.Fatalf("unmarshal delta payload: %v", err)
+	}
+
+	if strings.Contains(deltaText, "ALREADY_EXPOSED_SOURCE_SECRET_") {
+		t.Errorf("delta inlined body of already-exposed source %s", exposedSource.ID)
+	}
+	if strings.Contains(deltaText, "NEW_SOURCE_BODY_") {
+		t.Errorf("delta inlined body of Kind=source item; sources must be ref-only")
+	}
+
+	firstSourceIdx := -1
+	lastNonSourceIdx := -1
+	workIdx := -1
+	firstDatasetIdx := -1
+	sourceCount := 0
+	totalNonSourceBytes := 0
+	seenWork := map[string]int{}
+	byRef := map[string]session.DeltaWork{}
+	for idx, item := range payload.NewOrChangedWork {
+		seenWork[item.Ref+":"+item.Digest]++
+		byRef[item.Ref] = item
+		if item.Ref == "work:task-bd@1" {
+			workIdx = idx
+		}
+		if strings.HasPrefix(item.Ref, "dataset:") && firstDatasetIdx == -1 {
+			firstDatasetIdx = idx
+		}
+		if item.Ref == exposedSource.ID {
+			t.Errorf("already-exposed source %q was re-emitted in NewOrChangedWork (prefix mismatch)", exposedSource.ID)
+		}
+		if item.Kind == "source" {
+			sourceCount++
+			if firstSourceIdx == -1 {
+				firstSourceIdx = idx
+			}
+			if item.Content != "" {
+				t.Errorf("source delta item %q carried non-empty Content (%d bytes), want empty", item.Ref, len(item.Content))
+			}
+			if item.Digest == "" {
+				t.Errorf("source delta item %q missing Digest", item.Ref)
+			}
+		} else {
+			lastNonSourceIdx = idx
+			totalNonSourceBytes += len(item.Content)
+		}
+	}
+	for key, count := range seenWork {
+		if count > 1 {
+			t.Errorf("duplicate NewOrChangedWork item %q emitted %d times", key, count)
+		}
+	}
+	if sourceCount != 32 {
+		t.Errorf("source delta ref count = %d, want 32 (capped from 40 unseen sources)", sourceCount)
+	}
+	if firstSourceIdx != -1 && lastNonSourceIdx > firstSourceIdx {
+		t.Errorf("non-source item at index %d appeared after source item at index %d; non-sources must precede sources", lastNonSourceIdx, firstSourceIdx)
+	}
+	workEntry, ok := byRef["work:task-bd@1"]
+	if !ok {
+		t.Errorf("required work item %q was dropped from NewOrChangedWork", "work:task-bd@1")
+	} else {
+		if workEntry.Digest == "" {
+			t.Errorf("required work item %q missing Digest", "work:task-bd@1")
+		}
+		if workIdx == -1 || (firstDatasetIdx != -1 && workIdx > firstDatasetIdx) {
+			t.Errorf("required work item work:task-bd@1 at index %d appeared after first dataset item at index %d", workIdx, firstDatasetIdx)
+		}
+		if !strings.Contains(workEntry.Content, "WORK_UPDATE_REQUIRED_MARKER_") {
+			t.Errorf("required work item work:task-bd@1 Content = %d bytes (%q), want inline content containing WORK_UPDATE_REQUIRED_MARKER_", len(workEntry.Content), workEntry.Content)
+		}
+	}
+	for _, wantRef := range []string{
+		"dataset:ds-large-1@1", "dataset:ds-large-2@1", "dataset:ds-large-3@1",
+		"dataset:ds-large-4@1", "dataset:ds-large-5@1", "dataset:ds-small@1",
+	} {
+		entry, ok := byRef[wantRef]
+		if !ok {
+			t.Errorf("non-source item %q was dropped from NewOrChangedWork", wantRef)
+			continue
+		}
+		if entry.Digest == "" {
+			t.Errorf("non-source item %q missing Digest", wantRef)
+		}
+	}
+	if !strings.Contains(byRef["dataset:ds-large-1@1"].Content, "LARGE_DATASET_SCHEMA_1_") {
+		t.Errorf("dataset:ds-large-1@1 content was not inlined: %q", byRef["dataset:ds-large-1@1"].Content)
+	}
+	if !strings.Contains(byRef["dataset:ds-small@1"].Content, "SMALL_DATASET_SCHEMA_INLINE") {
+		t.Errorf("dataset:ds-small@1 content was not inlined: %q", byRef["dataset:ds-small@1"].Content)
+	}
+	if totalNonSourceBytes > 24000 {
+		t.Errorf("total non-source Content bytes = %d, exceeds budget 24000", totalNonSourceBytes)
+	}
+	if byRef["dataset:ds-large-5@1"].Content != "" {
+		t.Errorf("dataset:ds-large-5@1 Content = %d bytes, want 0 once 24000-byte budget is exhausted (pointer must stay)", len(byRef["dataset:ds-large-5@1"].Content))
+	}
+}
+
+func TestAcknowledgeExposedRefs(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	now := domid.Now()
+	ws := domws.Workspace{ID: "ws-ack", Name: "ws", Root: "/tmp/repo", Revision: 1}
+	th := domconv.Thread{ID: "th-ack", WorkspaceID: ws.ID, ContinuityScopeID: "scope-ack", Revision: 1, UpdatedAt: now}
+	initialRefs := []string{"task:t1@1:d1"}
+	expandedRefs := []string{"source_id:src-mid:d2", "task:t1@1:d1"}
+	expandedDigest := domid.ContentDigestString(strings.Join(expandedRefs, "\n"))
+
+	makeSess := func(id, status, ack string, acked []string) domexec.ExecutionSession {
+		return domexec.ExecutionSession{
+			ID:                      id,
+			ThreadID:                th.ID,
+			ContinuityScopeID:       th.ContinuityScopeID,
+			MemberID:                "dev",
+			Role:                    "developer",
+			WorkRoot:                ws.Root,
+			Fingerprint:             "fp-" + id,
+			ContextEpoch:            1,
+			VisibilityEpoch:         1,
+			ExposedRefs:             slices.Clone(expandedRefs),
+			AcknowledgedExposedRefs: slices.Clone(acked),
+			ExposureDigest:          expandedDigest,
+			Adapter:                 "claude-stream-json",
+			NativeSessionID:         "native-" + id,
+			Status:                  status,
+			Acknowledgement:         ack,
+			CreatedAt:               now,
+			UpdatedAt:               "2020-01-01T00:00:00Z",
+		}
+	}
+
+	sessions := []domexec.ExecutionSession{
+		makeSess("sess-fresh-ack", "active", "fresh_acknowledged", initialRefs),
+		makeSess("sess-resume-ack", "active", "resume_acknowledged", initialRefs),
+		makeSess("sess-already-synced", "active", "fresh_acknowledged", expandedRefs),
+		makeSess("sess-awaiting", "active", "awaiting_runner_ack", nil),
+		makeSess("sess-sealed", "sealed", "sealed", initialRefs),
+		makeSess("sess-fresh-only", "fresh_only", "fresh_started_resume_unsupported", nil),
+		makeSess("sess-revoked", "revoked", "fresh_acknowledged", initialRefs),
+		makeSess("sess-quarantined", "quarantined", "fresh_acknowledged", initialRefs),
+	}
+
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.SaveWorkspace(ws); err != nil {
+			return err
+		}
+		if err := tx.SaveThread(th); err != nil {
+			return err
+		}
+		for _, s := range sessions {
+			if err := tx.SaveSession(s); err != nil {
+				return err
+			}
+		}
+		if err := session.AcknowledgeExposedRefs(tx, ""); err != nil {
+			t.Errorf("AcknowledgeExposedRefs(empty) error = %v", err)
+		}
+		if err := session.AcknowledgeExposedRefs(tx, "missing-session"); err != nil {
+			t.Errorf("AcknowledgeExposedRefs(missing) error = %v", err)
+		}
+		for _, s := range sessions {
+			if err := session.AcknowledgeExposedRefs(tx, s.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		for _, id := range []string{"sess-fresh-ack", "sess-resume-ack"} {
+			got, err := tx.Session(id)
+			if err != nil {
+				return err
+			}
+			if !slices.Equal(got.AcknowledgedExposedRefs, expandedRefs) {
+				t.Errorf("%s AcknowledgedExposedRefs = %v, want %v", id, got.AcknowledgedExposedRefs, expandedRefs)
+			}
+			if !slices.Equal(got.ExposedRefs, expandedRefs) {
+				t.Errorf("%s ExposedRefs mutated = %v, want %v", id, got.ExposedRefs, expandedRefs)
+			}
+			if got.ExposureDigest != expandedDigest {
+				t.Errorf("%s ExposureDigest mutated = %q, want %q", id, got.ExposureDigest, expandedDigest)
+			}
+			if got.UpdatedAt == "2020-01-01T00:00:00Z" {
+				t.Errorf("%s UpdatedAt was not refreshed on promotion", id)
+			}
+		}
+
+		synced, err := tx.Session("sess-already-synced")
+		if err != nil {
+			return err
+		}
+		if synced.UpdatedAt != "2020-01-01T00:00:00Z" {
+			t.Errorf("sess-already-synced UpdatedAt = %q, want unchanged no-op without write", synced.UpdatedAt)
+		}
+
+		for _, tc := range []struct {
+			id   string
+			want []string
+		}{
+			{id: "sess-awaiting", want: nil},
+			{id: "sess-sealed", want: initialRefs},
+			{id: "sess-fresh-only", want: nil},
+			{id: "sess-revoked", want: initialRefs},
+			{id: "sess-quarantined", want: initialRefs},
+		} {
+			got, err := tx.Session(tc.id)
+			if err != nil {
+				return err
+			}
+			if !slices.Equal(got.AcknowledgedExposedRefs, tc.want) {
+				t.Errorf("%s unexpectedly promoted AcknowledgedExposedRefs = %v, want %v", tc.id, got.AcknowledgedExposedRefs, tc.want)
+			}
+			if got.UpdatedAt != "2020-01-01T00:00:00Z" {
+				t.Errorf("%s UpdatedAt = %q, want unchanged no-op", tc.id, got.UpdatedAt)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

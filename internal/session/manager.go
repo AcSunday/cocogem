@@ -66,7 +66,7 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 		if err != nil {
 			return domexec.ExecutionSession{}, err
 		}
-		exposed = append(exposed, "source_id:"+source.ID+":"+digest)
+		exposed = append(exposed, sourceExposureRef(source.ID, digest))
 	}
 	// Record committed thread messages already visible at this boundary so
 	// subsequent resumed turns send only truly new messages (true delta).
@@ -259,6 +259,35 @@ func RecordAck(tx *store.Tx, attempt domexec.Attempt, nativeSessionID string) er
 	if sess.Status == "active" {
 		sess.AcknowledgedExposedRefs = slices.Clone(sess.ExposedRefs)
 	}
+	sess.UpdatedAt = domid.Now()
+	return tx.SaveSession(sess)
+}
+
+func sourceExposureRef(id, digest string) string {
+	return "source_id:" + id + ":" + digest
+}
+
+// AcknowledgeExposedRefs promotes mid-turn ExposedRefs into
+// AcknowledgedExposedRefs on an active acknowledged session without mutating
+// ExposedRefs or ExposureDigest.
+func AcknowledgeExposedRefs(tx *store.Tx, sessionID string) error {
+	if sessionID == "" {
+		return nil
+	}
+	sess, err := tx.Session(sessionID)
+	if err == store.ErrNotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if sess.Status != "active" || (sess.Acknowledgement != "fresh_acknowledged" && sess.Acknowledgement != "resume_acknowledged") {
+		return nil
+	}
+	if slices.Equal(sess.AcknowledgedExposedRefs, sess.ExposedRefs) {
+		return nil
+	}
+	sess.AcknowledgedExposedRefs = slices.Clone(sess.ExposedRefs)
 	sess.UpdatedAt = domid.Now()
 	return tx.SaveSession(sess)
 }

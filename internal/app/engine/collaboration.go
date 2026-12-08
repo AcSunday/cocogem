@@ -50,7 +50,7 @@ type handoffInput struct {
 	ContextRefs   []string `json:"context_refs,omitempty"`
 }
 
-func collaborationTools(run domexec.Run, hasHistory bool) []contract.Tool {
+func collaborationTools(run domexec.Run) []contract.Tool {
 	object := func(props map[string]any, required ...string) map[string]any {
 		if required == nil {
 			required = []string{}
@@ -69,13 +69,11 @@ func collaborationTools(run domexec.Run, hasHistory bool) []contract.Tool {
 		"cursor":    text(2000),
 		"max_bytes": map[string]any{"type": "integer", "minimum": 1, "maximum": 8192},
 	}, "kind", "id")})
-	if hasHistory {
-		out = append(out, contract.Tool{Name: "list_history", Description: "Browse or search older committed messages and delivered artifact references from this conversation's frozen read scope (newest first or paged via next_cursor). Returns bounded metadata and short previews only; call read_context with an exact message_id or artifact id@version to inspect full content.", Schema: object(map[string]any{
-			"cursor": text(512),
-			"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
-			"query":  text(200),
-		})})
-	}
+	out = append(out, contract.Tool{Name: "list_history", Description: "Browse or search older committed messages and delivered artifact references from this conversation's frozen read scope (newest first or paged via next_cursor). Returns bounded metadata and short previews only; call read_context with an exact message_id or artifact id@version to inspect full content.", Schema: object(map[string]any{
+		"cursor": text(512),
+		"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
+		"query":  text(200),
+	})})
 	out = append(out, contract.Tool{Name: "list_sources", Description: "List bounded metadata and server-assigned IDs for sources visible to this step, including native CLI observations captured during this attempt. Bodies are not returned; page an exact capture with read_source. Native web output is an observation, not a raw page; native search/Grep/Glob results are leads.", Schema: object(map[string]any{"cursor": text(512)})})
 	if len(enabledSkills(run)) > 0 {
 		out = append(out, contract.Tool{Name: "read_skill", Description: "Read an enabled shared skill or its reference file. Read the relevant skill before collaboration; use only runtime roster IDs.", Schema: object(map[string]any{"skill_id": text(64), "resource": text(200)}, "skill_id")})
