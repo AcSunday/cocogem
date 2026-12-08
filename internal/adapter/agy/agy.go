@@ -55,7 +55,11 @@ func agyConnectionSettings() (map[string]any, error) {
 		filepath.Join(home, ".gemini", "antigravity"),
 	} {
 		if info, statErr := os.Stat(path); statErr == nil {
-			authSources = append(authSources, fmt.Sprintf("%s:%d", filepath.Base(path), info.ModTime().Unix()))
+			kind := "file"
+			if info.IsDir() {
+				kind = "dir"
+			}
+			authSources = append(authSources, kind+":"+filepath.Base(path))
 		}
 	}
 	if len(configFiles) == 0 && len(authSources) == 0 {
