@@ -51,6 +51,10 @@ func updateNativeSession(tx *store.Tx, attempt domexec.Attempt, nativeSessionID 
 	return session.RecordAck(tx, attempt, nativeSessionID)
 }
 
+func acknowledgeExecutionSessionExposure(tx *store.Tx, sessionID string) error {
+	return session.AcknowledgeExposedRefs(tx, sessionID)
+}
+
 func sealExecutionSession(tx *store.Tx, sessionID string) error {
 	return session.Seal(tx, sessionID)
 }

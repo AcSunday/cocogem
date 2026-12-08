@@ -260,6 +260,11 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 		if err := tx.SaveAttempt(attempt); err != nil {
 			return err
 		}
+		if attempt.Status == "succeeded" && attempt.ExecutionSessionRef != "" {
+			if err := acknowledgeExecutionSessionExposure(tx, attempt.ExecutionSessionRef); err != nil {
+				return err
+			}
+		}
 		if err := tx.SaveMessage(message); err != nil {
 			return err
 		}
