@@ -39,9 +39,14 @@ type Tool struct {
 
 // Request contains no credentials and is immutable during an API call.
 type Request struct {
-	Executor  string    `json:"-"`
-	Model     string    `json:"model"`
-	System    string    `json:"system"`
+	Executor string `json:"-"`
+	Model    string `json:"model"`
+	System   string `json:"system"`
+	// StepTail holds per-step dynamic directives (step scope, instruction,
+	// delivery/review/research requirements, and UTC clock) kept out of the
+	// static System layer so native CLI system-prompt snapshots and KV caches
+	// remain stable across turns.
+	StepTail  string    `json:"-"`
 	Messages  []Message `json:"messages"`
 	Tools     []Tool    `json:"tools,omitempty"`
 	MaxTokens int       `json:"max_tokens"`
@@ -90,6 +95,20 @@ type Request struct {
 	// adapters must fail closed for every operation that is not already
 	// enforced by a proven OS boundary.
 	AuthorizeNative func(context.Context, NativePermissionRequest) (NativePermissionDecision, error) `json:"-"`
+}
+
+// ExceedsInputBudget reports whether encodedMessages plus the static System
+// prompt and any incremental resume StepTail exceed InputTokenBudget.
+func (r Request) ExceedsInputBudget(encodedMessages []byte) (int, bool) {
+	budget := InputTokenBudget(r.ContextSize)
+	if budget <= 0 {
+		return 0, false
+	}
+	tailTokens := 0
+	if r.SessionMode == "resume" {
+		tailTokens = EstimateTokens(r.StepTail)
+	}
+	return budget, EstimateTokens(string(encodedMessages))+EstimateTokens(r.System)+tailTokens > budget
 }
 
 // NativePermissionRequest is one native tool call that has not produced its

@@ -120,15 +120,16 @@ func (d Model) Complete(ctx context.Context, r contract.Request, emit func(strin
 		}
 		return false
 	}
+	promptContext := r.System + "\n" + r.StepTail
 	role := "responder"
-	if m := fixtureRole.FindStringSubmatch(r.System); m != nil {
+	if m := fixtureRole.FindStringSubmatch(promptContext); m != nil {
 		role = m[1]
 	}
 	voice := fixtureVoice(r.System)
 	// A step bound to a local project reads the file first; a research step reads
 	// one bundled source. The kernel has no preset workflow, so the fixture keys
 	// off the capability the host actually granted this step.
-	code := allowed("read_file") && strings.Contains(r.System, "bound project")
+	code := allowed("read_file") && strings.Contains(promptContext, "bound project")
 	if code && !used["read_file"] {
 		input := map[string]any{"path": "README.md"}
 		if role == "reviewer" || role == "critic" || role == "qa" {
@@ -148,9 +149,9 @@ func (d Model) Complete(ctx context.Context, r contract.Request, emit func(strin
 		}
 		return tool("fetch_url", map[string]any{"url": url}), nil
 	}
-	publisher := !strings.Contains(r.System, "(read-only step)")
+	publisher := !r.ReadOnly && !strings.Contains(promptContext, "(read-only step)")
 	if allowed("publish_artifact") && !used["publish_artifact"] && publisher {
-		return tool("publish_artifact", fixtureArtifact(r.System, code, sourceIDs)), nil
+		return tool("publish_artifact", fixtureArtifact(promptContext, code, sourceIDs)), nil
 	}
 	replies := fixtureReplies[role]
 	if len(replies) == 0 {

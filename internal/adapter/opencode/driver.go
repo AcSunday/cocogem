@@ -119,7 +119,10 @@ func (d Driver) Run(ctx context.Context, request contract.Request, execute contr
 	if err := sess.Gate.Emit("native_adapter", map[string]any{"executor": adapter.ID, "version": adapter.Version, "program": adapter.Program, "identity": adapter.Identity, "adapter": adapter.Adapter, "isolation": adapter.Isolation, "native_tools": nativeNames}); err != nil {
 		return err
 	}
-	cwdDir := sess.WorkDir
+	cwdDir, cwdErr := bridge.ResolveCommandCWD(request.WorkspaceRoot, request.WorkingDirectory, sess.Gate.TrustedNative())
+	if cwdErr != nil {
+		return cwdErr
+	}
 	if (request.ExecutionMode == "workspace_autonomous" || request.ExecutionMode == "full_access") && request.AuthorizeNative != nil && (sess.Sandbox != nil || request.ExecutionMode == "full_access") {
 		approver := bridge.NewNativeApprover(sess.Gate, sess.Live, request, adapter.ID, sess.Sandbox)
 		approver.SetDangerousPaths(sess.DangerousPaths)
@@ -173,15 +176,12 @@ func (d Driver) Run(ctx context.Context, request contract.Request, execute contr
 	}
 	cmd := sess.Command("opencode", args...)
 	cmd.Dir = cwdDir
-	if sess.Gate.TrustedNative() && request.WorkspaceRoot == "" && request.WorkingDirectory != "" {
-		cmd.Dir = request.WorkingDirectory
-	}
 	var baseEnv []string
 	if launch != nil {
 		baseEnv = launch.Env
 	}
 	bridge.ApplyCommonEnv(cmd, request, bridge.MergeEnv(env, opts.ExtraEnv), baseEnv, sess.EffectiveProxy, opts.SkipCheck)
-	inputText := bridge.BuildInputText(request, sess.PromptJSON, sess.Gate.TrustedNative(), nativeNames)
+	inputText := bridge.BuildInputText(request, sess.PromptJSON, sess.Gate.TrustedNative(), nativeNames, true)
 	cmd.Stdin = strings.NewReader(inputText)
 	processErr := d.streamOpenCode(sess.Ctx, cmd, sess.Gate, sess.Live)
 	return sess.Finish(processErr)

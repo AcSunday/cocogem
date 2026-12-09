@@ -151,5 +151,6 @@ func preparePiNative(request contract.Request, workdir string, gate *bridge.Brid
 	if plan.Model != "" {
 		args = append(args, "--model", plan.Model, "--thinking", plan.Thinking)
 	}
+	args = append(args, piAppendSystemArgs(request.System)...)
 	return args, piScopedEnv(dir), nil
 }

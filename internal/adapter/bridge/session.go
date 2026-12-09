@@ -53,7 +53,7 @@ func StartSession(ctx context.Context, req contract.Request, execFn contract.Exe
 	if err != nil {
 		return nil, contract.NewFailure(contract.FailureHostInputLimit, "required context could not be encoded for the native CLI")
 	}
-	if budget := contract.InputTokenBudget(req.ContextSize); budget > 0 && contract.EstimateTokens(string(prompt))+contract.EstimateTokens(req.System) > budget {
+	if budget, exceeded := req.ExceedsInputBudget(prompt); exceeded {
 		return nil, contract.NewFailure(contract.FailureHostInputLimit, "required context exceeds the %d-token host input budget", budget)
 	}
 	managed := managedNativeSession(req)
@@ -298,20 +298,44 @@ func WriteMCPConfig(dir string, gate *Bridge) (string, error) {
 	return configPath, nil
 }
 
-// BuildInputText formats the uniform system + instruction + user-evidence prompt
-// passed on stdin (or control channel) to native CLIs.
-func BuildInputText(req contract.Request, promptJSON []byte, trustedNative bool, nativeNames []string) string {
+// BuildInputText formats the turn input passed on stdin (or control channel) to
+// native CLIs. When nativeSystemChannel is true, req.System is already carried
+// by the CLI's native system-instruction channel and is never duplicated into
+// the user message; resumed turns send only incremental directives and the
+// session_delta/v1 payload so prior KV caches stay intact.
+func BuildInputText(req contract.Request, promptJSON []byte, trustedNative bool, nativeNames []string, nativeSystemChannel bool) string {
+	var parts []string
+	if !nativeSystemChannel && strings.TrimSpace(req.System) != "" {
+		parts = append(parts, strings.TrimSpace(req.System))
+	}
+	resuming := req.SessionMode == "resume"
+	if resuming && nativeSystemChannel {
+		if trustedNative && req.WorkingDirectory != "" {
+			parts = append(parts, "Task working directory: "+req.WorkingDirectory+".")
+		}
+		if tail := strings.TrimSpace(req.StepTail); tail != "" {
+			parts = append(parts, tail)
+		}
+		parts = append(parts, "User messages and upstream evidence:\n"+string(promptJSON))
+		return strings.Join(parts, "\n\n")
+	}
 	instruction := "Only use the tool set explicitly supplied for this step. Complete the assigned step, then finish."
 	if trustedNative {
-		instruction = "Native file, image and command tools are enabled for this authorized task. Preserve input files and put final outputs in the task working directory. Use the Cocogem tools for member handoff and final file delivery. "
+		instruction = "Native file, image and command tools are enabled for this authorized task. Preserve input files and put final outputs in the task working directory. Use the Cocogem tools for member handoff and final file delivery."
 	}
 	if trustedNative && req.WorkingDirectory != "" {
-		instruction += " Task working directory: " + req.WorkingDirectory + ". The CLI may start from a private runtime directory; native commands must explicitly select the task directory or use absolute output paths. "
+		instruction += " Task working directory: " + req.WorkingDirectory + ". The CLI may start from a private runtime directory; native commands must explicitly select the task directory or use absolute output paths."
 	}
 	if len(nativeNames) != 0 {
 		instruction = "Prefer the supplied native tools for their granted operations (" + strings.Join(nativeNames, ", ") + "); the CLI executes them under its own permissions. If a native tool fails or returns no usable content, report the exact error, then use the corresponding platform MCP fallback when available. Native search results are leads, and native web output is a CLI-processed observation, not a raw page. " + instruction
 	}
-	return req.System + "\n\n" + instruction + " User messages and upstream evidence:\n" + string(promptJSON)
+	if resuming {
+		if tail := strings.TrimSpace(req.StepTail); tail != "" {
+			instruction += "\n\n" + tail
+		}
+	}
+	parts = append(parts, instruction+" User messages and upstream evidence:\n"+string(promptJSON))
+	return strings.Join(parts, "\n\n")
 }
 
 // ApplyCommonEnv adds IO exchange env vars, effective proxy env, custom env

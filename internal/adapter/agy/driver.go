@@ -57,7 +57,11 @@ func StepSettings(base map[string]any, probeURL string) map[string]any {
 
 // Prepare exposes agy CLI argument generation for tests.
 func Prepare(req contract.Request, configDir string, gate *bridge.Bridge, broker *bridge.GateBroker, base map[string]any, probeURL string) ([]string, error) {
-	return prepareAgy(req, configDir, gate, broker, base, probeURL)
+	rulesDir, err := ensureAgyRulesDir(req.System)
+	if err != nil {
+		return nil, err
+	}
+	return prepareAgy(req, configDir, rulesDir, gate, broker, base, probeURL)
 }
 
 // StartupFailure exposes startup-failure classification for tests.
@@ -98,12 +102,12 @@ func (Driver) Run(ctx context.Context, request contract.Request, execute contrac
 	if len(files) != 0 && !fullAccess && bridge.ConfigInsideRoot(request.WorkspaceRoot, sess.ConfigDir) {
 		files, degraded = nil, true
 	}
-	cwdDir := filepath.Join(sess.WorkDir, "cwd")
-	baseRoot := request.WorkspaceRoot
-	if baseRoot == "" && sess.Gate.TrustedNative() {
-		baseRoot = request.WorkingDirectory
-	}
-	if len(files) != 0 && baseRoot != "" {
+	var cwdDir string
+	if len(files) != 0 && (request.WorkspaceRoot != "" || (sess.Gate.TrustedNative() && request.WorkingDirectory != "")) {
+		baseRoot, cwdErr := bridge.ResolveCommandCWD(request.WorkspaceRoot, request.WorkingDirectory, sess.Gate.TrustedNative())
+		if cwdErr != nil {
+			return cwdErr
+		}
 		absolute, absErr := filepath.Abs(baseRoot)
 		if absErr != nil {
 			return errors.New("workspace root is unavailable for native file tools")
@@ -113,8 +117,12 @@ func (Driver) Run(ctx context.Context, request contract.Request, execute contrac
 			return errors.New("workspace root is unavailable for native file tools")
 		}
 		cwdDir = absolute
-	} else if err := os.MkdirAll(cwdDir, 0700); err != nil {
-		return errors.New("create isolated CLI working directory")
+	} else {
+		emptyDir, emptyErr := bridge.EmptyCWD()
+		if emptyErr != nil {
+			return errors.New("prepare fixed read-only empty CLI working directory")
+		}
+		cwdDir = emptyDir
 	}
 	nativeNames := bridge.NativeToolNames(files, web)
 	sess.Gate.SetNative(nativeNames)
@@ -194,7 +202,23 @@ func (Driver) Run(ctx context.Context, request contract.Request, execute contrac
 	policy := newAgyGatePolicy(files, web, allowedRoots, mcpSchemaDir, request.ReadOnly, fullAccess)
 	mountAgyGateHandlers(agyBroker, policy)
 
-	args, err := prepareAgy(request, sess.ConfigDir, sess.Gate, agyBroker, baseSettings, opts.ProbeURL)
+	rulesDir, rulesErr := ensureAgyRulesDir(request.System)
+	if rulesErr != nil {
+		return rulesErr
+	}
+	agyConfigDir := sess.ConfigDir
+	if !opts.SkipCheck && bridge.ManagedNativeSession(request) {
+		stableDir, cleanupConfig, cfgErr := acquireAgySessionConfigDir(request.SessionKey)
+		if cfgErr != nil {
+			return cfgErr
+		}
+		defer cleanupConfig()
+		// Never place ephemeral MCP bearer tokens inside a non-full-access workspace root.
+		if fullAccess || !bridge.ConfigInsideRoot(request.WorkspaceRoot, stableDir) {
+			agyConfigDir = stableDir
+		}
+	}
+	args, err := prepareAgy(request, agyConfigDir, rulesDir, sess.Gate, agyBroker, baseSettings, opts.ProbeURL)
 	if err != nil {
 		return err
 	}
@@ -210,7 +234,7 @@ func (Driver) Run(ctx context.Context, request contract.Request, execute contrac
 		cmd.Dir = request.WorkingDirectory
 	}
 	bridge.ApplyCommonEnv(cmd, request, env, nil, sess.EffectiveProxy, opts.SkipCheck)
-	inputText := bridge.BuildInputText(request, sess.PromptJSON, sess.Gate.TrustedNative(), nativeNames)
+	inputText := bridge.BuildInputText(request, sess.PromptJSON, sess.Gate.TrustedNative(), nativeNames, rulesDir != "")
 	agyPayload, payloadErr := agyStdinPayload(inputText)
 	if payloadErr != nil {
 		return payloadErr

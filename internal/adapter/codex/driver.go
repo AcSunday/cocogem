@@ -121,7 +121,7 @@ func (d Driver) Run(ctx context.Context, request contract.Request, execute contr
 				return err
 			}
 		}
-		codexProfile = newCodexProfileName()
+		codexProfile = newCodexProfileName(request.SessionKey)
 		if codexProfile == "" {
 			codexAppServer = false
 			request.NativeTools = withoutNativeFileEffectTools(request.NativeTools)
@@ -170,13 +170,17 @@ func (d Driver) Run(ctx context.Context, request contract.Request, execute contr
 	if err := sess.Gate.Emit("native_adapter", map[string]any{"executor": adapter.ID, "version": adapter.Version, "program": adapter.Program, "identity": adapter.Identity, "adapter": adapter.Adapter, "isolation": adapter.Isolation, "native_tools": nativeNames}); err != nil {
 		return err
 	}
+	cwdDir, cwdErr := bridge.ResolveCommandCWD(request.WorkspaceRoot, request.WorkingDirectory, sess.Gate.TrustedNative())
+	if cwdErr != nil {
+		return cwdErr
+	}
 	var approver *bridge.NativeApprover
 	if codexAppServer {
 		approver = bridge.NewNativeApprover(sess.Gate, sess.Live, request, adapter.ID, nil)
 		approver.SetDangerousPaths(dangerous)
 		sess.Gate.SetApprover(approver)
 		sess.Gate.SetNativeBoundary(true)
-		sess.Gate.SetCWD(request.WorkspaceRoot)
+		sess.Gate.SetCWD(cwdDir)
 		sess.Gate.SetNativeFullAccess(request.ExecutionMode == "full_access")
 	}
 	sess.Live.Start()
@@ -207,14 +211,9 @@ func (d Driver) Run(ctx context.Context, request contract.Request, execute contr
 	env = bridge.MergeEnv(env, opts.ExtraEnv)
 
 	cmd := sess.Command("codex", args...)
-	cmd.Dir = sess.WorkDir
-	if codexAppServer {
-		cmd.Dir = request.WorkspaceRoot
-	} else if sess.Gate.TrustedNative() && request.WorkspaceRoot == "" && request.WorkingDirectory != "" {
-		cmd.Dir = request.WorkingDirectory
-	}
+	cmd.Dir = cwdDir
 	bridge.ApplyCommonEnv(cmd, request, env, nil, sess.EffectiveProxy, opts.SkipCheck)
-	inputText := bridge.BuildInputText(request, sess.PromptJSON, sess.Gate.TrustedNative(), nativeNames)
+	inputText := bridge.BuildInputText(request, sess.PromptJSON, sess.Gate.TrustedNative(), nativeNames, true)
 
 	var processErr error
 	if codexAppServer {

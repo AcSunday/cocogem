@@ -137,19 +137,34 @@ func preparePi(request contract.Request, workdir string, gate *bridge.Bridge, pr
 	if gate.TrustedNative() && !request.ReadOnly {
 		args = args[:len(args)-1]
 		names = append(names, "read", "bash", "edit", "write", "grep", "find", "ls")
-	} else if request.ReadOnly {
-		args = args[:len(args)-1]
-		names = append(names, "read", "grep", "find", "ls")
 	}
 	if plan.Model != "" {
 		args = append(args, "--model", plan.Model, "--thinking", plan.Thinking)
 	}
+	args = append(args, piAppendSystemArgs(request.System)...)
 	if len(names) == 0 {
 		args = append(args, "--no-tools")
 	} else {
 		args = append(args, "--tools", strings.Join(names, ","))
 	}
 	return args, piScopedEnv(dir), nil
+}
+
+// piAppendSystemArgs routes static Layer-1 system instructions through Pi's
+// native --append-system-prompt flag. Pi treats an argument matching an
+// existing file path as a file to read, so any colliding single-line string is
+// prefixed with a newline to force inline text interpretation.
+func piAppendSystemArgs(system string) []string {
+	trimmed := strings.TrimSpace(system)
+	if trimmed == "" {
+		return nil
+	}
+	if !strings.Contains(trimmed, "\n") {
+		if _, err := os.Stat(trimmed); err == nil {
+			trimmed = "\n" + trimmed
+		}
+	}
+	return []string{"--append-system-prompt", trimmed}
 }
 
 func writePiMCP(dir string, gate *bridge.Bridge) error {
