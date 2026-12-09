@@ -1,10 +1,13 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Markdown, type MentionMember } from "./Markdown";
-import type { Source } from "../../api/client";
+import type { Artifact, Source } from "../../api/client";
+import { setLanguage } from "../../lib/i18n";
 
 afterEach(() => {
   cleanup();
+  setLanguage("zh-CN");
+  localStorage.clear();
   vi.restoreAllMocks();
 });
 const rect = (top: number, left: number, width: number, height: number) =>
@@ -429,4 +432,241 @@ it("parses file links, inline code paths, and local markdown images without brea
   fireEvent.click(img.closest("button")!);
   expect(openedImages).toHaveLength(1);
   expect(openedImages[0]?.title).toBe("验收截图");
+});
+
+const UUID_SRC_CODE = "550e8400-e29b-41d4-a716-446655440101";
+const UUID_SRC_IMG = "550e8400-e29b-41d4-a716-446655440102";
+const UUID_ART = "660e8400-e29b-41d4-a716-446655440201";
+const UUID_MEMBER = "770e8400-e29b-41d4-a716-446655440301";
+const UUID_MSG = "880e8400-e29b-41d4-a716-446655440401";
+const UUID_STEP = "990e8400-e29b-41d4-a716-446655440501";
+const UUID_UNKNOWN = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+const KNOWN_SHA256 =
+  "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+const GIT_SHA_40 = "deadbeef1234567890abcdef1234567890abcdef";
+
+const uuidSource: Source = {
+  id: UUID_SRC_CODE,
+  workspace_id: "ws-1",
+  thread_id: "th-1",
+  run_id: "run-1",
+  kind: "file",
+  title: "web/src/components/ui/Markdown.tsx",
+  url: "",
+  path: "web/src/components/ui/Markdown.tsx",
+  start_line: 10,
+  end_line: 40,
+  sha256: KNOWN_SHA256,
+  content: "",
+  truncated: false,
+  captured_at: "2026-12-01T00:00:00Z",
+};
+
+const uuidImageSource: Source = {
+  ...uuidSource,
+  id: UUID_SRC_IMG,
+  kind: "image",
+  title: "首页视觉预览",
+  path: "/repo/captures/home_preview.png",
+  sha256: "",
+  media_type: "image/png",
+};
+
+const uuidArtifact: Artifact = {
+  id: UUID_ART,
+  version: 2,
+  revision: 1,
+  thread_id: "th-1",
+  run_id: "run-1",
+  step_id: UUID_STEP,
+  type: "research_report",
+  title: "前端可读引用设计",
+  body: "报告正文",
+  findings: [],
+  source_ids: [UUID_SRC_CODE],
+  limitations: [],
+  feedback: "unreviewed",
+  feedback_at: "",
+  created_at: "2026-12-01T00:00:00Z",
+};
+
+const uuidMember: MentionMember = {
+  id: UUID_MEMBER,
+  handle: "ragdoll",
+  display_name: "布偶猫",
+  role_description: "研究资料并核对证据。",
+  avatar,
+};
+
+it("renders known UUIDs and SHA-256 hashes as readable interactive chips with full tooltip metadata", () => {
+  const onOpenSource = vi.fn();
+  const onOpenArtifact = vi.fn();
+
+  const { container } = render(
+    <Markdown
+      sources={[uuidSource]}
+      artifacts={[uuidArtifact]}
+      members={[uuidMember]}
+      messages={[{ id: UUID_MSG, agent_name: "布偶猫", role: "assistant" }]}
+      steps={[{ id: UUID_STEP, agent_name: "布偶猫", role: "reviewer" }]}
+      onOpenSource={onOpenSource}
+      onOpenArtifact={onOpenArtifact}
+      text={[
+        `依据 source_id=${UUID_SRC_CODE}（摘要 \`${KNOWN_SHA256}\`，以及 sha256: \`a1b2c3d4\`）和 \`${UUID_ART}@v2\`，`,
+        `由 agent_id=${UUID_MEMBER} 在 task_id=${UUID_STEP} 复核了 message_id=${UUID_MSG}。`,
+      ].join("")}
+    />,
+  );
+
+  const sourceButtons = screen.getAllByRole("button", { name: "Markdown.tsx" });
+  expect(sourceButtons).toHaveLength(3);
+  for (const button of sourceButtons) {
+    expect(button).toHaveAttribute("title", expect.stringContaining(UUID_SRC_CODE));
+    expect(button).toHaveAttribute("title", expect.stringContaining(KNOWN_SHA256));
+  }
+  fireEvent.click(sourceButtons[0]);
+  expect(onOpenSource).toHaveBeenCalledWith(UUID_SRC_CODE);
+
+  const artifactButton = screen.getByRole("button", {
+    name: "前端可读引用设计 · v2",
+  });
+  expect(artifactButton).toHaveAttribute(
+    "title",
+    expect.stringContaining(`${UUID_ART}@2`),
+  );
+  fireEvent.click(artifactButton);
+  expect(onOpenArtifact).toHaveBeenCalledWith(uuidArtifact);
+
+  const mention = screen.getByText("@布偶猫");
+  fireEvent.focus(mention);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("研究资料并核对证据。");
+
+  const stepChip = screen.getByText("布偶猫 · 复核");
+  expect(stepChip.tagName).toBe("SPAN");
+  expect(stepChip).toHaveAttribute("title", expect.stringContaining(UUID_STEP));
+
+  const msgChip = screen.getByText("布偶猫的回复");
+  expect(msgChip.tagName).toBe("SPAN");
+  expect(msgChip).toHaveAttribute("title", expect.stringContaining(UUID_MSG));
+
+  expect(container.textContent).not.toContain("source_id=");
+  expect(container.textContent).not.toContain("sha256:");
+  expect(container.textContent).not.toContain("agent_id=");
+  expect(container.textContent).not.toContain("task_id=");
+  expect(container.textContent).not.toContain("message_id=");
+  expect(container.textContent).not.toContain(UUID_SRC_CODE);
+  expect(container.textContent).not.toContain(KNOWN_SHA256);
+
+  act(() => setLanguage("en"));
+  expect(screen.getByText("布偶猫 · Review")).toBeVisible();
+  expect(screen.getByText("布偶猫's reply")).toBeVisible();
+});
+
+it("keeps fenced code blocks, indented code blocks, markdown links, unknown IDs, and git commits untouched", () => {
+  const { container } = render(
+    <Markdown
+      sources={[uuidSource]}
+      members={[uuidMember]}
+      onOpenSource={vi.fn()}
+      text={[
+        `普通未知 ${UUID_UNKNOWN} 与提交 ${GIT_SHA_40} 和链接 [查看 ${UUID_SRC_CODE}](https://example.com/${UUID_SRC_CODE}) 与 [\`${UUID_SRC_CODE}\`](https://example.com/code)。`,
+        "",
+        "```",
+        `source_id=${UUID_SRC_CODE}`,
+        KNOWN_SHA256,
+        "```",
+        "",
+        `    ${UUID_SRC_CODE}`,
+      ].join("\n")}
+    />,
+  );
+
+  expect(screen.queryByRole("button", { name: "Markdown.tsx" })).toBeNull();
+  expect(container.textContent).toContain(UUID_UNKNOWN);
+  expect(container.textContent).toContain(GIT_SHA_40);
+
+  const links = screen.getAllByRole("link");
+  expect(links).toHaveLength(2);
+  expect(links[0]).toHaveAttribute("href", `https://example.com/${UUID_SRC_CODE}`);
+  expect(links[1]).toHaveAttribute("href", "https://example.com/code");
+  expect(links[1].querySelector("button")).toBeNull();
+
+  const codeBlocks = [...container.querySelectorAll("pre code")];
+  expect(codeBlocks).toHaveLength(2);
+  expect(codeBlocks[0]).toHaveTextContent(UUID_SRC_CODE);
+  expect(codeBlocks[0]).toHaveTextContent(KNOWN_SHA256);
+  expect(codeBlocks[1]).toHaveTextContent(UUID_SRC_CODE);
+});
+
+it("lifts image UUID thumbnails while replacing the raw UUID in prose with a clickable image chip", () => {
+  const onOpenImage = vi.fn();
+  const onOpenSource = vi.fn();
+
+  const { container } = render(
+    <Markdown
+      threadID="th-1"
+      sources={[uuidImageSource]}
+      visualSources={[uuidImageSource]}
+      onOpenImage={onOpenImage}
+      onOpenSource={onOpenSource}
+      text={`预览截图 source_id=\`${UUID_SRC_IMG}\` 已对齐。`}
+    />,
+  );
+
+  const paragraph = container.querySelector("p");
+  expect(paragraph).not.toBeNull();
+  expect(paragraph?.textContent).not.toContain(UUID_SRC_IMG);
+  expect(paragraph?.textContent).not.toContain("source_id=");
+
+  const chip = screen.getByRole("button", { name: "home_preview.png" });
+  expect(chip).toHaveAttribute("title", expect.stringContaining(UUID_SRC_IMG));
+  fireEvent.click(chip);
+  expect(onOpenImage).toHaveBeenCalledTimes(1);
+  expect(onOpenImage.mock.calls[0]?.[0]?.sourceId).toBe(UUID_SRC_IMG);
+  expect(onOpenSource).not.toHaveBeenCalled();
+
+  const gallery = paragraph?.nextElementSibling;
+  expect(gallery?.tagName).toBe("DIV");
+  const img = gallery?.querySelector("img");
+  expect(img).toHaveAttribute(
+    "src",
+    `/api/v1/sources/${UUID_SRC_IMG}/original?inline=1`,
+  );
+});
+
+it("falls back to onOpenFile or static span when source/artifact handlers are omitted, and respects resolveInternalRefs=false", () => {
+  const onOpenFile = vi.fn();
+  const { rerender } = render(
+    <Markdown
+      sources={[uuidSource]}
+      artifacts={[uuidArtifact]}
+      onOpenFile={onOpenFile}
+      text={`参考 ${UUID_SRC_CODE} 与 ${UUID_ART}`}
+    />,
+  );
+
+  const fileFallbackBtn = screen.getByRole("button", { name: "Markdown.tsx" });
+  fireEvent.click(fileFallbackBtn);
+  expect(onOpenFile).toHaveBeenCalledWith({
+    path: "web/src/components/ui/Markdown.tsx",
+    startLine: 10,
+    endLine: 40,
+    label: "Markdown.tsx",
+  });
+
+  const staticArtifact = screen.getByText("前端可读引用设计 · v2");
+  expect(staticArtifact.tagName).toBe("SPAN");
+
+  rerender(
+    <Markdown
+      sources={[uuidSource]}
+      members={[uuidMember]}
+      resolveInternalRefs={false}
+      text={`请 @ragdoll 核对 ${UUID_SRC_CODE} 和 ${UUID_MEMBER}`}
+    />,
+  );
+  expect(screen.getByText("@ragdoll")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Markdown.tsx" })).toBeNull();
+  expect(screen.getByText(new RegExp(UUID_SRC_CODE))).toBeVisible();
+  expect(screen.getByText(new RegExp(UUID_MEMBER))).toBeVisible();
 });

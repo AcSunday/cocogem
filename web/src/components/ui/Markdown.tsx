@@ -1,10 +1,16 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { Parent, Root, RootContent, Text } from "mdast";
+import type { Link, Parent, Root, RootContent, Text } from "mdast";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { Source } from "../../api/client";
+import {
+  sourceOriginalImageURL,
+  type Artifact,
+  type Message,
+  type Source,
+  type Step,
+} from "../../api/client";
 import {
   findPlainTextImageMatches,
   isImageMediaOrPath,
@@ -15,7 +21,14 @@ import {
   type FileRef,
   type ImagePreview,
 } from "../../lib/fileRefs";
-import { t } from "../../lib/i18n";
+import {
+  createInternalRefIndex,
+  extractTrailingRefPrefix,
+  type InternalRefIndex,
+  type InternalRefMember,
+  type ResolvedInternalRef,
+} from "../../lib/internalRefs";
+import { t, useLanguage } from "../../lib/i18n";
 import { Avatar } from "./Avatar";
 import { scoped } from "../../styles/classes";
 import controls from "../../styles/controls.module.css";
@@ -23,17 +36,11 @@ import controls from "../../styles/controls.module.css";
 const cx = scoped(controls);
 
 /** Only the fields a rendered mention needs, so run snapshots and profiles both fit. */
-export type MentionMember = {
-  id: string;
-  handle: string;
-  display_name: string;
-  aliases?: string[] | null;
-  role_description?: string;
-  avatar?: string;
-};
+export type MentionMember = InternalRefMember;
 
 const MENTION_PREFIX = "#cocogem-mention-";
 const FILE_PREFIX = "#cocogem-file-";
+const REF_PREFIX = "#cocogem-ref-";
 const CARD_GAP = 6;
 const VIEW_MARGIN = 8;
 const SKIP_PARENTS = new Set([
@@ -114,25 +121,53 @@ function splitText(
   return pieces;
 }
 
+function makeRefLink(ref: ResolvedInternalRef): Link {
+  return {
+    type: "link",
+    url: `${REF_PREFIX}${encodeURIComponent(ref.raw)}`,
+    children: [{ type: "text", value: ref.label }],
+  };
+}
+
 function pushTextWithFileRefs(
   value: string,
   enableFileLinks: boolean,
   out: RootContent[],
 ) {
   if (!enableFileLinks) {
-    out.push({ type: "text", value } as Text);
+    out.push({ type: "text", value });
     return;
   }
   for (const segment of splitTextFileRefs(value)) {
     if (segment.kind === "text") {
-      out.push({ type: "text", value: segment.value } as Text);
+      out.push({ type: "text", value: segment.value });
       continue;
     }
-    out.push({
+    const fileLink: Link = {
       type: "link",
       url: `${FILE_PREFIX}${encodeURIComponent(segment.value)}`,
       children: [{ type: "text", value: segment.value }],
-    } as unknown as RootContent);
+    };
+    out.push(fileLink);
+  }
+}
+
+function pushTextWithRefsAndFileLinks(
+  value: string,
+  enableFileLinks: boolean,
+  refIndex: InternalRefIndex,
+  out: RootContent[],
+) {
+  if (!refIndex.hasEntries) {
+    pushTextWithFileRefs(value, enableFileLinks, out);
+    return;
+  }
+  for (const segment of refIndex.splitText(value)) {
+    if (segment.kind === "text") {
+      pushTextWithFileRefs(segment.value, enableFileLinks, out);
+      continue;
+    }
+    out.push(makeRefLink(segment.ref));
   }
 }
 
@@ -141,30 +176,68 @@ function rewrite(
   matcher: RegExp | null,
   byName: Map<string, Entry>,
   enableFileLinks: boolean,
+  refIndex: InternalRefIndex,
 ) {
   const children: RootContent[] = [];
   for (const child of parent.children as RootContent[]) {
     if (child.type === "text") {
       if (!matcher) {
-        pushTextWithFileRefs(child.value, enableFileLinks, children);
+        pushTextWithRefsAndFileLinks(
+          child.value,
+          enableFileLinks,
+          refIndex,
+          children,
+        );
         continue;
       }
       for (const piece of splitText(child.value, matcher, byName)) {
         if ("text" in piece) {
-          pushTextWithFileRefs(piece.text, enableFileLinks, children);
+          pushTextWithRefsAndFileLinks(
+            piece.text,
+            enableFileLinks,
+            refIndex,
+            children,
+          );
           continue;
         }
         const id = encodeURIComponent(piece.mention.agent.id);
-        children.push({
+        const mentionLink: Link = {
           type: "link",
           url: `${MENTION_PREFIX}${id}`,
           children: [{ type: "text", value: piece.label }],
-        } as unknown as RootContent);
+        };
+        children.push(mentionLink);
       }
       continue;
     }
+    if (child.type === "inlineCode" && refIndex.hasEntries) {
+      const prev = children[children.length - 1];
+      if (prev && prev.type === "text") {
+        const trailing = extractTrailingRefPrefix(prev.value);
+        if (trailing) {
+          const combined = refIndex.resolveToken(
+            `${trailing.prefix}${child.value}`,
+          );
+          if (combined) {
+            if (trailing.head) {
+              const nextText: Text = { type: "text", value: trailing.head };
+              children[children.length - 1] = nextText;
+            } else {
+              children.pop();
+            }
+            children.push(makeRefLink(combined));
+            continue;
+          }
+        }
+      }
+      const resolved = refIndex.resolveToken(child.value);
+      if (resolved) {
+        children.push(makeRefLink(resolved));
+        continue;
+      }
+    }
     if (!SKIP_PARENTS.has(child.type) && "children" in child)
-      rewrite(child as Parent, matcher, byName, enableFileLinks);
+      rewrite(child as Parent, matcher, byName, enableFileLinks, refIndex);
     children.push(child);
   }
   parent.children = children as Parent["children"];
@@ -383,18 +456,36 @@ export function Markdown({
   threadID,
   sources,
   visualSources,
+  artifacts,
+  messages,
+  steps,
+  resolveInternalRefs = true,
+  highlightMentions = true,
   onOpenFile,
   onOpenImage,
+  onOpenSource,
+  onOpenArtifact,
 }: {
   text: string;
   members?: MentionMember[];
   threadID?: string;
   sources?: Source[];
   visualSources?: Source[];
+  artifacts?: Artifact[];
+  messages?: Pick<Message, "id" | "agent_name" | "role">[];
+  steps?: Pick<Step, "id" | "agent_name" | "role">[];
+  resolveInternalRefs?: boolean;
+  highlightMentions?: boolean;
   onOpenFile?: (ref: FileRef) => void;
   onOpenImage?: (preview: ImagePreview) => void;
+  onOpenSource?: (id: string) => void;
+  onOpenArtifact?: (artifact: Artifact) => void;
 }) {
-  const entries = useMemo(() => entriesFor(members), [members]);
+  const [language] = useLanguage();
+  const entries = useMemo(
+    () => (highlightMentions ? entriesFor(members) : []),
+    [highlightMentions, members],
+  );
   const matcher = useMemo(() => matcherFor(entries), [entries]);
   const byName = useMemo(
     () => new Map(entries.map((entry) => [entry.name.toLowerCase(), entry])),
@@ -404,20 +495,163 @@ export function Markdown({
     () => new Map(members.map((member) => [member.id, member])),
     [members],
   );
+  const refIndex = useMemo(
+    () =>
+      resolveInternalRefs
+        ? createInternalRefIndex({
+            sources,
+            artifacts,
+            members,
+            messages,
+            steps,
+          })
+        : createInternalRefIndex({}),
+    [
+      resolveInternalRefs,
+      sources,
+      artifacts,
+      members,
+      messages,
+      steps,
+      language,
+    ],
+  );
   const enableFileLinks = Boolean(onOpenFile);
   const enableImageInline = Boolean(onOpenImage && sources?.length);
+  const enableInternalRefs = refIndex.hasEntries;
   const plugin = useMemo(
     () => () => (tree: Root) => {
-      if (!matcher && !enableFileLinks && !enableImageInline) return;
+      if (
+        !matcher &&
+        !enableFileLinks &&
+        !enableImageInline &&
+        !enableInternalRefs
+      )
+        return;
       if (enableImageInline && sources?.length) {
         liftBlockImages(tree, sources, visualSources);
       }
-      if (matcher || enableFileLinks) {
-        rewrite(tree, matcher ?? null, byName, enableFileLinks);
+      if (matcher || enableFileLinks || enableInternalRefs) {
+        rewrite(tree, matcher ?? null, byName, enableFileLinks, refIndex);
       }
     },
-    [matcher, byName, enableFileLinks, enableImageInline, sources, visualSources],
+    [
+      matcher,
+      byName,
+      enableFileLinks,
+      enableImageInline,
+      enableInternalRefs,
+      refIndex,
+      sources,
+      visualSources,
+    ],
   );
+  const renderInternalRef = (resolved: ResolvedInternalRef) => {
+    switch (resolved.kind) {
+      case "member":
+        return <Mention agent={resolved.member}>{resolved.label}</Mention>;
+      case "source": {
+        const isImage = isImageMediaOrPath(
+          resolved.source.media_type ||
+            resolved.source.path ||
+            resolved.source.title,
+          resolved.source.kind,
+        );
+        if (isImage && onOpenImage) {
+          const imgUrl = sourceOriginalImageURL(resolved.source.id);
+          const preview: ImagePreview = {
+            src: imgUrl,
+            title:
+              resolved.source.title || resolved.source.path || resolved.label,
+            downloadUrl: imgUrl,
+            sourceId: resolved.source.id,
+            path: resolved.source.path || undefined,
+          };
+          return (
+            <button
+              type="button"
+              className={cx("inline-ref-chip")}
+              title={resolved.title}
+              onClick={() => onOpenImage(preview)}
+            >
+              {resolved.label}
+            </button>
+          );
+        }
+        if (onOpenSource) {
+          return (
+            <button
+              type="button"
+              className={cx("inline-ref-chip")}
+              title={resolved.title}
+              onClick={() => onOpenSource(resolved.source.id)}
+            >
+              {resolved.label}
+            </button>
+          );
+        }
+        if (onOpenFile && resolved.source.path) {
+          const tab: FileRef["tab"] =
+            resolved.source.kind === "diff" ? "diff" : undefined;
+          const fileRef: FileRef = {
+            path: resolved.source.path,
+            ...(resolved.source.start_line > 0
+              ? { startLine: resolved.source.start_line }
+              : {}),
+            ...(resolved.source.end_line > 0
+              ? { endLine: resolved.source.end_line }
+              : {}),
+            ...(tab ? { tab } : {}),
+            label: resolved.label,
+          };
+          return (
+            <button
+              type="button"
+              className={cx("inline-ref-chip")}
+              title={resolved.title}
+              onClick={() => onOpenFile(fileRef)}
+            >
+              {resolved.label}
+            </button>
+          );
+        }
+        return (
+          <span className={cx("inline-ref-chip")} title={resolved.title}>
+            {resolved.label}
+          </span>
+        );
+      }
+      case "artifact":
+        if (onOpenArtifact) {
+          return (
+            <button
+              type="button"
+              className={cx("inline-ref-chip")}
+              title={resolved.title}
+              onClick={() => onOpenArtifact(resolved.artifact)}
+            >
+              {resolved.label}
+            </button>
+          );
+        }
+        return (
+          <span className={cx("inline-ref-chip")} title={resolved.title}>
+            {resolved.label}
+          </span>
+        );
+      case "message":
+      case "step":
+        return (
+          <span className={cx("inline-ref-chip")} title={resolved.title}>
+            {resolved.label}
+          </span>
+        );
+      default: {
+        const _exhaustive: never = resolved;
+        return _exhaustive;
+      }
+    }
+  };
   const components: Components = {
     a: ({ href, title, children }) => {
       // Generated mention links carry our private fragment; ordinary links,
@@ -431,6 +665,16 @@ export function Markdown({
         }
         const agent = byId.get(id);
         if (agent) return <Mention agent={agent}>{children}</Mention>;
+      }
+      if (href?.startsWith(REF_PREFIX) && refIndex.hasEntries) {
+        let raw: string;
+        try {
+          raw = decodeURIComponent(href.slice(REF_PREFIX.length));
+        } catch {
+          raw = href.slice(REF_PREFIX.length);
+        }
+        const resolved = refIndex.resolveToken(raw);
+        if (resolved) return renderInternalRef(resolved);
       }
       if (href?.startsWith(FILE_PREFIX) && onOpenFile) {
         let raw: string;

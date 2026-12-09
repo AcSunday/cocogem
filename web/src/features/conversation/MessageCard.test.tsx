@@ -2,7 +2,13 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { MessageCard, rememberCursor } from "./MessageCard";
-import type { Message, MessageContentPage, Source } from "../../api/client";
+import type {
+  Artifact,
+  Message,
+  MessageContentPage,
+  Source,
+  Step,
+} from "../../api/client";
 
 afterEach(() => {
   cleanup();
@@ -697,4 +703,100 @@ it("renders corner audience badges for private, sealed blind, and unsealed blind
     />,
   );
   expect(screen.getByTestId("audience-badge")).toHaveTextContent("盲研已解封");
+});
+
+it("hydrates known internal refs in assistant replies but leaves user messages untouched", async () => {
+  const user = userEvent.setup();
+  const srcID = "550e8400-e29b-41d4-a716-446655440601";
+  const artID = "660e8400-e29b-41d4-a716-446655440602";
+  const memberID = "770e8400-e29b-41d4-a716-446655440603";
+  const stepID = "990e8400-e29b-41d4-a716-446655440604";
+  const src: Source = {
+    id: srcID,
+    workspace_id: "ws",
+    thread_id: "thread",
+    run_id: "run",
+    kind: "file",
+    title: "src/index.ts",
+    url: "",
+    path: "src/index.ts",
+    start_line: 1,
+    end_line: 20,
+    sha256: "",
+    content: "",
+    truncated: false,
+    captured_at: "2026-12-01T00:00:00Z",
+  };
+  const art: Artifact = {
+    id: artID,
+    version: 3,
+    revision: 1,
+    thread_id: "thread",
+    run_id: "run",
+    step_id: stepID,
+    type: "note",
+    title: "设计纪要",
+    body: "内容",
+    findings: [],
+    source_ids: [srcID],
+    limitations: [],
+    feedback: "unreviewed",
+    feedback_at: "",
+    created_at: "2026-12-01T00:00:00Z",
+  };
+  const member = {
+    id: memberID,
+    handle: "ragdoll",
+    display_name: "布偶猫",
+  };
+  const step: Pick<Step, "id" | "agent_name" | "role"> = {
+    id: stepID,
+    agent_name: "布偶猫",
+    role: "reviewer",
+  };
+  const onOpenSource = vi.fn();
+  const onOpenArtifact = vi.fn();
+
+  const { rerender } = render(
+    <MessageCard
+      message={message({
+        content: `依据 source_id=${srcID}、${artID}@v3 与 task_id=${stepID}。`,
+        content_truncated: false,
+      })}
+      members={[member]}
+      sources={[src]}
+      artifacts={[art]}
+      steps={[step]}
+      onOpenSource={onOpenSource}
+      onOpenArtifact={onOpenArtifact}
+    />,
+  );
+
+  await user.click(screen.getByRole("button", { name: "index.ts" }));
+  expect(onOpenSource).toHaveBeenCalledWith(srcID);
+  await user.click(screen.getByRole("button", { name: "设计纪要 · v3" }));
+  expect(onOpenArtifact).toHaveBeenCalledWith(art);
+  expect(screen.getByText("布偶猫 · 复核")).toBeVisible();
+
+  rerender(
+    <MessageCard
+      message={message({
+        role: "user",
+        agent_name: "你",
+        content: `请 @ragdoll 检查 ${srcID} 和 ${memberID}`,
+        content_truncated: false,
+      })}
+      members={[member]}
+      sources={[src]}
+      artifacts={[art]}
+      steps={[step]}
+      onOpenSource={onOpenSource}
+      onOpenArtifact={onOpenArtifact}
+    />,
+  );
+
+  expect(screen.getByText("@ragdoll")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "index.ts" })).toBeNull();
+  expect(screen.getByText(new RegExp(srcID))).toBeVisible();
+  expect(screen.getByText(new RegExp(memberID))).toBeVisible();
 });

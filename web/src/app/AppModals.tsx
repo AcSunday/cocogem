@@ -324,6 +324,8 @@ export function AppModals({
         <ArtifactReader
           artifact={artifact}
           sources={view?.sources ?? []}
+          members={agents}
+          messages={view?.messages.items}
           close={close}
           onFeedback={(value) => void saveFeedback(value)}
           onReference={() => {

@@ -16,6 +16,7 @@ import (
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/session"
 
@@ -646,5 +647,198 @@ func TestTier2StaticSystemAndDynamicTailOrder(t *testing.T) {
 	}
 	if d1 == d2 || d1 == d3 {
 		t.Fatalf("inputPlanDigest failed to distinguish instruction or read_only change: d1=%s d2=%s d3=%s", d1, d2, d3)
+	}
+}
+
+func TestRequestGuidanceSeparatesToolIDsFromUserProse(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	baseRun := seedPublicationRun(t, s, "responder")
+	priorRunID := domid.NewID()
+	priorMsg := domconv.Message{
+		ID:        domid.NewID(),
+		ThreadID:  baseRun.ThreadID,
+		RunID:     priorRunID,
+		Role:      "user",
+		Content:   "检查输出规范",
+		Status:    "completed",
+		CreatedAt: domid.Now(),
+	}
+	priorReply := domconv.Message{
+		ID:        domid.NewID(),
+		ThreadID:  baseRun.ThreadID,
+		RunID:     priorRunID,
+		AgentID:   baseRun.Agents[0].ID,
+		AgentName: baseRun.Agents[0].DisplayName,
+		Role:      "assistant",
+		Content:   "已完成初步核验",
+		Status:    "completed",
+		CreatedAt: domid.Now(),
+	}
+	scope := &appctx.ReadScope{
+		Messages: map[string]appctx.ScopedMessage{
+			priorMsg.ID:   {Digest: domid.ContentDigestString(priorMsg.Content)},
+			priorReply.ID: {Digest: domid.ContentDigestString(priorReply.Content)},
+		},
+	}
+	history := []domconv.Message{priorMsg, priorReply}
+	projectRoot := t.TempDir()
+
+	cases := []struct {
+		name         string
+		executor     string
+		scope        string
+		root         string
+		mode         string
+		readOnly     bool
+		allowed      []string
+		required     string
+		wantInTail   []string
+		checkPublish bool
+	}{
+		{
+			name:         "project verification with native guidance",
+			executor:     "claude",
+			scope:        "given_sources",
+			root:         projectRoot,
+			mode:         domperm.ExecutionWorkspaceAutonomous,
+			allowed:      []string{"read_file", "write_file", "run_test", "publish_artifact"},
+			wantInTail:   []string{"structured tool arguments (source_ids, context_refs)", "human-readable file paths and test commands", "without raw UUIDs or SHA-256 digests", "In user-facing Markdown prose"},
+			checkPublish: true,
+		},
+		{
+			name:       "full access project verification",
+			executor:   "claude",
+			scope:      "given_sources",
+			root:       projectRoot,
+			mode:       domperm.ExecutionFullAccess,
+			readOnly:   true,
+			allowed:    []string{"read_file"},
+			wantInTail: []string{"report actual commands, file paths and observed results", "without raw internal UUIDs or SHA-256 digests in user-facing prose"},
+		},
+		{
+			name:         "web_discovery with native web",
+			executor:     "claude",
+			scope:        "web_discovery",
+			allowed:      []string{"web_search", "fetch_url", "publish_artifact"},
+			wantInTail:   []string{"list_sources", "structured tool arguments (source_ids, context_refs)", "cite source titles or URLs without raw UUIDs or SHA-256 digests"},
+			checkPublish: true,
+		},
+		{
+			name:         "web_discovery with mcp web",
+			executor:     "pi",
+			scope:        "web_discovery",
+			allowed:      []string{"web_search", "fetch_url", "publish_artifact"},
+			wantInTail:   []string{"call web_search first", "structured tool arguments (source_ids, context_refs)", "cite source titles or URLs without raw UUIDs or SHA-256 digests"},
+			checkPublish: true,
+		},
+		{
+			name:         "auto with native web",
+			executor:     "claude",
+			scope:        "auto",
+			allowed:      []string{"web_search", "fetch_url", "publish_artifact"},
+			wantInTail:   []string{"native web tools first", "structured tool arguments (source_ids, context_refs)", "cite source titles, URLs or file paths", "without raw UUIDs or SHA-256 digests"},
+			checkPublish: true,
+		},
+		{
+			name:         "auto with mcp web",
+			executor:     "pi",
+			scope:        "auto",
+			allowed:      []string{"web_search", "fetch_url", "publish_artifact"},
+			wantInTail:   []string{"read relevant originals with fetch_url", "structured tool arguments (source_ids, context_refs)", "cite source titles, URLs or file paths", "without raw UUIDs or SHA-256 digests"},
+			checkPublish: true,
+		},
+		{
+			name:         "required artifact publication",
+			executor:     "pi",
+			scope:        "given_sources",
+			allowed:      []string{"read_source", "publish_artifact"},
+			required:     "research_report",
+			wantInTail:   []string{"publish_artifact exactly once with type=research_report", "source_ids tool arguments", "Markdown body and finding details readable", "instead of raw UUIDs or SHA-256 digests"},
+			checkPublish: true,
+		},
+	}
+
+	e := Engine{Store: s, Web: optionalSearchWeb{enabled: true}}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			run := baseRun
+			run.Input.ResearchScope = tc.scope
+			run.Workspace.Root = tc.root
+			run.EffectiveExecutionMode = tc.mode
+			member := run.Agents[0]
+			member.Executor = tc.executor
+			step := domexec.Step{
+				ID:          domid.NewID(),
+				RunID:       run.ID,
+				AgentID:     member.ID,
+				AgentName:   member.DisplayName,
+				Role:        "responder",
+				Instruction: "按要求完成核验",
+				ReadOnly:    tc.readOnly,
+				ContextRefs: []string{priorMsg.ID},
+				Status:      "running",
+			}
+			req, err := e.buildRequest(
+				t.Context(), run, step, member, tc.allowed, tc.required,
+				contract.ConnectionInfo{}, contract.AdapterInfo{ID: tc.executor},
+				domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: step.ID},
+				Handoff{ContextRefs: []string{priorMsg.ID}, Messages: []domconv.Message{priorMsg}},
+				scope, history, history, nil, nil, domexec.Attempt{},
+			)
+			if err != nil {
+				t.Fatalf("buildRequest: %v", err)
+			}
+
+			for _, want := range []string{"source_ids", "context_refs", "文件路径", "测试命令", "来源标题", "@成员", "UUID", "SHA-256"} {
+				if !strings.Contains(req.System, want) {
+					t.Errorf("Layer 1 system prompt missing %q:\n%s", want, req.System)
+				}
+			}
+
+			for _, want := range tc.wantInTail {
+				if !strings.Contains(req.StepTail, want) {
+					t.Errorf("StepTail missing %q:\n%s", want, req.StepTail)
+				}
+			}
+
+			body := req.Messages[0].Content[0].Text
+			if !strings.Contains(body, "Shared history message_id="+priorMsg.ID) {
+				t.Errorf("Shared history lost machine-readable message_id:\n%s", body)
+			}
+			if !strings.Contains(body, "Exact upstream handoff") || !strings.Contains(body, priorMsg.ID) {
+				t.Errorf("Handoff lost exact upstream reference:\n%s", body)
+			}
+
+			if tc.checkPublish {
+				var pub *contract.Tool
+				for i := range req.Tools {
+					if req.Tools[i].Name == "publish_artifact" {
+						pub = &req.Tools[i]
+						break
+					}
+				}
+				if pub == nil {
+					t.Fatalf("publish_artifact tool missing from request tools")
+				}
+				for _, want := range []string{"source_ids arguments", "human-readable", "raw internal UUIDs or SHA-256 digests"} {
+					if !strings.Contains(pub.Description, want) {
+						t.Errorf("publish_artifact description missing %q:\n%s", want, pub.Description)
+					}
+				}
+				props := pub.Schema["properties"].(map[string]any)
+				if _, ok := props["source_ids"]; !ok {
+					t.Errorf("publish_artifact schema lost source_ids property")
+				}
+				findingProps := props["findings"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+				if _, ok := findingProps["source_ids"]; !ok {
+					t.Errorf("publish_artifact finding schema lost source_ids property")
+				}
+			}
+		})
 	}
 }

@@ -1,4 +1,11 @@
-import type { Agent, Artifact, Event, Message, Source } from "../../api/client";
+import type {
+  Agent,
+  Artifact,
+  Event,
+  Message,
+  Source,
+  Step,
+} from "../../api/client";
 import { formatToolDuration } from "../../lib/duration";
 import { t, useLanguage } from "../../lib/i18n";
 import { scoped } from "../../styles/classes";
@@ -154,7 +161,11 @@ export function ToolTimeline({
   events,
   agents,
   sources = [],
+  artifacts = [],
+  messages,
+  steps,
   onSource,
+  onArtifact,
   runStatus,
   onHistory,
   mode = "live",
@@ -162,7 +173,11 @@ export function ToolTimeline({
   events: Event[];
   agents: Agent[];
   sources?: Source[];
+  artifacts?: Artifact[];
+  messages?: Pick<Message, "id" | "agent_name" | "role">[];
+  steps?: Pick<Step, "id" | "agent_name" | "role">[];
   onSource?: (id: string) => void;
+  onArtifact?: (artifact: Artifact) => void;
   runStatus?: string;
   onHistory?: (after?: number) => void;
   mode?: "live" | "history";
@@ -233,8 +248,13 @@ export function ToolTimeline({
                   <HandoffRecord
                     key={event.seq}
                     event={event}
+                    agents={agents}
                     sources={sources}
+                    artifacts={artifacts}
+                    messages={messages}
+                    steps={steps}
                     onSource={onSource}
+                    onArtifact={onArtifact}
                   />
                 );
               if (event.type === "liveness_warning") {
@@ -326,14 +346,37 @@ export function ToolTimeline({
 
 function HandoffRecord({
   event,
+  agents,
   sources,
+  artifacts,
+  messages,
+  steps,
   onSource,
+  onArtifact,
 }: {
   event: Event;
+  agents: Agent[];
   sources: Source[];
+  artifacts: Artifact[];
+  messages?: Pick<Message, "id" | "agent_name" | "role">[];
+  steps?: Pick<Step, "id" | "agent_name" | "role">[];
   onSource?: (id: string) => void;
+  onArtifact?: (artifact: Artifact) => void;
 }) {
   const input = data(event) as Handoff;
+  const handoffMessages: Pick<Message, "id" | "agent_name" | "role">[] = [
+    ...(messages ?? []),
+  ];
+  const seenMessageIds = new Set(handoffMessages.map((item) => item.id));
+  for (const item of input.messages ?? []) {
+    if (seenMessageIds.has(item.id)) continue;
+    seenMessageIds.add(item.id);
+    handoffMessages.push({
+      id: item.id,
+      agent_name: item.agent_name,
+      role: "assistant",
+    });
+  }
   return (
     <details className={cx("tool-record")}>
       <summary>
@@ -349,7 +392,11 @@ function HandoffRecord({
       {input.original_task && (
         <>
           <h4>{t("原始问题", "Original prompt")}</h4>
-          <Markdown text={input.original_task} />
+          <Markdown
+            text={input.original_task}
+            members={agents}
+            resolveInternalRefs={false}
+          />
         </>
       )}
       {(input.messages?.length ?? 0) > 0 && (
@@ -358,7 +405,16 @@ function HandoffRecord({
       {input.messages?.map((message) => (
         <section key={message.id}>
           <strong>{message.agent_name}</strong>
-          <Markdown text={message.content} />
+          <Markdown
+            text={message.content}
+            members={agents}
+            sources={sources}
+            artifacts={artifacts}
+            messages={handoffMessages}
+            steps={steps}
+            onOpenSource={onSource}
+            onOpenArtifact={onArtifact}
+          />
         </section>
       ))}
       {(input.artifacts?.length ?? 0) > 0 && (

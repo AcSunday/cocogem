@@ -24,7 +24,7 @@ import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import layout from "../../styles/layout.module.css";
 import conversation from "../../styles/conversation.module.css";
-import { Markdown } from "../../components/ui/Markdown";
+import { Markdown, type MentionMember } from "../../components/ui/Markdown";
 import { Icon } from "../../components/ui/Icon";
 
 const cx = scoped(base, controls, layout, conversation);
@@ -50,8 +50,9 @@ export function CollaborationTasks({
   onArtifact?: (artifact: Artifact) => void;
 }) {
   useLanguage();
+  const members = run.agents ?? [];
   const member = (id: string) =>
-    run.agents?.find((agent) => agent.id === id)?.display_name ??
+    members.find((agent) => agent.id === id)?.display_name ??
     t("成员", "Member");
   return (
     <ol
@@ -153,7 +154,18 @@ export function CollaborationTasks({
                         ? t("继续处理", "Continuation")
                         : t("任务说明", "Instructions")}
                     </h4>
-                    <Markdown text={step.instruction} />
+                    <Markdown
+                      text={step.instruction}
+                      members={members}
+                      highlightMentions={false}
+                      threadID={run.thread_id}
+                      sources={sources}
+                      artifacts={artifacts}
+                      messages={messages}
+                      steps={steps}
+                      onOpenSource={onSource}
+                      onOpenArtifact={onArtifact}
+                    />
                   </>
                 )}
                 {!!step.context_refs?.length && (
@@ -164,6 +176,9 @@ export function CollaborationTasks({
                         <li key={ref}>
                           <TaskReference
                             reference={ref}
+                            threadID={run.thread_id}
+                            members={members}
+                            steps={steps}
                             messages={messages}
                             sources={sources}
                             artifacts={artifacts}
@@ -253,7 +268,18 @@ export function CollaborationTasks({
                         ? t("正在回复", "Replying")
                         : t("处理结果", "Output")}
                     </h4>
-                    <Markdown text={message.content} />
+                    <Markdown
+                      text={message.content}
+                      members={members}
+                      highlightMentions={false}
+                      threadID={run.thread_id}
+                      sources={sources}
+                      artifacts={artifacts}
+                      messages={messages}
+                      steps={steps}
+                      onOpenSource={onSource}
+                      onOpenArtifact={onArtifact}
+                    />
                   </section>
                 ))}
                 {step.error && (
@@ -276,6 +302,9 @@ export function CollaborationTasks({
 
 function TaskReference({
   reference,
+  threadID,
+  members,
+  steps,
   messages,
   sources,
   artifacts,
@@ -283,6 +312,9 @@ function TaskReference({
   onArtifact,
 }: {
   reference: string;
+  threadID?: string;
+  members: MentionMember[];
+  steps: Step[];
   messages: Message[];
   sources: Source[];
   artifacts: Artifact[];
@@ -307,7 +339,19 @@ function TaskReference({
     return (
       <blockquote>
         <strong>{message.agent_name || t("用户", "User")}</strong>
-        <Markdown text={message.content} />
+        <Markdown
+          text={message.content}
+          members={members}
+          highlightMentions={false}
+          threadID={threadID}
+          sources={sources}
+          artifacts={artifacts}
+          messages={messages}
+          steps={steps}
+          resolveInternalRefs={message.role !== "user"}
+          onOpenSource={onSource}
+          onOpenArtifact={onArtifact}
+        />
       </blockquote>
     );
   const artifact = artifacts.find(

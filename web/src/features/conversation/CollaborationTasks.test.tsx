@@ -187,3 +187,84 @@ it("labels the partial usage and liveness warning of the running attempt", async
   expect(screen.getByText(/告警：长时间无进展/)).toBeVisible();
   expect(screen.getByText(/已 900 秒/)).toBeVisible();
 });
+
+it("hydrates known source and artifact UUIDs inside step instructions and outputs", async () => {
+  const srcID = "550e8400-e29b-41d4-a716-446655440901";
+  const artID = "660e8400-e29b-41d4-a716-446655440902";
+  const uuidSource: Source = {
+    id: srcID,
+    workspace_id: "ws",
+    thread_id: "thread",
+    run_id: "run",
+    kind: "file",
+    title: "web/src/lib/internalRefs.ts",
+    url: "",
+    path: "web/src/lib/internalRefs.ts",
+    start_line: 1,
+    end_line: 10,
+    sha256: "",
+    content: "",
+    truncated: false,
+    captured_at: "2026-12-01T00:00:00Z",
+  };
+  const uuidArtifact: Artifact = {
+    id: artID,
+    version: 2,
+    revision: 1,
+    thread_id: "thread",
+    run_id: "run",
+    step_id: "child",
+    type: "note",
+    title: "交接结论",
+    body: "正文",
+    findings: [],
+    source_ids: [srcID],
+    limitations: [],
+    feedback: "unreviewed",
+    feedback_at: "",
+    created_at: "2026-12-01T00:00:00Z",
+  };
+  const onSource = vi.fn();
+  const onArtifact = vi.fn();
+
+  render(
+    <CollaborationTasks
+      run={run}
+      steps={[
+        {
+          ...child,
+          instruction: `请复核 source_id=${srcID}`,
+          context_refs: [],
+        },
+      ]}
+      messages={[
+        {
+          id: "result",
+          thread_id: "thread",
+          run_id: "run",
+          step_id: "child",
+          agent_id: "researcher",
+          agent_name: "本轮研究成员",
+          role: "assistant",
+          content: `已更新 ${artID}@v2`,
+          status: "completed",
+          created_at: "2026-12-01T00:00:00Z",
+        },
+      ]}
+      sources={[uuidSource]}
+      artifacts={[uuidArtifact]}
+      onSource={onSource}
+      onArtifact={onArtifact}
+    />,
+  );
+
+  await userEvent.click(
+    screen.getByText("本轮研究成员", { selector: "strong" }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "internalRefs.ts" }),
+  );
+  expect(onSource).toHaveBeenCalledWith(srcID);
+  await userEvent.click(screen.getByRole("button", { name: "交接结论 · v2" }));
+  expect(onArtifact).toHaveBeenCalledWith(uuidArtifact);
+});
