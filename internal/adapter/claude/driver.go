@@ -119,12 +119,12 @@ func (Driver) Run(ctx context.Context, request contract.Request, execute contrac
 	if len(files) != 0 && !fullAccess && bridge.ConfigInsideRoot(request.WorkspaceRoot, sess.ConfigDir) {
 		files, degraded = nil, true
 	}
-	cwdDir := filepath.Join(sess.WorkDir, "cwd")
-	baseRoot := request.WorkspaceRoot
-	if baseRoot == "" && sess.Gate.TrustedNative() {
-		baseRoot = request.WorkingDirectory
-	}
-	if len(files) != 0 && baseRoot != "" {
+	var cwdDir string
+	if len(files) != 0 && (request.WorkspaceRoot != "" || (sess.Gate.TrustedNative() && request.WorkingDirectory != "")) {
+		baseRoot, cwdErr := bridge.ResolveCommandCWD(request.WorkspaceRoot, request.WorkingDirectory, sess.Gate.TrustedNative())
+		if cwdErr != nil {
+			return cwdErr
+		}
 		absolute, absErr := filepath.Abs(baseRoot)
 		if absErr != nil {
 			return errors.New("workspace root is unavailable for native file tools")
@@ -134,8 +134,12 @@ func (Driver) Run(ctx context.Context, request contract.Request, execute contrac
 			return errors.New("workspace root is unavailable for native file tools")
 		}
 		cwdDir = absolute
-	} else if err := os.MkdirAll(cwdDir, 0700); err != nil {
-		return errors.New("create isolated CLI working directory")
+	} else {
+		emptyDir, emptyErr := bridge.EmptyCWD()
+		if emptyErr != nil {
+			return errors.New("prepare fixed read-only empty CLI working directory")
+		}
+		cwdDir = emptyDir
 	}
 	nativeNames := bridge.NativeToolNames(files, web)
 	sess.Gate.SetNative(nativeNames)
@@ -209,6 +213,7 @@ func (Driver) Run(ctx context.Context, request contract.Request, execute contrac
 	} else {
 		args = ExecutionArgs(configPath, settingsPath, nativeNames, request)
 	}
+	args = appendClaudeCapabilityArgs(args, opts.Adapter.Capabilities)
 	if !bridge.ManagedNativeSession(request) {
 		env = bridge.MergeEnv(env, map[string]string{"CLAUDE_CONFIG_DIR": sess.ConfigDir})
 	} else if nativeState := bridge.NativeStateRoot("claude"); nativeState != "" && !request.EphemeralSession {
@@ -223,16 +228,14 @@ func (Driver) Run(ctx context.Context, request contract.Request, execute contrac
 		}
 		args = append(args, "--model", request.Model)
 	}
-	if len(files) != 0 {
-		env = bridge.MergeEnv(env, map[string]string{"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
-	}
+	env = bridge.MergeEnv(env, map[string]string{"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
 	cmd := sess.Command("claude", args...)
 	cmd.Dir = cwdDir
 	if sess.Gate.TrustedNative() && request.WorkspaceRoot == "" && request.WorkingDirectory != "" {
 		cmd.Dir = request.WorkingDirectory
 	}
 	bridge.ApplyCommonEnv(cmd, request, env, nil, sess.EffectiveProxy, opts.SkipCheck)
-	inputText := bridge.BuildInputText(request, sess.PromptJSON, sess.Gate.TrustedNative(), nativeNames)
+	inputText := bridge.BuildInputText(request, sess.PromptJSON, sess.Gate.TrustedNative(), nativeNames, true)
 
 	var processErr error
 	if interactive {

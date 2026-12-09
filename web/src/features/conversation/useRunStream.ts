@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   type Dispatch,
   type MutableRefObject,
@@ -15,6 +16,7 @@ import {
   mergeEvents,
   mergeMessage,
   terminal,
+  type Artifact,
   type Attempt,
   type Event,
   type Run,
@@ -23,13 +25,16 @@ import {
 } from "../../api/client";
 import {
   eventAttempt,
+  eventBlindBatchUnsealed,
   eventRun,
   eventStep,
   mergeAttempt,
   mergeByID,
   mergeRun,
   mergeStep,
+  unsealRecords,
   withRunWarnings,
+  type BlindBatchUnsealedEvent,
 } from "../../app/merge";
 import { collectRunWindow } from "../../app/stream";
 import { t } from "../../lib/i18n";
@@ -51,6 +56,7 @@ export type UseRunStreamParams = {
   loadThreads: (workspaceID: string) => Promise<void>;
   requestPermissions: () => Promise<void> | void;
   setView: Dispatch<SetStateAction<ThreadView | undefined>>;
+  setArtifacts?: Dispatch<SetStateAction<Artifact[]>>;
   setStepsByRun: Dispatch<SetStateAction<Record<string, Step[]>>>;
   setAttemptsByRun: Dispatch<SetStateAction<Record<string, Attempt[]>>>;
   setEvents: Dispatch<SetStateAction<Event[]>>;
@@ -79,6 +85,7 @@ export function useRunStream({
   loadThreads,
   requestPermissions,
   setView,
+  setArtifacts,
   setStepsByRun,
   setAttemptsByRun,
   setEvents,
@@ -92,6 +99,54 @@ export function useRunStream({
   messageWatermark,
   settledSteps,
 }: UseRunStreamParams) {
+  const applyBlindUnseal = useCallback(
+    (thread: string, unsealed: BlindBatchUnsealedEvent) => {
+      const { blindBatchID, unsealedAt, messageIDs } = unsealed;
+      const idSet = messageIDs.length ? new Set(messageIDs) : undefined;
+      setView((current) => {
+        if (!current || current.thread.id !== thread) return current;
+        const nextMsgs = unsealRecords(
+          current.messages.items,
+          blindBatchID,
+          unsealedAt,
+          idSet,
+        );
+        const nextSrcs = unsealRecords(
+          current.sources ?? [],
+          blindBatchID,
+          unsealedAt,
+        );
+        if (!nextMsgs.changed && !nextSrcs.changed) return current;
+        return {
+          ...current,
+          messages: nextMsgs.changed
+            ? { ...current.messages, items: nextMsgs.items }
+            : current.messages,
+          sources: nextSrcs.changed ? nextSrcs.items : current.sources,
+        };
+      });
+      if (setArtifacts) {
+        setArtifacts((current) => {
+          const next = unsealRecords(current, blindBatchID, unsealedAt);
+          return next.changed ? next.items : current;
+        });
+      }
+      setStepsByRun((current) => {
+        let changed = false;
+        const next: Record<string, Step[]> = {};
+        for (const [runKey, list] of Object.entries(current)) {
+          const updated = unsealRecords(list, blindBatchID, unsealedAt);
+          if (updated.changed) {
+            changed = true;
+            settledSteps.current.delete(runKey);
+          }
+          next[runKey] = updated.items;
+        }
+        return changed ? next : current;
+      });
+    },
+    [setArtifacts, setStepsByRun, setView, settledSteps],
+  );
   useEffect(() => {
     if (!inspectedRun) return;
     const id = inspectedRun.id;
@@ -166,6 +221,7 @@ export function useRunStream({
           messages,
           steps,
           attempts,
+          unsealedBatches,
           run: runSnapshot,
           newest,
         } = window;
@@ -233,6 +289,9 @@ export function useRunStream({
             ...current,
             [id]: mergeByID(current[id], attempts, mergeAttempt),
           }));
+        for (const unsealed of unsealedBatches) {
+          applyBlindUnseal(thread, unsealed);
+        }
         confirmedSeq.current[id] = Math.max(
           confirmedSeq.current[id] ?? 0,
           cursor,
@@ -279,6 +338,7 @@ export function useRunStream({
     threadID,
     refreshThread,
     setView,
+    applyBlindUnseal,
     setStepsByRun,
     setAttemptsByRun,
     setEvents,
@@ -374,6 +434,11 @@ export function useRunStream({
             ? current
             : { ...current, runs };
         });
+      }
+      const unsealed = eventBlindBatchUnsealed(event);
+      if (unsealed) {
+        applyBlindUnseal(thread, unsealed);
+        scheduleSSERefresh();
       }
       const nextStep = eventStep(event);
       if (nextStep?.run_id === id) {
@@ -499,6 +564,7 @@ export function useRunStream({
     loadThreads,
     requestPermissions,
     setView,
+    applyBlindUnseal,
     setStepsByRun,
     setAttemptsByRun,
     setEvents,

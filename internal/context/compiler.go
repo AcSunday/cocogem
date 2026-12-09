@@ -214,7 +214,12 @@ func CompileTaskManifest(tx *store.Tx, taskID string, taskRevision, hostInput in
 		if err != nil {
 			return domtask.ContextManifest{}, err
 		}
+		restrictedSourceIDs := map[string]bool{}
 		for _, source := range sources {
+			if source.AudienceMeta().IsRestricted() {
+				restrictedSourceIDs[source.ID] = true
+				continue
+			}
 			if !canShare(source.Visibility) {
 				continue
 			}
@@ -235,6 +240,16 @@ func CompileTaskManifest(tx *store.Tx, taskID string, taskRevision, hostInput in
 		}
 		for _, dataset := range datasets {
 			if !canShare(dataset.Visibility) {
+				continue
+			}
+			touchesRestricted := false
+			for _, ref := range dataset.SourceRefs {
+				if restrictedSourceIDs[ref] {
+					touchesRestricted = true
+					break
+				}
+			}
+			if touchesRestricted {
 				continue
 			}
 			encodedDataset, err := json.Marshal(dataset)

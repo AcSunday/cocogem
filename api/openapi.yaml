@@ -266,6 +266,12 @@
       "Artifact": {
         "additionalProperties": false,
         "properties": {
+          "audience": {
+            "type": "string"
+          },
+          "blind_batch_id": {
+            "type": "string"
+          },
           "body": {
             "type": "string"
           },
@@ -393,11 +399,23 @@
           "type": {
             "type": "string"
           },
+          "unsealed_at": {
+            "type": "string"
+          },
           "version": {
             "type": "integer"
           },
           "visibility": {
             "type": "string"
+          },
+          "visible_to": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -522,6 +540,12 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "audience": {
+                    "type": "string"
+                  },
+                  "blind_batch_id": {
+                    "type": "string"
+                  },
                   "body": {
                     "type": "string"
                   },
@@ -649,11 +673,23 @@
                   "type": {
                     "type": "string"
                   },
+                  "unsealed_at": {
+                    "type": "string"
+                  },
                   "version": {
                     "type": "integer"
                   },
                   "visibility": {
                     "type": "string"
+                  },
+                  "visible_to": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -2594,6 +2630,12 @@
           "attempt_id": {
             "type": "string"
           },
+          "audience": {
+            "type": "string"
+          },
+          "blind_batch_id": {
+            "type": "string"
+          },
           "content": {
             "type": "string"
           },
@@ -2632,6 +2674,18 @@
           },
           "thread_id": {
             "type": "string"
+          },
+          "unsealed_at": {
+            "type": "string"
+          },
+          "visible_to": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4501,6 +4555,9 @@
                   "null"
                 ]
               },
+              "audience": {
+                "type": "string"
+              },
               "message": {
                 "type": "string"
               },
@@ -4533,6 +4590,15 @@
                 ]
               },
               "targets": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "visible_to": {
                 "items": {
                   "type": "string"
                 },
@@ -4881,6 +4947,9 @@
               "null"
             ]
           },
+          "audience": {
+            "type": "string"
+          },
           "message": {
             "type": "string"
           },
@@ -4913,6 +4982,15 @@
             ]
           },
           "targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "visible_to": {
             "items": {
               "type": "string"
             },
@@ -4958,6 +5036,9 @@
               "null"
             ]
           },
+          "audience": {
+            "type": "string"
+          },
           "message": {
             "type": "string"
           },
@@ -4990,6 +5071,15 @@
             ]
           },
           "targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "visible_to": {
             "items": {
               "type": "string"
             },
@@ -5046,6 +5136,12 @@
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "audience": {
+                          "type": "string"
+                        },
+                        "blind_batch_id": {
+                          "type": "string"
+                        },
                         "body": {
                           "type": "string"
                         },
@@ -5173,11 +5269,23 @@
                         "type": {
                           "type": "string"
                         },
+                        "unsealed_at": {
+                          "type": "string"
+                        },
                         "version": {
                           "type": "integer"
                         },
                         "visibility": {
                           "type": "string"
+                        },
+                        "visible_to": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": [
+                            "array",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -5678,6 +5786,9 @@
                       "null"
                     ]
                   },
+                  "audience": {
+                    "type": "string"
+                  },
                   "message": {
                     "type": "string"
                   },
@@ -5709,6 +5820,15 @@
                     ]
                   },
                   "targets": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "visible_to": {
                     "items": {
                       "type": "string"
                     },
@@ -6045,6 +6165,12 @@
                 "attempt_count": {
                   "type": "integer"
                 },
+                "audience": {
+                  "type": "string"
+                },
+                "blind_batch_id": {
+                  "type": "string"
+                },
                 "context_refs": {
                   "items": {
                     "type": "string"
@@ -6122,6 +6248,18 @@
                 },
                 "status": {
                   "type": "string"
+                },
+                "unsealed_at": {
+                  "type": "string"
+                },
+                "visible_to": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -6761,6 +6899,12 @@
       "Source": {
         "additionalProperties": false,
         "properties": {
+          "audience": {
+            "type": "string"
+          },
+          "blind_batch_id": {
+            "type": "string"
+          },
           "capture_step_id": {
             "type": "string"
           },
@@ -6842,11 +6986,23 @@
           "truncated": {
             "type": "boolean"
           },
+          "unsealed_at": {
+            "type": "string"
+          },
           "url": {
             "type": "string"
           },
           "visibility": {
             "type": "string"
+          },
+          "visible_to": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "workspace_id": {
             "type": "string"
@@ -6971,6 +7127,12 @@
           "attempt_count": {
             "type": "integer"
           },
+          "audience": {
+            "type": "string"
+          },
+          "blind_batch_id": {
+            "type": "string"
+          },
           "context_refs": {
             "items": {
               "type": "string"
@@ -7048,6 +7210,18 @@
           },
           "status": {
             "type": "string"
+          },
+          "unsealed_at": {
+            "type": "string"
+          },
+          "visible_to": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -9180,6 +9354,12 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "audience": {
+                  "type": "string"
+                },
+                "blind_batch_id": {
+                  "type": "string"
+                },
                 "body": {
                   "type": "string"
                 },
@@ -9307,11 +9487,23 @@
                 "type": {
                   "type": "string"
                 },
+                "unsealed_at": {
+                  "type": "string"
+                },
                 "version": {
                   "type": "integer"
                 },
                 "visibility": {
                   "type": "string"
+                },
+                "visible_to": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -9349,6 +9541,12 @@
                   "type": "string"
                 },
                 "attempt_id": {
+                  "type": "string"
+                },
+                "audience": {
+                  "type": "string"
+                },
+                "blind_batch_id": {
                   "type": "string"
                 },
                 "content": {
@@ -9389,6 +9587,18 @@
                 },
                 "thread_id": {
                   "type": "string"
+                },
+                "unsealed_at": {
+                  "type": "string"
+                },
+                "visible_to": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -9712,6 +9922,9 @@
                         "null"
                       ]
                     },
+                    "audience": {
+                      "type": "string"
+                    },
                     "message": {
                       "type": "string"
                     },
@@ -9743,6 +9956,15 @@
                       ]
                     },
                     "targets": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "array",
+                        "null"
+                      ]
+                    },
+                    "visible_to": {
                       "items": {
                         "type": "string"
                       },
@@ -12349,6 +12571,12 @@
                     "attempt_id": {
                       "type": "string"
                     },
+                    "audience": {
+                      "type": "string"
+                    },
+                    "blind_batch_id": {
+                      "type": "string"
+                    },
                     "content": {
                       "type": "string"
                     },
@@ -12387,6 +12615,18 @@
                     },
                     "thread_id": {
                       "type": "string"
+                    },
+                    "unsealed_at": {
+                      "type": "string"
+                    },
+                    "visible_to": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "array",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -12781,6 +13021,9 @@
                         "null"
                       ]
                     },
+                    "audience": {
+                      "type": "string"
+                    },
                     "message": {
                       "type": "string"
                     },
@@ -12812,6 +13055,15 @@
                       ]
                     },
                     "targets": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "array",
+                        "null"
+                      ]
+                    },
+                    "visible_to": {
                       "items": {
                         "type": "string"
                       },
@@ -13141,6 +13393,12 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "audience": {
+                  "type": "string"
+                },
+                "blind_batch_id": {
+                  "type": "string"
+                },
                 "capture_step_id": {
                   "type": "string"
                 },
@@ -13222,11 +13480,23 @@
                 "truncated": {
                   "type": "boolean"
                 },
+                "unsealed_at": {
+                  "type": "string"
+                },
                 "url": {
                   "type": "string"
                 },
                 "visibility": {
                   "type": "string"
+                },
+                "visible_to": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 },
                 "workspace_id": {
                   "type": "string"

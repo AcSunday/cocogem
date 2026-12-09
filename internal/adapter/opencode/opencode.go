@@ -81,10 +81,14 @@ func (d Driver) prepareOpenCode(ctx context.Context, request contract.Request, d
 		policies = []any{map[string]any{"action": "tool.use", "resource": "*", "effect": "allow"}}
 	}
 	config["policies"] = policies
-	config["agents"] = map[string]any{"cocogem": map[string]any{"mode": "primary", "system": "Complete only the supplied step using the authorized Cocogem tools.", "permissions": permissions}}
-	if gate.TrustedNative() {
-		config["agents"] = map[string]any{"cocogem": map[string]any{"mode": "primary", "system": "Complete the authorized task with native tools. Use Cocogem tools for member handoff and final file delivery; preserve input files.", "permissions": permissions}}
+	systemPrompt := strings.TrimSpace(request.System)
+	if systemPrompt == "" {
+		systemPrompt = "Complete only the supplied step using the authorized Cocogem tools."
+		if gate.TrustedNative() {
+			systemPrompt = "Complete the authorized task with native tools. Use Cocogem tools for member handoff and final file delivery; preserve input files."
+		}
 	}
+	config["agents"] = map[string]any{"cocogem": map[string]any{"mode": "primary", "system": systemPrompt, "permissions": permissions}}
 	config["default_agent"], config["share"], config["update"] = "cocogem", "disabled", "disable"
 	config["snapshots"], config["warming"] = false, false
 	config["skills"], config["instructions"] = []string{}, []string{}

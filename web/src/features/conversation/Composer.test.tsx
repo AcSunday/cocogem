@@ -589,3 +589,53 @@ it("shows only the permission select value without a visible 权限 prefix", () 
   expect(mode.querySelector("svg")).toBeInTheDocument();
   expect(screen.queryByText("权限")).not.toBeInTheDocument();
 });
+
+it("toggles private audience mode and lets the user pick whitelist members", async () => {
+  const pair: Agent[] = [
+    agents[0],
+    {
+      ...agents[0],
+      id: "two",
+      display_name: "缅因猫",
+      handle: "mainecoon",
+    },
+  ];
+  function PrivateExample() {
+    const [privateMode, setPrivateMode] = useState(false);
+    const [visibleTo, setVisibleTo] = useState<string[]>([]);
+    return (
+      <Example
+        agents={pair}
+        allAgents={pair}
+        privateMode={privateMode}
+        onPrivateModeChange={setPrivateMode}
+        privateVisibleTo={visibleTo}
+        onPrivateVisibleToChange={setVisibleTo}
+      />
+    );
+  }
+  const user = userEvent.setup();
+  render(<PrivateExample />);
+
+  const toggle = screen.getByRole("button", { name: "公开" });
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  expect(screen.queryByRole("group", { name: "私密可见成员" })).not.toBeInTheDocument();
+
+  await user.click(toggle);
+  expect(screen.getByRole("button", { name: "私密" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const group = screen.getByRole("group", { name: "私密可见成员" });
+  expect(group).toBeVisible();
+
+  const catA = screen.getByRole("button", { name: "布偶猫" });
+  const catB = screen.getByRole("button", { name: "缅因猫" });
+  expect(catA).toHaveAttribute("aria-pressed", "false");
+  await user.click(catA);
+  expect(catA).toHaveAttribute("aria-pressed", "true");
+  await user.click(catB);
+  expect(catB).toHaveAttribute("aria-pressed", "true");
+  await user.click(catA);
+  expect(catA).toHaveAttribute("aria-pressed", "false");
+});

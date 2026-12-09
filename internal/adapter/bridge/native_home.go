@@ -20,7 +20,7 @@ func acquireManagedSessionLock(ctx context.Context, sessionKey, executor string)
 		return func() {}, nil
 	}
 	switch executor {
-	case "pi", "codex":
+	case "pi", "codex", "agy":
 	default:
 		return func() {}, nil
 	}

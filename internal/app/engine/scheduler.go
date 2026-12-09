@@ -325,7 +325,18 @@ func (e *Engine) executeRun(parent context.Context, run domexec.Run) {
 					continue
 				}
 				dependency := steps[j]
-				allowFailure := step.Kind == "continuation" && id != step.FromStepID
+				// Never let a public continuation run early on a partially failed,
+				// still-sealed parallel blind batch when another sibling in the same
+				// batch already succeeded (which would leak the sealed sibling's reply).
+				sealedPeerLeak := dependency.Audience == domconv.AudienceBlind && dependency.UnsealedAt == "" && dependency.BlindBatchID != "" &&
+					slices.ContainsFunc(steps, func(other domexec.Step) bool {
+						return other.ID != dependency.ID &&
+							other.BlindBatchID == dependency.BlindBatchID &&
+							other.Status == "succeeded" &&
+							other.UnsealedAt == "" &&
+							slices.Contains(step.DependsOn, other.ID)
+					})
+				allowFailure := step.Kind == "continuation" && id != step.FromStepID && !sealedPeerLeak
 				switch dependency.Status {
 				case "succeeded":
 				case "skipped":
@@ -416,6 +427,11 @@ func (e *Engine) executeRun(parent context.Context, run domexec.Run) {
 		stopDispatch()
 		if releaseErr := e.releaseStepBranches(context.WithoutCancel(ctx), run, branches); releaseErr != nil {
 			loopErr = releaseErr
+			cancel()
+			break
+		}
+		if unsealErr := e.maybeUnsealBlindBatches(context.WithoutCancel(ctx), run); unsealErr != nil {
+			loopErr = unsealErr
 			cancel()
 			break
 		}

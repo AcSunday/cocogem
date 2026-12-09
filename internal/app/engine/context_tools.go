@@ -186,7 +186,7 @@ func (e *Engine) listHistory(ctx context.Context, run domexec.Run, step domexec.
 	return appctx.ListHistory(ctx, e.Store, scope, in)
 }
 
-func (e *Engine) listSources(ctx context.Context, run domexec.Run, sources []domconv.Source, raw json.RawMessage) (string, error) {
+func (e *Engine) listSources(ctx context.Context, run domexec.Run, step domexec.Step, sources []domconv.Source, raw json.RawMessage) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -196,19 +196,19 @@ func (e *Engine) listSources(ctx context.Context, run domexec.Run, sources []dom
 	if err := registry.Decode(raw, &in); err != nil {
 		return "", err
 	}
-	return appctx.ListSources(ctx, e.Store, run, sources, in.Cursor, toolweb.IsSearchResultURL)
+	return appctx.ListSources(ctx, e.Store, run, step, sources, in.Cursor, toolweb.IsSearchResultURL)
 }
 
 func (e *Engine) readSource(ctx context.Context, run domexec.Run, sources []domconv.Source, raw json.RawMessage) (string, error) {
-	return e.readSourceForAttempt(ctx, run, sources, raw, "")
+	return e.readSourceForAttempt(ctx, run, domexec.Step{}, sources, raw, "")
 }
 
-func (e *Engine) readSourceForAttempt(ctx context.Context, run domexec.Run, sources []domconv.Source, raw json.RawMessage, attemptID string) (string, error) {
+func (e *Engine) readSourceForAttempt(ctx context.Context, run domexec.Run, step domexec.Step, sources []domconv.Source, raw json.RawMessage, attemptID string) (string, error) {
 	var in appctx.ReadSourceInput
 	if err := registry.Decode(raw, &in); err != nil {
 		return "", err
 	}
-	wire, exposureRef, err := appctx.ReadSource(ctx, e.Store, run, sources, in)
+	wire, exposureRef, err := appctx.ReadSource(ctx, e.Store, run, step, sources, in)
 	if err != nil {
 		return "", err
 	}
@@ -248,6 +248,10 @@ func inputPlanDigest(tx *store.Tx, step domexec.Step, run domexec.Run, modelName
 		Skills        []string `json:"skills"`
 		Roster        []string `json:"roster"`
 		System        string   `json:"system_identity"`
+		Audience      string   `json:"audience,omitempty"`
+		VisibleTo     []string `json:"visible_to,omitempty"`
+		BlindBatchID  string   `json:"blind_batch_id,omitempty"`
+		UnsealedAt    string   `json:"unsealed_at,omitempty"`
 		Refs          []string `json:"refs"`
 	}
 	member := domws.Agent{ID: step.AgentID}
@@ -264,7 +268,11 @@ func inputPlanDigest(tx *store.Tx, step domexec.Step, run domexec.Run, modelName
 		ResolvedModel: connection.ResolvedModel, Connection: connection.Identity,
 		CLIIdentity: adapter.Identity, CLIProgram: adapter.Program, Adapter: adapter.Adapter,
 		Tools: slices.Clone(toolNames), NativeTools: cliadapter.NativeTools(adapter.ID, toolNames, in.ResearchScope),
-		System: domid.ContentDigestString(systemIdentity(run, step, member)),
+		System:       domid.ContentDigestString(systemIdentity(run, step, member)),
+		Audience:     step.Audience,
+		VisibleTo:    slices.Clone(step.VisibleTo),
+		BlindBatchID: step.BlindBatchID,
+		UnsealedAt:   step.UnsealedAt,
 	}
 	if run.ContextRef != "" {
 		manifest, err := tx.ContextManifest(run.ContextRef)
@@ -330,13 +338,18 @@ func (e *Engine) planDigestFor(tx *store.Tx, run domexec.Run, step domexec.Step,
 	if err != nil {
 		return "", err
 	}
+	previews = appctx.FilterMessagesForMember(previews, step.AgentID)
 	limits := e.historyLimitsFor(member)
 	selected := recentHistory(previews, run.ID, limits.Messages, limits.Tokens)
 	historyIDs := make([]string, 0, len(selected))
 	for _, message := range selected {
 		historyIDs = append(historyIDs, message.ID)
 	}
-	sources, err := sourcesByIDs(tx, run, sourceIDs)
+	rawSources, err := sourcesByIDs(tx, run, sourceIDs)
+	if err != nil {
+		return "", err
+	}
+	sources, err := appctx.FilterSourcesForStep(tx, run, step, rawSources)
 	if err != nil {
 		return "", err
 	}

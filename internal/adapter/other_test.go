@@ -49,8 +49,13 @@ func runOtherNativeHelper(executor, mode string, arg func(string) string) {
 		os.Exit(49)
 	}
 	_ = serverName
+	modelMessages, _ := entry["model_messages"].(map[string]any)
+	instructionsTemplate, _ := modelMessages["instructions_template"].(string)
+	if !strings.Contains(instructionsTemplate, "A scoped public test.") {
+		os.Exit(50)
+	}
 	prompt, _ := io.ReadAll(os.Stdin)
-	if !strings.Contains(string(prompt), "A scoped public test.") {
+	if !strings.Contains(string(prompt), "read the fixture") || strings.Contains(string(prompt), "A scoped public test.") {
 		os.Exit(50)
 	}
 	rpc := func(method string, params any) map[string]any {

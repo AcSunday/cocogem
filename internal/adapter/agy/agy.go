@@ -175,7 +175,7 @@ func agyStdinPayload(inputText string) (string, error) {
 	return string(encoded) + "\n", nil
 }
 
-func prepareAgy(request contract.Request, configDir string, gate *bridge.Bridge, broker *bridge.GateBroker, baseSettings map[string]any, probeURL string) ([]string, error) {
+func prepareAgy(request contract.Request, configDir, rulesDir string, gate *bridge.Bridge, broker *bridge.GateBroker, baseSettings map[string]any, probeURL string) ([]string, error) {
 	if broker == nil {
 		return nil, errors.New("Antigravity CLI requires the native approval gate")
 	}
@@ -251,9 +251,14 @@ func prepareAgy(request contract.Request, configDir string, gate *bridge.Bridge,
 		"--input-format", "stream-json",
 		"--output-format", "stream-json",
 		"--disable-slash-commands",
+	}
+	if rulesDir != "" {
+		args = append(args, "--add-dir", rulesDir)
+	}
+	args = append(args,
 		"--add-dir", configDir,
 		"--settings", settingsPath,
-	}
+	)
 	if request.SessionMode == "resume" {
 		if !bridge.SessionPattern.MatchString(request.SessionID) {
 			return nil, errors.New("native session resume requires a valid UUID session identity")

@@ -53,22 +53,49 @@ type Delivery struct {
 // Message is one stable timeline item, updated while streaming. Model fields
 // snapshot the producing attempt so later configuration edits cannot relabel it.
 type Message struct {
-	ID               string `json:"id"`
-	ThreadID         string `json:"thread_id"`
-	RunID            string `json:"run_id"`
-	StepID           string `json:"step_id"`
-	AttemptID        string `json:"attempt_id,omitempty"`
-	AgentID          string `json:"agent_id"`
-	AgentName        string `json:"agent_name"`
-	Model            string `json:"model,omitempty"`
-	ResolvedModel    string `json:"resolved_model,omitempty"`
-	Role             string `json:"role"`
-	Content          string `json:"content"`
-	ContentFormat    string `json:"content_format,omitempty"`
-	ContentBytes     int    `json:"content_bytes,omitempty"`
-	ContentTruncated bool   `json:"content_truncated,omitempty"`
-	Status           string `json:"status"`
-	CreatedAt        string `json:"created_at"`
+	ID               string   `json:"id"`
+	ThreadID         string   `json:"thread_id"`
+	RunID            string   `json:"run_id"`
+	StepID           string   `json:"step_id"`
+	AttemptID        string   `json:"attempt_id,omitempty"`
+	AgentID          string   `json:"agent_id"`
+	AgentName        string   `json:"agent_name"`
+	Model            string   `json:"model,omitempty"`
+	ResolvedModel    string   `json:"resolved_model,omitempty"`
+	Role             string   `json:"role"`
+	Content          string   `json:"content"`
+	ContentFormat    string   `json:"content_format,omitempty"`
+	ContentBytes     int      `json:"content_bytes,omitempty"`
+	ContentTruncated bool     `json:"content_truncated,omitempty"`
+	Status           string   `json:"status"`
+	Audience         string   `json:"audience,omitempty"`
+	VisibleTo        []string `json:"visible_to,omitempty"`
+	BlindBatchID     string   `json:"blind_batch_id,omitempty"`
+	UnsealedAt       string   `json:"unsealed_at,omitempty"`
+	CreatedAt        string   `json:"created_at"`
+}
+
+// AudienceMeta returns the message's visibility boundary.
+func (m Message) AudienceMeta() AudienceMeta {
+	return AudienceMeta{
+		Audience:     m.Audience,
+		VisibleTo:    m.VisibleTo,
+		BlindBatchID: m.BlindBatchID,
+		UnsealedAt:   m.UnsealedAt,
+	}
+}
+
+// VisibleToMember reports whether memberID may observe this message.
+func (m Message) VisibleToMember(memberID string) bool {
+	return m.AudienceMeta().VisibleToMember(memberID)
+}
+
+// ApplyAudience copies normalized audience visibility fields onto the message.
+func (m *Message) ApplyAudience(meta AudienceMeta) {
+	m.Audience = meta.Audience
+	m.VisibleTo = slices.Clone(meta.VisibleTo)
+	m.BlindBatchID = meta.BlindBatchID
+	m.UnsealedAt = meta.UnsealedAt
 }
 
 // Format returns the stored format, with the legacy default made explicit.
@@ -81,36 +108,64 @@ func (m Message) Format() string {
 
 // Source captures what was actually read; refreshing creates a new source.
 type Source struct {
-	ID              string `json:"id"`
-	WorkspaceID     string `json:"workspace_id"`
-	ThreadID        string `json:"thread_id"`
-	RunID           string `json:"run_id"`
-	Kind            string `json:"kind"`
-	Title           string `json:"title"`
-	URL             string `json:"url"`
-	Path            string `json:"path"`
-	StartLine       int    `json:"start_line"`
-	EndLine         int    `json:"end_line"`
-	SHA256          string `json:"sha256"`
-	Content         string `json:"content"`
-	CapturedAt      string `json:"captured_at"`
-	Truncated       bool   `json:"truncated"`
-	ExitCode        int    `json:"exit_code,omitempty"`
-	TimedOut        bool   `json:"timed_out,omitempty"`
-	CaptureStepID   string `json:"capture_step_id,omitempty"`
-	ContentDigest   string `json:"content_digest,omitempty"`
-	OriginalContent string `json:"original_content,omitempty"`
-	OriginalDigest  string `json:"original_digest,omitempty"`
-	MediaType       string `json:"media_type,omitempty"`
-	FileSize        int    `json:"file_size,omitempty"`
-	FileModifiedAt  string `json:"file_modified_at,omitempty"`
-	ParseStatus     string `json:"parse_status,omitempty"`
-	ParseError      string `json:"parse_error,omitempty"`
-	ParseQuality    string `json:"parse_quality,omitempty"`
-	ParserVersion   string `json:"parser_version,omitempty"`
-	SourceLocator   string `json:"source_locator,omitempty"`
-	Visibility      string `json:"visibility,omitempty"`
-	ExposureDigest  string `json:"exposure_scope_digest,omitempty"`
+	ID              string   `json:"id"`
+	WorkspaceID     string   `json:"workspace_id"`
+	ThreadID        string   `json:"thread_id"`
+	RunID           string   `json:"run_id"`
+	Kind            string   `json:"kind"`
+	Title           string   `json:"title"`
+	URL             string   `json:"url"`
+	Path            string   `json:"path"`
+	StartLine       int      `json:"start_line"`
+	EndLine         int      `json:"end_line"`
+	SHA256          string   `json:"sha256"`
+	Content         string   `json:"content"`
+	CapturedAt      string   `json:"captured_at"`
+	Truncated       bool     `json:"truncated"`
+	ExitCode        int      `json:"exit_code,omitempty"`
+	TimedOut        bool     `json:"timed_out,omitempty"`
+	CaptureStepID   string   `json:"capture_step_id,omitempty"`
+	ContentDigest   string   `json:"content_digest,omitempty"`
+	OriginalContent string   `json:"original_content,omitempty"`
+	OriginalDigest  string   `json:"original_digest,omitempty"`
+	MediaType       string   `json:"media_type,omitempty"`
+	FileSize        int      `json:"file_size,omitempty"`
+	FileModifiedAt  string   `json:"file_modified_at,omitempty"`
+	ParseStatus     string   `json:"parse_status,omitempty"`
+	ParseError      string   `json:"parse_error,omitempty"`
+	ParseQuality    string   `json:"parse_quality,omitempty"`
+	ParserVersion   string   `json:"parser_version,omitempty"`
+	SourceLocator   string   `json:"source_locator,omitempty"`
+	Visibility      string   `json:"visibility,omitempty"`
+	ExposureDigest  string   `json:"exposure_scope_digest,omitempty"`
+	Audience        string   `json:"audience,omitempty"`
+	VisibleTo       []string `json:"visible_to,omitempty"`
+	BlindBatchID    string   `json:"blind_batch_id,omitempty"`
+	UnsealedAt      string   `json:"unsealed_at,omitempty"`
+}
+
+// AudienceMeta returns the source's visibility boundary.
+func (s Source) AudienceMeta() AudienceMeta {
+	return AudienceMeta{
+		Audience:     s.Audience,
+		VisibleTo:    s.VisibleTo,
+		BlindBatchID: s.BlindBatchID,
+		UnsealedAt:   s.UnsealedAt,
+	}
+}
+
+// VisibleToMember reports whether memberID may observe this source.
+func (s Source) VisibleToMember(memberID string) bool {
+	return s.AudienceMeta().VisibleToMember(memberID)
+}
+
+// ApplyAudience copies audience visibility fields onto the source without
+// altering Source.Visibility (which belongs to DisclosureForSources).
+func (s *Source) ApplyAudience(meta AudienceMeta) {
+	s.Audience = meta.Audience
+	s.VisibleTo = slices.Clone(meta.VisibleTo)
+	s.BlindBatchID = meta.BlindBatchID
+	s.UnsealedAt = meta.UnsealedAt
 }
 
 // SourceImport is an uploaded original and its bounded parse result.
@@ -205,7 +260,34 @@ type Artifact struct {
 	FeedbackAt     string         `json:"feedback_at"`
 	Visibility     string         `json:"visibility,omitempty"`
 	ExposureDigest string         `json:"exposure_scope_digest,omitempty"`
+	Audience       string         `json:"audience,omitempty"`
+	VisibleTo      []string       `json:"visible_to,omitempty"`
+	BlindBatchID   string         `json:"blind_batch_id,omitempty"`
+	UnsealedAt     string         `json:"unsealed_at,omitempty"`
 	CreatedAt      string         `json:"created_at"`
+}
+
+// AudienceMeta returns the artifact's visibility boundary.
+func (a Artifact) AudienceMeta() AudienceMeta {
+	return AudienceMeta{
+		Audience:     a.Audience,
+		VisibleTo:    a.VisibleTo,
+		BlindBatchID: a.BlindBatchID,
+		UnsealedAt:   a.UnsealedAt,
+	}
+}
+
+// VisibleToMember reports whether memberID may observe this artifact.
+func (a Artifact) VisibleToMember(memberID string) bool {
+	return a.AudienceMeta().VisibleToMember(memberID)
+}
+
+// ApplyAudience copies audience visibility fields onto the artifact.
+func (a *Artifact) ApplyAudience(meta AudienceMeta) {
+	a.Audience = meta.Audience
+	a.VisibleTo = slices.Clone(meta.VisibleTo)
+	a.BlindBatchID = meta.BlindBatchID
+	a.UnsealedAt = meta.UnsealedAt
 }
 
 // ArtifactFile identifies immutable bytes captured before the deliverable commits.

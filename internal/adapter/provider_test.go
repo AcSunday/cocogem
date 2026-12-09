@@ -96,15 +96,23 @@ func TestNativeCLIHelperProcess(t *testing.T) {
 		os.Exit(24)
 	}
 	cwd, _ := os.Getwd()
+	cwd, _ = filepath.EvalSymlinks(cwd)
 	configDir, _ := filepath.EvalSymlinks(filepath.Dir(configPath))
-	expectedCwd, _ := filepath.EvalSymlinks(filepath.Join(filepath.Dir(configDir), "cwd"))
-	info, _ := os.Stat(configPath)
-	dirInfo, _ := os.Stat(configDir)
-	if cwd != expectedCwd || info == nil || info.Mode().Perm() != 0600 || dirInfo == nil || dirInfo.Mode().Perm()&0077 != 0 {
+	expectedCwd, err := bridge.EmptyCWD()
+	if err != nil {
 		os.Exit(25)
 	}
+	expectedCwd, _ = filepath.EvalSymlinks(expectedCwd)
+	info, _ := os.Stat(configPath)
+	dirInfo, _ := os.Stat(configDir)
+	if cwd != expectedCwd || cwd == configDir || info == nil || info.Mode().Perm() != 0600 || dirInfo == nil || dirInfo.Mode().Perm()&0077 != 0 {
+		os.Exit(25)
+	}
+	if !strings.Contains(arg("--append-system-prompt"), "A scoped public test.") {
+		os.Exit(26)
+	}
 	prompt, _ := io.ReadAll(os.Stdin)
-	if !strings.Contains(string(prompt), "A scoped public test.") {
+	if !strings.Contains(string(prompt), "read the fixture") || strings.Contains(string(prompt), "A scoped public test.") {
 		os.Exit(26)
 	}
 	server := config.Servers["cocogem"]

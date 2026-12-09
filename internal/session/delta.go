@@ -3,9 +3,11 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	appctx "github.com/AcSunday/cocogem/internal/context"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
@@ -44,8 +46,9 @@ type DeltaWork struct {
 }
 
 // BuildDelta constructs the exact `session_delta/v1` prompt text and returns it
-// alongside the session's ContextEpoch.
-func BuildDelta(ctx context.Context, db *store.Store, run domexec.Run, step domexec.Step, attempt domexec.Attempt) (string, int, error) {
+// alongside the session's ContextEpoch. Scope enforces hard member audience and
+// parallel/retry sibling isolation on both NewMessages and NewOrChangedWork.
+func BuildDelta(ctx context.Context, db *store.Store, run domexec.Run, step domexec.Step, attempt domexec.Attempt, scope *appctx.ReadScope) (string, int, error) {
 	payload := DeltaPayload{Protocol: "session_delta/v1"}
 	epoch := 0
 	err := db.Read(ctx, func(tx *store.Tx) error {
@@ -56,12 +59,14 @@ func BuildDelta(ctx context.Context, db *store.Store, run domexec.Run, step dome
 		epoch = sess.ContextEpoch
 		payload.ContextEpoch = epoch
 		payload.Step = step.Instruction
-		payload.UserInput = run.Input.Message
+		if run.Input.UserAudienceMeta().VisibleToMember(step.AgentID) {
+			payload.UserInput = run.Input.Message
+		}
 		seen := make(map[string]bool, len(sess.AcknowledgedExposedRefs))
 		for _, ref := range sess.AcknowledgedExposedRefs {
 			seen[ref] = true
 		}
-		if err := collectDeltaMessages(tx, run, step, seen, &payload); err != nil {
+		if err := collectDeltaMessages(tx, run, step, scope, seen, &payload); err != nil {
 			return err
 		}
 		// Mark a previously acknowledged constraint ref as superseded only when
@@ -82,7 +87,7 @@ func BuildDelta(ctx context.Context, db *store.Store, run domexec.Run, step dome
 				payload.SupersededConstraints = append(payload.SupersededConstraints, ref)
 			}
 		}
-		if err := collectDeltaWork(tx, run, seen, &payload); err != nil {
+		if err := collectDeltaWork(tx, run, step, seen, &payload); err != nil {
 			return err
 		}
 		payload.Candidate = run.ProjectRoot()
@@ -102,8 +107,12 @@ func BuildDelta(ctx context.Context, db *store.Store, run domexec.Run, step dome
 	return text, epoch, nil
 }
 
-func collectDeltaMessages(tx *store.Tx, run domexec.Run, step domexec.Step, seen map[string]bool, payload *DeltaPayload) error {
+func collectDeltaMessages(tx *store.Tx, run domexec.Run, step domexec.Step, scope *appctx.ReadScope, seen map[string]bool, payload *DeltaPayload) error {
 	all, err := tx.Messages(run.ThreadID)
+	if err != nil {
+		return err
+	}
+	retryAncestors, err := appctx.RetryAncestorRunIDs(tx, run)
 	if err != nil {
 		return err
 	}
@@ -113,6 +122,9 @@ func collectDeltaMessages(tx *store.Tx, run domexec.Run, step domexec.Step, seen
 			continue
 		}
 		if message.StepID == step.ID || (message.RunID == run.ID && message.Role == "user") {
+			continue
+		}
+		if !messageVisibleForSession(run, step, message, scope, retryAncestors, false) {
 			continue
 		}
 		if seen["message:"+message.ID] {
@@ -139,7 +151,7 @@ const (
 	maxDeltaSourceRefs = 32
 )
 
-func collectDeltaWork(tx *store.Tx, run domexec.Run, seen map[string]bool, payload *DeltaPayload) error {
+func collectDeltaWork(tx *store.Tx, run domexec.Run, step domexec.Step, seen map[string]bool, payload *DeltaPayload) error {
 	if run.ContextRef == "" {
 		return nil
 	}
@@ -197,6 +209,9 @@ func collectDeltaWork(tx *store.Tx, run domexec.Run, seen map[string]bool, paylo
 		if item.Kind != "source" {
 			continue
 		}
+		if !sourceItemVisible(tx, run, step, item.Ref, nil) {
+			continue
+		}
 		key := item.Ref + ":" + item.Digest
 		if seen[key] || seen[sourceExposureRef(item.Ref, item.Digest)] || emitted[key] {
 			continue
@@ -229,4 +244,52 @@ func constraintRefParts(ref string) (prefix, digest string, ok bool) {
 		return base + ":" + rest[:lastColon], rest[lastColon+1:], true
 	}
 	return "", "", false
+}
+
+// messageVisibleForSession enforces member audience and parallel/retry isolation
+// uniformly across ExecutionSession.ExposedRefs preparation and session_delta/v1.
+func messageVisibleForSession(
+	run domexec.Run,
+	step domexec.Step,
+	msg domconv.Message,
+	scope *appctx.ReadScope,
+	retryAncestors map[string]bool,
+	allowCurrentUserPrompt bool,
+) bool {
+	if !msg.VisibleToMember(step.AgentID) {
+		return false
+	}
+	if allowCurrentUserPrompt && msg.RunID == run.ID && msg.Role == "user" {
+		return true
+	}
+	if scope != nil {
+		return scope.AllowsMessage(msg.ID)
+	}
+	if retryAncestors[msg.RunID] && !slices.Contains(step.ContextRefs, msg.ID) {
+		return false
+	}
+	if msg.RunID == run.ID && !slices.Contains(step.DependsOn, msg.StepID) && !slices.Contains(step.ContextRefs, msg.ID) {
+		return false
+	}
+	return true
+}
+
+// sourceItemVisible fails closed when a manifest source record cannot be loaded
+// or verified as visible to step.
+func sourceItemVisible(
+	tx *store.Tx,
+	run domexec.Run,
+	step domexec.Step,
+	sourceID string,
+	knownVisible map[string]bool,
+) bool {
+	if knownVisible[sourceID] {
+		return true
+	}
+	src, err := tx.Source(sourceID)
+	if err != nil {
+		return false
+	}
+	ok, err := appctx.SourceVisibleToStep(tx, run, step, src)
+	return err == nil && ok
 }

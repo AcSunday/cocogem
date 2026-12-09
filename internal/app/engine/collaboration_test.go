@@ -759,7 +759,7 @@ func TestGetTaskIsRunScopedAndReturnsCommittedOutputs(t *testing.T) {
 	t.Parallel()
 	e, run, sender := collaborationFixture(t)
 	m, _, a := collaborationEvidence(t, e.Store, run, sender.AgentID)
-	response, err := e.getTask(t.Context(), run, collaborationJSON(t, map[string]any{"task_id": m.StepID}))
+	response, err := e.getTask(t.Context(), run, sender, collaborationJSON(t, map[string]any{"task_id": m.StepID}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -777,7 +777,7 @@ func TestGetTaskIsRunScopedAndReturnsCommittedOutputs(t *testing.T) {
 	other := seedRun(t, e.Store)
 	foreign := collaborationSteps(t, e.Store, other.ID)[0]
 	for _, id := range []string{foreign.ID, domid.NewID()} {
-		if response, err := e.getTask(t.Context(), run, collaborationJSON(t, map[string]any{"task_id": id})); err == nil || response != "" {
+		if response, err := e.getTask(t.Context(), run, sender, collaborationJSON(t, map[string]any{"task_id": id})); err == nil || response != "" {
 			t.Fatalf("out-of-run task returned %q, %v", response, err)
 		}
 	}
@@ -872,7 +872,7 @@ func TestGetTaskTracksOwnNestedFinalState(t *testing.T) {
 				}
 				return nil
 			})
-			response, err := e.getTask(t.Context(), run, collaborationJSON(t, map[string]any{"task_id": first.TaskID}))
+			response, err := e.getTask(t.Context(), run, sender, collaborationJSON(t, map[string]any{"task_id": first.TaskID}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -924,7 +924,7 @@ func TestGetTaskBoundsWholeResponseIncludingFindings(t *testing.T) {
 		}
 		return tx.SaveArtifact(a)
 	})
-	response, err := e.getTask(t.Context(), run, collaborationJSON(t, map[string]any{"task_id": sender.ID}))
+	response, err := e.getTask(t.Context(), run, sender, collaborationJSON(t, map[string]any{"task_id": sender.ID}))
 	if err != nil {
 		t.Fatal(err)
 	}

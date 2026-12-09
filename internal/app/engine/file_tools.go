@@ -119,7 +119,7 @@ func (x *stepRuntime) resolveAuthorizedImage(ctx context.Context, sourceID, inpu
 	snapshot := slices.Clone(x.sources)
 	x.mu.Unlock()
 	read, _ := json.Marshal(map[string]any{"source_id": sourceID})
-	if _, err := x.engine.readSourceForAttempt(ctx, x.run, snapshot, read, x.attemptSnapshot().ID); err != nil {
+	if _, err := x.engine.readSourceForAttempt(ctx, x.run, x.step, snapshot, read, x.attemptSnapshot().ID); err != nil {
 		return domconv.Source{}, true, err
 	}
 	var source domconv.Source
@@ -196,7 +196,7 @@ func (x *stepRuntime) publishFiles(ctx context.Context, raw json.RawMessage) (st
 				return "", errors.New("existing file is outside this execution's output scope")
 			}
 			check, _ := json.Marshal(map[string]any{"source_id": known[index].ID})
-			if _, err := x.engine.readSourceForAttempt(ctx, x.run, known, check, x.attemptSnapshot().ID); err != nil {
+			if _, err := x.engine.readSourceForAttempt(ctx, x.run, x.step, known, check, x.attemptSnapshot().ID); err != nil {
 				return "", err
 			}
 		}

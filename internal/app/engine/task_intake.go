@@ -23,17 +23,20 @@ type taskPromotionInput struct {
 	EvidenceQuote string `json:"evidence_quote"`
 }
 
-func taskIntakeTools(run domexec.Run) []contract.Tool {
-	if !run.TaskIntake || run.TaskID != "" {
+func taskIntakeTools(run domexec.Run, step domexec.Step) []contract.Tool {
+	if !run.TaskIntake || run.TaskID != "" || step.AudienceMeta().IsRestricted() || run.Input.UserAudienceMeta().IsRestricted() {
 		return nil
 	}
 	text := func(max int) map[string]any {
 		return map[string]any{"type": "string", "minLength": 1, "maxLength": max}
 	}
-	return []contract.Tool{{Name: "promote_to_task", Description: "Record a durable, user-requested objective in this conversation before executing deliverable work. Use for implementation/testing, producing a requested file or report, multiple dependent deliverables, or ongoing work. Simple explanations, quick comparisons, single lookups, hypothetical or negated requests stay as chat. Naming a member, choosing a workflow or using a tool alone is not a task. Quote an exact unquoted instruction from the current user message; resolve short acceptances using the visible conversation and preserve its constraints. The host binds the message, conversation, permissions and task identity. After acceptance, finish this invocation immediately; a fresh execution step continues the same conversation.", Schema: map[string]any{"type": "object", "properties": map[string]any{"title": text(150), "goal": text(16000), "evidence_quote": text(16000)}, "required": []string{"title", "goal", "evidence_quote"}, "additionalProperties": false}}}
+	return []contract.Tool{{Name: "promote_to_task", Description: "Record a durable, user-requested objective in this conversation before executing deliverable work. Use for implementation/testing, producing a requested file or report, multiple dependent deliverables, or ongoing work. Simple explanations, quick comparisons, single lookups, hypothetical or negated requests stay as chat (for example '这个报错是什么意思' or '不要执行，只解释' stay chat; '帮我修复并测试' creates a task). Naming a member, choosing a workflow or using a tool alone is not a task. Quote an exact unquoted instruction from the current user message; resolve short acceptances using the visible conversation and preserve its constraints. The host binds the message, conversation, permissions and task identity. If teammates are in this roster, you may immediately call handoff_task (prefer mode='relay' for peer-to-peer execution + independent review) in this same invocation, then finish; otherwise finish right after promote_to_task so a fresh execution step continues the same conversation.", Schema: map[string]any{"type": "object", "properties": map[string]any{"title": text(150), "goal": text(16000), "evidence_quote": text(16000)}, "required": []string{"title", "goal", "evidence_quote"}, "additionalProperties": false}}}
 }
 
 func (e *Engine) promoteTask(ctx context.Context, run domexec.Run, sender domexec.Step, raw json.RawMessage) (string, error) {
+	if sender.AudienceMeta().IsRestricted() || run.Input.UserAudienceMeta().IsRestricted() {
+		return "", errors.New("restricted private or blind steps cannot promote to a shared task")
+	}
 	var in taskPromotionInput
 	if err := registry.Decode(raw, &in); err != nil {
 		return "", err

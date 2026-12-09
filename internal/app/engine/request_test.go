@@ -12,10 +12,12 @@ import (
 	"sync"
 	"testing"
 
+	appctx "github.com/AcSunday/cocogem/internal/context"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	"github.com/AcSunday/cocogem/internal/session"
 
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
@@ -92,14 +94,14 @@ func TestResearchScopeControlsDiscoveryAndMessageLinks(t *testing.T) {
 				if tc.scope == "auto" && len(request.RequiredTools) != 0 {
 					return fmt.Errorf("auto unexpectedly requires tools: %v", request.RequiredTools)
 				}
-				if tc.scope == "auto" && !strings.Contains(request.System, "Reviewers must independently read evidence") {
+				if tc.scope == "auto" && !strings.Contains(request.StepTail, "Reviewers must independently read evidence") {
 					return errors.New("independent research guidance missing")
 				}
 				hasSearch := slices.ContainsFunc(request.Tools, func(tool contract.Tool) bool { return tool.Name == "web_search" })
 				if hasSearch != tc.search {
 					return fmt.Errorf("search exposure = %v, want %v", hasSearch, tc.search)
 				}
-				if !tc.search && !strings.Contains(request.System, "Online search is unavailable") {
+				if !tc.search && !strings.Contains(request.StepTail, "Online search is unavailable") {
 					return errors.New("search limitation missing")
 				}
 				if tc.scope == "auto" && tc.search {
@@ -410,24 +412,24 @@ func TestNativeFirstGuidanceNamesActualToolsAndMarksOnlyTheirFallbacks(t *testin
 				descriptions[tool.Name] = tool.Description
 			}
 			if len(tc.wantNative) == 0 {
-				if strings.Contains(got.System, "Native CLI tools are enabled") || strings.Contains(got.System, "native web tools first") {
-					t.Fatalf("no-native request still claims native tools: %s", got.System)
+				if strings.Contains(got.StepTail, "Native CLI tools are enabled") || strings.Contains(got.StepTail, "native web tools first") {
+					t.Fatalf("no-native request still claims native tools: %s", got.StepTail)
 				}
 			} else {
-				if !strings.Contains(got.System, "Native CLI tools are enabled only for this member's existing grants: "+strings.Join(tc.wantNative, ", ")) {
-					t.Fatalf("system prompt does not name the actual native tools: %s", got.System)
+				if !strings.Contains(got.StepTail, "Native CLI tools are enabled only for this member's existing grants: "+strings.Join(tc.wantNative, ", ")) {
+					t.Fatalf("step tail does not name the actual native tools: %s", got.StepTail)
 				}
-				if !strings.Contains(got.System, "MCP fallback mapping:") {
-					t.Fatalf("system prompt does not map MCP fallbacks: %s", got.System)
+				if !strings.Contains(got.StepTail, "MCP fallback mapping:") {
+					t.Fatalf("step tail does not map MCP fallbacks: %s", got.StepTail)
 				}
 			}
-			if tc.nativeWeb != strings.Contains(got.System, "native web tools first") {
-				t.Fatalf("native web guidance = %v, want %v: %s", strings.Contains(got.System, "native web tools first"), tc.nativeWeb, got.System)
+			if tc.nativeWeb != strings.Contains(got.StepTail, "native web tools first") {
+				t.Fatalf("native web guidance = %v, want %v: %s", strings.Contains(got.StepTail, "native web tools first"), tc.nativeWeb, got.StepTail)
 			}
 			if tc.scope == "given_sources" {
 				contextText := got.Messages[0].Content[0].Text
-				if !strings.Contains(contextText, "For given_sources") || strings.Contains(got.System, "WebFetch") {
-					t.Fatalf("given_sources guidance changed: %s", got.System)
+				if !strings.Contains(contextText, "For given_sources") || strings.Contains(got.StepTail, "WebFetch") || strings.Contains(got.System, "WebFetch") {
+					t.Fatalf("given_sources guidance changed: system=%s tail=%s", got.System, got.StepTail)
 				}
 			}
 			for name, native := range tc.marked {
@@ -441,14 +443,14 @@ func TestNativeFirstGuidanceNamesActualToolsAndMarksOnlyTheirFallbacks(t *testin
 				}
 			}
 			if tc.name == "codex auto" {
-				if !strings.Contains(got.System, "web_search/fetch_url<-web_search") {
-					t.Fatalf("codex combined web mapping missing: %s", got.System)
+				if !strings.Contains(got.StepTail, "web_search/fetch_url<-web_search") {
+					t.Fatalf("codex combined web mapping missing: %s", got.StepTail)
 				}
 			}
 			if tc.name == "claude auto" {
 				for _, mapping := range []string{"read_file<-Read", "list_files<-Glob", "search_content<-Grep", "web_search<-WebSearch", "fetch_url<-WebFetch"} {
-					if !strings.Contains(got.System, mapping) {
-						t.Fatalf("native mapping %q missing: %s", mapping, got.System)
+					if !strings.Contains(got.StepTail, mapping) {
+						t.Fatalf("native mapping %q missing: %s", mapping, got.StepTail)
 					}
 				}
 			}
@@ -474,5 +476,175 @@ func TestMemberExecutionOptionsReachModelRequest(t *testing.T) {
 	}
 	if request.ContextSize != 64000 || request.ThinkingLevel != "high" {
 		t.Fatalf("execution options were not forwarded to the model request: %+v", request)
+	}
+}
+
+func TestTier2StaticSystemAndDynamicTailOrder(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	run := seedPublicationRun(t, s, "responder")
+	member := run.Agents[0]
+	member.RoleDescription = "你是一只沉稳的分析猫。"
+
+	priorRun := run
+	priorRun.ID = domid.NewID()
+	priorRun.Status = "succeeded"
+	priorMsg := domconv.Message{
+		ID:        domid.NewID(),
+		ThreadID:  run.ThreadID,
+		RunID:     priorRun.ID,
+		Role:      "user",
+		Content:   "这是历史对话内容",
+		Status:    "completed",
+		CreatedAt: domid.Now(),
+	}
+	priorReply := domconv.Message{
+		ID:        domid.NewID(),
+		ThreadID:  run.ThreadID,
+		RunID:     priorRun.ID,
+		AgentID:   member.ID,
+		AgentName: member.DisplayName,
+		Role:      "assistant",
+		Content:   "这是历史回复内容",
+		Status:    "completed",
+		CreatedAt: domid.Now(),
+	}
+	sess := domexec.ExecutionSession{
+		ID:              domid.NewID(),
+		ThreadID:        run.ThreadID,
+		MemberID:        member.ID,
+		Role:            "responder",
+		Adapter:         "claude",
+		NativeSessionID: "11111111-1111-4111-8111-111111111111",
+		ContextEpoch:    2,
+		Status:          "active",
+		CreatedAt:       domid.Now(),
+		UpdatedAt:       domid.Now(),
+	}
+	if err := s.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.InsertRun(priorRun, domid.NewID(), "prior"); err != nil {
+			return err
+		}
+		if err := tx.SaveMessage(priorMsg); err != nil {
+			return err
+		}
+		if err := tx.SaveMessage(priorReply); err != nil {
+			return err
+		}
+		return tx.SaveSession(sess)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	e := Engine{Store: s}
+	step1 := domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "responder", Instruction: "第一轮分析指令", Status: "running"}
+	step2 := domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "responder", Instruction: "第二轮完全不同的指令", Status: "running"}
+	run2 := run
+	run2.Input.ResearchScope = "auto"
+	run2.Input.Message = "继续追问"
+
+	history := []domconv.Message{priorMsg, priorReply}
+	scope := &appctx.ReadScope{
+		Messages: map[string]appctx.ScopedMessage{
+			priorMsg.ID:   {Digest: domid.ContentDigestString(priorMsg.Content)},
+			priorReply.ID: {Digest: domid.ContentDigestString(priorReply.Content)},
+		},
+	}
+
+	req1, err := e.buildRequest(t.Context(), run, step1, member, nil, "", contract.ConnectionInfo{}, contract.AdapterInfo{ID: "claude"}, domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: step1.ID}, Handoff{}, scope, history, history, nil, nil, domexec.Attempt{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req2, err := e.buildRequest(t.Context(), run2, step2, member, nil, "", contract.ConnectionInfo{}, contract.AdapterInfo{ID: "claude"}, domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: step2.ID}, Handoff{}, scope, history, history, nil, nil, domexec.Attempt{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Layer 1: static system prompt is compact and byte-identical across turns.
+	if req1.System != req2.System {
+		t.Fatalf("static system prompt drifted across turns:\n---1---\n%s\n---2---\n%s", req1.System, req2.System)
+	}
+	if len(req1.System) > 1500 {
+		t.Fatalf("static system prompt unexpectedly large (%d bytes): %s", len(req1.System), req1.System)
+	}
+	for _, forbidden := range []string{"Current date and time", "第一轮分析指令", "promote_to_task", "submit_delivery", "read_context"} {
+		if strings.Contains(req1.System, forbidden) {
+			t.Fatalf("static system prompt contains dynamic or duplicate tool text %q: %s", forbidden, req1.System)
+		}
+	}
+	if !strings.Contains(req1.System, member.RoleDescription) || !strings.Contains(req1.System, "Current role=responder") {
+		t.Fatalf("static system prompt missing persona or role: %s", req1.System)
+	}
+
+	// Layer 3: on fresh turns, static skill catalogue and Shared history precede
+	// Runtime collaboration roster, and StepTail (instruction + UTC clock) sits at the very end.
+	freshBody := req1.Messages[0].Content[0].Text
+	skillsPos := strings.Index(freshBody, "# 共享技能")
+	histPos := strings.Index(freshBody, "Shared history")
+	rosterPos := strings.Index(freshBody, "Runtime collaboration roster")
+	instrPos := strings.Index(freshBody, "第一轮分析指令")
+	clockPos := strings.Index(freshBody, "Current date and time:")
+	if skillsPos < 0 || histPos < 0 || rosterPos < 0 || instrPos < 0 || clockPos < 0 {
+		t.Fatalf("missing expected fresh body sections: skills=%d hist=%d roster=%d instr=%d clock=%d\n%s", skillsPos, histPos, rosterPos, instrPos, clockPos, freshBody)
+	}
+	if !(skillsPos < histPos && histPos < rosterPos && rosterPos < instrPos && instrPos < clockPos) {
+		t.Fatalf("fresh turn section ordering broke KV prefix stability: skills=%d hist=%d roster=%d instr=%d clock=%d", skillsPos, histPos, rosterPos, instrPos, clockPos)
+	}
+	if !strings.Contains(req1.StepTail, "第一轮分析指令") || !strings.Contains(req1.StepTail, "Current date and time:") {
+		t.Fatalf("StepTail missing instruction or UTC clock: %s", req1.StepTail)
+	}
+
+	// Resume turns keep Messages[0] as pure <header>\n<DeltaPayload JSON> while StepTail carries per-step directives.
+	resumed, err := e.buildRequest(t.Context(), run2, step2, member, nil, "", contract.ConnectionInfo{}, contract.AdapterInfo{ID: "claude"}, domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: step2.ID}, Handoff{}, scope, history, history, nil, nil, domexec.Attempt{
+		SessionMode:         "resume",
+		SessionID:           sess.NativeSessionID,
+		ExecutionSessionRef: sess.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.System != req1.System {
+		t.Fatalf("resumed static system drifted:\n%s\nvs\n%s", resumed.System, req1.System)
+	}
+	_, deltaJSON, ok := strings.Cut(resumed.Messages[0].Content[0].Text, "\n")
+	if !ok {
+		t.Fatalf("resumed message missing header newline: %q", resumed.Messages[0].Content[0].Text)
+	}
+	var parsedDelta session.DeltaPayload
+	if err := json.Unmarshal([]byte(deltaJSON), &parsedDelta); err != nil {
+		t.Fatalf("resumed message payload is not pure DeltaPayload JSON: %v\n%s", err, deltaJSON)
+	}
+	if parsedDelta.UserInput != "继续追问" || parsedDelta.Protocol != "session_delta/v1" {
+		t.Fatalf("parsed delta mismatch: %+v", parsedDelta)
+	}
+	if !strings.Contains(resumed.StepTail, "第二轮完全不同的指令") || !strings.Contains(resumed.StepTail, "Current date and time:") {
+		t.Fatalf("resumed StepTail missing instruction or clock: %s", resumed.StepTail)
+	}
+
+	// Red line 5: inputPlanDigest still tracks step.Instruction and step.ReadOnly via systemIdentity.
+	var d1, d2, d3 string
+	if err := s.Read(t.Context(), func(tx *store.Tx) error {
+		var err error
+		emptyScope := &appctx.ReadScope{}
+		d1, err = inputPlanDigest(tx, step1, run, "default", contract.ConnectionInfo{}, contract.AdapterInfo{ID: "claude"}, emptyScope, []string{"list_history"}, nil)
+		if err != nil {
+			return err
+		}
+		d2, err = inputPlanDigest(tx, step2, run, "default", contract.ConnectionInfo{}, contract.AdapterInfo{ID: "claude"}, emptyScope, []string{"list_history"}, nil)
+		if err != nil {
+			return err
+		}
+		stepRO := step1
+		stepRO.ReadOnly = true
+		d3, err = inputPlanDigest(tx, stepRO, run, "default", contract.ConnectionInfo{}, contract.AdapterInfo{ID: "claude"}, emptyScope, []string{"list_history"}, nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if d1 == d2 || d1 == d3 {
+		t.Fatalf("inputPlanDigest failed to distinguish instruction or read_only change: d1=%s d2=%s d3=%s", d1, d2, d3)
 	}
 }

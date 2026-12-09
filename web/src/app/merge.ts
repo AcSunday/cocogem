@@ -3,6 +3,7 @@
 // must not revive or drop anything.
 import {
   terminal,
+  type Artifact,
   type Attempt,
   type Event,
   type Run,
@@ -35,9 +36,15 @@ export function mergeRun(current: Run, incoming: Run): Run {
 }
 
 export function mergeStep(current: Step, incoming: Step): Step {
-  return stepTerminal.has(current.status) && !stepTerminal.has(incoming.status)
-    ? current
-    : incoming;
+  const base =
+    stepTerminal.has(current.status) && !stepTerminal.has(incoming.status)
+      ? current
+      : incoming;
+  const unsealedAt = incoming.unsealed_at || current.unsealed_at;
+  if (unsealedAt && base.unsealed_at !== unsealedAt) {
+    return { ...base, unsealed_at: unsealedAt };
+  }
+  return base;
 }
 
 export function mergeAttempt(current: Attempt, incoming: Attempt): Attempt {
@@ -106,7 +113,11 @@ export function mergeThreadView(
     // newer than the consistent snapshot the server just returned.
     const applied = messageWatermark[message.id] ?? 0;
     const base = startConfirmed[message.run_id] ?? 0;
-    return applied > base ? mergeMessage(previous, message) : message;
+    const merged = applied > base ? mergeMessage(previous, message) : message;
+    if (previous.unsealed_at && !merged.unsealed_at) {
+      return { ...merged, unsealed_at: previous.unsealed_at };
+    }
+    return merged;
   });
   if (samePage)
     for (const message of current.messages.items) {
@@ -115,14 +126,88 @@ export function mergeThreadView(
       const base = startConfirmed[message.run_id] ?? 0;
       if (applied > base) items.push(message);
     }
+  const previousSources = new Map(
+    (current.sources ?? []).map((item) => [item.id, item]),
+  );
+  const sources = (loaded.sources ?? []).map((src) => {
+    const previous = previousSources.get(src.id);
+    if (previous?.unsealed_at && !src.unsealed_at) {
+      return { ...src, unsealed_at: previous.unsealed_at };
+    }
+    return src;
+  });
   return {
     ...loaded,
     messages: { ...loaded.messages, items },
+    sources,
     runs: loaded.runs.map((run) => {
       const previous = current.runs.find((item) => item.id === run.id);
       return previous ? mergeRun(previous, run) : run;
     }),
   };
+}
+
+/** Preserves monotonic blind-batch unsealing across concurrent artifact reloads. */
+export function mergeArtifacts(
+  previous: Artifact[],
+  loaded: Artifact[],
+): Artifact[] {
+  if (!previous.length) return loaded;
+  const byKey = new Map(
+    previous.map((item) => [`${item.id}@${item.version}`, item]),
+  );
+  return loaded.map((item) => {
+    const prior = byKey.get(`${item.id}@${item.version}`);
+    if (prior?.unsealed_at && !item.unsealed_at) {
+      return { ...item, unsealed_at: prior.unsealed_at };
+    }
+    return item;
+  });
+}
+
+export type BlindBatchUnsealedEvent = {
+  blindBatchID: string;
+  unsealedAt: string;
+  messageIDs: string[];
+};
+
+export function eventBlindBatchUnsealed(
+  event: Event,
+): BlindBatchUnsealedEvent | undefined {
+  if (event.type !== "blind_batch_unsealed") return undefined;
+  const data = eventObject(event);
+  const blindBatchID =
+    typeof data.blind_batch_id === "string" ? data.blind_batch_id : "";
+  const unsealedAt =
+    typeof data.unsealed_at === "string" ? data.unsealed_at : "";
+  if (!blindBatchID || !unsealedAt) return undefined;
+  const messageIDs = Array.isArray(data.message_ids)
+    ? data.message_ids.filter((item): item is string => typeof item === "string")
+    : [];
+  return { blindBatchID, unsealedAt, messageIDs };
+}
+
+/** Stamps `unsealed_at` monotonically onto matching blind-batch records. */
+export function unsealRecords<
+  T extends { id: string; blind_batch_id?: string; unsealed_at?: string },
+>(
+  items: T[],
+  batchID: string,
+  unsealedAt: string,
+  extraIDs?: Set<string>,
+): { items: T[]; changed: boolean } {
+  let changed = false;
+  const next = items.map((item) => {
+    if (
+      (item.blind_batch_id === batchID || extraIDs?.has(item.id)) &&
+      !item.unsealed_at
+    ) {
+      changed = true;
+      return { ...item, unsealed_at: unsealedAt };
+    }
+    return item;
+  });
+  return { items: changed ? next : items, changed };
 }
 
 const eventObject = (event: Event) =>

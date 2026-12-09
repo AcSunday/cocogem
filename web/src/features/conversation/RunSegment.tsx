@@ -30,6 +30,7 @@ import {
   type ImagePreview,
 } from "../../lib/fileRefs";
 import { t, useLanguage } from "../../lib/i18n";
+import { GOD_PERSPECTIVE, type Perspective } from "../../lib/visibility";
 import type { RetryRef } from "../../lib/retry";
 import {
   errorText,
@@ -366,6 +367,7 @@ export function RunSegment({
   sources = [],
   artifacts = [],
   members = [],
+  perspective = GOD_PERSPECTIVE,
   connection,
   liveness,
   events,
@@ -393,6 +395,7 @@ export function RunSegment({
   sources?: Source[];
   artifacts?: Artifact[];
   members?: Agent[];
+  perspective?: Perspective;
   connection?: string;
   liveness?: Event[];
   events?: Event[];
@@ -559,13 +562,17 @@ export function RunSegment({
   );
   // Delivery refs are authoritative; an artifact page that has not caught up
   // must stay visible with a reload path instead of collapsing to nothing.
-  const missingArtifacts = finalRefs.filter(
-    (ref) =>
-      !finalArtifacts.some(
-        (artifact) =>
-          artifact.id === ref.id && artifact.version === ref.version,
-      ),
-  );
+  // Under a non-God perspective filter, hidden artifacts are intentionally absent.
+  const missingArtifacts =
+    perspective.kind === "god"
+      ? finalRefs.filter(
+          (ref) =>
+            !finalArtifacts.some(
+              (artifact) =>
+                artifact.id === ref.id && artifact.version === ref.version,
+            ),
+        )
+      : [];
   const retriedSourceSteps = new Set(
     retries
       .map((item) => item.run.retry_of_step_id)
@@ -577,21 +584,44 @@ export function RunSegment({
       .flatMap((item) => item.steps ?? [])
       .filter((step) => !retriedSourceSteps.has(step.id)),
   ].sort((left, right) => stepRank(left.id) - stepRank(right.id));
-  const allAttempts = [
+  const rawAttempts = [
     ...attempts,
     ...retries.flatMap((item) => item.attempts ?? []),
   ];
+  const visibleStepIDs = new Set(allSteps.map((step) => step.id));
+  const allAttempts =
+    perspective.kind === "god"
+      ? rawAttempts
+      : rawAttempts.filter(
+          (item) => !item.step_id || visibleStepIDs.has(item.step_id),
+        );
+  const visibleLiveness =
+    perspective.kind === "god"
+      ? liveness
+      : liveness?.filter(
+          (event) => !event.step_id || visibleStepIDs.has(event.step_id),
+        );
   // Tool activity belongs to the member step that produced it. `events` is the
   // inspected run's live window; a retried attempt never pairs with an older
   // native call id because the projection keys run + step + attempt + call id.
   // The window may carry other runs' events, so scope it to this turn first.
-  const scopedEvents = (events ?? []).filter((event) =>
-    groupIDs.has(event.run_id),
+  const scopedEvents = (events ?? []).filter(
+    (event) =>
+      groupIDs.has(event.run_id) &&
+      (perspective.kind === "god" ||
+        !event.step_id ||
+        visibleStepIDs.has(event.step_id)),
   );
-  const activityGroups = projectToolActivity(scopedEvents, {
+  const rawActivityGroups = projectToolActivity(scopedEvents, {
     mode: "live",
     runStatus: displayRun.status,
   });
+  const activityGroups =
+    perspective.kind === "god"
+      ? rawActivityGroups
+      : rawActivityGroups.filter(
+          (group) => !group.stepID || visibleStepIDs.has(group.stepID),
+        );
   type LimitNotice = {
     kind: "rework_rounds" | "max_handoffs";
     used: number;
@@ -776,10 +806,13 @@ export function RunSegment({
     allSteps.length ||
     processMessages.length ||
     (finalMessages.length ? 0 : unattachedActivity.length);
-  const missingFinal = groupRuns.flatMap((item) => {
-    const messageIDs = missingDeliveryMessages(item, messages);
-    return messageIDs.length ? [{ run: item, messageIDs }] : [];
-  });
+  const missingFinal =
+    perspective.kind === "god"
+      ? groupRuns.flatMap((item) => {
+          const messageIDs = missingDeliveryMessages(item, messages);
+          return messageIDs.length ? [{ run: item, messageIDs }] : [];
+        })
+      : [];
   return (
     <div className={cx("run-segment")}>
       {visibleOwn
@@ -800,7 +833,7 @@ export function RunSegment({
         sources={sources}
         artifacts={artifacts}
         connection={connection}
-        liveness={liveness}
+        liveness={visibleLiveness}
         latest={latest}
         busy={busy}
         processCount={processCount}
@@ -984,7 +1017,7 @@ export function RunSegment({
                 )}
               </div>
             )}
-            {displayRun.error && (
+            {displayRun.error && perspective.kind === "god" && (
               <div className={cx("error")}>
                 {t("异常：", "Error: ")}
                 {displayRun.error}

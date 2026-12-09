@@ -133,6 +133,28 @@ func TrimToTokens(value string, maxTokens int) string {
 	return best
 }
 
+// FilterMessagesForMember returns only messages visible to memberID under
+// server-side audience rules.
+func FilterMessagesForMember(messages []domconv.Message, memberID string) []domconv.Message {
+	if len(messages) == 0 {
+		return nil
+	}
+	visible := make([]domconv.Message, 0, len(messages))
+	for _, message := range messages {
+		if message.VisibleToMember(memberID) {
+			visible = append(visible, message)
+		}
+	}
+	return visible
+}
+
+// RecentHistoryForMemberWithStats filters messages to memberID's visible
+// projection BEFORE round grouping so restricted rounds never leak or skew
+// omitted-round accounting.
+func RecentHistoryForMemberWithStats(messages []domconv.Message, memberID, excludeRunID string, maxMessages, maxTokens int) ([]domconv.Message, int, int) {
+	return RecentHistoryWithStats(FilterMessagesForMember(messages, memberID), excludeRunID, maxMessages, maxTokens)
+}
+
 // RecentHistory selects whole completed rounds, preferring the newest within
 // both message and token budgets.
 func RecentHistory(messages []domconv.Message, excludeRunID string, maxMessages, maxTokens int) []domconv.Message {

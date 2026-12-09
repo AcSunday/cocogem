@@ -10,11 +10,13 @@ import {
 } from "../api/client";
 import {
   eventAttempt,
+  eventBlindBatchUnsealed,
   eventRun,
   eventStep,
   mergeAttempt,
   mergeRun,
   mergeStep,
+  type BlindBatchUnsealedEvent,
 } from "./merge";
 
 /** One replay window projected into the objects the conversation renders. */
@@ -23,6 +25,7 @@ export type RunWindow = {
   messages: { seq: number; message: Message }[];
   steps: Step[];
   attempts: Attempt[];
+  unsealedBatches: BlindBatchUnsealedEvent[];
   run?: Run;
   newest: number;
 };
@@ -41,10 +44,13 @@ export function collectRunWindow(
   const messages: { seq: number; message: Message }[] = [];
   const steps = new Map<string, Step>();
   const attempts = new Map<string, Attempt>();
+  const unsealedBatches: BlindBatchUnsealedEvent[] = [];
   let run: Run | undefined;
   for (const event of items) {
     newest = Math.max(newest, event.seq);
     events = mergeEvents(events, event, limit);
+    const unsealed = eventBlindBatchUnsealed(event);
+    if (unsealed) unsealedBatches.push(unsealed);
     if (event.run_id !== runID) continue;
     const message = eventMessage(event);
     if (message && message.run_id === runID)
@@ -70,6 +76,7 @@ export function collectRunWindow(
     messages,
     steps: [...steps.values()],
     attempts: [...attempts.values()],
+    unsealedBatches,
     run,
     newest,
   };

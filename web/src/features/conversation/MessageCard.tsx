@@ -29,6 +29,7 @@ import {
   messageModel,
   roleLabel,
 } from "../../lib/presentation";
+import { audienceBadge } from "../../lib/visibility";
 import { Avatar } from "../../components/ui/Avatar";
 import { Icon } from "../../components/ui/Icon";
 import { Markdown, type MentionMember } from "../../components/ui/Markdown";
@@ -209,10 +210,11 @@ export function MessageCard({
   );
   const retryTarget =
     retryLabel || message.agent_name || t("成员", "member");
+  const badge = audienceBadge(message, members);
   return (
     <article
       className={cx(
-        `message ${user ? "user-message" : "member-message"} ${final ? "final-message" : ""}`,
+        `message ${user ? "user-message" : "member-message"} ${final ? "final-message" : ""} ${badge ? `audience-card-${badge.kind}` : ""}`,
       )}
       aria-label={user ? t("你的消息", "Your message") : undefined}
     >
@@ -232,6 +234,16 @@ export function MessageCard({
             </small>
           )}
           {role && <span className={cx("role-chip")}>{roleLabel(role)}</span>}
+          {badge && (
+            <span
+              className={cx(`audience-badge audience-${badge.kind}`)}
+              title={badge.title}
+              data-testid="audience-badge"
+            >
+              <Icon name={badge.icon} size={11} />
+              <span>{badge.label}</span>
+            </span>
+          )}
           <time dateTime={message.created_at}>
             {formatMessageTime(message.created_at)}
           </time>

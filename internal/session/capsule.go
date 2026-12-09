@@ -51,8 +51,14 @@ func BuildContinuityCapsule(ctx context.Context, db *store.Store, run domexec.Ru
 		diffFn = changedFilesSince
 	}
 	workRoot := run.ProjectRoot()
+	goalText := strings.TrimSpace(step.Instruction)
+	if run.Input.UserAudienceMeta().VisibleToMember(step.AgentID) {
+		if msg := strings.TrimSpace(run.Input.Message); msg != "" {
+			goalText = msg
+		}
+	}
 	capsule := ContinuityCapsule{
-		Goal:     boundedRunes(strings.TrimSpace(run.Input.Message), 300),
+		Goal:     boundedRunes(goalText, 300),
 		WorkRoot: workRoot,
 		Hint:     "Use read_context, read_source, or read_file to inspect full history or files on demand.",
 	}

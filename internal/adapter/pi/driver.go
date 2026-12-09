@@ -79,7 +79,7 @@ func (d Driver) Run(ctx context.Context, request contract.Request, execute contr
 	if opts.Command != nil {
 		d.Command = opts.Command
 	}
-	if (request.ExecutionMode == "workspace_autonomous" || request.ReadOnly) && request.AuthorizeNative != nil {
+	if request.WorkspaceRoot != "" && (request.ExecutionMode == "workspace_autonomous" || request.ReadOnly) && request.AuthorizeNative != nil {
 		if request.ExpectedConnection.Identity != "" {
 			if _, ok := contract.CachedPlan("pi", request.ExpectedConnection.Identity); !ok {
 				info, err := d.InspectConnection(ctx, request.Model, request.ThinkingLevel)
@@ -142,16 +142,17 @@ func (d Driver) Run(ctx context.Context, request contract.Request, execute contr
 		args = append(args, "--thinking", request.ThinkingLevel)
 	}
 	cmd := sess.Command("pi", args...)
-	cmd.Dir = sess.WorkDir
-	if sess.Gate.TrustedNative() && request.WorkspaceRoot == "" && request.WorkingDirectory != "" {
-		cmd.Dir = request.WorkingDirectory
+	cwdDir, cwdErr := bridge.ResolveCommandCWD(request.WorkspaceRoot, request.WorkingDirectory, sess.Gate.TrustedNative())
+	if cwdErr != nil {
+		return cwdErr
 	}
+	cmd.Dir = cwdDir
 	var baseEnv []string
 	if launch != nil {
 		baseEnv = launch.Env
 	}
 	bridge.ApplyCommonEnv(cmd, request, bridge.MergeEnv(env, opts.ExtraEnv), baseEnv, sess.EffectiveProxy, opts.SkipCheck)
-	inputText := bridge.BuildInputText(request, sess.PromptJSON, sess.Gate.TrustedNative(), nil)
+	inputText := bridge.BuildInputText(request, sess.PromptJSON, sess.Gate.TrustedNative(), nil, true)
 	cmd.Stdin = strings.NewReader(inputText)
 	processErr := bridge.RunProcess(sess.Ctx, cmd, sess.Gate, sess.Live, bridge.ProcessHooks{
 		ParseStdout: func(stdout io.Reader) error {

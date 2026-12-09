@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -85,7 +87,7 @@ func prepareCodexAppServer(request contract.Request, workdir string, gate *bridg
 	entry := map[string]any{
 		"slug": resolved, "display_name": resolved, "description": "Scoped collaboration agent", "supported_reasoning_levels": []any{}, "shell_type": "disabled", "visibility": "list", "supported_in_api": true, "priority": 0,
 		"support_verbosity": false, "truncation_policy": map[string]any{"mode": "bytes", "limit": 10000}, "experimental_supported_tools": []string{}, "include_skills_usage_instructions": false, "include_apps_usage_instructions": false, "include_plugin_usage_instructions": false,
-		"tool_mode": nil, "multi_agent_version": nil, "node_repl_disabled": true, "use_responses_lite": false, "input_modalities": []string{"text"}, "model_messages": map[string]any{"instructions_template": "You are a collaboration agent. Use only the tools supplied for this step. Follow the supplied task and finish this turn."},
+		"tool_mode": nil, "multi_agent_version": nil, "node_repl_disabled": true, "use_responses_lite": false, "input_modalities": []string{"text"}, "model_messages": map[string]any{"instructions_template": codexInstructionsTemplate(request)},
 	}
 	if shell {
 		entry["shell_type"] = "shell_command"
@@ -278,12 +280,44 @@ func snapshotCodexAuth(workdir string) error {
 	return nil
 }
 
-func newCodexProfileName() string {
+var (
+	codexProfileSecretOnce sync.Once
+	codexProfileSecret     [32]byte
+	codexProfileSecretOK   bool
+)
+
+func initCodexProfileSecret() bool {
+	codexProfileSecretOnce.Do(func() {
+		if _, err := rand.Read(codexProfileSecret[:]); err == nil {
+			codexProfileSecretOK = true
+		}
+	})
+	return codexProfileSecretOK
+}
+
+// newCodexProfileName derives a deterministic per-session profile name using a
+// process-ephemeral HMAC secret when sessionKey is set, keeping resumed threads
+// stable while remaining cryptographically unguessable to untrusted repository
+// .codex/config.toml files. Ephemeral runs fall back to a fresh random nonce.
+func newCodexProfileName(sessionKey string) string {
+	if sessionKey != "" && initCodexProfileSecret() {
+		mac := hmac.New(sha256.New, codexProfileSecret[:])
+		_, _ = mac.Write([]byte(sessionKey))
+		sum := mac.Sum(nil)
+		return "cocogem-project-" + hex.EncodeToString(sum[:12])
+	}
 	var nonce [12]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return ""
 	}
 	return "cocogem-project-" + hex.EncodeToString(nonce[:])
+}
+
+func codexInstructionsTemplate(request contract.Request) string {
+	if system := strings.TrimSpace(request.System); system != "" {
+		return system
+	}
+	return "You are a collaboration agent. Use only the tools supplied for this step. Follow the supplied task and finish this turn."
 }
 
 func codexNamedProfileSupported(version string) bool {

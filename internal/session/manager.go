@@ -40,6 +40,7 @@ type PrepareInput struct {
 	Adapter           AdapterMeta
 	Connection        ConnectionMeta
 	Attempt           domexec.Attempt
+	Scope             *appctx.ReadScope
 	Sources           []domconv.Source
 	EnabledSkills     []string
 	IndependentReview bool
@@ -61,20 +62,34 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 	visibilityEpoch := max(1, in.Run.PermissionEpoch)
 
 	exposed := make([]string, 0, len(in.Sources))
+	visibleSourceIDs := make(map[string]bool, len(in.Sources))
 	for _, source := range in.Sources {
+		if !source.VisibleToMember(in.Step.AgentID) {
+			continue
+		}
+		visibleSourceIDs[source.ID] = true
 		digest, err := appctx.SourceDigest(tx, source)
 		if err != nil {
 			return domexec.ExecutionSession{}, err
 		}
 		exposed = append(exposed, sourceExposureRef(source.ID, digest))
 	}
-	// Record committed thread messages already visible at this boundary so
-	// subsequent resumed turns send only truly new messages (true delta).
+	// Record ONLY committed thread messages genuinely visible to this step so
+	// sealed blind or hidden private messages are never prematurely acknowledged;
+	// after blind unsealing they will be delivered via session_delta/v1.
+	retryAncestors, err := appctx.RetryAncestorRunIDs(tx, in.Run)
+	if err != nil {
+		return domexec.ExecutionSession{}, err
+	}
 	if msgs, err := tx.Messages(in.Run.ThreadID); err == nil {
 		for _, msg := range msgs {
-			if msg.Status == "completed" && strings.TrimSpace(msg.Content) != "" && msg.StepID != in.Step.ID {
-				exposed = append(exposed, "message:"+msg.ID)
+			if msg.Status != "completed" || strings.TrimSpace(msg.Content) == "" || msg.StepID == in.Step.ID {
+				continue
 			}
+			if !messageVisibleForSession(in.Run, in.Step, msg, in.Scope, retryAncestors, true) {
+				continue
+			}
+			exposed = append(exposed, "message:"+msg.ID)
 		}
 	}
 	contextProtocol := "legacy-context/v1"
@@ -85,15 +100,21 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 		}
 		contextProtocol = "context/v2;fresh-full-input"
 		exposed = append(exposed, "context:"+manifest.ID+":"+manifest.ScopeDigest)
+		addContextItem := func(itemRef, itemKind, itemDigest string) {
+			if itemKind == "source" && !sourceItemVisible(tx, in.Run, in.Step, itemRef, visibleSourceIDs) {
+				return
+			}
+			exposed = append(exposed, itemRef+":"+itemDigest)
+		}
 		for _, item := range manifest.Items {
-			exposed = append(exposed, item.Ref+":"+item.Digest)
+			addContextItem(item.Ref, item.Kind, item.Digest)
 		}
 		appended, err := tx.ContextScopeEntries(manifest.ID)
 		if err != nil {
 			return domexec.ExecutionSession{}, err
 		}
 		for _, item := range appended {
-			exposed = append(exposed, item.Ref+":"+item.Digest)
+			addContextItem(item.Ref, item.Kind, item.Digest)
 		}
 	}
 	slices.Sort(exposed)

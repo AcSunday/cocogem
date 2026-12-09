@@ -63,7 +63,7 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 		scope:          scope,
 		workRoot:       prep.workRoot,
 		attempt:        attempt,
-		sources:        slices.Clone(sourceSnapshot),
+		sources:        slices.Clone(prep.sources),
 		nativeCaptured: map[string]bool{},
 		retiredSession: retiredSession,
 	}
@@ -73,7 +73,7 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 		stopStep()
 	})
 	rt.thinking = newThinkingWriter(e.Store, stepCtx, 150*time.Millisecond, run.ID, step.ID, a.ID, attempt.ID)
-	request, requestErr := e.buildRequest(stepCtx, run, step, a, allowed, required, connection, adapter, message, handoff, scope, history, all, sourceSnapshot, previousDraft, rt.attempt)
+	request, requestErr := e.buildRequest(stepCtx, run, step, a, allowed, required, connection, adapter, message, handoff, scope, prep.history, prep.all, prep.sources, previousDraft, rt.attempt)
 	if requestErr == nil && prep.workRoot != "" {
 		// A reviewer step runs inside its own sandbox copy, never the author's
 		// candidate or the bound project.
@@ -132,12 +132,12 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 			// thinking signature after Stop), seal the broken session and retry
 			// cleanly with a fresh session + Continuity Capsule in this same step.
 			if a.Executor != "" && err != nil && request.SessionMode == "resume" && !rt.mutated.Load() && stepCtx.Err() == nil && shouldAutoSealResumeError(err) {
-				if freshAttempt, retiredNativeSession, sealErr := e.sealAndResetFreshAttempt(stepCtx, run, step, a, adapter, connection, sourceSnapshot, rt.attempt.ID, request.SessionID); sealErr == nil {
+				if freshAttempt, retiredNativeSession, sealErr := e.sealAndResetFreshAttempt(stepCtx, run, step, a, adapter, connection, scope, prep.sources, rt.attempt.ID, request.SessionID); sealErr == nil {
 					rt.mu.Lock()
 					rt.attempt = freshAttempt
 					rt.retiredSession = retiredNativeSession
 					rt.mu.Unlock()
-					if freshReq, freshErr := e.buildRequest(stepCtx, run, step, a, allowed, required, connection, adapter, message, handoff, scope, history, all, sourceSnapshot, previousDraft, freshAttempt); freshErr == nil {
+					if freshReq, freshErr := e.buildRequest(stepCtx, run, step, a, allowed, required, connection, adapter, message, handoff, scope, prep.history, prep.all, prep.sources, previousDraft, freshAttempt); freshErr == nil {
 						if prep.workRoot != "" {
 							freshReq.WorkspaceRoot = prep.workRoot
 						}
@@ -299,7 +299,7 @@ func shouldAutoSealResumeError(err error) bool {
 	return session.ShouldAutoSealError(string(cliadapter.FailureKindOf(err)), err)
 }
 
-func (e *Engine) sealAndResetFreshAttempt(ctx context.Context, run domexec.Run, step domexec.Step, a domws.Agent, adapter contract.AdapterInfo, connection contract.ConnectionInfo, sourceSnapshot []domconv.Source, attemptID, fallbackSessionID string) (domexec.Attempt, string, error) {
+func (e *Engine) sealAndResetFreshAttempt(ctx context.Context, run domexec.Run, step domexec.Step, a domws.Agent, adapter contract.AdapterInfo, connection contract.ConnectionInfo, scope *readScope, sourceSnapshot []domconv.Source, attemptID, fallbackSessionID string) (domexec.Attempt, string, error) {
 	var updated domexec.Attempt
 	var retiredNativeSession string
 	err := e.Store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
@@ -319,7 +319,7 @@ func (e *Engine) sealAndResetFreshAttempt(ctx context.Context, run domexec.Run, 
 		current.Recovery = "context_fresh"
 		session, err := prepareExecutionSession(tx, sessionInput{
 			run: run, step: step, member: a, adapter: adapter, connection: connection,
-			attempt: current, sources: sourceSnapshot,
+			attempt: current, sources: sourceSnapshot, scope: scope,
 		})
 		if err != nil {
 			return err

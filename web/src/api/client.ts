@@ -155,6 +155,10 @@ export function mergeMessage(current: Message, incoming: Message): Message {
   return {
     ...current,
     ...incoming,
+    audience: incoming.audience ?? current.audience,
+    visible_to: incoming.visible_to ?? current.visible_to,
+    blind_batch_id: incoming.blind_batch_id ?? current.blind_batch_id,
+    unsealed_at: incoming.unsealed_at || current.unsealed_at,
     content: body.content ?? "",
     content_bytes: messageBytes(body),
     content_truncated: body.content_truncated === true,

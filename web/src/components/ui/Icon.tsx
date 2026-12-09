@@ -45,6 +45,7 @@ const paths = {
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   close: <path d="M18 6 6 18M6 6l12 12" />,
   send: <path d="M12 19V5M5 12l7-7 7 7" />,
+  up: <path d="M12 19V5M5 12l7-7 7 7" />,
   down: <path d="M12 5v14M5 12l7 7 7-7" />,
   stop: <rect x="6" y="6" width="12" height="12" rx="2" />,
   stop_filled: <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />,
@@ -155,6 +156,12 @@ const paths = {
       <path d="m3 3 18 18" />
       <path d="M10.6 6.2A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a15 15 0 0 1-3.2 3.6M6.3 6.9A15.6 15.6 0 0 0 2.5 12s3.5 6 9.5 6a9.6 9.6 0 0 0 3.7-.7" />
       <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="4.5" y="10.5" width="15" height="10" rx="2" />
+      <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
     </>
   ),
 } satisfies Record<string, ReactNode>;

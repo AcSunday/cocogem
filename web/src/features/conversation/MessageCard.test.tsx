@@ -643,3 +643,58 @@ it("shows a member step's tool activity above its reply but never on the user me
   expect(screen.queryByTestId("activity")).not.toBeInTheDocument();
   expect(screen.getByText("消息预览")).toBeVisible();
 });
+
+it("renders corner audience badges for private, sealed blind, and unsealed blind messages while leaving public messages clean", () => {
+  const members = [
+    { id: "cat-a", handle: "ragdoll", display_name: "布偶猫" },
+    { id: "referee", handle: "referee", display_name: "裁判" },
+  ];
+  const { rerender } = render(
+    <MessageCard
+      message={message({ audience: "public", content: "公共讨论" })}
+      members={members}
+    />,
+  );
+  expect(screen.queryByTestId("audience-badge")).not.toBeInTheDocument();
+
+  rerender(
+    <MessageCard
+      message={message({
+        audience: "private",
+        visible_to: ["cat-a", "referee"],
+        content: "第 1 晚查验结果",
+      })}
+      members={members}
+    />,
+  );
+  expect(screen.getByTestId("audience-badge")).toHaveTextContent(
+    "私密 · 仅 布偶猫、裁判 可见",
+  );
+
+  rerender(
+    <MessageCard
+      message={message({
+        audience: "blind",
+        visible_to: ["cat-a"],
+        blind_batch_id: "blind:run:root",
+        content: "独立研究草稿",
+      })}
+      members={members}
+    />,
+  );
+  expect(screen.getByTestId("audience-badge")).toHaveTextContent("盲研暂封中");
+
+  rerender(
+    <MessageCard
+      message={message({
+        audience: "blind",
+        visible_to: ["cat-a"],
+        blind_batch_id: "blind:run:root",
+        unsealed_at: "2026-12-09T06:00:00Z",
+        content: "独立研究结论",
+      })}
+      members={members}
+    />,
+  );
+  expect(screen.getByTestId("audience-badge")).toHaveTextContent("盲研已解封");
+});

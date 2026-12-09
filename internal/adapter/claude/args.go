@@ -173,6 +173,7 @@ func BidirectionalArgs(configPath, settingsPath string, native []string, request
 	} else if request.SessionMode == "resume" {
 		args = append(args, "--resume", request.SessionID)
 	}
+	args = appendClaudeSystemPrompt(args, request)
 	return append(args, "--setting-sources", "", "--settings", settingsPath)
 }
 
@@ -217,7 +218,25 @@ func ExecutionArgs(configPath, settingsPath string, native []string, request con
 	} else if request.SessionMode == "resume" {
 		args = append(args, "--resume", request.SessionID)
 	}
+	args = appendClaudeSystemPrompt(args, request)
 	return append(args, "--setting-sources", "", "--settings", settingsPath)
+}
+
+func appendClaudeSystemPrompt(args []string, request contract.Request) []string {
+	if system := strings.TrimSpace(request.System); system != "" {
+		args = append(args, "--append-system-prompt", system)
+	}
+	return args
+}
+
+func appendClaudeCapabilityArgs(args []string, capabilities []string) []string {
+	if slices.Contains(capabilities, "claude_exclude_dynamic_system=supported") {
+		args = append(args, "--exclude-dynamic-system-prompt-sections")
+	}
+	if slices.Contains(capabilities, "claude_system_prompt_snapshot=supported") {
+		args = append(args, "--system-prompt-snapshot", "on")
+	}
+	return args
 }
 
 // StepSettings adds sensitive-path denials aligned with pathscope.DeniedPath.

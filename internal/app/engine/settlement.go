@@ -177,6 +177,9 @@ func (e *Engine) finish(parent context.Context, run domexec.Run, status string, 
 			return err
 		}
 		if status == "succeeded" {
+			if err := maybeUnsealBlindBatchesTx(tx, current); err != nil {
+				return err
+			}
 			if err := tx.AppendEvent(run.ID, "", "", "method_recorded", map[string]any{"method": current.Method}); err != nil {
 				return err
 			}

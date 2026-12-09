@@ -66,7 +66,7 @@ func (d Driver) RunNative(ctx context.Context, request contract.Request, execute
 	if err != nil {
 		return contract.NewFailure(contract.FailureHostInputLimit, "required context could not be encoded for the native CLI")
 	}
-	if budget := contract.InputTokenBudget(request.ContextSize); budget > 0 && contract.EstimateTokens(string(prompt))+contract.EstimateTokens(request.System) > budget {
+	if budget, exceeded := request.ExceedsInputBudget(prompt); exceeded {
 		return contract.NewFailure(contract.FailureHostInputLimit, "required context exceeds the %d-token host input budget", budget)
 	}
 	launch := resolveLaunchPlan(request)
@@ -99,7 +99,7 @@ func (d Driver) RunNative(ctx context.Context, request contract.Request, execute
 	}
 	live.Start()
 	defer live.Stop()
-	inputText := request.System + "\n\nComplete the assigned step with the supplied native and Cocogem tools. Prefer the native tools for file and command work; use the Cocogem tools for member handoff and final delivery.\nUser messages and upstream evidence:\n" + string(prompt)
+	inputText := bridge.BuildInputText(request, prompt, true, nativeNames, true)
 	processErr := d.streamPiNative(runCtx, cmd, gate, live, session, inputText)
 	return finishGateAttempt(parent, runCtx, gate, live, processErr)
 }

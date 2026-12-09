@@ -100,6 +100,7 @@ func (x *stepRuntime) capture(source domconv.Source) (domconv.Source, error) {
 	source.ThreadID = x.run.ThreadID
 	source.RunID = x.run.ID
 	source.CaptureStepID = x.step.ID
+	source.ApplyAudience(x.step.AudienceMeta())
 	source.ContentDigest = contentDigest(source.Content)
 	if source.Visibility == "" {
 		source.Visibility = "task_chain"
@@ -314,7 +315,7 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 		}
 		return result, handoffErr
 	case "get_task":
-		return x.engine.getTask(callCtx, x.run, input)
+		return x.engine.getTask(callCtx, x.run, x.step, input)
 	case "submit_review_verdict":
 		x.mutated.Store(true)
 		return x.engine.submitReviewVerdict(callCtx, x.run, x.step, input)
@@ -325,12 +326,12 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 		x.mu.Lock()
 		snapshot := slices.Clone(x.sources)
 		x.mu.Unlock()
-		return x.engine.readSourceForAttempt(callCtx, x.run, snapshot, input, x.attemptSnapshot().ID)
+		return x.engine.readSourceForAttempt(callCtx, x.run, x.step, snapshot, input, x.attemptSnapshot().ID)
 	case "list_sources":
 		x.mu.Lock()
 		snapshot := slices.Clone(x.sources)
 		x.mu.Unlock()
-		return x.engine.listSources(callCtx, x.run, snapshot, input)
+		return x.engine.listSources(callCtx, x.run, x.step, snapshot, input)
 	}
 	if result, handled, err := x.executeProjectTool(callCtx, name, input); handled {
 		return result, err
@@ -431,6 +432,7 @@ func (x *stepRuntime) acceptArtifact(callCtx context.Context, input json.RawMess
 		return "", err
 	}
 	artifact := domconv.Artifact{ID: domid.NewID(), Version: 1, Revision: 1, ThreadID: x.run.ThreadID, RunID: x.run.ID, StepID: x.step.ID, Type: payload.Type, Title: payload.Title, Body: payload.Body, Findings: payload.Findings, SourceIDs: payload.SourceIDs, Limitations: payload.Limitations, Feedback: "unreviewed", CreatedAt: domid.Now()}
+	artifact.ApplyAudience(x.step.AudienceMeta())
 	artifact.Files = payload.Files
 	x.mu.Lock()
 	knownSources := slices.Clone(x.sources)

@@ -65,9 +65,16 @@ import {
   latestTurnRunID,
   runTurns,
 } from "../lib/retry";
+import {
+  GOD_PERSPECTIVE,
+  filterByPerspective,
+  visibleInPerspective,
+  type Perspective,
+} from "../lib/visibility";
 import { Sidebar } from "../features/workspace/Sidebar";
 import { Welcome } from "../features/workspace/Welcome";
 import {
+  mergeArtifacts,
   mergeAttempt,
   mergeByID,
   mergeStep,
@@ -83,6 +90,7 @@ import {
 import { PermissionQueue } from "../features/permissions/PermissionQueue";
 import { executionModeOf, useGlobalSettings } from "../features/settings/useGlobalSettings";
 import { ConversationTimeline } from "../features/conversation/ConversationTimeline";
+import { PerspectiveDock } from "../features/conversation/PerspectiveDock";
 import { useRunStream } from "../features/conversation/useRunStream";
 import { t, useLanguage } from "../lib/i18n";
 import { useUnhandledRejection } from "./useUnhandledRejection";
@@ -424,6 +432,14 @@ function WorkspaceApp({
   // The plan-only switch is a per-turn lock, not a permission mode: it resets
   // after a successful send and never touches the global epoch.
   const [planOnly, setPlanOnly] = useState(false);
+  const [perspective, setPerspective] = useState<Perspective>(GOD_PERSPECTIVE);
+  const [privateMode, setPrivateMode] = useState(false);
+  const [privateVisibleTo, setPrivateVisibleTo] = useState<string[]>([]);
+  useEffect(() => {
+    setPerspective(GOD_PERSPECTIVE);
+    setPrivateMode(false);
+    setPrivateVisibleTo([]);
+  }, [workspaceID, threadID]);
   const active = runs.some((run) => !terminal(run.status));
   const available = agents.filter((agent) => !agent.disabled);
   const newThreadMembers = [...available].sort(
@@ -456,6 +472,45 @@ function WorkspaceApp({
           coordinatorID !== settings.default_coordinator_id,
       }
     : undefined;
+  const scrollTimeline = useCallback((edge: "top" | "bottom") => {
+    const el = timeline.current;
+    if (!el) return;
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const top = edge === "top" ? 0 : el.scrollHeight;
+    follows.current = edge === "bottom";
+    if (edge === "bottom") setNewMessages(false);
+    if (typeof el.scrollTo === "function") {
+      el.scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
+    } else {
+      el.scrollTop = top;
+    }
+  }, []);
+  const composerAgents = threadID ? threadMembers : available;
+  const composerAgentKey = composerAgents.map((agent) => agent.id).join(",");
+  useEffect(() => {
+    if (threadID && !view) return;
+    const allowedIDs = new Set(
+      composerAgentKey ? composerAgentKey.split(",") : [],
+    );
+    setPrivateVisibleTo((current) => {
+      const pruned = current.filter((id) => allowedIDs.has(id));
+      return pruned.length === current.length ? current : pruned;
+    });
+  }, [composerAgentKey, threadID, view]);
+  useEffect(() => {
+    if (
+      perspective.kind === "member" &&
+      agents.length > 0 &&
+      !agents.some((agent) => agent.id === perspective.memberId)
+    ) {
+      setPerspective(GOD_PERSPECTIVE);
+    }
+  }, [agents, perspective]);
+  const panelSources = filterByPerspective(view?.sources ?? [], perspective);
+  const panelArtifacts = filterByPerspective(artifacts, perspective);
   const updateDraft = (value: string) =>
     setDrafts((current) => ({ ...current, [draftKey]: value }));
 
@@ -617,7 +672,9 @@ function WorkspaceApp({
         ),
       );
       viewCursor.current = cursor;
-      setArtifacts(deliverables.items ?? []);
+      setArtifacts((current) =>
+        mergeArtifacts(current, deliverables.items ?? []),
+      );
       setCandidates(candidateItems);
       const stale = result.runs.filter(
         (run) => !settledSteps.current.has(run.id),
@@ -781,6 +838,7 @@ function WorkspaceApp({
     loadThreads,
     requestPermissions: permissions.request,
     setView,
+    setArtifacts,
     setStepsByRun,
     setAttemptsByRun,
     setEvents,
@@ -955,6 +1013,12 @@ function WorkspaceApp({
             research_scope: "auto",
             retry_of_run_id: "",
             plan_only: planOnly,
+            ...(privateMode
+              ? {
+                  audience: "private",
+                  visible_to: privateVisibleTo,
+                }
+              : {}),
           };
       let pending = pendingSubmission.current.get(id);
       if (
@@ -993,6 +1057,8 @@ function WorkspaceApp({
       setLivenessByRun({});
       setSeededRunID("");
       setPlanOnly(false);
+      setPrivateMode(false);
+      setPrivateVisibleTo([]);
       setArtifactRef(undefined);
       messageCursorRef.current = "";
       viewCursor.current = "";
@@ -1289,7 +1355,10 @@ function WorkspaceApp({
         )}
         <div className={cx("workspace-columns")}>
           <main className={cx("conversation")} id="workspace-content" tabIndex={-1}>
-            <div className={cx("timeline-wrap")}>
+            <div
+              className={cx("timeline-wrap")}
+              data-has-dock={!taskID && threadID && view?.thread ? "true" : undefined}
+            >
               <div
                 className={cx("timeline")}
                 data-testid="conversation-timeline"
@@ -1382,6 +1451,7 @@ function WorkspaceApp({
                   threadID={threadID}
                   workspaceID={workspaceID}
                   agents={agents}
+                  perspective={perspective}
                   artifacts={artifacts}
                   messages={messages}
                   stepsByRun={stepsByRun}
@@ -1427,6 +1497,25 @@ function WorkspaceApp({
                 >
                   <Icon name="down" size={14} /> {t("有新消息", "New messages")}
                 </button>
+              )}
+              {!taskID && threadID && view?.thread && (
+                <PerspectiveDock
+                  perspective={perspective}
+                  members={threadMembers.length ? threadMembers : available}
+                  hiddenCount={
+                    perspective.kind === "god"
+                      ? 0
+                      : messages.reduce(
+                          (count, item) =>
+                            count + (visibleInPerspective(item, perspective) ? 0 : 1),
+                          0,
+                        )
+                  }
+                  onChange={setPerspective}
+                  onScrollTop={() => scrollTimeline("top")}
+                  onScrollBottom={() => scrollTimeline("bottom")}
+                  suppressOpen={Boolean(modal || navOpen || panelOpen)}
+                />
               )}
             </div>
             {!taskID &&
@@ -1515,6 +1604,10 @@ function WorkspaceApp({
               onExecutionModeChange={changeExecutionMode}
               planOnly={planOnly}
               onPlanOnlyChange={setPlanOnly}
+              privateMode={privateMode}
+              onPrivateModeChange={setPrivateMode}
+              privateVisibleTo={privateVisibleTo}
+              onPrivateVisibleToChange={setPrivateVisibleTo}
               error={error}
               onDismissError={() => setError("")}
               // One notice per accepted user turn; retries inside that turn
@@ -1565,7 +1658,7 @@ function WorkspaceApp({
             }}
             tab={tab}
             setTab={setTab}
-            sources={view?.sources ?? []}
+            sources={panelSources}
             source={source}
             sourceID={sourceID}
             sourceLoading={sourceLoading}
@@ -1588,7 +1681,7 @@ function WorkspaceApp({
                 downloadUrl: preview.downloadUrl,
               })
             }
-            artifacts={artifacts}
+            artifacts={panelArtifacts}
             onArtifact={(item) => {
               setArtifact(item);
               setModal({ kind: "artifact" });

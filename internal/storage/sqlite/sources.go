@@ -79,6 +79,9 @@ func (t *Tx) PublishSourceImports(run execution.Run, ids []string) error {
 			ParseStatus: imported.ParseStatus, ParseError: imported.ParseError, ParseQuality: imported.ParseQuality,
 			ParserVersion: imported.ParserVersion, SourceLocator: imported.SourceLocator, Visibility: imported.Visibility,
 		}
+		if meta := run.Input.UserAudienceMeta(); meta.IsRestricted() {
+			source.ApplyAudience(meta)
+		}
 		if err := t.SaveSource(source); err != nil {
 			return err
 		}

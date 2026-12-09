@@ -1092,6 +1092,8 @@ export interface components {
       next_cursor?: string;
     };
     Artifact: {
+      audience?: string;
+      blind_batch_id?: string;
       body: string;
       created_at: string;
       exposure_scope_digest?: string;
@@ -1124,8 +1126,10 @@ export interface components {
       thread_id: string;
       title: string;
       type: string;
+      unsealed_at?: string;
       version: number;
       visibility?: string;
+      visible_to?: string[] | null;
     };
     ArtifactFile: {
       media_type: string;
@@ -1154,6 +1158,8 @@ export interface components {
       connection_identity?: string;
       cost_known?: boolean;
       draft_artifact?: {
+        audience?: string;
+        blind_batch_id?: string;
         body: string;
         created_at: string;
         exposure_scope_digest?: string;
@@ -1186,8 +1192,10 @@ export interface components {
         thread_id: string;
         title: string;
         type: string;
+        unsealed_at?: string;
         version: number;
         visibility?: string;
+        visible_to?: string[] | null;
       } | null;
       error?: string;
       execution_session_ref?: string;
@@ -1646,6 +1654,8 @@ export interface components {
       agent_id: string;
       agent_name: string;
       attempt_id?: string;
+      audience?: string;
+      blind_batch_id?: string;
       content: string;
       content_bytes?: number;
       content_format?: string;
@@ -1659,6 +1669,8 @@ export interface components {
       status: string;
       step_id: string;
       thread_id: string;
+      unsealed_at?: string;
+      visible_to?: string[] | null;
     };
     MessageContentPage: {
       content: string;
@@ -2086,6 +2098,7 @@ export interface components {
               version: number;
             }[]
           | null;
+        audience?: string;
         message: string;
         plan_only?: boolean;
         /** @description auto: research proactively with granted tools as needed, including URLs in the message; given_sources: supplied URLs, bound files and captured sources only; web_discovery: explicitly require online search. Empty retains legacy given-source behavior. */
@@ -2094,6 +2107,7 @@ export interface components {
         source_ids: string[] | null;
         source_urls: string[] | null;
         targets: string[] | null;
+        visible_to?: string[] | null;
       };
       input_snapshot_digest?: string;
       method?: string;
@@ -2168,6 +2182,7 @@ export interface components {
             version: number;
           }[]
         | null;
+      audience?: string;
       message: string;
       plan_only?: boolean;
       /** @description auto: research proactively with granted tools as needed, including URLs in the message; given_sources: supplied URLs, bound files and captured sources only; web_discovery: explicitly require online search. Empty retains legacy given-source behavior. */
@@ -2176,6 +2191,7 @@ export interface components {
       source_ids: string[] | null;
       source_urls: string[] | null;
       targets: string[] | null;
+      visible_to?: string[] | null;
     };
     RunRequest: {
       artifact_refs?:
@@ -2184,6 +2200,7 @@ export interface components {
             version: number;
           }[]
         | null;
+      audience?: string;
       message: string;
       plan_only?: boolean;
       /** @description auto: research proactively with granted tools as needed, including URLs in the message; given_sources: supplied URLs, bound files and captured sources only; web_discovery: explicitly require online search. Empty retains legacy given-source behavior. */
@@ -2192,6 +2209,7 @@ export interface components {
       source_ids?: string[] | null;
       source_urls?: string[] | null;
       targets?: string[] | null;
+      visible_to?: string[] | null;
     };
     RunView: {
       attempts:
@@ -2207,6 +2225,8 @@ export interface components {
             connection_identity?: string;
             cost_known?: boolean;
             draft_artifact?: {
+              audience?: string;
+              blind_batch_id?: string;
               body: string;
               created_at: string;
               exposure_scope_digest?: string;
@@ -2239,8 +2259,10 @@ export interface components {
               thread_id: string;
               title: string;
               type: string;
+              unsealed_at?: string;
               version: number;
               visibility?: string;
+              visible_to?: string[] | null;
             } | null;
             error?: string;
             execution_session_ref?: string;
@@ -2358,6 +2380,7 @@ export interface components {
                 version: number;
               }[]
             | null;
+          audience?: string;
           message: string;
           plan_only?: boolean;
           research_scope: string;
@@ -2365,6 +2388,7 @@ export interface components {
           source_ids: string[] | null;
           source_urls: string[] | null;
           targets: string[] | null;
+          visible_to?: string[] | null;
         };
         input_snapshot_digest?: string;
         method?: string;
@@ -2437,6 +2461,8 @@ export interface components {
             agent_id: string;
             agent_name: string;
             attempt_count?: number;
+            audience?: string;
+            blind_batch_id?: string;
             context_refs?: string[] | null;
             continuation_id?: string;
             converged?: boolean;
@@ -2459,6 +2485,8 @@ export interface components {
             run_id: string;
             started_at?: string;
             status: string;
+            unsealed_at?: string;
+            visible_to?: string[] | null;
           }[]
         | null;
     };
@@ -2586,6 +2614,8 @@ export interface components {
       } | null;
     };
     Source: {
+      audience?: string;
+      blind_batch_id?: string;
       capture_step_id?: string;
       captured_at: string;
       content: string;
@@ -2613,8 +2643,10 @@ export interface components {
       timed_out?: boolean;
       title: string;
       truncated: boolean;
+      unsealed_at?: string;
       url: string;
       visibility?: string;
+      visible_to?: string[] | null;
       workspace_id: string;
     };
     SourceImport: {
@@ -2645,6 +2677,8 @@ export interface components {
       agent_id: string;
       agent_name: string;
       attempt_count?: number;
+      audience?: string;
+      blind_batch_id?: string;
       context_refs?: string[] | null;
       continuation_id?: string;
       converged?: boolean;
@@ -2667,6 +2701,8 @@ export interface components {
       run_id: string;
       started_at?: string;
       status: string;
+      unsealed_at?: string;
+      visible_to?: string[] | null;
     };
     StructuredDelivery: {
       commit_subject: string;
@@ -3184,6 +3220,8 @@ export interface components {
     TaskDeliveries: {
       artifacts:
         | {
+            audience?: string;
+            blind_batch_id?: string;
             body: string;
             created_at: string;
             exposure_scope_digest?: string;
@@ -3216,8 +3254,10 @@ export interface components {
             thread_id: string;
             title: string;
             type: string;
+            unsealed_at?: string;
             version: number;
             visibility?: string;
+            visible_to?: string[] | null;
           }[]
         | null;
       messages:
@@ -3225,6 +3265,8 @@ export interface components {
             agent_id: string;
             agent_name: string;
             attempt_id?: string;
+            audience?: string;
+            blind_batch_id?: string;
             content: string;
             content_bytes?: number;
             content_format?: string;
@@ -3238,6 +3280,8 @@ export interface components {
             status: string;
             step_id: string;
             thread_id: string;
+            unsealed_at?: string;
+            visible_to?: string[] | null;
           }[]
         | null;
       runs:
@@ -3313,6 +3357,7 @@ export interface components {
                     version: number;
                   }[]
                 | null;
+              audience?: string;
               message: string;
               plan_only?: boolean;
               research_scope: string;
@@ -3320,6 +3365,7 @@ export interface components {
               source_ids: string[] | null;
               source_urls: string[] | null;
               targets: string[] | null;
+              visible_to?: string[] | null;
             };
             input_snapshot_digest?: string;
             method?: string;
@@ -3921,6 +3967,8 @@ export interface components {
           agent_id: string;
           agent_name: string;
           attempt_id?: string;
+          audience?: string;
+          blind_batch_id?: string;
           content: string;
           content_bytes?: number;
           content_format?: string;
@@ -3934,6 +3982,8 @@ export interface components {
           status: string;
           step_id: string;
           thread_id: string;
+          unsealed_at?: string;
+          visible_to?: string[] | null;
         }[];
         next_cursor: string;
       };
@@ -4025,6 +4075,7 @@ export interface components {
                 version: number;
               }[]
             | null;
+          audience?: string;
           message: string;
           plan_only?: boolean;
           research_scope: string;
@@ -4032,6 +4083,7 @@ export interface components {
           source_ids: string[] | null;
           source_urls: string[] | null;
           targets: string[] | null;
+          visible_to?: string[] | null;
         };
         input_snapshot_digest?: string;
         method?: string;
@@ -4100,6 +4152,8 @@ export interface components {
         write_branch?: boolean;
       }[];
       sources: {
+        audience?: string;
+        blind_batch_id?: string;
         capture_step_id?: string;
         captured_at: string;
         content: string;
@@ -4127,8 +4181,10 @@ export interface components {
         timed_out?: boolean;
         title: string;
         truncated: boolean;
+        unsealed_at?: string;
         url: string;
         visibility?: string;
+        visible_to?: string[] | null;
         workspace_id: string;
       }[];
       thread: {

@@ -150,6 +150,14 @@ func checkWithin(ctx context.Context, id string, command func(string, ...string)
 	if resumeSupported {
 		info.Capabilities = append(info.Capabilities, "managed_session", "session_resume_ack=supported")
 	}
+	if id == "claude" {
+		if strings.Contains(help, "--exclude-dynamic-system-prompt-sections") {
+			info.Capabilities = append(info.Capabilities, "claude_exclude_dynamic_system=supported")
+		}
+		if strings.Contains(help, "--system-prompt-snapshot") {
+			info.Capabilities = append(info.Capabilities, "claude_system_prompt_snapshot=supported")
+		}
+	}
 	info.Capabilities = append(info.Capabilities,
 		"os="+runtime.GOOS,
 		"file_isolation=unknown", "secret_environment_isolation=unknown",
