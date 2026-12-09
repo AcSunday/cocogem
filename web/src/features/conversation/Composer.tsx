@@ -50,6 +50,10 @@ export function Composer({
   onExecutionModeChange,
   planOnly = false,
   onPlanOnlyChange,
+  privateMode = false,
+  onPrivateModeChange,
+  privateVisibleTo = [],
+  onPrivateVisibleToChange,
   routing,
   error,
   onDismissError,
@@ -80,6 +84,11 @@ export function Composer({
   /** This turn is analysis-only; it never writes or changes the global mode. */
   planOnly?: boolean;
   onPlanOnlyChange?: (value: boolean) => void;
+  /** Sends this turn in a private audience whitelist visible only to selected members and the user. */
+  privateMode?: boolean;
+  onPrivateModeChange?: (value: boolean) => void;
+  privateVisibleTo?: string[];
+  onPrivateVisibleToChange?: (ids: string[]) => void;
   routing?: Routing;
   error?: string;
   onDismissError?: () => void;
@@ -455,6 +464,41 @@ export function Composer({
         </ul>,
         document.body,
       )}
+      {privateMode && !active && onPrivateVisibleToChange && agents.length > 0 && (
+        <div
+          className={cx("composer-private-bar")}
+          role="group"
+          aria-label={t("私密可见成员", "Private audience members")}
+          data-testid="composer-private-bar"
+        >
+          <span className={cx("composer-private-label")}>
+            <Icon name="lock" size={12} />
+            {t("私密仅可见：", "Private visible to:")}
+          </span>
+          <div className={cx("composer-private-members")}>
+            {agents.map((agent) => {
+              const selected = privateVisibleTo.includes(agent.id);
+              return (
+                <button
+                  key={agent.id}
+                  type="button"
+                  className={cx("private-member-chip")}
+                  aria-pressed={selected}
+                  disabled={disabled || busy || active}
+                  onClick={() => {
+                    const next = selected
+                      ? privateVisibleTo.filter((id) => id !== agent.id)
+                      : [...privateVisibleTo, agent.id];
+                    onPrivateVisibleToChange(next);
+                  }}
+                >
+                  {agent.display_name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <div className={cx("composer-input-wrap")}>
         <button
           ref={hintButton}
@@ -628,6 +672,29 @@ export function Composer({
               onClick={() => onPlanOnlyChange(!planOnly)}
             >
               {t("仅规划", "Plan only")}
+            </button>
+          )}
+          {onPrivateModeChange && (
+            <button
+              type="button"
+              className={cx("plan-only-chip private-chip")}
+              aria-pressed={privateMode}
+              disabled={disabled || busy || active}
+              title={
+                privateMode
+                  ? t(
+                      "当前为私密发送：仅选中的成员、被 @ 成员与你可见",
+                      "Private mode active: visible only to selected members, @mentioned recipients and you",
+                    )
+                  : t(
+                      "切换为私密消息，仅对指定白名单成员可见",
+                      "Switch to a private message visible only to selected members",
+                    )
+              }
+              onClick={() => onPrivateModeChange(!privateMode)}
+            >
+              <Icon name="lock" size={12} />
+              {privateMode ? t("私密", "Private") : t("公开", "Public")}
             </button>
           )}
           {coordinator && (

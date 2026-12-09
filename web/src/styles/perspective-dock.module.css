@@ -1,0 +1,211 @@
+/* Floating perspective & scroll dock pinned inside `.timeline-wrap`.
+ * z-index: 8 keeps it above timeline cards and `.new-messages` (2) while
+ * staying strictly below mobile drawers (30-40), tooltips (60), modals (100),
+ * @mention popups (110) and Select menus (1000). */
+.perspective-dock {
+  position: absolute;
+  right: 20px;
+  bottom: 14px;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  pointer-events: none;
+}
+.perspective-dock-popover-wrap {
+  padding-bottom: 8px;
+  pointer-events: auto;
+}
+.perspective-dock-panel {
+  display: flex;
+  flex-direction: column;
+  width: 224px;
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.perspective-dock-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px 6px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.perspective-dock-hidden-count {
+  color: light-dark(#6d28d9, #c4b5fd);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.perspective-dock-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.perspective-dock-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.perspective-dock-option:hover {
+  background: var(--surface-2);
+}
+.perspective-dock-option-active {
+  background: light-dark(rgba(124, 58, 237, 0.1), rgba(167, 139, 250, 0.16));
+  color: light-dark(#6d28d9, #d8b4fe);
+  font-weight: 600;
+}
+.perspective-dock-option-active:hover {
+  background: light-dark(rgba(124, 58, 237, 0.14), rgba(167, 139, 250, 0.22));
+}
+.perspective-dock-option-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.perspective-dock-footer {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.perspective-dock-nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.perspective-dock-nav:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.perspective-dock-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  max-width: min(300px, calc(100vw - 24px));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.perspective-dock-pill:hover {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border-strong));
+}
+.perspective-dock-pill-filtered {
+  border-color: color-mix(in srgb, #7c3aed 55%, var(--border));
+  background: light-dark(#6d28d9, #7c3aed);
+  color: #ffffff;
+}
+.perspective-dock-pill-filtered:hover {
+  border-color: light-dark(#5b21b6, #a78bfa);
+}
+.perspective-dock-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.perspective-dock-pill-filtered .perspective-dock-trigger {
+  padding-right: 6px;
+}
+.perspective-dock-trigger-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.perspective-dock-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 28px;
+  min-height: 32px;
+  padding: 0 9px 0 4px;
+  border: 0;
+  border-radius: 0 var(--radius-full) var(--radius-full) 0;
+  background: transparent;
+  color: inherit;
+  opacity: 0.85;
+  cursor: pointer;
+}
+.perspective-dock-reset:hover {
+  opacity: 1;
+}
+@media (max-width: 700px) {
+  .perspective-dock {
+    right: 12px;
+    bottom: 12px;
+  }
+  .perspective-dock-pill {
+    max-width: calc(100vw - 24px);
+  }
+  .perspective-dock-trigger {
+    min-height: 36px;
+    padding: 6px 12px;
+  }
+  .perspective-dock-reset {
+    min-width: 34px;
+    min-height: 36px;
+  }
+  .perspective-dock-option {
+    min-height: 36px;
+  }
+  .perspective-dock-nav {
+    min-height: 34px;
+  }
+}

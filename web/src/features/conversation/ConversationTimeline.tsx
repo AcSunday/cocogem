@@ -14,6 +14,11 @@ import {
 import type { ModalState } from "../../app/AppModals";
 import { outstandingStepFailures, type RunTurn } from "../../lib/retry";
 import { t } from "../../lib/i18n";
+import {
+  GOD_PERSPECTIVE,
+  filterByPerspective,
+  type Perspective,
+} from "../../lib/visibility";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
@@ -38,6 +43,7 @@ export function ConversationTimeline({
   threadID,
   workspaceID,
   agents,
+  perspective = GOD_PERSPECTIVE,
   artifacts,
   messages,
   stepsByRun,
@@ -70,6 +76,7 @@ export function ConversationTimeline({
   threadID: string;
   workspaceID: string;
   agents: Agent[];
+  perspective?: Perspective;
   artifacts: Artifact[];
   messages: Message[];
   stepsByRun: Record<string, Step[]>;
@@ -98,6 +105,19 @@ export function ConversationTimeline({
     grantScope?: PermissionGrantScope,
   ) => Promise<void>;
 }) {
+  const visibleMessages = filterByPerspective(messages, perspective);
+  const visibleArtifacts = filterByPerspective(artifacts, perspective);
+  const visibleSources = filterByPerspective(view?.sources ?? [], perspective);
+  const visibleStepsByRun: Record<string, Step[]> =
+    perspective.kind === "god"
+      ? stepsByRun
+      : Object.fromEntries(
+          Object.entries(stepsByRun).map(([runID, list]) => [
+            runID,
+            filterByPerspective(list, perspective),
+          ]),
+        );
+
   return (
     <div className={cx("timeline-inner")}>
       {view?.thread && (
@@ -162,12 +182,25 @@ export function ConversationTimeline({
         </div>
       )}
       {turns.map((turn, index) => {
+        const turnRunIDs = new Set(turn.runs.map((item) => item.id));
+        if (perspective.kind !== "god") {
+          const hasMsg = visibleMessages.some((m) => turnRunIDs.has(m.run_id));
+          const hasStep = turn.runs.some(
+            (r) => (visibleStepsByRun[r.id]?.length ?? 0) > 0,
+          );
+          const hasArtifact = visibleArtifacts.some((a) =>
+            turnRunIDs.has(a.run_id),
+          );
+          if (!hasMsg && !hasStep && !hasArtifact) {
+            return null;
+          }
+        }
         // Each turn receives its own events so parallel and
         // retried runs never share one global "latest tool" line.
         const inspected = turn.runs.find((run) => run.id === inspectedRun?.id);
         const retries = turn.runs.slice(1).map((run) => ({
           run,
-          steps: stepsByRun[run.id],
+          steps: visibleStepsByRun[run.id],
           attempts: attemptsByRun[run.id],
         }));
         return (
@@ -175,14 +208,18 @@ export function ConversationTimeline({
             key={turn.root.id}
             run={turn.root}
             retries={retries}
-            retryableSteps={outstandingStepFailures(turn.runs, stepsByRun)}
+            retryableSteps={outstandingStepFailures(
+              turn.runs,
+              visibleStepsByRun,
+            )}
             index={index + 1}
-            steps={stepsByRun[turn.root.id]}
+            steps={visibleStepsByRun[turn.root.id]}
             attempts={attemptsByRun[turn.root.id]}
-            messages={messages}
-            sources={view?.sources ?? []}
-            artifacts={artifacts}
+            messages={visibleMessages}
+            sources={visibleSources}
+            artifacts={visibleArtifacts}
             members={agents}
+            perspective={perspective}
             connection={inspected ? connection : ""}
             liveness={inspected ? latestLiveness : undefined}
             events={inspected ? events : undefined}
