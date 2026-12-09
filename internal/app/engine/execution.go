@@ -68,7 +68,7 @@ func (e *Engine) prepareExecution(ctx context.Context, run domexec.Run) (domexec
 		return run, err
 	}
 	for _, source := range sources {
-		if source.OriginalContent == "" || !slices.Contains(run.Input.SourceIDs, source.ID) {
+		if source.OriginalContent == "" || !slices.Contains(run.Input.SourceIDs, source.ID) || source.AudienceMeta().IsRestricted() {
 			continue
 		}
 		data, err := base64.StdEncoding.DecodeString(source.OriginalContent)

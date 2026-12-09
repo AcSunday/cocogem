@@ -35,6 +35,21 @@ type RunInput struct {
 	ResearchScope string                     `json:"research_scope"`
 	RetryOfRunID  string                     `json:"retry_of_run_id"`
 	PlanOnly      bool                       `json:"plan_only,omitempty"`
+	Audience      string                     `json:"audience,omitempty"`
+	VisibleTo     []string                   `json:"visible_to,omitempty"`
+}
+
+// UserAudienceMeta returns the canonical audience metadata implied by this user
+// turn input (private with normalized visible_to when Audience=="private",
+// otherwise public).
+func (in RunInput) UserAudienceMeta() conversation.AudienceMeta {
+	if in.Audience == conversation.AudiencePrivate {
+		return conversation.AudienceMeta{
+			Audience:  conversation.AudiencePrivate,
+			VisibleTo: conversation.NormalizeVisibleTo(in.VisibleTo...),
+		}
+	}
+	return conversation.AudienceMeta{Audience: conversation.AudiencePublic}
 }
 
 // Routing records the accepted recipient decision independently of provider wire data.
@@ -251,6 +266,33 @@ type Step struct {
 	AttemptCount   int      `json:"attempt_count,omitempty"`
 	StartedAt      string   `json:"started_at,omitempty"`
 	DeadlineAt     string   `json:"deadline_at,omitempty"`
+	Audience       string   `json:"audience,omitempty"`
+	VisibleTo      []string `json:"visible_to,omitempty"`
+	BlindBatchID   string   `json:"blind_batch_id,omitempty"`
+	UnsealedAt     string   `json:"unsealed_at,omitempty"`
+}
+
+// AudienceMeta returns the step's visibility boundary.
+func (s Step) AudienceMeta() conversation.AudienceMeta {
+	return conversation.AudienceMeta{
+		Audience:     s.Audience,
+		VisibleTo:    s.VisibleTo,
+		BlindBatchID: s.BlindBatchID,
+		UnsealedAt:   s.UnsealedAt,
+	}
+}
+
+// VisibleToMember reports whether memberID may observe this step and its outputs.
+func (s Step) VisibleToMember(memberID string) bool {
+	return s.AudienceMeta().VisibleToMember(memberID)
+}
+
+// ApplyAudience copies audience visibility fields onto the step.
+func (s *Step) ApplyAudience(meta conversation.AudienceMeta) {
+	s.Audience = meta.Audience
+	s.VisibleTo = slices.Clone(meta.VisibleTo)
+	s.BlindBatchID = meta.BlindBatchID
+	s.UnsealedAt = meta.UnsealedAt
 }
 
 // Attempt records one execution try for a logical step; retries never rewrite

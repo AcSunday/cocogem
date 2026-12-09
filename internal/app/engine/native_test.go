@@ -223,7 +223,7 @@ func TestLegacyWebSearchPageRemainsALead(t *testing.T) {
 		{ID: "legacy-google", ThreadID: "thread", Kind: "web", URL: "https://www.google.com/search?q=debank"},
 		{ID: "article", ThreadID: "thread", Kind: "web", URL: "https://docs.example/debank"},
 	}
-	out, err := (&Engine{}).listSources(t.Context(), domexec.Run{ThreadID: "thread"}, sources, json.RawMessage(`{}`))
+	out, err := (&Engine{}).listSources(t.Context(), domexec.Run{ThreadID: "thread"}, domexec.Step{}, sources, json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestListSourcesPaginatesMetadataWithoutBodies(t *testing.T) {
 	e := Engine{}
 	page := func(cursor string) ([]map[string]any, string, bool) {
 		raw, _ := json.Marshal(map[string]any{"cursor": cursor})
-		encoded, err := e.listSources(t.Context(), run, sources, raw)
+		encoded, err := e.listSources(t.Context(), run, domexec.Step{}, sources, raw)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -296,12 +296,12 @@ func TestListSourcesPaginatesMetadataWithoutBodies(t *testing.T) {
 			t.Fatal("list_sources crossed the thread boundary")
 		}
 	}
-	if _, err := e.listSources(t.Context(), run, sources, json.RawMessage(`{"cursor":"not-a-cursor"}`)); err == nil {
+	if _, err := e.listSources(t.Context(), run, domexec.Step{}, sources, json.RawMessage(`{"cursor":"not-a-cursor"}`)); err == nil {
 		t.Fatal("malformed cursor was accepted")
 	}
 	changed := append(append([]domconv.Source{}, sources...), domconv.Source{ID: "new", ThreadID: "thread", Kind: "web"})
 	raw, _ := json.Marshal(map[string]any{"cursor": secondCursor})
-	if _, err := e.listSources(t.Context(), run, changed, raw); err == nil {
+	if _, err := e.listSources(t.Context(), run, domexec.Step{}, changed, raw); err == nil {
 		t.Fatal("cursor from a different source set was accepted")
 	}
 }
@@ -317,7 +317,7 @@ func TestListSourcesPagesByWireBytesAndKeepsEveryEntry(t *testing.T) {
 	seen := map[string]bool{}
 	for page := 0; page <= len(sources); page++ {
 		raw, _ := json.Marshal(map[string]any{"cursor": cursor})
-		encoded, err := e.listSources(t.Context(), run, sources, raw)
+		encoded, err := e.listSources(t.Context(), run, domexec.Step{}, sources, raw)
 		if err != nil {
 			t.Fatalf("legal Unicode metadata made list_sources unusable: %v", err)
 		}

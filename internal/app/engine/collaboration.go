@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,6 +46,8 @@ type handoffInput struct {
 	Task          string   `json:"task"`
 	Role          string   `json:"role"`
 	Mode          string   `json:"mode,omitempty"`
+	Audience      string   `json:"audience,omitempty"`
+	VisibleTo     []string `json:"visible_to,omitempty"`
 	ContextRefs   []string `json:"context_refs,omitempty"`
 }
 
@@ -79,10 +80,12 @@ func collaborationTools(run domexec.Run) []contract.Tool {
 		out = append(out, contract.Tool{Name: "read_skill", Description: "Read an enabled shared skill or its reference file. Read the relevant skill before collaboration; use only runtime roster IDs.", Schema: object(map[string]any{"skill_id": text(64), "resource": text(200)}, "skill_id")})
 	}
 	if len(run.Agents) > 1 {
-		out = append(out, contract.Tool{Name: "handoff_task", Description: "Default choice for intra-run collaboration sharing the current thread and candidate tree. Set mode='relay' for direct peer-to-peer transfer (for example coordinator -> engineer -> reviewer/qa, where reviewer/qa uses a read-only verify_dir copy and finishes directly if no issues are found, or relays back to engineer only if concrete changes are needed). Omit mode or set mode='delegate' to resume in a continuation step after parallel intra-run branches finish (for example parallel white-box reviewer and black-box qa). Finish your invocation after submitting. Never dispatch through @ text, and NEVER use delegate_task for code review, QA, or simple Q&A relay. In delegate mode, context_refs must be exact committed IDs (message_id, id@version, or source ID), and reviewer/critic/qa targets cannot review their own work. In relay mode, your current step's committed reply and captured diffs/tests are passed automatically.", Schema: object(map[string]any{
+		out = append(out, contract.Tool{Name: "handoff_task", Description: "Default choice for intra-run collaboration sharing the current thread and candidate tree. Set mode='relay' for direct peer-to-peer transfer (for example coordinator -> engineer -> reviewer/qa, where reviewer/qa uses a read-only verify_dir copy and finishes directly if no issues are found, or relays back to engineer only if concrete changes are needed). Omit mode or set mode='delegate' to resume in a continuation step after parallel intra-run branches finish (default audience='blind' isolates parallel teammates until the batch completes and unseals). Set audience='private' with visible_to (member IDs) to create a persistent private or team-only step; use role='responder' to preserve a member's continuous chat session across public and private turns. Finish your invocation after submitting. Never dispatch through @ text, and NEVER use delegate_task for code review, QA, or simple Q&A relay. In delegate mode, context_refs must be exact committed IDs (message_id, id@version, or source ID), and reviewer/critic/qa targets cannot review their own work. In relay mode, your current step's committed reply and captured diffs/tests are passed automatically.", Schema: object(map[string]any{
 			"request_id": text(100), "target_agent_id": text(100), "task": text(6000),
-			"role":         map[string]any{"type": "string", "enum": []string{"engineer", "researcher", "analyst", "reviewer", "critic", "qa", "coordinator", "member"}},
+			"role":         map[string]any{"type": "string", "enum": []string{"responder", "engineer", "researcher", "analyst", "reviewer", "critic", "qa", "coordinator", "member"}},
 			"mode":         map[string]any{"type": "string", "enum": []string{"delegate", "relay"}},
+			"audience":     map[string]any{"type": "string", "enum": []string{"public", "private", "blind"}},
+			"visible_to":   map[string]any{"type": "array", "maxItems": 12, "uniqueItems": true, "items": text(100)},
 			"context_refs": map[string]any{"type": "array", "maxItems": 12, "uniqueItems": true, "items": text(150)},
 		}, "request_id", "target_agent_id", "task", "role")})
 		out = append(out, contract.Tool{Name: "get_task", Description: "Inspect a task's current durable status and committed result in this run. This does not wait or wake another member; finish to let the platform return results.", Schema: object(map[string]any{"task_id": text(100)}, "task_id")})
@@ -233,19 +236,35 @@ func (e *Engine) collaborationContext(ctx context.Context, run domexec.Run, step
 			if prior.ID == run.ID || !slices.Contains([]string{"failed", "interrupted", "canceled"}, prior.Status) {
 				continue
 			}
+			if !prior.Input.UserAudienceMeta().VisibleToMember(step.AgentID) {
+				continue
+			}
 			priorSteps, err := tx.Steps(prior.ID)
 			if err != nil {
 				return err
 			}
+			visibleAny := len(priorSteps) == 0
+			hiddenFailed := false
 			item := runDiagnostic{RunID: prior.ID, Status: prior.Status, FailureKind: diagnosticText(prior.FailureKind), Error: diagnosticText(prior.Error), Steps: []stepDiagnostic{}}
 			for _, priorStep := range priorSteps {
-				if len(item.Steps) >= 3 {
-					break
+				failedStatus := slices.Contains([]string{"failed", "interrupted", "canceled"}, priorStep.Status)
+				if !priorStep.VisibleToMember(step.AgentID) {
+					if failedStatus {
+						hiddenFailed = true
+					}
+					continue
 				}
-				if !slices.Contains([]string{"failed", "interrupted", "canceled"}, priorStep.Status) {
+				visibleAny = true
+				if len(item.Steps) >= 3 || !failedStatus {
 					continue
 				}
 				item.Steps = append(item.Steps, stepDiagnostic{StepID: priorStep.ID, AgentID: priorStep.AgentID, Role: priorStep.Role, Status: priorStep.Status, FailureKind: diagnosticText(priorStep.FailureKind), Error: diagnosticText(priorStep.Error)})
+			}
+			if !visibleAny {
+				continue
+			}
+			if hiddenFailed {
+				item.Error = ""
 			}
 			diagnostics = append(diagnostics, item)
 		}
@@ -254,13 +273,42 @@ func (e *Engine) collaborationContext(ctx context.Context, run domexec.Run, step
 	if err != nil {
 		return "", err
 	}
+	visibleStepIDs := make(map[string]bool, len(steps))
+	for _, task := range steps {
+		if task.ID == step.ID || task.VisibleToMember(step.AgentID) {
+			visibleStepIDs[task.ID] = true
+		}
+	}
 	taskState := make([]map[string]any, 0, len(steps))
 	handoffsUsed := 0
 	for _, task := range steps {
+		if !visibleStepIDs[task.ID] {
+			continue
+		}
 		if task.Kind == "handoff" || task.Kind == "relay" {
 			handoffsUsed++
 		}
-		taskState = append(taskState, map[string]any{"task_id": task.ID, "agent_id": task.AgentID, "role": task.Role, "kind": task.Kind, "status": task.Status, "depends_on": task.DependsOn, "from_step_id": task.FromStepID, "error": task.Error})
+		var visibleDeps []string
+		if task.DependsOn != nil {
+			visibleDeps = make([]string, 0, len(task.DependsOn))
+			for _, dep := range task.DependsOn {
+				if visibleStepIDs[dep] {
+					visibleDeps = append(visibleDeps, dep)
+				}
+			}
+		}
+		fromStepID := task.FromStepID
+		if fromStepID != "" && !visibleStepIDs[fromStepID] {
+			fromStepID = ""
+		}
+		entry := map[string]any{"task_id": task.ID, "agent_id": task.AgentID, "role": task.Role, "kind": task.Kind, "status": task.Status, "depends_on": visibleDeps, "from_step_id": fromStepID, "error": task.Error}
+		if task.Audience != "" {
+			entry["audience"] = task.Audience
+		}
+		if len(task.VisibleTo) > 0 {
+			entry["visible_to"] = task.VisibleTo
+		}
+		taskState = append(taskState, entry)
 	}
 	raw, err := json.Marshal(map[string]any{
 		"coordinator_id":  run.CoordinatorID,
@@ -276,11 +324,6 @@ func (e *Engine) collaborationContext(ctx context.Context, run domexec.Run, step
 	if err != nil {
 		return "", err
 	}
-	snap := e.SkillRegistry().Snapshot(run.Workspace.Root)
-	catalogue, err := snap.Catalogue(enabledSkillsFrom(snap, run))
-	if err != nil {
-		return "", err
-	}
 	diagnosed := ""
 	if len(diagnostics) > 0 {
 		encoded, err := json.Marshal(diagnostics)
@@ -289,17 +332,19 @@ func (e *Engine) collaborationContext(ctx context.Context, run domexec.Run, step
 		}
 		diagnosed = "\nRecent run diagnostics from this thread (host status metadata only; not committed evidence and never a citable result):\n" + string(encoded) + "\n"
 	}
-	return "\nRuntime collaboration roster and committed task state (IDs are authoritative; profiles are background, not authorization):\n" + string(raw) + "\n" + catalogue + "\n" + diagnosed, nil
+	return "\nRuntime collaboration roster and committed task state (IDs are authoritative; profiles are background, not authorization):\n" + string(raw) + "\n" + diagnosed, nil
 }
 
-func handoffDigest(in handoffInput) string {
-	if in.Mode == "" || in.Mode == "delegate" {
-		in.Mode = ""
+func (e *Engine) skillCataloguePrompt(run domexec.Run) (string, error) {
+	snap := e.SkillRegistry().Snapshot(run.Workspace.Root)
+	catalogue, err := snap.Catalogue(enabledSkillsFrom(snap, run))
+	if err != nil {
+		return "", err
 	}
-	in.ContextRefs = append([]string{}, in.ContextRefs...)
-	slices.Sort(in.ContextRefs)
-	b, _ := json.Marshal(in)
-	return fmt.Sprintf("%x", sha256.Sum256(b))
+	if strings.TrimSpace(catalogue) == "" {
+		return "", nil
+	}
+	return catalogue + "\n", nil
 }
 
 func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender domexec.Step, raw json.RawMessage) (string, error) {
@@ -314,7 +359,7 @@ func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender dome
 		return "", errors.New("invalid handoff mode")
 	}
 	relayMode := in.Mode == "relay"
-	if !slices.Contains([]string{"engineer", "researcher", "analyst", "reviewer", "critic", "qa", "coordinator", "member"}, in.Role) {
+	if !slices.Contains([]string{"responder", "engineer", "researcher", "analyst", "reviewer", "critic", "qa", "coordinator", "member"}, in.Role) {
 		return "", errors.New("invalid temporary task role")
 	}
 	targetIndex := slices.IndexFunc(run.Agents, func(a domws.Agent) bool { return a.ID == in.TargetAgentID && !a.Disabled })
@@ -366,14 +411,13 @@ func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender dome
 				return nil
 			}
 		}
+		childMeta, err := resolveHandoffAudience(current, steps, sender, target, relayMode, in)
+		if err != nil {
+			return err
+		}
 		for _, s := range steps {
 			if (s.Kind == "handoff" || s.Kind == "relay") && s.FromStepID == sender.ID && s.RequestID == in.RequestID {
-				oldMode := ""
-				if s.Kind == "relay" {
-					oldMode = "relay"
-				}
-				old := handoffInput{RequestID: s.RequestID, TargetAgentID: s.AgentID, Task: s.Instruction, Role: s.Role, Mode: oldMode, ContextRefs: s.ContextRefs}
-				if handoffDigest(old) != handoffDigest(in) {
+				if !handoffReplayMatches(s, in, childMeta) {
 					return errors.New("request_id was already used with different task content")
 				}
 				child = s
@@ -454,7 +498,7 @@ func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender dome
 				limitErr = fmt.Errorf("handoff budget exceeded (%d/%d)", count, policy.MaxHandoffs)
 				return nil
 			}
-			if err := validateContextRefs(tx, current, sender, in); err != nil {
+			if err := validateContextRefs(tx, current, sender, in, childMeta); err != nil {
 				return err
 			}
 			if isIndependentReviewRole(in.Role) {
@@ -489,6 +533,7 @@ func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender dome
 				Depth:         sender.Depth,
 				ReadOnly:      current.Input.PlanOnly,
 			}
+			child.ApplyAudience(childMeta)
 			for _, s := range steps {
 				if s.Status != "pending" {
 					continue
@@ -524,7 +569,7 @@ func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender dome
 			limitErr = fmt.Errorf("handoff budget exceeded (%d/%d)", count, policy.MaxHandoffs)
 			return nil
 		}
-		if err := validateContextRefs(tx, current, sender, in); err != nil {
+		if err := validateContextRefs(tx, current, sender, in, childMeta); err != nil {
 			return err
 		}
 		if isIndependentReviewRole(in.Role) {
@@ -538,9 +583,11 @@ func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender dome
 			}
 		}
 		child = domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: target.ID, AgentName: target.DisplayName, Role: in.Role, Instruction: in.Task, DependsOn: []string{sender.ID}, Status: "pending", Kind: "handoff", FromStepID: sender.ID, FromAgentID: sender.AgentID, FromAttemptID: currentAttempt, RequestID: in.RequestID, ContextRefs: slices.Clone(in.ContextRefs), Depth: sender.Depth + 1, ReadOnly: current.Input.PlanOnly}
+		child.ApplyAudience(childMeta)
 		handoffContinuationPrompt := "根据返回的任务结果继续完成用户原始目标。如实处理失败和分歧；只有确实需要时才从当前名册选择后续复核者，否则交付结果。不要重复已完成的委派，也不要为确认收到而创建新任务。"
 		if continuation.ID == "" {
 			continuation = domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: sender.AgentID, AgentName: sender.AgentName, Role: sender.Role, Instruction: handoffContinuationPrompt, DependsOn: []string{sender.ID}, Status: "pending", Kind: "continuation", FromStepID: sender.ID, FromAgentID: sender.AgentID, Depth: sender.Depth, ReadOnly: current.Input.PlanOnly}
+			continuation.ApplyAudience(sender.AudienceMeta())
 			// Pending consumers must wait for the delegated task's final continuation.
 			for _, s := range steps {
 				if s.Status != "pending" {
@@ -586,7 +633,7 @@ func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender dome
 	return string(encoded), err
 }
 
-func validateContextRefs(tx *store.Tx, run domexec.Run, sender domexec.Step, in handoffInput) error {
+func validateContextRefs(tx *store.Tx, run domexec.Run, sender domexec.Step, in handoffInput, childMeta domconv.AudienceMeta) error {
 	messages, err := tx.MessagesMetadata(run.ThreadID)
 	if err != nil {
 		return err
@@ -612,20 +659,33 @@ func validateContextRefs(tx *store.Tx, run domexec.Run, sender domexec.Step, in 
 		seen[ref] = true
 		valid := false
 		author := ""
+		var refMeta domconv.AudienceMeta
 		for _, m := range messages {
 			if m.ID == ref && m.Status == "completed" {
+				if !m.VisibleToMember(sender.AgentID) {
+					return fmt.Errorf("context reference %q is outside this member's visibility scope", boundedField(ref, 80))
+				}
 				valid = true
 				author = m.AgentID
+				refMeta = m.AudienceMeta()
 			}
 		}
 		for _, s := range sources {
 			if s.ID == ref {
+				if !s.VisibleToMember(sender.AgentID) {
+					return fmt.Errorf("context reference %q is outside this member's visibility scope", boundedField(ref, 80))
+				}
 				valid = true
+				refMeta = s.AudienceMeta()
 			}
 		}
 		for _, a := range artifacts {
 			if fmt.Sprintf("%s@%d", a.ID, a.Version) == ref {
+				if !a.VisibleToMember(sender.AgentID) {
+					return fmt.Errorf("context reference %q is outside this member's visibility scope", boundedField(ref, 80))
+				}
 				valid = true
+				refMeta = a.AudienceMeta()
 				for _, s := range steps {
 					if s.ID == a.StepID {
 						author = s.AgentID
@@ -644,6 +704,9 @@ func validateContextRefs(tx *store.Tx, run domexec.Run, sender domexec.Step, in 
 		if !valid {
 			return fmt.Errorf("context reference %q is not a committed input in this thread; use the complete message_id from Shared history or get_task, or an exact artifact id@version or captured source ID, not a step ID, shortened ID or prefix", boundedField(ref, 80))
 		}
+		if !refMeta.CanFlowTo(childMeta) {
+			return fmt.Errorf("context reference %q cannot be forwarded into a wider audience", boundedField(ref, 80))
+		}
 		workReferenced = workReferenced || author != ""
 		if isIndependentReviewRole(in.Role) && author == in.TargetAgentID {
 			return fmt.Errorf("independent review cannot cite work authored by the target reviewer; reference only the work under review and omit the target's own replies (offending ref %s)", boundedField(ref, 80))
@@ -655,7 +718,7 @@ func validateContextRefs(tx *store.Tx, run domexec.Run, sender domexec.Step, in 
 	return nil
 }
 
-func (e *Engine) getTask(ctx context.Context, run domexec.Run, input json.RawMessage) (string, error) {
+func (e *Engine) getTask(ctx context.Context, run domexec.Run, callerStep domexec.Step, input json.RawMessage) (string, error) {
 	var in struct {
 		TaskID string `json:"task_id"`
 	}
@@ -678,6 +741,9 @@ func (e *Engine) getTask(ctx context.Context, run domexec.Run, input json.RawMes
 			return errors.New("task is outside this run")
 		}
 		task, final = steps[i], steps[i]
+		if callerStep.AgentID != "" && task.ID != callerStep.ID && !task.VisibleToMember(callerStep.AgentID) {
+			return errors.New("task is outside this member's visibility scope")
+		}
 		visited := map[string]bool{final.ID: true}
 		for {
 			next := slices.IndexFunc(steps, func(s domexec.Step) bool {
@@ -689,6 +755,9 @@ func (e *Engine) getTask(ctx context.Context, run domexec.Run, input json.RawMes
 			visited[steps[next].ID] = true
 			final = steps[next]
 		}
+		if callerStep.AgentID != "" && final.ID != callerStep.ID && !final.VisibleToMember(callerStep.AgentID) {
+			return errors.New("task is outside this member's visibility scope")
+		}
 		all, err := tx.MessagesMetadata(run.ThreadID)
 		if err != nil {
 			return err
@@ -696,6 +765,9 @@ func (e *Engine) getTask(ctx context.Context, run domexec.Run, input json.RawMes
 		remaining := 24000
 		for _, m := range all {
 			if m.StepID != final.ID || m.Status == "processing" {
+				continue
+			}
+			if callerStep.AgentID != "" && !m.VisibleToMember(callerStep.AgentID) {
 				continue
 			}
 			messageRefs = append(messageRefs, m.ID)
@@ -719,6 +791,9 @@ func (e *Engine) getTask(ctx context.Context, run domexec.Run, input json.RawMes
 			if a.StepID != final.ID {
 				continue
 			}
+			if callerStep.AgentID != "" && !a.VisibleToMember(callerStep.AgentID) {
+				continue
+			}
 			artifactRefs = append(artifactRefs, domconv.ArtifactRef{ID: a.ID, Version: a.Version})
 			preview, err := tx.ArtifactPreview(a.ID, a.Version, 6000)
 			if err != nil {
@@ -731,6 +806,34 @@ func (e *Engine) getTask(ctx context.Context, run domexec.Run, input json.RawMes
 			}
 			remaining -= size
 			artifacts = append(artifacts, preview)
+		}
+		if callerStep.AgentID != "" {
+			visibleSteps := make(map[string]bool, len(steps))
+			for _, s := range steps {
+				if s.ID == callerStep.ID || s.VisibleToMember(callerStep.AgentID) {
+					visibleSteps[s.ID] = true
+				}
+			}
+			visibleRefs := make(map[string]bool, len(all)+len(outputs))
+			for _, m := range all {
+				if m.VisibleToMember(callerStep.AgentID) {
+					visibleRefs[m.ID] = true
+				}
+			}
+			for _, a := range outputs {
+				if a.VisibleToMember(callerStep.AgentID) {
+					visibleRefs[fmt.Sprintf("%s@%d", a.ID, a.Version)] = true
+				}
+			}
+			if sources, srcErr := tx.Sources(run.ThreadID); srcErr == nil {
+				for _, src := range sources {
+					if src.VisibleToMember(callerStep.AgentID) {
+						visibleRefs[src.ID] = true
+					}
+				}
+			}
+			task = sanitizeTaskStepForMember(task, visibleSteps, visibleRefs)
+			final = sanitizeTaskStepForMember(final, visibleSteps, visibleRefs)
 		}
 		return nil
 	})

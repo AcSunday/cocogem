@@ -290,7 +290,7 @@ func TestMultiTurnResumeDeltaAndOverflowSeal(t *testing.T) {
 	}
 	deltaText, epoch, err := session.BuildDelta(t.Context(), db, run2, step2, domexec.Attempt{
 		ID: "a2", ExecutionSessionRef: sess2.ID, SessionMode: "resume",
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,7 +511,7 @@ func TestBuildDeltaSkipsAcknowledgedSourcesAndBoundsPayload(t *testing.T) {
 
 	deltaText, _, err := session.BuildDelta(t.Context(), db, run2, step2, domexec.Attempt{
 		ID: "att-bd-2", ExecutionSessionRef: sess2.ID, SessionMode: "resume",
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

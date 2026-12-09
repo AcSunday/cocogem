@@ -112,7 +112,7 @@ func TestTaskChainSourcesAllowOnlyAuthorizedInternalThreads(t *testing.T) {
 	if err != nil || !strings.Contains(out, `"content":"cross"`) {
 		t.Fatalf("cross-thread source read = %s, %v", out, err)
 	}
-	listed, err := engine.listSources(t.Context(), run, visible, json.RawMessage(`{}`))
+	listed, err := engine.listSources(t.Context(), run, domexec.Step{}, visible, json.RawMessage(`{}`))
 	if err != nil || !strings.Contains(listed, childSource.ID) || strings.Contains(listed, otherSource.ID) {
 		t.Fatalf("task-chain source list = %s, %v", listed, err)
 	}

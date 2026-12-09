@@ -49,6 +49,8 @@ type AnalyzeCSVInput struct {
 	RunID     string
 	StepID    string
 	AttemptID string
+	MemberID  string
+	Audience  domconv.AudienceMeta
 	SourceID  string
 	Column    string
 	RequestID string
@@ -106,6 +108,9 @@ func AnalyzeCSV(ctx context.Context, db *store.Store, in AnalyzeCSVInput, now st
 	}
 	if run.TaskID != in.TaskID || source.WorkspaceID != run.WorkspaceID || source.Kind != "csv" || source.ParseStatus != "parsed" || source.OriginalContent == "" {
 		return out, errorf("invalid_request", "CSV analysis requires a parsed capture in the producing run's workspace")
+	}
+	if in.MemberID != "" && !source.VisibleToMember(in.MemberID) {
+		return out, errorf("disclosure_denied", "CSV source is outside this member's visibility scope")
 	}
 	raw, err := base64.StdEncoding.DecodeString(source.OriginalContent)
 	if err != nil || len(raw) > 32<<20 {
@@ -180,6 +185,13 @@ func AnalyzeCSV(ctx context.Context, db *store.Store, in AnalyzeCSVInput, now st
 		if err != nil {
 			return err
 		}
+		sourceAudience := source.AudienceMeta()
+		effectiveAudience := in.Audience
+		if effectiveAudience.Audience == "" {
+			effectiveAudience = sourceAudience
+		} else if !sourceAudience.CanFlowTo(effectiveAudience) {
+			return errorf("disclosure_denied", "CSV analysis output audience cannot widen restricted source visibility")
+		}
 		statistics := domconv.Source{
 			ID: statsID, WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID,
 			Kind: "analysis", Title: "CSV statistics: " + in.Column, Content: string(encoded), ContentDigest: domid.ContentDigest(encoded),
@@ -187,6 +199,7 @@ func AnalyzeCSV(ctx context.Context, db *store.Store, in AnalyzeCSVInput, now st
 			ParserVersion: "csv-stats-v1", SourceLocator: "row:N; column:" + in.Column,
 			Visibility: visibility, ExposureDigest: exposure,
 		}
+		statistics.ApplyAudience(effectiveAudience)
 		if err := tx.SaveSource(statistics); err != nil {
 			return err
 		}
@@ -197,6 +210,7 @@ func AnalyzeCSV(ctx context.Context, db *store.Store, in AnalyzeCSVInput, now st
 			Limitations: []string{fmt.Sprintf("statistics include all %d data rows; chart plots at most 100 numeric values", stats.Rows), "missing and non-numeric cells are excluded from numeric aggregates and counted separately"},
 			Visibility:  visibility, ExposureDigest: exposure, CreatedAt: now,
 		}
+		chart.ApplyAudience(effectiveAudience)
 		if err := tx.SaveArtifact(chart); err != nil {
 			return err
 		}

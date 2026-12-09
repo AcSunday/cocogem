@@ -5,6 +5,7 @@ import (
 	"errors"
 	cliadapter "github.com/AcSunday/cocogem/internal/adapter"
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	appctx "github.com/AcSunday/cocogem/internal/context"
 	"log/slog"
 	"slices"
 	"strings"
@@ -33,6 +34,9 @@ type stepPreparation struct {
 	attempt        domexec.Attempt
 	handoff        Handoff
 	scope          *readScope
+	history        []domconv.Message
+	all            []domconv.Message
+	sources        []domconv.Source
 	stepDeadline   time.Time
 	previousDraft  *domconv.Artifact
 	retiredSession string
@@ -184,8 +188,12 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 	allowed := e.allowedTools(run, a, step)
 	required := ""
 	message := domconv.Message{ID: domid.NewID(), ThreadID: run.ThreadID, RunID: run.ID, StepID: step.ID, AgentID: a.ID, AgentName: a.DisplayName, Role: "assistant", Status: "processing", ContentFormat: domid.ContentFormatChunksV1, CreatedAt: domid.Now()}
+	message.ApplyAudience(step.AudienceMeta())
 	messageSeq := 0
 	step.Status = "running"
+	stepHistory := appctx.FilterMessagesForMember(history, step.AgentID)
+	stepAll := appctx.FilterMessagesForMember(all, step.AgentID)
+	var stepSources []domconv.Source
 	var handoff Handoff
 	var attempt domexec.Attempt
 	var scope *readScope
@@ -254,6 +262,12 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 			}
 		}
 		message.Status = "processing"
+		message.ApplyAudience(step.AudienceMeta())
+		var visErr error
+		stepSources, visErr = appctx.FilterSourcesForStep(tx, run, step, sourceSnapshot)
+		if visErr != nil {
+			return visErr
+		}
 		connectionChange := ""
 		for i := len(existing) - 1; i >= 0; i-- {
 			if existing[i].Status == "blocked" {
@@ -268,7 +282,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		}
 		dispatchNow := time.Now()
 		deadline, alreadyExpired := applyStepDeadline(&step, existing, policy, dispatchNow)
-		attempt = domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: step.ID, Number: number, Status: "running", Reason: reason, Recovery: recovery, RecoveredFrom: recoveredFrom, SourceIDs: sourceIDs(sourceSnapshot), StartedAt: dispatchNow.UTC().Format(time.RFC3339Nano), LastProgress: dispatchNow.UTC().Format(time.RFC3339Nano), Executor: a.Executor, Model: a.Model, ResolvedModel: connection.ResolvedModel, ConnectionID: connection.Identity, Adapter: adapter.Adapter, CLIVersion: adapter.Version, CLIProgram: adapter.Program, CLIIdentity: adapter.Identity, SessionMode: "fresh"}
+		attempt = domexec.Attempt{ID: domid.NewID(), RunID: run.ID, StepID: step.ID, Number: number, Status: "running", Reason: reason, Recovery: recovery, RecoveredFrom: recoveredFrom, SourceIDs: sourceIDs(stepSources), StartedAt: dispatchNow.UTC().Format(time.RFC3339Nano), LastProgress: dispatchNow.UTC().Format(time.RFC3339Nano), Executor: a.Executor, Model: a.Model, ResolvedModel: connection.ResolvedModel, ConnectionID: connection.Identity, Adapter: adapter.Adapter, CLIVersion: adapter.Version, CLIProgram: adapter.Program, CLIIdentity: adapter.Identity, SessionMode: "fresh"}
 		// The message belongs to this exact attempt, so a retry cannot make the
 		// UI attribute it to a newer attempt's model.
 		message.AttemptID, message.Model, message.ResolvedModel = attempt.ID, attempt.Model, attempt.ResolvedModel
@@ -319,21 +333,21 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 			alreadyExpired = expired(deadline, dispatchNow)
 		}
 		stepDeadline = deadline
-		handoff, err = prepareStepHandoff(tx, run, step, a.ID, all, sourceSnapshot)
+		handoff, err = prepareStepHandoff(tx, run, step, a.ID, stepAll, stepSources)
 		if err != nil {
 			return err
 		}
 		limits := e.historyLimitsFor(a)
-		selected := recentHistory(history, run.ID, limits.Messages, limits.Tokens)
+		selected := recentHistory(stepHistory, run.ID, limits.Messages, limits.Tokens)
 		historyIDs := make([]string, 0, len(selected))
 		for _, message := range selected {
 			historyIDs = append(historyIDs, message.ID)
 		}
-		scope, err = buildReadScope(tx, run, step, historyIDs, sourceSnapshot)
+		scope, err = buildReadScope(tx, run, step, historyIDs, stepSources)
 		if err != nil {
 			return err
 		}
-		attempt.InputPlanDigest, err = inputPlanDigest(tx, step, run, a.Model, connection, adapter, scope, allowed, sourceSnapshot)
+		attempt.InputPlanDigest, err = inputPlanDigest(tx, step, run, a.Model, connection, adapter, scope, allowed, stepSources)
 		if err != nil {
 			return err
 		}
@@ -366,7 +380,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		}
 		session, err := prepareExecutionSession(tx, sessionInput{
 			run: run, step: step, member: a, adapter: adapter, connection: connection,
-			attempt: attempt, sources: sourceSnapshot,
+			attempt: attempt, scope: scope, sources: stepSources,
 		})
 		if err != nil {
 			return err
@@ -448,6 +462,9 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		attempt:        attempt,
 		handoff:        handoff,
 		scope:          scope,
+		history:        stepHistory,
+		all:            stepAll,
+		sources:        stepSources,
 		stepDeadline:   stepDeadline,
 		previousDraft:  previousDraft,
 		retiredSession: retiredSession,

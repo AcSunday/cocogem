@@ -368,6 +368,18 @@ func (s *Service) queueRunInTx(tx *store.Tx, th domconv.Thread, in domexec.RunIn
 		return run, domid.ErrConflict
 	}
 	in.Targets = route.Targets
+	if !domconv.ValidAudience(in.Audience) {
+		return run, errorf("invalid_request", "audience 必须是 public、private 或 blind")
+	}
+	if in.Audience == domconv.AudiencePrivate {
+		visibleTo, visErr := ResolvePrivateVisibleTo(in, agents)
+		if visErr != nil {
+			return run, errorf("invalid_request", "%s", visErr.Error())
+		}
+		in.VisibleTo = visibleTo
+	} else {
+		in.VisibleTo = nil
+	}
 	writeBranch := ws.Root != "" && !in.PlanOnly && len(in.Targets) <= 1 && th.TaskID != ""
 	var policy *domexec.ExecutionPolicy
 	if opts.ExecutionPolicy != nil {
@@ -471,6 +483,9 @@ func (s *Service) queueRunInTx(tx *store.Tx, th domconv.Thread, in domexec.RunIn
 	message := domconv.Message{
 		ID: messageID, ThreadID: th.ID, RunID: run.ID, Role: "user",
 		Content: in.Message, Status: "completed", CreatedAt: domid.Now(), AgentName: "你",
+	}
+	if meta := in.UserAudienceMeta(); meta.IsRestricted() {
+		message.ApplyAudience(meta)
 	}
 	if err := tx.SaveMessage(message); err != nil {
 		return run, err

@@ -199,18 +199,18 @@ func PrepareHandoff(step domexec.Step, task string, messages []domconv.Message, 
 		SourceIDs:    []string{},
 	}
 	for _, message := range messages {
-		if message.RunID == step.RunID && message.Status == "completed" && slices.Contains(step.DependsOn, message.StepID) {
+		if message.RunID == step.RunID && message.Status == "completed" && slices.Contains(step.DependsOn, message.StepID) && message.VisibleToMember(step.AgentID) {
 			message.Content = ShortTaskResult(message.Content)
 			h.Messages = append(h.Messages, message)
 		}
 	}
 	for _, artifact := range artifacts {
-		if artifact.RunID == step.RunID && slices.Contains(step.DependsOn, artifact.StepID) {
+		if artifact.RunID == step.RunID && slices.Contains(step.DependsOn, artifact.StepID) && artifact.VisibleToMember(step.AgentID) {
 			AddHandoffArtifact(&h, artifact)
 		}
 	}
 	for _, source := range sources {
-		if !slices.Contains(h.SourceIDs, source.ID) {
+		if source.VisibleToMember(step.AgentID) && !slices.Contains(h.SourceIDs, source.ID) {
 			h.SourceIDs = append(h.SourceIDs, source.ID)
 		}
 	}
@@ -239,7 +239,7 @@ func AddReferencedInputs(tx *store.Tx, step domexec.Step, threadID string, hando
 		found := false
 		id, version := SplitArtifactRef(ref)
 		for _, m := range messages {
-			if m.ID != ref || m.Status != "completed" {
+			if m.ID != ref || m.Status != "completed" || !m.VisibleToMember(step.AgentID) {
 				continue
 			}
 			preview, err := tx.MessagePreview(m.ID, 6000)
@@ -253,7 +253,7 @@ func AddReferencedInputs(tx *store.Tx, step domexec.Step, threadID string, hando
 		}
 		if version > 0 {
 			for _, a := range artifacts {
-				if a.ID != id || a.Version != version {
+				if a.ID != id || a.Version != version || !a.VisibleToMember(step.AgentID) {
 					continue
 				}
 				exact, err := tx.Artifact(a.ID, a.Version)
@@ -267,7 +267,7 @@ func AddReferencedInputs(tx *store.Tx, step domexec.Step, threadID string, hando
 			}
 		}
 		for _, source := range sources {
-			if source.ID == ref {
+			if source.ID == ref && source.VisibleToMember(step.AgentID) {
 				found = true
 				if !slices.Contains(handoff.SourceIDs, source.ID) {
 					handoff.SourceIDs = append(handoff.SourceIDs, source.ID)

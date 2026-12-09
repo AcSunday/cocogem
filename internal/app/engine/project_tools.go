@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
@@ -98,6 +99,9 @@ func (x *stepRuntime) executeProjectTool(ctx context.Context, name string, input
 		view, err := service.Task(ctx, in.TaskID)
 		return respond(view, err)
 	case "delegate_task":
+		if x.step.AudienceMeta().IsRestricted() {
+			return "", true, errors.New("restricted private or blind steps cannot delegate shared project tasks")
+		}
 		var in struct {
 			OwnerMemberID string   `json:"owner_member_id"`
 			Goal          string   `json:"goal"`
@@ -106,6 +110,13 @@ func (x *stepRuntime) executeProjectTool(ctx context.Context, name string, input
 		}
 		if err := registry.Decode(input, &in); err != nil {
 			return "", true, err
+		}
+		if len(in.ContextRefs) > 0 {
+			if err := x.engine.Store.Read(ctx, func(tx *store.Tx) error {
+				return validateContextRefs(tx, x.run, x.step, handoffInput{ContextRefs: in.ContextRefs}, domconv.AudienceMeta{Audience: domconv.AudiencePublic})
+			}); err != nil {
+				return "", true, err
+			}
 		}
 		view, err := service.DelegateTask(ctx, tasksvc.DelegateTaskInput{
 			ParentTaskID: x.run.TaskID, ParentAttemptID: x.attempt.ID, OwnerMemberID: in.OwnerMemberID,
@@ -154,6 +165,7 @@ func (x *stepRuntime) executeProjectTool(ctx context.Context, name string, input
 		}
 		value, err := tooldoc.AnalyzeCSV(ctx, x.engine.Store, tooldoc.AnalyzeCSVInput{
 			TaskID: x.run.TaskID, RunID: x.run.ID, StepID: x.step.ID, AttemptID: x.attempt.ID,
+			MemberID: x.step.AgentID, Audience: x.step.AudienceMeta(),
 			SourceID: in.SourceID, Column: in.Column, RequestID: in.RequestID,
 		}, "", permissionsvc.InheritAttemptDisclosure)
 		if err == nil {

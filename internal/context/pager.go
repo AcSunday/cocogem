@@ -85,6 +85,7 @@ func ReadSourcePage(ctx stdctx.Context, db *store.Store, run domexec.Run, source
 // a lightweight metadata-only archive hashed lazily on first read.
 type ReadScope struct {
 	mu               sync.Mutex
+	MemberID         string
 	Messages         map[string]ScopedMessage
 	Artifacts        map[string][]ScopedArtifact
 	Sources          map[string]ScopedSource
@@ -155,12 +156,28 @@ func (s *ReadScope) HasMessage(messageID string) bool {
 	return ok
 }
 
+// AllowsMessage reports whether messageID is readable in either the hot inline
+// scope or the archived history scope for this attempt.
+func (s *ReadScope) AllowsMessage(messageID string) bool {
+	if s == nil {
+		return false
+	}
+	if _, ok := s.Messages[messageID]; ok {
+		return true
+	}
+	s.mu.Lock()
+	_, archived := s.ArchiveMessages[messageID]
+	s.mu.Unlock()
+	return archived
+}
+
 // BuildReadScope freezes committed upstream messages/artifacts, explicit refs,
 // the selected inline window and a lightweight archive of earlier committed
-// history. In-flight siblings, retry ancestors and promotion directives remain
-// excluded by construction.
+// history. In-flight siblings, retry ancestors, promotion directives and any
+// records outside step.AgentID's audience visibility remain excluded.
 func BuildReadScope(tx *store.Tx, run domexec.Run, step domexec.Step, historyIDs []string, sources []domconv.Source) (*ReadScope, error) {
 	scope := &ReadScope{
+		MemberID:         step.AgentID,
 		Messages:         map[string]ScopedMessage{},
 		Artifacts:        map[string][]ScopedArtifact{},
 		Sources:          map[string]ScopedSource{},
@@ -182,24 +199,9 @@ func BuildReadScope(tx *store.Tx, run domexec.Run, step domexec.Step, historyIDs
 	if err != nil {
 		return nil, err
 	}
-	retryAncestors := map[string]bool{}
-	if run.RetryOfStepID != "" {
-		for id := run.Input.RetryOfRunID; id != "" && !retryAncestors[id]; {
-			prior, err := tx.Run(id)
-			if err != nil || prior.ThreadID != run.ThreadID {
-				return nil, errors.New("member retry history is unavailable")
-			}
-			retryAncestors[id] = true
-			id = prior.Input.RetryOfRunID
-		}
-		for changed := true; changed; {
-			changed = false
-			for _, related := range runs {
-				if related.ID != run.ID && !retryAncestors[related.ID] && retryAncestors[related.Input.RetryOfRunID] {
-					retryAncestors[related.ID], changed = true, true
-				}
-			}
-		}
+	retryAncestors, err := RetryAncestorRunIDs(tx, run)
+	if err != nil {
+		return nil, err
 	}
 	promotionSteps := map[string]bool{}
 	if run.TaskPromotionStepID != "" {
@@ -237,10 +239,15 @@ func BuildReadScope(tx *store.Tx, run domexec.Run, step domexec.Step, historyIDs
 	for _, id := range step.DependsOn {
 		dependencies[id] = true
 	}
+	visibleMsgIDs := map[string]bool{}
 	for _, message := range messages {
 		if message.ThreadID != run.ThreadID || message.Status != "completed" || message.StepID == step.ID {
 			continue
 		}
+		if !message.VisibleToMember(step.AgentID) {
+			continue
+		}
+		visibleMsgIDs[message.ID] = true
 		allowed := message.StepID != planningRoot && message.StepID != run.TaskPromotionStepID && (dependencies[message.StepID] || explicitMessage[message.ID] || selectedHistory[message.ID])
 		if retryAncestors[message.RunID] && !explicitMessage[message.ID] {
 			allowed = false
@@ -276,7 +283,7 @@ func BuildReadScope(tx *store.Tx, run domexec.Run, step domexec.Step, historyIDs
 	archivedDeliveredRuns := map[string]domexec.Run{}
 	selectedRunIDs := map[string]bool{}
 	for _, message := range messages {
-		if message.Status == "completed" && selectedHistory[message.ID] && message.RunID != run.ID {
+		if message.Status == "completed" && visibleMsgIDs[message.ID] && selectedHistory[message.ID] && message.RunID != run.ID {
 			selectedRunIDs[message.RunID] = true
 		}
 	}
@@ -284,16 +291,15 @@ func BuildReadScope(tx *store.Tx, run domexec.Run, step domexec.Step, historyIDs
 		if prior.ID == run.ID || prior.Status != "succeeded" || prior.Delivery == nil || retryAncestors[prior.ID] {
 			continue
 		}
-		if len(prior.Delivery.ArtifactRefs) > 0 {
-			scope.RunArtifacts[prior.ID] = slices.Clone(prior.Delivery.ArtifactRefs)
-		}
 		for _, id := range prior.Delivery.MessageIDs {
-			scope.DeliveryMsgIDs[id] = true
+			if visibleMsgIDs[id] {
+				scope.DeliveryMsgIDs[id] = true
+			}
 		}
 		archivedDeliveredRuns[prior.ID] = prior
 		if selectedRunIDs[prior.ID] {
 			for _, message := range messages {
-				if message.RunID == prior.ID && selectedHistory[message.ID] && slices.Contains(prior.Delivery.MessageIDs, message.ID) {
+				if message.RunID == prior.ID && visibleMsgIDs[message.ID] && selectedHistory[message.ID] && slices.Contains(prior.Delivery.MessageIDs, message.ID) {
 					deliveredRuns[prior.ID] = prior
 					break
 				}
@@ -305,10 +311,16 @@ func BuildReadScope(tx *store.Tx, run domexec.Run, step domexec.Step, historyIDs
 		return nil, err
 	}
 	for _, artifact := range artifacts {
-		if artifact.ThreadID != run.ThreadID {
+		if artifact.ThreadID != run.ThreadID || !artifact.VisibleToMember(step.AgentID) {
 			continue
 		}
+		if prior, ok := archivedDeliveredRuns[artifact.RunID]; ok && !promotionSteps[artifact.StepID] && domexec.IsDeliveredArtifact(prior, artifact) {
+			scope.RunArtifacts[prior.ID] = append(scope.RunArtifacts[prior.ID], domconv.ArtifactRef{ID: artifact.ID, Version: artifact.Version})
+		}
 		allowed := artifact.StepID != planningRoot && (dependencies[artifact.StepID] || explicitArtifact[artifact.ID][artifact.Version])
+		if retryAncestors[artifact.RunID] && !explicitArtifact[artifact.ID][artifact.Version] {
+			allowed = false
+		}
 		if !allowed {
 			if prior, ok := deliveredRuns[artifact.RunID]; ok && domexec.IsDeliveredArtifact(prior, artifact) {
 				allowed = true
@@ -342,6 +354,13 @@ func BuildReadScope(tx *store.Tx, run domexec.Run, step domexec.Step, historyIDs
 		slices.SortFunc(scope.ArchiveArtifacts[id], func(a, b ArchivedArtifact) int { return a.Version - b.Version })
 	}
 	for _, source := range sources {
+		visible, err := sourceVisibleToStep(tx, run, step, source, retryAncestors)
+		if err != nil {
+			return nil, err
+		}
+		if !visible {
+			continue
+		}
 		digest, err := SourceDigest(tx, source)
 		if err != nil {
 			return nil, err
@@ -662,6 +681,9 @@ func ReadContext(ctx stdctx.Context, db *store.Store, run domexec.Run, scope *Re
 		if message.ThreadID != run.ThreadID || message.Status != "completed" {
 			return "", "", errors.New("message is no longer committed in this conversation")
 		}
+		if scope.MemberID != "" && !message.VisibleToMember(scope.MemberID) {
+			return "", "", errors.New("message is outside this member's visibility scope")
+		}
 		result := map[string]any{
 			"kind": "message", "id": message.ID, "content": content, "offset": absolute,
 			"total_bytes": total, "has_more": hasMore, "next_cursor": nextCursor,
@@ -724,6 +746,9 @@ func ReadContext(ctx stdctx.Context, db *store.Store, run domexec.Run, scope *Re
 		}
 		if artifact.ThreadID != run.ThreadID {
 			return "", "", errors.New("artifact belongs to another conversation")
+		}
+		if scope.MemberID != "" && !artifact.VisibleToMember(scope.MemberID) {
+			return "", "", errors.New("artifact is outside this member's visibility scope")
 		}
 		computed := ArtifactDigest(artifact)
 		if foundArchive && digest == "" {
@@ -934,10 +959,10 @@ type ReadSourceInput struct {
 
 // ReadSource pages one exact captured source within this step's input scope and
 // returns the wire JSON plus the canonical exposure reference.
-func ReadSource(ctx stdctx.Context, db *store.Store, run domexec.Run, sources []domconv.Source, in ReadSourceInput) (string, string, error) {
+func ReadSource(ctx stdctx.Context, db *store.Store, run domexec.Run, step domexec.Step, sources []domconv.Source, in ReadSourceInput) (string, string, error) {
 	allowed := false
 	for _, source := range sources {
-		if source.ID == in.SourceID {
+		if source.ID == in.SourceID && source.VisibleToMember(step.AgentID) {
 			allowed = true
 		}
 	}
@@ -959,13 +984,13 @@ func ReadSource(ctx stdctx.Context, db *store.Store, run domexec.Run, sources []
 		if err != nil {
 			return err
 		}
-		visible, err = SourceVisibleToRun(tx, run, source)
+		visible, err = SourceVisibleToStep(tx, run, step, source)
 		return err
 	}); err != nil {
 		return "", "", err
 	}
 	if !visible {
-		return "", "", errors.New("captured source belongs to another conversation or task chain")
+		return "", "", errors.New("captured source belongs to another conversation, member visibility scope or task chain")
 	}
 	page, err := ReadSourcePage(ctx, db, run, source, in.Cursor, maxBytes)
 	if err != nil {
@@ -991,28 +1016,31 @@ func ReadSource(ctx stdctx.Context, db *store.Store, run domexec.Run, sources []
 // SourceListPage caps one list_sources page by item count.
 const SourceListPage = 20
 
-// ListSources pages metadata for captured sources visible to run.
-func ListSources(ctx stdctx.Context, db *store.Store, run domexec.Run, sources []domconv.Source, cursorToken string, isSearchURL func(string) bool) (string, error) {
+// ListSources pages metadata for captured sources visible to step.
+func ListSources(ctx stdctx.Context, db *store.Store, run domexec.Run, step domexec.Step, sources []domconv.Source, cursorToken string, isSearchURL func(string) bool) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	visible := make([]domconv.Source, 0, len(sources))
-	for _, source := range sources {
-		if source.ThreadID != "" && source.ThreadID != run.ThreadID {
-			if db == nil {
-				continue
-			}
-			visibleSource := false
-			err := db.Read(ctx, func(tx *store.Tx) error {
-				var err error
-				visibleSource, err = SourceVisibleToRun(tx, run, source)
-				return err
-			})
-			if err != nil || !visibleSource {
-				continue
-			}
+	var visible []domconv.Source
+	if db != nil {
+		if err := db.Read(ctx, func(tx *store.Tx) error {
+			var err error
+			visible, err = FilterSourcesForStep(tx, run, step, sources)
+			return err
+		}); err != nil {
+			return "", err
 		}
-		visible = append(visible, source)
+	} else {
+		visible = make([]domconv.Source, 0, len(sources))
+		for _, source := range sources {
+			if !source.VisibleToMember(step.AgentID) {
+				continue
+			}
+			if source.ThreadID != "" && source.ThreadID != run.ThreadID {
+				continue
+			}
+			visible = append(visible, source)
+		}
 	}
 	offset := 0
 	scope := sourceListScope(visible)

@@ -167,6 +167,7 @@ func retryStepPlan(tx *store.Tx, runID string, source domexec.Run, stepID string
 		step.RetryOfStepID = old.ID
 		step.Error, step.FailureKind, step.StartedAt, step.DeadlineAt, step.AttemptCount = "", "", "", "", 0
 		step.ContextRefs, step.DependsOn = slices.Clone(old.ContextRefs), nil
+		step.VisibleTo = slices.Clone(old.VisibleTo)
 		step.FromStepID, step.ContinuationID = selected[old.FromStepID], selected[old.ContinuationID]
 		for _, dep := range old.DependsOn {
 			if mapped := selected[dep]; mapped != "" {
@@ -181,13 +182,13 @@ func retryStepPlan(tx *store.Tx, runID string, source domexec.Run, stepID string
 			}
 			result := results[dep]
 			for _, message := range messages {
-				if message.RunID == result.RunID && message.StepID == result.ID && message.Status == "completed" && !slices.Contains(step.ContextRefs, message.ID) {
+				if message.RunID == result.RunID && message.StepID == result.ID && message.Status == "completed" && message.VisibleToMember(step.AgentID) && !slices.Contains(step.ContextRefs, message.ID) {
 					step.ContextRefs = append(step.ContextRefs, message.ID)
 				}
 			}
 			for _, artifact := range artifacts {
 				ref := fmt.Sprintf("%s@%d", artifact.ID, artifact.Version)
-				if artifact.RunID == result.RunID && artifact.StepID == result.ID && !slices.Contains(step.ContextRefs, ref) {
+				if artifact.RunID == result.RunID && artifact.StepID == result.ID && artifact.VisibleToMember(step.AgentID) && !slices.Contains(step.ContextRefs, ref) {
 					step.ContextRefs = append(step.ContextRefs, ref)
 				}
 			}
@@ -270,6 +271,7 @@ func repairedResultContinuation(runID string, target domexec.Step, repairedID st
 		Role: settled.Role, Instruction: repairedResultPrompt, DependsOn: []string{repairedID},
 		Status: "pending", Kind: kindRetryResult, RetryOfStepID: settled.ID, Depth: settled.Depth,
 	}
+	follow.ApplyAudience(settled.AudienceMeta())
 	if _, member, err := chainMember(settled); err != nil {
 		return domexec.Step{}, false, err
 	} else if member {

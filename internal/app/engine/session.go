@@ -17,6 +17,7 @@ type sessionInput struct {
 	adapter    contract.AdapterInfo
 	connection contract.ConnectionInfo
 	attempt    domexec.Attempt
+	scope      *readScope
 	sources    []domconv.Source
 }
 
@@ -37,6 +38,7 @@ func prepareExecutionSession(tx *store.Tx, in sessionInput) (domexec.ExecutionSe
 			Identity:      in.connection.Identity,
 		},
 		Attempt:           in.attempt,
+		Scope:             in.scope,
 		Sources:           in.sources,
 		EnabledSkills:     enabledSkills(in.run),
 		IndependentReview: isIndependentReview(in.step),

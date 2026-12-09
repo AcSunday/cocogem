@@ -43,7 +43,11 @@ func prepareStepHandoff(
 	if planningRoot != "" {
 		messages = slices.DeleteFunc(slices.Clone(all), func(m domconv.Message) bool { return m.StepID == planningRoot || m.StepID == run.TaskPromotionStepID })
 	}
-	handoff := prepareHandoff(step, run.Input.Message, messages, dependentArtifacts, sourceSnapshot)
+	originalTask := ""
+	if run.Input.UserAudienceMeta().VisibleToMember(step.AgentID) {
+		originalTask = run.Input.Message
+	}
+	handoff := prepareHandoff(step, originalTask, messages, dependentArtifacts, sourceSnapshot)
 	if err := addReferencedInputs(tx, step, run.ThreadID, &handoff); err != nil {
 		return Handoff{}, err
 	}
