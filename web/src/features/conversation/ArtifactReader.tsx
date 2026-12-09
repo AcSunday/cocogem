@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Artifact, Source } from "../../api/client";
+import type { Artifact, Message, Source, Step } from "../../api/client";
 import { t, useLanguage } from "../../lib/i18n";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
@@ -14,7 +14,7 @@ import {
 } from "../../lib/presentation";
 import { Icon } from "../../components/ui/Icon";
 import { DataChart } from "./DataChart";
-import { Markdown } from "../../components/ui/Markdown";
+import { Markdown, type MentionMember } from "../../components/ui/Markdown";
 import { Modal } from "../../components/ui/Modal";
 
 const cx = scoped(base, controls, layout, panels);
@@ -23,22 +23,33 @@ const cx = scoped(base, controls, layout, panels);
 export function ArtifactReader({
   artifact,
   sources,
+  members,
+  artifacts,
+  messages,
+  steps,
   close,
   onFeedback,
   onReference,
   onSource,
+  onArtifact,
   onError,
 }: {
   artifact: Artifact;
   sources: Source[];
+  members?: MentionMember[];
+  artifacts?: Artifact[];
+  messages?: Pick<Message, "id" | "agent_name" | "role">[];
+  steps?: Pick<Step, "id" | "agent_name" | "role">[];
   close: () => void;
   onFeedback: (value: "accepted" | "dismissed") => void;
   onReference: () => void;
   onSource: (id: string) => void;
+  onArtifact?: (artifact: Artifact) => void;
   onError: (error: unknown) => void;
 }) {
   useLanguage();
   const [copied, setCopied] = useState(false);
+  const knownArtifacts = artifacts?.length ? artifacts : [artifact];
   const title = (id: string) =>
     sources.find((source) => source.id === id)?.title ?? id.slice(0, 8);
   const sourceButtons = (ids: string[] | null | undefined) =>
@@ -132,7 +143,17 @@ export function ArtifactReader({
         {artifact.type === "data_chart" ? (
           <DataChart source={artifact.body} />
         ) : (
-          <Markdown text={artifact.body} />
+          <Markdown
+            text={artifact.body}
+            members={members}
+            threadID={artifact.thread_id}
+            sources={sources}
+            artifacts={knownArtifacts}
+            messages={messages}
+            steps={steps}
+            onOpenSource={onSource}
+            onOpenArtifact={onArtifact}
+          />
         )}
         {(artifact.findings ?? []).length > 0 && (
           <section className={cx("reader-section")}>
@@ -151,7 +172,17 @@ export function ArtifactReader({
                     </span>
                   )}
                 </h4>
-                <Markdown text={finding.detail} />
+                <Markdown
+                  text={finding.detail}
+                  members={members}
+                  threadID={artifact.thread_id}
+                  sources={sources}
+                  artifacts={knownArtifacts}
+                  messages={messages}
+                  steps={steps}
+                  onOpenSource={onSource}
+                  onOpenArtifact={onArtifact}
+                />
                 {sourceButtons(finding.source_ids)}
               </article>
             ))}

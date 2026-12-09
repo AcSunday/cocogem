@@ -456,3 +456,52 @@ it("renders coalesced thinking_delta history alongside tool records", async () =
   expect(screen.getByText("先查目录，再读源码。")).toBeVisible();
   expect(screen.getByText("读取文件")).toBeVisible();
 });
+
+it("hydrates known source UUIDs in handoff upstream replies while keeping original user prompt untouched", async () => {
+  const user = userEvent.setup();
+  const srcID = "550e8400-e29b-41d4-a716-446655440951";
+  const src: Source = {
+    id: srcID,
+    workspace_id: "ws",
+    thread_id: "thread",
+    run_id: "run",
+    kind: "file",
+    title: "web/src/components/ui/Markdown.tsx",
+    url: "",
+    path: "web/src/components/ui/Markdown.tsx",
+    start_line: 1,
+    end_line: 20,
+    sha256: "",
+    content: "",
+    truncated: false,
+    captured_at: "2026-12-01T00:00:00Z",
+  };
+  const onSource = vi.fn();
+
+  render(
+    <ToolTimeline
+      agents={[member]}
+      sources={[src]}
+      onSource={onSource}
+      events={[
+        event(1, "handoff_prepared", {
+          instruction: "核对上游结论",
+          original_task: `用户提问 ${srcID}`,
+          messages: [
+            {
+              id: "880e8400-e29b-41d4-a716-446655440952",
+              agent_name: "布偶猫",
+              content: `已确认 source_id=${srcID}`,
+            },
+          ],
+          source_ids: [],
+        }),
+      ]}
+    />,
+  );
+
+  await user.click(screen.getByText("收到工作包"));
+  expect(screen.getByText(`用户提问 ${srcID}`)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Markdown.tsx" }));
+  expect(onSource).toHaveBeenCalledWith(srcID);
+});

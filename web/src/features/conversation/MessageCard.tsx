@@ -10,9 +10,11 @@ import {
   messageContent,
   sourceOriginalImageURL,
   statusText,
+  type Artifact,
   type Message,
   type MessageContentPage,
   type Source,
+  type Step,
 } from "../../api/client";
 import type { FileRef, ImagePreview } from "../../lib/fileRefs";
 import { collectMentionedImageIds } from "../../lib/fileRefs";
@@ -91,8 +93,13 @@ export function MessageCard({
   threadID,
   sources,
   visualSources = [],
+  artifacts,
+  messages,
+  steps,
   onOpenFile,
   onOpenImage,
+  onOpenSource,
+  onOpenArtifact,
   final = false,
   activity,
   retryLabel,
@@ -107,8 +114,13 @@ export function MessageCard({
   threadID?: string;
   sources?: Source[];
   visualSources?: Source[];
+  artifacts?: Artifact[];
+  messages?: Pick<Message, "id" | "agent_name" | "role">[];
+  steps?: Pick<Step, "id" | "agent_name" | "role">[];
   onOpenFile?: (ref: FileRef) => void;
   onOpenImage?: (preview: ImagePreview) => void;
+  onOpenSource?: (id: string) => void;
+  onOpenArtifact?: (artifact: Artifact) => void;
   /** Delivered results fill the member column so the run footer can align. */
   final?: boolean;
   /** This member step's tool activity, shown above its reply. */
@@ -270,10 +282,16 @@ export function MessageCard({
                 }
                 members={members}
                 threadID={threadID}
-                sources={effectiveSources}
-                visualSources={visualSources}
-                onOpenFile={onOpenFile}
-                onOpenImage={onOpenImage}
+                sources={user ? undefined : effectiveSources}
+                visualSources={user ? undefined : visualSources}
+                artifacts={user ? undefined : artifacts}
+                messages={user ? undefined : messages}
+                steps={user ? undefined : steps}
+                resolveInternalRefs={!user}
+                onOpenFile={user ? undefined : onOpenFile}
+                onOpenImage={user ? undefined : onOpenImage}
+                onOpenSource={user ? undefined : onOpenSource}
+                onOpenArtifact={user ? undefined : onOpenArtifact}
               />
             </div>
           )}

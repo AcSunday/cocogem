@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import {
   eventHistory,
   type Agent,
+  type Artifact,
   type EventPage,
+  type Message,
   type Source,
+  type Step,
 } from "../../api/client";
 import { t, useLanguage } from "../../lib/i18n";
 import { scoped } from "../../styles/classes";
@@ -23,7 +26,11 @@ type EventHistoryProps = {
   after: number;
   agents: Agent[];
   sources: Source[];
+  artifacts?: Artifact[];
+  messages?: Message[];
+  steps?: Step[];
   onSource?: (id: string) => void;
+  onArtifact?: (artifact: Artifact) => void;
   close: () => void;
 };
 
@@ -44,7 +51,11 @@ function EventHistoryView({
   after,
   agents,
   sources,
+  artifacts,
+  messages,
+  steps,
   onSource,
+  onArtifact,
   close,
 }: EventHistoryProps) {
   useLanguage();
@@ -121,7 +132,11 @@ function EventHistoryView({
               events={page.items}
               agents={agents}
               sources={sources}
+              artifacts={artifacts}
+              messages={messages}
+              steps={steps}
               onSource={onSource}
+              onArtifact={onArtifact}
             />
           )}
           <div className={cx("paging-actions")}>

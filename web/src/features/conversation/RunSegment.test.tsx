@@ -8,7 +8,15 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Agent, Artifact, Event, Message, Run, Step } from "../../api/client";
+import type {
+  Agent,
+  Artifact,
+  Event,
+  Message,
+  Run,
+  Source,
+  Step,
+} from "../../api/client";
 import { RunSegment } from "./RunSegment";
 
 afterEach(() => {
@@ -1659,5 +1667,93 @@ it("process list renders an ordered-list element that acts as the scrollable con
   const items = within(list).getAllByRole("listitem");
   // 2 thinking + 2 tool = 4 items
   expect(items.length).toBe(4);
+});
+
+it("hydrates internal refs in assistant replies and missing final results while leaving user turns raw", async () => {
+  const user = userEvent.setup();
+  const srcID = "550e8400-e29b-41d4-a716-446655440701";
+  const artID = "660e8400-e29b-41d4-a716-446655440702";
+  const missingMsgID = "880e8400-e29b-41d4-a716-446655440703";
+  const src: Source = {
+    id: srcID,
+    workspace_id: "ws",
+    thread_id: "thread",
+    run_id: "run",
+    kind: "file",
+    title: "web/src/app.tsx",
+    url: "",
+    path: "web/src/app.tsx",
+    start_line: 1,
+    end_line: 10,
+    sha256: "",
+    content: "",
+    truncated: false,
+    captured_at: "2026-12-01T00:00:00Z",
+  };
+  const art: Artifact = {
+    ...artifact(2, "联调总结"),
+    id: artID,
+  };
+  const onSource = vi.fn();
+  const onArtifact = vi.fn();
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      contentPage(
+        missingMsgID,
+        `最终归档依据 source_id=${srcID} 与 ${artID}@v2`,
+      ),
+    ),
+  );
+
+  render(
+    <RunSegment
+      {...props}
+      run={{
+        ...baseRun,
+        status: "succeeded",
+        delivery: {
+          message_ids: ["reply", missingMsgID],
+          artifact_refs: [{ id: artID, version: 2 }],
+        },
+      }}
+      steps={[step]}
+      sources={[src]}
+      artifacts={[art]}
+      onSource={onSource}
+      onArtifact={onArtifact}
+      messages={[
+        {
+          ...message("user-1", `用户原话 ${srcID}`),
+          role: "user",
+          agent_id: "",
+          agent_name: "",
+          step_id: "",
+        },
+        message("reply", `已核对 source_id=${srcID} 和 ${artID}@v2`),
+      ]}
+    />,
+  );
+
+  const userCard = screen.getByRole("article", { name: "你的消息" });
+  expect(userCard).toHaveTextContent(`用户原话 ${srcID}`);
+  expect(within(userCard).queryByRole("button", { name: "app.tsx" })).toBeNull();
+
+  const assistantCard = articles("已核对")[0];
+  await user.click(within(assistantCard).getByRole("button", { name: "app.tsx" }));
+  expect(onSource).toHaveBeenCalledWith(srcID);
+  await user.click(
+    within(assistantCard).getByRole("button", { name: "联调总结 · v2" }),
+  );
+  expect(onArtifact).toHaveBeenCalledWith(art);
+
+  await user.click(screen.getByRole("button", { name: "查看最终结果" }));
+  const finalSection = await screen.findByRole("region", { name: "最终结果" });
+  await user.click(within(finalSection).getByRole("button", { name: "app.tsx" }));
+  expect(onSource).toHaveBeenCalledTimes(2);
+  expect(
+    within(finalSection).getByRole("button", { name: "联调总结 · v2" }),
+  ).toBeVisible();
 });
 

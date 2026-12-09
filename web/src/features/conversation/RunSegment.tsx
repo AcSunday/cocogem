@@ -77,14 +77,30 @@ const firstCursor = (): CursorStack => ({ base: 0, items: [""] });
 /** Final messages outside the current page are read by exact id, never by paging all history. */
 function MissingFinalResults({
   runID,
+  threadID,
   messageIDs,
   agents = [],
   steps = [],
+  sources,
+  artifacts,
+  messages,
+  onOpenFile,
+  onOpenImage,
+  onOpenSource,
+  onOpenArtifact,
 }: {
   runID: string;
+  threadID?: string;
   messageIDs: string[];
   agents?: Agent[];
   steps?: Step[];
+  sources?: Source[];
+  artifacts?: Artifact[];
+  messages?: Message[];
+  onOpenFile?: (ref: FileRef) => void;
+  onOpenImage?: (preview: ImagePreview) => void;
+  onOpenSource?: (id: string) => void;
+  onOpenArtifact?: (artifact: Artifact) => void;
 }) {
   useLanguage();
   const [open, setOpen] = useState(false);
@@ -257,6 +273,15 @@ function MissingFinalResults({
                   t("本次回复没有正文。", "This reply has no text content.")
                 }
                 members={agents}
+                threadID={threadID}
+                sources={sources}
+                artifacts={artifacts}
+                messages={messages}
+                steps={steps}
+                onOpenFile={onOpenFile}
+                onOpenImage={onOpenImage}
+                onOpenSource={onOpenSource}
+                onOpenArtifact={onOpenArtifact}
               />
               {(item.page.has_more ||
                 item.index > 0 ||
@@ -783,8 +808,13 @@ export function RunSegment({
         threadID={run.thread_id}
         sources={sources}
         visualSources={stepVisualSources}
+        artifacts={artifacts}
+        messages={messages}
+        steps={allSteps}
         onOpenFile={onOpenFile}
         onOpenImage={onOpenImage}
+        onOpenSource={onSource}
+        onOpenArtifact={onArtifact}
         final={final}
         activity={activity}
         retryLabel={failure?.step.agent_name}
@@ -932,7 +962,11 @@ export function RunSegment({
           after={history.after}
           agents={mentionMembers}
           sources={sources}
+          artifacts={artifacts}
+          messages={messages}
+          steps={allSteps}
           onSource={onSource}
+          onArtifact={onArtifact}
           close={() => setHistory(null)}
         />
       )}
@@ -1036,9 +1070,17 @@ export function RunSegment({
         <MissingFinalResults
           key={`${missingRun.id}:${messageIDs.join(",")}`}
           runID={missingRun.id}
+          threadID={run.thread_id}
           messageIDs={messageIDs}
           agents={displayRun.agents?.length ? displayRun.agents : members}
           steps={allSteps}
+          sources={sources}
+          artifacts={artifacts}
+          messages={messages}
+          onOpenFile={onOpenFile}
+          onOpenImage={onOpenImage}
+          onOpenSource={onSource}
+          onOpenArtifact={onArtifact}
         />
       ))}
       {missingArtifacts.length > 0 && (

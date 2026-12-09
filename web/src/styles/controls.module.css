@@ -718,6 +718,47 @@ small,
 .markdown .inline-file-code:hover code {
   border-color: var(--accent);
 }
+.markdown .inline-ref-chip {
+  display: inline-flex;
+  align-items: baseline;
+  min-height: 0;
+  max-width: 100%;
+  margin: 0 1px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  box-shadow: none;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 0.875em;
+  font-weight: 500;
+  line-height: 1.45;
+  vertical-align: baseline;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+.markdown button.inline-ref-chip {
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.markdown button.inline-ref-chip:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-2));
+  color: var(--accent);
+}
+.markdown button.inline-ref-chip:active {
+  transform: none;
+}
+.markdown button.inline-ref-chip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
 .markdown .md-image-gallery {
   display: flex;
   flex-wrap: wrap;
