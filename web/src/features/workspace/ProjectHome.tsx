@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   getWorkspaceOverview,
   type Agent,
   type ProjectOverview,
+  type Thread,
   type Workspace,
 } from "../../api/client";
 import { t, useLanguage } from "../../lib/i18n";
@@ -11,13 +12,18 @@ import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import conversation from "../../styles/conversation.module.css";
 import styles from "../../styles/project.module.css";
+import { useMedia, PHONE_QUERY } from "../../lib/media";
+import { PhoneHome } from "./PhoneHome";
 import { Welcome } from "./Welcome";
 
 const cx = scoped(base, conversation, styles);
 
-/** Main-branch welcome surface with a deliberately small durable summary. */
 export function ProjectHome({
   workspace,
+  children,
+  threads,
+  onThread,
+  onOpenNav,
   members,
   crew,
   onCreate,
@@ -26,6 +32,10 @@ export function ProjectHome({
   onEditWorkspace,
 }: {
   workspace: Workspace;
+  children: ReactNode;
+  threads: Thread[];
+  onThread: (id: string) => void;
+  onOpenNav: () => void;
   members: number;
   crew?: Agent[];
   onCreate: () => void;
@@ -35,42 +45,36 @@ export function ProjectHome({
 }) {
   useLanguage();
   const [summary, setSummary] = useState<ProjectOverview>();
-  const [compact, setCompact] = useState(
-    () => window.matchMedia?.("(max-width: 700px)")?.matches ?? false,
-  );
+  const compact = useMedia(PHONE_QUERY);
   useEffect(() => {
-    const media = window.matchMedia?.("(max-width: 700px)");
-    if (!media) return;
-    const update = () => setCompact(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
-  const load = useCallback(async () => {
-    try {
-      setSummary(await getWorkspaceOverview(workspace.id));
-    } catch {
-      // The welcome surface stays usable when the optional summary is offline.
+    let disposed = false;
+    let loading = false;
+    async function refresh() {
+      if (loading) return;
+      loading = true;
+      try {
+        const overview = await getWorkspaceOverview(workspace.id);
+        if (!disposed) setSummary(overview);
+      } catch {
+        // Keep the last successful summary while the project is offline.
+      } finally {
+        loading = false;
+      }
     }
-  }, [workspace.id]);
-  useEffect(() => {
-    setSummary(undefined);
-    if (compact) return;
-    void load();
-  }, [compact, load]);
-  useEffect(() => {
-    if (compact) return;
+    void refresh();
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load();
+      if (document.visibilityState === "visible") void refresh();
     }, 10000);
-    return () => window.clearInterval(timer);
-  }, [compact, load]);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [workspace.id]);
 
   const tasks = summary?.tasks ?? [];
   const questions = summary?.needs_attention ?? [];
   const open = tasks.filter(
-    (item) =>
-      !["completed", "canceled"].includes(taskPhase(item, questions)),
+    (item) => !["completed", "canceled"].includes(taskPhase(item, questions)),
   ).length;
   const completed = tasks.filter(
     (item) => taskPhase(item, questions) === "completed",
@@ -79,6 +83,22 @@ export function ProjectHome({
     (item) => taskFocus(item, questions) === "attention",
   ).length;
 
+  if (compact) {
+    return (
+      <>
+        <PhoneHome
+          workspace={workspace}
+          threads={threads}
+          crew={crew ?? []}
+          members={members}
+          counts={summary && { open, completed }}
+          onThread={onThread}
+          onOpenNav={onOpenNav}
+        />
+        {children}
+      </>
+    );
+  }
   return (
     <div className={cx("project-home-page")}>
       <Welcome
@@ -87,8 +107,10 @@ export function ProjectHome({
         crew={crew}
         onCreate={onCreate}
         onPick={onPick}
-      />
-      {!compact && summary && (
+      >
+        {children}
+      </Welcome>
+      {summary && (
         <section
           className={cx("project-summary")}
           aria-label={t("项目摘要", "Project summary")}
@@ -114,7 +136,11 @@ export function ProjectHome({
               <strong>{completed}</strong> {t("已验收", "Accepted")}
             </span>
             <i className={cx("project-summary-sep")} aria-hidden="true" />
-            <button type="button" className={cx("ghost small")} onClick={onEditWorkspace}>
+            <button
+              type="button"
+              className={cx("ghost small")}
+              onClick={onEditWorkspace}
+            >
               {t("编辑项目", "Edit project")}
             </button>
             <button type="button" className={cx("small")} onClick={onOpenTasks}>

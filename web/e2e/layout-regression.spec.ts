@@ -18,7 +18,9 @@ test.beforeAll(async () => {
 test.afterAll(async () => await cleanup?.());
 
 async function signIn(page: Page) {
-  const status = await (await page.request.get(baseURL + "/auth/status")).json();
+  const status = await (
+    await page.request.get(baseURL + "/auth/status")
+  ).json();
   const auth = await (
     await page.request.post(
       baseURL + (status.initialized ? "/auth/login" : "/auth/setup"),
@@ -26,9 +28,7 @@ async function signIn(page: Page) {
     )
   ).json();
   // Session cookie from the API request also applies to page navigations.
-  await page.context().addCookies(
-    (await page.request.storageState()).cookies,
-  );
+  await page.context().addCookies((await page.request.storageState()).cookies);
   return { "X-CSRF-Token": auth.csrf_token as string };
 }
 
@@ -48,7 +48,10 @@ async function seedTasks(page: Page, headers: Record<string, string>) {
   };
   // A long same-column stack proves the lane scrolls instead of cropping cards.
   for (let index = 0; index < 12; index++)
-    await create(`待办任务 ${index + 1}`, `第 ${index + 1} 个目标，用于验证列内滚动。`);
+    await create(
+      `待办任务 ${index + 1}`,
+      `第 ${index + 1} 个目标，用于验证列内滚动。`,
+    );
   return workspace;
 }
 
@@ -89,11 +92,7 @@ async function startPermissionTask(
   };
 }
 
-async function pendingRequest(
-  page: Page,
-  threadID: string,
-  timeout = 30000,
-) {
+async function pendingRequest(page: Page, threadID: string, timeout = 30000) {
   let found: Record<string, unknown> | undefined;
   await expect
     .poll(
@@ -114,7 +113,6 @@ async function pendingRequest(
     .toBeGreaterThan(0);
   return found!;
 }
-
 
 test("composer hint button renders 24×24 with a transparent background", async ({
   page,
@@ -177,7 +175,9 @@ test("composer hint button renders 24×24 with a transparent background", async 
   await expect(page.getByLabel("输入问题")).toHaveValue("");
 });
 
-test("long composer text never runs under the hint button", async ({ page }) => {
+test("long composer text never runs under the hint button", async ({
+  page,
+}) => {
   const headers = await signIn(page);
   const workspace = await seedTasks(page, headers);
   await page.goto(`${baseURL}/w/${workspace.id}`);
@@ -199,8 +199,8 @@ test("long composer text never runs under the hint button", async ({ page }) => 
       const textarea = node as HTMLTextAreaElement;
       const style = getComputedStyle(textarea);
       const inputRect = textarea.getBoundingClientRect();
-      const hintRect = textarea.parentElement!
-        .querySelector("button")!
+      const hintRect = textarea
+        .parentElement!.querySelector("button")!
         .getBoundingClientRect();
       const paddingRight = parseFloat(style.paddingRight);
       return {
@@ -263,7 +263,9 @@ test("the permission queue notice is exactly as wide as the composer notice", as
     if (!composer) throw new Error("composer not rendered");
     const parent = composer.parentElement;
     if (!parent) throw new Error("composer has no parent");
-    const queues = document.querySelectorAll("section[aria-label='待处理授权']");
+    const queues = document.querySelectorAll(
+      "section[aria-label='待处理授权']",
+    );
     const queue = queues[queues.length - 1];
     if (!queue) throw new Error("queue not rendered");
     return {
@@ -276,50 +278,25 @@ test("the permission queue notice is exactly as wide as the composer notice", as
   expect(desktopWidths.queue).toBeCloseTo(desktopWidths.composer, 1);
   expect(desktopWidths.queue).toBeLessThan(desktopWidths.pane);
 
-  // Mobile viewport (<= 700px): both queue and composer switch to calc(100% - 24px).
   await page.setViewportSize({ width: 390, height: 844 });
-  const mobileWidths = await page.evaluate(() => {
-    const composer = document.querySelector("form[data-composer]");
-    if (!composer) throw new Error("composer not rendered");
-    const parent = composer.parentElement;
-    if (!parent) throw new Error("composer has no parent");
-    const queues = document.querySelectorAll("section[aria-label='待处理授权']");
-    const queue = queues[queues.length - 1];
-    if (!queue) throw new Error("queue not rendered");
-    return {
-      pane: parent.getBoundingClientRect().width,
-      composer: composer.getBoundingClientRect().width,
-      queue: queue.getBoundingClientRect().width,
-    };
-  });
-  expect(mobileWidths.queue).toBeCloseTo(mobileWidths.composer, 1);
-  expect(mobileWidths.queue).toBeCloseTo(mobileWidths.pane - 24, 1);
-
-  // Folded queue bar (.queueBar): dismissing keeps the same box on both mobile and desktop.
-  await queue.getByRole("button", { name: "稍后处理" }).click();
-  const reopen = page.getByRole("button", { name: "重新打开" });
-  await expect(reopen).toBeVisible();
-
-  const mobileBarWidths = await page.evaluate(() => {
-    const composer = document.querySelector("form[data-composer]");
-    if (!composer) throw new Error("composer not rendered");
-    const parent = composer.parentElement;
-    if (!parent) throw new Error("composer has no parent");
-    const reopenBtn = Array.from(parent.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("重新打开"),
-    );
-    const bar = reopenBtn?.parentElement;
-    if (!bar) throw new Error("queueBar not rendered");
-    return {
-      pane: parent.getBoundingClientRect().width,
-      composer: composer.getBoundingClientRect().width,
-      bar: bar.getBoundingClientRect().width,
-    };
-  });
-  expect(mobileBarWidths.bar).toBeCloseTo(mobileBarWidths.composer, 1);
-  expect(mobileBarWidths.bar).toBeCloseTo(mobileBarWidths.pane - 24, 1);
+  const bar = page.getByRole("region", { name: "需要你授权" });
+  await expect(bar).toBeVisible();
+  const measured = await composer.boundingBox();
+  expect(measured!.width).toBeCloseTo(390 - 24, 1);
+  expect((await bar.boundingBox())!.width).toBeCloseTo(measured!.width, 1);
+  await bar.getByRole("button", { name: "处理", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "待处理授权" });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole("button", { name: "稍后处理" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(bar).toBeVisible();
+  await expect
+    .poll(async () => (await bar.boundingBox())?.width)
+    .toBeCloseTo(measured!.width, 1);
 
   await page.setViewportSize({ width: 1280, height: 720 });
+  const reopen = page.getByRole("button", { name: "重新打开" });
+  await expect(reopen).toBeVisible();
   const desktopBarWidths = await page.evaluate(() => {
     const composer = document.querySelector("form[data-composer]");
     if (!composer) throw new Error("composer not rendered");
@@ -346,7 +323,9 @@ test("board controls stay inside a 360px viewport", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto(`${baseURL}/w/${workspace.id}?view=tasks`);
   await page.getByRole("button", { name: "看板", exact: true }).click();
-  await expect(page.getByRole("button", { name: "清单", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "清单", exact: true }),
+  ).toBeVisible();
 
   const switchGroup = page.getByRole("group", { name: "任务视图" });
   const topbar = switchGroup.locator("xpath=ancestor::header");
@@ -368,17 +347,21 @@ test("board controls stay inside a 360px viewport", async ({ page }) => {
     expect(rect!.x).toBeGreaterThanOrEqual(-0.5);
     expect(rect!.x + rect!.width).toBeLessThanOrEqual(360 + 0.5);
     // Touch sizing is uniform at this breakpoint.
-    expect(Math.round(rect!.height)).toBe(40);
+    expect(Math.round(rect!.height)).toBe(44);
   }
 
   // The document itself must not develop a horizontal scrollbar.
   const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test("the switch stays at the top right and the board is compact on wide screens", async ({ page }) => {
+test("the switch stays at the top right and the board is compact on wide screens", async ({
+  page,
+}) => {
   const headers = await signIn(page);
   const workspace = await seedTasks(page, headers);
   await page.setViewportSize({ width: 1920, height: 1200 });
@@ -397,7 +380,9 @@ test("the switch stays at the top right and the board is compact on wide screens
   );
 
   await page.getByRole("button", { name: "看板", exact: true }).click();
-  const columns = page.getByRole("region", { name: "待办任务" }).locator("xpath=..");
+  const columns = page
+    .getByRole("region", { name: "待办任务" })
+    .locator("xpath=..");
   const timeline = page.getByTestId("conversation-timeline");
   const columnsBox = await columns.boundingBox();
   const timelineBox = await timeline.boundingBox();
@@ -411,17 +396,18 @@ test("the switch stays at the top right and the board is compact on wide screens
   );
 
   await page.reload();
-  await expect(page.getByRole("button", { name: "看板", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(
+    page.getByRole("button", { name: "看板", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   await page.setViewportSize({ width: 1247, height: 1219 });
   const fit = await columns.evaluate((node) => ({
     clientWidth: node.clientWidth,
     scrollWidth: node.scrollWidth,
   }));
   expect(fit.scrollWidth - fit.clientWidth).toBeLessThanOrEqual(1);
-  await expect(page.getByRole("region", { name: "已验收任务" })).toBeInViewport();
+  await expect(
+    page.getByRole("region", { name: "已验收任务" }),
+  ).toBeInViewport();
 
   await page.getByRole("button", { name: "清单", exact: true }).click();
   const listSwitchBox = await switchGroup.boundingBox();
@@ -455,9 +441,11 @@ test("a long board column scrolls internally and keeps card height", async ({
   expect(["auto", "scroll"]).toContain(metrics.overflowY);
 
   // Cards keep their natural height instead of being squeezed to fit.
-  const heights = await lane.locator("article").evaluateAll((nodes) =>
-    nodes.map((node) => node.getBoundingClientRect().height),
-  );
+  const heights = await lane
+    .locator("article")
+    .evaluateAll((nodes) =>
+      nodes.map((node) => node.getBoundingClientRect().height),
+    );
   expect(heights.length).toBeGreaterThan(4);
   const shortest = Math.min(...heights);
   expect(shortest).toBeGreaterThan(80);
@@ -469,7 +457,9 @@ test("a long board column scrolls internally and keeps card height", async ({
 
   // The page body itself does not grow a horizontal scrollbar.
   const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(1);
 });

@@ -17,11 +17,6 @@
     transform: translateX(24px);
   }
 }
-@media (min-width: 1400px) {
-  .context-panel {
-    width: 400px;
-  }
-}
 @media (max-width: 900px) {
   .context-panel {
     position: fixed;
@@ -264,16 +259,27 @@ dialog {
   overflow: clip;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  color: inherit;
-  box-shadow: var(--shadow);
+  border-radius: var(--radius-xl);
+  background: var(--raise);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
 }
 dialog.wide {
   width: min(880px, calc(100vw - 24px));
 }
 dialog::backdrop {
-  background: rgb(0 0 0 / 45%);
+  background: light-dark(rgb(13 17 28 / 34%), rgb(0 0 0 / 58%));
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] > .modal-inner {
+    animation: modal-in var(--dur-spring) var(--spring-soft);
+  }
+}
+@keyframes modal-in {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
 }
 .modal-inner {
   display: flex;

@@ -113,7 +113,9 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await tipTrigger.hover();
   const memberTip = page.getByRole("tooltip");
   await expect(memberTip).toContainText(/全局档案请前往「设置/);
-  await expect(memberTip).toContainText(/成员的工具与命令边界由「设置 → 权限」统一决定.*移出/);
+  await expect(memberTip).toContainText(
+    /成员的工具与命令边界由「设置 → 权限」统一决定.*移出/,
+  );
   await page.mouse.move(1, 1);
   // D04: no workspace tool grants or effective intersection in the member modal.
   await expect(membersDialog.getByText("本工作空间权限")).toHaveCount(0);
@@ -130,9 +132,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const settingsDialog = page.getByRole("dialog", { name: "设置" });
   await settingsDialog.getByRole("tab", { name: "成员" }).click();
-  await settingsDialog
-    .getByRole("button", { name: /煤球.*@ragdoll/ })
-    .click();
+  await settingsDialog.getByRole("button", { name: /煤球.*@ragdoll/ }).click();
   await settingsDialog.getByLabel("别名（用逗号分隔）").fill("布布");
   await settingsDialog.getByRole("button", { name: "保存成员" }).click();
   await expect(settingsDialog.getByRole("status")).toContainText("已保存");
@@ -646,9 +646,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   // Renaming a global profile does not relabel an already captured tool execution.
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await settingsDialog.getByRole("tab", { name: "成员" }).click();
-  await settingsDialog
-    .getByRole("button", { name: /煤球.*@ragdoll/ })
-    .click();
+  await settingsDialog.getByRole("button", { name: /煤球.*@ragdoll/ }).click();
   await settingsDialog.getByLabel("显示名").fill("新布偶猫");
   await settingsDialog.getByRole("button", { name: "保存成员" }).click();
   await expect(settingsDialog.getByRole("status")).toContainText("已保存");
@@ -691,6 +689,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await expect(page.locator("#context-toggle")).toBeFocused();
   await page.getByLabel("输入问题").fill("手机上的草稿");
   for (const mode of ["light", "dark"] as const) {
+    await page.getByRole("button", { name: "打开导航", exact: true }).click();
     await setAppearance(mode);
     await page.getByRole("button", { name: "打开导航", exact: true }).click();
     await expect(
@@ -754,7 +753,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     name: "更多会话操作：工程协作验收",
   });
   await page.mouse.move(0, 0);
-  await expect(currentActions).toHaveCSS("opacity", "0");
+  await expect(currentActions).toHaveCSS("opacity", "1");
   await currentRow.hover();
   await expect(currentActions).toHaveCSS("opacity", "1");
   await currentActions.click();
@@ -801,7 +800,13 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await expect(
     threadList.getByRole("button", { name: "并行讨论", exact: true }),
   ).toBeVisible();
+  await page.mouse.move(0, 0);
+  const parallelActions = threadList.getByRole("button", {
+    name: "更多会话操作：并行讨论",
+  });
+  await expect(parallelActions).toHaveCSS("opacity", "0");
   await parallelRow.hover();
+  await expect(parallelActions).toHaveCSS("opacity", "1");
   await threadList
     .getByRole("button", { name: "更多会话操作：并行讨论" })
     .click();

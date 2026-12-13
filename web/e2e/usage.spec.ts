@@ -13,11 +13,13 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => cleanup?.());
 
-test("far-left rail opens token usage dashboard, persists on reload, and clicks through to threads", async ({
+test("token usage is reachable from navigation and opens a usage target", async ({
   page,
 }) => {
   test.setTimeout(120000);
-  const status = await (await page.request.get(baseURL + "/auth/status")).json();
+  const status = await (
+    await page.request.get(baseURL + "/auth/status")
+  ).json();
   const auth = await (
     await page.request.post(
       baseURL + (status.initialized ? "/auth/login" : "/auth/setup"),
@@ -55,12 +57,18 @@ test("far-left rail opens token usage dashboard, persists on reload, and clicks 
 
   await expect(page).toHaveURL(/\?view=usage$/);
   await expect(usageBtn).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("navigation", { name: "会话列表" })).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "会话列表" }),
+  ).toBeVisible();
 
   const dashboard = page.getByRole("region", { name: "Tokens 用量统计" });
   await expect(dashboard).toBeVisible();
   await expect(dashboard.getByText("总 Tokens")).toBeVisible();
   await expect(dashboard.getByText("缓存读取命中")).toBeVisible();
+  await expect(dashboard.getByRole("tab", { name: "按成员" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await expect(dashboard.getByText("统计 Token 会话").first()).toBeVisible();
 
   // Reloading preserves ?view=usage.
@@ -77,11 +85,26 @@ test("far-left rail opens token usage dashboard, persists on reload, and clicks 
   await expect(
     dashboard.locator("span", { hasText: "用量测试项目" }).first(),
   ).toBeVisible();
+  await page.setViewportSize({ width: 430, height: 932 });
+  const trend = dashboard.getByRole("group", { name: "Tokens 消耗趋势图" });
+  const bar = trend.getByRole("button").last();
+  await bar.focus();
+  await bar.press("Enter");
+  await expect(bar).toHaveAttribute("aria-pressed", "true");
+  await bar.press("Escape");
+  await expect(bar).toHaveAttribute("aria-pressed", "false");
+  expect(
+    await dashboard.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth,
+    ),
+  ).toBeTruthy();
 
   // Clicking the top conversation navigates directly to the thread.
   await dashboard
     .getByRole("button", { name: /统计 Token 会话/ })
     .first()
     .click();
-  await expect(page).toHaveURL(new RegExp(`/w/${workspace.id}/t/${thread.id}$`));
+  await expect(page).toHaveURL(
+    new RegExp(`/w/${workspace.id}/t/${thread.id}$`),
+  );
 });

@@ -334,12 +334,17 @@ export function Composer({
         "先创建一个工作空间，再开始提问",
         "Create a project first to start asking questions",
       )
-    : compact
-      ? t("一起构建什么？", "What shall we build together?")
-      : t(
-          "一起构建什么？（Enter 发送 · Shift + Enter 换行）",
-          "What shall we build together? (Enter to send · Shift + Enter for new line)",
-        );
+    : active
+      ? t(
+          "补充说明会在当前步骤完成后应用…",
+          "Your note will apply after the current step finishes…",
+        )
+      : compact
+        ? t("一起构建什么？", "What shall we build together?")
+        : t(
+            "一起构建什么？（Enter 发送 · Shift + Enter 换行）",
+            "What shall we build together? (Enter to send · Shift + Enter for new line)",
+          );
   return (
     <form className={cx("composer")} data-composer="" onSubmit={submit}>
       {notice && (
@@ -349,7 +354,9 @@ export function Composer({
           data-tone={!error && !modeError && failedNotice ? "warn" : undefined}
         >
           <Icon
-            name={error || modeError ? "alert" : failedNotice ? "alert" : "info"}
+            name={
+              error || modeError ? "alert" : failedNotice ? "alert" : "info"
+            }
             size={15}
           />
           <span className={cx("composer-notice-body")}>
@@ -445,65 +452,69 @@ export function Composer({
           )}
         </div>
       ))}
-      {options.length > 0 && createPortal(
-        <ul
-          ref={mentionList}
-          className={cx("mention-options")}
-          role="listbox"
-          id="composer-options"
-          aria-label={t("选择成员", "Select member")}
-        >
-          {matches.map((agent, i) => (
-            <li
-              key={agent.id}
-              id={`composer-option-${agent.id}`}
-              role="option"
-              aria-selected={i === index}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => pickOption(i)}
-            >
-              <Avatar name={agent.display_name} avatar={agent.avatar} small />
-              <span>{memberLabel(agent)}</span>
-            </li>
-          ))}
-        </ul>,
-        document.body,
-      )}
-      {privateMode && !active && onPrivateVisibleToChange && agents.length > 0 && (
-        <div
-          className={cx("composer-private-bar")}
-          role="group"
-          aria-label={t("私密可见成员", "Private audience members")}
-          data-testid="composer-private-bar"
-        >
-          <span className={cx("composer-private-label")}>
-            <Icon name="lock" size={12} />
-            {t("私密仅可见：", "Private visible to:")}
-          </span>
-          <div className={cx("composer-private-members")}>
-            {agents.map((agent) => {
-              const selected = privateVisibleTo.includes(agent.id);
-              return (
-                <button
-                  key={agent.id}
-                  type="button"
-                  className={cx("private-member-chip")}
-                  aria-pressed={selected}
-                  disabled={disabled || busy || active}
-                  onClick={() => {
-                    const next = selected
-                      ? privateVisibleTo.filter((id) => id !== agent.id)
-                      : [...privateVisibleTo, agent.id];
-                    onPrivateVisibleToChange(next);
-                  }}
-                >
-                  {agent.display_name}
-                </button>
-              );
-            })}
+      {options.length > 0 &&
+        createPortal(
+          <ul
+            ref={mentionList}
+            className={cx("mention-options")}
+            role="listbox"
+            id="composer-options"
+            aria-label={t("选择成员", "Select member")}
+          >
+            {matches.map((agent, i) => (
+              <li
+                key={agent.id}
+                id={`composer-option-${agent.id}`}
+                role="option"
+                aria-selected={i === index}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => pickOption(i)}
+              >
+                <Avatar name={agent.display_name} avatar={agent.avatar} small />
+                <span>{memberLabel(agent)}</span>
+              </li>
+            ))}
+          </ul>,
+          document.body,
+        )}
+      {privateMode &&
+        !active &&
+        onPrivateVisibleToChange &&
+        agents.length > 0 && (
+          <div
+            className={cx("composer-private-bar")}
+            role="group"
+            aria-label={t("私密可见成员", "Private audience members")}
+            data-testid="composer-private-bar"
+          >
+            <span className={cx("composer-private-label")}>
+              <Icon name="lock" size={12} />
+              {t("私密仅可见：", "Private visible to:")}
+            </span>
+            <div className={cx("composer-private-members")}>
+              {agents.map((agent) => {
+                const selected = privateVisibleTo.includes(agent.id);
+                return (
+                  <button
+                    key={agent.id}
+                    type="button"
+                    className={cx("private-member-chip")}
+                    aria-pressed={selected}
+                    disabled={disabled || busy || active}
+                    onClick={() => {
+                      const next = selected
+                        ? privateVisibleTo.filter((id) => id !== agent.id)
+                        : [...privateVisibleTo, agent.id];
+                      onPrivateVisibleToChange(next);
+                    }}
+                  >
+                    {agent.display_name}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        )}
       <div className={cx("composer-input-wrap")}>
         <button
           ref={hintButton}
@@ -641,6 +652,7 @@ export function Composer({
         <div className={cx("composer-meta-chips")}>
           {executionMode && onExecutionModeChange && (
             <span className={cx("mode-chip")}>
+              <Icon name="shield" size={14} />
               <Select
                 aria-label={t("权限模式", "Permission mode")}
                 className={cx("mode-select")}
@@ -698,7 +710,7 @@ export function Composer({
               }
               onClick={() => onPrivateModeChange(!privateMode)}
             >
-              <Icon name="lock" size={12} />
+              <Icon name={privateMode ? "lock" : "unlock"} size={12} />
               {privateMode ? t("私密", "Private") : t("公开", "Public")}
             </button>
           )}
@@ -747,7 +759,7 @@ export function Composer({
               }
               aria-busy={uploading || undefined}
             >
-              <Icon name="file" size={16} />
+              <Icon name="clip" size={16} />
               <span className={cx("sr-only")}>
                 {t("添加资料", "Attach file")}
               </span>

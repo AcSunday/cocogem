@@ -13,7 +13,7 @@
   display: flex;
   flex-direction: column;
   overflow-y: auto;
-  gap: 3px;
+  gap: 5px;
   padding: 16px 12px;
   border-right: 1px solid var(--border);
   background: var(--rail-bg);
@@ -23,7 +23,7 @@
   justify-content: flex-start;
   gap: 9px;
   width: 100%;
-  min-height: 36px;
+  min-height: 40px;
   padding: 7px 12px;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
@@ -42,8 +42,9 @@
   color: var(--text);
 }
 .settings-tab.active {
-  border-color: transparent;
-  background: var(--accent-soft);
+  border-color: var(--line);
+  background: var(--raise);
+  box-shadow: var(--shadow-1);
   color: var(--accent-text);
 }
 .settings-tab.active svg {
@@ -718,4 +719,10 @@ button.budget-quick-btn:hover:not(:disabled) {
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
+}
+
+@media (max-width: 700px) {
+  .settings-tab {
+    min-height: 44px;
+  }
 }

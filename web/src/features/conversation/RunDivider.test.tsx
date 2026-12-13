@@ -133,7 +133,9 @@ it("leaves per-member tool activity to the reply instead of one global latest li
     <RunDivider
       run={{ ...run, status: "running" }}
       index={1}
-      steps={[{ id: "step", agent_name: "研究成员", status: "running" } as Step]}
+      steps={[
+        { id: "step", agent_name: "研究成员", status: "running" } as Step,
+      ]}
       latest
       busy={false}
       onSnapshot={() => {}}
@@ -273,16 +275,32 @@ it("does not place a member retry beside the collaboration process", () => {
       latest={false}
       busy={false}
       steps={[
-        { id: "failed", agent_id: "member", agent_name: "橘猫", status: "failed" } as Step,
-        { id: "succeeded", agent_id: "peer", agent_name: "布偶猫", status: "succeeded" } as Step,
+        {
+          id: "failed",
+          agent_id: "member",
+          agent_name: "橘猫",
+          status: "failed",
+        } as Step,
+        {
+          id: "succeeded",
+          agent_id: "peer",
+          agent_name: "布偶猫",
+          status: "succeeded",
+        } as Step,
       ]}
       onSnapshot={() => {}}
       onResume={() => {}}
     />,
   );
-  expect(screen.queryByRole("button", { name: "重试此轮" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "重试 橘猫" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "重试 布偶猫" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "重试此轮" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "重试 橘猫" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "重试 布偶猫" }),
+  ).not.toBeInTheDocument();
 });
 
 it("does not offer a new run for interrupted checkpoints", () => {
@@ -300,4 +318,39 @@ it("does not offer a new run for interrupted checkpoints", () => {
     screen.queryByRole("button", { name: "重新运行" }),
   ).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "继续执行" })).toBeVisible();
+});
+
+it("shows only real handoffs and keeps later blocked members in the summary", () => {
+  const steps = Array.from(
+    { length: 8 },
+    (_, i) =>
+      ({
+        id: String(i),
+        agent_name: `成员${i}`,
+        status: "succeeded",
+      }) as Step,
+  );
+  const props = {
+    run,
+    index: 1,
+    latest: true,
+    busy: false,
+    onResume: () => {},
+    onSnapshot: () => {},
+  };
+  const { rerender } = render(<RunDivider {...props} steps={steps} />);
+  const summary = screen.getByTestId("run-process").querySelector("summary")!;
+  expect(summary).not.toHaveTextContent("接力至");
+  expect(summary).toHaveTextContent("成员7");
+  rerender(
+    <RunDivider
+      {...props}
+      pendingStepIDs={new Set(["5"])}
+      steps={steps.map((step) =>
+        step.id === "6" ? { ...step, from_step_id: "5" } : step,
+      )}
+    />,
+  );
+  expect(summary).toHaveTextContent(/成员5.*等待授权.*接力至.*成员6/);
+  expect(summary).toHaveTextContent("另有 5 步");
 });

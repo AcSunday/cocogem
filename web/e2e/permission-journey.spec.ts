@@ -27,7 +27,9 @@ test.afterAll(async () => await cleanup?.());
 const MARKER = "权限审批浏览器验收：";
 
 async function authenticate(page: Page) {
-  const status = await (await page.request.get(baseURL + "/auth/status")).json();
+  const status = await (
+    await page.request.get(baseURL + "/auth/status")
+  ).json();
   const response = await page.request.post(
     baseURL + (status.initialized ? "/auth/login" : "/auth/setup"),
     { data: { password: "permission-journey-password" } },
@@ -89,11 +91,7 @@ async function createWorkspace(page: Page, headers: Record<string, string>) {
   return workspace;
 }
 
-async function pendingRequest(
-  page: Page,
-  threadID: string,
-  timeout = 30000,
-) {
+async function pendingRequest(page: Page, threadID: string, timeout = 30000) {
   let found: Record<string, unknown> | undefined;
   await expect
     .poll(
@@ -115,14 +113,8 @@ async function pendingRequest(
   return found!;
 }
 
-/**
- * The blocked operation legitimately renders twice: in the member's own reply
- * activity and in the Composer queue. Both are outside the collapsed process
- * log, so any of them is a valid place for the user to decide; the tests use the
- * first (the reply-body one) unless they specifically exercise the queue.
- */
 const pendingCard = (page: Page) =>
-  page.getByRole("region", { name: "待处理授权" }).first();
+  page.getByRole("region", { name: "待处理授权" });
 
 /** The visible approval card gives the three fixed actions. */
 async function expectThreeActions(card: Locator) {
@@ -142,7 +134,9 @@ async function decidedStatus(page: Page, threadID: string, id: string) {
     ?.status as string | undefined;
 }
 
-test("allow once reads the real outside file exactly once", async ({ page }) => {
+test("allow once reads the real outside file exactly once", async ({
+  page,
+}) => {
   test.setTimeout(180000);
   const headers = await authenticate(page);
   const workspace = await createWorkspace(page, headers);
@@ -190,9 +184,7 @@ test("allow once reads the real outside file exactly once", async ({ page }) => 
     .toContain(PERMISSION_OUTSIDE_CONTENT);
 
   // A settled request cannot be decided again from the UI.
-  await expect(
-    page.getByRole("button", { name: "仅本次允许" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "仅本次允许" })).toHaveCount(0);
 });
 
 test("deny produces no read and reports the refusal", async ({ page }) => {
@@ -374,6 +366,11 @@ test("dismissing keeps the request pending and the draft intact", async ({
   // Reopening restores the actions without re-requesting anything.
   await page.getByRole("button", { name: "重新打开" }).click();
   await expectThreeActions(pendingCard(page));
+  await expect(queue.getByRole("heading")).toBeFocused();
+  await page.keyboard.press("Enter");
+  expect(await decidedStatus(page, task.thread_id, String(request.id))).toBe(
+    "pending",
+  );
 });
 
 test("the pending request stays visible after folding the process log", async ({
@@ -404,4 +401,101 @@ test("the pending request stays visible after folding the process log", async ({
   }
   // The blocked operation is outside every run/process disclosure.
   await expectThreeActions(pendingCard(page));
+});
+
+test.describe("phone approval sheet", () => {
+  test.use({
+    viewport: { width: 430, height: 932 },
+    isMobile: true,
+    hasTouch: true,
+  });
+
+  test("opens from the bar and safely defers through Escape, backdrop and drag", async ({
+    page,
+  }) => {
+    test.setTimeout(180000);
+    const headers = await authenticate(page);
+    const workspace = await createWorkspace(page, headers);
+    const task = await startTask(
+      page,
+      headers,
+      workspace.id,
+      `${MARKER}验证手机授权弹层。`,
+    );
+    await page.goto(`${baseURL}/w/${task.workspace_id}/t/${task.thread_id}`);
+    const request = await pendingRequest(page, task.thread_id);
+    const input = page.getByLabel("输入问题");
+    const draft = "回到聊天后继续编辑";
+    await input.fill(draft);
+
+    const bar = page.getByRole("region", { name: "需要你授权" });
+    const review = bar.getByRole("button", { name: "处理", exact: true });
+    const dialog = page.getByRole("dialog", { name: "待处理授权" });
+    const allow = dialog.getByRole("button", { name: "仅本次允许" });
+    await expect(review).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: "仅本次允许" })).toHaveCount(
+      0,
+    );
+
+    await review.tap();
+    await expect(dialog.getByRole("heading")).toBeFocused();
+    await expectThreeActions(dialog);
+    await expect(allow).toHaveCSS("min-height", "50px");
+    expect(await dialog.evaluate((node) => node.closest("details"))).toBeNull();
+    await expect
+      .poll(async () => (await dialog.boundingBox())?.y)
+      .toBeLessThan(800);
+
+    await page.keyboard.press("Enter");
+    expect(await decidedStatus(page, task.thread_id, String(request.id))).toBe(
+      "pending",
+    );
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(review).toBeFocused();
+
+    await review.tap();
+    await expect(allow).toBeVisible();
+    await page.touchscreen.tap(10, 50);
+    await expect(dialog).toBeHidden();
+    await expect(review).toBeFocused();
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await review.tap();
+    await expect(dialog).toHaveCSS("animation-name", "none");
+    const grabber = await dialog
+      .getByTestId("permission-sheet-grabber")
+      .boundingBox();
+    expect(grabber).not.toBeNull();
+    const x = grabber!.x + grabber!.width / 2;
+    const y = grabber!.y + grabber!.height / 2;
+    const touch = await page.context().newCDPSession(page);
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x, y: y + 116 }],
+    });
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await touch.detach();
+    await expect(dialog).toBeHidden();
+    await expect(review).toBeFocused();
+
+    expect(await decidedStatus(page, task.thread_id, String(request.id))).toBe(
+      "pending",
+    );
+    await expect(input).toHaveValue(draft);
+    await review.tap();
+    await allow.tap();
+    await expect
+      .poll(() => decidedStatus(page, task.thread_id, String(request.id)))
+      .toBe("allowed_once");
+    await expect(bar).toBeHidden();
+  });
 });

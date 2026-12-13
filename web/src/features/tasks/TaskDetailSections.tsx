@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import { useId, type RefObject } from "react";
 import type {
   Agent,
   Artifact,
@@ -7,11 +7,7 @@ import type {
   ProjectTaskView,
   Question,
 } from "../../api/client";
-import {
-  taskFocusMeta,
-  taskGoalSummary,
-  taskTitle,
-} from "../../lib/tasks";
+import { taskFocusMeta, taskGoalSummary, taskTitle } from "../../lib/tasks";
 import { artifactTypeLabel, formatDateTime } from "../../lib/presentation";
 import { t } from "../../lib/i18n";
 import { scoped } from "../../styles/classes";
@@ -41,8 +37,6 @@ export function TaskAcceptanceSection({
   completions,
   currentCompletion,
   progress,
-  acceptSegments,
-  acceptFilled,
   goalOpen,
   onGoalOpenChange,
   acceptanceAvailable,
@@ -57,8 +51,6 @@ export function TaskAcceptanceSection({
   completions: CompletionRecord[];
   currentCompletion?: CompletionRecord;
   progress: { passed: number; total: number };
-  acceptSegments: number;
-  acceptFilled: number;
   goalOpen: boolean;
   onGoalOpenChange: (open: boolean) => void;
   acceptanceAvailable: boolean;
@@ -67,65 +59,120 @@ export function TaskAcceptanceSection({
   candidateCount: number;
   criterionText: (statement: string) => string;
 }) {
+  const requirementsID = useId();
+  const results = new Map(
+    currentCompletion?.results?.map((result) => [result.criterion_id, result]),
+  );
+  const requiredPending = criteria.filter(
+    (criterion) =>
+      criterion.required &&
+      results.get(criterion.criterion_id)?.result !== "passed",
+  ).length;
+  const progressLabel = progress.total
+    ? t(
+        `${progress.passed}/${progress.total} 通过`,
+        `${progress.passed}/${progress.total} passed`,
+      )
+    : t("未设置验收项", "No acceptance criteria");
+
   return (
     <section
       className={cx("task-brief-section")}
       aria-label={t("目标与验收", "Goal & acceptance")}
     >
-      <div className={cx("task-brief-section-head")}>
-        <h2>{t("目标与验收", "Goal & acceptance")}</h2>
-        <span className={cx("task-brief-section-meta")}>
-          {progress.total
-            ? t(
-                `${progress.passed}/${progress.total} 通过`,
-                `${progress.passed}/${progress.total} passed`,
-              )
-            : t("未设置验收项", "No acceptance criteria")}
-        </span>
+      <div className={cx("task-brief-section-head", "task-accept-head")}>
+        {progress.total > 0 && (
+          <span className={cx("task-accept-ring")} aria-hidden="true">
+            <svg viewBox="0 0 54 54" focusable="false">
+              <circle cx="27" cy="27" r="22" />
+              <circle
+                cx="27"
+                cy="27"
+                r="22"
+                pathLength="100"
+                strokeDasharray={`${(100 * progress.passed) / progress.total} 100`}
+              />
+            </svg>
+            <span>
+              {progress.passed}/{progress.total}
+            </span>
+          </span>
+        )}
+        <div className={cx("task-brief-section-title")}>
+          <h2>{t("目标与验收", "Goal & acceptance")}</h2>
+          <span className={cx("task-brief-section-meta")}>{progressLabel}</span>
+          {requiredPending > 0 && (
+            <span className={cx("task-accept-required")}>
+              {t(
+                `还有 ${requiredPending} 项必需验收待核对`,
+                `${requiredPending} required to verify`,
+              )}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          className={cx("ghost", "small", "task-accept-toggle")}
+          aria-expanded={goalOpen}
+          aria-controls={requirementsID}
+          aria-label={
+            goalOpen
+              ? t("收起完整要求", "Hide full requirements")
+              : t("展开完整要求", "Show full requirements")
+          }
+          onClick={() => onGoalOpenChange(!goalOpen)}
+        >
+          <span>
+            {goalOpen
+              ? t("收起完整要求", "Hide full requirements")
+              : t("展开完整要求", "Show full requirements")}
+          </span>
+          <Icon name="chevron" size={14} />
+        </button>
       </div>
       {progress.total > 0 && (
         <div className={cx("task-accept-bar")} aria-hidden="true">
-          {Array.from({ length: acceptSegments }, (_, index) => (
+          {criteria.map((criterion) => (
             <span
-              key={index}
-              className={cx(index < acceptFilled ? "on" : "")}
+              key={criterion.criterion_id}
+              className={cx(
+                results.get(criterion.criterion_id)?.result === "passed"
+                  ? "on"
+                  : "pending",
+              )}
             />
           ))}
         </div>
       )}
-      {!goalOpen && (
-        <p className={cx("task-brief-goal")}>
-          {taskGoalSummary(revision.goal)}
-        </p>
-      )}
-      <details
-        className={cx("task-brief-requirements")}
-        open={goalOpen}
-        onToggle={(event) => onGoalOpenChange(event.currentTarget.open)}
-      >
-        <summary>
-          {goalOpen
-            ? t("收起完整要求", "Hide full requirements")
-            : t("展开完整要求", "Show full requirements")}
-          <Icon name="chevron" size={14} />
-        </summary>
-        <p className={cx("task-brief-goal-full")}>{revision.goal}</p>
-      </details>
       {criteria.length > 0 && (
+        <h3 className={cx("task-accept-mobile-heading")}>
+          {t("验收项", "Acceptance criteria")}
+        </h3>
+      )}
+      {criteria.length > 0 ? (
         <ul className={cx("task-criteria-summary")}>
           {criteria.map((criterion) => {
-            const saved = currentCompletion?.results?.find(
-              (result) => result.criterion_id === criterion.criterion_id,
-            );
+            const saved = results.get(criterion.criterion_id);
+            const passed = saved?.result === "passed";
+            const failed = saved?.result === "failed";
+            const resultTone = passed ? "passed" : failed ? "failed" : "";
             return (
               <li key={criterion.criterion_id}>
-                <span>{criterionText(criterion.statement)}</span>
-                <span
-                  className={cx(
-                    "task-criterion-result",
-                    saved?.result === "passed" && "passed",
+                <span className={cx("task-criterion-icon", resultTone)}>
+                  <Icon
+                    name={passed ? "checkCircle" : failed ? "alert" : "clock"}
+                    size={16}
+                  />
+                </span>
+                <span>
+                  {criterionText(criterion.statement)}
+                  {criterion.required && (
+                    <small className={cx("task-criterion-required")}>
+                      {t("（必需）", " (Required)")}
+                    </small>
                   )}
-                >
+                </span>
+                <span className={cx("task-criterion-result", resultTone)}>
                   {saved
                     ? resultLabels[saved.result] || saved.result
                     : t("待验收", "Pending review")}
@@ -134,7 +181,20 @@ export function TaskAcceptanceSection({
             );
           })}
         </ul>
+      ) : (
+        !goalOpen && (
+          <p className={cx("task-brief-goal")}>
+            {taskGoalSummary(revision.goal)}
+          </p>
+        )
       )}
+      <p
+        id={requirementsID}
+        className={cx("task-brief-goal-full")}
+        hidden={!goalOpen}
+      >
+        {goalOpen ? revision.goal : undefined}
+      </p>
       {!acceptanceAvailable && (
         <p className={cx("section-note")}>
           {["completed", "canceled"].includes(focusPhase)

@@ -196,7 +196,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Individual tool call: collapsed single-line row by default */
 .toolStep {
   min-width: 0;
   transition: background-color var(--dur) var(--ease-out);
@@ -389,25 +388,21 @@
   background: var(--accent-soft);
 }
 
-/* The pending layer is rendered outside every run/process disclosure. The
- * decision itself lives in the "需要你" island above the Composer; this row
- * keeps the blocked call visible and jumps there. */
 .pendingLayer {
   display: grid;
   gap: 6px;
   width: calc(100% - 48px);
-  margin: 2px 0 12px 48px;
+  margin: 2px 0 10px 48px;
 }
 
-/* The blocked operation stays visible while the rest is collapsed. */
 .permission {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin: 0;
-  padding: 8px 8px 8px 12px;
+  padding: 5px 6px 5px 10px;
   border: 1px solid var(--warn-line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: var(--warn-bg);
   color: var(--ink);
   font-size: 12.5px;
@@ -418,19 +413,28 @@
   color: var(--warn-fg);
 }
 .permissionBody {
-  display: grid;
+  display: flex;
   flex: 1;
-  gap: 1px;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
 }
 .permissionTitle {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   font-weight: 600;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .permissionDetail {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--ink-2);
   font-size: 12px;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .permissionHint {
   flex: 0 0 auto;

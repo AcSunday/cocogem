@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   usageReport,
   type UsageBreakdown,
@@ -12,6 +12,7 @@ import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import usageStyles from "../../styles/usage.module.css";
+import { Avatar } from "../../components/ui/Avatar";
 import { Icon } from "../../components/ui/Icon";
 import { Select } from "../../components/ui/Select";
 
@@ -104,49 +105,77 @@ function UsageChart({
   series: UsageBucket[];
   granularity: string;
 }) {
-  const [hovered, setHovered] = useState<number | null>(null);
+  const [hovered, setHovered] = useState("");
+  const [focused, setFocused] = useState("");
+  const [selected, setSelected] = useState("");
+  const plot = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(560);
+  useEffect(() => {
+    const element = plot.current;
+    if (!element) return;
+    const measure = () => setWidth(Math.max(220, element.clientWidth));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const maxTotal = useMemo(
-    () => Math.max(1, ...series.map((b) => b.total_tokens)),
+    () => series.reduce((max, bucket) => Math.max(max, bucket.total_tokens), 1),
     [series],
   );
-  const activeIndex =
-    hovered !== null && hovered < series.length ? hovered : null;
-  const activeBucket = activeIndex !== null ? series[activeIndex] : null;
+  const activeIndex = series.findIndex(
+    (bucket) => bucket.key === (hovered || focused || selected),
+  );
+  const activeBucket = series[activeIndex];
 
-  const width = 960;
-  const height = 220;
-  const padLeft = 54;
-  const padRight = 16;
-  const padTop = 14;
+  const height = 236;
+  const padLeft = 40;
+  const padRight = 10;
+  const padTop = 16;
   const padBottom = 26;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
   const count = Math.max(series.length, 1);
   const slotW = plotW / count;
-  const barW = Math.max(5, Math.min(36, slotW * 0.56));
-  const labelEvery =
-    granularity === "hour"
-      ? 3
-      : count <= 10
-        ? 1
-        : count <= 20
-          ? 2
-          : Math.ceil(count / 8);
-
-  const ticks = [0, 0.5, 1];
+  const barW = Math.min(34, slotW * 0.55);
+  const labelEvery = Math.max(
+    granularity === "hour" ? 3 : 1,
+    Math.ceil(42 / slotW),
+  );
+  const ticks = [0, 0.25, 0.5, 0.75, 1];
 
   return (
-    <>
-      <div className={cx("usage-chart-readout")} aria-live="polite">
-        {activeBucket ? (
+    <div
+      className={cx("usage-chart")}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          setHovered("");
+          setFocused("");
+          setSelected("");
+        }
+      }}
+    >
+      <div
+        className={cx(
+          "usage-chart-readout",
+          activeIndex > count / 2 && "usage-chart-readout-leading",
+        )}
+        aria-live="polite"
+      >
+        {activeBucket && (
           <>
-            <strong>{activeBucket.key}</strong>
+            <strong>
+              {activeBucket.key} · {activeBucket.attempts}{" "}
+              {t("次执行", "attempts")}
+            </strong>
             <span>
               {t("总计", "Total")}:{" "}
               <strong>{formatExactTokens(activeBucket.total_tokens)}</strong>
             </span>
             <span>
-              {t("新输入", "Input")}: {formatExactTokens(activeBucket.input_tokens)}
+              {t("新输入", "Input")}:{" "}
+              {formatExactTokens(activeBucket.input_tokens)}
             </span>
             <span>
               {t("缓存读取", "Cache read")}:{" "}
@@ -159,10 +188,8 @@ function UsageChart({
               </span>
             )}
             <span>
-              {t("输出", "Output")}: {formatExactTokens(activeBucket.output_tokens)}
-            </span>
-            <span>
-              {activeBucket.attempts} {t("次执行", "attempts")}
+              {t("输出", "Output")}:{" "}
+              {formatExactTokens(activeBucket.output_tokens)}
             </span>
             {activeBucket.reported_cost_usd > 0 && (
               <span>
@@ -178,24 +205,19 @@ function UsageChart({
                 )}
               >
                 {t("估算费用", "Estimated")}:{" "}
-                <strong>~{formatUSD(activeBucket.estimated_cost_usd ?? 0)}</strong>
+                <strong>
+                  ~{formatUSD(activeBucket.estimated_cost_usd ?? 0)}
+                </strong>
               </span>
             )}
           </>
-        ) : (
-          <span>
-            {t(
-              "悬停或聚焦柱状条查看该时段精确 Token 明细",
-              "Hover or focus a bar to inspect exact tokens for that period",
-            )}
-          </span>
         )}
       </div>
-      <div className={cx("usage-chart-wrap")}>
+      <div className={cx("usage-chart-wrap")} ref={plot}>
         <svg
           className={cx("usage-chart-svg")}
           viewBox={`0 0 ${width} ${height}`}
-          role="img"
+          role="group"
           aria-label={t("Tokens 消耗趋势图", "Token usage trend chart")}
         >
           {ticks.map((ratio) => {
@@ -236,16 +258,29 @@ function UsageChart({
             const yCacheWrite = (cursorY -= hCacheWrite);
             const yOutput = cursorY - hOutput;
             const showLabel =
-              idx % labelEvery === 0 || idx === series.length - 1;
+              idx === count - 1 ||
+              (idx % labelEvery === 0 && count - 1 - idx >= labelEvery);
             const isActive = activeIndex === idx;
             return (
               <g
                 key={bucket.key}
+                role="button"
                 tabIndex={0}
-                onMouseEnter={() => setHovered(idx)}
-                onMouseLeave={() => setHovered(null)}
-                onFocus={() => setHovered(idx)}
-                onBlur={() => setHovered(null)}
+                aria-label={`${bucket.key} · ${formatExactTokens(bucket.total_tokens)} tokens`}
+                aria-pressed={selected === bucket.key}
+                onMouseEnter={() => setHovered(bucket.key)}
+                onMouseLeave={() => setHovered("")}
+                onFocus={() => setFocused(bucket.key)}
+                onBlur={() => setFocused("")}
+                onClick={() =>
+                  setSelected(bucket.key === selected ? "" : bucket.key)
+                }
+                onKeyDown={(event) => {
+                  if (event.key === " " || event.key === "Enter") {
+                    event.preventDefault();
+                    setSelected(bucket.key === selected ? "" : bucket.key);
+                  }
+                }}
               >
                 <rect
                   className={cx(
@@ -291,6 +326,7 @@ function UsageChart({
                     y={yOutput}
                     width={barW}
                     height={Math.max(1, hOutput)}
+                    rx={Math.min(3, hOutput / 2)}
                   />
                 )}
                 {showLabel && (
@@ -308,7 +344,7 @@ function UsageChart({
           })}
         </svg>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -325,12 +361,14 @@ export function UsagePage({
   const [workspaceID, setWorkspaceID] = useState("");
   const [executor, setExecutor] = useState("");
   const [agentID, setAgentID] = useState("");
-  const [tab, setTab] = useState<BreakdownTab>("model");
+  const [tab, setTab] = useState<BreakdownTab>("agent");
   const [report, setReport] = useState<UsageReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const requestSeq = useRef(0);
 
   const load = useCallback(async () => {
+    const requestID = ++requestSeq.current;
     setLoading(true);
     setError("");
     try {
@@ -340,16 +378,19 @@ export function UsagePage({
         executor: executor || undefined,
         agentID: agentID || undefined,
       });
-      setReport(data);
+      if (requestID === requestSeq.current) setReport(data);
     } catch (err) {
-      setError(errorText(err));
+      if (requestID === requestSeq.current) setError(errorText(err));
     } finally {
-      setLoading(false);
+      if (requestID === requestSeq.current) setLoading(false);
     }
   }, [range, workspaceID, executor, agentID]);
 
   useEffect(() => {
     void load();
+    return () => {
+      requestSeq.current += 1;
+    };
   }, [load]);
 
   const hasFilter = !!(workspaceID || executor || agentID);
@@ -428,10 +469,13 @@ export function UsagePage({
           </div>
           <button
             type="button"
+            className={cx("usage-refresh")}
+            aria-label={t("刷新", "Refresh")}
+            title={t("刷新", "Refresh")}
             onClick={() => void load()}
             disabled={loading}
           >
-            <Icon name="refresh" size={14} /> {t("刷新", "Refresh")}
+            <Icon name="refresh" size={16} />
           </button>
         </div>
       </div>
@@ -518,6 +562,7 @@ export function UsagePage({
           <div className={cx("usage-kpi-grid")}>
             <div className={cx("usage-kpi")}>
               <span className={cx("usage-kpi-label")}>
+                <Icon name="zap" size={14} />
                 {t("总 Tokens", "Total tokens")}
               </span>
               <strong
@@ -538,20 +583,20 @@ export function UsagePage({
 
             <div className={cx("usage-kpi")}>
               <span className={cx("usage-kpi-label")}>
+                <Icon name="database" size={14} />
                 {t("缓存读取命中", "Cache read hits")}
               </span>
               <strong
                 className={cx("usage-kpi-value")}
                 title={formatExactTokens(totals.cache_read_tokens)}
               >
-                {formatTokens(totals.cache_read_tokens)}
+                {totalInput > 0
+                  ? formatPercent(totals.cache_read_tokens, totalInput)
+                  : "—"}
               </strong>
               <div className={cx("usage-kpi-meta")}>
                 <span>
-                  {t("命中率", "Hit rate")}{" "}
-                  {totalInput > 0
-                    ? formatPercent(totals.cache_read_tokens, totalInput)
-                    : "—"}
+                  {t("读取", "Read")} {formatTokens(totals.cache_read_tokens)}
                 </span>
                 {totals.cache_creation_tokens > 0 && (
                   <span>
@@ -564,6 +609,7 @@ export function UsagePage({
 
             <div className={cx("usage-kpi")}>
               <span className={cx("usage-kpi-label")}>
+                <Icon name="checkCircle" size={14} />
                 {t("执行尝试与完整度", "Attempts & coverage")}
               </span>
               <strong className={cx("usage-kpi-value")}>
@@ -575,14 +621,13 @@ export function UsagePage({
                   {totals.attempts_total}
                 </span>
                 {totals.attempts_failed > 0 && (
-                  <span>
+                  <span className={cx("usage-kpi-failed")}>
                     {t("失败/停止", "Failed/stopped")} {totals.attempts_failed}
                   </span>
                 )}
                 {totals.attempts_unknown > 0 && (
                   <span className={cx("usage-warn-pill")}>
-                    {totals.attempts_unknown}{" "}
-                    {t("次未上报", "unreported")}
+                    {totals.attempts_unknown} {t("次未上报", "unreported")}
                   </span>
                 )}
               </div>
@@ -590,6 +635,7 @@ export function UsagePage({
 
             <div className={cx("usage-kpi")}>
               <span className={cx("usage-kpi-label")}>
+                <Icon name="coin" size={14} />
                 {t("费用", "Cost")}
               </span>
               <strong className={cx("usage-kpi-value")}>
@@ -615,10 +661,7 @@ export function UsagePage({
                 {totals.attempts_with_cost === 0 &&
                   (totals.attempts_estimated ?? 0) === 0 && (
                     <span>
-                      {t(
-                        "模型未在定价表中",
-                        "Model not in pricing table",
-                      )}
+                      {t("模型未在定价表中", "Model not in pricing table")}
                     </span>
                   )}
               </div>
@@ -634,7 +677,10 @@ export function UsagePage({
                         "当前筛选条件下暂无执行记录",
                         "No attempts match the current filters",
                       )
-                    : t("当前时间范围暂无 Token 消耗记录", "No token usage yet in this range")}
+                    : t(
+                        "当前时间范围暂无 Token 消耗记录",
+                        "No token usage yet in this range",
+                      )}
                 </strong>
                 <span>
                   {hasFilter
@@ -651,43 +697,46 @@ export function UsagePage({
             </div>
           ) : (
             <>
-              <div className={cx("usage-card")}>
-                <div className={cx("usage-card-head")}>
-                  <h2 className={cx("usage-card-title")}>
-                    {report.granularity === "hour"
-                      ? t("今日分时消耗趋势", "Today hourly trend")
-                      : t("每日消耗趋势", "Daily token trend")}
-                  </h2>
-                  <div className={cx("usage-legend")}>
-                    <span className={cx("usage-legend-item")}>
-                      <i className={cx("usage-swatch usage-swatch-input")} />
-                      {t("新输入", "Input")}
-                    </span>
-                    <span className={cx("usage-legend-item")}>
-                      <i
-                        className={cx("usage-swatch usage-swatch-cache-read")}
-                      />
-                      {t("缓存读取", "Cache read")}
-                    </span>
-                    <span className={cx("usage-legend-item")}>
-                      <i
-                        className={cx("usage-swatch usage-swatch-cache-write")}
-                      />
-                      {t("缓存写入", "Cache write")}
-                    </span>
-                    <span className={cx("usage-legend-item")}>
-                      <i className={cx("usage-swatch usage-swatch-output")} />
-                      {t("输出", "Output")}
-                    </span>
+              <div className={cx("usage-two-col", "usage-main-grid")}>
+                <div className={cx("usage-card")}>
+                  <div className={cx("usage-card-head")}>
+                    <h2 className={cx("usage-card-title")}>
+                      {report.granularity === "hour"
+                        ? t("今日分时消耗趋势", "Today hourly trend")
+                        : t("每日消耗趋势", "Daily token trend")}
+                    </h2>
+                    <div className={cx("usage-legend")}>
+                      <span className={cx("usage-legend-item")}>
+                        <i className={cx("usage-swatch usage-swatch-input")} />
+                        {t("新输入", "Input")}
+                      </span>
+                      <span className={cx("usage-legend-item")}>
+                        <i
+                          className={cx("usage-swatch usage-swatch-cache-read")}
+                        />
+                        {t("缓存读取", "Cache read")}
+                      </span>
+                      <span className={cx("usage-legend-item")}>
+                        <i
+                          className={cx(
+                            "usage-swatch usage-swatch-cache-write",
+                          )}
+                        />
+                        {t("缓存写入", "Cache write")}
+                      </span>
+                      <span className={cx("usage-legend-item")}>
+                        <i className={cx("usage-swatch usage-swatch-output")} />
+                        {t("输出", "Output")}
+                      </span>
+                    </div>
                   </div>
+                  <UsageChart
+                    key={report.granularity}
+                    series={report.series}
+                    granularity={report.granularity}
+                  />
                 </div>
-                <UsageChart
-                  series={report.series}
-                  granularity={report.granularity}
-                />
-              </div>
 
-              <div className={cx("usage-two-col")}>
                 <div className={cx("usage-card")}>
                   <div className={cx("usage-card-head")}>
                     <h2 className={cx("usage-card-title")}>
@@ -700,9 +749,9 @@ export function UsagePage({
                     >
                       {(
                         [
+                          ["agent", t("按成员", "Member")],
                           ["model", t("按模型", "Model")],
                           ["executor", t("按 CLI", "CLI")],
-                          ["agent", t("按成员", "Member")],
                           ["workspace", t("按项目", "Project")],
                         ] as [BreakdownTab, string][]
                       ).map(([key, label]) => (
@@ -736,32 +785,39 @@ export function UsagePage({
                           ? executorLabel(row.label)
                           : row.label;
                       return (
-                        <div key={row.key} className={cx("usage-breakdown-row")}>
-                          <div className={cx("usage-breakdown-top")}>
-                            <span className={cx("usage-breakdown-name")}>
-                              <span
-                                className={cx("usage-breakdown-label")}
-                                title={displayLabel}
-                              >
-                                {displayLabel}
+                        <div
+                          key={row.key}
+                          className={cx("usage-breakdown-row")}
+                        >
+                          <span className={cx("usage-breakdown-name")}>
+                            {tab === "agent" && (
+                              <Avatar name={displayLabel} small />
+                            )}
+                            <span
+                              className={cx("usage-breakdown-label")}
+                              title={displayLabel}
+                            >
+                              {displayLabel}
+                            </span>
+                            {row.secondary && (
+                              <span className={cx("usage-badge")}>
+                                {executorLabel(row.secondary)}
                               </span>
-                              {row.secondary && (
-                                <span className={cx("usage-badge")}>
-                                  {executorLabel(row.secondary)}
-                                </span>
+                            )}
+                          </span>
+                          <span className={cx("usage-breakdown-val")}>
+                            {formatTokens(row.total_tokens)}
+                            <span className={cx("usage-pct")}>
+                              {formatPercent(
+                                row.total_tokens,
+                                totals.total_tokens,
                               )}
                             </span>
-                            <span className={cx("usage-breakdown-val")}>
-                              {formatTokens(row.total_tokens)}
-                              <span className={cx("usage-pct")}>
-                                {formatPercent(
-                                  row.total_tokens,
-                                  totals.total_tokens,
-                                )}
-                              </span>
-                            </span>
-                          </div>
-                          <div className={cx("usage-bar-track")}>
+                          </span>
+                          <div
+                            className={cx("usage-bar-track")}
+                            aria-hidden="true"
+                          >
                             {wIn > 0 && (
                               <span
                                 className={cx(
@@ -804,7 +860,8 @@ export function UsagePage({
                               {formatTokens(row.cache_read_tokens)}
                             </span>
                             <span>
-                              {t("输出", "Out")} {formatTokens(row.output_tokens)}
+                              {t("输出", "Out")}{" "}
+                              {formatTokens(row.output_tokens)}
                             </span>
                             <span>
                               {row.attempts} {t("次", "runs")}
@@ -824,7 +881,9 @@ export function UsagePage({
                     })}
                   </div>
                 </div>
+              </div>
 
+              <div className={cx("usage-two-col", "usage-lower-grid")}>
                 <div className={cx("usage-card")}>
                   <div className={cx("usage-card-head")}>
                     <h2 className={cx("usage-card-title")}>
@@ -852,7 +911,10 @@ export function UsagePage({
                             if (target.task_id) {
                               onOpenTask(target.workspace_id, target.task_id);
                             } else {
-                              onOpenThread(target.workspace_id, target.thread_id);
+                              onOpenThread(
+                                target.workspace_id,
+                                target.thread_id,
+                              );
                             }
                           }}
                         >
@@ -905,136 +967,118 @@ export function UsagePage({
                     })}
                   </div>
                 </div>
-              </div>
 
-              <div className={cx("usage-card")}>
-                <div className={cx("usage-card-head")}>
-                  <h2 className={cx("usage-card-title")}>
-                    {t("最近执行明细", "Recent attempts")}
-                  </h2>
-                  <span className={cx("usage-muted")}>
-                    {t(
-                      `展示最近 ${report.recent.length} 条记录`,
-                      `Showing latest ${report.recent.length} attempts`,
-                    )}
-                  </span>
-                </div>
-                <div className={cx("usage-table-wrap")}>
-                  <table className={cx("usage-table")}>
-                    <thead>
-                      <tr>
-                        <th>{t("时间", "Time")}</th>
-                        <th>{t("项目 / 会话", "Project / Target")}</th>
-                        <th>{t("成员", "Member")}</th>
-                        <th>{t("CLI / 模型", "CLI / Model")}</th>
-                        <th className={cx("usage-num")}>
-                          {t("新输入", "Input")}
-                        </th>
-                        <th className={cx("usage-num")}>
-                          {t("缓存读", "Cache")}
-                        </th>
-                        <th className={cx("usage-num")}>
-                          {t("输出", "Output")}
-                        </th>
-                        <th className={cx("usage-num")}>
-                          {t("费用", "Cost")}
-                        </th>
-                        <th>{t("状态", "Status")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {report.recent.map((entry) => {
-                        const pill = statusPill(entry.status);
-                        const title =
-                          entry.title ||
-                          (entry.task_id
-                            ? t("未命名任务", "Untitled task")
-                            : t("未命名会话", "Untitled conversation"));
-                        const unreported =
-                          !entry.usage_known && entry.total_tokens === 0;
-                        return (
-                          <tr key={entry.attempt_id}>
-                            <td className={cx("usage-time")}>
-                              {formatAttemptTime(entry.started_at)}
-                            </td>
-                            <td>
-                              {entry.deleted ? (
-                                <span className={cx("usage-muted")}>
-                                  {entry.workspace_name} · {title} (
-                                  {t("回收站", "Trash")})
+                <div className={cx("usage-card", "usage-recent")}>
+                  <div className={cx("usage-card-head")}>
+                    <h2 className={cx("usage-card-title")}>
+                      {t("最近执行明细", "Recent attempts")}
+                    </h2>
+                    <span className={cx("usage-muted")}>
+                      {t(
+                        `展示最近 ${report.recent.length} 条记录`,
+                        `Showing latest ${report.recent.length} attempts`,
+                      )}
+                    </span>
+                  </div>
+                  <ul className={cx("usage-recent-list")}>
+                    {report.recent.map((entry) => {
+                      const pill = statusPill(entry.status);
+                      const title =
+                        entry.title ||
+                        (entry.task_id
+                          ? t("未命名任务", "Untitled task")
+                          : t("未命名会话", "Untitled conversation"));
+                      const unreported =
+                        !entry.usage_known && entry.total_tokens === 0;
+                      return (
+                        <li
+                          key={entry.attempt_id}
+                          className={cx("usage-recent-item")}
+                        >
+                          <div className={cx("usage-recent-top")}>
+                            <span className={cx("usage-status", pill.cls)}>
+                              {pill.label}
+                            </span>
+                            <span>
+                              {entry.agent_name || "—"} ·{" "}
+                              {entry.model ||
+                                executorLabel(entry.executor ?? "")}
+                            </span>
+                            <span className={cx("usage-recent-total")}>
+                              {!unreported && formatTokens(entry.total_tokens)}
+                              {entry.cost_known && (
+                                <span>
+                                  {formatUSD(entry.reported_cost_usd ?? 0)}
                                 </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className={cx("usage-link-btn")}
-                                  onClick={() =>
-                                    entry.task_id
-                                      ? onOpenTask(
-                                          entry.workspace_id,
-                                          entry.task_id,
-                                        )
-                                      : onOpenThread(
-                                          entry.workspace_id,
-                                          entry.thread_id,
-                                        )
-                                  }
-                                >
-                                  {entry.workspace_name} · {title}
-                                </button>
                               )}
-                            </td>
-                            <td>{entry.agent_name || "—"}</td>
-                            <td>
-                              <span className={cx("usage-badge")}>
-                                {executorLabel(entry.executor ?? "")}
-                              </span>{" "}
-                              <span className={cx("usage-muted")}>
-                                {entry.model || "—"}
+                              {!entry.cost_known &&
+                                (entry.estimated_cost_usd ?? 0) > 0 && (
+                                  <span
+                                    className={cx("usage-muted")}
+                                    title={t(
+                                      "定价表估算，非 CLI 实报",
+                                      "Estimated from pricing table, not natively reported",
+                                    )}
+                                  >
+                                    ~{formatUSD(entry.estimated_cost_usd ?? 0)}
+                                  </span>
+                                )}
+                            </span>
+                          </div>
+                          <div className={cx("usage-recent-target")}>
+                            {entry.deleted ? (
+                              <span>
+                                {entry.workspace_name} · {title} (
+                                {t("回收站", "Trash")})
                               </span>
-                            </td>
-                            {unreported ? (
-                              <td
-                                colSpan={3}
-                                className={cx("usage-num usage-muted")}
+                            ) : (
+                              <button
+                                type="button"
+                                className={cx("usage-link-btn")}
+                                onClick={() =>
+                                  entry.task_id
+                                    ? onOpenTask(
+                                        entry.workspace_id,
+                                        entry.task_id,
+                                      )
+                                    : onOpenThread(
+                                        entry.workspace_id,
+                                        entry.thread_id,
+                                      )
+                                }
                               >
-                                {t("未上报用量", "Unreported")}
-                              </td>
+                                {entry.workspace_name} · {title}
+                              </button>
+                            )}
+                            <time dateTime={entry.started_at}>
+                              {formatAttemptTime(entry.started_at)}
+                            </time>
+                          </div>
+                          <div className={cx("usage-breakdown-meta")}>
+                            <span>{executorLabel(entry.executor ?? "")}</span>
+                            {unreported ? (
+                              <span>{t("未上报用量", "Unreported")}</span>
                             ) : (
                               <>
-                                <td className={cx("usage-num")}>
+                                <span>
+                                  {t("新输入", "Input")}{" "}
                                   {formatExactTokens(entry.input_tokens)}
-                                </td>
-                                <td className={cx("usage-num")}>
-                                  {entry.cache_read_tokens > 0
-                                    ? formatExactTokens(entry.cache_read_tokens)
-                                    : "—"}
-                                </td>
-                                <td className={cx("usage-num")}>
+                                </span>
+                                <span>
+                                  {t("缓存读", "Cache read")}{" "}
+                                  {formatExactTokens(entry.cache_read_tokens)}
+                                </span>
+                                <span>
+                                  {t("输出", "Output")}{" "}
                                   {formatExactTokens(entry.output_tokens)}
-                                </td>
+                                </span>
                               </>
                             )}
-                            <td className={cx("usage-num")}>
-                              {entry.cost_known
-                                ? formatUSD(entry.reported_cost_usd ?? 0)
-                                : (entry.estimated_cost_usd ?? 0) > 0
-                                  ? (
-                                    <span className={cx("usage-muted")} title={t("定价表估算，非 CLI 实报", "Estimated from pricing table, not natively reported")}>
-                                      ~{formatUSD(entry.estimated_cost_usd ?? 0)}
-                                    </span>
-                                  )
-                                  : "—"}
-                            </td>
-                            <td>
-                              <span className={cx(`usage-status ${pill.cls}`)}>
-                                {pill.label}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
               </div>
             </>

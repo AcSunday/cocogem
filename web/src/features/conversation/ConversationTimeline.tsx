@@ -24,7 +24,6 @@ import controls from "../../styles/controls.module.css";
 import layout from "../../styles/layout.module.css";
 import conversation from "../../styles/conversation.module.css";
 import panels from "../../styles/panels.module.css";
-import { FOCUS_PERMISSION_EVENT } from "../permissions/PermissionQueue";
 import { ConversationTask } from "./ConversationTaskBar";
 import { RunSegment } from "./RunSegment";
 
@@ -49,7 +48,9 @@ export function ConversationTimeline({
   events,
   busy,
   active,
-  pendingPermissionsCount,
+  pendingPermissionIDs,
+  onReviewPermission,
+  pendingStepIDs,
   messageCursor,
   messagePaging,
   onBrowseMessages,
@@ -80,7 +81,9 @@ export function ConversationTimeline({
   events: Event[];
   busy: boolean;
   active: boolean;
-  pendingPermissionsCount: number;
+  pendingPermissionIDs: Set<string>;
+  onReviewPermission: (id: string, trigger: HTMLButtonElement) => void;
+  pendingStepIDs?: Set<string>;
   messageCursor: string;
   messagePaging: boolean;
   onBrowseMessages: (cursor: string) => void;
@@ -113,7 +116,7 @@ export function ConversationTimeline({
           {view.thread.task_id ? (
             <ConversationTask
               taskID={view.thread.task_id}
-              refreshKey={`${runs.map((run) => `${run.id}:${run.status}`).join("|")}|p:${pendingPermissionsCount}|q:${view.open_questions?.length ?? 0}`}
+              refreshKey={`${runs.map((run) => `${run.id}:${run.status}`).join("|")}|p:${pendingPermissionIDs.size}|q:${view.open_questions?.length ?? 0}`}
               hasOpenQuestions={Boolean(view.open_questions?.length)}
               onQuestionSync={() => onRefreshThread(view.thread.id)}
               onAdjustBudget={() => {
@@ -213,6 +216,7 @@ export function ConversationTimeline({
             events={inspected ? events : undefined}
             latest={turn.runs.some((run) => run.id === currentRun?.id)}
             busy={busy || active}
+            pendingStepIDs={pendingStepIDs}
             onSnapshot={() =>
               onSetModal({
                 kind: "snapshot",
@@ -242,25 +246,23 @@ export function ConversationTimeline({
                 downloadUrl: preview.downloadUrl,
               })
             }
-            permissionSlot={(prompt) => (
-              <button
-                type="button"
-                className={cx("small permission-jump")}
-                aria-label={t(
-                  `去处理授权：${prompt.label}`,
-                  `Review approval: ${prompt.label}`,
-                )}
-                onClick={() =>
-                  window.dispatchEvent(
-                    new CustomEvent(FOCUS_PERMISSION_EVENT, {
-                      detail: prompt.requestID,
-                    }),
-                  )
-                }
-              >
-                {t("去处理", "Review")}
-              </button>
-            )}
+            permissionSlot={(prompt) =>
+              pendingPermissionIDs.has(prompt.requestID) && (
+                <button
+                  type="button"
+                  className={cx("small permission-jump")}
+                  aria-label={t(
+                    `去处理授权：${prompt.label}`,
+                    `Review approval: ${prompt.label}`,
+                  )}
+                  onClick={(event) =>
+                    onReviewPermission(prompt.requestID, event.currentTarget)
+                  }
+                >
+                  {t("去处理", "Review")}
+                </button>
+              )
+            }
             onAdjustTaskBudget={(budgetTaskID, highlight) =>
               onSetModal({
                 kind: "task-budget",

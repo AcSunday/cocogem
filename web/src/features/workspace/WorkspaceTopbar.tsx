@@ -6,6 +6,8 @@ import type {
 } from "../../api/client";
 import type { PanelTab } from "../conversation/ContextPanel";
 import type { ProjectView } from "./ProjectRail";
+import type { Perspective } from "../../lib/visibility";
+import { PerspectiveDock } from "../conversation/PerspectiveDock";
 import { t } from "../../lib/i18n";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
@@ -31,9 +33,13 @@ export function WorkspaceTopbar({
   agents,
   activeCandidates,
   pendingChangedFiles,
-  pendingCandidateTone,
   panelOpen,
   tab,
+  perspective,
+  onPerspective,
+  hiddenMessages,
+  onScrollTop,
+  onScrollBottom,
   onOpenTask,
   onEditThread,
   onOpenAgents,
@@ -52,9 +58,13 @@ export function WorkspaceTopbar({
   agents: Agent[];
   activeCandidates: CandidateView[];
   pendingChangedFiles: number;
-  pendingCandidateTone: string;
   panelOpen: boolean;
   tab: PanelTab;
+  perspective: Perspective;
+  onPerspective: (next: Perspective) => void;
+  hiddenMessages: number;
+  onScrollTop: () => void;
+  onScrollBottom: () => void;
   onOpenTask: (taskID: string) => void;
   onEditThread: () => void;
   onOpenAgents: () => void;
@@ -62,7 +72,10 @@ export function WorkspaceTopbar({
   onTogglePanel: () => void;
 }) {
   return (
-    <header className={cx("topbar")}>
+    <header
+      className={cx("topbar")}
+      data-view={threadID ? "chat" : taskID ? "detail" : projectView}
+    >
       {!hideWorkspaceSidebar && (
         <button
           className={cx("icon-button mobile-only")}
@@ -89,7 +102,7 @@ export function WorkspaceTopbar({
                 ? t("Tokens 用量", "Token usage")
                 : projectView === "studio"
                   ? t("猫猫研发室", "Cat Studio")
-                  : workspace?.name ?? "Cocogem"}
+                  : (workspace?.name ?? "Cocogem")}
           </strong>
         )}
       </div>
@@ -107,6 +120,18 @@ export function WorkspaceTopbar({
             <span>{t("任务详情", "Task details")}</span>
           </button>
         )}
+        {threadID && view?.thread && (
+          <PerspectiveDock
+            variant="topbar"
+            perspective={perspective}
+            members={agents}
+            hiddenCount={hiddenMessages}
+            onChange={onPerspective}
+            onScrollTop={onScrollTop}
+            onScrollBottom={onScrollBottom}
+            suppressOpen={panelOpen || navOpen}
+          />
+        )}
         {threadID && (
           <button
             className={cx("icon-button")}
@@ -123,7 +148,10 @@ export function WorkspaceTopbar({
               className={cx("ghost desktop-only members-trigger")}
               onClick={onOpenAgents}
               disabled={!workspace}
-              aria-label={t(`成员 ${agents.length}`, `Members ${agents.length}`)}
+              aria-label={t(
+                `成员 ${agents.length}`,
+                `Members ${agents.length}`,
+              )}
             >
               <span className={cx("avatar-stack")}>
                 {agents.slice(0, 4).map((agent) => (
@@ -146,7 +174,9 @@ export function WorkspaceTopbar({
                 type="button"
                 className={cx("changes-trigger")}
                 id="changes-toggle"
-                data-active={panelOpen && tab === "changes" ? "true" : undefined}
+                data-active={
+                  panelOpen && tab === "changes" ? "true" : undefined
+                }
                 aria-label={
                   panelOpen && tab === "changes"
                     ? t("收起变更面板", "Close changes panel")
@@ -156,16 +186,10 @@ export function WorkspaceTopbar({
                 aria-controls="collaboration-panel"
                 onClick={onToggleChanges}
               >
-                <span
-                  className={cx("changes-trigger-dot")}
-                  data-tone={pendingCandidateTone}
-                  aria-hidden="true"
-                />
-                <Icon name="diff" size={14} />
-                <span>{t("变更", "Changes")}</span>
                 <span className={cx("changes-trigger-count")}>
                   {pendingChangedFiles || activeCandidates.length}
                 </span>
+                <span>{t("变更", "Changes")}</span>
               </button>
             )}
             <button

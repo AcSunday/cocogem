@@ -5,7 +5,10 @@ import { useSyncExternalStore } from "react";
 export function useMedia(query: string): boolean {
   return useSyncExternalStore(
     (notify) => {
-      if (typeof window === "undefined" || typeof window.matchMedia !== "function")
+      if (
+        typeof window === "undefined" ||
+        typeof window.matchMedia !== "function"
+      )
         return () => {};
       const media = window.matchMedia(query);
       media.addEventListener?.("change", notify);
@@ -19,5 +22,4 @@ export function useMedia(query: string): boolean {
   );
 }
 
-/** The phone breakpoint shared by CSS (`max-width: 700px`) and layout code. */
 export const PHONE_QUERY = "(max-width: 700px)";

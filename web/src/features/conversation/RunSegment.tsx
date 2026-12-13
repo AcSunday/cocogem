@@ -248,11 +248,7 @@ function MissingFinalResults({
               <div className={cx("message-meta")}>
                 {name ? (
                   <>
-                    <Avatar
-                      name={name}
-                      avatar={agent?.avatar}
-                      small
-                    />
+                    <Avatar name={name} avatar={agent?.avatar} small />
                     <strong>{name}</strong>
                   </>
                 ) : (
@@ -398,6 +394,7 @@ export function RunSegment({
   events,
   latest,
   busy,
+  pendingStepIDs,
   onSnapshot,
   onRetry,
   retryableSteps = [],
@@ -426,6 +423,7 @@ export function RunSegment({
   events?: Event[];
   latest: boolean;
   busy: boolean;
+  pendingStepIDs?: Set<string>;
   onSnapshot: () => void;
   onRetry: (runID: string, stepID: string) => void;
   retryableSteps?: RetryRef[];
@@ -516,7 +514,8 @@ export function RunSegment({
       }
     } else {
       const hasOtherReplies = visibleOwn.some(
-        (candidate) => candidate.role !== "user" && candidate.run_id !== item.id,
+        (candidate) =>
+          candidate.role !== "user" && candidate.run_id !== item.id,
       );
       for (const message of scoped) {
         const step = stepByID.get(message.step_id);
@@ -562,23 +561,16 @@ export function RunSegment({
   if (retries.length)
     ordered.sort((left, right) => {
       return (
-        stepRank(left.message.step_id) -
-          stepRank(right.message.step_id) ||
+        stepRank(left.message.step_id) - stepRank(right.message.step_id) ||
         left.position - right.position
       );
     });
   const finalMessages = ordered
     .map((item) => item.message)
-    .filter(
-      (message) =>
-        message.role !== "user" && finalIDs.has(message.id),
-    );
+    .filter((message) => message.role !== "user" && finalIDs.has(message.id));
   const processMessages = ordered
     .map((item) => item.message)
-    .filter(
-      (message) =>
-        message.role !== "user" && !finalIDs.has(message.id),
-    );
+    .filter((message) => message.role !== "user" && !finalIDs.has(message.id));
   const finalArtifacts = groupRuns.flatMap((item) =>
     deliveredArtifacts(item, artifacts),
   );
@@ -757,7 +749,8 @@ export function RunSegment({
     const step = allSteps.find((item) => item.id === message.step_id);
     const group =
       message.role === "user" ? undefined : activityAtStep.get(message.step_id);
-    const attachGroup = group && !shownActivity.has(group.key) ? group : undefined;
+    const attachGroup =
+      group && !shownActivity.has(group.key) ? group : undefined;
     if (attachGroup) shownActivity.add(attachGroup.key);
     const isActive =
       !terminal(displayRun.status) &&
@@ -789,7 +782,9 @@ export function RunSegment({
       />
     ) : undefined;
     const stepVisualSources = sources.filter((src) => {
-      if (!isImageMediaOrPath(src.media_type || src.path || src.title, src.kind)) {
+      if (
+        !isImageMediaOrPath(src.media_type || src.path || src.title, src.kind)
+      ) {
         return false;
       }
       if (src.capture_step_id && message.step_id) {
@@ -820,9 +815,7 @@ export function RunSegment({
         retryLabel={failure?.step.agent_name}
         retryDisabled={busy}
         onRetry={
-          failure
-            ? () => onRetry(failure.runID, failure.step.id)
-            : undefined
+          failure ? () => onRetry(failure.runID, failure.step.id) : undefined
         }
       />
     );
@@ -866,6 +859,7 @@ export function RunSegment({
         liveness={visibleLiveness}
         latest={latest}
         busy={busy}
+        pendingStepIDs={pendingStepIDs}
         processCount={processCount}
         onSnapshot={onSnapshot}
         onResume={() => onResume(displayRun.id)}
@@ -913,7 +907,10 @@ export function RunSegment({
                       `已达单轮协作交接上限（${notice.used}/${notice.limit} 次）`,
                       `Single-run handoff limit reached (${notice.used}/${notice.limit})`,
                     )
-                  : t("已达单轮协作交接上限", "Single-run handoff limit reached");
+                  : t(
+                      "已达单轮协作交接上限",
+                      "Single-run handoff limit reached",
+                    );
             const detail =
               notice.kind === "rework_rounds"
                 ? t(

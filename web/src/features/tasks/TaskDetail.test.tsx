@@ -32,9 +32,7 @@ afterEach(() => {
 });
 
 async function choosePassed() {
-  fireEvent.click(
-    screen.getByRole("combobox", { name: "判断：结论有来源" }),
-  );
+  fireEvent.click(screen.getByRole("combobox", { name: "判断：结论有来源" }));
   fireEvent.click(await screen.findByRole("option", { name: "通过" }));
 }
 
@@ -638,7 +636,9 @@ it("opens an on-demand budget modal for exhausted budget tasks and patches with 
   expect(screen.getByText("交接 50")).toBeVisible();
   expect(requestedPaths().some((path) => path.includes("/budget"))).toBe(false);
 
-  await user.click(screen.getAllByRole("button", { name: "调整预算并继续" })[0]);
+  await user.click(
+    screen.getAllByRole("button", { name: "调整预算并继续" })[0],
+  );
   expect(
     await screen.findByRole("heading", { name: "调整任务预算" }),
   ).toBeVisible();
@@ -893,12 +893,10 @@ it("expands the full original goal without restoring goal editing", async () => 
   );
   await screen.findByRole("heading", { name: /完成可追溯研究/ });
   const toggle = screen.getByText("展开完整要求");
-  const details = toggle.closest("details");
-  expect(details).not.toBeNull();
-  const full = within(details as HTMLElement).getByText(/第二段说明原始目标/);
-  expect(full).not.toBeVisible();
+  expect(screen.queryByText(/第二段说明原始目标/)).not.toBeInTheDocument();
   await user.click(toggle);
-  expect(full).toBeVisible();
+  expect(screen.getByText(/第二段说明原始目标/)).toBeVisible();
+  expect(screen.getByText("收起完整要求")).toBeVisible();
   expect(screen.queryByText("编辑目标")).not.toBeInTheDocument();
   expect(screen.queryByText(/生成 v2/)).not.toBeInTheDocument();
 });
@@ -1030,7 +1028,11 @@ it("shows display name and executor badge from globalAgents when owner has left 
     avatar: "cat:orange",
     executor: "agy",
   };
-  mockRoutes({ view: makeView((v) => { v.task.owner_member_id = "former-owner"; }) });
+  mockRoutes({
+    view: makeView((v) => {
+      v.task.owner_member_id = "former-owner";
+    }),
+  });
   render(
     <TaskDetail
       taskID="task"
@@ -1054,7 +1056,11 @@ it("shows display name and executor badge from globalAgents when owner has left 
 it("shows raw ID when owner is absent from both agents and globalAgents", async () => {
   // Neither workspace agents nor globalAgents has this ID — raw ID is the
   // intended degraded display.
-  mockRoutes({ view: makeView((v) => { v.task.owner_member_id = "unknown-agent"; }) });
+  mockRoutes({
+    view: makeView((v) => {
+      v.task.owner_member_id = "unknown-agent";
+    }),
+  });
   render(
     <TaskDetail
       taskID="task"

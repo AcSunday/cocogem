@@ -138,9 +138,10 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   });
   const search = sidebar.getByLabel("搜索会话");
   const searchField = search.locator("xpath=..");
-  const placeholderOpacity = () => search.evaluate(
-    (element) => getComputedStyle(element, "::placeholder").opacity,
-  );
+  const placeholderOpacity = () =>
+    search.evaluate(
+      (element) => getComputedStyle(element, "::placeholder").opacity,
+    );
   const raised = await themeColor(page, "--raise");
   const border = await themeColor(page, "--border");
   const borderStrong = await themeColor(page, "--border-strong");
@@ -153,8 +154,6 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await expect(newThread).toBeEnabled();
   await page.mouse.move(1, 1);
   await expect.poll(placeholderOpacity).toBe("1");
-  // The project switch stays quiet until hover; the search field is a
-  // raised Prism input so it reads as the primary sidebar filter.
   await expect(workspaceSwitch).toHaveCSS("background-color", transparent);
   await expect(workspaceSwitch).toHaveCSS("border-top-color", transparent);
   await expect(searchField).toHaveCSS("background-color", raised);
@@ -169,9 +168,9 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   const conversationHeading = newThread.locator("xpath=..");
   await expect(conversationHeading).toHaveAttribute("class", /_section-label_/);
   await expect(conversationHeading).toContainText("会话");
-  await expect(conversationHeading.locator('[class*="section-count"]')).toHaveText(
-    /^\d+$/,
-  );
+  await expect(
+    conversationHeading.locator('[class*="section-count"]'),
+  ).toHaveText(/^\d+$/);
   await expect(newThread.locator("svg path")).toHaveAttribute(
     "d",
     "M12 5v14M5 12h14",
@@ -197,6 +196,12 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await expect(workspaceSwitch).toBeFocused();
   await expect(workspaceSwitch).toHaveCSS("background-color", raised);
   await expect(workspaceSwitch).toHaveCSS("border-top-color", transparent);
+  for (const name of ["项目首页", "任务清单", "Tokens 用量", "猫猫研发室"]) {
+    await page.keyboard.press("Tab");
+    await expect(
+      sidebar.getByRole("button", { name, exact: true }),
+    ).toBeFocused();
+  }
   await page.keyboard.press("Tab");
   await expect(search).toBeFocused();
   await expect(searchField).toHaveCSS("background-color", raised);
@@ -210,8 +215,9 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await search.fill("不存在的会话标题");
   await expect(sidebar.getByText("没有匹配的会话。")).toBeVisible();
   await search.clear();
-  await expect(sidebar.getByRole("button", { name: "UI 状态验收", exact: true }))
-    .toBeVisible();
+  await expect(
+    sidebar.getByRole("button", { name: "UI 状态验收", exact: true }),
+  ).toBeVisible();
   await expect.poll(placeholderOpacity).toBe("0");
   await search.press("Tab");
   await expect.poll(placeholderOpacity).toBe("1");
@@ -276,8 +282,6 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await page.keyboard.press("Escape");
   await page.screenshot({ path: `${SHOTS}/ui-rest-conversation-light.png` });
 
-  // The stop control carries the same theme background as send and is a
-  // filled square; cancelling still settles the real run.
   await input.fill("等待取消：请保持运行直到我停止。");
   await send.click();
   const stop = page.getByRole("button", { name: "停止协作" });
@@ -290,7 +294,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
     .poll(() =>
       stop.evaluate((element) => getComputedStyle(element).backgroundColor),
     )
-    .toBe(sendColor);
+    .toBe("rgb(13, 17, 28)");
   await expect(stop.locator("rect")).toHaveAttribute("fill", "currentColor");
   await stop.click();
   await expect(page.getByTestId("run-status")).toHaveText("已停止", {
@@ -318,11 +322,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const appearanceSettings = page.getByRole("dialog", { name: "设置" });
   await appearanceSettings.getByRole("tab", { name: "外观" }).click();
-  await selectOption(
-    page,
-    appearanceSettings.getByLabel("外观模式"),
-    "dark",
-  );
+  await selectOption(page, appearanceSettings.getByLabel("外观模式"), "dark");
   await appearanceSettings.getByRole("button", { name: "关闭窗口" }).click();
 
   // Dark keeps the same quiet idle controls; capture the final sidebar too.
@@ -375,9 +375,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
     settings.getByText("UI 剩余验收", { exact: true }).first(),
   ).toBeVisible();
   await expect(settings.getByText(/删除于 /).first()).toBeVisible();
-  await expect(
-    settings.getByText(/计划于 .* 自动清理/).first(),
-  ).toBeVisible();
+  await expect(settings.getByText(/计划于 .* 自动清理/).first()).toBeVisible();
   await page.screenshot({
     path: `${SHOTS}/ui-rest-settings-trash-dark.png`,
   });
@@ -532,6 +530,9 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
     .last();
   await expect(mobileFooterPopover).toBeVisible();
   await expect(mobileFooterPopover).toContainText("状态：已停止");
+  await mobileFooterPopover.evaluate((node) =>
+    Promise.all(node.getAnimations().map((animation) => animation.finished)),
+  );
   const detailsBox = await mobileFooterPopover.boundingBox();
   expect(detailsBox).not.toBeNull();
   expect(detailsBox!.y).toBeGreaterThanOrEqual(0);

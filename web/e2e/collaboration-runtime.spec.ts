@@ -67,17 +67,13 @@ test("browser, server and scheduler execute research, independent review and res
       .getByRole("button", { name: "保存成员", exact: true })
       .click();
     await expect(settingsDialog.getByRole("status")).toContainText("已保存");
-    await settingsDialog
-      .getByRole("button", { name: "← 返回列表" })
-      .click();
+    await settingsDialog.getByRole("button", { name: "← 返回列表" }).click();
   }
   await page.getByRole("button", { name: "关闭窗口" }).click();
   await page.reload();
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await settingsDialog.getByRole("tab", { name: "成员" }).click();
-  await settingsDialog
-    .getByRole("button", { name: /资料员.*@maine/ })
-    .click();
+  await settingsDialog.getByRole("button", { name: /资料员.*@maine/ }).click();
   await expect(settingsDialog.getByLabel("能力标签（用逗号分隔）")).toHaveValue(
     "fixture-research",
   );
@@ -188,7 +184,7 @@ test("browser, server and scheduler execute research, independent review and res
   await expect(process).toHaveCSS("border-top-width", "0px");
   await expect(process.locator(":scope > summary")).toHaveCSS(
     "background-color",
-    "rgba(0, 0, 0, 0)",
+    /^(rgb\(255, 255, 255\)|rgb\(22, 26, 34\))$/,
   );
   await expect(process.locator(":scope > summary")).toHaveCSS(
     "border-bottom-width",
@@ -199,9 +195,10 @@ test("browser, server and scheduler execute research, independent review and res
     .locator('[class*="message-body"]')
     .boundingBox())!;
   const processColumn = (await processMessage
-    .locator('[class*="message-content"]').first()
+    .locator('[class*="message-content"]')
+    .first()
     .boundingBox())!;
-  expect(processBody.width).toBeLessThan(processColumn.width);
+  expect(processBody.width).toBeCloseTo(processColumn.width, 1);
   await expect(processMessage.locator('[class*="avatar"]').first()).toHaveCSS(
     "box-shadow",
     "none",

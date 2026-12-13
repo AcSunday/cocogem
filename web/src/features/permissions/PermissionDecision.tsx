@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   decidePermissionRequest,
   isConflict,
@@ -14,6 +21,7 @@ import {
 import type { PermissionPrompt } from "../../lib/toolActivity";
 import { isEnglish, t, useLanguage } from "../../lib/i18n";
 import { errorText } from "../../lib/presentation";
+import { Icon } from "../../components/ui/Icon";
 import styles from "../../styles/permission-decision.module.css";
 
 export type PermissionDecisionKind =
@@ -203,7 +211,11 @@ function decisionFor(
   if (!record) return { busy: "", decided: "", settledRevision: -1 };
   // A pending prop at the same revision as when the local decision settled
   // knows nothing new; anything newer (or a settled status) is authoritative.
-  if (status === "pending" && record.decided && record.settledRevision >= revision)
+  if (
+    status === "pending" &&
+    record.decided &&
+    record.settledRevision >= revision
+  )
     return record;
   if (status !== "pending")
     return { busy: record.busy, decided: "", settledRevision: -1 };
@@ -248,6 +260,8 @@ export function PermissionDecision({
   request,
   onDecide,
   compact,
+  leading,
+  sheet,
 }: {
   prompt: PermissionPrompt;
   request?: ToolPermissionRequest;
@@ -256,6 +270,8 @@ export function PermissionDecision({
     grantScope?: PermissionGrantScope,
   ) => Promise<void> | void;
   compact?: boolean;
+  leading?: ReactNode;
+  sheet?: boolean;
 }) {
   // The same request can be rendered twice at once (the member's inline activity
   // and the Composer queue). Busy/decided state is therefore shared per request
@@ -317,53 +333,83 @@ export function PermissionDecision({
       (!!scope && rawReason.includes(scope)) ||
       (!!operation && rawReason.includes(operation)));
   const reason = duplicatesOperation ? "" : rawReason;
-  const details = [
-    member ? t(`成员 ${member}`, `Member ${member}`) : "",
-    action ? (activityLabels[action] ?? action) : "",
-    scope,
-    reason && reason !== operation ? reason : "",
-  ].filter(Boolean);
+  const verb = action ? (activityLabels[action] ?? action) : "";
+  const amount = action
+    ? ["read", "native_read", "write", "native_write", "patch"].includes(action)
+      ? t("1 个文件", "1 file")
+      : ["execute", "run_test"].includes(action)
+        ? t("1 条命令", "1 command")
+        : action === "network"
+          ? t("1 个网页", "1 page")
+          : t("1 项操作", "1 action")
+    : "";
+  const scopeLabel = scope ? (
+    <span className={styles.fref} title={operation || scope}>
+      <Icon name="file" size={12} />
+      {scope}
+    </span>
+  ) : (
+    <span className={styles.target}>
+      {prompt.target || t("服务器未提供范围", "No scope provided by server")}
+    </span>
+  );
   return (
     <div
       className={compact ? styles.decisionCompact : styles.decision}
       role="group"
-      aria-label={t(`待决定授权：${prompt.label}`, `Pending approval: ${prompt.label}`)}
+      aria-label={t(
+        `待决定授权：${prompt.label}`,
+        `Pending approval: ${prompt.label}`,
+      )}
       data-permission-decision={prompt.requestID}
     >
-      <div className={styles.decisionHead}>
-        <strong>{prompt.label}</strong>
-        {/* Show the activity's own target only when the persisted request has no
-            `operation_summary`; otherwise the exact operation would appear twice
-            (once here, once in the details list below). */}
-        {prompt.target && !operation && (
-          <span className={styles.target}>{prompt.target}</span>
-        )}
-      </div>
-      {!!details.length && (
-        <dl className={styles.details}>
-          {member && (
-            <div>
-              <dt>{t("成员", "Member")}</dt>
-              <dd>{member}</dd>
+      <div className={styles.headRow}>
+        {leading && <span className={styles.leading}>{leading}</span>}
+        <div className={styles.headText}>
+          <div className={styles.decisionHead}>
+            <strong>{member || prompt.label}</strong>
+            {verb && (
+              <>
+                <span className={styles.headJoin}>{t("想要", "wants to")}</span>
+                <span className={styles.verb}>{verb}</span>
+                <span className={styles.amount}>{amount}</span>
+                {prompt.label && prompt.label !== verb && (
+                  <span className={styles.srOnly}>{prompt.label}</span>
+                )}
+              </>
+            )}
+          </div>
+          {!sheet && (
+            <div className={styles.scopeRow}>
+              {scopeLabel}
+              {reason && <span className={styles.reason}>{reason}</span>}
             </div>
           )}
-          {action && (
+          {!sheet && operation && operation !== scope && (
+            <span className={styles.operation} title={operation}>
+              {operation}
+            </span>
+          )}
+        </div>
+      </div>
+      {sheet && (
+        <dl className={styles.details}>
+          {verb && (
             <div>
               <dt>{t("动作", "Action")}</dt>
-              <dd>{activityLabels[action] ?? action}</dd>
-            </div>
-          )}
-          {operation && (
-            <div>
-              <dt>{t("操作", "Operation")}</dt>
-              {/* The host's own bounded, secret-free description. */}
-              <dd>{operation}</dd>
+              <dd>{verb}</dd>
             </div>
           )}
           <div>
             <dt>{t("范围", "Scope")}</dt>
-            <dd>{scope || t("服务器未提供范围", "No scope provided by server")}</dd>
+            <dd>{scopeLabel}</dd>
           </div>
+          {operation && operation !== scope && (
+            <div>
+              <dt>{t("操作", "Operation")}</dt>
+              <dd className={styles.sheetOperation}>{operation}</dd>
+            </div>
+          )}
           {reason && (
             <div>
               <dt>{t("原因", "Reason")}</dt>
@@ -389,7 +435,6 @@ export function PermissionDecision({
           <button
             type="button"
             className={styles.primary}
-            data-primary-decision=""
             disabled={!!busy}
             onClick={() => void decide("allow_once")}
           >
@@ -409,49 +454,60 @@ export function PermissionDecision({
             >
               {t("本会话持续允许", "Allow for this conversation")}
             </button>
-          ) : (() => {
-            const parentDir =
-              ["read", "write", "native_read", "native_write"].includes(action)
+          ) : (
+            (() => {
+              const parentDir = [
+                "read",
+                "write",
+                "native_read",
+                "native_write",
+              ].includes(action)
                 ? parentDirectoryOf(scope)
                 : "";
-            const parentShort = parentDir
-              ? parentDir.split("/").filter(Boolean).at(-1) || parentDir
-              : "";
-            return (
-              <>
-                <button
-                  type="button"
-                  className={styles.secondary}
-                  disabled={!!busy}
-                  onClick={() => void decide("allow_conversation")}
-                  title={t(
-                    "本会话内所有成员可按同一动作等级与范围使用此授权",
-                    "All members in this conversation can perform the same action within this scope",
-                  )}
-                >
-                  {busy === "allow_conversation"
-                    ? t("正在允许…", "Allowing…")
-                    : t("本会话持续允许", "Allow for this conversation")}
-                </button>
-                {parentDir && (
+              const parentShort = parentDir
+                ? parentDir.split("/").filter(Boolean).at(-1) || parentDir
+                : "";
+              return (
+                <>
                   <button
                     type="button"
                     className={styles.secondary}
                     disabled={!!busy}
-                    onClick={() => void decide("allow_conversation", "directory")}
+                    onClick={() => void decide("allow_conversation")}
                     title={t(
-                      `本会话内允许对所在目录 ${parentDir}/ 进行同等级操作`,
-                      `Allow same-level actions in directory ${parentDir}/ for this conversation`,
+                      "本会话内所有成员可按同一动作等级与范围使用此授权",
+                      "All members in this conversation can perform the same action within this scope",
                     )}
                   >
                     {busy === "allow_conversation"
                       ? t("正在允许…", "Allowing…")
-                      : t(`允许目录 ${parentShort}/`, `Allow directory ${parentShort}/`)}
+                      : t("本会话持续允许", "Allow for this conversation")}
                   </button>
-                )}
-              </>
-            );
-          })()}
+                  {parentDir && (
+                    <button
+                      type="button"
+                      className={styles.secondary}
+                      disabled={!!busy}
+                      onClick={() =>
+                        void decide("allow_conversation", "directory")
+                      }
+                      title={t(
+                        `本会话内允许对所在目录 ${parentDir}/ 进行同等级操作`,
+                        `Allow same-level actions in directory ${parentDir}/ for this conversation`,
+                      )}
+                    >
+                      {busy === "allow_conversation"
+                        ? t("正在允许…", "Allowing…")
+                        : t(
+                            `允许目录 ${parentShort}/`,
+                            `Allow directory ${parentShort}/`,
+                          )}
+                    </button>
+                  )}
+                </>
+              );
+            })()
+          )}
           <button
             type="button"
             className={styles.danger}
@@ -478,29 +534,28 @@ export function PermissionDecision({
 }
 
 /**
- * Reads the thread's permission requests, keeps the oldest still-pending one
- * as the visible card (a later request never replaces it) and exposes the
- * ordered queue. Closing the card is not a decision: it stays pending.
+ * Reads pending requests for the current thread. Explicit review pins an exact
+ * request. Otherwise the oldest request stays at the head of the queue.
  */
 export function usePermissionRequests(threadID: string, activeRun?: Run) {
   const [items, setItems] = useState<ToolPermissionRequest[]>([]);
   const [error, setError] = useState("");
-  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  const [selection, setSelection] = useState<{
+    id: string;
+    trigger: HTMLButtonElement | null;
+  }>();
   const generation = useRef(0);
   // The thread that produced the current `items`. A response for another thread
   // (or for no thread) never reaches the queue, even if it resolves later.
   const loadedThread = useRef(threadID);
   const request = useCallback(async () => {
     const target = threadID;
-    if (!target) {
-      generation.current++;
-      setItems([]);
-      return;
-    }
+    if (!target || loadedThread.current !== target) return;
     const mine = ++generation.current;
     try {
       const next = await threadPermissionRequests(target);
-      if (mine !== generation.current || loadedThread.current !== target) return;
+      if (mine !== generation.current || loadedThread.current !== target)
+        return;
       setItems(next);
       setError("");
     } catch (failure) {
@@ -516,7 +571,7 @@ export function usePermissionRequests(threadID: string, activeRun?: Run) {
     generation.current++;
     loadedThread.current = threadID;
     setItems([]);
-    setDismissed(new Set());
+    setSelection(undefined);
     setError("");
     const mine = ++generation.current;
     const target = threadID;
@@ -553,32 +608,27 @@ export function usePermissionRequests(threadID: string, activeRun?: Run) {
     };
   }, [threadID, activeRun?.status, request]);
   const pending = useMemo(
-    () => items.filter((item) => item.status === "pending"),
-    [items],
+    () =>
+      loadedThread.current === threadID
+        ? items.filter((item) => item.status === "pending")
+        : [],
+    [items, threadID],
   );
-  // The OLDEST pending request owns the card ("当前请求不得被后到请求覆盖").
-  // Closing it is a view-only dismissal that leaves it pending: later requests
-  // never slide into its slot, so dismissing one of several collapses the whole
-  // queue to the reopen bar instead of silently promoting request #2.
-  const oldest = pending[0];
-  const visible = oldest && !dismissed.has(oldest.id) ? oldest : undefined;
+  const selected = pending.find((item) => item.id === selection?.id);
+  const current = selected ?? pending[0];
   return {
-    items,
     pending,
-    visible,
+    current,
+    deferred: !!selected && selection?.trigger === null,
+    reviewTrigger: selected ? selection?.trigger : undefined,
     error,
     request,
-    dismiss: (id: string) =>
-      setDismissed((current) => {
-        const next = new Set(current);
-        next.add(id);
-        return next;
-      }),
-    restore: () =>
-      setDismissed((current) => {
-        if (!current.size) return current;
-        return new Set();
-      }),
+    review: (id: string, trigger: HTMLButtonElement) => {
+      if (pending.some((item) => item.id === id)) setSelection({ id, trigger });
+    },
+    dismiss: () => {
+      if (current) setSelection({ id: current.id, trigger: null });
+    },
   };
 }
 
@@ -700,7 +750,8 @@ export function ConversationGrants({
     setLoading(true);
     try {
       const next = await threadPermissionGrants(target);
-      if (mine !== generation.current || loadedThread.current !== target) return;
+      if (mine !== generation.current || loadedThread.current !== target)
+        return;
       setGrants(next);
       setError("");
     } catch (failure) {
@@ -784,7 +835,10 @@ export function ConversationGrants({
       )}
       {!loading && !grants.length && (
         <p className={styles.muted}>
-          {t("该会话没有持续授权。", "No session-wide approvals in this conversation.")}
+          {t(
+            "该会话没有持续授权。",
+            "No session-wide approvals in this conversation.",
+          )}
         </p>
       )}
       {!!grants.length && (

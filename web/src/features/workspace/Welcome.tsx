@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Agent, Workspace } from "../../api/client";
 import { Avatar } from "../../components/ui/Avatar";
 import { isEnglish, t, useLanguage } from "../../lib/i18n";
@@ -29,12 +30,13 @@ export function Welcome({
   workspace,
   members,
   crew = [],
+  children,
   onCreate,
   onPick,
 }: {
   workspace?: Workspace;
   members: number;
-  /** Up to five member portraits shown above the headline. */
+  children?: ReactNode;
   crew?: Agent[];
   onCreate: () => void;
   onPick: (sample: string) => void;
@@ -100,6 +102,7 @@ export function Welcome({
           "Ask a question or share links. Team members will research, cross-check, and review together, keeping their process and conclusions right here.",
         )}
       </p>
+      {children}
       <div className={cx("scenario-grid")}>
         {samples.map((sample) => (
           <button

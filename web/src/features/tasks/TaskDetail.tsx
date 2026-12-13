@@ -76,6 +76,7 @@ const cx = scoped(base, controls, styles);
 /** A durable task brief: the decision, the goal, the evidence and the record. */
 export function TaskDetail({
   taskID,
+  origin,
   agents,
   globalAgents,
   workspaceName,
@@ -87,6 +88,7 @@ export function TaskDetail({
   onBack,
 }: {
   taskID: string;
+  origin?: { rect: DOMRect; at: number };
   agents: Agent[];
   /** Full /api/v1/agents roster; used as fallback when a member has left the workspace. */
   globalAgents?: Agent[];
@@ -112,6 +114,35 @@ export function TaskDetail({
   // basis: applying or discarding them never rewrites the judged deliveries.
   const [codeCandidates, setCodeCandidates] = useState<CandidateView[]>([]);
   const [confirmingRetry, setConfirmingRetry] = useState(false);
+  const enterTitle = useCallback(
+    (heading: HTMLHeadingElement | null) => {
+      if (
+        !heading ||
+        !origin ||
+        performance.now() - origin.at > 500 ||
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+      )
+        return;
+      const end = heading.getBoundingClientRect();
+      const dx = origin.rect.x - end.x;
+      const dy = origin.rect.y - end.y;
+      const easing = getComputedStyle(heading)
+        .getPropertyValue("--spring-soft")
+        .trim();
+      const movement = heading.animate?.(
+        [
+          {
+            transform: `translate(${dx}px, ${dy}px) scale(0.75)`,
+            opacity: 0.55,
+          },
+          { transform: "none", opacity: 1 },
+        ],
+        { duration: 320, easing: easing || "ease-out" },
+      );
+      return () => movement?.cancel();
+    },
+    [origin],
+  );
   const askRef = useRef<HTMLElement>(null);
   const deliverablesRef = useRef<HTMLElement>(null);
 
@@ -257,7 +288,8 @@ export function TaskDetail({
   const focusBadge = phaseStatus(focus.phase, focus.tone, focus.label);
   const focusNext = focus.next;
   const budgetPolicy = normalizeBudgetPolicy(view.budget?.policy);
-  const capText = (n: number) => (n === 0 ? t("不限制", "Unlimited") : String(n));
+  const capText = (n: number) =>
+    n === 0 ? t("不限制", "Unlimited") : String(n);
   const budgetItems = [
     t(
       `续办 ${view.budget?.used_continuations ?? 0}/${capText(budgetPolicy.auto_continuations)}`,
@@ -336,10 +368,6 @@ export function TaskDetail({
   const refreshAcceptance = () => setAcceptance(freezeAcceptance());
   const closeAcceptance = (id: string) =>
     setAcceptance((current) => (current?.id === id ? undefined : current));
-  const acceptSegments = Math.min(Math.max(progress.total, 4), 6);
-  const acceptFilled = progress.total
-    ? Math.round((progress.passed / progress.total) * acceptSegments)
-    : 0;
   const canRetry = ["failed", "canceled", "interrupted"].includes(
     latestRunStatus,
   );
@@ -377,7 +405,10 @@ export function TaskDetail({
     if (run.status === "succeeded") {
       const count = deliveryCount(run);
       return count
-        ? t(`交付 ${count} 条回复`, `Delivered ${count} repl${count === 1 ? "y" : "ies"}`)
+        ? t(
+            `交付 ${count} 条回复`,
+            `Delivered ${count} repl${count === 1 ? "y" : "ies"}`,
+          )
         : t("执行完成", "Completed");
     }
     if (run.status === "canceled") return t("已停止", "Stopped");
@@ -389,8 +420,7 @@ export function TaskDetail({
   const resume = () =>
     void mutate(
       "resume",
-      () =>
-        runTaskAction(taskID, "resume", crypto.randomUUID()),
+      () => runTaskAction(taskID, "resume", crypto.randomUUID()),
       t("任务已恢复。", "Task resumed."),
     );
 
@@ -473,7 +503,10 @@ export function TaskDetail({
     switch (focus.phase) {
       case "needs_answer":
         if ((view.pending_permissions ?? 0) > 0 && task.thread_id) {
-          return { label: focus.action.label, run: () => onOpenThread(task.thread_id) };
+          return {
+            label: focus.action.label,
+            run: () => onOpenThread(task.thread_id),
+          };
         }
         return { label: focus.action.label, run: scrollToQuestions };
       case "needs_retry":
@@ -528,66 +561,76 @@ export function TaskDetail({
     primaryAction?.label !== openThreadLabel;
 
   return (
-    <div className={cx("task-workspace", "task-detail", "task-brief")}>
+    <div
+      className={cx(
+        "task-workspace",
+        "task-detail",
+        "task-brief",
+        (primaryAction || secondaryOpen) && "task-brief-has-actions",
+      )}
+    >
       {onBack && (
         <button
           className={cx("ghost", "small", "task-brief-back")}
+          aria-label={t("返回任务清单", "Back to tasks")}
           onClick={onBack}
         >
-          <Icon name="reply" size={14} />{" "}
-          {t("返回任务清单", "Back to tasks")}
+          <Icon name="chevronLeft" size={16} />
+          <span>{t("返回任务清单", "Back to tasks")}</span>
         </button>
       )}
 
       <header className={cx("task-brief-head")}>
-        <div className={cx("task-brief-eyebrow")}>
-          <StatusBadge label={focusBadge.label} tone={focusBadge.tone} />
-          {workspaceName && (
-            <>
-              <span>{workspaceName}</span>
-              <span aria-hidden="true">·</span>
-            </>
-          )}
-          <span>{formatRelativeTime(task.updated_at)}</span>
+        <div className={cx("task-brief-hero-text")}>
+          <div className={cx("task-brief-eyebrow")}>
+            <StatusBadge label={focusBadge.label} tone={focusBadge.tone} />
+            {workspaceName && (
+              <>
+                <span>{workspaceName}</span>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
+            <span>{formatRelativeTime(task.updated_at)}</span>
+          </div>
+          <h1 ref={enterTitle}>{taskTitle(view)}</h1>
+          <p className={cx("task-brief-sub")}>
+            <span>
+              {t("当前", "Current")} <strong>{focus.current}</strong>
+            </span>
+            <span className={cx("task-brief-sep")} aria-hidden="true">
+              ·
+            </span>
+            <span>
+              {t("下一步", "Next")} <strong>{focusNext}</strong>
+            </span>
+          </p>
         </div>
-        <h1>{taskTitle(view)}</h1>
-        <p className={cx("task-brief-sub")}>
-          <span>
-            {t("当前：", "Current: ")}
-            {focus.current}
-          </span>
-          <span className={cx("task-brief-sep")} aria-hidden="true">
-            ·
-          </span>
-          <span>
-            {t("下一步：", "Next: ")}
-            {focusNext}
-          </span>
-        </p>
-        <div className={cx("task-brief-actions")}>
-          {primaryAction && (
-            <button
-              className={cx("primary", "task-brief-action")}
-              disabled={!!busy}
-              onClick={primaryAction.run}
-            >
-              {primaryAction.label}
-            </button>
-          )}
-          {secondaryOpen && (
-            <button
-              type="button"
-              className={cx(
-                "small",
-                "task-brief-action",
-                "task-brief-secondary",
-              )}
-              onClick={() => onOpenThread(task.thread_id)}
-            >
-              <Icon name="open" size={14} /> {openThreadLabel}
-            </button>
-          )}
-        </div>
+        {(primaryAction || secondaryOpen) && (
+          <div className={cx("task-brief-actions")}>
+            {secondaryOpen && (
+              <button
+                type="button"
+                className={cx(
+                  "small",
+                  "task-brief-action",
+                  "task-brief-secondary",
+                )}
+                onClick={() => onOpenThread(task.thread_id)}
+              >
+                <Icon name="open" size={14} /> {openThreadLabel}
+              </button>
+            )}
+            {primaryAction && (
+              <button
+                className={cx("primary", "large", "task-brief-action")}
+                disabled={!!busy}
+                onClick={primaryAction.run}
+              >
+                {primaryAction.label}
+              </button>
+            )}
+          </div>
+        )}
       </header>
 
       {notice && (
@@ -747,12 +790,30 @@ export function TaskDetail({
                 );
                 await load();
               }}
-              onDiff={(item) => candidateDiff(task.thread_id, item.execution.id)}
+              onDiff={(item) =>
+                candidateDiff(task.thread_id, item.execution.id)
+              }
               onExportBranch={(item) =>
                 exportCandidateBranch(task.thread_id, item.execution.id)
               }
             />
           )}
+
+          <TaskAcceptanceSection
+            task={task}
+            revision={revision}
+            criteria={criteria}
+            completions={completions}
+            currentCompletion={currentCompletion}
+            progress={progress}
+            goalOpen={goalOpen}
+            onGoalOpenChange={setGoalOpen}
+            acceptanceAvailable={acceptanceAvailable}
+            focusPhase={focus.phase}
+            latestRunStatus={latestRunStatus}
+            candidateCount={candidateOptions.length}
+            criterionText={criterionText}
+          />
 
           {view.pr_mode && task.pr && (
             <TaskPRPanel
@@ -773,6 +834,16 @@ export function TaskDetail({
             />
           )}
 
+          <TaskDeliverablesSection
+            sectionRef={deliverablesRef}
+            threadID={task.thread_id}
+            artifacts={artifacts}
+            deliveredMessages={deliveredMessages}
+            latestRunStatus={latestRunStatus}
+            onOpenArtifact={onOpenArtifact}
+            onOpenThread={onOpenThread}
+          />
+
           <section
             className={cx("task-brief-section")}
             aria-label={t("最近进展", "Recent progress")}
@@ -789,8 +860,7 @@ export function TaskDetail({
                   )}
                   onClick={() => onOpenThread(task.thread_id)}
                 >
-                  {t("查看执行过程", "View run")}{" "}
-                  <Icon name="open" size={13} />
+                  {t("查看执行过程", "View run")} <Icon name="open" size={13} />
                 </button>
               )}
             </div>
@@ -803,7 +873,8 @@ export function TaskDetail({
                   />
                   <span className={cx("member-inline")}>
                     {(() => {
-                      const coordId = latestRun?.coordinator_id || task.owner_member_id;
+                      const coordId =
+                        latestRun?.coordinator_id || task.owner_member_id;
                       const a = memberAgent(coordId);
                       return (
                         <>
@@ -813,7 +884,9 @@ export function TaskDetail({
                             executor={a?.executor}
                             small
                           />
-                          <span className={cx("member-inline-name")}>{member(coordId)}</span>
+                          <span className={cx("member-inline-name")}>
+                            {member(coordId)}
+                          </span>
                         </>
                       );
                     })()}
@@ -824,7 +897,9 @@ export function TaskDetail({
                     )}
                   </span>
                 </div>
-                <p className={cx("task-brief-run-text")}>{latestRunText}</p>
+                {latestRunText !== focus.current && (
+                  <p className={cx("task-brief-run-text")}>{latestRunText}</p>
+                )}
                 {latestRun?.error && (
                   <details className={cx("task-advanced")}>
                     <summary>{t("技术详情", "Technical details")}</summary>
@@ -871,35 +946,23 @@ export function TaskDetail({
               </p>
             )}
           </section>
+        </div>
 
-          <TaskAcceptanceSection
-            task={task}
-            revision={revision}
-            criteria={criteria}
-            completions={completions}
-            currentCompletion={currentCompletion}
+        <div className={cx("task-brief-rail")}>
+          <TaskDetailSidebar
+            view={view}
+            workspaceName={workspaceName}
+            focusBadge={focusBadge}
+            latestRunStatus={latestRunStatus}
+            latestRunBadge={latestRunBadge}
+            openThreadLabel={openThreadLabel}
             progress={progress}
-            acceptSegments={acceptSegments}
-            acceptFilled={acceptFilled}
-            goalOpen={goalOpen}
-            onGoalOpenChange={setGoalOpen}
-            acceptanceAvailable={acceptanceAvailable}
-            focusPhase={focus.phase}
-            latestRunStatus={latestRunStatus}
-            candidateCount={candidateOptions.length}
-            criterionText={criterionText}
-          />
-
-          <TaskDeliverablesSection
-            sectionRef={deliverablesRef}
-            threadID={task.thread_id}
-            artifacts={artifacts}
-            deliveredMessages={deliveredMessages}
-            latestRunStatus={latestRunStatus}
-            onOpenArtifact={onOpenArtifact}
+            budgetItems={budgetItems}
+            member={member}
+            memberAgent={memberAgent}
             onOpenThread={onOpenThread}
+            onEditBudget={() => setEditingBudget(true)}
           />
-
           <TaskSubtasksSection
             taskStatus={task.status}
             children={children}
@@ -911,48 +974,7 @@ export function TaskDetail({
             onOpenTask={onOpenTask}
           />
         </div>
-
-        <TaskDetailSidebar
-          view={view}
-          workspaceName={workspaceName}
-          focusBadge={focusBadge}
-          latestRunStatus={latestRunStatus}
-          latestRunBadge={latestRunBadge}
-          openThreadLabel={openThreadLabel}
-          progress={progress}
-          budgetItems={budgetItems}
-          member={member}
-          memberAgent={memberAgent}
-          onOpenThread={onOpenThread}
-          onEditBudget={() => setEditingBudget(true)}
-        />
       </div>
-
-      {(primaryAction || secondaryOpen) && (
-        <div className={cx("task-brief-mobile-bar")}>
-          {secondaryOpen && (
-            <button
-              className={cx(
-                "small",
-                "task-brief-action",
-                "task-brief-secondary",
-              )}
-              onClick={() => onOpenThread(task.thread_id)}
-            >
-              {openThreadLabel}
-            </button>
-          )}
-          {primaryAction && (
-            <button
-              className={cx("primary", "task-brief-action")}
-              disabled={!!busy}
-              onClick={primaryAction.run}
-            >
-              {primaryAction.label}
-            </button>
-          )}
-        </div>
-      )}
 
       {creatingChild && (
         <Modal

@@ -1,4 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UsageReport } from "../../api/client";
 import { setLanguage } from "../../lib/i18n";
@@ -245,15 +252,15 @@ describe("UsagePage", () => {
   it("renders KPIs, cache hit ratio, unreported coverage, native cost and navigates on click", async () => {
     const onOpenThread = vi.fn();
     const onOpenTask = vi.fn();
-    render(
-      <UsagePage onOpenThread={onOpenThread} onOpenTask={onOpenTask} />,
-    );
+    render(<UsagePage onOpenThread={onOpenThread} onOpenTask={onOpenTask} />);
 
-    await waitFor(() =>
-      expect(screen.getByText("10.5K")).toBeInTheDocument(),
+    expect(await screen.findByTitle("10,500")).toHaveTextContent("10.5K");
+    expect(screen.getByText("读取 8.00K")).toBeInTheDocument();
+    expect(screen.getByText("80%")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "按成员" })).toHaveAttribute(
+      "aria-selected",
+      "true",
     );
-    expect(screen.getByText("8.00K")).toBeInTheDocument();
-    expect(screen.getByText(/命中率 80%/)).toBeInTheDocument();
     expect(screen.getByText(/1 次未上报/)).toBeInTheDocument();
     expect(screen.getAllByText("$0.025").length).toBeGreaterThan(0);
     expect(screen.getByText("未上报用量")).toBeInTheDocument();
@@ -290,6 +297,27 @@ describe("UsagePage", () => {
     // Switch breakdown tab to Member.
     fireEvent.click(screen.getByRole("tab", { name: "按成员" }));
     expect(screen.getAllByText("Architect").length).toBeGreaterThan(0);
+  });
+
+  it("keeps the latest range when an earlier report arrives after it", async () => {
+    let resolvePrevious!: (response: Response) => void;
+    const previous = new Promise<Response>((resolve) => {
+      resolvePrevious = resolve;
+    });
+    fetchMock
+      .mockReturnValueOnce(previous)
+      .mockResolvedValueOnce(
+        Response.json({ ...sampleReport, range: "today", granularity: "hour" }),
+      );
+    render(<UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "今天" }));
+    expect(
+      await screen.findByRole("heading", { name: "今日分时消耗趋势" }),
+    ).toBeVisible();
+    await act(async () => resolvePrevious(Response.json(sampleReport)));
+    expect(
+      screen.getByRole("heading", { name: "今日分时消耗趋势" }),
+    ).toBeVisible();
   });
 
   it("shows honest no-cost message and English copy when no CLI reported USD", async () => {
@@ -379,6 +407,7 @@ describe("UsagePage", () => {
     await waitFor(() =>
       expect(screen.getByText("~$0.014")).toBeInTheDocument(),
     );
+    fireEvent.click(screen.getByRole("tab", { name: "按模型" }));
     expect(screen.getByText(/~\$0\.014 定价估算/)).toBeInTheDocument();
     expect(screen.getAllByText("+~$0.0040").length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText("~$0.010").length).toBeGreaterThanOrEqual(3);
@@ -399,7 +428,9 @@ describe("UsagePage", () => {
     setLanguage("en");
     rerender(<UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />);
     await waitFor(() =>
-      expect(screen.getByText(/prioritizes native CLI reports/i)).toBeInTheDocument(),
+      expect(
+        screen.getByText(/prioritizes native CLI reports/i),
+      ).toBeInTheDocument(),
     );
     expect(screen.getByText(/pricing-table estimates/i)).toBeInTheDocument();
     expect(
@@ -430,27 +461,27 @@ describe("UsagePage", () => {
       }),
     );
 
-    const { container, rerender } = render(
+    const { rerender } = render(
       <UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />,
     );
-    await waitFor(() =>
-      expect(screen.getByText("10.5K")).toBeInTheDocument(),
-    );
-
-    const bars = container.querySelectorAll("svg g[tabindex='0']");
-    expect(bars.length).toBe(2);
+    const first = await screen.findByRole("button", { name: /2026-11-21/ });
+    const second = screen.getByRole("button", { name: /2026-11-22/ });
 
     // Bar 0: estimated cost only (no reported cost).
-    fireEvent.mouseEnter(bars[0]);
+    fireEvent.mouseEnter(first);
     expect(screen.getByText(/估算费用/)).toBeInTheDocument();
     expect(screen.getByText("~$0.0045")).toBeInTheDocument();
     expect(screen.queryByText(/实报费用/)).not.toBeInTheDocument();
 
     // Bar 1: mixed reported + estimated cost.
-    fireEvent.mouseEnter(bars[1]);
+    fireEvent.mouseLeave(first);
+    fireEvent.focus(second);
     expect(screen.getByText(/实报费用/)).toBeInTheDocument();
     expect(screen.getByText("$0.015")).toBeInTheDocument();
     expect(screen.getByText(/估算费用/)).toBeInTheDocument();
+    expect(screen.getByText("~$0.0080")).toBeInTheDocument();
+    fireEvent.keyDown(second, { key: "Enter" });
+    fireEvent.blur(second);
     expect(screen.getByText("~$0.0080")).toBeInTheDocument();
 
     // English copy for chart readout.
@@ -459,5 +490,7 @@ describe("UsagePage", () => {
     expect(screen.getByText(/Reported:/)).toBeInTheDocument();
     expect(screen.getByText(/Estimated:/)).toBeInTheDocument();
     expect(screen.getByText("~$0.0080")).toBeInTheDocument();
+    fireEvent.keyDown(second, { key: "Escape" });
+    expect(screen.queryByText("~$0.0080")).not.toBeInTheDocument();
   });
 });

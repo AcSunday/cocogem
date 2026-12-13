@@ -2,7 +2,14 @@ import { useState } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Agent, Message, Run, Step, ThreadView } from "../../api/client";
+import type {
+  Agent,
+  Event,
+  Message,
+  Run,
+  Step,
+  ThreadView,
+} from "../../api/client";
 import {
   GOD_PERSPECTIVE,
   visibleInPerspective,
@@ -103,9 +110,19 @@ function makeStep(
   } as Step;
 }
 
-function TimelineHarness() {
+function TimelineHarness({
+  events = [],
+  pendingPermissionIDs = new Set<string>(),
+  onReviewPermission = () => {},
+}: {
+  events?: Event[];
+  pendingPermissionIDs?: Set<string>;
+  onReviewPermission?: (id: string, trigger: HTMLButtonElement) => void;
+} = {}) {
   const [perspective, setPerspective] = useState<Perspective>(GOD_PERSPECTIVE);
-  const runPublic = makeRun("run-pub");
+  const runPublic = events.length
+    ? { ...makeRun("run-pub"), status: "running" }
+    : makeRun("run-pub");
   const runPrivate = makeRun("run-priv");
   const runBlind = makeRun("run-blind");
   const runs = [runPublic, runPrivate, runBlind];
@@ -251,10 +268,12 @@ function TimelineHarness() {
         stepsByRun={stepsByRun}
         attemptsByRun={{}}
         connection=""
-        events={[]}
+        inspectedRun={events.length ? runPublic : undefined}
+        events={events}
         busy={false}
         active={false}
-        pendingPermissionsCount={0}
+        pendingPermissionIDs={pendingPermissionIDs}
+        onReviewPermission={onReviewPermission}
         messageCursor=""
         messagePaging={false}
         onBrowseMessages={() => {}}
@@ -291,15 +310,21 @@ it("shows all messages in God view and projects private/blind visibility via the
   expect(screen.getByTestId("perspective-dock")).toHaveTextContent("视角");
 
   // Open the floating dock and select Public only (3 hidden).
-  await user.click(screen.getByRole("button", { name: "切换查看视角或跳转位置" }));
+  await user.click(
+    screen.getByRole("button", { name: "切换查看视角或跳转位置" }),
+  );
   await user.click(screen.getByRole("radio", { name: "仅看公开" }));
   expect(screen.getByTestId("perspective-dock")).toHaveTextContent(
     "仅看公开 · 隐藏 3 条",
   );
   expect(screen.getByText("所有人都可以看到这条公聊消息。")).toBeVisible();
   expect(screen.getByText("盲研已解封结论：全员可读。")).toBeVisible();
-  expect(screen.queryByText("私密查验结论：2 号是狼猫。")).not.toBeInTheDocument();
-  expect(screen.queryByText("盲研暂封草稿：仅缅因猫可见。")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("私密查验结论：2 号是狼猫。"),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("盲研暂封草稿：仅缅因猫可见。"),
+  ).not.toBeInTheDocument();
 
   // Member cat-a sees public, its own private [cat-a, referee] messages, and unsealed blind, but NOT cat-b's sealed blind (1 hidden).
   await user.click(screen.getByRole("radio", { name: "布偶猫 视角" }));
@@ -308,7 +333,9 @@ it("shows all messages in God view and projects private/blind visibility via the
   );
   expect(screen.getByText("私密查验结论：2 号是狼猫。")).toBeVisible();
   expect(screen.getByText("盲研已解封结论：全员可读。")).toBeVisible();
-  expect(screen.queryByText("盲研暂封草稿：仅缅因猫可见。")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("盲研暂封草稿：仅缅因猫可见。"),
+  ).not.toBeInTheDocument();
 
   // Member cat-b sees public, its own sealed blind, and unsealed blind, but NOT cat-a's private turn (2 hidden).
   await user.click(screen.getByRole("radio", { name: "缅因猫 视角" }));
@@ -316,11 +343,47 @@ it("shows all messages in God view and projects private/blind visibility via the
     "缅因猫 视角 · 隐藏 2 条",
   );
   expect(screen.getByText("盲研暂封草稿：仅缅因猫可见。")).toBeVisible();
-  expect(screen.queryByText("私密查验结论：2 号是狼猫。")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("私密查验结论：2 号是狼猫。"),
+  ).not.toBeInTheDocument();
 
   // One-click reset button on the floating pill restores God view.
   await user.click(screen.getByRole("button", { name: "返回上帝视角" }));
   expect(screen.getByTestId("perspective-dock")).toHaveTextContent("视角");
   expect(screen.getByText("私密查验结论：2 号是狼猫。")).toBeVisible();
   expect(screen.getByText("盲研暂封草稿：仅缅因猫可见。")).toBeVisible();
+});
+
+it("forwards the exact persisted request ID and opener from the timeline", async () => {
+  const onReviewPermission = vi.fn();
+  const events = ["first", "second", "stale"].map((id, index): Event => ({
+    schema_version: 1,
+    run_id: "run-pub",
+    seq: index + 1,
+    type: "tool_started",
+    occurred_at: "",
+    step_id: "s-pub",
+    agent_id: "referee",
+    data: {
+      tool_call_id: `call-${id}`,
+      name: "write_file",
+      status: "awaiting_permission",
+      permission_request_id: id,
+      normalized_resource_scope: `/example/${id}.txt`,
+    },
+  }));
+  render(
+    <TimelineHarness
+      events={events}
+      pendingPermissionIDs={new Set(["first", "second"])}
+      onReviewPermission={onReviewPermission}
+    />,
+  );
+  const review = screen.getAllByRole("button", { name: /去处理授权/ });
+  expect(review).toHaveLength(2);
+  await userEvent.click(review[1]);
+  expect(onReviewPermission).toHaveBeenCalledExactlyOnceWith(
+    "second",
+    review[1],
+  );
 });
