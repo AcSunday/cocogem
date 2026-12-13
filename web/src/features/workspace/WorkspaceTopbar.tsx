@@ -103,7 +103,8 @@ export function WorkspaceTopbar({
             aria-label={t("任务详情", "Task details")}
             onClick={() => onOpenTask(view.thread.task_id!)}
           >
-            {t("任务详情", "Task details")}
+            <Icon name="target" size={14} />
+            <span>{t("任务详情", "Task details")}</span>
           </button>
         )}
         {threadID && (
@@ -119,7 +120,7 @@ export function WorkspaceTopbar({
         {!hideWorkspaceSidebar && (
           <>
             <button
-              className={cx("ghost desktop-only")}
+              className={cx("ghost desktop-only members-trigger")}
               onClick={onOpenAgents}
               disabled={!workspace}
               aria-label={t(`成员 ${agents.length}`, `Members ${agents.length}`)}

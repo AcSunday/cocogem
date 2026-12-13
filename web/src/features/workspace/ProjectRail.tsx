@@ -2,17 +2,22 @@ import { t, useLanguage } from "../../lib/i18n";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import layout from "../../styles/layout.module.css";
-import { BrandLogo } from "../../components/ui/BrandLogo";
-import { Icon } from "../../components/ui/Icon";
+import { Icon, type IconName } from "../../components/ui/Icon";
 
 const cx = scoped(base, layout);
 
 export type ProjectView = "home" | "tasks" | "usage" | "studio";
 
-/** The far-left rail switches the project surface without replacing navigation. */
+/**
+ * Project surface switcher. On desktop it sits inside the sidebar as labelled
+ * rows; on phones the same navigation becomes the floating bottom tab bar
+ * (with Settings as the fifth tab). Only one instance renders at a time.
+ */
 export function ProjectRail({
   active,
   pendingPermissions = 0,
+  variant = "sidebar",
+  compact = false,
   onHome,
   onTasks,
   onUsage,
@@ -21,6 +26,8 @@ export function ProjectRail({
 }: {
   active: ProjectView;
   pendingPermissions?: number;
+  variant?: "sidebar" | "tabbar";
+  compact?: boolean;
   onHome: () => void;
   onTasks: () => void;
   onUsage: () => void;
@@ -28,72 +35,59 @@ export function ProjectRail({
   onSettings: () => void;
 }) {
   useLanguage();
+  const items: {
+    view: ProjectView;
+    icon: IconName;
+    label: string;
+    short: string;
+    onClick: () => void;
+  }[] = [
+    { view: "home", icon: "home", label: t("项目首页", "Project home"), short: t("首页", "Home"), onClick: onHome },
+    { view: "tasks", icon: "tasks", label: t("任务清单", "Tasks"), short: t("任务", "Tasks"), onClick: onTasks },
+    { view: "usage", icon: "usage", label: t("Tokens 用量", "Token usage"), short: t("用量", "Usage"), onClick: onUsage },
+    { view: "studio", icon: "studio", label: t("猫猫研发室", "Cat Studio"), short: t("研发室", "Studio"), onClick: onStudio },
+  ];
+  const ordered =
+    variant === "tabbar"
+      ? [items[0], items[1], items[3], items[2]]
+      : items;
   return (
-    <aside
-      className={cx("project-rail")}
+    <nav
+      className={cx(variant === "tabbar" ? "tabbar" : "project-nav", compact && "compact")}
       aria-label={t("项目视图", "Project views")}
     >
-      <button
-        type="button"
-        className={cx("rail-brand")}
-        aria-label="Cocogem"
-        title="Cocogem"
-        onClick={onHome}
-      >
-        <BrandLogo size={26} />
-      </button>
-      <button
-        type="button"
-        className={cx("rail-button")}
-        aria-label={t("项目首页", "Project home")}
-        title={t("项目首页", "Project home")}
-        aria-current={active === "home" ? "page" : undefined}
-        onClick={onHome}
-      >
-        <Icon name="home" size={20} />
-      </button>
-      <button
-        type="button"
-        className={cx("rail-button")}
-        aria-label={t("任务清单", "Tasks")}
-        title={t("任务清单", "Tasks")}
-        aria-current={active === "tasks" ? "page" : undefined}
-        onClick={onTasks}
-      >
-        <Icon name="tasks" size={20} />
-      </button>
-      <button
-        type="button"
-        className={cx("rail-button")}
-        aria-label={t("Tokens 用量", "Token usage")}
-        title={t("Tokens 用量", "Token usage")}
-        aria-current={active === "usage" ? "page" : undefined}
-        onClick={onUsage}
-      >
-        <Icon name="usage" size={20} />
-      </button>
-      <button
-        type="button"
-        className={cx("rail-button")}
-        aria-label={t("猫猫研发室", "Cat Studio")}
-        title={t("猫猫研发室", "Cat Studio")}
-        aria-current={active === "studio" ? "page" : undefined}
-        onClick={onStudio}
-      >
-        <Icon name="studio" size={20} />
-        {pendingPermissions > 0 && (
-          <span className={cx("rail-badge-dot")} aria-hidden="true" />
-        )}
-      </button>
-      <button
-        type="button"
-        className={cx("rail-button rail-settings")}
-        aria-label={t("设置", "Settings")}
-        title={t("设置", "Settings")}
-        onClick={onSettings}
-      >
-        <Icon name="gear" size={20} />
-      </button>
-    </aside>
+      {ordered.map((item) => (
+        <button
+          key={item.view}
+          type="button"
+          className={cx(variant === "tabbar" ? "tab-item" : "nav-item")}
+          aria-label={item.label}
+          title={compact ? item.label : undefined}
+          aria-current={active === item.view ? "page" : undefined}
+          onClick={item.onClick}
+        >
+          <Icon name={item.icon} size={variant === "tabbar" ? 22 : 17} />
+          <span className={cx("nav-label")} aria-hidden="true">
+            {variant === "tabbar" ? item.short : item.label}
+          </span>
+          {item.view === "studio" && pendingPermissions > 0 && (
+            <span className={cx("rail-badge-dot")} aria-hidden="true" />
+          )}
+        </button>
+      ))}
+      {variant === "tabbar" && (
+        <button
+          type="button"
+          className={cx("tab-item")}
+          aria-label={t("设置", "Settings")}
+          onClick={onSettings}
+        >
+          <Icon name="gear" size={22} />
+          <span className={cx("nav-label")} aria-hidden="true">
+            {t("设置", "Settings")}
+          </span>
+        </button>
+      )}
+    </nav>
   );
 }

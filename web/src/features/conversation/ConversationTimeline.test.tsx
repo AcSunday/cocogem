@@ -266,8 +266,6 @@ function TimelineHarness() {
         onOpenSource={() => {}}
         onRetry={() => {}}
         onResume={() => {}}
-        permissionRequestFor={() => undefined}
-        onDecidePermission={async () => {}}
       />
       <PerspectiveDock
         perspective={perspective}

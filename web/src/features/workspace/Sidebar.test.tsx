@@ -137,7 +137,7 @@ it("shows accessible active and terminal run states without inventing completion
   const { rerender } = render(sidebar("a", [running]));
   expect(
     screen.getByRole("status", { name: "运行状态：执行中" }),
-  ).toHaveTextContent("");
+  ).toHaveTextContent("执行中");
   expect(screen.queryByRole("status", { name: "运行状态：已完成" })).toBeNull();
 
   rerender(

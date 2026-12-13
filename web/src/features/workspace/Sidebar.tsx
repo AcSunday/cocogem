@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import type { Thread, Workspace } from "../../api/client";
@@ -25,6 +26,8 @@ const cx = scoped(base, layout, panels, settings);
 export function Sidebar({
   open,
   close,
+  navigation,
+  compact = false,
   workspaces,
   workspaceID,
   workspace,
@@ -39,9 +42,14 @@ export function Sidebar({
   onDeleteThread,
   onCreateWorkspace,
   onEditWorkspace,
+  onSettings,
 }: {
   open: boolean;
   close: () => void;
+  /** Desktop project navigation rendered between the project switcher and search. */
+  navigation?: ReactNode;
+  /** Icon-only rail (Cat Studio keeps its stage full-bleed). */
+  compact?: boolean;
   workspaces: Workspace[];
   workspaceID: string;
   workspace?: Workspace;
@@ -56,6 +64,7 @@ export function Sidebar({
   onDeleteThread: (thread: Thread) => void;
   onCreateWorkspace: () => void;
   onEditWorkspace: () => void;
+  onSettings?: () => void;
 }) {
   useLanguage();
   const [filter, setFilter] = useState("");
@@ -107,23 +116,46 @@ export function Sidebar({
   };
   return (
     <aside
-      className={cx(`sidebar ${open ? "open" : ""}`)}
+      className={cx(`sidebar ${open ? "open" : ""} ${compact ? "compact" : ""}`)}
       aria-label={t("导航", "Navigation")}
     >
       <div className={cx("sidebar-head")}>
         <a
           className={cx("brand")}
           href="/"
+          aria-label="Cocogem"
+          title="Cocogem"
           onClick={(event) => {
             event.preventDefault();
             onHome();
           }}
         >
           <span className={cx("brand-mark")}>
-            <BrandLogo size={24} />
+            <BrandLogo size={20} />
           </span>
-          Cocogem
         </a>
+        {!compact && (
+          <div className={cx("sidebar-controls")}>
+            <Select
+              id="workspace-switch"
+              aria-label={t("切换工作空间", "Switch project")}
+              value={workspaceID}
+              onChange={(selected) => {
+                setFilter("");
+                onWorkspace(selected);
+              }}
+            >
+              {!workspaceID && (
+                <option value="">{t("选择工作空间", "Select project")}</option>
+              )}
+              {workspaces.map((ws) => (
+                <option key={ws.id} value={ws.id}>
+                  {ws.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
         <button
           className={cx("icon-button sidebar-close")}
           aria-label={t("关闭导航", "Close navigation")}
@@ -132,26 +164,8 @@ export function Sidebar({
           <Icon name="close" size={18} />
         </button>
       </div>
-      <div className={cx("sidebar-controls")}>
-        <Select
-          id="workspace-switch"
-          aria-label={t("切换工作空间", "Switch project")}
-          value={workspaceID}
-          onChange={(selected) => {
-            setFilter("");
-            onWorkspace(selected);
-          }}
-        >
-          {!workspaceID && (
-            <option value="">{t("选择工作空间", "Select project")}</option>
-          )}
-          {workspaces.map((ws) => (
-            <option key={ws.id} value={ws.id}>
-              {ws.name}
-            </option>
-          ))}
-        </Select>
-      </div>
+      {navigation}
+      {!compact && (
       <label className={cx("search")}>
         <Icon name="search" size={14} />
         <input
@@ -161,6 +175,9 @@ export function Sidebar({
           onChange={(event) => setFilter(event.target.value)}
         />
       </label>
+      )}
+      {!compact && (
+      <>
       <div className={cx("section-label")}>
         <span className={cx("section-label-title")}>
           {t("会话", "Conversations")}
@@ -228,13 +245,47 @@ export function Sidebar({
           </p>
         )}
       </nav>
+      </>
+      )}
       <div className={cx("sidebar-footer")}>
-        <button onClick={onCreateWorkspace}>
-          <Icon name="plus" size={14} /> {t("创建工作空间", "New project")}
-        </button>
-        <button disabled={!workspace} onClick={onEditWorkspace}>
-          <Icon name="edit" size={14} /> {t("编辑工作空间", "Edit project")}
-        </button>
+        {onSettings && (
+          <button
+            type="button"
+            className={cx("ghost small sidebar-settings")}
+            aria-label={t("设置", "Settings")}
+            title={t("设置", "Settings")}
+            onClick={onSettings}
+          >
+            <Icon name="gear" size={15} />
+            <span className={cx("nav-label")} aria-hidden="true">
+              {t("设置", "Settings")}
+            </span>
+          </button>
+        )}
+        {!compact && (
+          <>
+            <span className={cx("sidebar-footer-spacer")} />
+            <button
+              type="button"
+              className={cx("icon-button small")}
+              aria-label={t("创建工作空间", "New project")}
+              title={t("创建工作空间", "New project")}
+              onClick={onCreateWorkspace}
+            >
+              <Icon name="plus" size={15} />
+            </button>
+            <button
+              type="button"
+              className={cx("icon-button small")}
+              aria-label={t("编辑工作空间", "Edit project")}
+              title={t("编辑工作空间", "Edit project")}
+              disabled={!workspace}
+              onClick={onEditWorkspace}
+            >
+              <Icon name="edit" size={15} />
+            </button>
+          </>
+        )}
       </div>
       {timeTip && (
         <div
@@ -276,12 +327,15 @@ function ThreadStatus({ thread }: { thread: Thread }) {
     );
     return (
       <span
-        className={cx("thread-status failed")}
+        className={cx("thread-status approval")}
         role="status"
         aria-label={label}
         title={label}
       >
-        <Icon name="info" size={12} />
+        <Icon name="hand" size={12} />
+        <span aria-hidden="true">
+          {t(`需要你审批 ${thread.pending_permissions}`, `Approval ${thread.pending_permissions}`)}
+        </span>
       </span>
     );
   }
@@ -292,12 +346,15 @@ function ThreadStatus({ thread }: { thread: Thread }) {
     );
     return (
       <span
-        className={cx("thread-status failed")}
+        className={cx("thread-status question")}
         role="status"
         aria-label={label}
         title={label}
       >
-        <Icon name="info" size={12} />
+        <Icon name="hand" size={12} />
+        <span aria-hidden="true">
+          {t(`需要你回答 ${thread.open_questions}`, `Answer ${thread.open_questions}`)}
+        </span>
       </span>
     );
   }
@@ -307,12 +364,13 @@ function ThreadStatus({ thread }: { thread: Thread }) {
       const label = t("任务状态：已验收", "Task status: Accepted");
       return (
         <span
-          className={cx("thread-status succeeded")}
+          className={cx("thread-status accepted")}
           role="status"
           aria-label={label}
           title={label}
         >
-          <Icon name="check" size={12} />
+          <Icon name="checkCircle" size={12} />
+          <span aria-hidden="true">{t("已验收", "Accepted")}</span>
         </span>
       );
     }
@@ -321,10 +379,11 @@ function ThreadStatus({ thread }: { thread: Thread }) {
   const label = statusText[state.status] ?? state.status;
   const icon = statusIconName(state.status);
   const statusAria = t(`运行状态：${label}`, `Run status: ${label}`);
+  const quiet = !state.active && (state.status === "succeeded" || state.status === "completed");
   return (
     <span
       className={cx(
-        `thread-status ${state.status} ${state.active ? "active" : ""}`,
+        `thread-status ${quiet ? "done-quiet" : state.status} ${state.active ? "active" : ""}`,
       )}
       role="status"
       aria-label={statusAria}
@@ -335,6 +394,7 @@ function ThreadStatus({ thread }: { thread: Thread }) {
       ) : (
         icon && <Icon name={icon} size={12} />
       )}
+      <span aria-hidden="true">{label}</span>
     </span>
   );
 }

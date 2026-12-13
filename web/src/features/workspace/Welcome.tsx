@@ -1,4 +1,5 @@
-import type { Workspace } from "../../api/client";
+import type { Agent, Workspace } from "../../api/client";
+import { Avatar } from "../../components/ui/Avatar";
 import { isEnglish, t, useLanguage } from "../../lib/i18n";
 import { Icon } from "../../components/ui/Icon";
 import { scoped } from "../../styles/classes";
@@ -27,11 +28,14 @@ const samplesEn = [
 export function Welcome({
   workspace,
   members,
+  crew = [],
   onCreate,
   onPick,
 }: {
   workspace?: Workspace;
   members: number;
+  /** Up to five member portraits shown above the headline. */
+  crew?: Agent[];
   onCreate: () => void;
   onPick: (sample: string) => void;
 }) {
@@ -77,6 +81,18 @@ export function Welcome({
     );
   return (
     <div className={cx("welcome")}>
+      {crew.length > 0 && (
+        <div className={cx("welcome-crew")} aria-hidden="true">
+          {crew.slice(0, 5).map((agent) => (
+            <Avatar
+              key={agent.id}
+              name={agent.display_name}
+              avatar={agent.avatar}
+              executor={agent.executor}
+            />
+          ))}
+        </div>
+      )}
       <h1>{t("把问题交给一个团队。", "Hand your problem to a team.")}</h1>
       <p className={cx("intro")}>
         {t(

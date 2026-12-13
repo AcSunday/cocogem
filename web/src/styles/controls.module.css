@@ -391,11 +391,15 @@ small,
   color: var(--text-2);
 }
 .role-chip {
-  padding: 1px 7px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-3);
-  color: var(--text-2);
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--sunk);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 500;
   white-space: nowrap;
 }
 .live {

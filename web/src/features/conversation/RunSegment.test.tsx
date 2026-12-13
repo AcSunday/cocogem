@@ -968,7 +968,7 @@ it("shows awaiting authorization outside the run process disclosure", () => {
       ]}
     />,
   );
-  const layer = screen.getByLabelText("待处理授权");
+  const layer = screen.getByLabelText("等待授权的操作");
   expect(layer).toHaveTextContent("等待授权 · Bash（npm publish）");
   expect(
     within(layer).getByRole("button", { name: "本会话持续允许" }),
@@ -1030,7 +1030,7 @@ it("keeps pending authorization visible and operable after the process log is fo
   // The member log really is inside the folded region...
   expect(folded).toContainElement(screen.getByTestId("tool-activity"));
   // ...while the authorization layer and its action stay outside and usable.
-  const layer = screen.getByLabelText("待处理授权");
+  const layer = screen.getByLabelText("等待授权的操作");
   expect(folded).not.toContainElement(layer);
   expect(within(layer).getByRole("status")).toHaveTextContent("等待授权");
   const action = within(layer).getByRole("button", {
@@ -1067,7 +1067,7 @@ it("shows one host invocation from pending through success", async () => {
     />
   );
   const { rerender } = render(view(pendingEvents));
-  const pendingLayer = screen.getByLabelText("待处理授权");
+  const pendingLayer = screen.getByLabelText("等待授权的操作");
   expect(within(pendingLayer).getAllByRole("status")).toHaveLength(1);
   expect(pendingLayer).toHaveTextContent("等待授权");
   expect(
@@ -1086,7 +1086,7 @@ it("shows one host invocation from pending through success", async () => {
       }),
     ]),
   );
-  expect(screen.queryByLabelText("待处理授权")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("等待授权的操作")).not.toBeInTheDocument();
   const block = within(articles("执行的回复")[0]).getByTestId(
     "tool-activity",
   );
@@ -1128,7 +1128,7 @@ it("shows one native invocation when approval precedes the start", async () => {
   );
   const { rerender } = render(view(pendingEvents));
   expect(
-    within(screen.getByLabelText("待处理授权")).getAllByRole("status"),
+    within(screen.getByLabelText("等待授权的操作")).getAllByRole("status"),
   ).toHaveLength(1);
   expect(
     within(articles("原生执行的回复")[0]).getByTestId("tool-activity"),
@@ -1146,7 +1146,7 @@ it("shows one native invocation when approval precedes the start", async () => {
       }),
     ]),
   );
-  expect(screen.queryByLabelText("待处理授权")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("等待授权的操作")).not.toBeInTheDocument();
   const block = within(articles("原生执行的回复")[0]).getByTestId(
     "tool-activity",
   );

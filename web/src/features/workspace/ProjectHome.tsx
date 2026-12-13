@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   getWorkspaceOverview,
+  type Agent,
   type ProjectOverview,
   type Workspace,
 } from "../../api/client";
@@ -18,6 +19,7 @@ const cx = scoped(base, conversation, styles);
 export function ProjectHome({
   workspace,
   members,
+  crew,
   onCreate,
   onPick,
   onOpenTasks,
@@ -25,6 +27,7 @@ export function ProjectHome({
 }: {
   workspace: Workspace;
   members: number;
+  crew?: Agent[];
   onCreate: () => void;
   onPick: (sample: string) => void;
   onOpenTasks: () => void;
@@ -81,6 +84,7 @@ export function ProjectHome({
       <Welcome
         workspace={workspace}
         members={members}
+        crew={crew}
         onCreate={onCreate}
         onPick={onPick}
       />
@@ -90,7 +94,7 @@ export function ProjectHome({
           aria-label={t("项目摘要", "Project summary")}
         >
           <div className={cx("project-summary-main")}>
-            <span className={cx("eyebrow")}>{t("项目摘要", "Project summary")}</span>
+            <strong>{t("项目摘要", "Project summary")}</strong>
             <p>
               {workspace.description ||
                 t(
@@ -109,7 +113,8 @@ export function ProjectHome({
             <span>
               <strong>{completed}</strong> {t("已验收", "Accepted")}
             </span>
-            <button type="button" className={cx("small")} onClick={onEditWorkspace}>
+            <i className={cx("project-summary-sep")} aria-hidden="true" />
+            <button type="button" className={cx("ghost small")} onClick={onEditWorkspace}>
               {t("编辑项目", "Edit project")}
             </button>
             <button type="button" className={cx("small")} onClick={onOpenTasks}>

@@ -242,7 +242,7 @@ export function MessageCard({
           <strong>{user ? t("你", "You") : message.agent_name}</strong>
           {model && (
             <small className={cx("message-model")}>
-              {t(`（${model}）`, `(${model})`)}
+              {model}
             </small>
           )}
           {role && <span className={cx("role-chip")}>{roleLabel(role)}</span>}

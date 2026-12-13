@@ -52,7 +52,8 @@ it("shows the process while running and keeps a manual collapse after success", 
   const { rerender } = render(
     <RunDivider run={{ ...run, status: "running" }} {...props} />,
   );
-  const summary = screen.getByText(/^协作过程/, { selector: "summary" });
+  const summary = screen.getByTestId("run-process").querySelector("summary")!;
+  expect(summary).toHaveTextContent("协作过程");
   expect(summary.closest("details")).toHaveAttribute("open");
   expect(screen.getByRole("list", { name: "协作任务" })).toBeVisible();
   expect(screen.getByText("研究成员正在处理")).toBeVisible();
@@ -94,9 +95,8 @@ it("folds a delivered success once and lets the reader expand it again", async (
   const { rerender } = render(
     <RunDivider run={{ ...run, status: "running" }} {...props} />,
   );
-  const details = screen
-    .getByText(/^协作过程/, { selector: "summary" })
-    .closest("details")!;
+  const details = screen.getByTestId("run-process") as HTMLDetailsElement;
+  expect(details.querySelector("summary")).toHaveTextContent("协作过程");
   expect(details).toHaveAttribute("open");
   rerender(<RunDivider run={delivered} {...props} />);
   expect(details).not.toHaveAttribute("open");

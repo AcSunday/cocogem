@@ -9,7 +9,6 @@ import {
   type Source,
   type Step,
   type ThreadView,
-  type ToolPermissionRequest,
 } from "../../api/client";
 import type { ModalState } from "../../app/AppModals";
 import { outstandingStepFailures, type RunTurn } from "../../lib/retry";
@@ -25,10 +24,7 @@ import controls from "../../styles/controls.module.css";
 import layout from "../../styles/layout.module.css";
 import conversation from "../../styles/conversation.module.css";
 import panels from "../../styles/panels.module.css";
-import {
-  PermissionDecision,
-  type PermissionGrantScope,
-} from "../permissions/PermissionDecision";
+import { FOCUS_PERMISSION_EVENT } from "../permissions/PermissionQueue";
 import { ConversationTask } from "./ConversationTaskBar";
 import { RunSegment } from "./RunSegment";
 
@@ -65,8 +61,6 @@ export function ConversationTimeline({
   onOpenSource,
   onRetry,
   onResume,
-  permissionRequestFor,
-  onDecidePermission,
 }: {
   view?: ThreadView;
   runs: Run[];
@@ -98,12 +92,6 @@ export function ConversationTimeline({
   onOpenSource: (source: Source | string) => void;
   onRetry: (runID: string, stepID: string) => void;
   onResume: (runID: string) => void;
-  permissionRequestFor: (requestID: string) => ToolPermissionRequest | undefined;
-  onDecidePermission: (
-    requestID: string,
-    decision: "allow_once" | "allow_conversation" | "deny",
-    grantScope?: PermissionGrantScope,
-  ) => Promise<void>;
 }) {
   const visibleMessages = filterByPerspective(messages, perspective);
   const visibleArtifacts = filterByPerspective(artifacts, perspective);
@@ -255,14 +243,23 @@ export function ConversationTimeline({
               })
             }
             permissionSlot={(prompt) => (
-              <PermissionDecision
-                key={prompt.requestID || prompt.activityKey}
-                prompt={prompt}
-                request={permissionRequestFor(prompt.requestID)}
-                onDecide={(decision, grantScope) =>
-                  onDecidePermission(prompt.requestID, decision, grantScope)
+              <button
+                type="button"
+                className={cx("small permission-jump")}
+                aria-label={t(
+                  `去处理授权：${prompt.label}`,
+                  `Review approval: ${prompt.label}`,
+                )}
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent(FOCUS_PERMISSION_EVENT, {
+                      detail: prompt.requestID,
+                    }),
+                  )
                 }
-              />
+              >
+                {t("去处理", "Review")}
+              </button>
             )}
             onAdjustTaskBudget={(budgetTaskID, highlight) =>
               onSetModal({

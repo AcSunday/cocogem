@@ -85,7 +85,7 @@ export function PendingToolAuthorization({
   return (
     <section
       className={styles.pendingLayer}
-      aria-label={t("待处理授权", "Pending approvals")}
+      aria-label={t("等待授权的操作", "Operations awaiting approval")}
     >
       {entries.map(({ group, activity }) => {
         const memberName = memberDisplayName(group.memberID, agents);
@@ -97,7 +97,7 @@ export function PendingToolAuthorization({
             role="status"
             data-permission-request-id={prompt.requestID || undefined}
           >
-            <Icon name="info" size={14} />
+            <Icon name="hand" size={14} />
             <div className={styles.permissionBody}>
               <span className={styles.permissionTitle}>
                 {t("等待授权", "Awaiting approval")} · {activity.label}

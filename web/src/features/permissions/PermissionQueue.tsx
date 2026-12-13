@@ -7,6 +7,11 @@ import {
   type PermissionGrantScope,
 } from "./PermissionDecision";
 import styles from "../../styles/permission-decision.module.css";
+import { useEffect, useRef } from "react";
+import { Icon } from "../../components/ui/Icon";
+
+/** Dispatched by the timeline's "去处理" shortcut to focus the island. */
+export const FOCUS_PERMISSION_EVENT = "cocogem:focus-permission";
 
 const toolLabelsZh: Record<string, string> = {
   read_file: "读取文件",
@@ -85,6 +90,24 @@ export function PermissionQueue({
   onRestore: () => void;
 }) {
   useLanguage();
+  const island = useRef<HTMLElement>(null);
+  // "去处理" in the timeline brings the island back (if folded) and moves focus
+  // to its first decision, so there is exactly one place to decide.
+  useEffect(() => {
+    const focus = () => {
+      if (!visible) onRestore();
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          island.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          island.current
+            ?.querySelector<HTMLButtonElement>("button:not([disabled])[data-primary-decision]")
+            ?.focus({ preventScroll: true });
+        }),
+      );
+    };
+    window.addEventListener(FOCUS_PERMISSION_EVENT, focus);
+    return () => window.removeEventListener(FOCUS_PERMISSION_EVENT, focus);
+  }, [visible, onRestore]);
   // The active card is ONLY the explicit `visible` request. When every pending
   // request has been closed (view-only), the queue collapses to a reopen bar and
   // no request silently becomes active again.
@@ -113,11 +136,13 @@ export function PermissionQueue({
   const position = items.findIndex((item) => item.id === active.id) + 1;
   return (
     <section
+      ref={island}
       className={styles.queue}
       aria-label={t("待处理授权", "Pending approvals")}
     >
       <div className={styles.queueHead}>
-        <span>
+        <span className={styles.queueTag}>
+          <Icon name="hand" size={13} />
           {t("等待授权", "Awaiting approval")}
           {items.length > 1
             ? t(
@@ -126,6 +151,7 @@ export function PermissionQueue({
               )
             : ""}
         </span>
+        <span className={styles.queueSpacer} />
         <button
           type="button"
           className={styles.quiet}

@@ -1,52 +1,61 @@
 /*
  * In-reply chronological execution process (chain of thought + tool calls).
- * During execution the outer process expands to show thinking and collapsed
- * tool rows in exact sequence; once finished it collapses to a compact bar
- * above the final answer.
+ * Prism: one hairline card per member — a 36px summary head, then thinking,
+ * narration and tool rows separated by hairlines. A row awaiting approval is
+ * the only tinted row. Collapses to the head once the member finishes.
  */
 .activity {
-  margin: 0;
-  color: var(--text-2);
+  margin: 2px 0 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  color: var(--ink-2);
   font-size: 12.5px;
   line-height: 1.55;
+  overflow: hidden;
 }
 
 .head {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 26px;
+  min-height: 36px;
+  padding: 0 8px 0 4px;
 }
 .toggle {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  min-height: 26px;
+  min-height: 34px;
   margin: 0;
-  padding: 2px 6px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
+  box-shadow: none;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
-.toggle:hover {
-  background: var(--surface-2);
-  color: var(--text);
+.toggle:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ink);
+}
+.toggle:active:not(:disabled) {
+  transform: none;
 }
 .toggle:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 .chevron {
   flex: 0 0 auto;
-  color: var(--text-3);
+  color: var(--ink-3);
   transform: rotate(-90deg);
-  transition: transform 0.15s ease;
+  transition: transform var(--dur) var(--spring);
 }
 .toggle[aria-expanded="true"] .chevron {
   transform: none;
@@ -55,6 +64,7 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  color: var(--ink-2);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -62,18 +72,18 @@
 .duration,
 .exit {
   flex: 0 0 auto;
-  color: var(--text-3);
-  font-size: 11.5px;
+  color: var(--ink-3);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .list {
   display: grid;
-  gap: 6px;
-  margin: 4px 0 2px 6px;
-  padding: 2px 0 2px 12px;
-  border-left: 1px solid var(--border);
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
   list-style: none;
   /* Constrain the full expanded process list so a long step does not push
      outer conversation content far out of view. Inner scroll keeps thinking,
@@ -81,20 +91,42 @@
   max-height: min(60dvh, 480px);
   overflow-y: auto;
   overscroll-behavior: contain;
+  animation: list-in var(--dur-spring) var(--spring-soft);
+}
+@keyframes list-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
 }
 .item,
 .thinkingItem,
 .narrationItem {
   min-width: 0;
+  animation: row-in var(--dur-spring) var(--spring-soft) both;
+}
+.item + .item,
+.item + .thinkingItem,
+.item + .narrationItem,
+.thinkingItem + .item,
+.thinkingItem + .narrationItem,
+.narrationItem + .item,
+.narrationItem + .thinkingItem {
+  border-top: 1px solid var(--line);
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 /* Thinking step inside the chronological execution trace */
 .thinkingBlock {
   display: grid;
   gap: 3px;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--surface-2) 65%, transparent);
+  padding: 9px 12px;
+  background: transparent;
 }
 .thinkingHead {
   display: flex;
@@ -105,103 +137,129 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--text-3);
+  background: var(--ink-4);
   flex: 0 0 auto;
 }
 .thinkingBlock[data-running="true"] .thinkingDot {
-  background: var(--accent-text);
+  background: var(--info-solid);
   animation: thinkingPulse 1.4s ease-in-out infinite;
 }
 @keyframes thinkingPulse {
   0%,
   100% {
     opacity: 1;
+    transform: scale(1);
   }
   50% {
     opacity: 0.35;
+    transform: scale(0.8);
   }
 }
 .thinkingLabel {
-  color: var(--text-3);
-  font-size: 11.5px;
-  font-weight: 500;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+.thinkingBlock[data-running="true"] .thinkingLabel {
+  background: linear-gradient(90deg, var(--ink-3) 0%, var(--ink) 40%, var(--ink-3) 80%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 1.8s linear infinite;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
 }
 .thinkingBody {
   max-height: 260px;
   overflow: auto;
   overscroll-behavior: contain;
-  color: var(--text-2);
+  color: var(--ink-2);
   font-size: 12.5px;
   line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .thinkingStrong {
-  color: var(--text);
+  color: var(--ink);
   font-weight: 600;
 }
 .narrationBody {
-  color: var(--text-2);
+  padding: 9px 12px;
+  color: var(--ink-2);
   font-size: 12.5px;
-  line-height: 1.55;
+  line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* Individual tool call: collapsed single-line header by default */
+/* Individual tool call: collapsed single-line row by default */
 .toolStep {
   min-width: 0;
+  transition: background-color var(--dur) var(--ease-out);
+}
+.toolStep:has(.status-awaiting_permission) {
+  background: var(--warn-bg);
 }
 .toolToggle {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  min-height: 28px;
+  min-height: 34px;
   margin: 0;
-  padding: 4px 8px;
-  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--text-2);
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
-.toolToggle:hover {
-  border-color: var(--border-strong);
-  color: var(--text);
+.toolToggle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sunk) 70%, transparent);
+  color: var(--ink);
+}
+.toolToggle:active:not(:disabled) {
+  transform: none;
 }
 .toolToggle:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 .toolChevron {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  color: var(--text-3);
+  color: var(--ink-3);
   transform: rotate(-90deg);
-  transition: transform 0.15s ease;
+  transition: transform var(--dur) var(--spring);
 }
 .toolToggle[aria-expanded="true"] .toolChevron {
   transform: none;
 }
 .toolDetail {
-  margin-top: 4px;
-  padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+  margin: 0 12px 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--sunk);
+  animation: list-in var(--dur-spring) var(--spring-soft);
 }
 
 .itemName {
   flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
-  color: var(--text);
+  color: var(--ink);
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -215,38 +273,47 @@
 .status-canceled,
 .status-unknown {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
   font-size: 11.5px;
+  font-weight: 500;
   white-space: nowrap;
 }
 .status-succeeded {
-  color: var(--text-3);
+  color: var(--ok-fg);
 }
 .status-running,
 .status-queued {
-  color: var(--accent-text);
+  background: var(--info-bg);
+  color: var(--info-fg);
 }
 .status-awaiting_permission {
-  color: var(--warn-text);
+  background: var(--raise);
+  color: var(--warn-fg);
 }
 .status-failed,
 .status-denied {
-  color: var(--danger);
+  background: var(--bad-bg);
+  color: var(--bad-fg);
 }
 .status-canceled,
 .status-unknown {
-  color: var(--text-3);
+  color: var(--ink-3);
 }
 
 .hint {
   margin: 2px 0 0;
-  color: var(--text-3);
+  color: var(--ink-3);
   font-size: 12px;
 }
 .history {
   margin-left: 4px;
   height: 26px;
   min-height: 26px;
-  padding: 0 7px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -268,17 +335,14 @@
 .input,
 .output {
   max-height: 220px;
-  margin: 4px 0 0;
-  padding: 6px 8px;
+  margin: 6px 0 0;
+  padding: 8px 10px;
   overflow: auto;
   border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--text-2);
+  background: var(--raise);
+  color: var(--ink-2);
   font:
-    11.5px/1.6 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+    11.5px/1.6 var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -287,7 +351,7 @@
   margin-top: 0;
 }
 .input {
-  color: var(--text-3);
+  color: var(--ink-3);
 }
 .output:focus-visible {
   outline: 2px solid var(--focus);
@@ -297,7 +361,8 @@
 .toolRow {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  padding-right: 8px;
 }
 .toolRow .toolToggle {
   flex: 1;
@@ -307,78 +372,84 @@
   flex: 0 0 auto;
   height: 26px;
   min-height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
+  padding: 0 9px;
+  border: 1px solid var(--line-2);
   border-radius: var(--radius-sm);
-  background: var(--surface);
+  background: var(--raise);
   box-shadow: none;
   color: var(--accent-text);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
 }
-.toolAction:hover {
-  border-color: var(--accent);
+.toolAction:hover:not(:disabled) {
+  border-color: var(--accent-line);
   background: var(--accent-soft);
 }
 
-/* The pending layer is rendered outside every run/process disclosure. */
+/* The pending layer is rendered outside every run/process disclosure. The
+ * decision itself lives in the "需要你" island above the Composer; this row
+ * keeps the blocked call visible and jumps there. */
 .pendingLayer {
   display: grid;
   gap: 6px;
-  width: calc(100% - 46px);
-  margin: 4px 0 12px 46px;
+  width: calc(100% - 48px);
+  margin: 2px 0 12px 48px;
 }
 
 /* The blocked operation stays visible while the rest is collapsed. */
 .permission {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 2px 0 6px;
-  padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--warn-text) 32%, transparent);
-  border-radius: var(--radius-sm);
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
   background: var(--warn-bg);
-  color: var(--text);
+  color: var(--ink);
+  font-size: 12.5px;
+  animation: row-in var(--dur-spring) var(--spring-soft);
 }
 .permission > svg {
   flex: 0 0 auto;
-  margin-top: 2px;
-  color: var(--warn-text);
+  color: var(--warn-fg);
 }
 .permissionBody {
   display: grid;
   flex: 1;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
 }
 .permissionTitle {
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 .permissionDetail {
-  color: var(--text-2);
+  color: var(--ink-2);
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 .permissionHint {
   flex: 0 0 auto;
-  color: var(--text-3);
-  font-size: 11.5px;
+  color: var(--ink-3);
+  font-size: 12px;
 }
 
 .timeline {
   display: grid;
-  gap: 2px;
+  gap: 8px;
 }
 .group {
   min-width: 0;
 }
 .member {
   display: block;
-  color: var(--text-3);
-  font-size: 11.5px;
+  margin-bottom: 4px;
+  color: var(--ink-3);
+  font-size: 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -386,7 +457,8 @@
   .toolChevron {
     transition: none;
   }
-  .thinkingBlock[data-running="true"] .thinkingDot {
+  .thinkingBlock[data-running="true"] .thinkingDot,
+  .thinkingBlock[data-running="true"] .thinkingLabel {
     animation: none;
   }
 }

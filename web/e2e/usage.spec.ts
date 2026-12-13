@@ -49,13 +49,13 @@ test("far-left rail opens token usage dashboard, persists on reload, and clicks 
   });
 
   // Switch to Token Usage view via far-left rail button.
-  const rail = page.getByRole("complementary", { name: "项目视图" });
+  const rail = page.getByRole("navigation", { name: "项目视图" });
   const usageBtn = rail.getByRole("button", { name: "Tokens 用量" });
   await usageBtn.click();
 
   await expect(page).toHaveURL(/\?view=usage$/);
   await expect(usageBtn).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("navigation", { name: "会话列表" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "会话列表" })).toBeVisible();
 
   const dashboard = page.getByRole("region", { name: "Tokens 用量统计" });
   await expect(dashboard).toBeVisible();

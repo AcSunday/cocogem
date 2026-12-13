@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type SyntheticEvent } from "react";
+import { Fragment, useState, type ReactNode, type SyntheticEvent } from "react";
 import type {
   Artifact,
   Attempt,
@@ -23,6 +23,7 @@ import {
   runErrorText,
   runUsageSummary,
   runMethod,
+  statusTone,
 } from "../../lib/presentation";
 import { Avatar } from "../../components/ui/Avatar";
 import { Icon } from "../../components/ui/Icon";
@@ -141,9 +142,10 @@ export function RunDivider({
           </span>
         )}
         <span
-          className={cx(`status ${run.status}`)}
+          className={cx(`tag tag-sq tone-${statusTone(run.status)} status ${run.status}`)}
           {...(latest ? { "data-testid": "run-status" } : {})}
         >
+          {!terminal(run.status) && <span className={cx("tag-dot live-dot")} aria-hidden="true" />}
           {statusText[run.status]}
         </span>
         {duration && (
@@ -202,6 +204,15 @@ export function RunDivider({
               </span>
             );
           })}
+        {steps?.some((step) => step.status === "running") && (
+          <span className={cx("current-members")}>
+            {steps
+              .filter((step) => step.status === "running")
+              .map((step) => step.agent_name)
+              .join(t("、", ", "))}
+            {t("正在处理", " working")}
+          </span>
+        )}
         <span className={cx("run-actions")}>
           <button
             type="button"
@@ -237,19 +248,9 @@ export function RunDivider({
               `relay-strip ${!terminal(run.status) ? "live" : ""}`,
             )}
           >
-            <Icon name="chevron" size={12} />
-            {open || !foldable
-              ? t("协作过程", "Collaboration process")
-              : t("协作已完成", "Collaboration complete")}
-            <span>
-              {t(
-                ` · ${processCount} 条过程`,
-                ` · ${processCount} step${processCount === 1 ? "" : "s"}`,
-              )}
-            </span>
-            {steps && steps.length > 0 && (
+            {steps && steps.length > 0 ? (
               <span className={cx("relay-nodes")}>
-                {steps.slice(0, 5).map((step, stepIndex) => {
+                {steps.slice(0, 5).map((step, stepIndex, shown) => {
                   const agent = run.agents?.find(
                     (item) => item.id === step.agent_id,
                   );
@@ -260,16 +261,26 @@ export function RunDivider({
                       ? "running"
                       : step.status === "failed"
                         ? "failed"
-                        : "";
+                        : step.status === "completed"
+                          ? "done"
+                          : "waiting";
+                  const previous = shown[stepIndex - 1];
+                  const link =
+                    previous?.status === "completed"
+                      ? step.status === "running"
+                        ? "flow"
+                        : "done"
+                      : "";
+                  const sub = [
+                    step.role ? roleLabel(step.role) : "",
+                    statusText[step.status] ?? "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
                   return (
-                    <span
-                      key={step.id}
-                      style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-                    >
+                    <Fragment key={step.id}>
                       {stepIndex > 0 && (
-                        <span className={cx("relay-arrow")} aria-hidden="true">
-                          →
-                        </span>
+                        <span className={cx(`relay-link ${link}`)} aria-hidden="true" />
                       )}
                       <span className={cx(`relay-node ${stepState}`)}>
                         <Avatar
@@ -278,36 +289,33 @@ export function RunDivider({
                           executor={agent?.executor}
                           small
                         />
-                        <span>{stepName}</span>
-                        {step.role && (
-                          <span className={cx("muted")}>
-                            · {roleLabel(step.role)}
-                          </span>
-                        )}
+                        <span className={cx("relay-text")}>
+                          <span className={cx("relay-name")}>{stepName}</span>
+                          {sub && <span className={cx("relay-sub")}>{sub}</span>}
+                        </span>
                         {step.status === "completed" && (
-                          <Icon name="check" size={12} />
+                          <Icon name="checkCircle" size={14} />
                         )}
                       </span>
-                    </span>
+                    </Fragment>
                   );
                 })}
               </span>
+            ) : (
+              <span className={cx("relay-nodes")} />
             )}
-            <span className={cx("relay-meta")}>
-              {!terminal(run.status) && (
-                <span className={cx("relay-live-dot")} aria-hidden="true" />
-              )}
-              {duration && <span>{duration}</span>}
-            </span>
-            {steps?.some((step) => step.status === "running") && (
-              <span className={cx("current-members")}>
-                {steps
-                  .filter((step) => step.status === "running")
-                  .map((step) => step.agent_name)
-                  .join(t("、", ", "))}
-                {t("正在处理", " working")}
+            <span className={cx("relay-toggle")}>
+              {open || !foldable
+                ? t("协作过程", "Collaboration process")
+                : t("协作已完成", "Collaboration complete")}
+              <span>
+                {t(
+                  ` · ${processCount} 条过程`,
+                  ` · ${processCount} step${processCount === 1 ? "" : "s"}`,
+                )}
               </span>
-            )}
+              <Icon name="chevron" size={12} />
+            </span>
           </summary>
           {steps && steps.length > 0 && (
             <CollaborationTasks

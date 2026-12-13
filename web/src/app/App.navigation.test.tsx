@@ -33,7 +33,9 @@ it("keeps conversations under home when switching from the task list or browser 
   await user.click(tasks);
   expect(await screen.findByRole("heading", { name: "任务清单" })).toBeVisible();
   expect(tasks).toHaveAttribute("aria-current", "page");
-  expect(screen.queryByRole("navigation", { name: "会话列表" })).not.toBeInTheDocument();
+  // The unified sidebar keeps conversations in place on global surfaces, so
+  // switching views never shifts the layout; only workspace chrome hides.
+  expect(screen.getByRole("navigation", { name: "会话列表" })).toBeVisible();
   expect(screen.queryByRole("button", { name: /^成员 / })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "打开协作面板" })).not.toBeInTheDocument();
   history.replaceState({}, "", "/w/ws/t/thread");

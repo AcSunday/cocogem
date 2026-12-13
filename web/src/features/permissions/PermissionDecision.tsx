@@ -389,6 +389,7 @@ export function PermissionDecision({
           <button
             type="button"
             className={styles.primary}
+            data-primary-decision=""
             disabled={!!busy}
             onClick={() => void decide("allow_once")}
           >

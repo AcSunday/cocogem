@@ -758,6 +758,41 @@ export function runUsageSummary(run: Run, attempts: Attempt[]) {
 }
 
 /** The terminal status glyph shared by the session list and run footer. */
+/**
+ * The single status → semantic tone table. Every surface (run head, steps,
+ * tools, tasks, usage) colours a status through this, so one state never wears
+ * two colours: info = in flight, ok = done, warn = needs you / interrupted,
+ * bad = failed, rev = awaiting review/confirmation, mute = quiet terminal.
+ */
+export type Tone = "info" | "ok" | "warn" | "bad" | "rev" | "mute";
+export function statusTone(status: string | undefined): Tone {
+  switch (status) {
+    case "queued":
+    case "running":
+    case "canceling":
+    case "processing":
+    case "pending":
+      return "info";
+    case "succeeded":
+    case "completed":
+    case "verified":
+    case "configured":
+      return "ok";
+    case "awaiting_permission":
+    case "interrupted":
+    case "uncertain":
+    case "blocked":
+      return "warn";
+    case "failed":
+    case "denied":
+    case "error":
+      return "bad";
+    case "yielded":
+      return "rev";
+  }
+  return "mute";
+}
+
 export function statusIconName(status: string) {
   switch (status) {
     case "succeeded":

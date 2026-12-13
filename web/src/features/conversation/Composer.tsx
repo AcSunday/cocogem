@@ -346,7 +346,12 @@ export function Composer({
         <div
           className={cx("composer-notice")}
           role={error || modeError ? "alert" : "status"}
+          data-tone={!error && !modeError && failedNotice ? "warn" : undefined}
         >
+          <Icon
+            name={error || modeError ? "alert" : failedNotice ? "alert" : "info"}
+            size={15}
+          />
           <span className={cx("composer-notice-body")}>
             {notice}
             {failedNotice &&

@@ -23,9 +23,9 @@ test("tasks create conversations, chat promotes in place and navigation stays co
   await page.request.post(`${baseURL}/api/v1/tasks/${paused.task.id}/actions`, { headers, data: { action: "pause", request_id: crypto.randomUUID() } });
   await page.goto(`${baseURL}/w/${workspace.id}?view=tasks`);
   await expect(page.getByRole("heading", { name: "任务清单", exact: true })).toBeVisible();
-  const rail = page.getByRole("complementary", { name: "项目视图" });
+  const rail = page.getByRole("navigation", { name: "项目视图" });
   await expect(rail.getByRole("button", { name: "任务清单" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("navigation", { name: "会话列表" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "会话列表" })).toBeVisible();
   await page.getByRole("button", { name: /新建任务/ }).click();
   await page.getByLabel("任务标题", { exact: true }).fill("改造任务工作区");
   await page.getByLabel("目标与交付要求").fill("整理任务驱动会话的交互方案，交付可以核对的设计记录。");
@@ -51,7 +51,7 @@ test("tasks create conversations, chat promotes in place and navigation stays co
   await page.getByRole("button", { name: "清单", exact: true }).click();
   await mkdir("/tmp/cocogem-task-redesign", { recursive: true });
   await page.screenshot({ path: "/tmp/cocogem-task-redesign/task-board.png", fullPage: true });
-  await page.getByRole("button", { name: /改造任务工作区/ }).click();
+  await page.getByTestId("conversation-timeline").getByRole("button", { name: /改造任务工作区/ }).click();
   await expect(page.getByRole("heading", { name: "改造任务工作区", exact: true })).toBeVisible();
   await page.screenshot({ path: "/tmp/cocogem-task-redesign/task-detail.png", fullPage: true });
   // P7: acceptance is a dedicated dialog reached from the "去验收" action, not

@@ -53,6 +53,7 @@ import { Icon } from "../components/ui/Icon";
 import { QuestionPromptCard } from "../features/conversation/QuestionPromptCard";
 import { ProjectHome } from "../features/workspace/ProjectHome";
 import { ProjectRail, type ProjectView } from "../features/workspace/ProjectRail";
+import { PHONE_QUERY, useMedia } from "../lib/media";
 import { WorkspaceTopbar } from "../features/workspace/WorkspaceTopbar";
 import { StudioPage } from "../features/studio/StudioPage";
 import { TaskBoardPage } from "../features/tasks/TaskBoardPage";
@@ -293,6 +294,7 @@ function WorkspaceApp({
   const [pendingRequest, setPendingRequest] = useState(false);
   const [steeringReceipt, setSteeringReceipt] = useState("");
   const [navOpen, setNavOpen] = useState(false);
+  const phone = useMedia(PHONE_QUERY);
   const [panelOpen, setPanelOpen] = useState(false);
   // Live streaming waits until the current run's recent window is seeded.
   const [seededRunID, setSeededRunID] = useState("");
@@ -390,10 +392,6 @@ function WorkspaceApp({
   // Pending tool authorizations are read from the server, never inferred from
   // the bounded live event window (a refresh must still find the blocked call).
   const permissions = usePermissionRequests(threadID, currentRun);
-  const permissionRequestFor = (requestID: string) =>
-    permissions.items.find(
-      (item) => item.id === requestID || item.request_id === requestID,
-    );
   const decidePermission = useCallback(
     async (
       requestID: string,
@@ -1262,8 +1260,22 @@ function WorkspaceApp({
   const hideWorkspaceSidebar =
     !!taskID || (!threadID && projectView !== "home");
   const studioView = !taskID && !threadID && projectView === "studio";
+  const projectNav = (
+      <ProjectRail
+        active={threadID ? "home" : taskID ? "tasks" : projectView}
+        pendingPermissions={permissions.pending.length}
+        variant={phone ? "tabbar" : "sidebar"}
+        compact={!phone && studioView}
+        onHome={() => navigate(workspaceID, "", true, "", "home")}
+        onTasks={() => navigate(workspaceID, "", true, "", "tasks")}
+        onUsage={() => navigate(workspaceID, "", true, "", "usage")}
+        onStudio={() => navigate(workspaceID, "", true, "", "studio")}
+        onSettings={() => setModal({ kind: "settings" })}
+      />
+  );
   return (
-    <div className={cx("app-shell")}>
+    <div className={cx("app-shell")} data-surface={studioView ? "studio" : hideWorkspaceSidebar ? "global" : "workspace"}
+      data-tabbar={phone && !threadID ? "true" : undefined}>
       <a
         className={cx("skip-link")}
         href={studioView ? "#studio-command" : hideWorkspaceSidebar ? "#workspace-content" : "#composer-input"}
@@ -1272,19 +1284,12 @@ function WorkspaceApp({
           ? t("跳到主要内容", "Skip to main content")
           : t("跳到输入框", "Skip to composer")}
       </a>
-      <ProjectRail
-        active={threadID ? "home" : taskID ? "tasks" : projectView}
-        pendingPermissions={permissions.pending.length}
-        onHome={() => navigate(workspaceID, "", true, "", "home")}
-        onTasks={() => navigate(workspaceID, "", true, "", "tasks")}
-        onUsage={() => navigate(workspaceID, "", true, "", "usage")}
-        onStudio={() => navigate(workspaceID, "", true, "", "studio")}
-        onSettings={() => setModal({ kind: "settings" })}
-      />
-      {!hideWorkspaceSidebar && (
-        <Sidebar
+      <Sidebar
           open={navOpen}
           close={() => setNavOpen(false)}
+          navigation={phone ? undefined : projectNav}
+          compact={!phone && studioView}
+          onSettings={() => setModal({ kind: "settings" })}
           workspaces={workspaces}
           workspaceID={workspaceID}
           workspace={workspace}
@@ -1300,7 +1305,7 @@ function WorkspaceApp({
           onCreateWorkspace={() => setModal({ kind: "workspace" })}
           onEditWorkspace={() => setModal({ kind: "edit-workspace" })}
         />
-      )}
+      {phone && !threadID && projectNav}
       <div
         className={cx(`backdrop ${navOpen || panelOpen ? "open" : ""}`)}
         aria-hidden="true"
@@ -1354,7 +1359,12 @@ function WorkspaceApp({
           </div>
         )}
         <div className={cx("workspace-columns")}>
-          <main className={cx("conversation")} id="workspace-content" tabIndex={-1}>
+          <main
+            className={cx("conversation")}
+            id="workspace-content"
+            tabIndex={-1}
+            data-view={!taskID && !threadID && projectView === "home" ? "home" : undefined}
+          >
             <div
               className={cx("timeline-wrap")}
               data-has-dock={!taskID && threadID && view?.thread ? "true" : undefined}
@@ -1419,6 +1429,7 @@ function WorkspaceApp({
                     <ProjectHome
                       workspace={workspace}
                       members={available.length}
+                      crew={available}
                       onCreate={() => setModal({ kind: "workspace" })}
                       onPick={(sample) => {
                         updateDraft(sample);
@@ -1480,8 +1491,6 @@ function WorkspaceApp({
                   onOpenSource={openSource}
                   onRetry={(runID, stepID) => void retry(runID, stepID)}
                   onResume={(runID) => void resume(runID)}
-                  permissionRequestFor={permissionRequestFor}
-                  onDecidePermission={decidePermission}
                 />
               </div>
               {newMessages && (

@@ -103,7 +103,7 @@ it("shows the model recorded by the message's own attempt", () => {
     />,
   );
   expect(screen.getByText("研究成员")).toBeVisible();
-  expect(screen.getByText("（resolved）")).toBeVisible();
+  expect(screen.getByText("resolved")).toBeVisible();
   rerender(
     <MessageCard
       message={message({
@@ -112,7 +112,7 @@ it("shows the model recorded by the message's own attempt", () => {
       })}
     />,
   );
-  expect(screen.getByText("（legacy-requested）")).toBeVisible();
+  expect(screen.getByText("legacy-requested")).toBeVisible();
 });
 
 it("labels default and unresolved models without claiming a resolved model", () => {
@@ -121,13 +121,13 @@ it("labels default and unresolved models without claiming a resolved model", () 
       message={message({ model: "default", resolved_model: "cli-default" })}
     />,
   );
-  expect(screen.getByText("（CLI 默认模型）")).toBeVisible();
+  expect(screen.getByText("CLI 默认模型")).toBeVisible();
   rerender(
     <MessageCard
       message={message({ model: "default", resolved_model: undefined })}
     />,
   );
-  expect(screen.getByText("（CLI 默认模型）")).toBeVisible();
+  expect(screen.getByText("CLI 默认模型")).toBeVisible();
 });
 
 it("never shows a model for the user's own message", () => {
@@ -142,8 +142,8 @@ it("never shows a model for the user's own message", () => {
     />,
   );
   expect(screen.getByText("你")).toBeVisible();
-  expect(screen.queryByText("（resolved）")).not.toBeInTheDocument();
-  expect(screen.queryByText("（CLI 默认模型）")).not.toBeInTheDocument();
+  expect(screen.queryByText("resolved")).not.toBeInTheDocument();
+  expect(screen.queryByText("CLI 默认模型")).not.toBeInTheDocument();
 });
 
 it("replaces the current page while walking the full text, then keeps its state across rerenders", async () => {

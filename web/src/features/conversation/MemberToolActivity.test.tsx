@@ -294,7 +294,7 @@ it("renders pending authorization in its own layer with explicit actions", () =>
       <ToolActivityBlock group={group} />
     </>,
   );
-  const layer = screen.getByLabelText("待处理授权");
+  const layer = screen.getByLabelText("等待授权的操作");
   const notice = within(layer).getByRole("status");
   expect(notice).toHaveTextContent("等待授权 · Bash（npm publish）");
   expect(notice).toHaveTextContent("成员 研究成员");
@@ -427,7 +427,7 @@ it("merges the awaiting update into the one executed activity", async () => {
       <ToolActivityBlock group={group} />
     </>,
   );
-  expect(screen.queryByLabelText("待处理授权")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("等待授权的操作")).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "允许" }),
   ).not.toBeInTheDocument();

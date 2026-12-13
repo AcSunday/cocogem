@@ -479,7 +479,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await page.reload();
   await expect(page.locator("html")).toHaveCSS(
     "background-color",
-    "rgb(12, 14, 18)",
+    "rgb(16, 19, 25)",
   );
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const persistedSettings = page.getByRole("dialog", { name: "设置" });
@@ -492,12 +492,12 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await page.emulateMedia({ colorScheme: "light" });
   await expect(page.locator("html")).toHaveCSS(
     "background-color",
-    "rgb(247, 248, 250)",
+    "rgb(255, 255, 255)",
   );
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator("html")).toHaveCSS(
     "background-color",
-    "rgb(12, 14, 18)",
+    "rgb(16, 19, 25)",
   );
 
   // A conversation keeps exactly the members the user selected.

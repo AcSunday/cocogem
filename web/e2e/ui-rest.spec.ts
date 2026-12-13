@@ -141,8 +141,10 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   const placeholderOpacity = () => search.evaluate(
     (element) => getComputedStyle(element, "::placeholder").opacity,
   );
-  const surface2 = await themeColor(page, "--surface-2");
+  const raised = await themeColor(page, "--raise");
   const border = await themeColor(page, "--border");
+  const borderStrong = await themeColor(page, "--border-strong");
+  const focusRing = await themeColor(page, "--accent-line");
   const transparent = "rgba(0, 0, 0, 0)";
 
   // The project switch and search stay quiet until hover or keyboard focus;
@@ -151,10 +153,12 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await expect(newThread).toBeEnabled();
   await page.mouse.move(1, 1);
   await expect.poll(placeholderOpacity).toBe("1");
-  for (const control of [workspaceSwitch, searchField]) {
-    await expect(control).toHaveCSS("background-color", transparent);
-    await expect(control).toHaveCSS("border-top-color", transparent);
-  }
+  // The project switch stays quiet until hover; the search field is a
+  // raised Prism input so it reads as the primary sidebar filter.
+  await expect(workspaceSwitch).toHaveCSS("background-color", transparent);
+  await expect(workspaceSwitch).toHaveCSS("border-top-color", transparent);
+  await expect(searchField).toHaveCSS("background-color", raised);
+  await expect(searchField).toHaveCSS("border-top-color", border);
   await expect(sidebar.getByText("切换工作空间", { exact: true })).toHaveCount(
     0,
   );
@@ -177,13 +181,13 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await page.screenshot({ path: `${SHOTS}/final-sidebar-desktop.png` });
 
   await workspaceSwitch.hover();
-  await expect(workspaceSwitch).toHaveCSS("background-color", surface2);
+  await expect(workspaceSwitch).toHaveCSS("background-color", raised);
   await expect(workspaceSwitch).toHaveCSS("border-top-color", transparent);
   await searchField.hover();
-  await expect(searchField).toHaveCSS("background-color", surface2);
-  await expect(searchField).toHaveCSS("border-top-color", border);
+  await expect(searchField).toHaveCSS("background-color", raised);
+  await expect(searchField).toHaveCSS("border-top-color", borderStrong);
   await newThread.hover();
-  await expect(newThread).toHaveCSS("background-color", surface2);
+  await expect(newThread).toHaveCSS("background-color", raised);
   await expect(newThread).toHaveCSS("border-top-color", transparent);
 
   // Keyboard focus must show the same feedback with the pointer far away.
@@ -191,16 +195,16 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await sidebar.locator("a").first().focus();
   await page.keyboard.press("Tab");
   await expect(workspaceSwitch).toBeFocused();
-  await expect(workspaceSwitch).toHaveCSS("background-color", surface2);
+  await expect(workspaceSwitch).toHaveCSS("background-color", raised);
   await expect(workspaceSwitch).toHaveCSS("border-top-color", transparent);
   await page.keyboard.press("Tab");
   await expect(search).toBeFocused();
-  await expect(searchField).toHaveCSS("background-color", surface2);
-  await expect(searchField).toHaveCSS("border-top-color", border);
+  await expect(searchField).toHaveCSS("background-color", raised);
+  await expect(searchField).toHaveCSS("border-top-color", focusRing);
   await expect.poll(placeholderOpacity).toBe("0");
   await page.keyboard.press("Tab");
   await expect(newThread).toBeFocused();
-  await expect(newThread).toHaveCSS("background-color", surface2);
+  await expect(newThread).toHaveCSS("background-color", raised);
   await expect(newThread).toHaveCSS("border-top-color", transparent);
   await expect.poll(placeholderOpacity).toBe("1");
   await search.fill("不存在的会话标题");
@@ -323,10 +327,14 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
 
   // Dark keeps the same quiet idle controls; capture the final sidebar too.
   await page.mouse.move(1, 1);
-  for (const control of [workspaceSwitch, newThread, searchField]) {
+  for (const control of [workspaceSwitch, newThread]) {
     await expect(control).toHaveCSS("background-color", transparent);
     await expect(control).toHaveCSS("border-top-color", transparent);
   }
+  await expect(searchField).toHaveCSS(
+    "border-top-color",
+    await themeColor(page, "--border"),
+  );
   await page.screenshot({
     path: `${SHOTS}/final-sidebar-desktop-dark.png`,
     animations: "disabled",
