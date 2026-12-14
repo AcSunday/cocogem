@@ -302,6 +302,25 @@ it("does not steal focus back from another control after a completion", async ()
   expect(input.selectionStart).toBe(9);
 });
 
+it("sends a literal @ on Enter until a member is chosen", async () => {
+  const send = vi.fn();
+  render(<Example onSend={send} />);
+  const user = userEvent.setup();
+  const input = screen.getByLabelText("输入问题");
+  await user.type(input, "@");
+  expect(screen.getByRole("option")).toHaveAttribute("aria-selected", "false");
+  expect(input).not.toHaveAttribute("aria-activedescendant");
+  await user.keyboard("{Enter}");
+  expect(send).toHaveBeenCalledOnce();
+  expect(input).toHaveValue("@");
+
+  await user.clear(input);
+  await user.type(input, "请 @");
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(input).toHaveValue("请 @ragdoll ");
+  expect(send).toHaveBeenCalledOnce();
+});
+
 it("completes an @ mention before sending and lets Shift+Enter keep a newline", async () => {
   const send = vi.fn();
   render(<Example onSend={send} />);

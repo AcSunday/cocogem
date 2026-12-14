@@ -88,9 +88,19 @@ function entriesFor(members: MentionMember[]) {
 
 function matcherFor(entries: Entry[]) {
   if (!entries.length) return undefined;
-  const names = entries.map((entry) => escapeRegExp(entry.name)).join("|");
+  // Match the same token boundaries as admission. Only a canonical handle
+  // can run directly into a Chinese instruction.
+  const names = entries
+    .map(({ agent, name }) => {
+      const end =
+        name === agent.handle
+          ? String.raw`(?=\p{Script=Han}|[^\p{L}]|$)`
+          : String.raw`(?!\p{L})`;
+      return escapeRegExp(name) + end;
+    })
+    .join("|");
   return new RegExp(
-    `(^|[^\\p{L}\\p{N}_.%+\\-@])@(${names})(?![A-Za-z0-9_\\-]|\\.[A-Za-z])`,
+    String.raw`(^|[\s\p{Script=Han}，。！？：；、（(,;:!?])@(${names})(?![\p{N}\p{M}_/@\\-]|\.[\p{L}\p{N}])`,
     "giu",
   );
 }

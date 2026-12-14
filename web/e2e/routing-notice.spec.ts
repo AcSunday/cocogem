@@ -31,10 +31,17 @@ test("explicit recipients dispatch deterministically and notices open above the 
   const orange = members.find(
     (member: { handle: string }) => member.handle === "orange",
   );
+  const coordinator = members.find(
+    (member: { handle: string }) => member.handle !== "orange",
+  );
   const thread = await (
     await page.request.post(`${baseURL}/api/v1/workspaces/${workspace.id}/threads`, {
       headers,
-      data: { title: "文档比较", agent_ids: [orange.id], coordinator_id: orange.id },
+      data: {
+        title: "文档比较",
+        agent_ids: [orange.id, coordinator.id],
+        coordinator_id: coordinator.id,
+      },
     })
   ).json();
   await page.goto(`${baseURL}/w/${workspace.id}/t/${thread.id}`);
@@ -65,6 +72,24 @@ test("explicit recipients dispatch deterministically and notices open above the 
   expect(view.run.input.targets).toEqual([orange.id]);
   expect(view.steps).toHaveLength(1);
   expect(view.steps[0]).toMatchObject({ agent_id: orange.id, role: "responder" });
+
+  for (const message of ["@", "请解释 @某个成员的方式去做"]) {
+    await input.fill(message);
+    const submitted = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/threads/${thread.id}/runs`) &&
+        response.request().method() === "POST",
+    );
+    await input.press("Enter");
+    const response = await submitted;
+    expect(response.status()).toBe(202);
+    expect((await response.json()).input).toMatchObject({
+      message,
+      targets: [coordinator.id],
+    });
+    await expect(input).toHaveValue("");
+    await expect(page.getByTestId("run-status")).toHaveText("已完成");
+  }
 
   for (const { width, height, appearance } of [
     { width: 1280, height: 900, appearance: "light" },

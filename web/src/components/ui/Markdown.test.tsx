@@ -84,6 +84,18 @@ it("highlights only known member mentions and keeps code, links and emails intac
   expect(screen.getByText("ragdoll@example.com")).toBeVisible();
 });
 
+it("leaves paths, packages and longer words plain beside a real mention", () => {
+  const { container } = render(
+    <Markdown
+      members={members}
+      text="请@ragdoll确认 /tmp/@ragdoll 和 @ragdoll/tools，解释 @布布的方式"
+    />,
+  );
+  const mentions = [...container.querySelectorAll('span[tabindex="0"]')];
+  expect(mentions.map((node) => node.textContent)).toEqual(["@ragdoll"]);
+  expect(container).toHaveTextContent("请@ragdoll确认");
+});
+
 it("reveals the real member avatar, name, handle and role on hover or focus", () => {
   render(<Markdown members={members} text="请 @ragdoll 复核" />);
   const mention = screen.getByText("@ragdoll");

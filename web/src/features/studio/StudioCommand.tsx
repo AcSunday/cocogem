@@ -2,7 +2,12 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { StudioAgentActivity } from "../../api/client";
 import { t } from "../../lib/i18n";
-import { applyMention, mentionAt, mentionMatches } from "../../lib/mention";
+import {
+  applyMention,
+  mentionAt,
+  mentionMatches,
+  useMentionMenu,
+} from "../../lib/mention";
 import { useAnchoredOverlay } from "../../lib/overlay";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
@@ -28,7 +33,6 @@ export function StudioCommand({
 }) {
   const [draft, setDraft] = useState("");
   const [caret, setCaret] = useState(0);
-  const [selected, setSelected] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const [focused, setFocused] = useState(false);
   const composing = useRef(false);
@@ -37,7 +41,8 @@ export function StudioCommand({
   const optionID = useId();
   const mention = !dismissed && focused ? mentionAt(draft, caret) : null;
   const matches = mention ? mentionMatches(agents, mention.query) : [];
-  const highlight = Math.min(selected, matches.length - 1);
+  const menu = useMentionMenu(mention?.query, matches.length);
+  const highlight = menu.index;
   const pendingSelection = useRef<{ text: string; caret: number } | undefined>(
     undefined,
   );
@@ -128,7 +133,7 @@ export function StudioCommand({
             pendingSelection.current = undefined;
             setDraft(event.target.value);
             setCaret(event.target.selectionStart);
-            setSelected(0);
+            menu.reset();
             setDismissed(false);
           }}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
@@ -145,25 +150,13 @@ export function StudioCommand({
               event.keyCode === 229
             )
               return;
-            if (
-              matches.length &&
-              (event.key === "ArrowDown" || event.key === "ArrowUp")
-            ) {
-              event.preventDefault();
-              const delta = event.key === "ArrowDown" ? 1 : -1;
-              setSelected(
-                (highlight + delta + matches.length) % matches.length,
-              );
-            } else if (matches.length && event.key === "Escape") {
+            if (menu.handleKey(event, (i) => pick(matches[i]))) return;
+            if (matches.length && event.key === "Escape") {
               event.preventDefault();
               setDismissed(true);
-            } else if (
-              !event.shiftKey &&
-              (event.key === "Enter" || (matches.length && event.key === "Tab"))
-            ) {
+            } else if (!event.shiftKey && event.key === "Enter") {
               event.preventDefault();
-              if (matches.length) pick(matches[highlight]);
-              else if (canSend && !event.repeat)
+              if (canSend && !event.repeat)
                 event.currentTarget.form?.requestSubmit();
             }
           }}

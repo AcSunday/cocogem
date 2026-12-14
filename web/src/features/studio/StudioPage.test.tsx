@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CAT_PRESETS } from "../../lib/cats";
 import { StudioPage } from "./StudioPage";
+import { StudioCommand } from "./StudioCommand";
 import { StudioScene } from "./StudioScene";
 import { ROOM } from "./studioLayout";
 import { settledMotion } from "./studioMotion";
@@ -179,6 +180,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
   dialogPrototype.showModal = originalShowModal;
   dialogPrototype.close = originalClose;
+});
+
+it("sends a bare @ in Studio and still completes an explicit choice", async () => {
+  const send = vi.fn(async () => true);
+  render(
+    <StudioCommand
+      agents={snapshot.agents}
+      sending={false}
+      error=""
+      onDismissError={vi.fn()}
+      onSend={send}
+    />,
+  );
+  const input = screen.getByLabelText("猫猫研发室指令输入框");
+  const user = userEvent.setup();
+  await user.type(input, "@{Enter}");
+  expect(send).toHaveBeenCalledWith("@");
+  await user.type(input, "@{ArrowUp}{Enter}");
+  expect(input).toHaveValue("@orange ");
+  await user.clear(input);
+  await user.type(input, "@{Tab}");
+  expect(input).toHaveValue("@ragdoll ");
+  expect(send).toHaveBeenCalledOnce();
 });
 
 describe("StudioPage", () => {

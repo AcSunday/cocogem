@@ -18,7 +18,12 @@ import conversation from "../../styles/conversation.module.css";
 import panels from "../../styles/panels.module.css";
 import { memberLabel, runErrorText, errorText } from "../../lib/presentation";
 import { t, useLanguage } from "../../lib/i18n";
-import { applyMention, mentionAt, mentionMatches } from "../../lib/mention";
+import {
+  applyMention,
+  mentionAt,
+  mentionMatches,
+  useMentionMenu,
+} from "../../lib/mention";
 import { revealOption, useAnchoredOverlay } from "../../lib/overlay";
 import { Avatar } from "../../components/ui/Avatar";
 import { Icon } from "../../components/ui/Icon";
@@ -115,7 +120,6 @@ export function Composer({
   const composing = useRef(false);
   const canSend = !busy && !disabled && !!draft.trim();
   const [caret, setCaret] = useState(0);
-  const [highlight, setHighlight] = useState(0);
   const [dismissed, setDismissed] = useState(-1);
   const [dismissedRouting, setDismissedRouting] = useState<Routing>();
   const [dismissedFailure, setDismissedFailure] = useState("");
@@ -125,7 +129,8 @@ export function Composer({
       ? mentionMatches(agents, mention.query)
       : [];
   const options = matches;
-  const index = Math.min(highlight, Math.max(0, options.length - 1));
+  const menu = useMentionMenu(mention?.query, options.length);
+  const { index } = menu;
   const mentionList = useRef<HTMLUListElement>(null);
   useAnchoredOverlay(options.length > 0, input, mentionList, {
     minWidth: 220,
@@ -328,7 +333,10 @@ export function Composer({
   }, [hintOpen]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (canSend) onSend();
+    if (canSend) {
+      setDismissed(mention?.start ?? -1);
+      onSend();
+    }
   };
   const placeholder = disabled
     ? t(
@@ -593,7 +601,7 @@ export function Composer({
           aria-controls={options.length ? "composer-options" : undefined}
           aria-autocomplete="list"
           aria-activedescendant={
-            options.length ? `composer-option-${matches[index].id}` : undefined
+            index >= 0 ? `composer-option-${matches[index].id}` : undefined
           }
           onChange={(event) => {
             // Any real edit supersedes an older completion's caret restore.
@@ -601,7 +609,8 @@ export function Composer({
             cancelPendingCaret();
             setDraft(event.target.value);
             setCaret(event.target.selectionStart);
-            setHighlight(0);
+            menu.reset();
+            setDismissed(-1);
           }}
           onSelect={(event) => {
             const selection = event.currentTarget.selectionStart;
@@ -634,26 +643,11 @@ export function Composer({
               event.keyCode === 229
             )
               return;
-            if (options.length) {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                const step = event.key === "ArrowDown" ? 1 : -1;
-                setHighlight((index + step + options.length) % options.length);
-                return;
-              }
-              if (
-                !event.shiftKey &&
-                (event.key === "Enter" || event.key === "Tab")
-              ) {
-                event.preventDefault();
-                pickOption(index);
-                return;
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                setDismissed(mention?.start ?? -1);
-                return;
-              }
+            if (menu.handleKey(event, pickOption)) return;
+            if (options.length && event.key === "Escape") {
+              event.preventDefault();
+              setDismissed(mention?.start ?? -1);
+              return;
             }
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
