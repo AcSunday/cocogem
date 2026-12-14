@@ -103,3 +103,17 @@ it("renders built-in pixel cat presets and optional CLI corner badges", () => {
     "A",
   );
 });
+
+it("normalizes executors and keeps their names when badges are hidden", () => {
+  const { container } = render(
+    <>
+      <Avatar name="布偶猫" executor=" OpenCode " />
+      <Avatar name="橘猫" executor="PI" showBadge={false} />
+      <Avatar name="黑猫" executor="unknown" />
+    </>,
+  );
+  expect(container.querySelectorAll("[data-cli]")).toHaveLength(1);
+  expect(screen.getByTitle("OpenCode")).toHaveAttribute("data-cli", "O");
+  expect(screen.getByTitle("橘猫 · Pi")).toBeInTheDocument();
+  expect(container.lastElementChild).not.toHaveAttribute("title");
+});

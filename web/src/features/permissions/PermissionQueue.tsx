@@ -276,7 +276,7 @@ export function PermissionQueue({
           <Avatar
             name={memberName}
             avatar={member?.avatar}
-            executor={member?.executor}
+            executor={current.adapter || member?.executor}
           />
         }
         onDecide={(decision, grantScope) =>

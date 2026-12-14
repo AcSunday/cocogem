@@ -105,7 +105,6 @@ export function PhoneHome({
               name={agent?.display_name || thread.title}
               avatar={agent?.avatar}
               executor={agent?.executor}
-              small
             />
             <span>
               <strong>{thread.title}</strong>

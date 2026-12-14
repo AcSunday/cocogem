@@ -99,7 +99,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) minmax(0, 82px);
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   padding: 12px 0;
   border-bottom: 1px solid var(--line);

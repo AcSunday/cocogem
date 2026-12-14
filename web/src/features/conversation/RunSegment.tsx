@@ -456,7 +456,7 @@ export function RunSegment({
           ),
       }
     : run;
-  const groupIDs = new Set(groupRuns.map((item) => item.id));
+  const runsByID = new Map(groupRuns.map((item) => [item.id, item]));
   const superseded = new Set(
     retries.flatMap((item) =>
       item.run.retry_of_step_id
@@ -464,7 +464,7 @@ export function RunSegment({
         : [],
     ),
   );
-  const own = messages.filter((message) => groupIDs.has(message.run_id));
+  const own = messages.filter((message) => runsByID.has(message.run_id));
   // A failed reply disappears when its exact retry is accepted. Keeping the
   // rule here also covers a stale page loaded before that replacement.
   const visibleOwn = own.filter(
@@ -616,7 +616,7 @@ export function RunSegment({
   // The window may carry other runs' events, so scope it to this turn first.
   const scopedEvents = (events ?? []).filter(
     (event) =>
-      groupIDs.has(event.run_id) &&
+      runsByID.has(event.run_id) &&
       (perspective.kind === "god" ||
         !event.step_id ||
         visibleStepIDs.has(event.step_id)),
@@ -735,7 +735,7 @@ export function RunSegment({
   );
   const card = (message: Message, final = false) => {
     const failure = retryFor(message);
-    const author = displayRun.agents?.find(
+    const author = runsByID.get(message.run_id)?.agents?.find(
       (agent) => agent.id === message.agent_id,
     );
     const step = allSteps.find((item) => item.id === message.step_id);
@@ -841,6 +841,7 @@ export function RunSegment({
         ))}
       <RunDivider
         run={displayRun}
+        runsByID={runsByID}
         index={index}
         steps={allSteps}
         attempts={allAttempts}

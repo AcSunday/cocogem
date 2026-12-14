@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Agent, Workspace } from "../../api/client";
-import { Avatar } from "../../components/ui/Avatar";
+import { Avatar, executorBadge } from "../../components/ui/Avatar";
 import { isEnglish, t, useLanguage } from "../../lib/i18n";
 import { Icon } from "../../components/ui/Icon";
 import { scoped } from "../../styles/classes";
@@ -79,16 +79,22 @@ export function Welcome({
         </div>
       </div>
     );
+  const visibleCrew = crew.slice(0, 5);
+  const firstBadge = executorBadge(visibleCrew[0]?.executor);
+  const uniform =
+    visibleCrew.length > 1 &&
+    visibleCrew.every((agent) => executorBadge(agent.executor) === firstBadge);
   return (
     <div className={cx("welcome")}>
-      {crew.length > 0 && (
+      {visibleCrew.length > 0 && (
         <div className={cx("welcome-crew")} aria-hidden="true">
-          {crew.slice(0, 5).map((agent) => (
+          {visibleCrew.map((agent) => (
             <Avatar
               key={agent.id}
               name={agent.display_name}
               avatar={agent.avatar}
               executor={agent.executor}
+              showBadge={!uniform}
             />
           ))}
         </div>

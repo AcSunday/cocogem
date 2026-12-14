@@ -146,6 +146,20 @@ it("keeps the card usable and shows the real error when a decision fails", async
   expect(screen.getByRole("button", { name: "拒绝" })).toBeEnabled();
 });
 
+it("uses the recorded adapter on the pending approval", () => {
+  const current = permission({ adapter: "codex" });
+  const { container } = render(
+    <PermissionQueue
+      items={[current]}
+      current={current}
+      onDecide={vi.fn()}
+      onDismiss={vi.fn()}
+      onReview={vi.fn()}
+    />,
+  );
+  expect(container.querySelector('[data-cli="X"]')).not.toBeNull();
+});
+
 it("shows the oldest pending request and counts the rest", async () => {
   const first = permission();
   const second = permission({ id: "request-2", request_id: "req-key-2" });

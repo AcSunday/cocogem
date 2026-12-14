@@ -71,6 +71,7 @@ function saveProcessDecision(run: Run, open: boolean) {
  */
 export function RunDivider({
   run,
+  runsByID,
   index,
   steps,
   attempts = [],
@@ -90,6 +91,7 @@ export function RunDivider({
   onArtifact,
 }: {
   run: Run;
+  runsByID?: ReadonlyMap<string, Run>;
   index: number;
   steps?: Step[];
   attempts?: Attempt[];
@@ -274,7 +276,8 @@ export function RunDivider({
             {steps && steps.length > 0 ? (
               <span className={cx("relay-nodes")}>
                 {summarySteps.map((step, stepIndex, shown) => {
-                  const agent = run.agents?.find(
+                  const stepRun = runsByID?.get(step.run_id) ?? run;
+                  const agent = stepRun.agents?.find(
                     (item) => item.id === step.agent_id,
                   );
                   const stepName =

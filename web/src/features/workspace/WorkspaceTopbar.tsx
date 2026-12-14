@@ -160,6 +160,7 @@ export function WorkspaceTopbar({
                     name={agent.display_name}
                     avatar={agent.avatar}
                     executor={agent.executor}
+                    showBadge={false}
                     small
                   />
                 ))}

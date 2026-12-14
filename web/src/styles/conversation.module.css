@@ -71,7 +71,6 @@
   width: 16px;
   height: 16px;
   border-radius: 5px;
-  font-size: 9px;
 }
 .welcome-crew .avatar:nth-child(1) {
   --crew-tilt: -6deg;
@@ -1031,7 +1030,7 @@
   display: grid;
   place-items: center;
   font-family: var(--font-body);
-  font-size: 8.5px;
+  font-size: 9px;
   font-weight: 700;
   line-height: 1;
   color: #ffffff;
@@ -1046,10 +1045,10 @@
   height: 12px;
   right: -2px;
   bottom: -2px;
-  font-size: 7.5px;
+  font-size: 8px;
 }
 .cli-claude {
-  background: #c8623f;
+  background: #b75130;
 }
 .cli-codex {
   background: #0b7f63;
@@ -1058,10 +1057,11 @@
   background: #2f62f5;
 }
 .cli-pi {
-  background: #7c5cff;
+  background: #6b48d9;
 }
 .cli-opencode {
-  background: #0d111c;
+  background: light-dark(#0d111c, #e6e9f4);
+  color: light-dark(#fff, #0d111c);
 }
 /* Muted blue, sage, teal, lavender, rose, ochre, slate and terracotta. */
 .avatar-tone-0 {

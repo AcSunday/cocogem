@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
+import type { Agent } from "../src/api/client";
 import setup from "./setup";
 
 const OUT = process.env.PRISM_OUT ?? "test-results/prism";
@@ -87,6 +88,12 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   await page.goto(`${baseURL}/w/${ws.id}`);
   await expect(page.getByRole("region", { name: "项目摘要" })).toBeVisible();
   await expect(page.getByText(/可以描述你需要的分工/)).toHaveCount(0);
+  // The isolated browser server provides Claude for every member.
+  const home = page.locator("main[data-view=home]");
+  await expect(home.locator('img[src*="portrait-"]')).toHaveCount(5);
+  await expect(home.locator("[data-cli]")).toHaveCount(0);
+  const stack = page.getByRole("button", { name: "成员 5", exact: true });
+  await expect(stack.locator("[data-cli]")).toHaveCount(0);
   await shot(page, "web-home");
 
   const goal = "权限审批浏览器验收：读取项目外文件并交付审批结果。";
@@ -200,6 +207,12 @@ test("Prism desktop and phone layouts", async ({ page }) => {
     "overflow-y",
     "auto",
   );
+  const rowAvatar = page
+    .locator("[data-phone-home] button")
+    .filter({ hasText: "验证接力边界" })
+    .locator("img");
+  await expect(rowAvatar).toHaveCSS("width", "36px");
+  await expect(rowAvatar).toHaveCSS("height", "36px");
   await shot(page, "app-home");
   const input = page.getByLabel("输入问题");
   const plan = composer.getByRole("button", { name: "仅规划" });
@@ -258,4 +271,58 @@ test("Prism desktop and phone layouts", async ({ page }) => {
     page.getByRole("button", { name: "去验收", exact: true }).first(),
   ).toBeVisible();
   await shot(page, "app-task-detail");
+
+  // Exercise the same UI with a mixed roster without changing any runner.
+  const rosterURL = `${baseURL}/api/v1/workspaces/${ws.id}/agents`;
+  const { items }: { items: Agent[] } = await (
+    await page.request.get(rosterURL)
+  ).json();
+  const examples = [
+    { executor: "claude", badge: "C", title: "周报数据核对" },
+    { executor: "codex", badge: "X", title: "协作流程复盘" },
+    { executor: "agy", badge: "A", title: task.title },
+    { executor: "opencode", badge: "O", title: "任务清单布局" },
+    { executor: "pi", badge: "π", title: "工作区成员配置" },
+  ];
+  expect(items).toHaveLength(examples.length);
+  const mixed = items.map((agent, index) => ({
+    ...agent,
+    executor: examples[index].executor,
+  }));
+  await page.route(rosterURL, (route) =>
+    route.fulfill({ json: { items: mixed } }),
+  );
+  await page.setViewportSize(desktop);
+  await page.goto(`${baseURL}/w/${ws.id}`);
+  await expect(page.getByRole("region", { name: "项目摘要" })).toBeVisible();
+  await expect(stack.locator("[data-cli]")).toHaveCount(0);
+  const crewBadges = home.locator("[data-cli]");
+  await expect(crewBadges).toHaveCount(5);
+  expect(
+    await crewBadges.evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute("data-cli")),
+    ),
+  ).toEqual(examples.map(({ badge }) => badge));
+  await shot(page, "web-home-mixed");
+
+  for (const [index, { title }] of examples.entries()) {
+    if (title === task.title) continue;
+    const coordinator = mixed[index].id;
+    const result = await page.request.post(
+      `${baseURL}/api/v1/workspaces/${ws.id}/threads`,
+      {
+        headers,
+        data: { title, agent_ids: [coordinator], coordinator_id: coordinator },
+      },
+    );
+    expect(result.ok()).toBeTruthy();
+  }
+  await page.setViewportSize(mobile);
+  await page.goto(`${baseURL}/w/${ws.id}`);
+  for (const { title, badge } of examples) {
+    const row = home.getByRole("button").filter({ hasText: title });
+    await expect(row.locator("[data-cli]")).toHaveAttribute("data-cli", badge);
+  }
+  await expect(stack.locator("[data-cli]")).toHaveCount(0);
+  await shot(page, "app-home-mixed");
 });

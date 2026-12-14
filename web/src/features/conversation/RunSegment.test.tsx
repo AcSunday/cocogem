@@ -673,12 +673,14 @@ it("replaces the failed member reply with the retry in the original turn", () =>
   const retryStep = {
     ...failedStep,
     id: "retry-step",
+    run_id: "retry",
     status: "succeeded",
     retry_of_step_id: failedStep.id,
   } as Step;
   const retryRun = {
     ...baseRun,
     id: "retry",
+    agents: [{ ...agent, executor: "codex" }],
     status: "succeeded",
     input: { ...baseRun.input, retry_of_run_id: baseRun.id },
     retry_of_step_id: failedStep.id,
@@ -713,6 +715,14 @@ it("replaces the failed member reply with the retry in the original turn", () =>
   expect(screen.queryByText("未完成的草稿")).toBeNull();
   expect(articles("同伴回复")).toHaveLength(1);
   expect(articles("重试后的完整回复")).toHaveLength(1);
+  expect(
+    articles("同伴回复")[0].querySelector('[data-cli="C"]'),
+  ).not.toBeNull();
+  expect(
+    articles("重试后的完整回复")[0].querySelector('[data-cli="X"]'),
+  ).not.toBeNull();
+  const relay = screen.getByTestId("run-process").querySelector("summary")!;
+  expect(relay.querySelector('[data-cli="X"]')).not.toBeNull();
   expect(screen.getAllByLabelText("第 1 次协作")).toHaveLength(1);
   expect(screen.getByTestId("run-status")).toHaveTextContent("已完成");
 });
