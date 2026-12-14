@@ -87,6 +87,17 @@ test("token usage is reachable from navigation and opens a usage target", async 
   ).toBeVisible();
   await page.setViewportSize({ width: 430, height: 932 });
   const trend = dashboard.getByRole("group", { name: "Tokens 消耗趋势图" });
+  const ticks = await trend
+    .locator("text[text-anchor=end]")
+    .evaluateAll((labels) =>
+      labels.map((label) => ({
+        text: label.textContent,
+        left: (label as SVGTextElement).getBBox().x,
+      })),
+    );
+  expect(ticks.length).toBeGreaterThan(1);
+  expect(new Set(ticks.map((tick) => tick.text)).size).toBe(ticks.length);
+  expect(ticks.every((tick) => tick.left >= 0)).toBeTruthy();
   const bar = trend.getByRole("button").last();
   await bar.focus();
   await bar.press("Enter");

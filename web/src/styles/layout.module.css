@@ -774,9 +774,20 @@
     align-items: center;
     text-align: center;
   }
-  .topbar[data-view="home"] .breadcrumb,
-  .topbar[data-view="tasks"] .breadcrumb {
+  .topbar[data-view="home"] .breadcrumb {
     visibility: hidden;
+  }
+  .topbar[data-view="detail"],
+  .topbar[data-view="tasks"] .breadcrumb {
+    display: none;
+  }
+  .topbar[data-view="tasks"] {
+    height: 52px;
+    padding-inline: 14px;
+  }
+  .topbar[data-view="tasks"] .top-actions,
+  .topbar[data-view="tasks"] .top-actions > div {
+    width: 100%;
   }
   .topbar[data-view="home"] .members-trigger {
     display: inline-flex;

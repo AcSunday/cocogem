@@ -17,6 +17,7 @@ import {
   type TaskBoard,
 } from "../../api/client";
 import { errorText } from "../../lib/presentation";
+import { PHONE_QUERY, useMedia } from "../../lib/media";
 import { t, useLanguage } from "../../lib/i18n";
 import {
   taskColumns,
@@ -34,6 +35,7 @@ import { Icon } from "../../components/ui/Icon";
 import { Modal } from "../../components/ui/Modal";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { TaskCreateForm } from "./TaskCreateForm";
+import { useTaskLongPress } from "./useTaskLongPress";
 import {
   FilterMenu,
   TASK_FILTERS_STORAGE_KEY,
@@ -56,6 +58,7 @@ export function TaskBoardPage({
   viewSwitchTarget?: HTMLElement | null;
 }) {
   const [language] = useLanguage();
+  const phone = useMedia(PHONE_QUERY);
   const [board, setBoard] = useState<TaskBoard>();
   const [error, setError] = useState("");
   const [filters, setFilters] = useState(savedTaskFilters);
@@ -144,7 +147,7 @@ export function TaskBoardPage({
 
   const {
     tasks,
-    focused,
+    boardRows,
     visible,
     archived,
     visibleIDs,
@@ -194,13 +197,15 @@ export function TaskBoardPage({
       ({ meta }) => meta.focus === "completed" || meta.focus === "canceled",
     );
     const shownArchived = !filters.status && drawerOpen ? archived : [];
-    const visibleIDs = [
-      ...visible.map(({ item }) => item.task.id),
-      ...shownArchived.map(({ item }) => item.task.id),
-    ];
+    const boardRows = focused.filter(
+      ({ meta }) => !filters.status || meta.focus === filters.status,
+    );
+    const shownRows =
+      filters.view === "board" ? boardRows : [...visible, ...shownArchived];
+    const visibleIDs = shownRows.map(({ item }) => item.task.id);
     return {
       tasks,
-      focused,
+      boardRows,
       visible,
       archived,
       visibleIDs,
@@ -252,12 +257,13 @@ export function TaskBoardPage({
     setNotice("");
     setFilters((current) => ({ ...current, ...patch }));
   };
-  const enterSelection = () => {
+  const enterSelection = (id?: string) => {
     setSelecting(true);
-    setSelected(new Set());
+    setSelected(new Set(id ? [id] : []));
     setConfirming(false);
     setNotice("");
   };
+  const taskGestures = useTaskLongPress(phone && !selecting, enterSelection);
   const leaveSelection = () => {
     setSelecting(false);
     setSelected(new Set());
@@ -432,9 +438,6 @@ export function TaskBoardPage({
   // not "no tasks yet" and must not point at an action the header may hide.
   const archivedOnly = !filtering && tasks.length > 0 && visible.length === 0;
 
-  const boardRows = focused.filter(
-    ({ meta }) => !filters.status || meta.focus === filters.status,
-  );
   const columns = taskColumns.filter(
     (column) =>
       column.id !== "canceled" ||
@@ -442,7 +445,7 @@ export function TaskBoardPage({
       filters.status === "canceled",
   );
 
-  const row = ({ item, meta }: (typeof focused)[number]) => (
+  const row = ({ item, meta }: (typeof visible)[number]) => (
     <TaskFocusRow
       key={item.task.id}
       item={item}
@@ -451,8 +454,8 @@ export function TaskBoardPage({
       subCount={childCounts.get(item.task.id)?.total ?? 0}
       subDone={childCounts.get(item.task.id)?.done ?? 0}
       busy={!!busy}
-      selecting={selecting}
       activeSelecting={activeSelecting}
+      longPress={phone && !selecting}
       selected={activeSelected.has(item.task.id)}
       onToggleSelected={toggleSelected}
       onOpenTask={onOpenTask}
@@ -461,13 +464,17 @@ export function TaskBoardPage({
     />
   );
 
-  const card = ({ item, meta }: (typeof focused)[number]) => (
+  const card = ({ item, meta }: (typeof visible)[number]) => (
     <TaskBoardCard
       key={item.task.id}
       item={item}
       board={board}
       meta={meta}
       busy={!!busy}
+      activeSelecting={activeSelecting}
+      longPress={phone && !selecting}
+      selected={activeSelected.has(item.task.id)}
+      onToggleSelected={toggleSelected}
       onOpenTask={onOpenTask}
       onPrimaryAction={primaryFor}
       actionLabel={listActionLabel}
@@ -498,6 +505,70 @@ export function TaskBoardPage({
         <Icon name="layers" size={14} />
         {t("看板", "Board")}
       </button>
+    </div>
+  );
+  const inTopbar = phone && !!viewSwitchTarget;
+  const selectionBar = activeSelecting && (
+    <div
+      className={cx("task-select-bar", inTopbar && "task-select-topbar")}
+      role="group"
+      aria-label={t("任务选择", "Task selection")}
+    >
+      {inTopbar && (
+        <button
+          type="button"
+          className={cx("ghost", "task-page-icon")}
+          aria-label={t("退出选择", "Done selecting")}
+          title={t("退出选择", "Done selecting")}
+          onClick={leaveSelection}
+        >
+          <Icon name="close" size={18} />
+        </button>
+      )}
+      <span className={cx("task-select-count")} aria-live="polite">
+        {t(`已选 ${activeSelected.size} 项`, `${activeSelected.size} selected`)}
+      </span>
+      <div className={cx("task-select-actions")}>
+        <button
+          type="button"
+          className={cx("small", "ghost")}
+          disabled={!visibleIDs.length}
+          onClick={() =>
+            setSelected(allSelected ? new Set() : new Set(visibleIDs))
+          }
+        >
+          {allSelected
+            ? t("取消全选", "Deselect all")
+            : inTopbar
+              ? t("全选", "Select all")
+              : t("全选当前", "Select all visible")}
+        </button>
+        <button
+          type="button"
+          className={cx("small", "ghost")}
+          disabled={!activeSelected.size}
+          onClick={() => setSelected(new Set())}
+        >
+          {t("清除", "Clear")}
+        </button>
+        <button
+          type="button"
+          className={cx("danger", "small", inTopbar && "task-page-icon")}
+          aria-label={t("永久删除所选", "Delete permanently")}
+          title={t("永久删除所选", "Delete permanently")}
+          disabled={!activeSelected.size}
+          onClick={() => {
+            setNotice("");
+            setConfirming(true);
+          }}
+        >
+          {inTopbar ? (
+            <Icon name="trash" size={17} />
+          ) : (
+            t("永久删除所选", "Delete permanently")
+          )}
+        </button>
+      </div>
     </div>
   );
   const portalControls = !selecting && (
@@ -532,6 +603,7 @@ export function TaskBoardPage({
 
   return (
     <div
+      {...taskGestures}
       className={cx(
         "task-workspace",
         "task-focus-page",
@@ -539,7 +611,11 @@ export function TaskBoardPage({
         filters.view === "board" && "task-board-surface",
       )}
     >
-      {viewSwitchTarget && createPortal(portalControls, viewSwitchTarget)}
+      {viewSwitchTarget &&
+        createPortal(
+          inTopbar && selecting ? selectionBar : portalControls,
+          viewSwitchTarget,
+        )}
       <header className={cx("task-focus-head")}>
         <div>
           <h1>{t("任务清单", "Tasks")}</h1>
@@ -569,47 +645,49 @@ export function TaskBoardPage({
             </p>
           )}
         </div>
-        <div className={cx("task-focus-head-actions")}>
-          {activeSelecting ? (
-            <button
-              type="button"
-              className={cx("ghost", "small", "task-head-control")}
-              onClick={leaveSelection}
-            >
-              {t("退出选择", "Done selecting")}
-            </button>
-          ) : (
-            <>
-              {visibleIDs.length > 0 && filters.view === "list" && (
+        {!inTopbar && (
+          <div className={cx("task-focus-head-actions")}>
+            {activeSelecting ? (
+              <button
+                type="button"
+                className={cx("ghost", "small", "task-head-control")}
+                onClick={leaveSelection}
+              >
+                {t("退出选择", "Done selecting")}
+              </button>
+            ) : (
+              <>
+                {!phone && visibleIDs.length > 0 && filters.view === "list" && (
+                  <button
+                    type="button"
+                    className={cx(
+                      "ghost",
+                      "small",
+                      "task-head-control",
+                      "task-select-toggle",
+                    )}
+                    onClick={() => enterSelection()}
+                  >
+                    {t("选择", "Select")}
+                  </button>
+                )}
+                {!viewSwitchTarget && viewSwitch}
                 <button
                   type="button"
                   className={cx(
-                    "ghost",
-                    "small",
+                    "primary",
                     "task-head-control",
-                    "task-select-toggle",
+                    "task-head-create",
                   )}
-                  onClick={enterSelection}
+                  onClick={() => setCreating(true)}
                 >
-                  {t("选择", "Select")}
+                  <Icon name="plus" size={14} />
+                  {t("新建任务", "New task")}
                 </button>
-              )}
-              {!viewSwitchTarget && viewSwitch}
-              <button
-                type="button"
-                className={cx(
-                  "primary",
-                  "task-head-control",
-                  "task-head-create",
-                )}
-                onClick={() => setCreating(true)}
-              >
-                <Icon name="plus" size={14} />
-                {t("新建任务", "New task")}
-              </button>
-            </>
-          )}
-        </div>
+              </>
+            )}
+          </div>
+        )}
       </header>
 
       <div className={cx("task-focus-filters")} role="search">
@@ -678,53 +756,7 @@ export function TaskBoardPage({
         />
       </div>
 
-      {activeSelecting && filters.view === "list" && (
-        <div
-          className={cx("task-select-bar")}
-          role="group"
-          aria-label={t("任务选择", "Task selection")}
-        >
-          <span className={cx("task-select-count")}>
-            {t(
-              `已选 ${activeSelected.size} 项`,
-              `${activeSelected.size} selected`,
-            )}
-          </span>
-          <div className={cx("task-select-actions")}>
-            <button
-              type="button"
-              className={cx("small", "ghost")}
-              disabled={!visibleIDs.length}
-              onClick={() =>
-                setSelected(allSelected ? new Set() : new Set(visibleIDs))
-              }
-            >
-              {allSelected
-                ? t("取消全选", "Deselect all")
-                : t("全选当前", "Select all visible")}
-            </button>
-            <button
-              type="button"
-              className={cx("small", "ghost")}
-              disabled={!activeSelected.size}
-              onClick={() => setSelected(new Set())}
-            >
-              {t("清除", "Clear")}
-            </button>
-            <button
-              type="button"
-              className={cx("danger", "small")}
-              disabled={!activeSelected.size}
-              onClick={() => {
-                setNotice("");
-                setConfirming(true);
-              }}
-            >
-              {t("永久删除所选", "Delete permanently")}
-            </button>
-          </div>
-        </div>
-      )}
+      {!inTopbar && selectionBar}
 
       {notice && (
         <p role="status" className={cx("task-focus-notice")}>

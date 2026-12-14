@@ -388,60 +388,6 @@
   background: var(--accent-soft);
 }
 
-.pendingLayer {
-  display: grid;
-  gap: 6px;
-  width: calc(100% - 48px);
-  margin: 2px 0 10px 48px;
-}
-
-.permission {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 5px 6px 5px 10px;
-  border: 1px solid var(--warn-line);
-  border-radius: var(--radius-md);
-  background: var(--warn-bg);
-  color: var(--ink);
-  font-size: 12.5px;
-  animation: row-in var(--dur-spring) var(--spring-soft);
-}
-.permission > svg {
-  flex: 0 0 auto;
-  color: var(--warn-fg);
-}
-.permissionBody {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.permissionTitle {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.permissionDetail {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ink-2);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.permissionHint {
-  flex: 0 0 auto;
-  color: var(--ink-3);
-  font-size: 12px;
-}
-
 .timeline {
   display: grid;
   gap: 8px;

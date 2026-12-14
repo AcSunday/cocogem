@@ -160,7 +160,7 @@ it("shows the oldest pending request and counts the rest", async () => {
     />,
   );
   const layer = screen.getByRole("region", { name: "待处理授权" });
-  expect(layer).toHaveTextContent("等待授权（1/2）");
+  expect(layer).toHaveTextContent("1/2");
   expect(
     within(layer).getByRole("group", { name: /待决定授权/ }),
   ).toHaveAttribute("data-permission-decision", "request-1");
@@ -424,12 +424,6 @@ it("reviews the exact later request, when expanded or deferred, without approvin
     const queue = usePermissionRequests(first.thread_id);
     return (
       <>
-        <button
-          type="button"
-          onClick={(event) => queue.review(second.id, event.currentTarget)}
-        >
-          去处理橘猫的授权
-        </button>
         {queue.current && (
           <PermissionQueue
             items={queue.pending}
@@ -452,13 +446,13 @@ it("reviews the exact later request, when expanded or deferred, without approvin
     within(layer).getByText(first.normalized_resource_scope),
   ).toBeVisible();
   const reviewLaterRequest = screen.getByRole("button", {
-    name: "去处理橘猫的授权",
+    name: "下一项授权",
   });
   await user.click(reviewLaterRequest);
   expect(
     within(layer).getByText(second.normalized_resource_scope),
   ).toBeVisible();
-  expect(within(layer).getByText("等待授权（2/2）")).toBeVisible();
+  expect(within(layer).getByText("2/2")).toBeVisible();
   expect(within(layer).getByRole("heading")).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(decide).not.toHaveBeenCalled();
@@ -475,8 +469,9 @@ it("reviews the exact later request, when expanded or deferred, without approvin
   expect(decide).not.toHaveBeenCalled();
   await user.click(reopen);
   expect(screen.getByText(second.normalized_resource_scope)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "稍后处理" }));
-  await user.click(reviewLaterRequest);
+  await user.click(screen.getByRole("button", { name: "下一项授权" }));
+  expect(screen.getByText(first.normalized_resource_scope)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "下一项授权" }));
   await user.click(screen.getByRole("button", { name: "仅本次允许" }));
   expect(decide).toHaveBeenCalledExactlyOnceWith("second", "allow_once");
 });

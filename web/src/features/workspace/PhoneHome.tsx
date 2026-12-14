@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Agent, Thread, Workspace } from "../../api/client";
 import { Avatar } from "../../components/ui/Avatar";
+import { BrandLogo } from "../../components/ui/BrandLogo";
 import { Icon } from "../../components/ui/Icon";
 import { t, useLanguage } from "../../lib/i18n";
 import { formatDateTime } from "../../lib/presentation";
@@ -40,6 +41,7 @@ export function PhoneHome({
     <section className={styles.home}>
       <h1>
         <button type="button" onClick={onOpenNav}>
+          <BrandLogo size={32} />
           <span>{workspace.name}</span>
           <Icon name="down" size={20} />
         </button>

@@ -333,7 +333,12 @@ test("board controls stay inside a 360px viewport", async ({ page }) => {
   const topbarBox = await topbar.boundingBox();
   expect(switchBox).not.toBeNull();
   expect(topbarBox).not.toBeNull();
-  expect(switchBox!.x).toBeGreaterThanOrEqual(0);
+  expect(switchBox!.x).toBeCloseTo(14, 0);
+  expect(switchBox!.height).toBeCloseTo(32, 0);
+  const createBox = await page
+    .getByRole("button", { name: "新建任务", exact: true })
+    .boundingBox();
+  expect(createBox!.x + createBox!.width).toBeCloseTo(360 - 14, 0);
   expect(switchBox!.x + switchBox!.width).toBeLessThanOrEqual(360);
   expect(switchBox!.y).toBeGreaterThanOrEqual(topbarBox!.y);
   expect(switchBox!.y + switchBox!.height).toBeLessThanOrEqual(
@@ -357,6 +362,74 @@ test("board controls stay inside a 360px viewport", async ({ page }) => {
       document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test.describe("phone task selection", () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 780 } });
+
+  test("a hold selects the pressed task in place while scrolling and tapping stay distinct", async ({
+    page,
+  }) => {
+    const headers = await signIn(page);
+    const workspace = await seedTasks(page, headers);
+    await page.goto(`${baseURL}/w/${workspace.id}?view=tasks`);
+    await expect(
+      page.getByRole("button", { name: "选择", exact: true }),
+    ).toHaveCount(0);
+    const touch = await page.context().newCDPSession(page);
+    const first = page.locator("[data-task-title]").first();
+    const selection = page.getByRole("group", { name: "任务选择" });
+    const down = async () => {
+      await first.scrollIntoViewIfNeeded();
+      const box = (await first.boundingBox())!;
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [point],
+      });
+      return point;
+    };
+    const release = () =>
+      touch.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+    const point = await down();
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ ...point, y: point.y - 38 }],
+    });
+    await expect(selection).not.toBeAttached();
+    await page.waitForTimeout(550);
+    await release();
+    await expect(selection).not.toBeAttached();
+
+    for (const view of ["清单", "看板"]) {
+      await page.getByRole("button", { name: view, exact: true }).tap();
+      const title = await first.innerText();
+      await down();
+      await expect(selection).toHaveText(/已选 1 项/);
+      await release();
+      const checked = page
+        .getByRole("checkbox", { name: `选择任务：${title}`, exact: true })
+        .first();
+      await expect(checked).toBeChecked();
+      await page.locator("[data-task-title]").nth(1).tap();
+      await expect(selection).toHaveText(/已选 2 项/);
+      await page.getByRole("button", { name: "退出选择" }).tap();
+      await expect(page.getByRole("checkbox")).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: view, exact: true }),
+      ).toHaveAttribute("aria-pressed", "true");
+    }
+    await first.press("Shift+Space");
+    await expect(selection).toHaveText(/已选 1 项/);
+    await page.getByRole("button", { name: "退出选择" }).tap();
+    await first.tap();
+    await expect(
+      page.getByRole("button", { name: /返回任务清单/ }),
+    ).toBeVisible();
+  });
 });
 
 test("the switch stays at the top right and the board is compact on wide screens", async ({

@@ -112,12 +112,10 @@ function makeStep(
 
 function TimelineHarness({
   events = [],
-  pendingPermissionIDs = new Set<string>(),
-  onReviewPermission = () => {},
+  pendingPermissionCount = 0,
 }: {
   events?: Event[];
-  pendingPermissionIDs?: Set<string>;
-  onReviewPermission?: (id: string, trigger: HTMLButtonElement) => void;
+  pendingPermissionCount?: number;
 } = {}) {
   const [perspective, setPerspective] = useState<Perspective>(GOD_PERSPECTIVE);
   const runPublic = events.length
@@ -272,8 +270,7 @@ function TimelineHarness({
         events={events}
         busy={false}
         active={false}
-        pendingPermissionIDs={pendingPermissionIDs}
-        onReviewPermission={onReviewPermission}
+        pendingPermissionCount={pendingPermissionCount}
         messageCursor=""
         messagePaging={false}
         onBrowseMessages={() => {}}
@@ -354,8 +351,7 @@ it("shows all messages in God view and projects private/blind visibility via the
   expect(screen.getByText("盲研暂封草稿：仅缅因猫可见。")).toBeVisible();
 });
 
-it("forwards the exact persisted request ID and opener from the timeline", async () => {
-  const onReviewPermission = vi.fn();
+it("keeps pending calls in history without duplicating the composer queue", () => {
   const events = ["first", "second", "stale"].map((id, index): Event => ({
     schema_version: 1,
     run_id: "run-pub",
@@ -372,18 +368,8 @@ it("forwards the exact persisted request ID and opener from the timeline", async
       normalized_resource_scope: `/example/${id}.txt`,
     },
   }));
-  render(
-    <TimelineHarness
-      events={events}
-      pendingPermissionIDs={new Set(["first", "second"])}
-      onReviewPermission={onReviewPermission}
-    />,
-  );
-  const review = screen.getAllByRole("button", { name: /去处理授权/ });
-  expect(review).toHaveLength(2);
-  await userEvent.click(review[1]);
-  expect(onReviewPermission).toHaveBeenCalledExactlyOnceWith(
-    "second",
-    review[1],
-  );
+  render(<TimelineHarness events={events} pendingPermissionCount={2} />);
+  expect(screen.getByTestId("tool-activity")).toHaveTextContent("等待授权");
+  expect(screen.queryByLabelText("等待授权的操作")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /去处理授权/ })).toBeNull();
 });

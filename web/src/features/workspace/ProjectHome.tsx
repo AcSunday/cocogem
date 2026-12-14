@@ -103,7 +103,6 @@ export function ProjectHome({
     <div className={cx("project-home-page")}>
       <Welcome
         workspace={workspace}
-        members={members}
         crew={crew}
         onCreate={onCreate}
         onPick={onPick}

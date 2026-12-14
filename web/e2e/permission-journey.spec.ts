@@ -160,6 +160,7 @@ test("allow once reads the real outside file exactly once", async ({
   await expect(card).toBeVisible();
   await expectThreeActions(card);
   await expect(card).toContainText("等待授权");
+  await expect(page.getByLabel("等待授权的操作")).toHaveCount(0);
 
   await card.getByRole("button", { name: "仅本次允许" }).click();
   // The persisted state is the truth: the request settles server-side.
@@ -429,6 +430,7 @@ test.describe("phone approval sheet", () => {
     await input.fill(draft);
 
     const bar = page.getByRole("region", { name: "需要你授权" });
+    await expect(page.getByLabel("等待授权的操作")).toHaveCount(0);
     const review = bar.getByRole("button", { name: "处理", exact: true });
     const dialog = page.getByRole("dialog", { name: "待处理授权" });
     const allow = dialog.getByRole("button", { name: "仅本次允许" });

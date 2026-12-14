@@ -28,14 +28,12 @@ const samplesEn = [
 /** Without a workspace there is one thing to do; with one, a prompt prefills the composer. */
 export function Welcome({
   workspace,
-  members,
   crew = [],
   children,
   onCreate,
   onPick,
 }: {
   workspace?: Workspace;
-  members: number;
   children?: ReactNode;
   crew?: Agent[];
   onCreate: () => void;
@@ -117,12 +115,6 @@ export function Welcome({
           </button>
         ))}
       </div>
-      <p className={cx("welcome-note")}>
-        {t(
-          `${members} 位成员已就位。可以描述你需要的分工，或输入 @ 指定成员。`,
-          `${members} member${members === 1 ? "" : "s"} ready. Describe what you need or type @ to assign a specific member.`,
-        )}
-      </p>
     </div>
   );
 }

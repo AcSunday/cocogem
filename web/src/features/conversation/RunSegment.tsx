@@ -51,12 +51,7 @@ import { ArtifactCard } from "./ArtifactCard";
 import { Avatar } from "../../components/ui/Avatar";
 import { EventHistory } from "./EventHistory";
 import { Icon } from "../../components/ui/Icon";
-import {
-  MemberToolActivity,
-  PendingToolAuthorization,
-  ToolActivityBlock,
-  type PermissionSlot,
-} from "./MemberToolActivity";
+import { MemberToolActivity, ToolActivityBlock } from "./MemberToolActivity";
 import { MessageCard, rememberCursor, type CursorStack } from "./MessageCard";
 import { RunDivider } from "./RunDivider";
 import { Markdown } from "../../components/ui/Markdown";
@@ -404,7 +399,6 @@ export function RunSegment({
   onArtifact,
   onOpenFile,
   onOpenImage,
-  permissionSlot,
   onAdjustTaskBudget,
   onOpenCollaborationSettings,
 }: {
@@ -433,8 +427,6 @@ export function RunSegment({
   onArtifact?: (artifact: Artifact) => void;
   onOpenFile?: (ref: FileRef) => void;
   onOpenImage?: (preview: ImagePreview) => void;
-  /** Approval actions for a pending tool request; decisions stay server-owned. */
-  permissionSlot?: PermissionSlot;
   onAdjustTaskBudget?: (
     taskID: string,
     highlight?: "rework_rounds" | "max_handoffs",
@@ -884,13 +876,6 @@ export function RunSegment({
           />
         )}
       </RunDivider>
-      {/* Pending authorization sits outside every run/process disclosure so
-          folding the log cannot hide a blocked operation. */}
-      <PendingToolAuthorization
-        groups={activityGroups}
-        agents={mentionMembers}
-        permissionSlot={permissionSlot}
-      />
       {limitNotices.length > 0 && (
         <div className={cx("run-limit-notices")} role="status">
           {limitNotices.map((notice) => {

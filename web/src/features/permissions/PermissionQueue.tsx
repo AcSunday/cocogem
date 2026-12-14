@@ -230,14 +230,29 @@ export function PermissionQueue({
             ? t("等待授权", "Awaiting approval")
             : t("需要你 · 授权", "Needs you · Approval")}
         </span>
-        <span className={items.length > 1 ? styles.queueMuted : styles.srOnly}>
-          {items.length > 1
-            ? t(
-                `等待授权（${position}/${items.length}）`,
-                `Awaiting approval (${position}/${items.length})`,
+        {items.length > 1 ? (
+          <button
+            type="button"
+            className={styles.quiet}
+            aria-label={t("下一项授权", "Next approval")}
+            title={t("下一项授权", "Next approval")}
+            onClick={(event) =>
+              onReview(
+                items[position % items.length].id,
+                phone && reviewTrigger ? reviewTrigger : event.currentTarget,
               )
-            : t("等待授权", "Awaiting approval")}
-        </span>
+            }
+          >
+            <span aria-live="polite">
+              {position}/{items.length}
+            </span>
+            <Icon name="chevronRight" size={14} />
+          </button>
+        ) : (
+          <span className={styles.srOnly}>
+            {t("等待授权", "Awaiting approval")}
+          </span>
+        )}
         <span className={styles.queueSpacer} />
         <button
           type="button"

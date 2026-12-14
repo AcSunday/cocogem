@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import setup from "./setup";
 
@@ -28,6 +28,16 @@ async function auth(page: Page) {
   await page.context().addCookies((await page.request.storageState()).cookies);
   return { "X-CSRF-Token": session.csrf_token as string };
 }
+async function verticalGap(above: Locator, below: Locator) {
+  for (const locator of [above, below]) {
+    await locator.evaluate((node) =>
+      Promise.all(node.getAnimations().map((effect) => effect.finished)),
+    );
+  }
+  const top = (await above.boundingBox())!;
+  return (await below.boundingBox())!.y - top.y - top.height;
+}
+
 async function shot(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   for (const mode of ["light", "dark"]) {
@@ -76,6 +86,7 @@ test("Prism desktop and phone layouts", async ({ page }) => {
 
   await page.goto(`${baseURL}/w/${ws.id}`);
   await expect(page.getByRole("region", { name: "项目摘要" })).toBeVisible();
+  await expect(page.getByText(/可以描述你需要的分工/)).toHaveCount(0);
   await shot(page, "web-home");
 
   const goal = "权限审批浏览器验收：读取项目外文件并交付审批结果。";
@@ -113,6 +124,9 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   await page.goto(threadURL);
   const review = page.getByRole("button", { name: "处理", exact: true });
   await expect(review).toBeVisible();
+  const composer = page.locator("[data-composer]");
+  const bar = page.getByRole("region", { name: "需要你授权" });
+  expect(await verticalGap(bar, composer)).toBeCloseTo(10, 0);
   await shot(page, "app-conversation");
   await review.click();
   await expect(page.getByRole("dialog", { name: "待处理授权" })).toBeVisible();
@@ -140,10 +154,23 @@ test("Prism desktop and phone layouts", async ({ page }) => {
     .getByRole("button", { name: "去验收", exact: true })
     .first()
     .waitFor({ timeout: 30000 });
+  for (const name of ["关联会话", "预算"]) {
+    const fact = page
+      .locator("dl > div")
+      .filter({ has: page.getByText(name, { exact: true }) });
+    const insets = await fact.evaluate((row) => {
+      const { top, bottom } = row.getBoundingClientRect();
+      const cell = row.querySelector("dd")!.getBoundingClientRect();
+      return [cell.top - top, bottom - cell.bottom];
+    });
+    expect(Math.min(...insets)).toBeGreaterThanOrEqual(8);
+  }
   await shot(page, "web-task-detail");
 
   await page.goto(`${baseURL}/w/${ws.id}?view=usage`);
-  await expect(page.getByText("Tokens 用量").first()).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "最近执行明细" }),
+  ).toBeVisible();
   await shot(page, "web-usage");
 
   await page.setViewportSize(mobile);
@@ -152,6 +179,10 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: /验证接力边界/ }).first(),
   ).toBeVisible();
+  const logo = page.locator('h1 img[src="/favicon.svg"]');
+  await expect(logo).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "项目视图" });
+  expect(await verticalGap(composer, nav)).toBeCloseTo(24, 0);
   await shot(page, "app-home");
   await page.goto(`${baseURL}/w/${ws.id}?view=tasks`);
   await expect(
@@ -160,6 +191,14 @@ test("Prism desktop and phone layouts", async ({ page }) => {
       .getByText("整理资料与需求", { exact: true }),
   ).toBeVisible();
   await shot(page, "app-tasks");
+  const toSelect = page.locator("[data-task-title]").first();
+  await toSelect.hover();
+  await page.mouse.down();
+  await expect(page.getByText("已选 1 项")).toBeVisible();
+  await page.mouse.up();
+  await expect(page.getByRole("checkbox").first()).toBeChecked();
+  await shot(page, "app-selection");
+  await page.getByRole("button", { name: "退出选择" }).click();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page
     .getByTestId("conversation-timeline")
@@ -170,6 +209,9 @@ test("Prism desktop and phone layouts", async ({ page }) => {
     exact: true,
   });
   await expect(title).toBeVisible();
+  await expect(
+    page.getByText("任务清单", { exact: true }).filter({ visible: true }),
+  ).toHaveCount(0);
   expect(await title.evaluate((node) => node.getAnimations().length)).toBe(0);
   await expect(
     page.getByRole("button", { name: "去验收", exact: true }).first(),

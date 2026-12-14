@@ -944,17 +944,13 @@ it("does not pair a retried native-1 finish with the original attempt in the bod
   expect(items[1]).toHaveTextContent("second attempt output");
 });
 
-it("shows awaiting authorization outside the run process disclosure", () => {
-  const slot = vi.fn(() => (
-    <button type="button">本会话持续允许</button>
-  ));
+it("shows pending status in the member history without another approval card", () => {
   render(
     <RunSegment
       {...props}
       run={{ ...baseRun, status: "running" }}
       steps={[step]}
       messages={[message("reply", "等待授权的回复")]}
-      permissionSlot={slot}
       events={[
         toolEvent(1, "tool_started", {
           tool_call_id: "native-1",
@@ -968,33 +964,14 @@ it("shows awaiting authorization outside the run process disclosure", () => {
       ]}
     />,
   );
-  const layer = screen.getByLabelText("等待授权的操作");
-  expect(layer).toHaveTextContent("等待授权 · Bash（npm publish）");
-  expect(
-    within(layer).getByRole("button", { name: "本会话持续允许" }),
-  ).toBeVisible();
-  expect(slot).toHaveBeenCalledWith(
-    expect.objectContaining({ requestID: "request-1" }),
-  );
-  // The member block still marks the call as blocked, but the decision lives
-  // in the separate layer, outside the run process disclosure.
+  expect(screen.queryByLabelText("等待授权的操作")).not.toBeInTheDocument();
   const reply = articles("等待授权的回复")[0];
   expect(within(reply).getByTestId("tool-activity")).toHaveTextContent(
     "等待授权",
   );
-  expect(screen.getByTestId("run-process")).not.toContainElement(layer);
 });
 
-it("keeps pending authorization visible and operable after the process log is folded", async () => {
-  const decide = vi.fn();
-  const slot = vi.fn((prompt) => (
-    <button
-      type="button"
-      onClick={() => decide(prompt.requestID, "allow_once")}
-    >
-      仅本次允许
-    </button>
-  ));
+it("keeps a folded process folded when a permission request arrives", async () => {
   const view = (events: Event[]) => (
     <RunSegment
       {...props}
@@ -1002,7 +979,6 @@ it("keeps pending authorization visible and operable after the process log is fo
       steps={[{ ...step, status: "running" }]}
       messages={[]}
       events={events}
-      permissionSlot={slot}
     />
   );
   const { rerender } = render(view([]));
@@ -1027,18 +1003,10 @@ it("keeps pending authorization visible and operable after the process log is fo
   );
   const folded = screen.getByTestId("run-process");
   expect(folded).not.toHaveAttribute("open");
-  // The member log really is inside the folded region...
-  expect(folded).toContainElement(screen.getByTestId("tool-activity"));
-  // ...while the authorization layer and its action stay outside and usable.
-  const layer = screen.getByLabelText("等待授权的操作");
-  expect(folded).not.toContainElement(layer);
-  expect(within(layer).getByRole("status")).toHaveTextContent("等待授权");
-  const action = within(layer).getByRole("button", {
-    name: "仅本次允许",
-  });
-  expect(action).toBeVisible();
-  await userEvent.click(action);
-  expect(decide).toHaveBeenCalledWith("request-1", "allow_once");
+  const history = screen.getByTestId("tool-activity");
+  expect(folded).toContainElement(history);
+  expect(history).toHaveTextContent("等待授权");
+  expect(screen.queryByLabelText("等待授权的操作")).not.toBeInTheDocument();
 });
 
 it("shows one host invocation from pending through success", async () => {
@@ -1063,13 +1031,10 @@ it("shows one host invocation from pending through success", async () => {
       steps={[step]}
       messages={[message("reply", "执行的回复")]}
       events={events}
-      permissionSlot={() => <button type="button">允许</button>}
     />
   );
   const { rerender } = render(view(pendingEvents));
-  const pendingLayer = screen.getByLabelText("等待授权的操作");
-  expect(within(pendingLayer).getAllByRole("status")).toHaveLength(1);
-  expect(pendingLayer).toHaveTextContent("等待授权");
+  expect(screen.queryByLabelText("等待授权的操作")).not.toBeInTheDocument();
   expect(
     within(articles("执行的回复")[0]).getByTestId("tool-activity"),
   ).toHaveTextContent("等待授权");
@@ -1123,13 +1088,10 @@ it("shows one native invocation when approval precedes the start", async () => {
       steps={[step]}
       messages={[message("reply", "原生执行的回复")]}
       events={events}
-      permissionSlot={() => <button type="button">允许</button>}
     />
   );
   const { rerender } = render(view(pendingEvents));
-  expect(
-    within(screen.getByLabelText("等待授权的操作")).getAllByRole("status"),
-  ).toHaveLength(1);
+  expect(screen.queryByLabelText("等待授权的操作")).not.toBeInTheDocument();
   expect(
     within(articles("原生执行的回复")[0]).getByTestId("tool-activity"),
   ).toHaveTextContent("等待授权");

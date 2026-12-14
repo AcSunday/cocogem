@@ -364,11 +364,6 @@
   font-weight: 500;
 }
 
-.queueMuted {
-  color: var(--ink-3);
-  font-size: 12.5px;
-}
-
 .srOnly {
   position: absolute;
   width: 1px;
@@ -422,6 +417,9 @@
 }
 
 .quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   min-height: 26px;
   padding: 0 8px;
   font-size: 12.5px;
@@ -455,7 +453,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 12px 10px;
+  margin: 0 12px;
   padding: 8px 8px 8px 10px;
   border-radius: 22px;
   background: var(--raise);

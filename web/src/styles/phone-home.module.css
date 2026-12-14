@@ -19,9 +19,14 @@
 }
 .home h1 button {
   max-width: 100%;
+  gap: 8px;
   font-size: 28px;
   font-weight: 700;
   min-height: 44px;
+}
+.home h1 img,
+.home h1 svg {
+  flex: none;
 }
 .home strong,
 .home h1 span {

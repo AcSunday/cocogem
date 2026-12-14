@@ -143,7 +143,7 @@ export type TaskItemRenderProps = {
   subCount: number;
   subDone: number;
   busy: boolean;
-  selecting: boolean;
+  longPress: boolean;
   activeSelecting: boolean;
   selected: boolean;
   onToggleSelected: (id: string) => void;
@@ -159,7 +159,7 @@ export function TaskFocusRow({
   subCount,
   subDone,
   busy,
-  selecting,
+  longPress,
   activeSelecting,
   selected,
   onToggleSelected,
@@ -184,6 +184,7 @@ export function TaskFocusRow({
 
   return (
     <article
+      data-task-id={item.task.id}
       className={cx(
         "task-focus-row",
         blocked && "task-focus-row-attention",
@@ -225,6 +226,7 @@ export function TaskFocusRow({
           <button
             type="button"
             className={cx("task-focus-title")}
+            aria-keyshortcuts={longPress ? "Shift+Space" : undefined}
             data-task-title={item.task.id}
             onClick={(event) => {
               if (activeSelecting) {
@@ -337,7 +339,7 @@ export function TaskFocusRow({
             <span>{meta.current}</span>
           </div>
         )}
-        {!selecting && (
+        {!activeSelecting && (
           <button
             type="button"
             className={cx("small", "task-focus-action", blocked && "primary")}
@@ -360,19 +362,14 @@ export function TaskBoardCard({
   board,
   meta,
   busy,
+  activeSelecting,
+  selected,
+  longPress,
+  onToggleSelected,
   onOpenTask,
   onPrimaryAction,
   actionLabel,
-}: Pick<
-  TaskItemRenderProps,
-  | "item"
-  | "board"
-  | "meta"
-  | "busy"
-  | "onOpenTask"
-  | "onPrimaryAction"
-  | "actionLabel"
->) {
+}: Omit<TaskItemRenderProps, "subCount" | "subDone">) {
   const title = taskTitle(item);
   const ownerProfile = board.member_profiles?.[item.task.owner_member_id];
   const ownerName =
@@ -382,14 +379,37 @@ export function TaskBoardCard({
   );
 
   return (
-    <article className={cx("task-card", `task-card-${meta.column}`)}>
+    <article
+      className={cx(
+        "task-card",
+        `task-card-${meta.column}`,
+        activeSelecting && selected && "task-card-selected",
+      )}
+      data-task-id={item.task.id}
+      onClick={(event) => {
+        if (
+          activeSelecting &&
+          !(event.target as Element).closest("input, button, a")
+        )
+          onToggleSelected(item.task.id);
+      }}
+    >
       <button
         type="button"
         className={cx("task-card-open")}
         data-task-title={item.task.id}
-        aria-label={t(`打开任务：${title}`, `Open task: ${title}`)}
+        aria-keyshortcuts={longPress ? "Shift+Space" : undefined}
+        aria-label={
+          activeSelecting
+            ? title
+            : t(`打开任务：${title}`, `Open task: ${title}`)
+        }
         title={title}
-        onClick={() => onOpenTask(item.task.workspace_id, item.task.id)}
+        onClick={() =>
+          activeSelecting
+            ? onToggleSelected(item.task.id)
+            : onOpenTask(item.task.workspace_id, item.task.id)
+        }
       >
         <strong className={cx("task-card-title")}>{title}</strong>
       </button>
@@ -420,21 +440,31 @@ export function TaskBoardCard({
             t("未分配", "Unassigned")
           )}
         </span>
-        <button
-          type="button"
-          className={cx(
-            "small",
-            meta.focus === "attention" ? "primary" : undefined,
-            "task-card-action",
-          )}
-          disabled={busy}
-          onClick={(event) => {
-            event.stopPropagation();
-            onPrimaryAction(item, meta.phase);
-          }}
-        >
-          {actionLabel(item, meta.phase)}
-        </button>
+        {activeSelecting ? (
+          <input
+            type="checkbox"
+            className={cx("task-focus-select")}
+            checked={selected}
+            onChange={() => onToggleSelected(item.task.id)}
+            aria-label={t(`选择任务：${title}`, `Select task: ${title}`)}
+          />
+        ) : (
+          <button
+            type="button"
+            className={cx(
+              "small",
+              meta.focus === "attention" ? "primary" : undefined,
+              "task-card-action",
+            )}
+            disabled={busy}
+            onClick={(event) => {
+              event.stopPropagation();
+              onPrimaryAction(item, meta.phase);
+            }}
+          >
+            {actionLabel(item, meta.phase)}
+          </button>
+        )}
       </div>
     </article>
   );

@@ -781,7 +781,12 @@ button.task-focus-action {
   }
   .task-focus-head-actions .task-head-control { height: 40px; min-height: 40px; padding: 0 12px; font-size: 13px; }
   .task-focus-head-actions .primary { height: 40px; min-height: 40px; padding: 0 12px; }
-  .task-focus-has-page-controls .task-focus-head-actions .task-head-create { display: none; }
+  .task-focus-row,
+  .task-card {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
   .task-page-controls { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }
   .task-page-mobile-actions { display: flex; align-items: center; gap: 6px; }
   button.task-page-icon {
@@ -794,8 +799,24 @@ button.task-focus-action {
     border-radius: 50%;
   }
   button.task-page-search-active { background: var(--accent-soft); color: var(--accent-text); }
-  .task-view-switch { height: 44px; }
-  .task-view-switch button.task-view-option { height: 44px; min-height: 44px; padding: 0 10px; font-size: 13px; }
+  /* Leave the 44px hit area around each 26px segment. */
+  .task-page-controls .task-view-switch button.task-view-option {
+    position: relative;
+    isolation: isolate;
+    height: 44px;
+    min-height: 44px;
+    background: transparent;
+    box-shadow: none;
+  }
+  .task-page-controls .task-view-switch button.task-view-option:is([aria-pressed="true"], :hover)::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 9px 0;
+    border-radius: 7px;
+    background: var(--raise);
+    box-shadow: var(--shadow);
+  }
   .task-focus-filters { gap: 8px; margin-bottom: 14px; }
   .task-focus-search { flex: 1 1 100%; max-width: none; order: -1; }
   .task-focus-has-page-controls .task-focus-search:not(.search-open) { display: none; }
@@ -1162,6 +1183,7 @@ button.task-brief-subtask:hover strong { color: var(--accent-text); }
   gap: 8px;
   align-items: center;
   min-height: 38px;
+  padding-block: 8px;
   border-top: 1px solid var(--line);
 }
 .task-brief-facts dt { font-size: 13px; color: var(--ink-3); }
@@ -1274,6 +1296,7 @@ button.task-brief-subtask:hover strong { color: var(--accent-text); }
 
 /* Selection and permanent deletion on the focus stream. */
 .task-focus-row-selected { background: var(--accent-soft); }
+.task-card.task-card-selected { border-color: var(--accent); background: var(--accent-soft); }
 .task-focus-row-selected::before { background: var(--accent); }
 .task-focus-row-selected .task-focus-title { color: var(--text); }
 .task-focus-row-selecting .task-focus-titleline { align-items: center; }
@@ -1314,6 +1337,30 @@ button.task-brief-subtask:hover strong { color: var(--accent-text); }
 @media (max-width: 700px) {
   .task-select-bar { padding: 9px 10px; }
   .task-select-actions { width: 100%; margin-left: 0; }
+  .task-select-topbar {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    gap: 4px;
+    flex-wrap: nowrap;
+    border: 0;
+    background: transparent;
+  }
+  .task-select-topbar .task-select-actions {
+    width: auto;
+    flex-wrap: nowrap;
+    margin-left: auto;
+    gap: 2px;
+  }
+  .task-select-topbar button {
+    min-height: 44px;
+    padding-inline: 6px;
+    white-space: nowrap;
+  }
+  .task-select-topbar .task-select-count {
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 /* A compact two-line row: normal rows show only the title line and meta line.

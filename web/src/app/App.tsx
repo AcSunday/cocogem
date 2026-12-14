@@ -1581,7 +1581,6 @@ function WorkspaceApp({
                     </ProjectHome>
                   ) : (
                     <Welcome
-                      members={available.length}
                       onCreate={() => setModal({ kind: "workspace" })}
                       onPick={(sample) => {
                         updateDraft(sample);
@@ -1609,10 +1608,7 @@ function WorkspaceApp({
                   events={events}
                   busy={busy}
                   active={active}
-                  pendingPermissionIDs={
-                    new Set(permissions.pending.map((item) => item.id))
-                  }
-                  onReviewPermission={permissions.review}
+                  pendingPermissionCount={permissions.pending.length}
                   pendingStepIDs={
                     new Set(permissions.pending.map((item) => item.step_id))
                   }

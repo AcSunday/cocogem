@@ -175,12 +175,6 @@
   font-weight: 400;
   line-height: 1.5;
 }
-.welcome-note {
-  margin-top: 14px;
-  color: var(--ink-3);
-  font-size: 12.5px;
-  text-align: center;
-}
 .onboarding {
   display: grid;
   gap: 14px;
@@ -278,8 +272,6 @@
   margin-top: 14px;
   animation: rise-in var(--dur-spring) var(--spring-soft) 160ms both;
 }
-.conversation[data-view="home"] .welcome-note {
-}
 .conversation[data-view="home"] .project-summary {
   margin-bottom: 48px;
 }
@@ -295,6 +287,7 @@
   }
   .conversation[data-view="home"] .composer {
     flex-shrink: 0;
+    margin-bottom: 12px;
     padding: 10px 12px;
     max-height: min(55dvh, 390px);
     overflow-y: auto;

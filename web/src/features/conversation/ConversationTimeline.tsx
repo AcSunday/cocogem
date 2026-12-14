@@ -48,8 +48,7 @@ export function ConversationTimeline({
   events,
   busy,
   active,
-  pendingPermissionIDs,
-  onReviewPermission,
+  pendingPermissionCount,
   pendingStepIDs,
   messageCursor,
   messagePaging,
@@ -81,8 +80,7 @@ export function ConversationTimeline({
   events: Event[];
   busy: boolean;
   active: boolean;
-  pendingPermissionIDs: Set<string>;
-  onReviewPermission: (id: string, trigger: HTMLButtonElement) => void;
+  pendingPermissionCount: number;
   pendingStepIDs?: Set<string>;
   messageCursor: string;
   messagePaging: boolean;
@@ -116,7 +114,7 @@ export function ConversationTimeline({
           {view.thread.task_id ? (
             <ConversationTask
               taskID={view.thread.task_id}
-              refreshKey={`${runs.map((run) => `${run.id}:${run.status}`).join("|")}|p:${pendingPermissionIDs.size}|q:${view.open_questions?.length ?? 0}`}
+              refreshKey={`${runs.map((run) => `${run.id}:${run.status}`).join("|")}|p:${pendingPermissionCount}|q:${view.open_questions?.length ?? 0}`}
               hasOpenQuestions={Boolean(view.open_questions?.length)}
               onQuestionSync={() => onRefreshThread(view.thread.id)}
               onAdjustBudget={() => {
@@ -245,23 +243,6 @@ export function ConversationTimeline({
                 title: preview.title,
                 downloadUrl: preview.downloadUrl,
               })
-            }
-            permissionSlot={(prompt) =>
-              pendingPermissionIDs.has(prompt.requestID) && (
-                <button
-                  type="button"
-                  className={cx("small permission-jump")}
-                  aria-label={t(
-                    `去处理授权：${prompt.label}`,
-                    `Review approval: ${prompt.label}`,
-                  )}
-                  onClick={(event) =>
-                    onReviewPermission(prompt.requestID, event.currentTarget)
-                  }
-                >
-                  {t("去处理", "Review")}
-                </button>
-              )
             }
             onAdjustTaskBudget={(budgetTaskID, highlight) =>
               onSetModal({

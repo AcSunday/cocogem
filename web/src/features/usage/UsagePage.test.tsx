@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UsageReport } from "../../api/client";
@@ -265,13 +266,28 @@ describe("UsagePage", () => {
     expect(screen.getAllByText("$0.025").length).toBeGreaterThan(0);
     expect(screen.getByText("未上报用量")).toBeInTheDocument();
 
-    // Clicking a task target opens task detail; clicking a thread target opens thread.
+    const targets = within(
+      screen.getByRole("group", { name: "高消耗会话与任务" }),
+    );
+    const top = targets.getByRole("button", { name: /Build usage dashboard/ });
+    expect(top).toHaveTextContent("3 次执行 · 缓存 80%");
+    const recent = screen
+      .getByText(/Architect · claude-sonnet/)
+      .closest("details")!;
+    expect(recent.open).toBe(false);
+    fireEvent.click(recent.querySelector("summary")!);
+    expect(recent.open).toBe(true);
     fireEvent.click(
-      screen.getAllByRole("button", { name: /Build usage dashboard/ })[0],
+      within(recent).getByRole("button", { name: /Build usage dashboard/ }),
     );
     expect(onOpenTask).toHaveBeenCalledWith("ws-1", "task-1");
+    onOpenTask.mockClear();
 
-    fireEvent.click(screen.getAllByRole("button", { name: /Quick chat/ })[0]);
+    // Clicking a task target opens task detail; clicking a thread target opens thread.
+    fireEvent.click(top);
+    expect(onOpenTask).toHaveBeenCalledWith("ws-1", "task-1");
+
+    fireEvent.click(targets.getByRole("button", { name: /Quick chat/ }));
     expect(onOpenThread).toHaveBeenCalledWith("ws-1", "th-2");
 
     // Trashed thread target is rendered disabled.
@@ -409,8 +425,23 @@ describe("UsagePage", () => {
     );
     fireEvent.click(screen.getByRole("tab", { name: "按模型" }));
     expect(screen.getByText(/~\$0\.014 定价估算/)).toBeInTheDocument();
-    expect(screen.getAllByText("+~$0.0040").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText("~$0.010").length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText("+~$0.0040")).toBeInTheDocument();
+    const targets = within(
+      screen.getByRole("group", { name: "高消耗会话与任务" }),
+    );
+    expect(
+      targets.getByRole("button", { name: /Build usage dashboard/ }),
+    ).toHaveAttribute(
+      "title",
+      "Alpha · Build usage dashboard · $0.025 + ~$0.0040",
+    );
+    expect(targets.getByRole("button", { name: /Quick chat/ })).toHaveAttribute(
+      "title",
+      "Alpha · Quick chat · ~$0.010",
+    );
+    expect(
+      screen.getByText(/Architect · gpt-5.4/).closest("summary"),
+    ).toHaveTextContent("500 · ~$0.010");
   });
 
   it("explains native-first with pricing-table estimate fallback in both ZH and EN subtitles", async () => {

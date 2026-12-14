@@ -48,6 +48,17 @@ function formatPercent(part: number, whole: number): string {
   return pct >= 10 ? `${pct.toFixed(0)}%` : `${pct.toFixed(1)}%`;
 }
 
+function inputTokens(
+  usage: Pick<
+    UsageReport["totals"],
+    "input_tokens" | "cache_read_tokens" | "cache_creation_tokens"
+  >,
+) {
+  return (
+    usage.input_tokens + usage.cache_read_tokens + usage.cache_creation_tokens
+  );
+}
+
 function formatAttemptTime(iso: string): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -130,7 +141,7 @@ function UsageChart({
   const activeBucket = series[activeIndex];
 
   const height = 236;
-  const padLeft = 40;
+  const padLeft = 60;
   const padRight = 10;
   const padTop = 16;
   const padBottom = 26;
@@ -143,7 +154,8 @@ function UsageChart({
     granularity === "hour" ? 3 : 1,
     Math.ceil(42 / slotW),
   );
-  const ticks = [0, 0.25, 0.5, 0.75, 1];
+  const intervals = Math.min(maxTotal, 4);
+  const ticks = Array.from({ length: intervals + 1 }, (_, i) => i / intervals);
 
   return (
     <div
@@ -395,10 +407,7 @@ export function UsagePage({
 
   const hasFilter = !!(workspaceID || executor || agentID);
   const totals = report?.totals;
-  const totalInput =
-    (totals?.input_tokens ?? 0) +
-    (totals?.cache_read_tokens ?? 0) +
-    (totals?.cache_creation_tokens ?? 0);
+  const totalInput = totals ? inputTokens(totals) : 0;
 
   const breakdownRows: UsageBreakdown[] = useMemo(() => {
     if (!report) return [];
@@ -890,13 +899,31 @@ export function UsagePage({
                       {t("高消耗会话与任务", "Top conversations & tasks")}
                     </h2>
                   </div>
-                  <div className={cx("usage-target-list")}>
+                  <div
+                    className={cx("usage-target-list")}
+                    role="group"
+                    aria-label={t(
+                      "高消耗会话与任务",
+                      "Top conversations & tasks",
+                    )}
+                  >
                     {report.top_targets.map((target) => {
                       const title =
                         target.title ||
                         (target.task_id
                           ? t("未命名任务", "Untitled task")
                           : t("未命名会话", "Untitled conversation"));
+                      const input = inputTokens(target);
+                      const cost = [
+                        target.attempts_with_cost > 0
+                          ? formatUSD(target.reported_cost_usd)
+                          : "",
+                        target.estimated_cost_usd
+                          ? `~${formatUSD(target.estimated_cost_usd)}`
+                          : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" + ");
                       const key = target.task_id
                         ? `task:${target.task_id}`
                         : `thread:${target.thread_id}`;
@@ -905,6 +932,9 @@ export function UsagePage({
                           key={key}
                           type="button"
                           className={cx("usage-target-item")}
+                          title={[target.workspace_name, title, cost]
+                            .filter(Boolean)
+                            .join(" · ")}
                           disabled={target.deleted}
                           onClick={() => {
                             if (target.deleted) return;
@@ -918,50 +948,40 @@ export function UsagePage({
                             }
                           }}
                         >
-                          <div className={cx("usage-target-top")}>
+                          <span className={cx("usage-entry-line")}>
                             <span
-                              className={cx("usage-target-title")}
-                              title={title}
+                              className={cx(
+                                "usage-status",
+                                "usage-status-neutral",
+                              )}
                             >
-                              {title}
-                            </span>
-                            <span className={cx("usage-breakdown-val")}>
-                              {formatTokens(target.total_tokens)}
-                            </span>
-                          </div>
-                          <div className={cx("usage-target-meta")}>
-                            <span className={cx("usage-badge")}>
-                              {target.workspace_name}
-                            </span>
-                            <span className={cx("usage-badge")}>
                               {target.task_id
                                 ? t("任务", "Task")
                                 : t("会话", "Thread")}
                             </span>
+                            <span className={cx("usage-entry-title")}>
+                              {title}
+                            </span>
+                            <span className={cx("usage-entry-total")}>
+                              {formatTokens(target.total_tokens)}
+                            </span>
+                          </span>
+                          <span className={cx("usage-target-meta")}>
+                            {t(
+                              `${target.attempts} 次执行`,
+                              `${target.attempts} attempts`,
+                            )}
+                            {input > 0 &&
+                              ` · ${t("缓存", "Cache")} ${formatPercent(target.cache_read_tokens, input)}`}
                             {target.deleted && (
                               <span className={cx("usage-warn-pill")}>
                                 {t("已在回收站", "In trash")}
                               </span>
                             )}
-                            <span>
-                              {target.attempts} {t("次", "runs")}
-                            </span>
-                            {target.cache_read_tokens > 0 && (
-                              <span>
-                                {t("缓存", "Cache")}{" "}
-                                {formatTokens(target.cache_read_tokens)}
-                              </span>
-                            )}
-                            {target.attempts_with_cost > 0 && (
-                              <span>{formatUSD(target.reported_cost_usd)}</span>
-                            )}
-                            {(target.estimated_cost_usd ?? 0) > 0 && (
-                              <span className={cx("usage-muted")}>
-                                {target.attempts_with_cost > 0 ? "+~" : "~"}
-                                {formatUSD(target.estimated_cost_usd ?? 0)}
-                              </span>
-                            )}
-                          </div>
+                          </span>
+                          <span className={cx("sr-only")}>
+                            {target.workspace_name} {cost}
+                          </span>
                         </button>
                       );
                     })}
@@ -995,86 +1015,93 @@ export function UsagePage({
                           key={entry.attempt_id}
                           className={cx("usage-recent-item")}
                         >
-                          <div className={cx("usage-recent-top")}>
-                            <span className={cx("usage-status", pill.cls)}>
-                              {pill.label}
-                            </span>
-                            <span>
-                              {entry.agent_name || "—"} ·{" "}
-                              {entry.model ||
-                                executorLabel(entry.executor ?? "")}
-                            </span>
-                            <span className={cx("usage-recent-total")}>
-                              {!unreported && formatTokens(entry.total_tokens)}
-                              {entry.cost_known && (
-                                <span>
-                                  {formatUSD(entry.reported_cost_usd ?? 0)}
-                                </span>
-                              )}
-                              {!entry.cost_known &&
-                                (entry.estimated_cost_usd ?? 0) > 0 && (
-                                  <span
-                                    className={cx("usage-muted")}
-                                    title={t(
-                                      "定价表估算，非 CLI 实报",
-                                      "Estimated from pricing table, not natively reported",
-                                    )}
-                                  >
-                                    ~{formatUSD(entry.estimated_cost_usd ?? 0)}
-                                  </span>
-                                )}
-                            </span>
-                          </div>
-                          <div className={cx("usage-recent-target")}>
-                            {entry.deleted ? (
-                              <span>
-                                {entry.workspace_name} · {title} (
-                                {t("回收站", "Trash")})
+                          <details>
+                            <summary className={cx("usage-entry-line")}>
+                              <span className={cx("usage-status", pill.cls)}>
+                                {pill.label}
                               </span>
-                            ) : (
-                              <button
-                                type="button"
-                                className={cx("usage-link-btn")}
-                                onClick={() =>
-                                  entry.task_id
-                                    ? onOpenTask(
-                                        entry.workspace_id,
-                                        entry.task_id,
-                                      )
-                                    : onOpenThread(
-                                        entry.workspace_id,
-                                        entry.thread_id,
-                                      )
-                                }
-                              >
-                                {entry.workspace_name} · {title}
-                              </button>
-                            )}
-                            <time dateTime={entry.started_at}>
-                              {formatAttemptTime(entry.started_at)}
-                            </time>
-                          </div>
-                          <div className={cx("usage-breakdown-meta")}>
-                            <span>{executorLabel(entry.executor ?? "")}</span>
-                            {unreported ? (
-                              <span>{t("未上报用量", "Unreported")}</span>
-                            ) : (
-                              <>
+                              <span className={cx("usage-entry-title")}>
+                                {entry.agent_name || "—"} ·{" "}
+                                {entry.model ||
+                                  executorLabel(entry.executor ?? "")}
+                              </span>
+                              <span className={cx("usage-entry-total")}>
+                                {unreported
+                                  ? t("未上报用量", "Unreported")
+                                  : formatTokens(entry.total_tokens)}
+                                {entry.cost_known ? (
+                                  <>
+                                    {" "}
+                                    ·{" "}
+                                    <span>
+                                      {formatUSD(entry.reported_cost_usd ?? 0)}
+                                    </span>
+                                  </>
+                                ) : entry.estimated_cost_usd ? (
+                                  <>
+                                    {" "}
+                                    ·{" "}
+                                    <span
+                                      title={t(
+                                        "定价表估算，非 CLI 实报",
+                                        "Estimated from pricing table, not natively reported",
+                                      )}
+                                    >
+                                      ~{formatUSD(entry.estimated_cost_usd)}
+                                    </span>
+                                  </>
+                                ) : null}
+                              </span>
+                            </summary>
+                            <div className={cx("usage-recent-target")}>
+                              {entry.deleted ? (
                                 <span>
-                                  {t("新输入", "Input")}{" "}
-                                  {formatExactTokens(entry.input_tokens)}
+                                  {entry.workspace_name} · {title} (
+                                  {t("回收站", "Trash")})
                                 </span>
-                                <span>
-                                  {t("缓存读", "Cache read")}{" "}
-                                  {formatExactTokens(entry.cache_read_tokens)}
-                                </span>
-                                <span>
-                                  {t("输出", "Output")}{" "}
-                                  {formatExactTokens(entry.output_tokens)}
-                                </span>
-                              </>
-                            )}
-                          </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className={cx("usage-link-btn")}
+                                  onClick={() =>
+                                    entry.task_id
+                                      ? onOpenTask(
+                                          entry.workspace_id,
+                                          entry.task_id,
+                                        )
+                                      : onOpenThread(
+                                          entry.workspace_id,
+                                          entry.thread_id,
+                                        )
+                                  }
+                                >
+                                  {entry.workspace_name} · {title}
+                                </button>
+                              )}
+                              <time dateTime={entry.started_at}>
+                                {formatAttemptTime(entry.started_at)}
+                              </time>
+                            </div>
+                            <div className={cx("usage-breakdown-meta")}>
+                              <span>{executorLabel(entry.executor ?? "")}</span>
+                              {!unreported && (
+                                <>
+                                  <span>
+                                    {t("新输入", "Input")}{" "}
+                                    {formatExactTokens(entry.input_tokens)}
+                                  </span>
+                                  <span>
+                                    {t("缓存读", "Cache read")}{" "}
+                                    {formatExactTokens(entry.cache_read_tokens)}
+                                  </span>
+                                  <span>
+                                    {t("输出", "Output")}{" "}
+                                    {formatExactTokens(entry.output_tokens)}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </details>
                         </li>
                       );
                     })}
