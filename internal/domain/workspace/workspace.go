@@ -502,12 +502,17 @@ func validateAvatarFormat(value string) error {
 	return nil
 }
 
+// ValidHandle reports whether name can be a member's canonical handle.
+func ValidHandle(name string) bool {
+	return handlePattern.MatchString(name)
+}
+
 // ValidateAgent rejects ambiguous explicit names and unavailable model choices.
 func ValidateAgent(a Agent, peers []Agent, models []string) error {
 	if strings.TrimSpace(a.DisplayName) == "" || len([]rune(a.DisplayName)) > 60 {
 		return errors.New("display_name must contain 1–60 characters")
 	}
-	if !handlePattern.MatchString(a.Handle) {
+	if !ValidHandle(a.Handle) {
 		return errors.New("handle must match [a-z][a-z0-9-]{1,31}")
 	}
 	if a.Executor != "" && !slices.Contains([]string{"claude", "codex", "agy", "pi", "opencode"}, a.Executor) {

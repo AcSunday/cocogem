@@ -29,6 +29,9 @@ func TestExplicitMentionsAddressExactlyThoseMembers(t *testing.T) {
 		{"@ragdoll 看一下这个报错", []string{"a"}},
 		{"@maine @orange 各自评估一下", []string{"b", "c"}},
 		{"@布布 请确认", []string{"a"}},
+		{"@布偶猫 请解释 @某个成员的方式去做", []string{"a"}},
+		{"请@maine确认一下", []string{"b"}},
+		{"@MAINE、@布布，检查 @scope/pkg", []string{"b", "a"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.message, func(t *testing.T) {
@@ -38,6 +41,30 @@ func TestExplicitMentionsAddressExactlyThoseMembers(t *testing.T) {
 			}
 			if route.Decision != "assign" || !slices.Equal(route.Targets, tc.targets) {
 				t.Fatalf("route = %+v, want assign %v", route, tc.targets)
+			}
+		})
+	}
+}
+
+func TestLiteralAtSignsStayWithCoordinator(t *testing.T) {
+	agents := routingAgents()
+	thread := domconv.Thread{CoordinatorID: "c"}
+	for _, message := range []string{
+		"@",
+		"@某个成员的方式去做",
+		"没有@选中某个成员，只是输入了 @",
+		"这里用 @ 指代 @成员",
+		"@布偶猫的方式去做",
+		"联系 user@maine.com 或 用户@maine.example",
+		"打开 https://example.org/@maine 和 /tmp/@ragdoll",
+		"安装 @maine/tools 和 @scope/pkg",
+		"@@maine 和 \\@ragdoll",
+		"版本 @123，变量 @foo_bar",
+	} {
+		t.Run(message, func(t *testing.T) {
+			route, err := ResolveRouting(domexec.RunInput{Message: message}, thread, agents)
+			if err != nil || route.Decision != "discuss" || !slices.Equal(route.Targets, []string{"c"}) {
+				t.Fatalf("literal @ routed as %+v, err = %v", route, err)
 			}
 		})
 	}
@@ -69,7 +96,7 @@ func TestUnaddressedMessageGoesToTheCoordinator(t *testing.T) {
 func TestSelectedRecipientsAreAuthoritative(t *testing.T) {
 	agents := routingAgents()
 	thread := domconv.Thread{AgentIDs: []string{"a", "b", "c"}, CoordinatorID: "c"}
-	route, err := ResolveRouting(domexec.RunInput{Message: "跑一下", Targets: []string{"b"}}, thread, agents)
+	route, err := ResolveRouting(domexec.RunInput{Message: "解释 @某个成员的方式去做", Targets: []string{"b"}}, thread, agents)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,12 +112,14 @@ func TestSelectedRecipientsAreAuthoritative(t *testing.T) {
 
 // TestRoutingRejectsUnusableRequests keeps the boundary checks deterministic.
 func TestRoutingRejectsUnusableRequests(t *testing.T) {
-	agents := routingAgents()
+	agents := append(routingAgents(), domws.Agent{ID: "d", Handle: "off", DisplayName: "停用成员", Disabled: true})
 	for name, tc := range map[string]struct {
 		in     domexec.RunInput
 		thread domconv.Thread
 	}{
 		"unknown mention":     {domexec.RunInput{Message: "@nobody 看一下"}, domconv.Thread{CoordinatorID: "c"}},
+		"disabled name":       {domexec.RunInput{Message: "@停用成员 看一下"}, domconv.Thread{CoordinatorID: "c"}},
+		"mixed recipients":    {domexec.RunInput{Message: "@maine @missing 帮忙"}, domconv.Thread{CoordinatorID: "c"}},
 		"unknown selection":   {domexec.RunInput{Message: "x", Targets: []string{"missing"}}, domconv.Thread{CoordinatorID: "c"}},
 		"duplicate selection": {domexec.RunInput{Message: "x", Targets: []string{"a", "a"}}, domconv.Thread{CoordinatorID: "c"}},
 		"no coordinator":      {domexec.RunInput{Message: "x"}, domconv.Thread{}},

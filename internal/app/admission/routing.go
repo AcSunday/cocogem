@@ -3,12 +3,14 @@ package admission
 import (
 	"errors"
 	"fmt"
-	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
-	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
 var fenced = regexp.MustCompile("(?s)```.*?```|`[^`]*`|“[^”\\n]*”|「[^」\\n]*」|\"[^\"\\n]*\"|(?m)^\\s*>.*$")
@@ -19,11 +21,24 @@ func StripFenced(text string) string {
 	return fenced.ReplaceAllString(text, "")
 }
 
-// mention matches an @recipient token anywhere in prose. Handles are ASCII, but
-// a display name or alias may be CJK, so the token accepts any non-space,
-// non-punctuation run. The negative lookbehind equivalent (a preceding letter or
-// digit means an email address) is handled by the shotPrefix check below.
-var mention = regexp.MustCompile(`@([\p{L}\p{N}][\p{L}\p{N}_-]{0,31})`)
+// Read the whole token before testing its spelling. Truncating at the handle
+// length could address a real member by the prefix of a longer word.
+var mention = regexp.MustCompile(`(?:^|[\s\p{Z}\p{Han}，。！？：；、（(,;:!?])@([\p{L}\p{N}][\p{L}\p{N}\p{M}_-]*)`)
+var mentionContinuation = regexp.MustCompile(`^([/@\\]|\.[\p{L}\p{N}])`)
+
+func mentionedMember(key string, byName map[string]domws.Agent) (domws.Agent, bool) {
+	if a, ok := byName[key]; ok {
+		return a, true
+	}
+	// An ASCII handle can abut a Chinese instruction (请@maine确认).
+	// Display names and aliases must match the entire token.
+	i := strings.IndexFunc(key, func(r rune) bool { return unicode.Is(unicode.Han, r) })
+	if i <= 0 {
+		return domws.Agent{}, false
+	}
+	a, ok := byName[key[:i]]
+	return a, ok && a.Handle == key[:i]
+}
 
 // Routing is a proposed exact dispatch, not authority to execute host tools.
 type Routing = domexec.Routing
@@ -33,36 +48,29 @@ type Routing = domexec.Routing
 // message goes straight to the conversation coordinator. No preset workflow or
 // slow semantic pre-routing is consulted.
 func ResolveRouting(input domexec.RunInput, thread domconv.Thread, agents []domws.Agent) (Routing, error) {
-	byHandle := map[string]domws.Agent{}
-	byID := map[string]domws.Agent{}
+	byName := map[string]domws.Agent{}
 	for _, a := range agents {
-		if a.Disabled {
-			continue
-		}
-		byHandle[a.Handle] = a
-		byHandle[strings.ToLower(a.DisplayName)] = a
-		for _, alias := range a.Aliases {
-			byHandle[strings.ToLower(alias)] = a
-		}
-		byID[a.ID] = a
-	}
-	clean := fenced.ReplaceAllString(input.Message, "")
-	explicit := []string{}
-	for _, match := range mention.FindAllStringSubmatchIndex(clean, -1) {
-		// An '@' preceded by a letter, digit or dot is part of an email address,
-		// not a recipient mention.
-		if match[0] > 0 {
-			previous := clean[match[0]-1]
-			if previous >= 'a' && previous <= 'z' || previous >= 'A' && previous <= 'Z' || previous >= '0' && previous <= '9' || previous == '.' || previous == '_' {
-				continue
+		for _, name := range append([]string{a.Handle, a.DisplayName}, a.Aliases...) {
+			key := strings.ToLower(name)
+			if _, exists := byName[key]; !exists || !a.Disabled {
+				byName[key] = a
 			}
 		}
-		name := clean[match[2]:match[3]]
-		a, ok := byHandle[name]
-		if !ok {
-			a, ok = byHandle[strings.ToLower(name)]
+	}
+	clean := fenced.ReplaceAllString(input.Message, " ")
+	explicit := []string{}
+	for _, match := range mention.FindAllStringSubmatchIndex(clean, -1) {
+		// A scoped package or domain can start with a real member's handle.
+		if mentionContinuation.MatchString(clean[match[3]:]) {
+			continue
 		}
-		if !ok {
+		name := clean[match[2]:match[3]]
+		key := strings.ToLower(name)
+		a, ok := mentionedMember(key, byName)
+		if !ok && !domws.ValidHandle(key) {
+			continue
+		}
+		if !ok || a.Disabled {
 			return Routing{Decision: "clarify", Clarification: "成员 @" + name + " 不可用，请选择有效成员。"}, nil
 		}
 		if !slices.Contains(explicit, a.ID) {
@@ -85,6 +93,7 @@ func ResolveRouting(input domexec.RunInput, thread domconv.Thread, agents []domw
 		if len(input.Targets) > domws.MaxThreadMembers {
 			return Routing{}, fmt.Errorf("select at most %d recipients", domws.MaxThreadMembers)
 		}
+		byID := enabledAgentsByID(agents)
 		seen := map[string]bool{}
 		for _, id := range input.Targets {
 			if _, ok := byID[id]; !ok {
