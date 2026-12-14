@@ -247,12 +247,15 @@
 .conversation[data-view="home"] .welcome > h1 {
   text-align: center;
 }
-.conversation[data-view="home"] .intro {
+.conversation[data-view="home"]
+  :is(.intro, .composer, .scenario-grid, .project-summary) {
+  width: 100%;
   max-width: 700px;
+}
+.conversation[data-view="home"] .intro {
   text-align: center;
 }
 .conversation[data-view="home"] .composer {
-  width: 100%;
   margin-bottom: 0;
   border-radius: 24px;
   padding: 16px 14px 12px 20px;
@@ -266,8 +269,6 @@
   font-size: 16px;
 }
 .conversation[data-view="home"] .scenario-grid {
-  width: 100%;
-  max-width: 700px;
   margin-top: 14px;
   animation: rise-in var(--dur-spring) var(--spring-soft) 160ms both;
 }

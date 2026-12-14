@@ -94,6 +94,27 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   await expect(home.locator("[data-cli]")).toHaveCount(0);
   const stack = page.getByRole("button", { name: "成员 5", exact: true });
   await expect(stack.locator("[data-cli]")).toHaveCount(0);
+  const summary = home.getByRole("region", { name: "项目摘要" });
+  const firstCard = home.getByRole("button", { name: /比较自己实现/ });
+  const lastCard = home.getByRole("button", { name: /分析示例仓库/ });
+  const blocks = home
+    .locator("[data-composer]")
+    .or(firstCard)
+    .or(lastCard)
+    .or(summary);
+  for (const width of [960, desktop.width]) {
+    await page.setViewportSize({ ...desktop, width });
+    const [input, left, right, panel] = await blocks.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const { x, width } = node.getBoundingClientRect();
+        return { x, width };
+      }),
+    );
+    expect(panel.x).toBeCloseTo(input.x, 0);
+    expect(panel.width).toBeCloseTo(input.width, 0);
+    expect(panel.x).toBeCloseTo(left.x, 0);
+    expect(panel.x + panel.width).toBeCloseTo(right.x + right.width, 0);
+  }
   await shot(page, "web-home");
 
   const goal = "权限审批浏览器验收：读取项目外文件并交付审批结果。";
@@ -325,4 +346,23 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   }
   await expect(stack.locator("[data-cli]")).toHaveCount(0);
   await shot(page, "app-home-mixed");
+  const rows = home.locator("[data-phone-home] button").filter({
+    has: page.locator("strong"),
+  });
+  await expect(rows.getByRole("status")).toHaveCount(1);
+  for (const width of [mobile.width, 360]) {
+    await page.setViewportSize({ ...mobile, width });
+    const positions = await rows.evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const row = button.getBoundingClientRect();
+        const title = button.querySelector("strong")!.getBoundingClientRect();
+        return { height: row.height, titleTop: title.top - row.top };
+      }),
+    );
+    expect(positions).toHaveLength(examples.length);
+    for (const position of positions) {
+      expect(position).toEqual(positions[0]);
+      expect(position.titleTop).toBeLessThanOrEqual(14);
+    }
+  }
 });

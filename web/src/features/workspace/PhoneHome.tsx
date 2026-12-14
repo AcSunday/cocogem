@@ -106,7 +106,7 @@ export function PhoneHome({
               avatar={agent?.avatar}
               executor={agent?.executor}
             />
-            <span>
+            <span className={styles.details}>
               <strong>{thread.title}</strong>
               <ThreadStatus thread={thread} />
             </span>
