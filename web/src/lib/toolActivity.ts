@@ -22,9 +22,7 @@ export type ToolActivityOrigin = "host" | "native";
 
 /** Why a start has no verifiable finish; never presented as success. */
 export type ToolActivityUnknownReason =
-  | "window_evicted"
-  | "attempt_ended"
-  | "run_ended";
+  "window_evicted" | "attempt_ended" | "run_ended";
 
 export type ToolActivity = {
   /** Stable within a run: start seq keeps reused native ids apart. */
@@ -177,7 +175,13 @@ const STATUS: Record<string, ToolActivityStatus> = {
 };
 
 export function normalizeToolStatus(value: unknown): ToolActivityStatus | "" {
-  return STATUS[String(value ?? "").trim().toLowerCase()] ?? "";
+  return (
+    STATUS[
+      String(value ?? "")
+        .trim()
+        .toLowerCase()
+    ] ?? ""
+  );
 }
 
 const STATUS_LABEL_ZH: Record<ToolActivityStatus, string> = {
@@ -206,7 +210,9 @@ export const toolStatusLabel = (status: ToolActivityStatus) =>
   isEnglish() ? STATUS_LABEL_EN[status] : STATUS_LABEL_ZH[status];
 
 export function normalizeOrigin(value: unknown): ToolActivityOrigin {
-  return String(value ?? "").trim().toLowerCase() === "native"
+  return String(value ?? "")
+    .trim()
+    .toLowerCase() === "native"
     ? "native"
     : "host";
 }
@@ -365,7 +371,10 @@ const PHRASE_EN: Record<string, (count: number) => string> = {
 };
 
 function toolKey(name: string) {
-  return name.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
 }
 
 function category(name: string) {
@@ -399,11 +408,6 @@ export function unresolvedPermissionActivities(
 /** Collapsed summary: short, honest about blocked and unfinished work. */
 export function summarizeActivities(items: ToolActivity[]): string {
   if (!items.length) return "";
-  const pending = unresolvedPermissionActivities(items).length;
-  if (pending)
-    return pending > 1
-      ? t(`等待授权 · ${pending} 项`, `Awaiting approval · ${pending} items`)
-      : t("等待授权", "Awaiting approval");
   const counts = new Map<string, { count: number; sample: ToolActivity }>();
   for (const item of items) {
     const key = category(item.name);
@@ -411,35 +415,31 @@ export function summarizeActivities(items: ToolActivity[]): string {
     if (entry) entry.count++;
     else counts.set(key, { count: 1, sample: item });
   }
-  let phrase: string;
-  if (counts.size === 1) {
-    const [entry] = counts.values();
-    phrase = activityPhrase(
-      entry.sample.name,
-      entry.sample.label,
-      entry.count,
+  const phrases = [...counts.values()]
+    .slice(0, 3)
+    .map((entry) =>
+      activityPhrase(entry.sample.name, entry.sample.label, entry.count),
     );
-  } else {
-    phrase = t(
-      `${items.length} 个工具调用`,
-      `${items.length} tool calls`,
-    );
-  }
+  if (counts.size > 3) phrases.push("…");
+  const phrase = phrases.join(" · ");
+  const pending = unresolvedPermissionActivities(items).length;
   const failed = items.filter((item) => item.status === "failed").length;
   const denied = items.filter((item) => item.status === "denied").length;
   const running = items.filter(
     (item) => item.status === "running" || item.status === "queued",
   ).length;
   const unknown = items.filter((item) => item.status === "unknown").length;
-  const suffix = failed
-    ? t(` · ${failed} 个失败`, ` · ${failed} failed`)
-    : denied
-      ? t(` · ${denied} 个已拒绝`, ` · ${denied} denied`)
-      : running
-        ? t(" · 执行中", " · Running")
-        : unknown
-          ? t(` · ${unknown} 个结果未知`, ` · ${unknown} unknown`)
-          : "";
+  const suffix = pending
+    ? t(` · 等待授权 ${pending} 项`, ` · ${pending} awaiting approval`)
+    : failed
+      ? t(` · ${failed} 个失败`, ` · ${failed} failed`)
+      : denied
+        ? t(` · ${denied} 个已拒绝`, ` · ${denied} denied`)
+        : running
+          ? t(" · 执行中", " · Running")
+          : unknown
+            ? t(` · ${unknown} 个结果未知`, ` · ${unknown} unknown`)
+            : "";
   return `${phrase}${suffix}`;
 }
 
@@ -491,7 +491,7 @@ function buildActivity(
     text(finishData.tool_call_id);
   const rawInput = start
     ? startData.input
-    : finishData.input ?? finishData.arguments ?? awaitingData.input;
+    : (finishData.input ?? finishData.arguments ?? awaitingData.input);
   const permissionRequestID =
     text(awaitingData.permission_request_id) ||
     text(finishData.permission_request_id) ||
@@ -640,15 +640,10 @@ export function projectToolActivity(
     const seqKey = `${event.run_id}:${event.seq}`;
     const step = stepKey(event);
     if (event.type === "attempt_started") {
-      currentAttempt.set(
-        scope,
-        text(data(event).id) || `seq:${event.seq}`,
-      );
+      currentAttempt.set(scope, text(data(event).id) || `seq:${event.seq}`);
     } else if (event.type === "attempt_finished") {
       const id =
-        currentAttempt.get(scope) ||
-        text(data(event).id) ||
-        `seq:${event.seq}`;
+        currentAttempt.get(scope) || text(data(event).id) || `seq:${event.seq}`;
       endedAttempts.add(attemptKey(event.run_id, step, id));
       currentAttempt.delete(scope);
     } else if (event.type === "step_finished" && step) {
@@ -684,8 +679,7 @@ export function projectToolActivity(
       continue;
     const info = data(event);
     const stepID = stepKey(event);
-    const attemptID =
-      attemptAt.get(`${event.run_id}:${event.seq}`) || "";
+    const attemptID = attemptAt.get(`${event.run_id}:${event.seq}`) || "";
     const toolCallID = text(info.tool_call_id);
     const pairKey = [event.run_id, stepID, attemptID, toolCallID].join(
       "\u0000",
@@ -812,8 +806,7 @@ export function projectToolActivity(
     const stepID = stepKey(event);
     const memberID = event.agent_id || "";
     const groupKey = [event.run_id, stepID || memberID || "run"].join("\u0000");
-    const attemptID =
-      attemptAt.get(`${event.run_id}:${event.seq}`) || "";
+    const attemptID = attemptAt.get(`${event.run_id}:${event.seq}`) || "";
     const info = data(event);
 
     if (event.type === "thinking_delta") {
@@ -891,7 +884,9 @@ export function projectToolActivity(
 
     if (event.type === "message_delta") {
       const snapshot =
-        info.mode === "snapshot" && info.message && typeof info.message === "object"
+        info.mode === "snapshot" &&
+        info.message &&
+        typeof info.message === "object"
           ? (info.message as { content?: unknown })
           : undefined;
       const content =

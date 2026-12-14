@@ -39,7 +39,7 @@ test("restores explicit appearance before React loads", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-appearance", "dark");
   await expect(page.locator("html")).toHaveCSS(
     "background-color",
-    "rgb(12, 14, 18)",
+    "rgb(16, 19, 25)",
   );
   await expect(page.locator("#root")).toBeEmpty();
 });
@@ -62,7 +62,7 @@ test("drops removed theme preferences (warm, deepseek) and falls back to system"
     await expect(page.locator("html")).not.toHaveAttribute("data-appearance");
     await expect(page.locator("html")).toHaveCSS(
       "background-color",
-      "rgb(247, 248, 250)",
+      "rgb(255, 255, 255)",
     );
   }
 });
@@ -87,12 +87,12 @@ test("ignores invalid preferences and works without browser storage", async ({
   await expect(page.locator("html")).not.toHaveAttribute("data-appearance");
   await expect(page.locator("html")).toHaveCSS(
     "background-color",
-    "rgb(12, 14, 18)",
+    "rgb(16, 19, 25)",
   );
   await page.emulateMedia({ colorScheme: "light" });
   await expect(page.locator("html")).toHaveCSS(
     "background-color",
-    "rgb(247, 248, 250)",
+    "rgb(255, 255, 255)",
   );
   await page.addInitScript(() => {
     Object.defineProperty(window, "localStorage", {
@@ -105,6 +105,6 @@ test("ignores invalid preferences and works without browser storage", async ({
   await expect(page.locator("html")).not.toHaveAttribute("data-appearance");
   await expect(page.locator("html")).toHaveCSS(
     "background-color",
-    "rgb(247, 248, 250)",
+    "rgb(255, 255, 255)",
   );
 });

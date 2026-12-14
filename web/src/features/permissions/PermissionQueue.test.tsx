@@ -1,4 +1,11 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { APIError, type ToolPermissionRequest } from "../../api/client";
@@ -7,6 +14,7 @@ import {
   PermissionDecision,
   resetDecisionState,
   submitPermissionDecision,
+  usePermissionRequests,
 } from "./PermissionDecision";
 import type { PermissionPrompt } from "../../lib/toolActivity";
 
@@ -50,7 +58,9 @@ const permission = (
   ...overrides,
 });
 
-const prompt = (overrides: Partial<PermissionPrompt> = {}): PermissionPrompt => ({
+const prompt = (
+  overrides: Partial<PermissionPrompt> = {},
+): PermissionPrompt => ({
   requestID: "request-1",
   activityKey: "run|step|attempt|call-1",
   toolCallID: "call-1",
@@ -66,7 +76,13 @@ const prompt = (overrides: Partial<PermissionPrompt> = {}): PermissionPrompt => 
 
 it("offers exactly the three decisions and shows member, action, scope and reason", async () => {
   const onDecide = vi.fn(async () => {});
-  render(<PermissionDecision prompt={prompt()} request={permission()} onDecide={onDecide} />);
+  render(
+    <PermissionDecision
+      prompt={prompt()}
+      request={permission()}
+      onDecide={onDecide}
+    />,
+  );
   const card = screen.getByRole("group", { name: /待决定授权/ });
   expect(within(card).getByText(/布偶猫/)).toBeVisible();
   expect(within(card).getByText("写入")).toBeVisible();
@@ -76,7 +92,12 @@ it("offers exactly the three decisions and shows member, action, scope and reaso
   const names = within(card)
     .getAllByRole("button")
     .map((button) => button.textContent);
-  expect(names).toEqual(["仅本次允许", "本会话持续允许", "允许目录 reports/", "拒绝"]);
+  expect(names).toEqual([
+    "仅本次允许",
+    "本会话持续允许",
+    "允许目录 reports/",
+    "拒绝",
+  ]);
 });
 
 it("sends the chosen decision once even if it is clicked again", async () => {
@@ -84,7 +105,13 @@ it("sends the chosen decision once even if it is clicked again", async () => {
   const onDecide = vi.fn(
     () => new Promise<void>((resolve) => (finish = resolve)),
   );
-  render(<PermissionDecision prompt={prompt()} request={permission()} onDecide={onDecide} />);
+  render(
+    <PermissionDecision
+      prompt={prompt()}
+      request={permission()}
+      onDecide={onDecide}
+    />,
+  );
   const user = userEvent.setup();
   const allow = screen.getByRole("button", { name: "仅本次允许" });
   await user.click(allow);
@@ -95,20 +122,42 @@ it("sends the chosen decision once even if it is clicked again", async () => {
   await act(async () => finish());
   expect(await screen.findByRole("status")).toHaveTextContent("已允许本次操作");
   // Turns are final: no decision button remains after the answer.
-  expect(screen.queryByRole("button", { name: "拒绝" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "拒绝" }),
+  ).not.toBeInTheDocument();
 });
 
 it("keeps the card usable and shows the real error when a decision fails", async () => {
   const onDecide = vi.fn(async () => {
     throw new Error("该授权请求已过期或已被更新；请刷新待处理授权后再决定。");
   });
-  render(<PermissionDecision prompt={prompt()} request={permission()} onDecide={onDecide} />);
+  render(
+    <PermissionDecision
+      prompt={prompt()}
+      request={permission()}
+      onDecide={onDecide}
+    />,
+  );
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "本会话持续允许" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "该授权请求已过期或已被更新",
   );
   expect(screen.getByRole("button", { name: "拒绝" })).toBeEnabled();
+});
+
+it("uses the recorded adapter on the pending approval", () => {
+  const current = permission({ adapter: "codex" });
+  const { container } = render(
+    <PermissionQueue
+      items={[current]}
+      current={current}
+      onDecide={vi.fn()}
+      onDismiss={vi.fn()}
+      onReview={vi.fn()}
+    />,
+  );
+  expect(container.querySelector('[data-cli="X"]')).not.toBeNull();
 });
 
 it("shows the oldest pending request and counts the rest", async () => {
@@ -118,15 +167,14 @@ it("shows the oldest pending request and counts the rest", async () => {
   render(
     <PermissionQueue
       items={[first, second]}
-      visible={first}
+      current={first}
       onDecide={onDecide}
       onDismiss={() => {}}
-      onRestore={() => {}}
+      onReview={() => {}}
     />,
   );
   const layer = screen.getByRole("region", { name: "待处理授权" });
-  expect(layer).toHaveTextContent("等待授权（1/2）");
-  expect(layer).toHaveTextContent("还有 1 个待处理请求");
+  expect(layer).toHaveTextContent("1/2");
   expect(
     within(layer).getByRole("group", { name: /待决定授权/ }),
   ).toHaveAttribute("data-permission-decision", "request-1");
@@ -141,10 +189,10 @@ it("dismissing is not a decision and offers to reopen", async () => {
   const { rerender } = render(
     <PermissionQueue
       items={[permission()]}
-      visible={permission()}
+      current={permission()}
       onDecide={onDecide}
       onDismiss={onDismiss}
-      onRestore={() => {}}
+      onReview={() => {}}
     />,
   );
   const user = userEvent.setup();
@@ -156,27 +204,32 @@ it("dismissing is not a decision and offers to reopen", async () => {
   rerender(
     <PermissionQueue
       items={[permission()]}
-      visible={undefined}
+      current={permission()}
+      deferred
       onDecide={onDecide}
       onDismiss={() => {}}
-      onRestore={restore}
+      onReview={restore}
     />,
   );
   // A single dismissed-but-pending request shows only the reopen bar; it is NOT
   // silently re-activated as the visible card.
-  expect(
-    screen.getByText("1 个操作等待授权，已折叠但未决定。"),
-  ).toBeVisible();
+  expect(screen.getByText("1 个操作等待授权，已折叠但未决定。")).toBeVisible();
   expect(
     screen.queryByRole("group", { name: /待决定授权/ }),
   ).not.toBeInTheDocument();
   expect(onDecide).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "重新打开" }));
-  expect(restore).toHaveBeenCalledOnce();
+  expect(restore).toHaveBeenCalledWith(
+    "request-1",
+    screen.getByRole("button", { name: "重新打开" }),
+  );
 });
 
 it("decides through If-Match and a client-owned idempotency key", async () => {
-  request.mockResolvedValue({ ...permission(), status: "allowed_conversation" });
+  request.mockResolvedValue({
+    ...permission(),
+    status: "allowed_conversation",
+  });
   const saved = await submitPermissionDecision(
     permission(),
     "allow_conversation",
@@ -187,7 +240,10 @@ it("decides through If-Match and a client-owned idempotency key", async () => {
       "POST",
       // Host/native requests leave request_id empty; the UI must mint its own
       // 8–100 char key instead of forwarding the stored (empty) creation id.
-      { decision: "allow_conversation", request_id: "decision:request-1:allow_conversation" },
+      {
+        decision: "allow_conversation",
+        request_id: "decision:request-1:allow_conversation",
+      },
       { "If-Match": "2" },
     ),
   );
@@ -238,25 +294,39 @@ it("two rendered instances of one request share one in-flight decision", async (
   // The same request is visible in the member's inline activity AND the queue.
   render(
     <>
-      <PermissionDecision prompt={prompt()} request={permission()} onDecide={inline} />
-      <PermissionDecision prompt={prompt()} request={permission()} onDecide={inline} />
+      <PermissionDecision
+        prompt={prompt()}
+        request={permission()}
+        onDecide={inline}
+      />
+      <PermissionDecision
+        prompt={prompt()}
+        request={permission()}
+        onDecide={inline}
+      />
     </>,
   );
   const cards = screen.getAllByRole("group", { name: /待决定授权/ });
   expect(cards).toHaveLength(2);
   const user = userEvent.setup();
   // Approve from the queue copy...
-  await user.click(within(cards[0]).getByRole("button", { name: "仅本次允许" }));
+  await user.click(
+    within(cards[0]).getByRole("button", { name: "仅本次允许" }),
+  );
   // ...while it is in flight the inline copy is also busy and non-clickable.
   for (const card of screen.getAllByRole("group", { name: /待决定授权/ })) {
-    expect(within(card).getByRole("button", { name: "正在允许…" })).toBeDisabled();
+    expect(
+      within(card).getByRole("button", { name: "正在允许…" }),
+    ).toBeDisabled();
     expect(within(card).getByRole("button", { name: "拒绝" })).toBeDisabled();
   }
   // A programmatic submit on the other copy (the disabled attribute is only a
   // hint; keyboard/assistive paths can still dispatch) joins the promise and
   // never starts a second POST.
   await act(async () => {
-    const button = within(cards[1]).getByRole("button", { name: "本会话持续允许" });
+    const button = within(cards[1]).getByRole("button", {
+      name: "本会话持续允许",
+    });
     button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await Promise.resolve();
   });
@@ -277,7 +347,13 @@ it("two rendered instances of one request share one in-flight decision", async (
 it("a persisted decision renders read-only without new actions", () => {
   // The queue approved the request but the host has not emitted a new running
   // event yet: the old card must not look pending again.
-  for (const state of ["allowed_once", "allowed_conversation", "denied", "expired", "canceled"]) {
+  for (const state of [
+    "allowed_once",
+    "allowed_conversation",
+    "denied",
+    "expired",
+    "canceled",
+  ]) {
     const { container } = render(
       <PermissionDecision
         prompt={prompt()}
@@ -299,17 +375,19 @@ it("renders the host's bounded operation summary instead of inventing detail", a
         permission({
           tool_name: "read_file",
           normalized_resource_scope: "/tmp/outside.txt",
-          operation_summary: "read_file /tmp/outside.txt (scope /tmp/outside.txt)",
+          operation_summary:
+            "read_file /tmp/outside.txt (scope /tmp/outside.txt)",
         }),
       ]}
-      visible={permission({
+      current={permission({
         tool_name: "read_file",
         normalized_resource_scope: "/tmp/outside.txt",
-        operation_summary: "read_file /tmp/outside.txt (scope /tmp/outside.txt)",
+        operation_summary:
+          "read_file /tmp/outside.txt (scope /tmp/outside.txt)",
       })}
       onDecide={onDecide}
       onDismiss={() => {}}
-      onRestore={() => {}}
+      onReview={() => {}}
     />,
   );
   const card = screen.getByRole("group", { name: /待决定授权/ });
@@ -342,4 +420,72 @@ it("falls back to the persisted scope when the live event has none", () => {
   expect(within(card).getByText("/tmp/outside.txt")).toBeVisible();
   expect(within(card).getByText("操作 read_file 需要授权")).toBeVisible();
   expect(card.textContent).not.toContain("未提供范围");
+});
+
+it("reviews the exact later request, when expanded or deferred, without approving it through focus", async () => {
+  const first = permission({ id: "first" });
+  const second = permission({
+    id: "second",
+    risk: "sensitive_path",
+    member_name: "橘猫",
+    normalized_resource_scope: "/home/sunday/.ssh/test-key",
+    reason: "需要确认凭据路径",
+  });
+  request.mockResolvedValue({ items: [first, second] });
+  const decide = vi.fn(async () => {});
+
+  function Harness() {
+    const queue = usePermissionRequests(first.thread_id);
+    return (
+      <>
+        {queue.current && (
+          <PermissionQueue
+            items={queue.pending}
+            current={queue.current}
+            deferred={queue.deferred}
+            reviewTrigger={queue.reviewTrigger}
+            onReview={queue.review}
+            onDismiss={queue.dismiss}
+            onDecide={decide}
+          />
+        )}
+      </>
+    );
+  }
+
+  render(<Harness />);
+  const user = userEvent.setup();
+  const layer = await screen.findByRole("region", { name: "待处理授权" });
+  expect(
+    within(layer).getByText(first.normalized_resource_scope),
+  ).toBeVisible();
+  const reviewLaterRequest = screen.getByRole("button", {
+    name: "下一项授权",
+  });
+  await user.click(reviewLaterRequest);
+  expect(
+    within(layer).getByText(second.normalized_resource_scope),
+  ).toBeVisible();
+  expect(within(layer).getByText("2/2")).toBeVisible();
+  expect(within(layer).getByRole("heading")).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(decide).not.toHaveBeenCalled();
+  expect(
+    within(layer).getByRole("button", { name: "本会话持续允许" }),
+  ).toBeDisabled();
+  expect(
+    within(layer).queryByRole("button", { name: /允许目录/ }),
+  ).not.toBeInTheDocument();
+
+  await user.click(within(layer).getByRole("button", { name: "稍后处理" }));
+  const reopen = screen.getByRole("button", { name: "重新打开" });
+  expect(reopen).toHaveFocus();
+  expect(decide).not.toHaveBeenCalled();
+  await user.click(reopen);
+  expect(screen.getByText(second.normalized_resource_scope)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "下一项授权" }));
+  expect(screen.getByText(first.normalized_resource_scope)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "下一项授权" }));
+  await user.click(screen.getByRole("button", { name: "仅本次允许" }));
+  expect(decide).toHaveBeenCalledExactlyOnceWith("second", "allow_once");
 });

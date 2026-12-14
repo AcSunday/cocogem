@@ -4,7 +4,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Agent, Event } from "../../api/client";
 import {
   MemberToolActivity,
-  PendingToolAuthorization,
   ToolActivityBlock,
 } from "./MemberToolActivity";
 import { projectToolActivity } from "../../lib/toolActivity";
@@ -265,7 +264,7 @@ it("keeps the reader's expansion while events stream in and after a remount", as
   ).toHaveAttribute("aria-expanded", "false");
 });
 
-it("renders pending authorization in its own layer with explicit actions", () => {
+it("keeps pending status in the folded history without an approval action", () => {
   const group = groupOf(
     [
       event(1, "tool_started", {
@@ -281,62 +280,10 @@ it("renders pending authorization in its own layer with explicit actions", () =>
     ],
     { runStatus: "running" },
   );
-  const permissionSlot = vi.fn((prompt) => (
-    <button type="button">仅本次允许 {prompt.requestID}</button>
-  ));
-  render(
-    <>
-      <PendingToolAuthorization
-        groups={[group]}
-        agents={[agent]}
-        permissionSlot={permissionSlot}
-      />
-      <ToolActivityBlock group={group} />
-    </>,
-  );
-  const layer = screen.getByLabelText("待处理授权");
-  const notice = within(layer).getByRole("status");
-  expect(notice).toHaveTextContent("等待授权 · Bash（npm publish）");
-  expect(notice).toHaveTextContent("成员 研究成员");
-  expect(notice).toHaveTextContent("command: npm publish");
-  expect(notice).toHaveTextContent("发布到公共 registry");
-  expect(notice).toHaveAttribute("data-permission-request-id", "request-1");
-  expect(
-    within(layer).getByRole("button", { name: "仅本次允许 request-1" }),
-  ).toBeVisible();
-  expect(permissionSlot).toHaveBeenCalledWith(
-    expect.objectContaining({
-      requestID: "request-1",
-      memberName: "研究成员",
-      toolName: "Bash",
-      target: "npm publish",
-      scope: "command: npm publish",
-    }),
-  );
-  // The activity block still folds its log, but holds no decision control.
+  render(<ToolActivityBlock group={group} />);
   const toggle = screen.getByRole("button", { name: /等待授权/ });
   expect(toggle).toHaveAttribute("aria-expanded", "false");
-  expect(
-    within(screen.getByTestId("tool-activity")).queryByRole("button", {
-      name: "仅本次允许 request-1",
-    }),
-  ).toBeNull();
-});
-
-it("explains the approval boundary when no permission slot is wired yet", () => {
-  const group = groupOf(
-    [
-      event(1, "tool_started", {
-        tool_call_id: "native-1",
-        name: "Bash",
-        status: "awaiting_permission",
-        input: { command: "rm -rf build" },
-      }),
-    ],
-    { runStatus: "running" },
-  );
-  render(<PendingToolAuthorization groups={[group]} />);
-  expect(screen.getByText("批准后才会执行")).toBeVisible();
+  expect(screen.getAllByRole("button")).toEqual([toggle]);
 });
 
 it("never turns a start-only native call into a success", async () => {
@@ -418,19 +365,7 @@ it("merges the awaiting update into the one executed activity", async () => {
     ],
     { runStatus: "running" },
   );
-  render(
-    <>
-      <PendingToolAuthorization
-        groups={[group]}
-        permissionSlot={() => <button type="button">允许</button>}
-      />
-      <ToolActivityBlock group={group} />
-    </>,
-  );
-  expect(screen.queryByLabelText("待处理授权")).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "允许" }),
-  ).not.toBeInTheDocument();
+  render(<ToolActivityBlock group={group} />);
   const toggle = screen.getByRole("button", { name: /执行 1 条命令/ });
   expect(toggle).toBeVisible();
   await userEvent.click(toggle);

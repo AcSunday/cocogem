@@ -128,7 +128,7 @@ test("shows workspace cats in Cat Studio and enforces unique built-in cat select
   await expect(ragdoll).toHaveAttribute("data-seat", "review");
   await expect(ragdoll.locator('[data-pose="work"]')).toBeVisible();
   const mark = page
-    .getByRole("button", { name: "Cocogem", exact: true })
+    .getByRole("link", { name: "Cocogem", exact: true })
     .locator("img");
   await expect(mark).toHaveAttribute("src", "/favicon.svg");
   await expect

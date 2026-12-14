@@ -189,7 +189,8 @@ it("changes the project execution mode before the coordinator chip", async () =>
   const mode = screen.getByRole("combobox", { name: "权限模式" });
   const coordinator = screen.getByText("协调者：布偶猫");
   expect(
-    mode.compareDocumentPosition(coordinator) & Node.DOCUMENT_POSITION_FOLLOWING,
+    mode.compareDocumentPosition(coordinator) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   await chooseOption(user, mode, "full_access");
   expect(change).toHaveBeenCalledWith("full_access");
@@ -205,16 +206,20 @@ it("shows send while running with a draft and stop when the input is empty", asy
   const input = screen.getByLabelText("输入问题");
   // draft non-empty: only send button visible
   expect(screen.getByRole("button", { name: "保存补充" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "停止协作" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "停止协作" }),
+  ).not.toBeInTheDocument();
   expect(input).toHaveAttribute(
     "placeholder",
-    "一起构建什么？（Enter 发送 · Shift + Enter 换行）",
+    "补充说明会在当前步骤完成后应用…",
   );
   fireEvent.keyDown(input, { key: "Enter" });
   expect(send).toHaveBeenCalledOnce();
   // clear the input: empty draft → stop button takes over
   fireEvent.change(input, { target: { value: "" } });
-  expect(screen.queryByRole("button", { name: "保存补充" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "保存补充" }),
+  ).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "停止协作" }));
   expect(stop).toHaveBeenCalledOnce();
 });
@@ -332,13 +337,23 @@ it("shows a dismissible clarification above the input without changing the draft
   };
   const send = vi.fn();
   const { rerender } = render(
-    <Example initialDraft="@missing 比较两份文档" routing={routing} onSend={send} />,
+    <Example
+      initialDraft="@missing 比较两份文档"
+      routing={routing}
+      onSend={send}
+    />,
   );
   const input = screen.getByLabelText("输入问题");
-  const notice = screen.getByText(routing.clarification).closest('[role="status"]')!;
+  const notice = screen
+    .getByText(routing.clarification)
+    .closest('[role="status"]')!;
   expect(input.closest("form")).toContainElement(notice as HTMLElement);
-  expect(notice.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  await userEvent.setup().click(screen.getByRole("button", { name: "关闭提示" }));
+  expect(
+    notice.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "关闭提示" }));
   expect(screen.queryByText(routing.clarification)).not.toBeInTheDocument();
   expect(input).toHaveValue("@missing 比较两份文档");
   expect(input).toHaveFocus();
@@ -352,12 +367,21 @@ it("shows a dismissible clarification above the input without changing the draft
 it("keeps submission errors beside the input and dismisses them without sending", async () => {
   const dismiss = vi.fn();
   const send = vi.fn();
-  render(<Example error="暂时无法提交，请重试。" onDismissError={dismiss} onSend={send} initialDraft="保留的草稿" />);
+  render(
+    <Example
+      error="暂时无法提交，请重试。"
+      onDismissError={dismiss}
+      onSend={send}
+      initialDraft="保留的草稿"
+    />,
+  );
   const notice = screen.getByRole("alert");
   const input = screen.getByLabelText("输入问题");
   expect(input.closest("form")).toContainElement(notice);
   expect(notice).toHaveTextContent("暂时无法提交，请重试。");
-  await userEvent.setup().click(screen.getByRole("button", { name: "关闭错误提示" }));
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "关闭错误提示" }));
   expect(dismiss).toHaveBeenCalledOnce();
   expect(input).toHaveValue("保留的草稿");
   expect(input).toHaveFocus();
@@ -366,8 +390,21 @@ it("keeps submission errors beside the input and dismisses them without sending"
 
 it("offers a member-specific retry above the input and preserves a draft when dismissed", async () => {
   const retry = vi.fn();
-  const failed = { id: "failed", agent_name: "橘猫", status: "failed", error: "unknown: native CLI did not confirm success (result=result_error, category=execution)" } as Step;
-  const { rerender } = render(<Example failureNoticeID="run" failedSteps={[failed]} onRetryMember={retry} initialDraft="另一个问题的草稿" />);
+  const failed = {
+    id: "failed",
+    agent_name: "橘猫",
+    status: "failed",
+    error:
+      "unknown: native CLI did not confirm success (result=result_error, category=execution)",
+  } as Step;
+  const { rerender } = render(
+    <Example
+      failureNoticeID="run"
+      failedSteps={[failed]}
+      onRetryMember={retry}
+      initialDraft="另一个问题的草稿"
+    />,
+  );
   const button = screen.getByRole("button", { name: "重试 橘猫" });
   const input = screen.getByLabelText("输入问题");
   expect(input.closest("form")).toContainElement(button);
@@ -376,23 +413,46 @@ it("offers a member-specific retry above the input and preserves a draft when di
   await userEvent.setup().click(button);
   expect(retry).toHaveBeenCalledWith("failed");
   expect(input).toHaveValue("另一个问题的草稿");
-  await userEvent.setup().click(screen.getByRole("button", { name: "关闭提示" }));
-  expect(screen.queryByRole("button", { name: "重试 橘猫" })).not.toBeInTheDocument();
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "关闭提示" }));
+  expect(
+    screen.queryByRole("button", { name: "重试 橘猫" }),
+  ).not.toBeInTheDocument();
   expect(input).toHaveFocus();
-  rerender(<Example failureNoticeID="next-failed-run" failedSteps={[failed]} />);
+  rerender(
+    <Example failureNoticeID="next-failed-run" failedSteps={[failed]} />,
+  );
   expect(screen.getByRole("button", { name: "重试 橘猫" })).toBeVisible();
 });
 
 it("lets users dismiss a failed execution-mode change and try again", async () => {
   const change = vi.fn().mockRejectedValue(new Error("权限模式保存失败"));
-  render(<Example executionMode="workspace_autonomous" onExecutionModeChange={change} />);
+  render(
+    <Example
+      executionMode="workspace_autonomous"
+      onExecutionModeChange={change}
+    />,
+  );
   const user = userEvent.setup();
-  await chooseOption(user, screen.getByRole("combobox", { name: "权限模式" }), "full_access");
-  expect(await screen.findByRole("alert")).toHaveTextContent("权限模式保存失败");
+  await chooseOption(
+    user,
+    screen.getByRole("combobox", { name: "权限模式" }),
+    "full_access",
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "权限模式保存失败",
+  );
   await user.click(screen.getByRole("button", { name: "关闭提示" }));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  await chooseOption(user, screen.getByRole("combobox", { name: "权限模式" }), "full_access");
-  expect(await screen.findByRole("alert")).toHaveTextContent("权限模式保存失败");
+  await chooseOption(
+    user,
+    screen.getByRole("combobox", { name: "权限模式" }),
+    "full_access",
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "权限模式保存失败",
+  );
 });
 
 it("renders only an accessible stop icon while running", async () => {
@@ -566,7 +626,9 @@ it("flips and clamps the tooltip so the composer edge cannot clip it", async () 
     .mockReturnValue(rect(8, 32, 600, 624));
   fireEvent.pointerEnter(hint, { pointerType: "mouse" });
   const tooltip = await screen.findByRole("tooltip");
-  await waitFor(() => expect(tooltip).toHaveAttribute("data-placement", "bottom"));
+  await waitFor(() =>
+    expect(tooltip).toHaveAttribute("data-placement", "bottom"),
+  );
   expect(parseFloat(tooltip.style.top)).toBeGreaterThan(32);
   fireEvent.pointerLeave(hint, { pointerType: "mouse" });
   place.mockReturnValue(rect(740, 764, -20, 4));
@@ -619,7 +681,9 @@ it("toggles private audience mode and lets the user pick whitelist members", asy
 
   const toggle = screen.getByRole("button", { name: "公开" });
   expect(toggle).toHaveAttribute("aria-pressed", "false");
-  expect(screen.queryByRole("group", { name: "私密可见成员" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("group", { name: "私密可见成员" }),
+  ).not.toBeInTheDocument();
 
   await user.click(toggle);
   expect(screen.getByRole("button", { name: "私密" })).toHaveAttribute(

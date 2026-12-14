@@ -18,8 +18,8 @@
   gap: 16px;
   min-height: var(--topbar);
   padding: 8px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--rail-bg);
+  border-bottom: 1px solid var(--line);
+  background: var(--raise);
 }
 
 .studio-topbar-left,

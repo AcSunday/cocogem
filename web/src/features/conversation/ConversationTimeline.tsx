@@ -9,7 +9,6 @@ import {
   type Source,
   type Step,
   type ThreadView,
-  type ToolPermissionRequest,
 } from "../../api/client";
 import type { ModalState } from "../../app/AppModals";
 import { outstandingStepFailures, type RunTurn } from "../../lib/retry";
@@ -25,10 +24,6 @@ import controls from "../../styles/controls.module.css";
 import layout from "../../styles/layout.module.css";
 import conversation from "../../styles/conversation.module.css";
 import panels from "../../styles/panels.module.css";
-import {
-  PermissionDecision,
-  type PermissionGrantScope,
-} from "../permissions/PermissionDecision";
 import { ConversationTask } from "./ConversationTaskBar";
 import { RunSegment } from "./RunSegment";
 
@@ -53,7 +48,8 @@ export function ConversationTimeline({
   events,
   busy,
   active,
-  pendingPermissionsCount,
+  pendingPermissionCount,
+  pendingStepIDs,
   messageCursor,
   messagePaging,
   onBrowseMessages,
@@ -65,8 +61,6 @@ export function ConversationTimeline({
   onOpenSource,
   onRetry,
   onResume,
-  permissionRequestFor,
-  onDecidePermission,
 }: {
   view?: ThreadView;
   runs: Run[];
@@ -86,7 +80,8 @@ export function ConversationTimeline({
   events: Event[];
   busy: boolean;
   active: boolean;
-  pendingPermissionsCount: number;
+  pendingPermissionCount: number;
+  pendingStepIDs?: Set<string>;
   messageCursor: string;
   messagePaging: boolean;
   onBrowseMessages: (cursor: string) => void;
@@ -98,12 +93,6 @@ export function ConversationTimeline({
   onOpenSource: (source: Source | string) => void;
   onRetry: (runID: string, stepID: string) => void;
   onResume: (runID: string) => void;
-  permissionRequestFor: (requestID: string) => ToolPermissionRequest | undefined;
-  onDecidePermission: (
-    requestID: string,
-    decision: "allow_once" | "allow_conversation" | "deny",
-    grantScope?: PermissionGrantScope,
-  ) => Promise<void>;
 }) {
   const visibleMessages = filterByPerspective(messages, perspective);
   const visibleArtifacts = filterByPerspective(artifacts, perspective);
@@ -125,7 +114,7 @@ export function ConversationTimeline({
           {view.thread.task_id ? (
             <ConversationTask
               taskID={view.thread.task_id}
-              refreshKey={`${runs.map((run) => `${run.id}:${run.status}`).join("|")}|p:${pendingPermissionsCount}|q:${view.open_questions?.length ?? 0}`}
+              refreshKey={`${runs.map((run) => `${run.id}:${run.status}`).join("|")}|p:${pendingPermissionCount}|q:${view.open_questions?.length ?? 0}`}
               hasOpenQuestions={Boolean(view.open_questions?.length)}
               onQuestionSync={() => onRefreshThread(view.thread.id)}
               onAdjustBudget={() => {
@@ -225,6 +214,7 @@ export function ConversationTimeline({
             events={inspected ? events : undefined}
             latest={turn.runs.some((run) => run.id === currentRun?.id)}
             busy={busy || active}
+            pendingStepIDs={pendingStepIDs}
             onSnapshot={() =>
               onSetModal({
                 kind: "snapshot",
@@ -254,16 +244,6 @@ export function ConversationTimeline({
                 downloadUrl: preview.downloadUrl,
               })
             }
-            permissionSlot={(prompt) => (
-              <PermissionDecision
-                key={prompt.requestID || prompt.activityKey}
-                prompt={prompt}
-                request={permissionRequestFor(prompt.requestID)}
-                onDecide={(decision, grantScope) =>
-                  onDecidePermission(prompt.requestID, decision, grantScope)
-                }
-              />
-            )}
             onAdjustTaskBudget={(budgetTaskID, highlight) =>
               onSetModal({
                 kind: "task-budget",

@@ -51,12 +51,7 @@ import { ArtifactCard } from "./ArtifactCard";
 import { Avatar } from "../../components/ui/Avatar";
 import { EventHistory } from "./EventHistory";
 import { Icon } from "../../components/ui/Icon";
-import {
-  MemberToolActivity,
-  PendingToolAuthorization,
-  ToolActivityBlock,
-  type PermissionSlot,
-} from "./MemberToolActivity";
+import { MemberToolActivity, ToolActivityBlock } from "./MemberToolActivity";
 import { MessageCard, rememberCursor, type CursorStack } from "./MessageCard";
 import { RunDivider } from "./RunDivider";
 import { Markdown } from "../../components/ui/Markdown";
@@ -248,11 +243,7 @@ function MissingFinalResults({
               <div className={cx("message-meta")}>
                 {name ? (
                   <>
-                    <Avatar
-                      name={name}
-                      avatar={agent?.avatar}
-                      small
-                    />
+                    <Avatar name={name} avatar={agent?.avatar} small />
                     <strong>{name}</strong>
                   </>
                 ) : (
@@ -398,6 +389,7 @@ export function RunSegment({
   events,
   latest,
   busy,
+  pendingStepIDs,
   onSnapshot,
   onRetry,
   retryableSteps = [],
@@ -407,7 +399,6 @@ export function RunSegment({
   onArtifact,
   onOpenFile,
   onOpenImage,
-  permissionSlot,
   onAdjustTaskBudget,
   onOpenCollaborationSettings,
 }: {
@@ -426,6 +417,7 @@ export function RunSegment({
   events?: Event[];
   latest: boolean;
   busy: boolean;
+  pendingStepIDs?: Set<string>;
   onSnapshot: () => void;
   onRetry: (runID: string, stepID: string) => void;
   retryableSteps?: RetryRef[];
@@ -435,8 +427,6 @@ export function RunSegment({
   onArtifact?: (artifact: Artifact) => void;
   onOpenFile?: (ref: FileRef) => void;
   onOpenImage?: (preview: ImagePreview) => void;
-  /** Approval actions for a pending tool request; decisions stay server-owned. */
-  permissionSlot?: PermissionSlot;
   onAdjustTaskBudget?: (
     taskID: string,
     highlight?: "rework_rounds" | "max_handoffs",
@@ -466,7 +456,7 @@ export function RunSegment({
           ),
       }
     : run;
-  const groupIDs = new Set(groupRuns.map((item) => item.id));
+  const runsByID = new Map(groupRuns.map((item) => [item.id, item]));
   const superseded = new Set(
     retries.flatMap((item) =>
       item.run.retry_of_step_id
@@ -474,7 +464,7 @@ export function RunSegment({
         : [],
     ),
   );
-  const own = messages.filter((message) => groupIDs.has(message.run_id));
+  const own = messages.filter((message) => runsByID.has(message.run_id));
   // A failed reply disappears when its exact retry is accepted. Keeping the
   // rule here also covers a stale page loaded before that replacement.
   const visibleOwn = own.filter(
@@ -516,7 +506,8 @@ export function RunSegment({
       }
     } else {
       const hasOtherReplies = visibleOwn.some(
-        (candidate) => candidate.role !== "user" && candidate.run_id !== item.id,
+        (candidate) =>
+          candidate.role !== "user" && candidate.run_id !== item.id,
       );
       for (const message of scoped) {
         const step = stepByID.get(message.step_id);
@@ -562,23 +553,16 @@ export function RunSegment({
   if (retries.length)
     ordered.sort((left, right) => {
       return (
-        stepRank(left.message.step_id) -
-          stepRank(right.message.step_id) ||
+        stepRank(left.message.step_id) - stepRank(right.message.step_id) ||
         left.position - right.position
       );
     });
   const finalMessages = ordered
     .map((item) => item.message)
-    .filter(
-      (message) =>
-        message.role !== "user" && finalIDs.has(message.id),
-    );
+    .filter((message) => message.role !== "user" && finalIDs.has(message.id));
   const processMessages = ordered
     .map((item) => item.message)
-    .filter(
-      (message) =>
-        message.role !== "user" && !finalIDs.has(message.id),
-    );
+    .filter((message) => message.role !== "user" && !finalIDs.has(message.id));
   const finalArtifacts = groupRuns.flatMap((item) =>
     deliveredArtifacts(item, artifacts),
   );
@@ -632,7 +616,7 @@ export function RunSegment({
   // The window may carry other runs' events, so scope it to this turn first.
   const scopedEvents = (events ?? []).filter(
     (event) =>
-      groupIDs.has(event.run_id) &&
+      runsByID.has(event.run_id) &&
       (perspective.kind === "god" ||
         !event.step_id ||
         visibleStepIDs.has(event.step_id)),
@@ -751,13 +735,14 @@ export function RunSegment({
   );
   const card = (message: Message, final = false) => {
     const failure = retryFor(message);
-    const author = displayRun.agents?.find(
+    const author = runsByID.get(message.run_id)?.agents?.find(
       (agent) => agent.id === message.agent_id,
     );
     const step = allSteps.find((item) => item.id === message.step_id);
     const group =
       message.role === "user" ? undefined : activityAtStep.get(message.step_id);
-    const attachGroup = group && !shownActivity.has(group.key) ? group : undefined;
+    const attachGroup =
+      group && !shownActivity.has(group.key) ? group : undefined;
     if (attachGroup) shownActivity.add(attachGroup.key);
     const isActive =
       !terminal(displayRun.status) &&
@@ -789,7 +774,9 @@ export function RunSegment({
       />
     ) : undefined;
     const stepVisualSources = sources.filter((src) => {
-      if (!isImageMediaOrPath(src.media_type || src.path || src.title, src.kind)) {
+      if (
+        !isImageMediaOrPath(src.media_type || src.path || src.title, src.kind)
+      ) {
         return false;
       }
       if (src.capture_step_id && message.step_id) {
@@ -820,9 +807,7 @@ export function RunSegment({
         retryLabel={failure?.step.agent_name}
         retryDisabled={busy}
         onRetry={
-          failure
-            ? () => onRetry(failure.runID, failure.step.id)
-            : undefined
+          failure ? () => onRetry(failure.runID, failure.step.id) : undefined
         }
       />
     );
@@ -856,6 +841,7 @@ export function RunSegment({
         ))}
       <RunDivider
         run={displayRun}
+        runsByID={runsByID}
         index={index}
         steps={allSteps}
         attempts={allAttempts}
@@ -866,6 +852,7 @@ export function RunSegment({
         liveness={visibleLiveness}
         latest={latest}
         busy={busy}
+        pendingStepIDs={pendingStepIDs}
         processCount={processCount}
         onSnapshot={onSnapshot}
         onResume={() => onResume(displayRun.id)}
@@ -890,13 +877,6 @@ export function RunSegment({
           />
         )}
       </RunDivider>
-      {/* Pending authorization sits outside every run/process disclosure so
-          folding the log cannot hide a blocked operation. */}
-      <PendingToolAuthorization
-        groups={activityGroups}
-        agents={mentionMembers}
-        permissionSlot={permissionSlot}
-      />
       {limitNotices.length > 0 && (
         <div className={cx("run-limit-notices")} role="status">
           {limitNotices.map((notice) => {
@@ -913,7 +893,10 @@ export function RunSegment({
                       `已达单轮协作交接上限（${notice.used}/${notice.limit} 次）`,
                       `Single-run handoff limit reached (${notice.used}/${notice.limit})`,
                     )
-                  : t("已达单轮协作交接上限", "Single-run handoff limit reached");
+                  : t(
+                      "已达单轮协作交接上限",
+                      "Single-run handoff limit reached",
+                    );
             const detail =
               notice.kind === "rework_rounds"
                 ? t(

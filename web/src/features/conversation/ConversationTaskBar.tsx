@@ -3,6 +3,7 @@ import { getTask, type ProjectTaskView } from "../../api/client";
 import { taskFocusMeta, taskTitle } from "../../lib/tasks";
 import { errorText } from "../../lib/presentation";
 import { t, useLanguage } from "../../lib/i18n";
+import { Icon } from "../../components/ui/Icon";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
@@ -77,6 +78,7 @@ export function ConversationTask({
       }}
     >
       <button className={cx("ghost small")} onClick={onOpen}>
+        <Icon name="target" size={14} />
         {task && meta
           ? `${taskTitle(task)} · ${meta.label}`
           : t("关联任务", "Linked task")}{" "}

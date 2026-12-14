@@ -1,4 +1,11 @@
-import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ToolPermissionRequest } from "../../api/client";
 import {
@@ -47,7 +54,9 @@ const permission = (
  * stub `fetch` (the layer below `api`) to control per-thread responses. A `api`
  * mock would bypass that function entirely.
  */
-function stubServer(routes: Record<string, () => Promise<ToolPermissionRequest[]>>) {
+function stubServer(
+  routes: Record<string, () => Promise<ToolPermissionRequest[]>>,
+) {
   const fetch = vi.fn(async (path: string) => {
     for (const [needle, load] of Object.entries(routes))
       if (path.includes(needle)) return Response.json({ items: await load() });
@@ -60,26 +69,28 @@ function stubServer(routes: Record<string, () => Promise<ToolPermissionRequest[]
 it("closing a single request keeps it pending and lets it be reopened", async () => {
   stubServer({ "thread-a": async () => [permission("one")] });
   const { result } = renderHook(() => usePermissionRequests("thread-a"));
-  await waitFor(() => expect(result.current.visible?.id).toBe("one"));
-  act(() => result.current.dismiss("one"));
+  await waitFor(() => expect(result.current.current?.id).toBe("one"));
+  act(() => result.current.dismiss());
   // No active card and no decision; the request is still pending.
-  expect(result.current.visible).toBeUndefined();
+  expect(result.current.deferred).toBe(true);
   expect(result.current.pending.map((item) => item.id)).toEqual(["one"]);
-  act(() => result.current.restore());
-  expect(result.current.visible?.id).toBe("one");
+  act(() => result.current.review("one", document.createElement("button")));
+  expect(result.current.current?.id).toBe("one");
 });
 
 it("closing every one of several requests shows no active card", async () => {
-  stubServer({ "thread-a": async () => [permission("one"), permission("two")] });
+  stubServer({
+    "thread-a": async () => [permission("one"), permission("two")],
+  });
   const { result } = renderHook(() => usePermissionRequests("thread-a"));
   await waitFor(() => expect(result.current.pending).toHaveLength(2));
-  expect(result.current.visible?.id).toBe("one");
-  act(() => result.current.dismiss("one"));
+  expect(result.current.current?.id).toBe("one");
+  act(() => result.current.dismiss());
   // The second one is not promoted automatically; it stays pending but hidden.
-  expect(result.current.visible).toBeUndefined();
+  expect(result.current.deferred).toBe(true);
   expect(result.current.pending.map((item) => item.id)).toEqual(["one", "two"]);
-  act(() => result.current.restore());
-  expect(result.current.visible?.id).toBe("one");
+  act(() => result.current.review("one", document.createElement("button")));
+  expect(result.current.current?.id).toBe("one");
 });
 
 it("a late response for the previous thread never fills the new queue", async () => {
@@ -98,8 +109,7 @@ it("a late response for the previous thread never fills the new queue", async ()
   // Switch to B while A's read is still in flight.
   rerender({ threadID: "thread-b" });
   // The A queue is cleared synchronously before B loads.
-  expect(result.current.items).toEqual([]);
-  await waitFor(() => expect(result.current.visible?.id).toBe("b"));
+  await waitFor(() => expect(result.current.current?.id).toBe("b"));
   // Now A resolves late; it must be ignored.
   await act(async () => {
     releaseA([permission("a")]);
@@ -107,7 +117,7 @@ it("a late response for the previous thread never fills the new queue", async ()
     await Promise.resolve();
   });
   expect(result.current.pending.map((item) => item.id)).toEqual(["b"]);
-  expect(result.current.visible?.id).toBe("b");
+  expect(result.current.current?.id).toBe("b");
 });
 
 it("an empty thread switch clears the old queue instead of keeping it", async () => {
@@ -116,12 +126,11 @@ it("an empty thread switch clears the old queue instead of keeping it", async ()
     ({ threadID }: { threadID: string }) => usePermissionRequests(threadID),
     { initialProps: { threadID: "thread-a" } },
   );
-  await waitFor(() => expect(result.current.visible?.id).toBe("a"));
+  await waitFor(() => expect(result.current.current?.id).toBe("a"));
   rerender({ threadID: "" });
   // No thread: nothing from A may remain visible or decidable.
-  expect(result.current.items).toEqual([]);
   expect(result.current.pending).toEqual([]);
-  expect(result.current.visible).toBeUndefined();
+  expect(result.current.current).toBeUndefined();
 });
 
 it("only pending items reach the queue", async () => {
@@ -133,8 +142,9 @@ it("only pending items reach the queue", async () => {
     ],
   });
   const { result } = renderHook(() => usePermissionRequests("thread-a"));
-  await waitFor(() => expect(result.current.items).toHaveLength(3));
-  expect(result.current.pending.map((item) => item.id)).toEqual(["pending"]);
+  await waitFor(() =>
+    expect(result.current.pending.map((item) => item.id)).toEqual(["pending"]),
+  );
 });
 
 it("a decided request cannot be replayed with a different choice", async () => {
@@ -198,8 +208,6 @@ it("renders a sensitive-path request as a one-shot risk acknowledgement", () => 
   expect(screen.getByRole("alert")).toHaveTextContent(
     "这是高敏凭据路径，只能「仅本次允许」",
   );
-  expect(
-    screen.getByRole("button", { name: "本会话持续允许" }),
-  ).toBeDisabled();
+  expect(screen.getByRole("button", { name: "本会话持续允许" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "仅本次允许" })).toBeEnabled();
 });

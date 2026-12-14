@@ -136,15 +136,18 @@ it("pairs a finish inside a fresh attempt even when the id was reused", () => {
 });
 
 it("keeps a standalone finish with its real receipt from a later page", () => {
-  const [item] = only([
-    event(9, "tool_finished", {
-      tool_call_id: "call-late",
-      name: "fetch_url",
-      status: "ok",
-      duration_ms: 7,
-      output: "page body",
-    }),
-  ], { mode: "history" });
+  const [item] = only(
+    [
+      event(9, "tool_finished", {
+        tool_call_id: "call-late",
+        name: "fetch_url",
+        status: "ok",
+        duration_ms: 7,
+        output: "page body",
+      }),
+    ],
+    { mode: "history" },
+  );
   expect(item).toMatchObject({
     status: "succeeded",
     missingStart: true,
@@ -399,7 +402,7 @@ it("summarizes consecutive calls by what they did", () => {
       input: { command: "npm publish" },
     }),
   ]);
-  expect(waiting[0].summary).toBe("等待授权");
+  expect(waiting[0].summary).toBe("执行 1 条命令 · 等待授权 1 项");
 });
 
 const makeActivity = (overrides: Partial<ToolActivity>): ToolActivity => ({
@@ -439,27 +442,47 @@ it("adds failure and unknown suffixes without replacing the action", () => {
 
 it("keeps parallel members in separate groups in first-seen order", () => {
   const groups = projectToolActivity([
-    event(1, "tool_started", {
-      tool_call_id: "a",
-      name: "read_file",
-      input: {},
-    }, { agent_id: "one", step_id: "step-one" }),
-    event(2, "tool_started", {
-      tool_call_id: "b",
-      name: "web_search",
-      input: { query: "docs" },
-    }, { agent_id: "two", step_id: "step-two" }),
-    event(3, "tool_finished", {
-      tool_call_id: "a",
-      name: "read_file",
-      status: "ok",
-    }, { agent_id: "one", step_id: "step-one" }),
-    event(4, "tool_finished", {
-      tool_call_id: "b",
-      name: "web_search",
-      status: "error",
-      output: "blocked",
-    }, { agent_id: "two", step_id: "step-two" }),
+    event(
+      1,
+      "tool_started",
+      {
+        tool_call_id: "a",
+        name: "read_file",
+        input: {},
+      },
+      { agent_id: "one", step_id: "step-one" },
+    ),
+    event(
+      2,
+      "tool_started",
+      {
+        tool_call_id: "b",
+        name: "web_search",
+        input: { query: "docs" },
+      },
+      { agent_id: "two", step_id: "step-two" },
+    ),
+    event(
+      3,
+      "tool_finished",
+      {
+        tool_call_id: "a",
+        name: "read_file",
+        status: "ok",
+      },
+      { agent_id: "one", step_id: "step-one" },
+    ),
+    event(
+      4,
+      "tool_finished",
+      {
+        tool_call_id: "b",
+        name: "web_search",
+        status: "error",
+        output: "blocked",
+      },
+      { agent_id: "two", step_id: "step-two" },
+    ),
   ]);
   expect(groups.map((group) => group.memberID)).toEqual(["one", "two"]);
   expect(groups.map((group) => group.summary)).toEqual([
@@ -470,8 +493,18 @@ it("keeps parallel members in separate groups in first-seen order", () => {
 
 it("keeps attempt identity per run when two runs reuse the same seq and call id", () => {
   const events = [
-    event(1, "attempt_started", { id: "attempt-a", number: 1 }, { run_id: "run-a" }),
-    event(1, "attempt_started", { id: "attempt-b", number: 1 }, { run_id: "run-b" }),
+    event(
+      1,
+      "attempt_started",
+      { id: "attempt-a", number: 1 },
+      { run_id: "run-a" },
+    ),
+    event(
+      1,
+      "attempt_started",
+      { id: "attempt-b", number: 1 },
+      { run_id: "run-b" },
+    ),
     event(
       2,
       "tool_started",
@@ -567,7 +600,7 @@ it("folds a host awaiting receipt into the running invocation", () => {
     missingStart: false,
     missingFinish: true,
   });
-  expect(group.summary).toBe("等待授权");
+  expect(group.summary).toBe("执行 1 条命令 · 等待授权 1 项");
 });
 
 it("keeps one host activity when the real receipt follows the awaiting update", () => {
@@ -635,7 +668,7 @@ it("folds a native awaiting receipt that arrives before the start", () => {
     missingStart: false,
     missingFinish: true,
   });
-  expect(group.summary).toBe("等待授权");
+  expect(group.summary).toBe("执行 1 条命令 · 等待授权 1 项");
 });
 
 it("keeps one native activity when the start and real receipt follow the awaiting update", () => {
@@ -715,7 +748,8 @@ it("keeps genuine repeated call ids as separate invocations after a terminal rec
   expect(group.summary).toBe("读取 2 个文件");
 });
 
-it("deduplicates redelivered events by run and sequence", () => {  const started = event(1, "tool_started", {
+it("deduplicates redelivered events by run and sequence", () => {
+  const started = event(1, "tool_started", {
     tool_call_id: "call",
     name: "read_file",
     input: {},
@@ -870,7 +904,10 @@ it("projects chronological thinking, narration, and tool calls without dropping 
   // Keeps the entire reply visible if the member finished without post-tool text.
   expect(
     splitProcessReply("我先检查 scheduler.go。", false, false, group),
-  ).toEqual({ visibleContent: "我先检查 scheduler.go。", showNarration: false });
+  ).toEqual({
+    visibleContent: "我先检查 scheduler.go。",
+    showNarration: false,
+  });
 
   // While still executing tools, hides duplicate pre-tool commentary in the result body.
   expect(

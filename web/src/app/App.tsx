@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   APIError,
   setCSRF,
@@ -47,12 +53,22 @@ import {
 import { AuthScreen } from "../features/settings/AuthScreen";
 import type { Appearance } from "../components/ui/AppearanceSelect";
 import { BrandLogo } from "../components/ui/BrandLogo";
-import { Composer, type ComposerAttachment } from "../features/conversation/Composer";
-import { ContextPanel, type PanelTab } from "../features/conversation/ContextPanel";
+import {
+  Composer,
+  type ComposerAttachment,
+} from "../features/conversation/Composer";
+import {
+  ContextPanel,
+  type PanelTab,
+} from "../features/conversation/ContextPanel";
 import { Icon } from "../components/ui/Icon";
 import { QuestionPromptCard } from "../features/conversation/QuestionPromptCard";
 import { ProjectHome } from "../features/workspace/ProjectHome";
-import { ProjectRail, type ProjectView } from "../features/workspace/ProjectRail";
+import {
+  ProjectRail,
+  type ProjectView,
+} from "../features/workspace/ProjectRail";
+import { PHONE_QUERY, useMedia } from "../lib/media";
 import { WorkspaceTopbar } from "../features/workspace/WorkspaceTopbar";
 import { StudioPage } from "../features/studio/StudioPage";
 import { TaskBoardPage } from "../features/tasks/TaskBoardPage";
@@ -60,11 +76,7 @@ import { UsagePage } from "../features/usage/UsagePage";
 import { TaskDetail } from "../features/tasks/TaskDetail";
 import { TaskCreateForm } from "../features/tasks/TaskCreateForm";
 import { Modal } from "../components/ui/Modal";
-import {
-  failedMemberRetries,
-  latestTurnRunID,
-  runTurns,
-} from "../lib/retry";
+import { failedMemberRetries, latestTurnRunID, runTurns } from "../lib/retry";
 import {
   GOD_PERSPECTIVE,
   filterByPerspective,
@@ -88,9 +100,12 @@ import {
   type PermissionGrantScope,
 } from "../features/permissions/PermissionDecision";
 import { PermissionQueue } from "../features/permissions/PermissionQueue";
-import { executionModeOf, useGlobalSettings } from "../features/settings/useGlobalSettings";
+import permissionStyles from "../styles/permission-decision.module.css";
+import {
+  executionModeOf,
+  useGlobalSettings,
+} from "../features/settings/useGlobalSettings";
 import { ConversationTimeline } from "../features/conversation/ConversationTimeline";
-import { PerspectiveDock } from "../features/conversation/PerspectiveDock";
 import { useRunStream } from "../features/conversation/useRunStream";
 import { t, useLanguage } from "../lib/i18n";
 import { useUnhandledRejection } from "./useUnhandledRejection";
@@ -164,7 +179,9 @@ export function App() {
           setError(errorText(error));
           return;
         }
-        await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+        await new Promise((resolve) =>
+          setTimeout(resolve, 300 * (attempt + 1)),
+        );
       }
     }
   }, []);
@@ -240,7 +257,11 @@ function WorkspaceApp({
   // Settings are the single global source for the permission choice; the hook
   // keeps Composer and 设置 → 权限 in sync across windows.
   const globalSettings = useGlobalSettings();
-  const { settings, apply: applySettings, patch: patchSettings } = globalSettings;
+  const {
+    settings,
+    apply: applySettings,
+    patch: patchSettings,
+  } = globalSettings;
   const setSettings = useCallback(
     (value: Settings) => applySettings(value),
     [applySettings],
@@ -293,12 +314,13 @@ function WorkspaceApp({
   const [pendingRequest, setPendingRequest] = useState(false);
   const [steeringReceipt, setSteeringReceipt] = useState("");
   const [navOpen, setNavOpen] = useState(false);
+  const phone = useMedia(PHONE_QUERY);
   const [panelOpen, setPanelOpen] = useState(false);
   // Live streaming waits until the current run's recent window is seeded.
   const [seededRunID, setSeededRunID] = useState("");
   const timeline = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if ((!threadID && !taskID) && timeline.current) {
+    if (!threadID && !taskID && timeline.current) {
       timeline.current.scrollTop = 0;
     }
   }, [threadID, taskID, projectView, workspaceID]);
@@ -315,13 +337,6 @@ function WorkspaceApp({
     (sum, item) => sum + (item.verification.changed_paths?.length ?? 0),
     0,
   );
-  const pendingCandidateTone = activeCandidates.some(
-    (item) => item.verification.state === "unverified_mutation",
-  )
-    ? "warn"
-    : activeCandidates.some((item) => item.verification.state === "verified")
-      ? "verified"
-      : "muted";
   const candidateSignature =
     activeCandidates.length > 0
       ? `${threadID}:${activeCandidates
@@ -390,19 +405,13 @@ function WorkspaceApp({
   // Pending tool authorizations are read from the server, never inferred from
   // the bounded live event window (a refresh must still find the blocked call).
   const permissions = usePermissionRequests(threadID, currentRun);
-  const permissionRequestFor = (requestID: string) =>
-    permissions.items.find(
-      (item) => item.id === requestID || item.request_id === requestID,
-    );
   const decidePermission = useCallback(
     async (
       requestID: string,
       decision: "allow_once" | "allow_conversation" | "deny",
       grantScope?: PermissionGrantScope,
     ) => {
-      const request = permissions.items.find(
-        (item) => item.id === requestID || item.request_id === requestID,
-      );
+      const request = permissions.pending.find((item) => item.id === requestID);
       if (!request) {
         // A request that is no longer listed cannot be decided from here; the
         // user must re-open the pending queue after a refresh.
@@ -528,80 +537,80 @@ function WorkspaceApp({
     [settings, patchSettings],
   );
 
+  const [taskOrigin, setTaskOrigin] = useState<{ rect: DOMRect; at: number }>();
   const navigate = useCallback(
-    (
-      ws: string,
-      th = "",
-      push = true,
-      task = "",
-      view?: ProjectView,
-    ) => {
-    const nextView = view ?? (task ? "tasks" : "home");
-    // Re-selecting the current destination must not clear the loaded view:
-    // none of the thread effects would rerun for the same thread id.
-    if (
-      ws === currentWorkspace.current &&
-      th === currentThread.current &&
-      task === currentTask.current &&
-      nextView === currentProjectView.current
-    ) {
+    (ws: string, th = "", push = true, task = "", view?: ProjectView) => {
+      const nextView = view ?? (task ? "tasks" : "home");
+      // Re-selecting the current destination must not clear the loaded view:
+      // none of the thread effects would rerun for the same thread id.
+      if (
+        ws === currentWorkspace.current &&
+        th === currentThread.current &&
+        task === currentTask.current &&
+        nextView === currentProjectView.current
+      ) {
+        setNavOpen(false);
+        return;
+      }
       setNavOpen(false);
-      return;
-    }
-    setNavOpen(false);
-    setPanelOpen(false);
-    setPendingRequest(pendingSubmission.current.has(th));
-    setSteeringReceipt("");
-    setPlanOnly(false);
-    currentThread.current = th;
-    currentWorkspace.current = ws;
-    currentTask.current = task;
-    currentProjectView.current = nextView;
-    refreshGeneration.current++;
-    setWorkspaceID(ws);
-    setThreadID(th);
-    setTaskID(task);
-    setProjectView(nextView);
-    setView(undefined);
-    setEvents([]);
-    setLivenessByRun({});
-    setSeededRunID("");
-    setStepsByRun({});
-    setAttemptsByRun({});
-    settledSteps.current.clear();
-    setArtifacts([]);
-    setAttachments([]);
-    setUploading(false);
-    setSource(undefined);
-    setSourceID("");
-    setSourceLoading(false);
-    sourceGeneration.current++;
-    setArtifactRef(undefined);
-    messageCursorRef.current = "";
-    viewCursor.current = "";
-    setMessageCursor("");
-    setMessagePaging(false);
-    follows.current = true;
-    confirmedSeq.current = {};
-    appliedDelta.current = {};
-    snapshotSeq.current = {};
-    messageWatermark.current = {};
-    if (push) {
-      const query =
-        !task &&
-        !th &&
-        (nextView === "tasks" || nextView === "usage" || nextView === "studio")
-          ? `?view=${nextView}`
-          : "";
-      history.pushState(
-        {},
-        "",
-        ws
-          ? `/w/${ws}${task ? `/tasks/${task}` : th ? `/t/${th}` : ""}${query}`
-          : `/${query}`,
-      );
-    }
-  }, []);
+      setPanelOpen(false);
+      setPendingRequest(pendingSubmission.current.has(th));
+      setSteeringReceipt("");
+      setPlanOnly(false);
+      currentThread.current = th;
+      currentWorkspace.current = ws;
+      currentTask.current = task;
+      currentProjectView.current = nextView;
+      refreshGeneration.current++;
+      setWorkspaceID(ws);
+      setThreadID(th);
+      setTaskOrigin(undefined);
+      setTaskID(task);
+      setProjectView(nextView);
+      setView(undefined);
+      setEvents([]);
+      setLivenessByRun({});
+      setSeededRunID("");
+      setStepsByRun({});
+      setAttemptsByRun({});
+      settledSteps.current.clear();
+      setArtifacts([]);
+      setAttachments([]);
+      setUploading(false);
+      setSource(undefined);
+      setSourceID("");
+      setSourceLoading(false);
+      sourceGeneration.current++;
+      setArtifactRef(undefined);
+      messageCursorRef.current = "";
+      viewCursor.current = "";
+      setMessageCursor("");
+      setMessagePaging(false);
+      follows.current = true;
+      confirmedSeq.current = {};
+      appliedDelta.current = {};
+      snapshotSeq.current = {};
+      messageWatermark.current = {};
+      if (push) {
+        const query =
+          !task &&
+          !th &&
+          (nextView === "tasks" ||
+            nextView === "usage" ||
+            nextView === "studio")
+            ? `?view=${nextView}`
+            : "";
+        history.pushState(
+          {},
+          "",
+          ws
+            ? `/w/${ws}${task ? `/tasks/${task}` : th ? `/t/${th}` : ""}${query}`
+            : `/${query}`,
+        );
+      }
+    },
+    [],
+  );
   const loadSpaces = useCallback(async () => {
     const result = await listWorkspaces();
     setWorkspaces(result.items ?? []);
@@ -636,9 +645,7 @@ function WorkspaceApp({
     try {
       await deleteThread(thread.id);
       pendingSubmission.current.delete(thread.id);
-      setThreads((current) =>
-        current.filter((item) => item.id !== thread.id),
-      );
+      setThreads((current) => current.filter((item) => item.id !== thread.id));
       const id = thread.workspace_id || currentWorkspace.current;
       if (thread.id === currentThread.current) navigate(id);
       await loadThreads(id);
@@ -679,9 +686,7 @@ function WorkspaceApp({
       const stale = result.runs.filter(
         (run) => !settledSteps.current.has(run.id),
       );
-      const loaded = await Promise.all(
-        stale.map((run) => getRun(run.id)),
-      );
+      const loaded = await Promise.all(stale.map((run) => getRun(run.id)));
       if (
         currentThread.current !== id ||
         generation !== refreshGeneration.current
@@ -913,9 +918,7 @@ function WorkspaceApp({
       return;
     }
     if (file.size > 8 * 1024 * 1024) {
-      setError(
-        t("资料原件不能超过 8 MiB", "Each file cannot exceed 8 MiB"),
-      );
+      setError(t("资料原件不能超过 8 MiB", "Each file cannot exceed 8 MiB"));
       return;
     }
     // Keep the original local until send. Picking a file must not create a
@@ -1067,11 +1070,7 @@ function WorkspaceApp({
       await refreshThread(id);
       await loadThreads(currentWorkspace.current);
     } catch (error) {
-      if (
-        error instanceof APIError &&
-        error.status > 0 &&
-        error.status < 500
-      ) {
+      if (error instanceof APIError && error.status > 0 && error.status < 500) {
         pendingSubmission.current.delete(currentThread.current);
         setPendingRequest(false);
       }
@@ -1085,10 +1084,12 @@ function WorkspaceApp({
     const scope = JSON.stringify([workspaceID, threadID]);
     const previous = studioSubmissions.current.get(scope);
     if (previous?.key && previous.message !== text) {
-      throw new Error(t(
-        "上次提交的结果仍待确认，请重试原指令。",
-        "The previous submission is unconfirmed. Retry the original message.",
-      ));
+      throw new Error(
+        t(
+          "上次提交的结果仍待确认，请重试原指令。",
+          "The previous submission is unconfirmed. Retry the original message.",
+        ),
+      );
     }
     const submission = {
       message: text,
@@ -1121,7 +1122,11 @@ function WorkspaceApp({
         submission.key,
       );
     } catch (failure) {
-      if (failure instanceof APIError && failure.status >= 400 && failure.status < 500) {
+      if (
+        failure instanceof APIError &&
+        failure.status >= 400 &&
+        failure.status < 500
+      ) {
         // Reuse a conversation already created for the rejected draft.
         if (!threadID && submission.threadID) submission.key = "";
         else studioSubmissions.current.delete(scope);
@@ -1250,7 +1255,10 @@ function WorkspaceApp({
           <p role="alert" className={cx("error")}>
             {error}
             <br />
-            {t("请确认本地服务仍在运行。", "Please make sure the local service is still running.")}
+            {t(
+              "请确认本地服务仍在运行。",
+              "Please make sure the local service is still running.",
+            )}
           </p>
         ) : (
           <p>{t("正在连接本地工作空间…", "Connecting to local workspace…")}</p>
@@ -1259,48 +1267,154 @@ function WorkspaceApp({
     );
 
   const messages = view?.messages.items ?? [];
+  const hiddenMessages =
+    perspective.kind === "god"
+      ? 0
+      : messages.reduce(
+          (count, item) =>
+            count + (visibleInPerspective(item, perspective) ? 0 : 1),
+          0,
+        );
+  const composer = (
+    <Composer
+      agents={threadID ? threadMembers : available}
+      allAgents={agents}
+      draft={draft}
+      setDraft={updateDraft}
+      artifactRef={artifactRef}
+      clearArtifactRef={() => setArtifactRef(undefined)}
+      attachments={attachments}
+      uploading={uploading}
+      onAttach={attach}
+      onRemoveAttachment={(id) => {
+        setAttachments((current) => current.filter((item) => item.id !== id));
+        const removed = attachments.find((item) => item.id === id);
+        if (removed?.source) {
+          void deleteSourceImport(removed.source.id).catch((failure) =>
+            setError(errorText(failure)),
+          );
+        }
+      }}
+      coordinator={coordinator}
+      // The global permission is the only truth; a workspace value is
+      // inert audit data and must never drive the Composer.
+      executionMode={globalSettings.loading && !settings ? undefined : mode}
+      onExecutionModeChange={changeExecutionMode}
+      planOnly={planOnly}
+      onPlanOnlyChange={setPlanOnly}
+      privateMode={privateMode}
+      onPrivateModeChange={setPrivateMode}
+      privateVisibleTo={privateVisibleTo}
+      onPrivateVisibleToChange={setPrivateVisibleTo}
+      error={error}
+      onDismissError={() => setError("")}
+      // One notice per accepted user turn; retries inside that turn
+      // share the root id and never persist a "shown" flag.
+      failureNoticeID={
+        !active && memberFailures.length ? latestTurnRunID(runs) : undefined
+      }
+      failedSteps={memberFailures.map(({ step }) => step)}
+      onRetryMember={(stepID) => {
+        const failure = memberFailures.find(({ step }) => step.id === stepID);
+        if (failure) void retry(failure.runID, stepID);
+      }}
+      active={!!active}
+      canceling={currentRun?.status === "canceling"}
+      busy={busy}
+      disabled={false}
+      pending={
+        <>
+          {steeringReceipt && (
+            <p className={cx("notice")} role="status">
+              {steeringReceipt}
+            </p>
+          )}
+          {pendingRequest && (
+            <p className={cx("notice")} role="status">
+              {t(
+                "上次提交等待确认。",
+                "Previous submission awaiting confirmation.",
+              )}
+              <button
+                type="button"
+                className={cx("small")}
+                disabled={busy}
+                onClick={() =>
+                  void send(pendingSubmission.current.get(threadID)?.input)
+                }
+              >
+                {t("重试原请求", "Retry original request")}
+              </button>
+            </p>
+          )}
+        </>
+      }
+      onSend={() => void send()}
+      onStop={() => void stop()}
+    />
+  );
+  const showTabbar = phone && !threadID && !taskID;
   const hideWorkspaceSidebar =
     !!taskID || (!threadID && projectView !== "home");
   const studioView = !taskID && !threadID && projectView === "studio";
+  const projectNav = (
+    <ProjectRail
+      active={threadID ? "home" : taskID ? "tasks" : projectView}
+      pendingPermissions={permissions.pending.length}
+      threads={threads}
+      variant={showTabbar ? "tabbar" : "sidebar"}
+      compact={!phone && studioView}
+      onHome={() => navigate(workspaceID, "", true, "", "home")}
+      onTasks={() => navigate(workspaceID, "", true, "", "tasks")}
+      onUsage={() => navigate(workspaceID, "", true, "", "usage")}
+      onStudio={() => navigate(workspaceID, "", true, "", "studio")}
+      onSettings={() => setModal({ kind: "settings" })}
+    />
+  );
   return (
-    <div className={cx("app-shell")}>
+    <div
+      className={`${cx("app-shell")} ${permissionStyles.sheetBackground}`}
+      data-surface={
+        studioView ? "studio" : hideWorkspaceSidebar ? "global" : "workspace"
+      }
+      data-tabbar={showTabbar ? "true" : undefined}
+    >
       <a
         className={cx("skip-link")}
-        href={studioView ? "#studio-command" : hideWorkspaceSidebar ? "#workspace-content" : "#composer-input"}
+        href={
+          studioView
+            ? "#studio-command"
+            : hideWorkspaceSidebar
+              ? "#workspace-content"
+              : "#composer-input"
+        }
       >
         {hideWorkspaceSidebar && !studioView
           ? t("跳到主要内容", "Skip to main content")
           : t("跳到输入框", "Skip to composer")}
       </a>
-      <ProjectRail
-        active={threadID ? "home" : taskID ? "tasks" : projectView}
-        pendingPermissions={permissions.pending.length}
-        onHome={() => navigate(workspaceID, "", true, "", "home")}
-        onTasks={() => navigate(workspaceID, "", true, "", "tasks")}
-        onUsage={() => navigate(workspaceID, "", true, "", "usage")}
-        onStudio={() => navigate(workspaceID, "", true, "", "studio")}
+      <Sidebar
+        open={navOpen}
+        close={() => setNavOpen(false)}
+        navigation={showTabbar ? undefined : projectNav}
+        compact={!phone && studioView}
         onSettings={() => setModal({ kind: "settings" })}
+        workspaces={workspaces}
+        workspaceID={workspaceID}
+        workspace={workspace}
+        threads={threads}
+        threadID={threadID}
+        onWorkspace={(id) => navigate(id)}
+        onHome={() => navigate(workspaceID, "", true, "", "home")}
+        onThread={(id) => navigate(workspaceID, id)}
+        onNewThread={() => setModal({ kind: "thread" })}
+        onEditThread={(thread) => setModal({ kind: "edit-thread", thread })}
+        onRenameThread={(thread) => setModal({ kind: "rename-thread", thread })}
+        onDeleteThread={(thread) => void trashThread(thread)}
+        onCreateWorkspace={() => setModal({ kind: "workspace" })}
+        onEditWorkspace={() => setModal({ kind: "edit-workspace" })}
       />
-      {!hideWorkspaceSidebar && (
-        <Sidebar
-          open={navOpen}
-          close={() => setNavOpen(false)}
-          workspaces={workspaces}
-          workspaceID={workspaceID}
-          workspace={workspace}
-          threads={threads}
-          threadID={threadID}
-          onWorkspace={(id) => navigate(id)}
-          onHome={() => navigate(workspaceID, "", true, "", "home")}
-          onThread={(id) => navigate(workspaceID, id)}
-          onNewThread={() => setModal({ kind: "thread" })}
-          onEditThread={(thread) => setModal({ kind: "edit-thread", thread })}
-          onRenameThread={(thread) => setModal({ kind: "rename-thread", thread })}
-          onDeleteThread={(thread) => void trashThread(thread)}
-          onCreateWorkspace={() => setModal({ kind: "workspace" })}
-          onEditWorkspace={() => setModal({ kind: "edit-workspace" })}
-        />
-      )}
+      {showTabbar && projectNav}
       <div
         className={cx(`backdrop ${navOpen || panelOpen ? "open" : ""}`)}
         aria-hidden="true"
@@ -1324,9 +1438,13 @@ function WorkspaceApp({
             agents={agents}
             activeCandidates={activeCandidates}
             pendingChangedFiles={pendingChangedFiles}
-            pendingCandidateTone={pendingCandidateTone}
             panelOpen={panelOpen}
             tab={tab}
+            perspective={perspective}
+            onPerspective={setPerspective}
+            hiddenMessages={hiddenMessages}
+            onScrollTop={() => scrollTimeline("top")}
+            onScrollBottom={() => scrollTimeline("bottom")}
             onOpenTask={(id) => navigate(workspaceID, "", true, id)}
             onEditThread={() => setModal({ kind: "edit-thread" })}
             onOpenAgents={() => setModal({ kind: "agents" })}
@@ -1354,10 +1472,21 @@ function WorkspaceApp({
           </div>
         )}
         <div className={cx("workspace-columns")}>
-          <main className={cx("conversation")} id="workspace-content" tabIndex={-1}>
+          <main
+            className={cx("conversation")}
+            id="workspace-content"
+            tabIndex={-1}
+            data-view={
+              !taskID && !threadID && projectView === "home"
+                ? "home"
+                : undefined
+            }
+          >
             <div
               className={cx("timeline-wrap")}
-              data-has-dock={!taskID && threadID && view?.thread ? "true" : undefined}
+              data-has-dock={
+                !taskID && threadID && view?.thread ? "true" : undefined
+              }
             >
               <div
                 className={cx("timeline")}
@@ -1377,7 +1506,9 @@ function WorkspaceApp({
               >
                 {taskID ? (
                   <TaskDetail
+                    key={taskID}
                     taskID={taskID}
+                    origin={taskOrigin}
                     agents={agents}
                     globalAgents={globalAgents}
                     workspaceName={workspace?.name}
@@ -1397,12 +1528,23 @@ function WorkspaceApp({
                     <TaskBoardPage
                       viewSwitchTarget={taskViewSwitchTarget}
                       onOpenThread={(ws, id) => navigate(ws, id)}
-                      onOpenTask={(workspaceID, taskID) =>
-                        navigate(workspaceID, "", true, taskID)
-                      }
+                      onOpenTask={(ws, id) => {
+                        const title = document.activeElement;
+                        navigate(ws, "", true, id);
+                        if (
+                          title instanceof HTMLElement &&
+                          title.dataset.taskTitle === id
+                        ) {
+                          setTaskOrigin({
+                            rect: title.getBoundingClientRect(),
+                            at: performance.now(),
+                          });
+                        }
+                      }}
                     />
                   ) : projectView === "usage" ? (
                     <UsagePage
+                      globalAgents={globalAgents}
                       onOpenThread={(ws, id) => navigate(ws, id)}
                       onOpenTask={(ws, id) => navigate(ws, "", true, id)}
                     />
@@ -1417,8 +1559,13 @@ function WorkspaceApp({
                     />
                   ) : workspace ? (
                     <ProjectHome
+                      key={workspace.id}
+                      threads={threads}
+                      onThread={(id) => navigate(workspace.id, id)}
+                      onOpenNav={() => setNavOpen(true)}
                       workspace={workspace}
                       members={available.length}
+                      crew={available}
                       onCreate={() => setModal({ kind: "workspace" })}
                       onPick={(sample) => {
                         updateDraft(sample);
@@ -1430,10 +1577,11 @@ function WorkspaceApp({
                       onEditWorkspace={() =>
                         setModal({ kind: "edit-workspace" })
                       }
-                    />
+                    >
+                      {composer}
+                    </ProjectHome>
                   ) : (
                     <Welcome
-                      members={available.length}
                       onCreate={() => setModal({ kind: "workspace" })}
                       onPick={(sample) => {
                         updateDraft(sample);
@@ -1461,7 +1609,10 @@ function WorkspaceApp({
                   events={events}
                   busy={busy}
                   active={active}
-                  pendingPermissionsCount={permissions.pending.length}
+                  pendingPermissionCount={permissions.pending.length}
+                  pendingStepIDs={
+                    new Set(permissions.pending.map((item) => item.step_id))
+                  }
                   messageCursor={messageCursor}
                   messagePaging={messagePaging}
                   onBrowseMessages={(cursor) => void browseMessages(cursor)}
@@ -1480,8 +1631,6 @@ function WorkspaceApp({
                   onOpenSource={openSource}
                   onRetry={(runID, stepID) => void retry(runID, stepID)}
                   onResume={(runID) => void resume(runID)}
-                  permissionRequestFor={permissionRequestFor}
-                  onDecidePermission={decidePermission}
                 />
               </div>
               {newMessages && (
@@ -1498,71 +1647,53 @@ function WorkspaceApp({
                   <Icon name="down" size={14} /> {t("有新消息", "New messages")}
                 </button>
               )}
-              {!taskID && threadID && view?.thread && (
-                <PerspectiveDock
-                  perspective={perspective}
-                  members={threadMembers.length ? threadMembers : available}
-                  hiddenCount={
-                    perspective.kind === "god"
-                      ? 0
-                      : messages.reduce(
-                          (count, item) =>
-                            count + (visibleInPerspective(item, perspective) ? 0 : 1),
-                          0,
-                        )
-                  }
-                  onChange={setPerspective}
-                  onScrollTop={() => scrollTimeline("top")}
-                  onScrollBottom={() => scrollTimeline("bottom")}
-                  suppressOpen={Boolean(modal || navOpen || panelOpen)}
-                />
-              )}
             </div>
             {!taskID &&
               (threadID || projectView === "home") &&
-              permissions.pending.length > 0 && (
+              permissions.current && (
                 <PermissionQueue
+                  key={threadID}
                   items={permissions.pending}
-                  visible={permissions.visible}
+                  current={permissions.current}
+                  deferred={permissions.deferred}
+                  reviewTrigger={permissions.reviewTrigger}
+                  phone={phone}
+                  agents={agents}
                   onDecide={decidePermission}
-                  onDismiss={() => {
-                    if (permissions.visible) permissions.dismiss(permissions.visible.id);
-                  }}
-                  onRestore={permissions.restore}
+                  onDismiss={permissions.dismiss}
+                  onReview={permissions.review}
                 />
               )}
-            {!taskID &&
-              threadID &&
-              (view?.open_questions?.length ?? 0) > 0 && (
-                <QuestionPromptCard
-                  questions={view?.open_questions ?? []}
-                  threadID={threadID}
-                  onOpenFile={(ref) =>
-                    setModal({
-                      kind: "file-viewer",
-                      threadID,
-                      path: ref.path,
-                      startLine: ref.startLine,
-                      endLine: ref.endLine,
-                      initialTab: ref.tab,
-                    })
-                  }
-                  onOpenImage={(preview) =>
-                    setModal({
-                      kind: "image-lightbox",
-                      src: preview.src,
-                      title: preview.title,
-                      downloadUrl: preview.downloadUrl,
-                    })
-                  }
-                  onAnswered={async () => {
-                    await Promise.all([
-                      refreshThread(threadID),
-                      loadThreads(workspaceID),
-                    ]);
-                  }}
-                />
-              )}
+            {!taskID && threadID && (view?.open_questions?.length ?? 0) > 0 && (
+              <QuestionPromptCard
+                questions={view?.open_questions ?? []}
+                threadID={threadID}
+                onOpenFile={(ref) =>
+                  setModal({
+                    kind: "file-viewer",
+                    threadID,
+                    path: ref.path,
+                    startLine: ref.startLine,
+                    endLine: ref.endLine,
+                    initialTab: ref.tab,
+                  })
+                }
+                onOpenImage={(preview) =>
+                  setModal({
+                    kind: "image-lightbox",
+                    src: preview.src,
+                    title: preview.title,
+                    downloadUrl: preview.downloadUrl,
+                  })
+                }
+                onAnswered={async () => {
+                  await Promise.all([
+                    refreshThread(threadID),
+                    loadThreads(workspaceID),
+                  ]);
+                }}
+              />
+            )}
             {!taskID && threadID && candidateNotice && (
               <div className={cx("candidate-notice")} role="status">
                 <span>{candidateNotice}</span>
@@ -1575,80 +1706,9 @@ function WorkspaceApp({
                 </button>
               </div>
             )}
-            {!taskID && (threadID || projectView === "home") && (
-              <Composer
-              agents={threadID ? threadMembers : available}
-              allAgents={agents}
-              draft={draft}
-              setDraft={updateDraft}
-              artifactRef={artifactRef}
-              clearArtifactRef={() => setArtifactRef(undefined)}
-              attachments={attachments}
-              uploading={uploading}
-              onAttach={attach}
-              onRemoveAttachment={(id) => {
-                setAttachments((current) =>
-                  current.filter((item) => item.id !== id),
-                );
-                const removed = attachments.find((item) => item.id === id);
-                if (removed?.source) {
-                  void deleteSourceImport(removed.source.id).catch(
-                    (failure) => setError(errorText(failure)),
-                  );
-                }
-              }}
-              coordinator={coordinator}
-              // The global permission is the only truth; a workspace value is
-              // inert audit data and must never drive the Composer.
-              executionMode={globalSettings.loading && !settings ? undefined : mode}
-              onExecutionModeChange={changeExecutionMode}
-              planOnly={planOnly}
-              onPlanOnlyChange={setPlanOnly}
-              privateMode={privateMode}
-              onPrivateModeChange={setPrivateMode}
-              privateVisibleTo={privateVisibleTo}
-              onPrivateVisibleToChange={setPrivateVisibleTo}
-              error={error}
-              onDismissError={() => setError("")}
-              // One notice per accepted user turn; retries inside that turn
-              // share the root id and never persist a "shown" flag.
-              failureNoticeID={!active && memberFailures.length ? latestTurnRunID(runs) : undefined}
-              failedSteps={memberFailures.map(({ step }) => step)}
-              onRetryMember={(stepID) => { const failure = memberFailures.find(({ step }) => step.id === stepID); if (failure) void retry(failure.runID, stepID); }}
-              active={!!active}
-              canceling={currentRun?.status === "canceling"}
-              busy={busy}
-              disabled={false}
-              pending={
-                <>
-                  {steeringReceipt && (
-                    <p className={cx("notice")} role="status">
-                      {steeringReceipt}
-                    </p>
-                  )}
-                  {pendingRequest && (
-                    <p className={cx("notice")} role="status">
-                      {t("上次提交等待确认。", "Previous submission awaiting confirmation.")}
-                      <button
-                        type="button"
-                        className={cx("small")}
-                        disabled={busy}
-                        onClick={() =>
-                          void send(
-                            pendingSubmission.current.get(threadID)?.input,
-                          )
-                        }
-                      >
-                        {t("重试原请求", "Retry original request")}
-                      </button>
-                    </p>
-                  )}
-                </>
-              }
-                onSend={() => void send()}
-                onStop={() => void stop()}
-              />
-            )}
+            {!taskID &&
+              (threadID || (!workspace && projectView === "home")) &&
+              composer}
           </main>
           <ContextPanel
             open={panelOpen}
@@ -1714,7 +1774,10 @@ function WorkspaceApp({
                 ),
               );
               if (willBeEmpty && tab === "changes") {
-                if ((view?.sources ?? []).length === 0 && artifacts.length === 0) {
+                if (
+                  (view?.sources ?? []).length === 0 &&
+                  artifacts.length === 0
+                ) {
                   setPanelOpen(false);
                 }
                 setTab(artifacts.length > 0 ? "artifacts" : "sources");
@@ -1741,7 +1804,10 @@ function WorkspaceApp({
                 ),
               );
               if (willBeEmpty && tab === "changes") {
-                if ((view?.sources ?? []).length === 0 && artifacts.length === 0) {
+                if (
+                  (view?.sources ?? []).length === 0 &&
+                  artifacts.length === 0
+                ) {
                   setPanelOpen(false);
                 }
                 setTab(artifacts.length > 0 ? "artifacts" : "sources");
@@ -1750,14 +1816,40 @@ function WorkspaceApp({
                 setError(errorText(error)),
               );
             }}
-            onDiffCandidate={(item) => candidateDiff(threadID, item.execution.id)}
+            onDiffCandidate={(item) =>
+              candidateDiff(threadID, item.execution.id)
+            }
             onExportCandidateBranch={(item) =>
               exportCandidateBranch(threadID, item.execution.id)
             }
           />
         </div>
       </section>
-      {taskConversion && view && workspace && <Modal title={t("转为任务", "Convert to Task")} close={() => setTaskConversion(false)}><TaskCreateForm workspaces={{ [workspace.id]: workspace.name }} workspaceID={workspace.id} threadID={view.thread.id} initialGoal={view.messages.items.filter((message) => message.role === "user").at(-1)?.content || view.thread.title} onCancel={() => setTaskConversion(false)} onCreated={(task, run) => { setTaskConversion(false); if (run) navigate(task.task.workspace_id, run.thread_id); else { void refreshThread(view.thread.id); } }} /></Modal>}
+      {taskConversion && view && workspace && (
+        <Modal
+          title={t("转为任务", "Convert to Task")}
+          close={() => setTaskConversion(false)}
+        >
+          <TaskCreateForm
+            workspaces={{ [workspace.id]: workspace.name }}
+            workspaceID={workspace.id}
+            threadID={view.thread.id}
+            initialGoal={
+              view.messages.items
+                .filter((message) => message.role === "user")
+                .at(-1)?.content || view.thread.title
+            }
+            onCancel={() => setTaskConversion(false)}
+            onCreated={(task, run) => {
+              setTaskConversion(false);
+              if (run) navigate(task.task.workspace_id, run.thread_id);
+              else {
+                void refreshThread(view.thread.id);
+              }
+            }}
+          />
+        </Modal>
+      )}
       <AppModals
         modal={modal}
         setModal={setModal}

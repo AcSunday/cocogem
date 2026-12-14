@@ -1,4 +1,12 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UsageReport } from "../../api/client";
 import { setLanguage } from "../../lib/i18n";
@@ -242,29 +250,71 @@ describe("UsagePage", () => {
     setLanguage("zh-CN");
   });
 
+  it("uses global member IDs for portraits and follows profile changes without fetching usage again", async () => {
+    const image = "data:image/png;base64,AAAA";
+    const page = (avatar?: string) => (
+      <UsagePage
+        globalAgents={[
+          { id: "ag-2", avatar: "cat:orange" },
+          { id: "ag-1", avatar },
+        ]}
+        onOpenThread={() => {}}
+        onOpenTask={() => {}}
+      />
+    );
+    const { rerender } = render(page());
+    const member = (await screen.findByTitle("Architect")).parentElement!;
+    expect(member.querySelector("img")).toBeNull();
+    rerender(page("cat:maine"));
+    expect(member.querySelector("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining("portrait-maine"),
+    );
+    rerender(page(image));
+    expect(member.querySelector("img")).toHaveAttribute("src", image);
+    rerender(page());
+    expect(member.querySelector("img")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("renders KPIs, cache hit ratio, unreported coverage, native cost and navigates on click", async () => {
     const onOpenThread = vi.fn();
     const onOpenTask = vi.fn();
-    render(
-      <UsagePage onOpenThread={onOpenThread} onOpenTask={onOpenTask} />,
-    );
+    render(<UsagePage onOpenThread={onOpenThread} onOpenTask={onOpenTask} />);
 
-    await waitFor(() =>
-      expect(screen.getByText("10.5K")).toBeInTheDocument(),
+    expect(await screen.findByTitle("10,500")).toHaveTextContent("10.5K");
+    expect(screen.getByText("读取 8.00K")).toBeInTheDocument();
+    expect(screen.getByText("80%")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "按成员" })).toHaveAttribute(
+      "aria-selected",
+      "true",
     );
-    expect(screen.getByText("8.00K")).toBeInTheDocument();
-    expect(screen.getByText(/命中率 80%/)).toBeInTheDocument();
     expect(screen.getByText(/1 次未上报/)).toBeInTheDocument();
     expect(screen.getAllByText("$0.025").length).toBeGreaterThan(0);
     expect(screen.getByText("未上报用量")).toBeInTheDocument();
 
-    // Clicking a task target opens task detail; clicking a thread target opens thread.
+    const targets = within(
+      screen.getByRole("group", { name: "高消耗会话与任务" }),
+    );
+    const top = targets.getByRole("button", { name: /Build usage dashboard/ });
+    expect(top).toHaveTextContent("3 次执行 · 缓存 80%");
+    const recent = screen
+      .getByText(/Architect · claude-sonnet/)
+      .closest("details")!;
+    expect(recent.open).toBe(false);
+    fireEvent.click(recent.querySelector("summary")!);
+    expect(recent.open).toBe(true);
     fireEvent.click(
-      screen.getAllByRole("button", { name: /Build usage dashboard/ })[0],
+      within(recent).getByRole("button", { name: /Build usage dashboard/ }),
     );
     expect(onOpenTask).toHaveBeenCalledWith("ws-1", "task-1");
+    onOpenTask.mockClear();
 
-    fireEvent.click(screen.getAllByRole("button", { name: /Quick chat/ })[0]);
+    // Clicking a task target opens task detail; clicking a thread target opens thread.
+    fireEvent.click(top);
+    expect(onOpenTask).toHaveBeenCalledWith("ws-1", "task-1");
+
+    fireEvent.click(targets.getByRole("button", { name: /Quick chat/ }));
     expect(onOpenThread).toHaveBeenCalledWith("ws-1", "th-2");
 
     // Trashed thread target is rendered disabled.
@@ -290,6 +340,27 @@ describe("UsagePage", () => {
     // Switch breakdown tab to Member.
     fireEvent.click(screen.getByRole("tab", { name: "按成员" }));
     expect(screen.getAllByText("Architect").length).toBeGreaterThan(0);
+  });
+
+  it("keeps the latest range when an earlier report arrives after it", async () => {
+    let resolvePrevious!: (response: Response) => void;
+    const previous = new Promise<Response>((resolve) => {
+      resolvePrevious = resolve;
+    });
+    fetchMock
+      .mockReturnValueOnce(previous)
+      .mockResolvedValueOnce(
+        Response.json({ ...sampleReport, range: "today", granularity: "hour" }),
+      );
+    render(<UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "今天" }));
+    expect(
+      await screen.findByRole("heading", { name: "今日分时消耗趋势" }),
+    ).toBeVisible();
+    await act(async () => resolvePrevious(Response.json(sampleReport)));
+    expect(
+      screen.getByRole("heading", { name: "今日分时消耗趋势" }),
+    ).toBeVisible();
   });
 
   it("shows honest no-cost message and English copy when no CLI reported USD", async () => {
@@ -379,9 +450,25 @@ describe("UsagePage", () => {
     await waitFor(() =>
       expect(screen.getByText("~$0.014")).toBeInTheDocument(),
     );
+    fireEvent.click(screen.getByRole("tab", { name: "按模型" }));
     expect(screen.getByText(/~\$0\.014 定价估算/)).toBeInTheDocument();
-    expect(screen.getAllByText("+~$0.0040").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText("~$0.010").length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText("+~$0.0040")).toBeInTheDocument();
+    const targets = within(
+      screen.getByRole("group", { name: "高消耗会话与任务" }),
+    );
+    expect(
+      targets.getByRole("button", { name: /Build usage dashboard/ }),
+    ).toHaveAttribute(
+      "title",
+      "Alpha · Build usage dashboard · $0.025 + ~$0.0040",
+    );
+    expect(targets.getByRole("button", { name: /Quick chat/ })).toHaveAttribute(
+      "title",
+      "Alpha · Quick chat · ~$0.010",
+    );
+    expect(
+      screen.getByText(/Architect · gpt-5.4/).closest("summary"),
+    ).toHaveTextContent("500 · ~$0.010");
   });
 
   it("explains native-first with pricing-table estimate fallback in both ZH and EN subtitles", async () => {
@@ -399,7 +486,9 @@ describe("UsagePage", () => {
     setLanguage("en");
     rerender(<UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />);
     await waitFor(() =>
-      expect(screen.getByText(/prioritizes native CLI reports/i)).toBeInTheDocument(),
+      expect(
+        screen.getByText(/prioritizes native CLI reports/i),
+      ).toBeInTheDocument(),
     );
     expect(screen.getByText(/pricing-table estimates/i)).toBeInTheDocument();
     expect(
@@ -430,27 +519,27 @@ describe("UsagePage", () => {
       }),
     );
 
-    const { container, rerender } = render(
+    const { rerender } = render(
       <UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />,
     );
-    await waitFor(() =>
-      expect(screen.getByText("10.5K")).toBeInTheDocument(),
-    );
-
-    const bars = container.querySelectorAll("svg g[tabindex='0']");
-    expect(bars.length).toBe(2);
+    const first = await screen.findByRole("button", { name: /2026-11-21/ });
+    const second = screen.getByRole("button", { name: /2026-11-22/ });
 
     // Bar 0: estimated cost only (no reported cost).
-    fireEvent.mouseEnter(bars[0]);
+    fireEvent.mouseEnter(first);
     expect(screen.getByText(/估算费用/)).toBeInTheDocument();
     expect(screen.getByText("~$0.0045")).toBeInTheDocument();
     expect(screen.queryByText(/实报费用/)).not.toBeInTheDocument();
 
     // Bar 1: mixed reported + estimated cost.
-    fireEvent.mouseEnter(bars[1]);
+    fireEvent.mouseLeave(first);
+    fireEvent.focus(second);
     expect(screen.getByText(/实报费用/)).toBeInTheDocument();
     expect(screen.getByText("$0.015")).toBeInTheDocument();
     expect(screen.getByText(/估算费用/)).toBeInTheDocument();
+    expect(screen.getByText("~$0.0080")).toBeInTheDocument();
+    fireEvent.keyDown(second, { key: "Enter" });
+    fireEvent.blur(second);
     expect(screen.getByText("~$0.0080")).toBeInTheDocument();
 
     // English copy for chart readout.
@@ -459,5 +548,7 @@ describe("UsagePage", () => {
     expect(screen.getByText(/Reported:/)).toBeInTheDocument();
     expect(screen.getByText(/Estimated:/)).toBeInTheDocument();
     expect(screen.getByText("~$0.0080")).toBeInTheDocument();
+    fireEvent.keyDown(second, { key: "Escape" });
+    expect(screen.queryByText("~$0.0080")).not.toBeInTheDocument();
   });
 });

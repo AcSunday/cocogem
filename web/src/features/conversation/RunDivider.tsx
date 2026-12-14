@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type SyntheticEvent } from "react";
+import { Fragment, useState, type ReactNode, type SyntheticEvent } from "react";
 import type {
   Artifact,
   Attempt,
@@ -21,8 +21,9 @@ import {
   roleLabel,
   runDuration,
   runErrorText,
-  runUsageSummary,
   runMethod,
+  runUsageSummary,
+  statusTone,
 } from "../../lib/presentation";
 import { Avatar } from "../../components/ui/Avatar";
 import { Icon } from "../../components/ui/Icon";
@@ -70,6 +71,7 @@ function saveProcessDecision(run: Run, open: boolean) {
  */
 export function RunDivider({
   run,
+  runsByID,
   index,
   steps,
   attempts = [],
@@ -80,6 +82,7 @@ export function RunDivider({
   liveness,
   latest,
   busy,
+  pendingStepIDs,
   processCount = steps?.length ?? 0,
   children,
   onSnapshot,
@@ -88,6 +91,7 @@ export function RunDivider({
   onArtifact,
 }: {
   run: Run;
+  runsByID?: ReadonlyMap<string, Run>;
   index: number;
   steps?: Step[];
   attempts?: Attempt[];
@@ -98,6 +102,7 @@ export function RunDivider({
   liveness?: Event[];
   latest: boolean;
   busy: boolean;
+  pendingStepIDs?: Set<string>;
   processCount?: number;
   children?: ReactNode;
   onSnapshot: () => void;
@@ -121,7 +126,17 @@ export function RunDivider({
     saveProcessDecision(run, next);
   };
   const duration = runDuration(run);
-  const usage = runUsageSummary(run, attempts);
+  const allSteps = steps ?? [];
+  const blocked = allSteps.findIndex((step) => pendingStepIDs?.has(step.id));
+  const running = allSteps.findIndex((step) => step.status === "running");
+  const start =
+    blocked >= 0
+      ? blocked
+      : running >= 0
+        ? running
+        : Math.max(0, allSteps.length - 5);
+  const summarySteps =
+    allSteps.length <= 5 ? allSteps : allSteps.slice(start, start + 5);
   return (
     <section
       className={cx("run-card")}
@@ -129,41 +144,33 @@ export function RunDivider({
     >
       <div className={cx("run-card-head")}>
         <span className={cx("run-index")}>
-          {t(`第 ${index} 次`, `Run #${index}`)}
+          {t(`第 ${index} 次协作`, `Run #${index}`)}
         </span>
-        <span title={reason || undefined}>{workflow}</span>
+        <span className={cx("run-method")} title={reason || undefined}>
+          {workflow}
+        </span>
         {run.input?.retry_of_run_id && (
           <span className={cx("muted")}>{t("重试", "Retry")}</span>
         )}
-        {reason && (
-          <span className={cx("muted")} title={reason}>
-            {reason.length > 80 ? `${reason.slice(0, 80)}…` : reason}
-          </span>
-        )}
         <span
-          className={cx(`status ${run.status}`)}
+          className={cx(
+            `tag tag-sq tone-${statusTone(run.status)} status ${run.status}`,
+          )}
           {...(latest ? { "data-testid": "run-status" } : {})}
         >
+          {!terminal(run.status) && (
+            <span className={cx("tag-dot live-dot")} aria-hidden="true" />
+          )}
           {statusText[run.status]}
         </span>
         {duration && (
-          <span className={cx("muted")}>
+          <span className={cx("run-duration num")}>
             {t(`用时 ${duration}`, `Duration ${duration}`)}
           </span>
         )}
-        {usage && (
-          <span
-            className={cx("muted")}
-            title={t(
-              "来自持久化的执行尝试；未知用量不按 0 计",
-              "From persisted execution attempts; unknown usage is not counted as zero",
-            )}
-          >
-            {usage}
-          </span>
-        )}
         {!!run.recovery_count && (
-          <span className={cx("muted")} title={run.recovery_note}>
+          <span className={cx("muted run-recovery")} title={run.recovery_note}>
+            {duration && <span className={cx("run-sep")}>·</span>}
             {t(
               `已恢复 ${run.recovery_count} 次`,
               `Recovered ${run.recovery_count} time(s)`,
@@ -174,7 +181,8 @@ export function RunDivider({
           </span>
         )}
         {connection && !terminal(run.status) && (
-          <span className={cx("muted")} role="status">
+          <span className={cx("run-connection")} role="status">
+            {duration && <span className={cx("run-sep")}>·</span>}
             {connection}
           </span>
         )}
@@ -187,7 +195,7 @@ export function RunDivider({
                 : {};
             return (
               <span
-                className={cx("muted")}
+                className={cx("run-liveness")}
                 role="status"
                 key={`${warning.step_id ?? ""}:${String(data.observed_at ?? warning.seq)}`}
               >
@@ -202,16 +210,45 @@ export function RunDivider({
               </span>
             );
           })}
+        {steps?.some((step) => step.status === "running") && (
+          <span className={cx("sr-only")}>
+            {steps
+              .filter((step) => step.status === "running")
+              .map((step) => step.agent_name)
+              .join(t("、", ", "))}
+            {t("正在处理", " working")}
+          </span>
+        )}
+        {runUsageSummary(run, attempts) && (
+          <span className={cx("sr-only")}>
+            {runUsageSummary(run, attempts)}
+          </span>
+        )}
         <span className={cx("run-actions")}>
           <button
             type="button"
-            className={cx("icon-button small")}
+            className={cx("icon-button small run-snapshot")}
             aria-label={t("配置快照", "Configuration snapshot")}
             title={t("配置快照", "Configuration snapshot")}
             onClick={onSnapshot}
           >
             <Icon name="settings" size={14} />
           </button>
+          {processCount > 0 && (
+            <button
+              type="button"
+              className={cx("ghost small run-process-toggle")}
+              aria-expanded={open}
+              aria-controls={`run-process-${run.id}`}
+              onClick={() => {
+                setDecision(!open);
+                saveProcessDecision(run, !open);
+              }}
+            >
+              {t(`协作过程 · ${processCount} 条`, `Process · ${processCount}`)}
+              <Icon name="down" size={12} />
+            </button>
+          )}
           {run.status === "interrupted" && (
             <button
               type="button"
@@ -219,8 +256,7 @@ export function RunDivider({
               onClick={onResume}
               disabled={busy}
             >
-              <Icon name="refresh" size={14} />{" "}
-              {t("继续执行", "Resume run")}
+              <Icon name="refresh" size={14} /> {t("继续执行", "Resume run")}
             </button>
           )}
         </span>
@@ -228,86 +264,113 @@ export function RunDivider({
       {processCount > 0 && (
         <details
           className={cx("run-process")}
+          id={`run-process-${run.id}`}
           data-testid="run-process"
           open={open}
           onToggle={toggleProcess}
         >
           <summary
-            className={cx(
-              `relay-strip ${!terminal(run.status) ? "live" : ""}`,
-            )}
+            className={cx(`relay-strip ${!terminal(run.status) ? "live" : ""}`)}
+            title={t("展开或收起协作过程", "Expand or collapse the process")}
           >
-            <Icon name="chevron" size={12} />
-            {open || !foldable
-              ? t("协作过程", "Collaboration process")
-              : t("协作已完成", "Collaboration complete")}
-            <span>
-              {t(
-                ` · ${processCount} 条过程`,
-                ` · ${processCount} step${processCount === 1 ? "" : "s"}`,
-              )}
-            </span>
-            {steps && steps.length > 0 && (
+            {steps && steps.length > 0 ? (
               <span className={cx("relay-nodes")}>
-                {steps.slice(0, 5).map((step, stepIndex) => {
-                  const agent = run.agents?.find(
+                {summarySteps.map((step, stepIndex, shown) => {
+                  const stepRun = runsByID?.get(step.run_id) ?? run;
+                  const agent = stepRun.agents?.find(
                     (item) => item.id === step.agent_id,
                   );
                   const stepName =
-                    step.agent_name || agent?.display_name || t("成员", "Member");
+                    step.agent_name ||
+                    agent?.display_name ||
+                    t("成员", "Member");
+                  const awaiting = Boolean(pendingStepIDs?.has(step.id));
                   const stepState =
-                    step.status === "running"
-                      ? "running"
-                      : step.status === "failed"
-                        ? "failed"
+                    step.status === "failed"
+                      ? "failed"
+                      : step.status === "running"
+                        ? "live"
+                        : ["completed", "succeeded"].includes(step.status)
+                          ? "done"
+                          : "wait";
+                  const previous = shown[stepIndex - 1];
+                  const linked =
+                    previous &&
+                    (step.from_step_id === previous.id ||
+                      step.depends_on?.includes(previous.id));
+                  const previousDone =
+                    previous &&
+                    ["completed", "succeeded"].includes(previous.status);
+                  const link =
+                    previousDone && step.status === "running" && !awaiting
+                      ? "flow"
+                      : previousDone
+                        ? "done"
                         : "";
+                  const sub = [
+                    step.role ? roleLabel(step.role) : "",
+                    awaiting
+                      ? t("等待授权", "Awaiting approval")
+                      : step.status === "running"
+                        ? t("执行中", "Running")
+                        : (statusText[step.status] ?? ""),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
                   return (
-                    <span
-                      key={step.id}
-                      style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-                    >
-                      {stepIndex > 0 && (
-                        <span className={cx("relay-arrow")} aria-hidden="true">
-                          →
+                    <Fragment key={step.id}>
+                      {linked && (
+                        <span className={cx(`relay-link ${link}`)}>
+                          <span className={cx("sr-only")}>
+                            {t("接力至", "Handed off to")}
+                          </span>
                         </span>
                       )}
-                      <span className={cx(`relay-node ${stepState}`)}>
+                      <span
+                        className={cx(
+                          `relay-node ${stepState}${awaiting ? " awaiting" : ""}`,
+                        )}
+                      >
                         <Avatar
                           name={stepName}
                           avatar={agent?.avatar}
                           executor={agent?.executor}
                           small
                         />
-                        <span>{stepName}</span>
-                        {step.role && (
-                          <span className={cx("muted")}>
-                            · {roleLabel(step.role)}
-                          </span>
-                        )}
-                        {step.status === "completed" && (
-                          <Icon name="check" size={12} />
+                        <span className={cx("relay-text")}>
+                          <span className={cx("relay-name")}>{stepName}</span>
+                          {sub && (
+                            <span className={cx("relay-sub")}>{sub}</span>
+                          )}
+                        </span>
+                        {["completed", "succeeded"].includes(step.status) && (
+                          <Icon name="checkCircle" size={14} />
                         )}
                       </span>
-                    </span>
+                    </Fragment>
                   );
                 })}
               </span>
+            ) : (
+              <span className={cx("relay-nodes")} />
             )}
-            <span className={cx("relay-meta")}>
-              {!terminal(run.status) && (
-                <span className={cx("relay-live-dot")} aria-hidden="true" />
-              )}
-              {duration && <span>{duration}</span>}
-            </span>
-            {steps?.some((step) => step.status === "running") && (
-              <span className={cx("current-members")}>
-                {steps
-                  .filter((step) => step.status === "running")
-                  .map((step) => step.agent_name)
-                  .join(t("、", ", "))}
-                {t("正在处理", " working")}
+            {steps && steps.length > summarySteps.length && (
+              <span className={cx("relay-more")}>
+                {t(
+                  `另有 ${steps.length - summarySteps.length} 步`,
+                  `+${steps.length - summarySteps.length} more`,
+                )}
               </span>
             )}
+            <span className={cx("sr-only")}>
+              {open || !foldable
+                ? t("协作过程", "Collaboration process")
+                : t("协作已完成", "Collaboration complete")}
+              {t(
+                ` · ${processCount} 条过程`,
+                ` · ${processCount} step${processCount === 1 ? "" : "s"}`,
+              )}
+            </span>
           </summary>
           {steps && steps.length > 0 && (
             <CollaborationTasks

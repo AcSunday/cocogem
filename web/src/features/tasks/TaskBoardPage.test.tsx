@@ -113,15 +113,66 @@ it("shows tasks from every workspace and opens the owning project", async () => 
   const open = vi.fn();
   const user = userEvent.setup();
   render(<TaskBoardPage onOpenTask={open} />);
-  expect(await screen.findByRole("heading", { name: "任务清单" })).toBeVisible();
   expect(
-    screen.getAllByText("订单系统").find((element) => element.tagName !== "OPTION"),
+    await screen.findByRole("heading", { name: "任务清单" }),
   ).toBeVisible();
   expect(
-    screen.getAllByText("缓存研究").find((element) => element.tagName !== "OPTION"),
+    screen
+      .getAllByText("订单系统")
+      .find((element) => element.tagName !== "OPTION"),
+  ).toBeVisible();
+  expect(
+    screen
+      .getAllByText("缓存研究")
+      .find((element) => element.tagName !== "OPTION"),
   ).toBeVisible();
   await user.click(screen.getByRole("button", { name: /研究缓存/ }));
   expect(open).toHaveBeenCalledWith("research", "研究缓存");
+});
+
+it("counts current acceptance evidence and excludes children that need revalidation from completed subtasks", async () => {
+  const delivered = task("验收父任务", "orders", "ready", "succeeded");
+  const criterion = (id: string) => ({
+    criterion_id: id,
+    statement: id,
+    required: true,
+    kind: "observable",
+    evaluation_policy: "human_confirmed",
+    evidence_requirements: [],
+  });
+  delivered.revision.acceptance = [criterion("a"), criterion("b")];
+  delivered.completions = [
+    {
+      id: "current",
+      task_id: delivered.task.id,
+      task_revision: delivered.task.current_revision,
+      evaluation_generation: delivered.task.evaluation_generation,
+      input_snapshot_digest: delivered.revision.digest,
+      validity: "current",
+      evidence_producer: "human_confirmed",
+      created_at: delivered.task.updated_at,
+      results: [{ criterion_id: "a", result: "passed" }],
+    },
+  ] as typeof delivered.completions;
+  const accepted = task("已完成的子任务", "orders", "completed", "succeeded");
+  accepted.task.parent_id = delivered.task.id;
+  const stale = task("需复验的子任务", "orders", "completed", "succeeded");
+  stale.task.parent_id = delivered.task.id;
+  stale.task.evaluation_status = "needs_revalidation";
+  request.mockResolvedValue({
+    tasks: [delivered, accepted, stale],
+    workspaces: { orders: "订单系统" },
+    needs_attention: [],
+  } satisfies TaskBoard);
+
+  render(<TaskBoardPage onOpenTask={() => {}} />);
+  const parent = (
+    await screen.findByRole("button", { name: "验收父任务" })
+  ).closest("article")!;
+  expect(within(parent).getByText("子任务 1/2")).toBeVisible();
+  expect(
+    within(parent).getByRole("progressbar", { name: "验收进度" }),
+  ).toHaveAttribute("aria-valuetext", "1/2 通过");
 });
 
 it("filters by project and status, and keeps the view and filters on return", async () => {
@@ -149,9 +200,7 @@ it("filters by project and status, and keeps the view and filters on return", as
   expect(
     screen.queryByRole("region", { name: "已验收任务" }),
   ).not.toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: /已归档 \d+ 项/ }),
-  ).toBeVisible();
+  expect(screen.getByRole("button", { name: /已归档 \d+ 项/ })).toBeVisible();
 
   await user.click(screen.getByRole("button", { name: "看板" }));
   expect(screen.getByRole("button", { name: "清单" })).toBeVisible();
@@ -192,12 +241,12 @@ it("keeps a running task read-only without a manual pause control", async () => 
   } satisfies TaskBoard);
   const openThread = vi.fn();
   const user = userEvent.setup();
-  render(
-    <TaskBoardPage onOpenTask={() => {}} onOpenThread={openThread} />,
-  );
+  render(<TaskBoardPage onOpenTask={() => {}} onOpenThread={openThread} />);
   await screen.findByRole("heading", { name: "任务清单" });
-  expect(screen.queryByRole("button", { name: "暂停" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "查看" }));
+  expect(
+    screen.queryByRole("button", { name: "暂停" }),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "查看执行过程" }));
   expect(openThread).toHaveBeenCalledWith("orders", "thread-运行中的任务");
   expect(request).not.toHaveBeenCalledWith(
     expect.stringContaining("/actions"),
@@ -239,11 +288,9 @@ it("permanently deletes selected tasks only after confirmation", async () => {
   expect(dialog).toHaveTextContent("无法恢复");
   await user.click(within(dialog).getByRole("button", { name: "永久删除" }));
   await waitFor(() =>
-    expect(request).toHaveBeenCalledWith(
-      "/api/v1/tasks/delete",
-      "POST",
-      { task_ids: expect.arrayContaining(["任务甲", "任务乙"]) },
-    ),
+    expect(request).toHaveBeenCalledWith("/api/v1/tasks/delete", "POST", {
+      task_ids: expect.arrayContaining(["任务甲", "任务乙"]),
+    }),
   );
   expect(await screen.findByRole("status")).toHaveTextContent(
     "已永久删除 2 个任务",
@@ -305,13 +352,15 @@ it("keeps the standalone task header controls aligned and switches views", async
   }
   expect(list).toHaveAttribute("aria-pressed", "true");
   expect(board).toHaveAttribute("aria-pressed", "false");
-  expect(
-    screen.getByRole("group", { name: "任务视图" }),
-  ).toContainElement(board);
+  expect(screen.getByRole("group", { name: "任务视图" })).toContainElement(
+    board,
+  );
   await user.click(board);
   expect(board).toHaveAttribute("aria-pressed", "true");
   expect(list).toHaveAttribute("aria-pressed", "false");
-  expect(document.querySelector('[class*="task-board-surface"]')).not.toBeNull();
+  expect(
+    document.querySelector('[class*="task-board-surface"]'),
+  ).not.toBeNull();
 });
 
 it("renders the view switch in the supplied header and restores it after selection", async () => {
@@ -330,10 +379,9 @@ it("renders the view switch in the supplied header and restores it after selecti
 
   const switchGroup = within(target).getByRole("group", { name: "任务视图" });
   await user.click(within(switchGroup).getByRole("button", { name: "看板" }));
-  expect(within(switchGroup).getByRole("button", { name: "看板" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  expect(
+    within(switchGroup).getByRole("button", { name: "看板" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await user.click(within(switchGroup).getByRole("button", { name: "清单" }));
   await user.click(screen.getByRole("button", { name: "选择" }));
   expect(within(target).queryByRole("group", { name: "任务视图" })).toBeNull();
@@ -378,7 +426,7 @@ it("renders board cards with only title, status, owner and one action", async ()
   for (const button of buttons) {
     expect(button.querySelector("button")).toBeNull();
   }
-  expect(within(card).getByRole("button", { name: "验收" })).toBeVisible();
+  expect(within(card).getByRole("button", { name: "去验收" })).toBeVisible();
 
   const noOwner = screen
     .getByRole("button", { name: "打开任务：无主任务" })
@@ -389,9 +437,9 @@ it("renders board cards with only title, status, owner and one action", async ()
   expect(screen.getByRole("region", { name: "待验收任务" }).className).toMatch(
     /_task-column-review_/,
   );
-  expect(screen.getByRole("region", { name: "等待处理任务" }).className).toMatch(
-    /_task-column-waiting_/,
-  );
+  expect(
+    screen.getByRole("region", { name: "等待处理任务" }).className,
+  ).toMatch(/_task-column-waiting_/);
   expect(screen.getByRole("region", { name: "进行中任务" }).className).toMatch(
     /_task-column-active_/,
   );
@@ -415,8 +463,10 @@ it("keeps every one of 20 same-column cards in the board DOM for vertical scroll
   const cards = within(review).getAllByRole("article");
   expect(cards).toHaveLength(20);
   for (const card of cards) {
-    expect(within(card).getByRole("button", { name: /打开任务/ })).toBeVisible();
-    expect(within(card).getByRole("button", { name: "验收" })).toBeVisible();
+    expect(
+      within(card).getByRole("button", { name: /打开任务/ }),
+    ).toBeVisible();
+    expect(within(card).getByRole("button", { name: "去验收" })).toBeVisible();
   }
 });
 
@@ -431,12 +481,10 @@ it("opens details from the title but executes a card action alone", async () => 
   const openTask = vi.fn();
   const openThread = vi.fn();
   const user = userEvent.setup();
-  render(
-    <TaskBoardPage onOpenTask={openTask} onOpenThread={openThread} />,
-  );
+  render(<TaskBoardPage onOpenTask={openTask} onOpenThread={openThread} />);
   await screen.findByRole("heading", { name: "任务清单" });
   await user.click(screen.getByRole("button", { name: "看板" }));
-  await user.click(screen.getByRole("button", { name: "查看" }));
+  await user.click(screen.getByRole("button", { name: "查看执行过程" }));
   expect(openThread).toHaveBeenCalledWith("orders", "thread-运行中的任务");
   expect(openTask).not.toHaveBeenCalled();
 
@@ -447,7 +495,7 @@ it("opens details from the title but executes a card action alone", async () => 
   expect(openThread).toHaveBeenCalledOnce();
 });
 
-it("labels an exhausted-budget task without a conversation as 查看任务", async () => {
+it("labels an exhausted-budget task without a conversation as 调整预算", async () => {
   const waiting = task("预算耗尽无会话", "orders", "active");
   waiting.task.waiting_reason = "budget";
   waiting.task.thread_id = "";
@@ -460,13 +508,11 @@ it("labels an exhausted-budget task without a conversation as 查看任务", asy
   const openTask = vi.fn();
   const openThread = vi.fn();
   const user = userEvent.setup();
-  render(
-    <TaskBoardPage onOpenTask={openTask} onOpenThread={openThread} />,
-  );
+  render(<TaskBoardPage onOpenTask={openTask} onOpenThread={openThread} />);
   await screen.findByRole("heading", { name: "任务清单" });
   await user.click(screen.getByRole("button", { name: "看板" }));
-  expect(screen.queryByText("调整预算")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "查看任务" }));
+  expect(screen.getByRole("button", { name: "调整预算" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "调整预算" }));
   expect(openTask).toHaveBeenCalledWith("orders", "预算耗尽无会话");
   expect(openThread).not.toHaveBeenCalled();
 });
@@ -492,7 +538,7 @@ it("leaves multi-select from the header without deleting anything", async () => 
   ).not.toBeInTheDocument();
 });
 
-it("sends an exhausted-budget task to its conversation instead of a budget form", async () => {
+it("opens an exhausted-budget task detail to adjust its budget", async () => {
   const waiting = task("预算耗尽", "orders", "active");
   waiting.task.waiting_reason = "budget";
   request.mockResolvedValue({
@@ -504,18 +550,14 @@ it("sends an exhausted-budget task to its conversation instead of a budget form"
   const openThread = vi.fn();
   const openTask = vi.fn();
   const user = userEvent.setup();
-  render(
-    <TaskBoardPage onOpenTask={openTask} onOpenThread={openThread} />,
-  );
+  render(<TaskBoardPage onOpenTask={openTask} onOpenThread={openThread} />);
   await screen.findByRole("heading", { name: "任务清单" });
-  expect(screen.queryByText("调整预算")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "打开会话" })).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "打开会话" }));
-  expect(openThread).toHaveBeenCalledWith("orders", "thread-预算耗尽");
-  expect(openTask).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "调整预算" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "调整预算" }));
+  expect(openTask).toHaveBeenCalledWith("orders", "预算耗尽");
+  expect(openThread).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "看板" }));
-  expect(screen.queryByText("调整预算")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "打开会话" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "调整预算" })).toBeVisible();
 });
 
 it("keeps a long card title complete and available to assistive tech", async () => {
@@ -562,7 +604,9 @@ it("offers only filter recovery when a filter matches nothing", async () => {
   render(<TaskBoardPage onOpenTask={() => {}} />);
   await screen.findByRole("heading", { name: "任务清单" });
   await user.type(screen.getByLabelText("搜索任务"), "不存在的任务");
-  await waitFor(() => expect(screen.getByText("没有匹配的任务。")).toBeVisible());
+  await waitFor(() =>
+    expect(screen.getByText("没有匹配的任务。")).toBeVisible(),
+  );
   expect(screen.getAllByRole("button", { name: /新建任务/ })).toHaveLength(1);
   expect(screen.getByRole("button", { name: "清除筛选" })).toBeVisible();
 });
@@ -588,7 +632,9 @@ it("describes an archived-only list without pointing at a missing action", async
     screen.getByText("当前没有待推进的任务，已归档的任务可在下方查看。"),
   ).toBeVisible();
   // Nothing is selectable, so the selection entry must not open a dead mode.
-  expect(screen.queryByRole("button", { name: "选择" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "选择" }),
+  ).not.toBeInTheDocument();
   const create = screen.getAllByRole("button", { name: /新建任务/ });
   expect(create).toHaveLength(1);
   expect(create[0].className).toMatch(/_task-head-control_/);
@@ -601,12 +647,16 @@ it("describes an archived-only list without pointing at a missing action", async
   const selectButton = screen.getByRole("button", { name: "选择" });
   expect(selectButton).toBeVisible();
   await user.click(selectButton);
-  await user.click(screen.getByRole("checkbox", { name: "选择任务：已经验收" }));
+  await user.click(
+    screen.getByRole("checkbox", { name: "选择任务：已经验收" }),
+  );
   expect(screen.getByText("已选 1 项")).toBeVisible();
 
   await user.click(screen.getByRole("button", { name: /已归档 1 项/ }));
   expect(screen.queryByText("已选 1 项")).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "选择" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "选择" }),
+  ).not.toBeInTheDocument();
 });
 
 it("exits selection mode and restores new-task action when polling removes the last visible task", async () => {
@@ -622,7 +672,9 @@ it("exits selection mode and restores new-task action when polling removes the l
     await screen.findByRole("heading", { name: "任务清单" });
 
     await user.click(screen.getByRole("button", { name: "选择" }));
-    await user.click(screen.getByRole("checkbox", { name: "选择任务：唯一任务" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "选择任务：唯一任务" }),
+    );
     expect(screen.getByText("已选 1 项")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "永久删除所选" }));
     expect(
@@ -654,7 +706,9 @@ it("exits selection mode and restores new-task action when polling removes the l
     expect(
       screen.queryByRole("button", { name: "退出选择" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "选择" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "选择" }),
+    ).not.toBeInTheDocument();
     const create = screen.getAllByRole("button", { name: /新建任务/ });
     expect(create).toHaveLength(1);
     expect(create[0].className).toMatch(/_task-head-control_/);
@@ -678,8 +732,12 @@ it("drops disappeared tasks from selection and closes stale confirmation on poll
     await screen.findByRole("heading", { name: "任务清单" });
 
     await user.click(screen.getByRole("button", { name: "选择" }));
-    await user.click(screen.getByRole("checkbox", { name: "选择任务：任务甲" }));
-    await user.click(screen.getByRole("checkbox", { name: "选择任务：任务乙" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "选择任务：任务甲" }),
+    );
+    await user.click(
+      screen.getByRole("checkbox", { name: "选择任务：任务乙" }),
+    );
     expect(screen.getByText("已选 2 项")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "永久删除所选" }));
     expect(
@@ -763,7 +821,9 @@ it("ignores an older poll that answers after a newer one so a valid selection su
     await act(async () => pending[2].resolve(current));
 
     await user.click(screen.getByRole("button", { name: "选择" }));
-    await user.click(screen.getByRole("checkbox", { name: "选择任务：任务甲" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "选择任务：任务甲" }),
+    );
     expect(screen.getByText("已选 1 项")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "永久删除所选" }));
     expect(
@@ -859,7 +919,9 @@ it("keeps the newest board when a refresh started before the selection answers l
     await vi.advanceTimersByTimeAsync(5000);
     expect(pending).toHaveLength(2);
     await user.click(screen.getByRole("button", { name: "选择" }));
-    await user.click(screen.getByRole("checkbox", { name: "选择任务：任务甲" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "选择任务：任务甲" }),
+    );
 
     await act(async () => pending[1].resolve(before));
     expect(screen.getByText("已选 1 项")).toBeVisible();
@@ -901,7 +963,9 @@ it("ignores a stale poll failure after a newer response already succeeded", asyn
     await act(async () => pending[2].resolve(current));
 
     await user.click(screen.getByRole("button", { name: "选择" }));
-    await user.click(screen.getByRole("checkbox", { name: "选择任务：任务甲" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "选择任务：任务甲" }),
+    );
 
     // A request the board already superseded must not resurrect its failure.
     await act(async () => pending[1].reject(new Error("连接已断开")));
@@ -953,7 +1017,9 @@ it("renders owner avatar in list row and shows executor badge when member_profil
   render(<TaskBoardPage onOpenTask={() => {}} />);
   await screen.findByRole("heading", { name: "任务清单" });
 
-  const row = screen.getByRole("button", { name: /清单头像/ }).closest("article")!;
+  const row = screen
+    .getByRole("button", { name: /清单头像/ })
+    .closest("article")!;
   expect(row).toHaveTextContent("橘猫");
   expect(row.querySelector('[data-cli="A"]')).not.toBeNull();
 });
@@ -976,9 +1042,9 @@ it("renders name-initial avatar and no executor badge when member_profiles is ab
     .closest("article")!;
   expect(card).toHaveTextContent("橘猫");
   // No executor configured: no CLI badge.
-  expect(card.querySelector('[data-cli]')).toBeNull();
+  expect(card.querySelector("[data-cli]")).toBeNull();
   // The avatar renders a name initial, not an img.
-  expect(card.querySelector('img')).toBeNull();
+  expect(card.querySelector("img")).toBeNull();
 });
 
 it("renders board card owner when member only exists in member_profiles (profile-only)", async () => {
@@ -990,7 +1056,11 @@ it("renders board card owner when member only exists in member_profiles (profile
     tasks: [profileOnly],
     workspaces: { orders: "订单系统" },
     member_profiles: {
-      "profile-agent": { display_name: "档案成员", avatar: "cat:orange", executor: "claude" },
+      "profile-agent": {
+        display_name: "档案成员",
+        avatar: "cat:orange",
+        executor: "claude",
+      },
     },
     needs_attention: [],
   } satisfies TaskBoard);
@@ -1022,7 +1092,9 @@ it("list row owner resolves from member_profiles when members table is absent fo
   render(<TaskBoardPage onOpenTask={() => {}} />);
   await screen.findByRole("heading", { name: "任务清单" });
 
-  const row = screen.getByRole("button", { name: /清单仅档案/ }).closest("article")!;
+  const row = screen
+    .getByRole("button", { name: /清单仅档案/ })
+    .closest("article")!;
   // Must not fall through to the "任务负责人" placeholder.
   expect(row).toHaveTextContent("档案成员");
   expect(row).not.toHaveTextContent("任务负责人");

@@ -16,8 +16,6 @@ import {
   stripExecutionPrefix,
   toolInputPreview,
   toolStatusLabel,
-  unresolvedPermissionActivities,
-  type PermissionPrompt,
   type ProcessStep,
   type ToolActivity,
   type ToolActivityGroup,
@@ -26,109 +24,11 @@ import {
 import styles from "../../styles/member-tool-activity.module.css";
 import { Icon } from "../../components/ui/Icon";
 
-/**
- * Renders the approval UI for one blocked native/host call. The request and
- * decision API belong to the permission service; this component only needs a
- * stable request identity plus the already-normalized scope shown to the user.
- */
-export type PermissionSlot = (prompt: PermissionPrompt) => ReactNode;
-
-export function permissionPromptOf(
-  group: ToolActivityGroup,
-  activity: ToolActivity,
-  memberName = "",
-): PermissionPrompt {
-  return {
-    requestID: activity.permissionRequestID,
-    activityKey: activity.key,
-    toolCallID: activity.toolCallID,
-    memberID: activity.memberID || group.memberID,
-    memberName,
-    toolName: activity.name,
-    label: activity.label,
-    target: activity.target,
-    scope: activity.permissionScope,
-    reason: activity.reason,
-  };
-}
-
 export function memberDisplayName(
   memberID: string,
   agents: Agent[] = [],
 ): string {
   return agents.find((agent) => agent.id === memberID)?.display_name ?? "";
-}
-
-/**
- * Pending authorization has its own always-visible layer. It is rendered by the
- * conversation outside every run/process disclosure, so collapsing the log can
- * never hide a blocked operation. Actions come only from the explicit slot; the
- * decision API stays owned by the permission service.
- */
-export function PendingToolAuthorization({
-  groups,
-  agents = [],
-  permissionSlot,
-}: {
-  groups: ToolActivityGroup[];
-  agents?: Agent[];
-  permissionSlot?: PermissionSlot;
-}) {
-  useLanguage();
-  const entries = groups.flatMap((group) =>
-    unresolvedPermissionActivities(group.activities).map((activity) => ({
-      group,
-      activity,
-    })),
-  );
-  if (!entries.length) return null;
-  return (
-    <section
-      className={styles.pendingLayer}
-      aria-label={t("待处理授权", "Pending approvals")}
-    >
-      {entries.map(({ group, activity }) => {
-        const memberName = memberDisplayName(group.memberID, agents);
-        const prompt = permissionPromptOf(group, activity, memberName);
-        return (
-          <div
-            key={activity.key}
-            className={styles.permission}
-            role="status"
-            data-permission-request-id={prompt.requestID || undefined}
-          >
-            <Icon name="info" size={14} />
-            <div className={styles.permissionBody}>
-              <span className={styles.permissionTitle}>
-                {t("等待授权", "Awaiting approval")} · {activity.label}
-                {activity.target
-                  ? t(`（${activity.target}）`, ` (${activity.target})`)
-                  : ""}
-              </span>
-              <small className={styles.permissionDetail}>
-                {[
-                  memberName
-                    ? t(`成员 ${memberName}`, `Member ${memberName}`)
-                    : "",
-                  prompt.scope,
-                  prompt.reason,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </small>
-            </div>
-            {permissionSlot ? (
-              permissionSlot(prompt)
-            ) : (
-              <span className={styles.permissionHint}>
-                {t("批准后才会执行", "Runs only after approval")}
-              </span>
-            )}
-          </div>
-        );
-      })}
-    </section>
-  );
 }
 
 function StatusText({ status }: { status: ToolActivityStatus }) {

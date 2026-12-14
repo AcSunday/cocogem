@@ -1,24 +1,20 @@
-import type {
-  ProjectTaskView,
-  Question,
-  TaskBoard,
-  TaskPRState,
-} from "../../api/client";
+import type { ProjectTaskView, TaskBoard, TaskPRState } from "../../api/client";
 import { formatDateTime, formatRelativeTime } from "../../lib/presentation";
 import { t } from "../../lib/i18n";
 import { taskPRBadge } from "../../lib/pr";
 import {
   taskAcceptance,
   taskFocusFilters,
-  taskFocusMeta,
   taskTitle,
   type TaskFocus,
+  type TaskFocusMeta,
 } from "../../lib/tasks";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import styles from "../../styles/project.module.css";
 import { Avatar } from "../../components/ui/Avatar";
+import { Icon } from "../../components/ui/Icon";
 import { Select } from "../../components/ui/Select";
 
 const cx = scoped(base, controls, styles);
@@ -120,6 +116,7 @@ export function TaskPRPill({ pr }: { pr?: TaskPRState | null }) {
         title={badge.title}
         onClick={(event) => event.stopPropagation()}
       >
+        <Icon name="branch" size={12} />
         {badge.label} ↗
       </a>
     );
@@ -133,6 +130,7 @@ export function TaskPRPill({ pr }: { pr?: TaskPRState | null }) {
       )}
       title={badge.title}
     >
+      <Icon name="branch" size={12} />
       {badge.label}
     </span>
   );
@@ -141,11 +139,11 @@ export function TaskPRPill({ pr }: { pr?: TaskPRState | null }) {
 export type TaskItemRenderProps = {
   item: ProjectTaskView;
   board: TaskBoard;
-  questions: Question[];
+  meta: TaskFocusMeta;
   subCount: number;
   subDone: number;
   busy: boolean;
-  selecting: boolean;
+  longPress: boolean;
   activeSelecting: boolean;
   selected: boolean;
   onToggleSelected: (id: string) => void;
@@ -157,11 +155,11 @@ export type TaskItemRenderProps = {
 export function TaskFocusRow({
   item,
   board,
-  questions,
+  meta,
   subCount,
   subDone,
   busy,
-  selecting,
+  longPress,
   activeSelecting,
   selected,
   onToggleSelected,
@@ -169,30 +167,27 @@ export function TaskFocusRow({
   onPrimaryAction,
   actionLabel,
 }: TaskItemRenderProps) {
-  const meta = taskFocusMeta(item, questions);
   const progress = taskAcceptance(item);
-  const segments = Math.min(Math.max(progress.total, 4), 6);
+  const segments = Math.min(progress.total, 6);
   const filled = progress.total
-    ? Math.round((progress.passed / progress.total) * segments)
+    ? Math.floor((progress.passed / progress.total) * segments)
     : 0;
-  const dotTone =
-    meta.focus === "review"
-      ? "done"
-      : meta.tone === "failed"
-        ? "failed"
-        : meta.tone;
+  const blocked = meta.focus === "attention";
   const workspace =
     board.workspaces?.[item.task.workspace_id] || t("工作空间", "Project");
   const ownerProfile = board.member_profiles?.[item.task.owner_member_id];
   const ownerName =
     ownerProfile?.display_name ?? board.members?.[item.task.owner_member_id];
-  const ownerKnown = !!(ownerProfile || board.members?.[item.task.owner_member_id]);
+  const ownerKnown = !!(
+    ownerProfile || board.members?.[item.task.owner_member_id]
+  );
 
   return (
     <article
+      data-task-id={item.task.id}
       className={cx(
         "task-focus-row",
-        meta.focus === "attention" && "task-focus-row-attention",
+        blocked && "task-focus-row-attention",
         meta.tone === "failed" && "task-focus-row-failed",
         ["waiting", "review", "completed", "canceled"].includes(meta.focus) &&
           "task-focus-row-quiet",
@@ -210,7 +205,7 @@ export function TaskFocusRow({
       }}
     >
       <span
-        className={cx("task-focus-dot", `task-focus-dot-${dotTone}`)}
+        className={cx("task-focus-dot", `task-focus-dot-${meta.tone}`)}
         aria-hidden="true"
       />
       <div className={cx("task-focus-main")}>
@@ -231,6 +226,8 @@ export function TaskFocusRow({
           <button
             type="button"
             className={cx("task-focus-title")}
+            aria-keyshortcuts={longPress ? "Shift+Space" : undefined}
+            data-task-title={item.task.id}
             onClick={(event) => {
               if (activeSelecting) {
                 event.stopPropagation();
@@ -242,16 +239,12 @@ export function TaskFocusRow({
           >
             {taskTitle(item)}
           </button>
-          <span
-            className={cx("task-focus-time")}
-            title={formatDateTime(item.task.updated_at)}
-          >
-            {formatRelativeTime(item.task.updated_at)}
-          </span>
         </div>
         <div className={cx("task-focus-meta")}>
-          <span>{workspace}</span>
-          <span aria-hidden="true">·</span>
+          <span className={cx("task-focus-meta-project")}>{workspace}</span>
+          <span className={cx("task-focus-meta-project")} aria-hidden="true">
+            ·
+          </span>
           <span>
             {ownerKnown ? (
               <span className={cx("member-inline")}>
@@ -273,86 +266,91 @@ export function TaskFocusRow({
             <>
               <span aria-hidden="true">·</span>
               <span>
-                {t(`子任务 ${subDone}/${subCount}`, `Subtasks ${subDone}/${subCount}`)}
+                {t(
+                  `子任务 ${subDone}/${subCount}`,
+                  `Subtasks ${subDone}/${subCount}`,
+                )}
               </span>
             </>
           )}
+          <span aria-hidden="true">·</span>
+          <time
+            className={cx("task-focus-time")}
+            title={formatDateTime(item.task.updated_at)}
+            dateTime={item.task.updated_at}
+          >
+            {formatRelativeTime(item.task.updated_at)}
+          </time>
         </div>
-        {/* Normal rows stay a compact two-line layout. Only an attention or
-            failed row prints its real blocking reason, on one line. */}
-        {(meta.focus === "attention" || meta.tone === "failed") && (
-          <div className={cx("task-focus-blocker")}>{meta.current}</div>
+      </div>
+      <div className={cx("task-focus-progress-col")}>
+        {progress.total > 0 && (
+          <div
+            className={cx("task-progress")}
+            role="progressbar"
+            aria-label={t("验收进度", "Acceptance progress")}
+            aria-valuemin={0}
+            aria-valuemax={progress.total}
+            aria-valuenow={progress.passed}
+            aria-valuetext={t(
+              `${progress.passed}/${progress.total} 通过`,
+              `${progress.passed}/${progress.total} passed`,
+            )}
+          >
+            <span className={cx("task-progress-segments")} aria-hidden="true">
+              {Array.from({ length: segments }, (_, index) => (
+                <span
+                  key={index}
+                  className={cx(
+                    "task-progress-segment",
+                    index < filled && "on",
+                  )}
+                />
+              ))}
+            </span>
+            <span className={cx("task-progress-text")}>
+              {progress.passed}/{progress.total}
+            </span>
+          </div>
         )}
       </div>
-      <div className={cx("task-focus-side")}>
-        <div className={cx("task-focus-side-top")}>
-          {progress.total > 0 && (
-            <div className={cx("task-progress")}>
-              <span className={cx("task-progress-segments")}>
-                {Array.from({ length: segments }, (_, index) => (
-                  <span
-                    key={index}
-                    className={cx(
-                      "task-progress-segment",
-                      index < filled && "on",
-                    )}
-                  />
-                ))}
-              </span>
-              <span className={cx("task-progress-text")}>
-                {progress.passed}/{progress.total}
-              </span>
-            </div>
-          )}
-          <TaskPRPill pr={item.task.pr} />
-          {[
-            "review",
-            "needs_revalidation",
-            "needs_retry",
-            "paused",
-            "completed",
-            "canceled",
-          ].includes(meta.phase) && (
-            <span
-              className={cx("task-status-pill", taskStatusPillClass(meta.tone))}
-            >
-              {meta.label}
-            </span>
-          )}
-        </div>
-        {!selecting && (
-          <div className={cx("task-focus-actions")}>
-            <button
-              type="button"
-              className={cx(
-                "small",
-                ["attention", "review", "waiting"].includes(meta.focus) &&
-                  meta.phase !== "waiting_other"
-                  ? "primary"
-                  : "ghost",
-              )}
-              disabled={busy}
-              onClick={(event) => {
-                event.stopPropagation();
-                onPrimaryAction(item, meta.phase);
-              }}
-            >
-              {actionLabel(item, meta.phase)}
-            </button>
-            {meta.phase === "paused" && (
-              <button
-                type="button"
-                className={cx("small", "ghost")}
-                disabled={busy}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onOpenTask(item.task.workspace_id, item.task.id);
-                }}
-              >
-                {t("打开", "Open")}
-              </button>
-            )}
+      <div className={cx("task-focus-tags")}>
+        <TaskPRPill pr={item.task.pr} />
+        {[
+          "review",
+          "needs_revalidation",
+          "needs_retry",
+          "paused",
+          "waiting_budget",
+          "completed",
+          "canceled",
+        ].includes(meta.phase) && (
+          <span
+            className={cx("task-status-pill", taskStatusPillClass(meta.tone))}
+          >
+            {meta.label}
+          </span>
+        )}
+      </div>
+      <div className={cx("task-focus-decision")}>
+        {blocked && (
+          <div className={cx("task-focus-blocker")}>
+            <Icon name={meta.tone === "failed" ? "alert" : "hand"} size={14} />
+            <span>{meta.current}</span>
           </div>
+        )}
+        {!activeSelecting && (
+          <button
+            type="button"
+            className={cx("small", "task-focus-action", blocked && "primary")}
+            disabled={busy}
+            onClick={(event) => {
+              event.stopPropagation();
+              onPrimaryAction(item, meta.phase);
+            }}
+          >
+            {actionLabel(item, meta.phase)}
+          </button>
         )}
       </div>
     </article>
@@ -362,36 +360,56 @@ export function TaskFocusRow({
 export function TaskBoardCard({
   item,
   board,
-  questions,
+  meta,
   busy,
+  activeSelecting,
+  selected,
+  longPress,
+  onToggleSelected,
   onOpenTask,
   onPrimaryAction,
   actionLabel,
-}: Pick<
-  TaskItemRenderProps,
-  | "item"
-  | "board"
-  | "questions"
-  | "busy"
-  | "onOpenTask"
-  | "onPrimaryAction"
-  | "actionLabel"
->) {
-  const meta = taskFocusMeta(item, questions);
+}: Omit<TaskItemRenderProps, "subCount" | "subDone">) {
   const title = taskTitle(item);
   const ownerProfile = board.member_profiles?.[item.task.owner_member_id];
   const ownerName =
     ownerProfile?.display_name ?? board.members?.[item.task.owner_member_id];
-  const ownerKnown = !!(ownerProfile || board.members?.[item.task.owner_member_id]);
+  const ownerKnown = !!(
+    ownerProfile || board.members?.[item.task.owner_member_id]
+  );
 
   return (
-    <article className={cx("task-card", `task-card-${meta.column}`)}>
+    <article
+      className={cx(
+        "task-card",
+        `task-card-${meta.column}`,
+        activeSelecting && selected && "task-card-selected",
+      )}
+      data-task-id={item.task.id}
+      onClick={(event) => {
+        if (
+          activeSelecting &&
+          !(event.target as Element).closest("input, button, a")
+        )
+          onToggleSelected(item.task.id);
+      }}
+    >
       <button
         type="button"
         className={cx("task-card-open")}
-        aria-label={t(`打开任务：${title}`, `Open task: ${title}`)}
+        data-task-title={item.task.id}
+        aria-keyshortcuts={longPress ? "Shift+Space" : undefined}
+        aria-label={
+          activeSelecting
+            ? title
+            : t(`打开任务：${title}`, `Open task: ${title}`)
+        }
         title={title}
-        onClick={() => onOpenTask(item.task.workspace_id, item.task.id)}
+        onClick={() =>
+          activeSelecting
+            ? onToggleSelected(item.task.id)
+            : onOpenTask(item.task.workspace_id, item.task.id)
+        }
       >
         <strong className={cx("task-card-title")}>{title}</strong>
       </button>
@@ -422,24 +440,31 @@ export function TaskBoardCard({
             t("未分配", "Unassigned")
           )}
         </span>
-        <button
-          type="button"
-          className={cx(
-            "small",
-            ["attention", "review", "waiting"].includes(meta.focus) &&
-              meta.phase !== "waiting_other"
-              ? "primary"
-              : "ghost",
-            "task-card-action",
-          )}
-          disabled={busy}
-          onClick={(event) => {
-            event.stopPropagation();
-            onPrimaryAction(item, meta.phase);
-          }}
-        >
-          {actionLabel(item, meta.phase)}
-        </button>
+        {activeSelecting ? (
+          <input
+            type="checkbox"
+            className={cx("task-focus-select")}
+            checked={selected}
+            onChange={() => onToggleSelected(item.task.id)}
+            aria-label={t(`选择任务：${title}`, `Select task: ${title}`)}
+          />
+        ) : (
+          <button
+            type="button"
+            className={cx(
+              "small",
+              meta.focus === "attention" ? "primary" : undefined,
+              "task-card-action",
+            )}
+            disabled={busy}
+            onClick={(event) => {
+              event.stopPropagation();
+              onPrimaryAction(item, meta.phase);
+            }}
+          >
+            {actionLabel(item, meta.phase)}
+          </button>
+        )}
       </div>
     </article>
   );

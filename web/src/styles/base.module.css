@@ -1,54 +1,147 @@
-/* Design tokens and element defaults shared by every module.
- * Precision Light / Deep-Obsidian Dark pair aligned with Logo 01 (Prism Facets). */
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f7f8fa, #0c0e12);
-  --rail-bg: light-dark(#eff1f5, #090b0e);
-  --surface: light-dark(#ffffff, #12151b);
-  --surface-2: light-dark(#f1f3f7, #171c25);
-  --surface-3: light-dark(#e4e8f0, #1f2633);
-  --border: light-dark(rgba(15, 23, 42, 0.08), rgba(255, 255, 255, 0.075));
-  --border-strong: light-dark(rgba(15, 23, 42, 0.17), rgba(255, 255, 255, 0.16));
-  --text: light-dark(#111622, #f0f2f6);
-  --text-2: light-dark(#4b5568, #9ba5b7);
-  --text-3: light-dark(#687387, #8792a6);
-  --accent: light-dark(#2563eb, #4f8bff);
-  --accent-hover: light-dark(#1d4ed8, #3b78f2);
-  --accent-soft: light-dark(rgba(37, 99, 235, 0.09), rgba(79, 139, 255, 0.14));
-  --accent-text: light-dark(#1d4ed8, #78aaff);
-  --teal: light-dark(#0d9488, #2dd4bf);
-  --teal-soft: light-dark(rgba(13, 148, 136, 0.1), rgba(45, 212, 191, 0.13));
-  --coral: light-dark(#d95338, #e06d53);
-  --coral-soft: light-dark(rgba(217, 83, 56, 0.1), rgba(224, 109, 83, 0.14));
-  --warn-bg: light-dark(rgba(245, 158, 11, 0.11), rgba(245, 158, 11, 0.11));
-  --warn-text: light-dark(#b45309, #fbbf24);
-  --danger: light-dark(#dc2626, #f87171);
-  --danger-bg: light-dark(rgba(220, 38, 38, 0.08), rgba(248, 113, 113, 0.12));
-  --success-bg: light-dark(rgba(13, 148, 136, 0.1), rgba(45, 212, 191, 0.13));
-  --success-text: light-dark(#0f766e, #34d399);
+
+  --canvas: light-dark(#ffffff, #101319);
+  --side: light-dark(#eef0f4, #0d1015);
+  --raise: light-dark(#ffffff, #161a22);
+  --sunk: light-dark(#f1f2f6, #12151c);
+  --sunk-2: light-dark(#e8eaef, #1d222c);
+  --ink: light-dark(#0d111c, #eef0f5);
+  --ink-2: light-dark(#4b5264, #a3aabb);
+  --ink-3: light-dark(#646b7b, #939bae);
+  --ink-4: light-dark(#b4b9c6, #4a5061);
+  --line: light-dark(rgba(13, 17, 28, 0.07), rgba(255, 255, 255, 0.06));
+  --line-2: light-dark(rgba(13, 17, 28, 0.12), rgba(255, 255, 255, 0.11));
+
+  --accent: light-dark(#2f62f5, #5b86ff);
+  --accent-hover: light-dark(#1f4fdc, #2853cc);
+  --accent-fill: light-dark(#2b5cea, #325dda);
+  --accent-soft: light-dark(rgba(47, 98, 245, 0.08), rgba(91, 134, 255, 0.12));
+  --accent-line: light-dark(rgba(47, 98, 245, 0.22), rgba(91, 134, 255, 0.3));
+  --accent-text: light-dark(#2552d9, #8fb0ff);
+  --teal: light-dark(#14b39c, #14b39c);
+  --coral: light-dark(#f2734f, #f2734f);
+
+  --info-fg: light-dark(#2552d9, #8fb0ff);
+  --info-bg: light-dark(#eef3ff, rgba(91, 134, 255, 0.12));
+  --info-line: light-dark(#d5e0ff, rgba(91, 134, 255, 0.24));
+  --info-solid: light-dark(#2f62f5, #5b86ff);
+  --ok-fg: light-dark(#08765f, #4fd8bd);
+  --ok-bg: light-dark(#e9f8f3, rgba(20, 179, 156, 0.12));
+  --ok-line: light-dark(#c6ecdf, rgba(20, 179, 156, 0.26));
+  --ok-solid: light-dark(#14b39c, #22c3a9);
+  --warn-fg: light-dark(#a35d00, #f5bd5a);
+  --warn-bg: light-dark(#fff6e6, rgba(242, 157, 18, 0.11));
+  --warn-line: light-dark(#fbe2b4, rgba(242, 157, 18, 0.25));
+  --warn-solid: light-dark(#f29d12, #f2a52a);
+  --bad-fg: light-dark(#c9303a, #ff8a8e);
+  --bad-bg: light-dark(#fff0f0, rgba(229, 72, 77, 0.12));
+  --bad-line: light-dark(#fbd2d4, rgba(229, 72, 77, 0.28));
+  --bad-solid: light-dark(#e5484d, #f0575c);
+  --rev-fg: light-dark(#6440e0, #b4a1ff);
+  --rev-bg: light-dark(#f3f0ff, rgba(124, 92, 255, 0.13));
+  --rev-line: light-dark(#e0d8ff, rgba(124, 92, 255, 0.28));
+  --rev-solid: light-dark(#7c5cff, #8f74ff);
+  --mute-fg: light-dark(#5d6474, #a0a6b5);
+  --mute-bg: light-dark(#f1f2f5, rgba(255, 255, 255, 0.05));
+  --mute-line: light-dark(#e3e5ea, rgba(255, 255, 255, 0.09));
+  --mute-solid: light-dark(#9aa0ad, #6f7688);
+
+  --bg: var(--canvas);
+  --rail-bg: var(--side);
+  --surface: var(--raise);
+  --surface-2: var(--sunk);
+  --surface-3: var(--sunk-2);
+  --surface-hover: var(--sunk);
+  --border: var(--line);
+  --border-strong: var(--line-2);
+  --text: var(--ink);
+  --text-2: var(--ink-2);
+  --text-3: var(--ink-3);
+  --teal-soft: var(--ok-bg);
+  --coral-soft: light-dark(rgba(242, 115, 79, 0.1), rgba(245, 138, 108, 0.14));
+  --warn-text: var(--warn-fg);
+  --danger: var(--bad-fg);
+  --danger-bg: var(--bad-bg);
+  --success-bg: var(--ok-bg);
+  --success-text: var(--ok-fg);
   --focus: var(--accent);
-  --radius-sm: 6px;
-  --radius-md: 10px;
+
+  --radius-xs: 6px;
+  --radius-sm: 9px;
+  --radius-md: 9px;
   --radius: 12px;
   --radius-lg: 16px;
-  --radius-xl: 20px;
+  --radius-xl: 22px;
+  --radius-2xl: 28px;
   --radius-full: 9999px;
-  --shadow: 0 10px 30px light-dark(rgba(15, 23, 42, 0.06), rgba(0, 0, 0, 0.52));
-  --shadow-lg: 0 18px 46px light-dark(rgba(15, 23, 42, 0.1), rgba(0, 0, 0, 0.68));
-  --topbar: 52px;
-  --control-height: 34px;
-  --control-padding: 6px 12px;
+  --shadow-1:
+    0 1px 2px light-dark(rgba(13, 17, 28, 0.04), rgba(0, 0, 0, 0.4)),
+    0 1px 1px light-dark(rgba(13, 17, 28, 0.03), rgba(0, 0, 0, 0.3));
+  --shadow:
+    0 1px 2px light-dark(rgba(13, 17, 28, 0.04), rgba(0, 0, 0, 0.4)),
+    0 6px 18px -6px light-dark(rgba(13, 17, 28, 0.1), rgba(0, 0, 0, 0.6));
+  --shadow-lg:
+    0 2px 6px light-dark(rgba(13, 17, 28, 0.05), rgba(0, 0, 0, 0.4)),
+    0 18px 48px -12px light-dark(rgba(13, 17, 28, 0.18), rgba(0, 0, 0, 0.75));
+  --glass: light-dark(rgba(255, 255, 255, 0.72), rgba(22, 26, 34, 0.72));
+  --glass-line: light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.07));
+
+  --spring: linear(
+    0,
+    0.009,
+    0.035 2.1%,
+    0.141 4.4%,
+    0.723 12.9%,
+    0.938 16.7%,
+    1.017 19.4%,
+    1.067,
+    1.077 24.6%,
+    1.071 26.9%,
+    1.022 33.4%,
+    0.996 39.5%,
+    0.993 43.2%,
+    1.001 57.1%,
+    1
+  );
+  --spring-soft: linear(
+    0,
+    0.006,
+    0.025 2.8%,
+    0.101 6.1%,
+    0.539 18.9%,
+    0.721 25.3%,
+    0.849 31.5%,
+    0.937 38.1%,
+    0.968 41.8%,
+    0.991 45.7%,
+    1.006 50.1%,
+    1.015 55%,
+    1.017 63.9%,
+    1.001 85.2%,
+    1
+  );
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 160ms;
+  --dur: 240ms;
+  --dur-spring: 520ms;
+
+  --topbar: 56px;
+  --control-height: 32px;
+  --control-padding: 0 12px;
   --control-font-size: 13px;
   --font-body:
-    -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Inter",
+    "Segoe UI", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-display: var(--font-body);
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --font-mono:
+    "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", monospace;
   font-family: var(--font-body);
   font-size: 14px;
   line-height: 1.55;
   color: var(--text);
-  background: var(--bg);
+  background: var(--canvas);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
@@ -74,19 +167,19 @@ p {
   margin-top: 0;
 }
 h1 {
-  font-size: 24px;
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+h2 {
+  font-size: 17px;
   line-height: 1.35;
   font-weight: 600;
   letter-spacing: 0;
 }
-h2 {
-  font-size: 18px;
-  line-height: 1.4;
-  font-weight: 600;
-  letter-spacing: 0;
-}
 h3 {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
 }
 h4 {
@@ -106,41 +199,44 @@ b {
 a {
   color: var(--accent-text);
 }
+::selection {
+  background: var(--accent-line);
+}
 :where(button, a.button) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   min-height: var(--control-height);
-  padding: 0 13px;
-  border: 1px solid color-mix(in srgb, var(--border-strong) 72%, var(--border));
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
   border-radius: var(--radius-md);
-  background: light-dark(
-    var(--surface),
-    color-mix(in srgb, var(--surface-2) 82%, var(--surface))
-  );
-  color: var(--text);
+  background: var(--raise);
+  box-shadow: var(--shadow-1);
+  color: var(--ink);
   font-size: var(--control-font-size);
   font-weight: 500;
   line-height: 1.25;
   text-decoration: none;
   cursor: pointer;
   transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease,
-    box-shadow 0.15s ease,
-    transform 0.1s ease;
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur) var(--spring);
 }
 :where(button:hover:not(:disabled), a.button:hover) {
-  background: light-dark(var(--surface-2), var(--surface-3));
-  border-color: var(--border-strong);
+  background: var(--sunk);
+  border-color: var(--line-2);
 }
 :where(button:active:not(:disabled), a.button:active) {
-  transform: translateY(0.5px);
+  transform: scale(0.97);
+  transition-duration: 80ms;
 }
 :where(button:disabled) {
-  opacity: 0.48;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 :focus-visible {
@@ -148,80 +244,195 @@ a {
   outline-offset: 2px;
 }
 .primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: transparent;
   color: #fff;
   white-space: nowrap;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 1px 2px light-dark(rgba(37, 99, 235, 0.22), rgba(0, 0, 0, 0.35));
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 4px 12px -4px light-dark(rgba(47, 98, 245, 0.55), rgba(0, 0, 0, 0.6));
 }
-button.primary:hover:not(:disabled) {
+button.primary:hover:not(:disabled),
+a.button.primary:hover {
   background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  border-color: transparent;
 }
 .ghost {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
-  color: var(--text-2);
+  color: var(--ink-2);
 }
 button.ghost:hover:not(:disabled),
 a.button.ghost:hover {
-  background: var(--surface-2);
+  background: var(--sunk);
   border-color: transparent;
-  color: var(--text);
+  color: var(--ink);
+}
+.soft {
+  background: var(--sunk);
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
 }
 .small {
   min-height: 28px;
   padding: 0 10px;
-  border-radius: 7px;
-  font-size: 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
   white-space: nowrap;
+}
+.large {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: var(--radius);
+  font-size: 14px;
 }
 .icon-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
-  min-height: 34px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: transparent;
   box-shadow: none;
-  color: var(--text-2);
+  color: var(--ink-2);
   cursor: pointer;
   transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease;
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur) var(--spring);
 }
 .icon-button:hover:not(:disabled) {
-  background: var(--surface-2);
-  border-color: var(--border);
-  color: var(--text);
+  background: var(--sunk);
+  border-color: transparent;
+  color: var(--ink);
 }
 .icon-button.small {
   width: 28px;
   height: 28px;
   min-width: 28px;
   min-height: 28px;
-  border-radius: 7px;
+  border-radius: 8px;
 }
 .danger {
-  color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 32%, var(--border));
-  background: color-mix(in srgb, var(--danger-bg) 55%, transparent);
+  color: var(--bad-fg);
+  border-color: var(--bad-line);
+  background: var(--bad-bg);
   box-shadow: none;
   white-space: nowrap;
 }
 button.danger:hover:not(:disabled) {
-  background: var(--danger-bg);
-  border-color: color-mix(in srgb, var(--danger) 68%, var(--border));
+  background: color-mix(in srgb, var(--bad-bg) 60%, var(--bad-line));
+  border-color: color-mix(in srgb, var(--bad-fg) 40%, var(--bad-line));
 }
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background: var(--mute-bg);
+  color: var(--mute-fg);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur) var(--ease-out),
+    color var(--dur) var(--ease-out);
+}
+.tag-sq {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 11.5px;
+}
+.tag-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+.tone-info {
+  background: var(--info-bg);
+  color: var(--info-fg);
+}
+.tone-ok {
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+}
+.tone-warn {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+.tone-bad {
+  background: var(--bad-bg);
+  color: var(--bad-fg);
+}
+.tone-rev {
+  background: var(--rev-bg);
+  color: var(--rev-fg);
+}
+.tone-line {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink-2);
+}
+
+.callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--mute-line);
+  border-radius: var(--radius);
+  background: var(--mute-bg);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.callout > svg:first-child {
+  flex: none;
+  margin-top: 2px;
+}
+.callout-info {
+  background: var(--info-bg);
+  border-color: var(--info-line);
+}
+.callout-info > svg:first-child {
+  color: var(--info-fg);
+}
+.callout-ok {
+  background: var(--ok-bg);
+  border-color: var(--ok-line);
+}
+.callout-ok > svg:first-child {
+  color: var(--ok-fg);
+}
+.callout-warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+}
+.callout-warn > svg:first-child {
+  color: var(--warn-fg);
+}
+.callout-bad {
+  background: var(--bad-bg);
+  border-color: var(--bad-line);
+}
+.callout-bad > svg:first-child {
+  color: var(--bad-fg);
+}
+
 /* Visually hidden, still announced: labels whose control already explains
  * itself through aria-label. */
 .sr-only {

@@ -28,9 +28,7 @@ export function messageModel(message: Message): string {
   const requested = message.model?.trim() ?? "";
   if (resolved && resolved !== "cli-default") return resolved;
   if (requested && requested !== "default") return requested;
-  return resolved || requested
-    ? t("CLI 默认模型", "CLI default model")
-    : "";
+  return resolved || requested ? t("CLI 默认模型", "CLI default model") : "";
 }
 
 const labels =
@@ -417,10 +415,8 @@ export const failureKindLabel = labels(
       "Timed out waiting for the first response from the CLI.",
     stall_timeout:
       "The CLI made no progress for too long and was stopped by the stall policy.",
-    permissions:
-      "The CLI denied the permissions required for this step.",
-    quota:
-      "The CLI account reported a quota or rate limit.",
+    permissions: "The CLI denied the permissions required for this step.",
+    quota: "The CLI account reported a quota or rate limit.",
     authentication:
       "The CLI's authentication configuration did not pass verification.",
     provider_transient:
@@ -445,7 +441,8 @@ export const attemptReasonLabel = labels(
     retry_after_interruption: "Resumed after restart",
     service_restart: "Recovered after service restart",
     manual_resume: "Resumed manually",
-    owned_process_reclaimed: "Verified and stopped old process, started new attempt",
+    owned_process_reclaimed:
+      "Verified and stopped old process, started new attempt",
     new_attempt_from_context: "Started new attempt from saved context",
     manual: "Requires manual check",
   },
@@ -758,6 +755,35 @@ export function runUsageSummary(run: Run, attempts: Attempt[]) {
 }
 
 /** The terminal status glyph shared by the session list and run footer. */
+export type Tone = "info" | "ok" | "warn" | "bad" | "rev" | "mute";
+export function statusTone(status: string | undefined): Tone {
+  switch (status) {
+    case "queued":
+    case "running":
+    case "canceling":
+    case "processing":
+    case "pending":
+      return "info";
+    case "succeeded":
+    case "completed":
+    case "verified":
+    case "configured":
+      return "ok";
+    case "awaiting_permission":
+    case "interrupted":
+    case "uncertain":
+    case "blocked":
+      return "warn";
+    case "failed":
+    case "denied":
+    case "error":
+      return "bad";
+    case "yielded":
+      return "rev";
+  }
+  return "mute";
+}
+
 export function statusIconName(status: string) {
   switch (status) {
     case "succeeded":
@@ -979,14 +1005,26 @@ export const sourceKindLabel = (source: Pick<Source, "kind" | "url">) =>
           : source.kind === "search_snippet"
             ? t("搜索摘要 · 未读原文", "Search snippet · Full page unread")
             : source.kind === "native_search"
-              ? t("原生搜索线索 · 未读原文", "Native search lead · Full page unread")
+              ? t(
+                  "原生搜索线索 · 未读原文",
+                  "Native search lead · Full page unread",
+                )
               : source.kind === "native_web"
                 ? legacySearchResultURL(source.url)
-                  ? t("原生观察 · 搜索页线索", "Native observation · Search page lead")
-                  : t("原生网页观察 · 可能为摘要", "Native web observation · May be summary")
+                  ? t(
+                      "原生观察 · 搜索页线索",
+                      "Native observation · Search page lead",
+                    )
+                  : t(
+                      "原生网页观察 · 可能为摘要",
+                      "Native web observation · May be summary",
+                    )
                 : source.kind === "search_results" ||
                     legacySearchResultURL(source.url)
-                  ? t("搜索结果页 · 未读原文", "Search results · Full page unread")
+                  ? t(
+                      "搜索结果页 · 未读原文",
+                      "Search results · Full page unread",
+                    )
                   : t("网页 · 已读原文", "Web page · Full text read");
 
 /** Repeated runs re-capture the same page; list only the latest capture of each. */

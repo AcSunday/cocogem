@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import type { Thread, Workspace } from "../../api/client";
@@ -25,6 +26,8 @@ const cx = scoped(base, layout, panels, settings);
 export function Sidebar({
   open,
   close,
+  navigation,
+  compact = false,
   workspaces,
   workspaceID,
   workspace,
@@ -39,9 +42,12 @@ export function Sidebar({
   onDeleteThread,
   onCreateWorkspace,
   onEditWorkspace,
+  onSettings,
 }: {
   open: boolean;
   close: () => void;
+  navigation?: ReactNode;
+  compact?: boolean;
   workspaces: Workspace[];
   workspaceID: string;
   workspace?: Workspace;
@@ -56,6 +62,7 @@ export function Sidebar({
   onDeleteThread: (thread: Thread) => void;
   onCreateWorkspace: () => void;
   onEditWorkspace: () => void;
+  onSettings?: () => void;
 }) {
   useLanguage();
   const [filter, setFilter] = useState("");
@@ -107,23 +114,48 @@ export function Sidebar({
   };
   return (
     <aside
-      className={cx(`sidebar ${open ? "open" : ""}`)}
+      className={cx(
+        `sidebar ${open ? "open" : ""} ${compact ? "compact" : ""}`,
+      )}
       aria-label={t("导航", "Navigation")}
     >
       <div className={cx("sidebar-head")}>
         <a
           className={cx("brand")}
           href="/"
+          aria-label="Cocogem"
+          title="Cocogem"
           onClick={(event) => {
             event.preventDefault();
             onHome();
           }}
         >
           <span className={cx("brand-mark")}>
-            <BrandLogo size={24} />
+            <BrandLogo size={20} />
           </span>
-          Cocogem
         </a>
+        {!compact && (
+          <div className={cx("sidebar-controls")}>
+            <Select
+              id="workspace-switch"
+              aria-label={t("切换工作空间", "Switch project")}
+              value={workspaceID}
+              onChange={(selected) => {
+                setFilter("");
+                onWorkspace(selected);
+              }}
+            >
+              {!workspaceID && (
+                <option value="">{t("选择工作空间", "Select project")}</option>
+              )}
+              {workspaces.map((ws) => (
+                <option key={ws.id} value={ws.id}>
+                  {ws.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
         <button
           className={cx("icon-button sidebar-close")}
           aria-label={t("关闭导航", "Close navigation")}
@@ -132,109 +164,134 @@ export function Sidebar({
           <Icon name="close" size={18} />
         </button>
       </div>
-      <div className={cx("sidebar-controls")}>
-        <Select
-          id="workspace-switch"
-          aria-label={t("切换工作空间", "Switch project")}
-          value={workspaceID}
-          onChange={(selected) => {
-            setFilter("");
-            onWorkspace(selected);
-          }}
-        >
-          {!workspaceID && (
-            <option value="">{t("选择工作空间", "Select project")}</option>
-          )}
-          {workspaces.map((ws) => (
-            <option key={ws.id} value={ws.id}>
-              {ws.name}
-            </option>
-          ))}
-        </Select>
-      </div>
-      <label className={cx("search")}>
-        <Icon name="search" size={14} />
-        <input
-          aria-label={t("搜索会话", "Search conversations")}
-          placeholder={t("搜索会话标题", "Search conversation titles")}
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-        />
-      </label>
-      <div className={cx("section-label")}>
-        <span className={cx("section-label-title")}>
-          {t("会话", "Conversations")}
-          <span className={cx("section-count")}>{threads.length}</span>
-        </span>
-        <button
-          type="button"
-          className={cx("section-add")}
-          aria-label={t("新建会话", "New conversation")}
-          title={t("新建会话", "New conversation")}
-          onClick={startThread}
-          disabled={!workspace}
-        >
-          <Icon name="plus" size={14} />
-        </button>
-      </div>
-      <nav
-        className={cx("thread-list")}
-        aria-label={t("会话列表", "Conversation list")}
-        onScroll={() => setTimeTip(undefined)}
-      >
-        {shown.map((thread) => (
-          <div
-            key={thread.id}
-            className={cx(
-              `thread-item ${thread.id === threadID ? "selected" : ""}`,
-            )}
-            onPointerEnter={(event) => showTime(event, thread.updated_at)}
-            onPointerLeave={() => setTimeTip(undefined)}
-            onClick={() => setTimeTip(undefined)}
-          >
+      {navigation}
+      {!compact && (
+        <label className={cx("search")}>
+          <Icon name="search" size={14} />
+          <input
+            aria-label={t("搜索会话", "Search conversations")}
+            placeholder={t("搜索会话标题", "Search conversation titles")}
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+        </label>
+      )}
+      {!compact && (
+        <>
+          <div className={cx("section-label")}>
+            <span className={cx("section-label-title")}>
+              {t("会话", "Conversations")}
+              <span className={cx("section-count")}>{threads.length}</span>
+            </span>
             <button
-              className={cx("thread")}
-              aria-label={thread.title}
-              aria-current={thread.id === threadID ? "page" : undefined}
-              onClick={() => chooseThread(thread.id)}
+              type="button"
+              className={cx("section-add")}
+              aria-label={t("新建会话", "New conversation")}
+              title={t("新建会话", "New conversation")}
+              onClick={startThread}
+              disabled={!workspace}
             >
-              <strong>{thread.title}</strong>
-              <span className={cx("thread-meta")}>
-                <ThreadStatus thread={thread} />
-              </span>
+              <Icon name="plus" size={14} />
             </button>
-            <ThreadMenu
-              thread={thread}
-              session={threadID}
-              onEdit={() => onEditThread(thread)}
-              onRename={() => onRenameThread(thread)}
-              onDelete={() => onDeleteThread(thread)}
-            />
           </div>
-        ))}
-        {!threads.length && (
-          <p className={cx("empty-small")}>
-            {workspace
-              ? t(
-                  "还没有会话，从一个问题开始。",
-                  "No conversations yet. Start with a question.",
-                )
-              : t("创建工作空间后开始。", "Create a project to get started.")}
-          </p>
-        )}
-        {threads.length > 0 && !shown.length && (
-          <p className={cx("empty-small")}>
-            {t("没有匹配的会话。", "No matching conversations.")}
-          </p>
-        )}
-      </nav>
+          <nav
+            className={cx("thread-list")}
+            aria-label={t("会话列表", "Conversation list")}
+            onScroll={() => setTimeTip(undefined)}
+          >
+            {shown.map((thread) => (
+              <div
+                key={thread.id}
+                className={cx(
+                  `thread-item ${thread.id === threadID ? "selected" : ""}`,
+                )}
+                onPointerEnter={(event) => showTime(event, thread.updated_at)}
+                onPointerLeave={() => setTimeTip(undefined)}
+                onClick={() => setTimeTip(undefined)}
+              >
+                <button
+                  className={cx("thread")}
+                  aria-label={thread.title}
+                  aria-current={thread.id === threadID ? "page" : undefined}
+                  onClick={() => chooseThread(thread.id)}
+                >
+                  <strong>{thread.title}</strong>
+                  <span className={cx("thread-meta")}>
+                    <ThreadStatus thread={thread} />
+                  </span>
+                </button>
+                <ThreadMenu
+                  thread={thread}
+                  session={threadID}
+                  onEdit={() => onEditThread(thread)}
+                  onRename={() => onRenameThread(thread)}
+                  onDelete={() => onDeleteThread(thread)}
+                />
+              </div>
+            ))}
+            {!threads.length && (
+              <p className={cx("empty-small")}>
+                {workspace
+                  ? t(
+                      "还没有会话，从一个问题开始。",
+                      "No conversations yet. Start with a question.",
+                    )
+                  : t(
+                      "创建工作空间后开始。",
+                      "Create a project to get started.",
+                    )}
+              </p>
+            )}
+            {threads.length > 0 && !shown.length && (
+              <p className={cx("empty-small")}>
+                {t("没有匹配的会话。", "No matching conversations.")}
+              </p>
+            )}
+          </nav>
+        </>
+      )}
       <div className={cx("sidebar-footer")}>
-        <button onClick={onCreateWorkspace}>
-          <Icon name="plus" size={14} /> {t("创建工作空间", "New project")}
-        </button>
-        <button disabled={!workspace} onClick={onEditWorkspace}>
-          <Icon name="edit" size={14} /> {t("编辑工作空间", "Edit project")}
-        </button>
+        {onSettings && (
+          <button
+            type="button"
+            className={cx("ghost small sidebar-settings")}
+            aria-label={t("设置", "Settings")}
+            title={t("设置", "Settings")}
+            onClick={() => {
+              close();
+              onSettings();
+            }}
+          >
+            <Icon name="gear" size={15} />
+            <span className={cx("nav-label")} aria-hidden="true">
+              {t("设置", "Settings")}
+            </span>
+          </button>
+        )}
+        {!compact && (
+          <>
+            <span className={cx("sidebar-footer-spacer")} />
+            <button
+              type="button"
+              className={cx("icon-button small")}
+              aria-label={t("创建工作空间", "New project")}
+              title={t("创建工作空间", "New project")}
+              onClick={onCreateWorkspace}
+            >
+              <Icon name="plus" size={15} />
+            </button>
+            <button
+              type="button"
+              className={cx("icon-button small")}
+              aria-label={t("编辑工作空间", "Edit project")}
+              title={t("编辑工作空间", "Edit project")}
+              disabled={!workspace}
+              onClick={onEditWorkspace}
+            >
+              <Icon name="edit" size={15} />
+            </button>
+          </>
+        )}
       </div>
       {timeTip && (
         <div
@@ -268,7 +325,7 @@ function threadRunStatus(thread: Thread) {
   return undefined;
 }
 
-function ThreadStatus({ thread }: { thread: Thread }) {
+export function ThreadStatus({ thread }: { thread: Thread }) {
   if ((thread.pending_permissions ?? 0) > 0) {
     const label = t(
       `需要你审批（${thread.pending_permissions}）`,
@@ -276,12 +333,18 @@ function ThreadStatus({ thread }: { thread: Thread }) {
     );
     return (
       <span
-        className={cx("thread-status failed")}
+        className={cx("thread-status approval")}
         role="status"
         aria-label={label}
         title={label}
       >
-        <Icon name="info" size={12} />
+        <Icon name="hand" size={12} />
+        <span aria-hidden="true">
+          {t(
+            `需要你审批 ${thread.pending_permissions}`,
+            `Approval ${thread.pending_permissions}`,
+          )}
+        </span>
       </span>
     );
   }
@@ -292,12 +355,18 @@ function ThreadStatus({ thread }: { thread: Thread }) {
     );
     return (
       <span
-        className={cx("thread-status failed")}
+        className={cx("thread-status question")}
         role="status"
         aria-label={label}
         title={label}
       >
-        <Icon name="info" size={12} />
+        <Icon name="hand" size={12} />
+        <span aria-hidden="true">
+          {t(
+            `需要你回答 ${thread.open_questions}`,
+            `Answer ${thread.open_questions}`,
+          )}
+        </span>
       </span>
     );
   }
@@ -307,12 +376,13 @@ function ThreadStatus({ thread }: { thread: Thread }) {
       const label = t("任务状态：已验收", "Task status: Accepted");
       return (
         <span
-          className={cx("thread-status succeeded")}
+          className={cx("thread-status accepted")}
           role="status"
           aria-label={label}
           title={label}
         >
-          <Icon name="check" size={12} />
+          <Icon name="checkCircle" size={12} />
+          <span aria-hidden="true">{t("已验收", "Accepted")}</span>
         </span>
       );
     }
@@ -321,10 +391,13 @@ function ThreadStatus({ thread }: { thread: Thread }) {
   const label = statusText[state.status] ?? state.status;
   const icon = statusIconName(state.status);
   const statusAria = t(`运行状态：${label}`, `Run status: ${label}`);
+  const quiet =
+    !state.active &&
+    (state.status === "succeeded" || state.status === "completed");
   return (
     <span
       className={cx(
-        `thread-status ${state.status} ${state.active ? "active" : ""}`,
+        `thread-status ${quiet ? "done-quiet" : state.status} ${state.active ? "active" : ""}`,
       )}
       role="status"
       aria-label={statusAria}
@@ -335,6 +408,7 @@ function ThreadStatus({ thread }: { thread: Thread }) {
       ) : (
         icon && <Icon name={icon} size={12} />
       )}
+      <span aria-hidden="true">{label}</span>
     </span>
   );
 }
@@ -370,8 +444,10 @@ function ThreadMenu({
     setOpen(false);
   }, [session]);
   useLayoutEffect(() => {
-    if (open) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')
-      ?.focus({ preventScroll: true });
+    if (open)
+      menu.current
+        ?.querySelector<HTMLElement>('[role="menuitem"]')
+        ?.focus({ preventScroll: true });
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -419,62 +495,67 @@ function ThreadMenu({
       >
         <Icon name="more" size={16} />
       </button>
-      {open && createPortal(
-        <div
-          ref={menu}
-          role="menu"
-          aria-label={t(
-            `${thread.title} 的会话操作`,
-            `Actions for ${thread.title}`,
-          )}
-          className={cx("thread-menu")}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
+      {open &&
+        createPortal(
+          <div
+            ref={menu}
+            role="menu"
+            aria-label={t(
+              `${thread.title} 的会话操作`,
+              `Actions for ${thread.title}`,
+            )}
+            className={cx("thread-menu")}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                dismiss(true);
+                return;
+              }
+              if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key))
+                return;
               event.preventDefault();
-              event.stopPropagation();
-              dismiss(true);
-              return;
-            }
-            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key))
-              return;
-            event.preventDefault();
-            const items = [
-              ...(menu.current?.querySelectorAll<HTMLElement>(
-                '[role="menuitem"]',
-              ) ?? []),
-            ];
-            const at = items.indexOf(document.activeElement as HTMLElement);
-            const next =
-              event.key === "Home"
-                ? 0
-                : event.key === "End"
-                  ? items.length - 1
-                  : (at + (event.key === "ArrowUp" ? -1 : 1) + items.length) %
-                    items.length;
-            items[next]?.focus();
-          }}
-        >
-          <button type="button" role="menuitem" onClick={() => choose(onEdit)}>
-            {t("编辑", "Edit")}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => choose(onRename)}
+              const items = [
+                ...(menu.current?.querySelectorAll<HTMLElement>(
+                  '[role="menuitem"]',
+                ) ?? []),
+              ];
+              const at = items.indexOf(document.activeElement as HTMLElement);
+              const next =
+                event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? items.length - 1
+                    : (at + (event.key === "ArrowUp" ? -1 : 1) + items.length) %
+                      items.length;
+              items[next]?.focus();
+            }}
           >
-            {t("重命名", "Rename")}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={cx("danger")}
-            onClick={() => choose(onDelete)}
-          >
-            {t("删除", "Delete")}
-          </button>
-        </div>,
-        document.body,
-      )}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => choose(onEdit)}
+            >
+              {t("编辑", "Edit")}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => choose(onRename)}
+            >
+              {t("重命名", "Rename")}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className={cx("danger")}
+              onClick={() => choose(onDelete)}
+            >
+              {t("删除", "Delete")}
+            </button>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

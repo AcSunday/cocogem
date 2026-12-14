@@ -1,4 +1,6 @@
-import type { Workspace } from "../../api/client";
+import type { ReactNode } from "react";
+import type { Agent, Workspace } from "../../api/client";
+import { Avatar, executorBadge } from "../../components/ui/Avatar";
 import { isEnglish, t, useLanguage } from "../../lib/i18n";
 import { Icon } from "../../components/ui/Icon";
 import { scoped } from "../../styles/classes";
@@ -26,12 +28,14 @@ const samplesEn = [
 /** Without a workspace there is one thing to do; with one, a prompt prefills the composer. */
 export function Welcome({
   workspace,
-  members,
+  crew = [],
+  children,
   onCreate,
   onPick,
 }: {
   workspace?: Workspace;
-  members: number;
+  children?: ReactNode;
+  crew?: Agent[];
   onCreate: () => void;
   onPick: (sample: string) => void;
 }) {
@@ -75,8 +79,26 @@ export function Welcome({
         </div>
       </div>
     );
+  const visibleCrew = crew.slice(0, 5);
+  const firstBadge = executorBadge(visibleCrew[0]?.executor);
+  const uniform =
+    visibleCrew.length > 1 &&
+    visibleCrew.every((agent) => executorBadge(agent.executor) === firstBadge);
   return (
     <div className={cx("welcome")}>
+      {visibleCrew.length > 0 && (
+        <div className={cx("welcome-crew")} aria-hidden="true">
+          {visibleCrew.map((agent) => (
+            <Avatar
+              key={agent.id}
+              name={agent.display_name}
+              avatar={agent.avatar}
+              executor={agent.executor}
+              showBadge={!uniform}
+            />
+          ))}
+        </div>
+      )}
       <h1>{t("把问题交给一个团队。", "Hand your problem to a team.")}</h1>
       <p className={cx("intro")}>
         {t(
@@ -84,6 +106,7 @@ export function Welcome({
           "Ask a question or share links. Team members will research, cross-check, and review together, keeping their process and conclusions right here.",
         )}
       </p>
+      {children}
       <div className={cx("scenario-grid")}>
         {samples.map((sample) => (
           <button
@@ -98,12 +121,6 @@ export function Welcome({
           </button>
         ))}
       </div>
-      <p className={cx("welcome-note")}>
-        {t(
-          `${members} 位成员已就位。可以描述你需要的分工，或输入 @ 指定成员。`,
-          `${members} member${members === 1 ? "" : "s"} ready. Describe what you need or type @ to assign a specific member.`,
-        )}
-      </p>
     </div>
   );
 }

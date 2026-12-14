@@ -28,14 +28,20 @@ const cx = scoped(base, controls, perspectiveDock);
  * coarse touch screens rely strictly on explicit tap so taps never stick.
  */
 function supportsFineHover(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
     return true;
   }
   return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 }
 
 function isCompactViewport(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
     return false;
   }
   return window.matchMedia("(max-width: 700px)").matches;
@@ -49,6 +55,7 @@ export function PerspectiveDock({
   onScrollTop,
   onScrollBottom,
   suppressOpen = false,
+  variant = "dock",
 }: {
   perspective?: Perspective;
   members: Agent[];
@@ -58,7 +65,9 @@ export function PerspectiveDock({
   onScrollBottom: () => void;
   /** Closes the dock popover whenever a modal or slide-over drawer opens. */
   suppressOpen?: boolean;
+  variant?: "dock" | "topbar";
 }) {
+  const topbar = variant === "topbar";
   const [hoverOpen, setHoverOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const open = !suppressOpen && (hoverOpen || pinned);
@@ -123,7 +132,7 @@ export function PerspectiveDock({
   // both ResizeObserver and window resize so PermissionQueue / QuestionPromptCard
   // / Composer growth while open never clips the menu under the topbar.
   useLayoutEffect(() => {
-    if (!open || !rootRef.current) return;
+    if (!open || topbar || !rootRef.current) return;
     const host = rootRef.current.parentElement;
     if (!host) return;
     const measure = () => {
@@ -148,6 +157,13 @@ export function PerspectiveDock({
   const currentKey = perspectiveKey(perspective);
   const filtered = perspective.kind !== "god";
   const activeLabel = perspectiveLabel(perspective, members);
+  const shortLabel =
+    perspective.kind === "god"
+      ? t("全部", "All")
+      : perspective.kind === "public"
+        ? t("仅看公开", "Public")
+        : members.find((m) => m.id === perspective.memberId)?.display_name ||
+          activeLabel;
 
   const options: Array<{ value: Perspective; key: string; label: string }> = [
     {
@@ -171,13 +187,13 @@ export function PerspectiveDock({
   ];
 
   const handleMouseEnter = () => {
-    if (!supportsFineHover() || suppressOpen) return;
+    if (topbar || !supportsFineHover() || suppressOpen) return;
     clearCloseTimer();
     setHoverOpen(true);
   };
 
   const handleMouseLeave = () => {
-    if (!supportsFineHover()) return;
+    if (topbar || !supportsFineHover()) return;
     clearCloseTimer();
     closeTimer.current = window.setTimeout(() => {
       setHoverOpen(false);
@@ -214,7 +230,7 @@ export function PerspectiveDock({
   return (
     <div
       ref={rootRef}
-      className={cx("perspective-dock")}
+      className={cx(`perspective-dock perspective-${variant}`)}
       data-open={open ? "true" : "false"}
       data-filtered={filtered ? "true" : "false"}
       onMouseEnter={handleMouseEnter}
@@ -247,7 +263,9 @@ export function PerspectiveDock({
             >
               {options.map((item, index) => {
                 const selected = item.key === currentKey;
-                const tabbable = selected || (index === 0 && !options.some((o) => o.key === currentKey));
+                const tabbable =
+                  selected ||
+                  (index === 0 && !options.some((o) => o.key === currentKey));
                 return (
                   <button
                     key={item.key}
@@ -302,7 +320,7 @@ export function PerspectiveDock({
       )}
       <div
         className={cx(
-          `perspective-dock-pill ${filtered ? "perspective-dock-pill-filtered" : ""}`,
+          `perspective-dock-pill ${filtered ? "perspective-dock-pill-filtered" : ""} ${topbar ? "perspective-topbar-pill" : ""}`,
         )}
         data-testid="perspective-dock"
       >
@@ -310,7 +328,10 @@ export function PerspectiveDock({
           ref={triggerRef}
           type="button"
           className={cx("perspective-dock-trigger")}
-          aria-label={t("切换查看视角或跳转位置", "Switch perspective or scroll")}
+          aria-label={t(
+            "切换查看视角或跳转位置",
+            "Switch perspective or scroll",
+          )}
           aria-expanded={open}
           aria-controls={open ? panelID : undefined}
           onClick={() => {
@@ -325,12 +346,14 @@ export function PerspectiveDock({
         >
           <Icon name="eye" size={14} />
           <span className={cx("perspective-dock-trigger-text")}>
-            {filtered
-              ? t(
-                  `${activeLabel} · 隐藏 ${hiddenCount} 条`,
-                  `${activeLabel} · ${hiddenCount} hidden`,
-                )
-              : t("视角", "View")}
+            {topbar
+              ? t(`视角：${shortLabel}`, `View: ${shortLabel}`)
+              : filtered
+                ? t(
+                    `${activeLabel} · 隐藏 ${hiddenCount} 条`,
+                    `${activeLabel} · ${hiddenCount} hidden`,
+                  )
+                : t("视角", "View")}
           </span>
         </button>
         {filtered && (
