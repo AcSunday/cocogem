@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   usageReport,
+  type Agent,
   type UsageBreakdown,
   type UsageBucket,
   type UsageRange,
@@ -362,9 +363,11 @@ function UsageChart({
 
 /** Global Tokens & cost dashboard reachable from the far-left rail. */
 export function UsagePage({
+  globalAgents = [],
   onOpenThread,
   onOpenTask,
 }: {
+  globalAgents?: Pick<Agent, "id" | "avatar">[];
   onOpenThread: (workspaceID: string, threadID: string) => void;
   onOpenTask: (workspaceID: string, taskID: string) => void;
 }) {
@@ -374,6 +377,10 @@ export function UsagePage({
   const [executor, setExecutor] = useState("");
   const [agentID, setAgentID] = useState("");
   const [tab, setTab] = useState<BreakdownTab>("agent");
+  const avatars = useMemo(
+    () => new Map(globalAgents.map(({ id, avatar }) => [id, avatar])),
+    [globalAgents],
+  );
   const [report, setReport] = useState<UsageReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -800,7 +807,11 @@ export function UsagePage({
                         >
                           <span className={cx("usage-breakdown-name")}>
                             {tab === "agent" && (
-                              <Avatar name={displayLabel} small />
+                              <Avatar
+                                name={displayLabel}
+                                avatar={avatars.get(row.key)}
+                                small
+                              />
                             )}
                             <span
                               className={cx("usage-breakdown-label")}

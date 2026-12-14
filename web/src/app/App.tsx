@@ -1544,6 +1544,7 @@ function WorkspaceApp({
                     />
                   ) : projectView === "usage" ? (
                     <UsagePage
+                      globalAgents={globalAgents}
                       onOpenThread={(ws, id) => navigate(ws, id)}
                       onOpenTask={(ws, id) => navigate(ws, "", true, id)}
                     />

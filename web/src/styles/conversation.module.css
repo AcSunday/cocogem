@@ -285,15 +285,65 @@
   .conversation[data-view="home"]::before {
     content: none;
   }
+  /* PhoneHome scrolls its own list. Keep the dock shadow free to extend
+     into the reserved space above the floating tab bar. */
+  .conversation[data-view="home"]:has([data-phone-home]) {
+    overflow: visible;
+    padding-inline: 14px;
+  }
   .conversation[data-view="home"] .composer {
     flex-shrink: 0;
-    margin-bottom: 12px;
     padding: 10px 12px;
     max-height: min(55dvh, 390px);
     overflow-y: auto;
+    box-shadow:
+      var(--shadow-lg),
+      inset 0 0 0 1px var(--line-2);
   }
   .conversation[data-view="home"] .composer .composer-input {
     min-height: 40px;
+  }
+  /* A notice, reference or attachment preceding the input needs full width. */
+  .conversation[data-view="home"]
+    .composer[data-idle]:has(> .composer-input-wrap:first-child) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 8px 8px 16px;
+    border-radius: 30px;
+
+    .composer-input-wrap {
+      flex: 1;
+      min-width: 0;
+    }
+    .composer-input {
+      min-height: 36px;
+      max-height: 36px;
+      line-height: 28px;
+      margin: 0;
+      overflow: hidden;
+    }
+    .composer-hint {
+      top: 6px;
+    }
+    .composer-bottom {
+      margin: 0;
+    }
+    .composer-meta-chips {
+      display: none;
+    }
+    .composer-actions {
+      gap: 6px;
+    }
+    .composer-actions .icon-button,
+    .composer-send {
+      width: 36px;
+      height: 36px;
+    }
+    .composer-actions svg {
+      width: 20px;
+      height: 20px;
+    }
   }
   .conversation[data-view="home"] .welcome > h1 {
     font-size: 28px;

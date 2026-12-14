@@ -840,6 +840,9 @@
   .app-shell[data-tabbar="true"] .workspace-columns {
     padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   }
+  .app-shell:has([data-phone-home]) .tabbar {
+    inset-inline: 14px;
+  }
 }
 @media (max-width: 900px) {
   .backdrop.open {

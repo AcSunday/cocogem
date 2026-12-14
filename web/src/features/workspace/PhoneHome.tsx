@@ -38,7 +38,7 @@ export function PhoneHome({
   }
   const search = t("搜索会话标题", "Search conversations");
   return (
-    <section className={styles.home}>
+    <section className={styles.home} data-phone-home="">
       <h1>
         <button type="button" onClick={onOpenNav}>
           <BrandLogo size={32} />

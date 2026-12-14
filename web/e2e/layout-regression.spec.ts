@@ -364,8 +364,26 @@ test("board controls stay inside a 360px viewport", async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test.describe("phone task selection", () => {
+test.describe("phone touch controls", () => {
   test.use({ hasTouch: true, viewport: { width: 360, height: 780 } });
+
+  test("the home composer stays expanded when tapping a mode before typing", async ({
+    page,
+  }) => {
+    const headers = await signIn(page);
+    const workspace = await seedTasks(page, headers);
+    await page.goto(`${baseURL}/w/${workspace.id}`);
+    const input = page.getByLabel("输入问题");
+    const plan = page.getByRole("button", { name: "仅规划" });
+    await input.tap();
+    await page.getByRole("combobox", { name: "权限模式" }).tap();
+    await expect(page.getByRole("option", { name: "沙箱自主" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await plan.tap();
+    await page.getByRole("searchbox", { name: "搜索会话标题" }).tap();
+    await expect(plan).toHaveAttribute("aria-pressed", "true");
+    await expect(input).toHaveValue("");
+  });
 
   test("a hold selects the pressed task in place while scrolling and tapping stay distinct", async ({
     page,

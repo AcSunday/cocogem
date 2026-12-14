@@ -250,6 +250,33 @@ describe("UsagePage", () => {
     setLanguage("zh-CN");
   });
 
+  it("uses global member IDs for portraits and follows profile changes without fetching usage again", async () => {
+    const image = "data:image/png;base64,AAAA";
+    const page = (avatar?: string) => (
+      <UsagePage
+        globalAgents={[
+          { id: "ag-2", avatar: "cat:orange" },
+          { id: "ag-1", avatar },
+        ]}
+        onOpenThread={() => {}}
+        onOpenTask={() => {}}
+      />
+    );
+    const { rerender } = render(page());
+    const member = (await screen.findByTitle("Architect")).parentElement!;
+    expect(member.querySelector("img")).toBeNull();
+    rerender(page("cat:maine"));
+    expect(member.querySelector("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining("portrait-maine"),
+    );
+    rerender(page(image));
+    expect(member.querySelector("img")).toHaveAttribute("src", image);
+    rerender(page());
+    expect(member.querySelector("img")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("renders KPIs, cache hit ratio, unreported coverage, native cost and navigates on click", async () => {
     const onOpenThread = vi.fn();
     const onOpenTask = vi.fn();

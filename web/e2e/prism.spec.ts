@@ -171,6 +171,12 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "最近执行明细" }),
   ).toBeVisible();
+  const portrait = page
+    .getByRole("region", { name: "Tokens 用量统计" })
+    .locator("img")
+    .first();
+  await expect(portrait).toBeVisible();
+  await portrait.evaluate((img: HTMLImageElement) => img.decode());
   await shot(page, "web-usage");
 
   await page.setViewportSize(mobile);
@@ -182,8 +188,43 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   const logo = page.locator('h1 img[src="/favicon.svg"]');
   await expect(logo).toBeVisible();
   const nav = page.getByRole("navigation", { name: "项目视图" });
-  expect(await verticalGap(composer, nav)).toBeCloseTo(24, 0);
+  expect(await verticalGap(composer, nav)).toBeCloseTo(12, 0);
+  const dock = (await composer.boundingBox())!;
+  expect(dock.height).toBeCloseTo(52, 0);
+  expect(dock.width).toBeCloseTo((await nav.boundingBox())!.width, 0);
+  await expect(page.locator('main[data-view="home"]')).toHaveCSS(
+    "overflow-y",
+    "visible",
+  );
+  await expect(page.locator("[data-phone-home]")).toHaveCSS(
+    "overflow-y",
+    "auto",
+  );
   await shot(page, "app-home");
+  const input = page.getByLabel("输入问题");
+  const plan = composer.getByRole("button", { name: "仅规划" });
+  await expect(plan).toBeHidden();
+  await input.click();
+  await expect(input).toBeFocused();
+  await expect(plan).toBeVisible();
+  await expect(
+    composer.getByRole("combobox", { name: "权限模式" }),
+  ).toBeVisible();
+  await shot(page, "app-home-editing");
+  await input.fill("保留草稿");
+  await input.blur();
+  await expect(plan).toBeVisible();
+  await input.fill("");
+  await input.blur();
+  await expect(plan).toBeHidden();
+  await composer.locator('input[type="file"]').setInputFiles({
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Notes"),
+  });
+  await expect(plan).toBeVisible();
+  await composer.getByRole("button", { name: "移除资料 notes.txt" }).click();
+  await expect(plan).toBeHidden();
   await page.goto(`${baseURL}/w/${ws.id}?view=tasks`);
   await expect(
     page

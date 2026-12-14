@@ -105,6 +105,7 @@ export function Composer({
 }) {
   useLanguage();
   const input = useRef<HTMLTextAreaElement>(null);
+  const [editing, setEditing] = useState(false);
   useLayoutEffect(() => {
     const textarea = input.current;
     if (!textarea) return;
@@ -346,7 +347,20 @@ export function Composer({
             "What shall we build together? (Enter to send · Shift + Enter for new line)",
           );
   return (
-    <form className={cx("composer")} data-composer="" onSubmit={submit}>
+    <form
+      className={cx("composer")}
+      data-composer=""
+      data-idle={
+        (!editing && !draft && !active && !busy && !privateMode && !planOnly) ||
+        undefined
+      }
+      onBlur={(event) => {
+        // Keep controls mounted while focus moves from the textarea to a chip.
+        if (!event.currentTarget.contains(event.relatedTarget))
+          setEditing(false);
+      }}
+      onSubmit={submit}
+    >
       {notice && (
         <div
           className={cx("composer-notice")}
@@ -571,6 +585,7 @@ export function Composer({
           id="composer-input"
           className={cx("composer-input")}
           aria-label={t("输入问题", "Message input")}
+          onFocus={() => setEditing(true)}
           placeholder={placeholder}
           value={draft}
           disabled={disabled}
