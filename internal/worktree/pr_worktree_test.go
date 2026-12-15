@@ -272,20 +272,18 @@ func TestPRModeHiddenSnapshotQAReworkLoopAndIncrementalDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Round 1 edit -> QA hidden snapshot 1 (detached commit, no branch).
 	if err := os.WriteFile(filepath.Join(cand.Path, "app.go"), []byte("package app\n\nfunc Version() string { return \"v2-r1\" }\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	verify1, err := fx.manager.VerifyTree(ctx, cand.ID, "step-qa-1")
+	snap1, err := fx.manager.RecordPRSnapshot(ctx, cand.ID)
 	if err != nil {
-		t.Fatalf("VerifyTree round 1 failed: %v", err)
+		t.Fatalf("RecordPRSnapshot round 1 failed: %v", err)
 	}
-	if !verify1.PRMode || len(verify1.SnapshotOIDs) != 1 {
-		t.Fatalf("expected 1 hidden snapshot OID, got: %+v", verify1.SnapshotOIDs)
+	if snap1 == nil || snap1.Path != cand.Path || len(snap1.SnapshotOIDs) != 1 {
+		t.Fatalf("expected 1 hidden snapshot OID against candidate worktree, got: %+v", snap1)
 	}
-	verify1Content, err := os.ReadFile(filepath.Join(verify1.Path, "app.go"))
-	if err != nil || !strings.Contains(string(verify1Content), "v2-r1") {
-		t.Fatalf("QA verify dir round 1 mismatch: %q, err=%v", string(verify1Content), err)
+	if matches, err := filepath.Glob(filepath.Join(fx.manager.base, "verify-*")); err != nil || len(matches) != 0 {
+		t.Fatalf("RecordPRSnapshot must not create verify_dir copies, got %v (err=%v)", matches, err)
 	}
 	// Still ZERO named branches during internal QA rework!
 	if branches := runGitCmd(t, fx.repoRoot, "branch", "--list", "cocogem/*"); branches != "" {
@@ -296,14 +294,14 @@ func TestPRModeHiddenSnapshotQAReworkLoopAndIncrementalDiff(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cand.Path, "app.go"), []byte("package app\n\nfunc Version() string { return \"v2-r2-fixed\" }\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	verify2, err := fx.manager.VerifyTree(ctx, cand.ID, "step-qa-2")
+	snap2, err := fx.manager.RecordPRSnapshot(ctx, cand.ID)
 	if err != nil {
-		t.Fatalf("VerifyTree round 2 failed: %v", err)
+		t.Fatalf("RecordPRSnapshot round 2 failed: %v", err)
 	}
-	if len(verify2.SnapshotOIDs) != 2 {
-		t.Fatalf("expected 2 hidden snapshot OIDs, got: %+v", verify2.SnapshotOIDs)
+	if snap2 == nil || snap2.Path != cand.Path || len(snap2.SnapshotOIDs) != 2 {
+		t.Fatalf("expected 2 hidden snapshot OIDs on shared candidate, got: %+v", snap2)
 	}
-	incDiff, err := fx.manager.SnapshotIncrementalDiff(ctx, verify2.Path, verify2.SnapshotOIDs[0], verify2.SnapshotOIDs[1])
+	incDiff, err := fx.manager.SnapshotIncrementalDiff(ctx, snap2.Path, snap2.SnapshotOIDs[0], snap2.SnapshotOIDs[1])
 	if err != nil {
 		t.Fatalf("SnapshotIncrementalDiff failed: %v", err)
 	}
@@ -311,8 +309,92 @@ func TestPRModeHiddenSnapshotQAReworkLoopAndIncrementalDiff(t *testing.T) {
 		!strings.Contains(incDiff, "+func Version() string { return \"v2-r2-fixed\" }") {
 		t.Fatalf("incremental diff did not isolate round 2 delta:\n%s", incDiff)
 	}
+	if matches, err := filepath.Glob(filepath.Join(fx.manager.base, "verify-*")); err != nil || len(matches) != 0 {
+		t.Fatalf("round 2 RecordPRSnapshot must not create verify_dir copies, got %v (err=%v)", matches, err)
+	}
 	if branches := runGitCmd(t, fx.repoRoot, "branch", "--list", "cocogem/*"); branches != "" {
 		t.Fatalf("round 2 QA snapshot must still leave zero named branches, got: %q", branches)
+	}
+}
+
+func TestRecordPRSnapshotIdempotentAndConcurrentSafe(t *testing.T) {
+	fx := newPRGitFixture(t)
+	ctx := context.Background()
+
+	run := fx.seedTaskRun(t, "task-qa-idem", "run-qa-idem", nil)
+	cand, err := fx.manager.Prepare(ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(cand.Path, "app.go"), []byte("package app\n\nfunc Version() string { return \"v2-r1\" }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snap1, err := fx.manager.RecordPRSnapshot(ctx, cand.ID)
+	if err != nil {
+		t.Fatalf("first RecordPRSnapshot failed: %v", err)
+	}
+	if snap1 == nil || len(snap1.SnapshotOIDs) != 1 {
+		t.Fatalf("expected 1 snapshot OID, got %+v", snap1)
+	}
+	snap1Again, err := fx.manager.RecordPRSnapshot(ctx, cand.ID)
+	if err != nil {
+		t.Fatalf("repeat RecordPRSnapshot failed: %v", err)
+	}
+	if snap1Again == nil || len(snap1Again.SnapshotOIDs) != 1 ||
+		snap1Again.SnapshotOIDs[0] != snap1.SnapshotOIDs[0] ||
+		snap1Again.BaseSnapshotOID != snap1.BaseSnapshotOID {
+		t.Fatalf("repeat RecordPRSnapshot was not idempotent: first=%+v repeat=%+v", snap1, snap1Again)
+	}
+
+	if err := os.WriteFile(filepath.Join(cand.Path, "app.go"), []byte("package app\n\nfunc Version() string { return \"v2-r2\" }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const workers = 8
+	results := make([]*PRSnapshot, workers)
+	errs := make([]error, workers)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			results[idx], errs[idx] = fx.manager.RecordPRSnapshot(ctx, cand.ID)
+		}(i)
+	}
+	wg.Wait()
+
+	for i := 0; i < workers; i++ {
+		if errs[i] != nil {
+			t.Fatalf("concurrent RecordPRSnapshot[%d] failed: %v", i, errs[i])
+		}
+		if results[i] == nil || len(results[i].SnapshotOIDs) != 2 {
+			t.Fatalf("concurrent RecordPRSnapshot[%d] = %+v, want 2 OIDs", i, results[i])
+		}
+		if results[i].SnapshotOIDs[0] != snap1.SnapshotOIDs[0] ||
+			results[i].SnapshotOIDs[1] != results[0].SnapshotOIDs[1] ||
+			results[i].BaseSnapshotOID != snap1.SnapshotOIDs[0] {
+			t.Fatalf("concurrent RecordPRSnapshot[%d] diverged: got=%+v want0=%+v", i, results[i], results[0])
+		}
+	}
+
+	var persisted domexec.WorkspaceExecution
+	if err := fx.db.Read(ctx, func(tx *store.Tx) error {
+		var readErr error
+		persisted, readErr = tx.Execution(cand.ID)
+		return readErr
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(persisted.SnapshotOIDs) != 2 {
+		t.Fatalf("persisted SnapshotOIDs = %v, want exactly 2", persisted.SnapshotOIDs)
+	}
+	incDiff, err := fx.manager.SnapshotIncrementalDiff(ctx, cand.Path, persisted.SnapshotOIDs[0], persisted.SnapshotOIDs[1])
+	if err != nil {
+		t.Fatalf("SnapshotIncrementalDiff failed: %v", err)
+	}
+	if !strings.Contains(incDiff, "-func Version() string { return \"v2-r1\" }") ||
+		!strings.Contains(incDiff, "+func Version() string { return \"v2-r2\" }") {
+		t.Fatalf("incremental diff missed round 2 change:\n%s", incDiff)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -248,6 +249,97 @@ func (m *Manager) resolveExistingBranchOID(ctx context.Context, root, branch str
 		}
 	}
 	return ""
+}
+
+func (m *Manager) snapshotMutex(authorID string) *sync.Mutex {
+	m.snapshotLocksMu.Lock()
+	defer m.snapshotLocksMu.Unlock()
+	if m.snapshotLocks == nil {
+		m.snapshotLocks = map[string]*sync.Mutex{}
+	}
+	mu, ok := m.snapshotLocks[authorID]
+	if !ok {
+		mu = &sync.Mutex{}
+		m.snapshotLocks[authorID] = mu
+	}
+	return mu
+}
+
+// PRSnapshot holds the hidden snapshot commit OIDs recorded against a PR-mode
+// candidate worktree so follow-up review and QA steps can inspect incremental
+// diffs between rounds.
+type PRSnapshot struct {
+	Path            string
+	BaseSnapshotOID string
+	SnapshotOIDs    []string
+}
+
+// RecordPRSnapshot captures an unreferenced hidden snapshot commit directly
+// against a PR-mode candidate worktree and appends its OID to SnapshotOIDs so
+// round-2+ QA and review steps receive incremental prevOID..currOID diffs
+// without creating a separate worktree or modifying HEAD/index. Repeated calls
+// on an unchanged tree return the existing snapshot slice without duplicating
+// commits. Returns nil when the execution is not a PR-mode git worktree.
+func (m *Manager) RecordPRSnapshot(ctx context.Context, authorID string) (*PRSnapshot, error) {
+	mu := m.snapshotMutex(authorID)
+	mu.Lock()
+	defer mu.Unlock()
+
+	var author domexec.WorkspaceExecution
+	if err := m.store.Read(ctx, func(tx *store.Tx) error {
+		var err error
+		author, err = tx.Execution(authorID)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if author.Path == "" || author.Kind != "git_worktree" || !author.PRMode {
+		return nil, nil
+	}
+	treeOID, err := m.snapshotWorktreeTree(ctx, author.Path)
+	if err != nil {
+		return nil, fmt.Errorf("snapshot candidate for QA: %w", err)
+	}
+	if len(author.SnapshotOIDs) > 0 {
+		lastOID := author.SnapshotOIDs[len(author.SnapshotOIDs)-1]
+		if prevTreeOID, treeErr := m.git(ctx, author.Path, "rev-parse", "--verify", "--quiet", lastOID+"^{tree}"); treeErr == nil && prevTreeOID == treeOID {
+			baseOID := candidateBaseRef(author)
+			if len(author.SnapshotOIDs) > 1 {
+				baseOID = author.SnapshotOIDs[len(author.SnapshotOIDs)-2]
+			}
+			return &PRSnapshot{
+				Path:            author.Path,
+				BaseSnapshotOID: baseOID,
+				SnapshotOIDs:    slices.Clone(author.SnapshotOIDs),
+			}, nil
+		}
+	}
+	parentOID := candidateBaseRef(author)
+	if len(author.SnapshotOIDs) > 0 {
+		parentOID = author.SnapshotOIDs[len(author.SnapshotOIDs)-1]
+	}
+	currOID, err := m.commitSnapshotTree(ctx, author.Path, treeOID, parentOID)
+	if err != nil {
+		return nil, fmt.Errorf("snapshot candidate for QA: %w", err)
+	}
+	var snapshots []string
+	if err := m.store.Write(ctx, func(tx *store.Tx) error {
+		latest, readErr := tx.Execution(author.ID)
+		if readErr != nil {
+			return readErr
+		}
+		latest.SnapshotOIDs = append(latest.SnapshotOIDs, currOID)
+		latest.UpdatedAt = m.now().UTC().Format(time.RFC3339Nano)
+		snapshots = slices.Clone(latest.SnapshotOIDs)
+		return tx.SaveExecution(latest)
+	}); err != nil {
+		return nil, err
+	}
+	return &PRSnapshot{
+		Path:            author.Path,
+		BaseSnapshotOID: parentOID,
+		SnapshotOIDs:    snapshots,
+	}, nil
 }
 
 // SnapshotIncrementalDiff returns a bounded unified diff between two hidden QA

@@ -60,8 +60,6 @@ func (e *Engine) allowedTools(run domexec.Run, a domws.Agent, step domexec.Step)
 	// audit history and never narrows a new execution; the mode, role, task and
 	// conversation-grant checks below are the real boundary.
 	for _, name := range domperm.StandardToolCatalog() {
-		// run_command stays available in every non-read-only step so the member can
-		// execute inside its sandbox/verify_dir or ask for an outside scope.
 		if step.ReadOnly && (name == "write_file" || name == "patch_file" || name == "run_command" || name == "run_test") {
 			continue
 		}
@@ -152,10 +150,10 @@ func hasNativeWeb(native []string) bool {
 // are never inlined: the handoff carries bounded previews, exact refs and
 // digests, and the model reads later pages through read_context/read_source.
 func (e *Engine) buildRequest(ctx context.Context, run domexec.Run, step domexec.Step, a domws.Agent, allowed []string, required string, connection contract.ConnectionInfo, adapter contract.AdapterInfo, message domconv.Message, handoff Handoff, scope *readScope, history, all []domconv.Message, sourceSnapshot []domconv.Source, draft *domconv.Artifact, attempt domexec.Attempt) (contract.Request, error) {
-	return e.buildRequestWithSkills(ctx, run, step, a, allowed, required, connection, adapter, message, handoff, scope, history, all, sourceSnapshot, draft, attempt, e.stepSkillView(run))
+	return e.buildRequestWithSkills(ctx, run, step, a, allowed, required, connection, adapter, message, handoff, scope, history, all, sourceSnapshot, draft, attempt, e.stepSkillView(run), "")
 }
 
-func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, step domexec.Step, a domws.Agent, allowed []string, required string, connection contract.ConnectionInfo, adapter contract.AdapterInfo, message domconv.Message, handoff Handoff, scope *readScope, history, all []domconv.Message, sourceSnapshot []domconv.Source, draft *domconv.Artifact, attempt domexec.Attempt, skillView *stepSkillView) (contract.Request, error) {
+func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, step domexec.Step, a domws.Agent, allowed []string, required string, connection contract.ConnectionInfo, adapter contract.AdapterInfo, message domconv.Message, handoff Handoff, scope *readScope, history, all []domconv.Message, sourceSnapshot []domconv.Source, draft *domconv.Artifact, attempt domexec.Attempt, skillView *stepSkillView, qaSnapshotNote string) (contract.Request, error) {
 	if skillView == nil {
 		skillView = e.stepSkillView(run)
 	}
@@ -425,6 +423,9 @@ func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, st
 			stepTail.WriteString("\nWhen reviewing or critiquing, call submit_review_verdict: use verdict='approved' when verified with no blocking objections, or verdict='changes_requested' when concrete defects, missing verification, or unresolved disputes require a repair round (no hard rework cap is configured; converge promptly).")
 		}
 	}
+	if run.ProjectRoot() != "" && isIndependentReview(step) && !step.ReadOnly && (slices.Contains(allowed, "write_file") || slices.Contains(allowed, "run_test") || slices.Contains(allowed, "run_command")) {
+		stepTail.WriteString("\nThis review and QA step runs directly in the shared working root with your granted write, test, and command tools under the global permission mode, overriding older background profile limits. Write and run unit or end-to-end tests, probes, fixtures, or targeted fixes directly instead of handing testing off to another member. Remove temporary debug or probe files before submitting verdict='approved', and re-run tests after your last edit so candidate verification passes.")
+	}
 	if slices.ContainsFunc(tools, func(tool contract.Tool) bool { return tool.Name == "submit_delivery" }) {
 		stepTail.WriteString("\nBefore handing off code changes to QA/review or finishing this step, call submit_delivery with commit_subject (single-line <= 72 chars, Conventional Commits) and 1-5 summary_bullets (<= 120 chars each, optional 0-3 risks <= 120 chars) describing only net changes vs base and why.")
 	}
@@ -461,7 +462,7 @@ func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, st
 		stepTail.WriteString("\nYou are not the final publisher.")
 	}
 	if run.TaskDirectory != "" {
-		fmt.Fprintf(&stepTail, "\nPersistent file exchange directory: %s (read-only inputs/ and writable outputs/; COCOGEM_IO_INPUTS and COCOGEM_IO_OUTPUTS name the same absolute paths)\nBound input project directory: %s\nCode edits and commands run in the step working root, which is the candidate worktree for an author and the verification copy for a reviewer, never the file exchange directory. Uploaded originals are under inputs/ with source-ID-prefixed filenames; inspect that absolute directory when attachments are supplied. Keep originals intact. Save final deliverable files under outputs/; keep scripts and intermediates elsewhere. The host captures outputs/ on successful final delivery, so this directory is reserved for files intended for the user. Other members of this Run share the exchange directory. Never place exported documents in the code tree: a generated file there would pollute the candidate diff and is not a delivery. Prefer publish_file for explicit final delivery. Never change factual values, dates or citations merely because they look unusual; preserve unverified facts and identify the verification gap.", run.TaskDirectory, run.ProjectRoot())
+		fmt.Fprintf(&stepTail, "\nPersistent file exchange directory: %s (read-only inputs/ and writable outputs/; COCOGEM_IO_INPUTS and COCOGEM_IO_OUTPUTS name the same absolute paths)\nBound input project directory: %s\nCode edits and commands run in the step working root (the bound workspace or shared candidate worktree), never the file exchange directory. Uploaded originals are under inputs/ with source-ID-prefixed filenames; inspect that absolute directory when attachments are supplied. Keep originals intact. Save final deliverable files under outputs/; keep scripts and intermediates elsewhere. The host captures outputs/ on successful final delivery, so this directory is reserved for files intended for the user. Other members of this Run share the exchange directory. Never place exported documents in the code tree: a generated file there would pollute the candidate diff and is not a delivery. Prefer publish_file for explicit final delivery. Never change factual values, dates or citations merely because they look unusual; preserve unverified facts and identify the verification gap.", run.TaskDirectory, run.ProjectRoot())
 	}
 	fmt.Fprintf(&stepTail, "\nCurrent date and time: %s (host UTC).", domid.Now())
 	stepTailText := stepTail.String()
@@ -510,6 +511,14 @@ func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, st
 		freshUserBody.WriteString("\n\n" + stepTailText)
 		requestMessages = []contract.Message{{Role: "user", Content: []contract.Block{{Type: "text", Text: freshUserBody.String()}}}}
 	}
+	if qaSnapshotNote != "" && len(requestMessages) > 0 {
+		last := &requestMessages[len(requestMessages)-1]
+		if len(last.Content) > 0 && last.Content[0].Type == "text" {
+			last.Content[0].Text += qaSnapshotNote
+		} else {
+			last.Content = append(last.Content, contract.Block{Type: "text", Text: qaSnapshotNote})
+		}
+	}
 
 	request.Executor = a.Executor
 	request.Model = a.Model
@@ -537,10 +546,7 @@ func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, st
 	}
 	request.SessionMode = attempt.SessionMode
 	request.SessionID = attempt.SessionID
-	// A reviewer/QA sandbox is destroyed after verification, so its native run
-	// must stay ephemeral: a dead directory must never enter the CLI's own history.
-	request.EphemeralSession = isIndependentReview(step)
-	if !request.EphemeralSession && attempt.ExecutionSessionRef != "" && slices.Contains(adapter.Capabilities, "session_resume_ack=supported") {
+	if attempt.ExecutionSessionRef != "" && slices.Contains(adapter.Capabilities, "session_resume_ack=supported") {
 		// SessionKey is the opaque Cocogem ledger key naming which ExecutionSession
 		// row may reuse the native session. The CLI keeps its own state directory.
 		request.SessionKey = attempt.ExecutionSessionRef

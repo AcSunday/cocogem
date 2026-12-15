@@ -49,9 +49,6 @@ func acquireManagedSessionLock(ctx context.Context, sessionKey, executor string)
 // refresh, prompt-cache hits and the user's own terminal history all live there,
 // so moving it would fork the user's identity. Each CLI keeps its documented
 // location, and a user-set environment variable wins.
-//
-// A reviewer's disposable verify_dir run opts out (SessionKey == "" and
-// ephemeral flags) so a destroyed directory never pollutes that same history.
 func nativeStateRoot(executor string) string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -85,14 +82,7 @@ func nativeStateRoot(executor string) string {
 }
 
 // managedNativeSession reports whether this attempt may resume a native session
-// in the CLI's own state directory. A one-shot reviewer run is explicitly
-// ephemeral even when the adapter supports resume.
+// in the CLI's own state directory.
 func managedNativeSession(request contract.Request) bool {
-	if request.SessionKey == "" {
-		return false
-	}
-	if request.EphemeralSession {
-		return false
-	}
-	return true
+	return request.SessionKey != ""
 }

@@ -528,20 +528,29 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 
 	// Simulate dev round 1 & QA snapshot 1, then rework round 2 & QA snapshot 2.
 	_ = os.WriteFile(filepath.Join(cand1.Path, "service.go"), []byte("package svc\n\nfunc Name() string { return \"v2-draft\" }\n"), 0o600)
-	v1, err := mgr.VerifyTree(ctx, cand1.ID, "step-qa-1")
+	v1, err := mgr.RecordPRSnapshot(ctx, cand1.ID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if v1 == nil || v1.Path != cand1.Path {
+		t.Fatalf("round 1 snapshot = %+v, want candidate path %q", v1, cand1.Path)
+	}
+	qaCtx1 := engine.buildQASnapshotContext(ctx, v1)
+	if !strings.Contains(qaCtx1, "shared candidate worktree") {
+		t.Fatalf("expected round 1 QA context to reference shared candidate worktree, got:\n%s", qaCtx1)
 	}
 	_ = os.WriteFile(filepath.Join(cand1.Path, "service.go"), []byte("package svc\n\nfunc Name() string { return \"v2\" }\n"), 0o600)
-	v2, err := mgr.VerifyTree(ctx, cand1.ID, "step-qa-2")
+	v2, err := mgr.RecordPRSnapshot(ctx, cand1.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	qaCtx := engine.buildQASnapshotContext(ctx, &v2)
+	if v2 == nil || v2.Path != cand1.Path {
+		t.Fatalf("round 2 snapshot = %+v, want candidate path %q", v2, cand1.Path)
+	}
+	qaCtx := engine.buildQASnapshotContext(ctx, v2)
 	if !strings.Contains(qaCtx, "QA hidden snapshot round 2") || !strings.Contains(qaCtx, "Incremental diff") {
 		t.Fatalf("expected round 2 incremental diff in QA context, got:\n%s", qaCtx)
 	}
-	_ = v1
 
 	// Dev calls submit_delivery with valid structured summary.
 	if _, err := engine.submitDelivery(ctx, run1, domexec.Step{ID: "step-dev", RunID: run1.ID, AgentID: "dev"}, json.RawMessage(`{"commit_subject":"feat(svc): bump service version to v2","summary_bullets":["Update service Name() return value to v2"]}`)); err != nil {

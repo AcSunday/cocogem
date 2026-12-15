@@ -89,7 +89,7 @@ func TestPiManagedSessionRequiresPersistentStorageAndExactID(t *testing.T) {
 	if _, err := piSessionArgs(request); err == nil {
 		t.Fatal("an inaccessible native session directory allowed a managed launch")
 	}
-	request.EphemeralSession = true
+	request.SessionKey = ""
 	args, err := piSessionArgs(request)
 	if err != nil || !slices.Equal(args, []string{"--no-session"}) {
 		t.Fatalf("disposable launch: args=%v err=%v", args, err)

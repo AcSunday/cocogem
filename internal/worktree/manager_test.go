@@ -415,13 +415,6 @@ func TestLargeGitWorktreeFallsBackToGitTreeDigest(t *testing.T) {
 	if err := manager.Finish(t.Context(), candidate.ID); err != nil {
 		t.Fatalf("Finish large git worktree: %v", err)
 	}
-	verify, err := manager.VerifyTree(t.Context(), candidate.ID, "review-step")
-	if err != nil {
-		t.Fatalf("VerifyTree large git worktree: %v", err)
-	}
-	if err := manager.DestroyVerifyTree(t.Context(), verify, candidate.ID); err != nil {
-		t.Fatalf("DestroyVerifyTree large git worktree: %v", err)
-	}
 	applied, err := manager.Apply(t.Context(), candidate.ID)
 	if err != nil {
 		t.Fatalf("Apply large git worktree: %v", err)

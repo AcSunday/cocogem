@@ -62,11 +62,6 @@ func (x *stepRuntime) nativeAuthorizer() func(context.Context, contract.NativePe
 		if len(arguments) == 0 {
 			arguments = []byte("null")
 		}
-		if x.workRoot != "" && x.workRoot != run.ProjectRoot() {
-			// Reviewer executes inside verify_dir; check boundaries against verify_dir
-			// instead of the author's candidate directory.
-			run.ExecutionRoot = x.workRoot
-		}
 		service := x.engine.perms()
 		admission := permissionsvc.AccessRequest{
 			Run: run, StepID: x.step.ID, Attempt: x.attemptSnapshot().ID,
@@ -203,26 +198,15 @@ func (x *stepRuntime) nativeScope(action, resource string, input []byte) string 
 	if target == "network:public" || strings.HasPrefix(target, "external:") {
 		return target
 	}
-	stepRoot := x.stepRoot()
-	if stepRoot == "" {
-		stepRoot = run.ProjectRoot()
-	}
-	if !filepath.IsAbs(target) {
-		base := stepRoot
-		if base == "" {
-			base = run.TaskDirectory
-		}
-		if base == "" {
-			return ""
-		}
-		target = filepath.Join(base, target)
-	}
-	root := stepRoot
+	root := run.ProjectRoot()
 	if root == "" {
 		root = run.TaskDirectory
 	}
 	if root == "" {
 		return ""
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(root, target)
 	}
 	return pathscope.NormalizeScope(root, target)
 }

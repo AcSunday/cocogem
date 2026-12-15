@@ -41,8 +41,8 @@ type RunTestInput struct {
 // the delivered-tree digest only when the bounded digest completed immediately
 // before and after the test and both matched; an empty value cannot verify
 // delivery. WorkspaceChanged reports that the test rewrote delivered files
-// (project test code can write allowed paths even though reviewers receive no
-// host write tool); such a run never qualifies as verification.
+// (project test code can write allowed paths); such a run never qualifies as
+// verification.
 type TestResult struct {
 	Toolchain        string
 	Kind             string

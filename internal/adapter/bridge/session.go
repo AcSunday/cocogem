@@ -57,7 +57,7 @@ func StartSession(ctx context.Context, req contract.Request, execFn contract.Exe
 		return nil, contract.NewFailure(contract.FailureHostInputLimit, "required context exceeds the %d-token host input budget", budget)
 	}
 	managed := managedNativeSession(req)
-	if req.SessionKey != "" && !req.EphemeralSession {
+	if req.SessionKey != "" {
 		switch req.Executor {
 		case "claude", "codex", "agy", "pi", "opencode":
 		default:

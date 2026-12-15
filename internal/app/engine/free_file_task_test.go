@@ -20,7 +20,7 @@ import (
 	// caught the gap: a free (non-engineering) responder in project_autonomous must
 	// receive both the host write_file and the CLI-native Write/Edit tools from the
 	// real catalog path, and the run must produce the actual bytes in a temporary
-	// directory. A reviewer step must stay read-only.
+	// directory. A read-only step (step.ReadOnly=true) must stay read-only.
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domperm "github.com/AcSunday/cocogem/internal/domain/permission"

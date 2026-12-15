@@ -216,7 +216,7 @@ func (Driver) Run(ctx context.Context, request contract.Request, execute contrac
 	args = appendClaudeCapabilityArgs(args, opts.Adapter.Capabilities)
 	if !bridge.ManagedNativeSession(request) {
 		env = bridge.MergeEnv(env, map[string]string{"CLAUDE_CONFIG_DIR": sess.ConfigDir})
-	} else if nativeState := bridge.NativeStateRoot("claude"); nativeState != "" && !request.EphemeralSession {
+	} else if nativeState := bridge.NativeStateRoot("claude"); nativeState != "" {
 		env = bridge.MergeEnv(env, map[string]string{"CLAUDE_CONFIG_DIR": nativeState})
 	}
 	if request.ThinkingLevel != "" {
