@@ -33,7 +33,7 @@ func (e *Engine) admitRun(ctx context.Context, run domexec.Run) (runAdmission, e
 	preSkillHash := ""
 	var preSkillErr error
 	if run.SkillSnapshot != "" {
-		preSkillHash, preSkillErr = e.SkillRegistry().SnapshotHashFor(run.Workspace.Root, run.Workspace.SkillIDs)
+		preSkillHash, preSkillErr = e.runSkillSnapshotHash(run)
 	}
 	// The policy, start and absolute deadline are adopted and persisted in the
 	// same preflight transaction, before any deadline-bound context exists.
@@ -77,7 +77,7 @@ func (e *Engine) admitRun(ctx context.Context, run domexec.Run) (runAdmission, e
 		if run.SkillSnapshot != "" {
 			hash, skillErr := preSkillHash, preSkillErr
 			if hash == "" && skillErr == nil {
-				hash, skillErr = e.SkillRegistry().SnapshotHashFor(run.Workspace.Root, run.Workspace.SkillIDs)
+				hash, skillErr = e.runSkillSnapshotHash(run)
 			}
 			if skillErr != nil || hash != run.SkillSnapshot {
 				return errors.New("shared skill version changed before dispatch; start a new run")

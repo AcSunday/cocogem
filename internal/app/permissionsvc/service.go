@@ -17,6 +17,7 @@ import (
 	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	"github.com/AcSunday/cocogem/internal/skill"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
@@ -76,6 +77,7 @@ type Service struct {
 	store          *store.Store
 	now            func() string
 	defaultRuntime domws.RuntimePolicy
+	Skills         *skill.Registry
 
 	waitMu sync.Mutex
 	signal chan struct{}

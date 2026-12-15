@@ -115,16 +115,16 @@ export function SnapshotDialog({
           {agent.role_description && <p>{agent.role_description}</p>}
         </section>
       ))}
-      {run.skill_versions && (
+      {(run.skill_versions != null || run.skill_ids != null) && (
         <section className={cx("snapshot-member")}>
           <h3>{t("共享协作技能", "Shared collaboration skills")}</h3>
-          {Object.entries(run.skill_versions).map(([id, version]) => (
+          {Object.entries(run.skill_versions ?? {}).map(([id, version]) => (
             <p key={id}>
               {skillLabel(id)} ·{" "}
               <code title={version}>{version.slice(0, 12)}</code>
             </p>
           ))}
-          {!Object.keys(run.skill_versions).length && (
+          {!Object.keys(run.skill_versions ?? {}).length && (
             <p className={cx("muted")}>
               {t(
                 "本次协作未启用共享技能。",

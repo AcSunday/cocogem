@@ -178,7 +178,6 @@ type UpdateWorkspaceInput struct {
 	PRProvider         string
 	PRCustomCommand    string
 	PRDeliveryOverride *domws.PRDeliveryPolicyOverride
-	SkillIDs           []string
 }
 
 // UpdateWorkspace updates a workspace under CAS and seals native sessions if
@@ -231,7 +230,6 @@ func (s *Service) UpdateWorkspace(ctx context.Context, id, ifMatch string, in Up
 		ws.PRProvider = in.PRProvider
 		ws.PRCustomCommand = in.PRCustomCommand
 		ws.PRDeliveryOverride = in.PRDeliveryOverride
-		ws.SkillIDs = in.SkillIDs
 		ws.Revision++
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err

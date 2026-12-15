@@ -17,6 +17,7 @@ import (
 	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 
+	"github.com/AcSunday/cocogem/internal/skill"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tool/registry"
 	toolweb "github.com/AcSunday/cocogem/internal/tool/web"
@@ -223,6 +224,17 @@ func (e *Engine) readSourceForAttempt(ctx context.Context, run domexec.Run, step
 // inputPlanDigest covers canonical inputs only: role/instruction/task, exact
 // references with content digests, and actual model/connection/CLI.
 func inputPlanDigest(tx *store.Tx, step domexec.Step, run domexec.Run, modelName string, connection contract.ConnectionInfo, adapter contract.AdapterInfo, scope *readScope, toolNames []string, sources []domconv.Source) (string, error) {
+	return inputPlanDigestWithSkills(defaultSkillRegistry(), tx, step, run, modelName, connection, adapter, scope, toolNames, sources)
+}
+
+func inputPlanDigestWithSkills(reg *skill.Registry, tx *store.Tx, step domexec.Step, run domexec.Run, modelName string, connection contract.ConnectionInfo, adapter contract.AdapterInfo, scope *readScope, toolNames []string, sources []domconv.Source) (string, error) {
+	return inputPlanDigestWithView(newStepSkillView(reg, run), tx, step, run, modelName, connection, adapter, scope, toolNames, sources)
+}
+
+func inputPlanDigestWithView(view *stepSkillView, tx *store.Tx, step domexec.Step, run domexec.Run, modelName string, connection contract.ConnectionInfo, adapter contract.AdapterInfo, scope *readScope, toolNames []string, sources []domconv.Source) (string, error) {
+	if view == nil {
+		view = newStepSkillView(defaultSkillRegistry(), run)
+	}
 	type plan struct {
 		AgentID       string   `json:"agent_id"`
 		AgentName     string   `json:"agent_name"`
@@ -246,6 +258,7 @@ func inputPlanDigest(tx *store.Tx, step domexec.Step, run domexec.Run, modelName
 		Tools         []string `json:"tools"`
 		NativeTools   []string `json:"native_tools"`
 		Skills        []string `json:"skills"`
+		SkillSnapshot string   `json:"skill_snapshot,omitempty"`
 		Roster        []string `json:"roster"`
 		System        string   `json:"system_identity"`
 		Audience      string   `json:"audience,omitempty"`
@@ -284,9 +297,10 @@ func inputPlanDigest(tx *store.Tx, step domexec.Step, run domexec.Run, modelName
 		}
 		value.Refs = append(value.Refs, "task:"+run.TaskID+":"+fmt.Sprint(run.TaskRevision)+":"+run.InputDigest, "context:"+manifest.ID+":"+manifest.ScopeDigest+":"+manifest.RenderedDigest)
 	}
-	for _, id := range enabledSkills(run) {
+	for _, id := range view.enabledIDs() {
 		value.Skills = append(value.Skills, id+"@"+run.SkillVersions[id])
 	}
+	value.SkillSnapshot = modernSkillSnapshot(run)
 	roster := slices.Clone(run.Agents)
 	slices.SortFunc(roster, func(a, b domws.Agent) int { return strings.Compare(a.ID, b.ID) })
 	for _, a := range roster {
@@ -357,7 +371,7 @@ func (e *Engine) planDigestFor(tx *store.Tx, run domexec.Run, step domexec.Step,
 	if err != nil {
 		return "", err
 	}
-	return inputPlanDigest(tx, step, run, member.Model, connection, adapter, scope, e.allowedTools(run, member, step), sources)
+	return inputPlanDigestWithSkills(e.SkillRegistry(), tx, step, run, member.Model, connection, adapter, scope, e.allowedTools(run, member, step), sources)
 }
 
 func checkpointDigest(tx *store.Tx, runID, threadID, stepID string, sourceIDs []string, draft *domconv.Artifact) (string, error) {

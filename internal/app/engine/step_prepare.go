@@ -42,6 +42,10 @@ type stepPreparation struct {
 	retiredSession string
 	adapter        contract.AdapterInfo
 	connection     contract.ConnectionInfo
+	// skillView freezes the single disk scan + verified skill list used across
+	// plan digest, session preparation, prompt catalogue, and tool mounting for
+	// this attempt.
+	skillView *stepSkillView
 	// verifyDir is the independent reviewer sandbox derived before dispatch. It
 	// is destroyed after settlement and the author candidate must be unchanged.
 	verifyDir *domexec.WorkspaceExecution
@@ -200,6 +204,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 	var stepDeadline time.Time
 	var previousDraft *domconv.Artifact
 	var retiredSession string
+	skillView := e.stepSkillView(run)
 	err := e.Store.Write(ctx, func(tx *store.Tx) error {
 		current, err := tx.Run(run.ID)
 		if err != nil {
@@ -347,7 +352,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		if err != nil {
 			return err
 		}
-		attempt.InputPlanDigest, err = inputPlanDigest(tx, step, run, a.Model, connection, adapter, scope, allowed, stepSources)
+		attempt.InputPlanDigest, err = inputPlanDigestWithView(skillView, tx, step, run, a.Model, connection, adapter, scope, allowed, stepSources)
 		if err != nil {
 			return err
 		}
@@ -380,7 +385,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		}
 		session, err := prepareExecutionSession(tx, sessionInput{
 			run: run, step: step, member: a, adapter: adapter, connection: connection,
-			attempt: attempt, scope: scope, sources: stepSources,
+			attempt: attempt, scope: scope, sources: stepSources, skills: e.SkillRegistry(), skillView: skillView,
 		})
 		if err != nil {
 			return err
@@ -470,6 +475,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		retiredSession: retiredSession,
 		adapter:        adapter,
 		connection:     connection,
+		skillView:      skillView,
 		verifyDir:      verifyDir,
 		workRoot:       workRoot,
 	}

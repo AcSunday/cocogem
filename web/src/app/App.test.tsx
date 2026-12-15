@@ -806,7 +806,7 @@ it("keeps the conversation content when the same sidebar conversation is clicked
   expect(location.pathname).toBe("/w/ws/t/repeat");
 });
 
-it("sends workspace skill selections to the API when editing", async () => {
+it("edits workspace without skill_ids and manages global shared skills in Settings -> Skills", async () => {
   history.replaceState({}, "", "/w/ws");
   const workspace = {
     id: "ws",
@@ -816,6 +816,13 @@ it("sends workspace skill selections to the API when editing", async () => {
     skill_ids: ["task-handoff"],
     revision: 2,
     created_at: "",
+  };
+  let currentSettings = {
+    revision: 1,
+    default_coordinator_id: "",
+    execution_mode: "workspace_autonomous",
+    permission_epoch: 1,
+    skill_ids: null as string[] | null,
   };
   const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
     if (path === "/api/v1/system")
@@ -830,6 +837,17 @@ it("sends workspace skill selections to the API when editing", async () => {
           },
         ],
       });
+    if (path === "/api/v1/settings" && (!options?.method || options.method === "GET"))
+      return Response.json(currentSettings);
+    if (path === "/api/v1/settings" && options?.method === "PATCH") {
+      const patch = JSON.parse(String(options.body));
+      currentSettings = {
+        ...currentSettings,
+        ...patch,
+        revision: currentSettings.revision + 1,
+      };
+      return Response.json(currentSettings);
+    }
     if (path === "/api/v1/workspaces")
       return Response.json({ items: [workspace] });
     if (path === "/api/v1/workspaces/ws" && options?.method === "PATCH")
@@ -843,7 +861,7 @@ it("sends workspace skill selections to the API when editing", async () => {
   render(<App />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "编辑工作空间" }));
-  await user.click(screen.getByRole("checkbox", { name: /任务交接/ }));
+  expect(screen.queryByText("共享协作技能")).toBeNull();
   await user.click(screen.getByRole("button", { name: "保存工作空间" }));
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
@@ -856,9 +874,23 @@ it("sends workspace skill selections to the API when editing", async () => {
         name: "技能空间",
         description: "",
         root: "",
-        skill_ids: [],
       }),
     }),
+  );
+
+  // Manage shared skills globally in Settings -> 技能.
+  await user.click(screen.getByRole("button", { name: "设置" }));
+  await user.click(screen.getByRole("tab", { name: "技能" }));
+  await user.click(screen.getByRole("switch", { name: "任务交接" }));
+  await user.click(screen.getByRole("button", { name: "保存" }));
+  await waitFor(() =>
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/v1/settings",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ skill_ids: [] }),
+      }),
+    ),
   );
 });
 

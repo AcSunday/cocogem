@@ -1863,7 +1863,8 @@ function WorkspaceApp({
         view={view}
         settings={settings}
         setSettings={setSettings}
-        saveSettings={(value) => patchSettings(value)}
+        saveSettings={(value, options) => patchSettings(value, options)}
+        refreshSettings={refreshSettings}
         executionMode={mode}
         onExecutionModeChange={changeExecutionMode}
         permissionLoading={globalSettings.loading}

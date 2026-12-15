@@ -7,6 +7,7 @@ import (
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/session"
+	"github.com/AcSunday/cocogem/internal/skill"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
@@ -19,9 +20,15 @@ type sessionInput struct {
 	attempt    domexec.Attempt
 	scope      *readScope
 	sources    []domconv.Source
+	skills     *skill.Registry
+	skillView  *stepSkillView
 }
 
 func prepareExecutionSession(tx *store.Tx, in sessionInput) (domexec.ExecutionSession, error) {
+	view := in.skillView
+	if view == nil {
+		view = newStepSkillView(in.skills, in.run)
+	}
 	return session.Prepare(tx, session.PrepareInput{
 		Run:    in.run,
 		Step:   in.step,
@@ -40,7 +47,8 @@ func prepareExecutionSession(tx *store.Tx, in sessionInput) (domexec.ExecutionSe
 		Attempt:           in.attempt,
 		Scope:             in.scope,
 		Sources:           in.sources,
-		EnabledSkills:     enabledSkills(in.run),
+		EnabledSkills:     view.enabledIDs(),
+		SkillSnapshot:     modernSkillSnapshot(in.run),
 		IndependentReview: isIndependentReview(in.step),
 	})
 }

@@ -32,7 +32,6 @@ test("the mobile drawer shows a tappable new-conversation + control", async ({ p
         name: "移动侧栏验收",
         description: "",
         root: directories.items[0].path,
-        skill_ids: [],
       },
     })
   ).json();

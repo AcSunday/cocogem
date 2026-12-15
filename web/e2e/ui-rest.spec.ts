@@ -87,7 +87,6 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
     name: "UI 剩余验收",
     description: "",
     root: directories.items[0].path,
-    skill_ids: [],
   });
   const members = await api(
     page,
@@ -564,7 +563,6 @@ test("streams staged assistant text while the run is active", async ({
     name: "UI 流式验收",
     description: "",
     root: directories.items[0].path,
-    skill_ids: [],
   });
   const members = await api(
     page,

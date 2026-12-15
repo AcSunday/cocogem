@@ -2131,8 +2131,9 @@ export interface components {
         explanation: string;
         targets: string[] | null;
       };
+      skill_ids: string[] | null;
       skill_snapshot?: string;
-      skill_versions?: {
+      skill_versions: {
         [key: string]: string;
       } | null;
       started_at?: string;
@@ -2412,8 +2413,9 @@ export interface components {
           explanation: string;
           targets: string[] | null;
         };
+        skill_ids: string[] | null;
         skill_snapshot?: string;
-        skill_versions?: {
+        skill_versions: {
           [key: string]: string;
         } | null;
         started_at?: string;
@@ -2541,6 +2543,7 @@ export interface components {
         step_timeout_seconds: number;
         transient_retry_limit: number;
       };
+      skill_ids: string[] | null;
     };
     SettingsInput: {
       auto_apply_on_accept?: boolean | null;
@@ -2577,6 +2580,7 @@ export interface components {
         step_timeout_seconds: number;
         transient_retry_limit: number;
       } | null;
+      skill_ids?: (string[] | null) | null;
     };
     SettingsPatch: {
       auto_apply_on_accept?: boolean | null;
@@ -2612,6 +2616,7 @@ export interface components {
         step_timeout_seconds: number;
         transient_retry_limit: number;
       } | null;
+      skill_ids?: (string[] | null) | null;
     };
     Source: {
       audience?: string;
@@ -3389,8 +3394,9 @@ export interface components {
               explanation: string;
               targets: string[] | null;
             };
+            skill_ids: string[] | null;
             skill_snapshot?: string;
-            skill_versions?: {
+            skill_versions: {
               [key: string]: string;
             } | null;
             started_at?: string;
@@ -4107,8 +4113,9 @@ export interface components {
           explanation: string;
           targets: string[] | null;
         };
+        skill_ids: string[] | null;
         skill_snapshot?: string;
-        skill_versions?: {
+        skill_versions: {
           [key: string]: string;
         } | null;
         started_at?: string;
@@ -4639,7 +4646,6 @@ export interface components {
       pr_provider?: string;
       repo_url?: string;
       root?: string;
-      skill_ids?: string[] | null;
     };
     WorkspaceList: {
       items: components["schemas"]["Workspace"][] | null;

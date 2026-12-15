@@ -18,12 +18,35 @@ import conversation from "../../styles/conversation.module.css";
 import panels from "../../styles/panels.module.css";
 import members from "../../styles/member-editor.module.css";
 import settings from "../../styles/settings.module.css";
-import { errorText, skillLabel } from "../../lib/presentation";
+import { errorText } from "../../lib/presentation";
 import { Modal } from "../../components/ui/Modal";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { ToggleSwitch } from "../../components/ui/ToggleSwitch";
 
 const cx = scoped(base, controls, layout, conversation, panels, members, settings);
+
+export type WorkspaceFormValue = Omit<Workspace, "skill_ids">;
+
+function toFormValue(current?: Workspace): WorkspaceFormValue {
+  if (!current) {
+    return {
+      id: "",
+      name: "",
+      description: "",
+      root: "",
+      revision: 1,
+      created_at: "",
+      repo_url: "",
+      base_branch: "",
+      pr_provider: "",
+      pr_custom_command: "",
+      pr_delivery_override: null,
+    };
+  }
+  const { skill_ids: _legacySkillIDs, ...editable } = current;
+  void _legacySkillIDs;
+  return editable;
+}
 
 export function WorkspaceForm({
   current,
@@ -37,26 +60,13 @@ export function WorkspaceForm({
   system: System;
   globalPRPolicy?: PRDeliveryPolicy | null;
   close: () => void;
-  save: (value: Workspace) => Promise<void>;
+  save: (value: WorkspaceFormValue) => Promise<void>;
   onDelete?: () => void;
 }) {
   useLanguage();
   const inheritedPR = normalizePRDeliveryPolicy(globalPRPolicy);
-  const [value, setValue] = useState<Workspace>(
-    current ?? {
-      id: "",
-      name: "",
-      description: "",
-      root: "",
-      revision: 1,
-      created_at: "",
-      skill_ids: null,
-      repo_url: "",
-      base_branch: "",
-      pr_provider: "",
-      pr_custom_command: "",
-      pr_delivery_override: null,
-    },
+  const [value, setValue] = useState<WorkspaceFormValue>(() =>
+    toFormValue(current),
   );
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -74,8 +84,6 @@ export function WorkspaceForm({
   const probeSeq = useRef(0);
   const lastProbedRoot = useRef(current?.root ?? "");
   const rootHelpID = useId();
-  const skills = system.skills ?? [];
-  const enabledSkills = value.skill_ids ?? skills.map((skill) => skill.id);
   const hasRoot = Boolean(value.root.trim());
   const hasRepoURL = Boolean((value.repo_url ?? "").trim());
   const hasPROverride = value.pr_delivery_override != null;
@@ -186,7 +194,7 @@ export function WorkspaceForm({
     }));
   };
 
-  const normalizedForSave = (): Workspace => {
+  const normalizedForSave = (): WorkspaceFormValue => {
     const rootTrimmed = value.root.trim();
     const repoTrimmed = (value.repo_url ?? "").trim();
     if (!rootTrimmed || !repoTrimmed) {
@@ -600,31 +608,6 @@ export function WorkspaceForm({
                 )}
               </div>
             )}
-          </fieldset>
-        )}
-        {!!skills.length && (
-          <fieldset className={cx("workspace-skills")}>
-            <legend>{t("共享协作技能", "Shared collaboration skills")}</legend>
-            {skills.map((skill) => (
-              <label className={cx("check-label")} key={skill.id}>
-                <input
-                  type="checkbox"
-                  checked={enabledSkills.includes(skill.id)}
-                  onChange={(event) =>
-                    setValue({
-                      ...value,
-                      skill_ids: event.target.checked
-                        ? [...enabledSkills, skill.id]
-                        : enabledSkills.filter((id) => id !== skill.id),
-                    })
-                  }
-                />
-                <span>
-                  {skillLabel(skill.id)}
-                  <small>{skill.description}</small>
-                </span>
-              </label>
-            ))}
           </fieldset>
         )}
       </form>

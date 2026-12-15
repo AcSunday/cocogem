@@ -45,48 +45,59 @@ it("saves a workspace without an extra data-sharing confirmation", async () => {
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 });
 
-it("defaults to the shared skills and saves an explicit empty selection", async () => {
+it("omits shared skill controls and never sends skill_ids on create or edit", async () => {
   const save = vi.fn().mockResolvedValue(undefined);
-  render(
+  const systemWithSkills: System = {
+    ...system,
+    skills: [
+      {
+        id: "task-handoff",
+        name: "task-handoff",
+        description: "选择符合条件的成员并交接任务。",
+        version: "version-one",
+      },
+      {
+        id: "independent-review",
+        name: "independent-review",
+        description: "由非作者独立复核证据。",
+        version: "version-two",
+      },
+    ],
+  };
+  const { rerender } = render(
+    <WorkspaceForm system={systemWithSkills} close={() => {}} save={save} />,
+  );
+  const user = userEvent.setup();
+  expect(screen.queryByText("共享协作技能")).toBeNull();
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  await user.type(screen.getByLabelText("名称"), "全局技能空间");
+  await user.click(screen.getByRole("button", { name: "保存工作空间" }));
+  expect(save).toHaveBeenCalledOnce();
+  expect(save.mock.calls[0][0]).not.toHaveProperty("skill_ids");
+
+  save.mockClear();
+  rerender(
     <WorkspaceForm
-      system={{
-        ...system,
-        skills: [
-          {
-            id: "task-handoff",
-            name: "task-handoff",
-            description: "选择符合条件的成员并交接任务。",
-            version: "version-one",
-          },
-          {
-            id: "independent-review",
-            name: "independent-review",
-            description: "由非作者独立复核证据。",
-            version: "version-two",
-          },
-        ],
+      key="edit"
+      current={{
+        id: "workspace",
+        name: "旧空间",
+        description: "",
+        root: "",
+        revision: 2,
+        created_at: "",
+        skill_ids: ["task-handoff"],
       }}
+      system={systemWithSkills}
       close={() => {}}
       save={save}
     />,
   );
-  const user = userEvent.setup();
-  await user.type(screen.getByLabelText("名称"), "技能配置");
-  const handoff = screen.getByRole("checkbox", { name: /任务交接/ });
-  const review = screen.getByRole("checkbox", { name: /独立复核/ });
-  expect(handoff).toBeChecked();
-  expect(review).toBeChecked();
-  await user.click(handoff);
-  await user.click(review);
+  expect(screen.queryByText("共享协作技能")).toBeNull();
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "保存工作空间" }));
-  expect(save).toHaveBeenLastCalledWith(
-    expect.objectContaining({ skill_ids: [] }),
-  );
-  await user.click(review);
-  await user.click(screen.getByRole("button", { name: "保存工作空间" }));
-  expect(save).toHaveBeenLastCalledWith(
-    expect.objectContaining({ skill_ids: ["independent-review"] }),
-  );
+  expect(save).toHaveBeenCalledOnce();
+  expect(save.mock.calls[0][0]).not.toHaveProperty("skill_ids");
 });
 
 it("keeps workspace details without any permission or budget editor", async () => {
@@ -122,39 +133,6 @@ it("keeps workspace details without any permission or budget editor", async () =
   expect(screen.getByLabelText("名称")).toHaveValue("权限项目");
   expect(screen.getByLabelText("说明")).toBeVisible();
   expect(screen.getByRole("button", { name: "保存工作空间" })).toBeEnabled();
-});
-
-it("preserves a saved disabled skill selection when editing workspace details", async () => {
-  const save = vi.fn().mockResolvedValue(undefined);
-  render(
-    <WorkspaceForm
-      current={{
-        id: "workspace",
-        name: "禁用技能",
-        description: "",
-        root: "",
-        revision: 1,
-        created_at: "",
-        skill_ids: [],
-      }}
-      system={{
-        ...system,
-        skills: [
-          {
-            id: "task-handoff",
-            name: "task-handoff",
-            description: "按任务交接",
-            version: "version-one",
-          },
-        ],
-      }}
-      close={() => {}}
-      save={save}
-    />,
-  );
-  expect(screen.getByRole("checkbox", { name: /任务交接/ })).not.toBeChecked();
-  await userEvent.click(screen.getByRole("button", { name: "保存工作空间" }));
-  expect(save).toHaveBeenCalledWith(expect.objectContaining({ skill_ids: [] }));
 });
 
 it("accepts a local directory path even when no startup directories are configured", async () => {

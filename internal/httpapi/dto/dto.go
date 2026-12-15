@@ -169,6 +169,7 @@ type RetryInput struct {
 }
 
 // WorkspaceInput contains only user-editable fields.
+// skill_ids is intentionally absent: shared-skill control is global in Settings.
 type WorkspaceInput struct {
 	Name               string                    `json:"name"`
 	Description        string                    `json:"description"`
@@ -178,7 +179,6 @@ type WorkspaceInput struct {
 	PRProvider         string                    `json:"pr_provider,omitempty"`
 	PRCustomCommand    string                    `json:"pr_custom_command,omitempty"`
 	PRDeliveryOverride *PRDeliveryPolicyOverride `json:"pr_delivery_override,omitempty"`
-	SkillIDs           []string                  `json:"skill_ids"`
 }
 
 // TaskPRPushInput optionally supplies inline draft edits while pushing a task's branch.
@@ -189,6 +189,8 @@ type TaskPRPushInput struct {
 }
 
 // SettingsInput is the field-merge body of PATCH /api/v1/settings.
+// An omitted or explicit null skill_ids preserves the stored selection; []
+// disables all built-in skills; submitting every built-in ID normalizes to null.
 type SettingsInput struct {
 	DefaultCoordinatorID *string           `json:"default_coordinator_id,omitempty"`
 	RetentionDays        *int              `json:"retention_days,omitempty"`
@@ -199,6 +201,7 @@ type SettingsInput struct {
 	AutoApplyOnAccept    *bool             `json:"auto_apply_on_accept,omitempty"`
 	AutoCommitOnAccept   *bool             `json:"auto_commit_on_accept,omitempty"`
 	PRDeliveryPolicy     *PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
+	SkillIDs             *[]string         `json:"skill_ids,omitempty"`
 }
 
 // ThreadUpdate edits the supplied fields; omitted settings keep their stored values.

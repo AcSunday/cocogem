@@ -101,6 +101,9 @@ func New(config Config, db *store.Store, eng *engine.Engine) (*Server, error) {
 	if permSvc == nil {
 		permSvc = permissionsvc.NewWithDefaults(db, defaultRuntime)
 	}
+	if permSvc.Skills == nil {
+		permSvc.Skills = skillReg
+	}
 	if eng != nil && eng.Permissions == nil {
 		eng.Permissions = permSvc
 	}

@@ -132,16 +132,24 @@ func ValidateStructuredDelivery(d StructuredDelivery) error {
 
 // Run snapshots one bounded execution and owns its single terminal status.
 type Run struct {
-	ID                       string                 `json:"id"`
-	WorkspaceID              string                 `json:"workspace_id"`
-	ThreadID                 string                 `json:"thread_id"`
-	Input                    RunInput               `json:"input"`
-	Routing                  Routing                `json:"routing"`
-	RetryOfStepID            string                 `json:"retry_of_step_id,omitempty"`
-	Method                   string                 `json:"method,omitempty"`
-	Agents                   []workspace.Agent      `json:"agents"`
-	CoordinatorID            string                 `json:"coordinator_id,omitempty"`
-	SkillVersions            map[string]string      `json:"skill_versions,omitempty"`
+	ID            string            `json:"id"`
+	WorkspaceID   string            `json:"workspace_id"`
+	ThreadID      string            `json:"thread_id"`
+	Input         RunInput          `json:"input"`
+	Routing       Routing           `json:"routing"`
+	RetryOfStepID string            `json:"retry_of_step_id,omitempty"`
+	Method        string            `json:"method,omitempty"`
+	Agents        []workspace.Agent `json:"agents"`
+	CoordinatorID string            `json:"coordinator_id,omitempty"`
+	// SkillIDs is the resolved built-in selection frozen at admission. nil
+	// means this Run predates the global Skills setting and falls back to the
+	// workspace snapshot it carries. Must NOT carry omitempty so [] survives
+	// SQLite round-trips without looking like a legacy nil Run.
+	SkillIDs []string `json:"skill_ids"`
+	// SkillVersions freezes the exact id -> version map admitted for this Run.
+	// Must NOT carry omitempty so an empty map {} (all skills disabled) survives
+	// SQLite and JSON round-trips instead of decoding back as nil.
+	SkillVersions            map[string]string      `json:"skill_versions"`
 	SkillSnapshot            string                 `json:"skill_snapshot,omitempty"`
 	Workspace                workspace.Workspace    `json:"workspace"`
 	ExecutionPolicy          *ExecutionPolicy       `json:"execution_policy,omitempty"`
@@ -188,6 +196,16 @@ type Run struct {
 	FinishedAt               string                 `json:"finished_at"`
 	Delivery                 *conversation.Delivery `json:"delivery,omitempty"`
 	StructuredDelivery       *StructuredDelivery    `json:"structured_delivery,omitempty"`
+}
+
+// EffectiveSkillIDs returns the built-in skill selection this Run must re-hash
+// with. Modern Runs materialize SkillIDs at admission (non-nil); legacy Runs
+// without SkillIDs fall back to their frozen Workspace snapshot.
+func (r Run) EffectiveSkillIDs() []string {
+	if r.SkillIDs != nil {
+		return r.SkillIDs
+	}
+	return r.Workspace.SkillIDs
 }
 
 // ProjectRoot is the candidate execution tree when one was prepared; source

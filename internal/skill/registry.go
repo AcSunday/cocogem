@@ -64,6 +64,7 @@ type Registry struct {
 	infos           []Info
 	resources       map[string]map[string]string
 	sharedResources map[string]string
+	sharedDigest    string
 	userDir         string
 }
 
@@ -126,6 +127,9 @@ func New(builtinFS fs.FS, opts ...Option) (*Registry, error) {
 		return nil, fmt.Errorf("read shared references: %w", err)
 	}
 	sharedDigest := fmt.Sprintf("%x", sharedHash.Sum(nil))
+	if len(reg.sharedResources) > 0 {
+		reg.sharedDigest = sharedDigest
+	}
 
 	entries, err := fs.ReadDir(builtinFS, ".")
 	if err != nil {
@@ -219,14 +223,53 @@ func (r *Registry) Read(id, resource string) (string, error) {
 	return content, nil
 }
 
+// Resolve canonicalizes a global shared-skill selection against the built-in
+// library for write paths. nil means "every built-in" and returns all built-in
+// IDs in catalogue order. Unknown IDs, project/user IDs, and the "_shared"
+// pseudoskill are rejected.
+func (r *Registry) Resolve(selection []string) ([]string, error) {
+	if selection == nil {
+		out := make([]string, 0, len(r.infos))
+		for _, info := range r.infos {
+			out = append(out, info.ID)
+		}
+		return out, nil
+	}
+	for _, id := range selection {
+		if _, ok := r.resources[id]; !ok {
+			return nil, fmt.Errorf("unknown skill %q", id)
+		}
+	}
+	out := []string{}
+	for _, info := range r.infos {
+		if slices.Contains(selection, info.ID) {
+			out = append(out, info.ID)
+		}
+	}
+	return out, nil
+}
+
+// ResolveTolerant canonicalizes a persisted built-in skill selection for read
+// paths (such as Run admission). Unknown or removed IDs and "_shared" are
+// ignored so a library change never blocks new or in-flight Runs. The returned
+// slice is always non-nil in catalogue order.
+func (r *Registry) ResolveTolerant(selection []string) []string {
+	infos := r.selectInfos(selection)
+	out := make([]string, 0, len(infos))
+	for _, info := range infos {
+		out = append(out, info.ID)
+	}
+	return out
+}
+
 // Catalogue returns the bootstrap and enabled built-in metadata without bodies.
 func (r *Registry) Catalogue(enabledIDs []string) (string, error) {
-	return r.catalogue(enabledIDs, nil)
+	return r.catalogueInfos(r.selectInfos(enabledIDs), nil), nil
 }
 
 // SnapshotHash identifies the bootstrap and exact enabled built-in skill versions.
 func (r *Registry) SnapshotHash(enabledIDs []string) (string, error) {
-	return r.snapshotHash(enabledIDs, nil)
+	return r.snapshotHashInfos(r.selectInfos(enabledIDs), nil, true), nil
 }
 
 // Snapshot discovers and freezes the merged Built-in < User < Project skills
@@ -263,6 +306,13 @@ func (r *Registry) SnapshotHashFor(root string, enabledIDs []string) (string, er
 	return r.Snapshot(root).SnapshotHash(enabledIDs)
 }
 
+// LegacySnapshotHashFor computes the pre-global-settings allowlist hash for a
+// historical Run (Run.SkillIDs == nil) where non-nil selection filtered both
+// built-in and user/project skills.
+func (r *Registry) LegacySnapshotHashFor(root string, selection []string) string {
+	return r.Snapshot(root).LegacySnapshotHash(selection)
+}
+
 // List returns the frozen skill index (built-in plus discovered user/project).
 func (s *Snapshot) List() []Info {
 	combined := slices.Clone(s.reg.infos)
@@ -284,67 +334,95 @@ func (s *Snapshot) Read(id, resource string) (string, error) {
 	return content, nil
 }
 
-// Catalogue renders the frozen skill index for enabledIDs.
-func (s *Snapshot) Catalogue(enabledIDs []string) (string, error) {
-	builtinEnabled, selectedExtra, err := s.partitionEnabled(enabledIDs)
-	if err != nil {
-		return "", err
-	}
-	return s.reg.catalogue(builtinEnabled, selectedExtra)
+// Enabled returns the exact skills a Run sees: built-in skills admitted by
+// selection plus every discovered user/project skill. selection==nil means
+// every built-in. Unknown IDs in selection are ignored on read paths.
+func (s *Snapshot) Enabled(selection []string) ([]Info, error) {
+	builtin, extra := s.partition(selection)
+	return append(builtin, extra...), nil
 }
 
-// SnapshotHash computes the content hash for enabledIDs in this frozen snapshot.
-func (s *Snapshot) SnapshotHash(enabledIDs []string) (string, error) {
-	builtinEnabled, selectedExtra, err := s.partitionEnabled(enabledIDs)
-	if err != nil {
-		return "", err
-	}
-	return s.reg.snapshotHash(builtinEnabled, selectedExtra)
+// Catalogue renders the frozen skill index for selection.
+func (s *Snapshot) Catalogue(selection []string) (string, error) {
+	builtin, extra := s.partition(selection)
+	return s.reg.catalogueInfos(builtin, extra), nil
 }
 
-func (s *Snapshot) partitionEnabled(enabledIDs []string) ([]string, []Info, error) {
-	if enabledIDs == nil {
-		return nil, s.extra, nil
-	}
-	builtinEnabled := []string{}
-	for _, id := range enabledIDs {
-		if _, builtin := s.reg.resources[id]; builtin {
-			builtinEnabled = append(builtinEnabled, id)
-		} else if !slices.ContainsFunc(s.extra, func(candidate Info) bool { return candidate.ID == id }) {
-			return nil, nil, fmt.Errorf("unknown skill %q", id)
+// CatalogueInfos renders the bootstrap and metadata for an exact pre-verified
+// list of skill Infos (split by info.Project into built-in vs extra skills).
+// Runtime prompt generation uses this so the prompt catalogue never diverges
+// from the Run's frozen version-verified enabled set.
+func (s *Snapshot) CatalogueInfos(infos []Info) string {
+	var builtin, extra []Info
+	for _, info := range infos {
+		if info.Project {
+			extra = append(extra, info)
+		} else {
+			builtin = append(builtin, info)
 		}
 	}
-	selectedExtra := []Info{}
+	return s.reg.catalogueInfos(builtin, extra)
+}
+
+// SnapshotHash computes the content hash for selection in this frozen snapshot.
+func (s *Snapshot) SnapshotHash(selection []string) (string, error) {
+	builtin, extra := s.partition(selection)
+	return s.reg.snapshotHashInfos(builtin, extra, true), nil
+}
+
+// LegacyEnabled returns the skills admitted under pre-global-settings legacy
+// allowlist semantics (for historical Runs with Run.SkillIDs == nil): nil
+// enables every built-in and extra skill; a non-nil list enables only
+// explicitly listed built-in and extra IDs (unknown IDs are ignored on read).
+func (s *Snapshot) LegacyEnabled(selection []string) []Info {
+	builtin, extra := s.partitionLegacy(selection)
+	return append(builtin, extra...)
+}
+
+// LegacySnapshotHash computes the content hash using pre-global-settings legacy
+// allowlist semantics for historical Runs (Run.SkillIDs == nil).
+func (s *Snapshot) LegacySnapshotHash(selection []string) string {
+	builtin, extra := s.partitionLegacy(selection)
+	return s.reg.snapshotHashInfos(builtin, extra, false)
+}
+
+// partition filters only the built-in library according to selection; discovered
+// user and project skills (s.extra) are always available and never shadow
+// built-ins. Enabled, Catalogue, and SnapshotHash all share this single source.
+func (s *Snapshot) partition(selection []string) ([]Info, []Info) {
+	return s.reg.selectInfos(selection), slices.Clone(s.extra)
+}
+
+func (s *Snapshot) partitionLegacy(selection []string) ([]Info, []Info) {
+	if selection == nil {
+		return slices.Clone(s.reg.infos), slices.Clone(s.extra)
+	}
+	builtin := s.reg.selectInfos(selection)
+	extra := []Info{}
 	for _, info := range s.extra {
-		if slices.Contains(enabledIDs, info.ID) {
-			selectedExtra = append(selectedExtra, info)
+		if slices.Contains(selection, info.ID) {
+			extra = append(extra, info)
 		}
 	}
-	return builtinEnabled, selectedExtra, nil
+	return builtin, extra
 }
 
-func (r *Registry) selectInfos(enabledIDs []string) ([]Info, error) {
-	if enabledIDs == nil {
-		return r.infos, nil
-	}
-	for _, id := range enabledIDs {
-		if _, ok := r.resources[id]; !ok {
-			return nil, fmt.Errorf("unknown skill %q", id)
-		}
+func (r *Registry) selectInfos(selection []string) []Info {
+	if selection == nil {
+		return slices.Clone(r.infos)
 	}
 	selected := []Info{}
 	for _, info := range r.infos {
-		if slices.Contains(enabledIDs, info.ID) {
+		if slices.Contains(selection, info.ID) {
 			selected = append(selected, info)
 		}
 	}
-	return selected, nil
+	return selected
 }
 
-func (r *Registry) catalogue(enabledIDs []string, extra []Info) (string, error) {
-	infos, err := r.selectInfos(enabledIDs)
-	if err != nil || len(infos) == 0 && len(extra) == 0 {
-		return "", err
+func (r *Registry) catalogueInfos(infos, extra []Info) string {
+	if len(infos) == 0 && len(extra) == 0 {
+		return ""
 	}
 	var out strings.Builder
 	out.WriteString(r.bootstrap)
@@ -359,14 +437,10 @@ func (r *Registry) catalogue(enabledIDs []string, extra []Info) (string, error) 
 		out.WriteString("\n## 共享参考\n\n")
 		out.WriteString("跨技能方法通过 `read_skill` 读取 `skill_id=\"" + SharedSkillID + "\"`，例如 `references/claim-grounding.md`。\n")
 	}
-	return out.String(), nil
+	return out.String()
 }
 
-func (r *Registry) snapshotHash(enabledIDs []string, extra []Info) (string, error) {
-	infos, err := r.selectInfos(enabledIDs)
-	if err != nil {
-		return "", err
-	}
+func (r *Registry) snapshotHashInfos(infos, extra []Info, includeSharedWhenExtraOnly bool) string {
 	hash := sha256.New()
 	if len(infos) > 0 || len(extra) > 0 {
 		fmt.Fprintf(hash, "%s\x00", r.bootstrap)
@@ -377,7 +451,13 @@ func (r *Registry) snapshotHash(enabledIDs []string, extra []Info) (string, erro
 	for _, info := range extra {
 		fmt.Fprintf(hash, "project:%s\x00%s\x00", info.ID, info.Version)
 	}
-	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+	// Built-in skill versions already fold r.sharedDigest; when all built-ins
+	// are disabled but extra (project/user) skills remain enabled, "_shared" is
+	// still readable so modern snapshots include its digest explicitly.
+	if includeSharedWhenExtraOnly && len(infos) == 0 && len(extra) > 0 && r.sharedDigest != "" {
+		fmt.Fprintf(hash, "%s\x00%s\x00", SharedSkillID, r.sharedDigest)
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil))
 }
 
 func (r *Registry) discoverMerged(root string) ([]Info, map[string]string) {

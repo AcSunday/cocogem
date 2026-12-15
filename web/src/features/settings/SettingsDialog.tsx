@@ -21,8 +21,12 @@ const cx = scoped(base, controls, layout, conversation, panels, settings);
 import { type Language, t, useLanguage } from "../../lib/i18n";
 import { MembersSettings } from "../members/MembersSettings";
 import { PermissionSettings } from "../permissions/PermissionSettings";
-import type { ExecutionMode } from "./useGlobalSettings";
+import type {
+  ExecutionMode,
+  PatchSettingsOptions,
+} from "./useGlobalSettings";
 import { CollaborationSettings } from "./CollaborationSettingsTab";
+import { SkillsSettings } from "./SkillsSettingsTab";
 import { ServiceSettings } from "./ServiceSettingsTab";
 import { TrashSettings } from "./TrashSettingsTab";
 import { AppearanceSelect, type Appearance } from "../../components/ui/AppearanceSelect";
@@ -36,6 +40,7 @@ export type SettingsTab =
   | "appearance"
   | "members"
   | "collaboration"
+  | "skills"
   | "permission"
   | "service"
   | "trash";
@@ -47,6 +52,7 @@ export function SettingsDialog({
   lock,
   settings,
   saveSettings,
+  refreshSettings,
   agents = [],
   saveAgent,
   deleteAgent,
@@ -66,7 +72,11 @@ export function SettingsDialog({
   close: () => void;
   lock: () => Promise<void>;
   settings?: Settings;
-  saveSettings?: (value: SettingsInput) => Promise<Settings>;
+  saveSettings?: (
+    value: SettingsInput,
+    options?: PatchSettingsOptions,
+  ) => Promise<Settings>;
+  refreshSettings?: () => Promise<Settings | undefined>;
   agents?: Agent[];
   saveAgent?: (value: Agent) => Promise<Agent>;
   deleteAgent?: (value: Agent) => Promise<void>;
@@ -87,8 +97,10 @@ export function SettingsDialog({
   if (saveAgent) tabs.push(["members", t("成员", "Members"), "users"]);
   if (executionMode && onExecutionModeChange)
     tabs.push(["permission", t("权限", "Permissions"), "tools"]);
-  if (settings && saveSettings)
+  if (settings && saveSettings) {
     tabs.push(["collaboration", t("协作", "Collaboration"), "layers"]);
+    tabs.push(["skills", t("技能", "Skills"), "zap"]);
+  }
   if (appearance && onAppearance)
     tabs.push(["appearance", t("外观", "Appearance"), "appearance"]);
   tabs.push(["service", t("服务", "Service"), "settings"]);
@@ -217,6 +229,14 @@ export function SettingsDialog({
                     save={saveSettings}
                   />
                 )}
+              {tab === key && key === "skills" && settings && saveSettings && (
+                <SkillsSettings
+                  system={system}
+                  settings={settings}
+                  save={saveSettings}
+                  refresh={refreshSettings}
+                />
+              )}
               {tab === key && key === "service" && (
                 <ServiceSettings
                   system={system}

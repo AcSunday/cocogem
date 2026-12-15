@@ -143,6 +143,13 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
       version: "skill-version-two",
     },
   ];
+  let globalSettings = {
+    revision: 1,
+    default_coordinator_id: "",
+    execution_mode: "workspace_autonomous",
+    permission_epoch: 1,
+    skill_ids: null as string[] | null,
+  };
   let cancellations = 0;
   // These fixtures exercise the browser contract, not real CLI execution.
   await page.route("**/api/v1/**", async (route) => {
@@ -161,7 +168,24 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
         search_status: "not_configured",
         skills,
       };
-    else if (path === "/api/v1/workspaces") body = { items: [workspace] };
+    else if (path === "/api/v1/settings" && request.method() === "GET") {
+      body = globalSettings;
+    } else if (path === "/api/v1/settings" && request.method() === "PATCH") {
+      const patch = request.postDataJSON() as { skill_ids?: string[] | null };
+      const normalizedSkills =
+        patch.skill_ids !== undefined
+          ? patch.skill_ids && patch.skill_ids.length === skills.length
+            ? null
+            : patch.skill_ids
+          : globalSettings.skill_ids;
+      globalSettings = {
+        ...globalSettings,
+        ...patch,
+        skill_ids: normalizedSkills,
+        revision: globalSettings.revision + 1,
+      };
+      body = globalSettings;
+    } else if (path === "/api/v1/workspaces") body = { items: [workspace] };
     else if (
       path === `/api/v1/workspaces/${workspace.id}` &&
       request.method() === "PATCH"
@@ -250,12 +274,80 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
   await expect(tasks.getByText("已停止", { exact: true })).toHaveCount(2);
 
   await page.getByRole("button", { name: "编辑工作空间", exact: true }).click();
-  await page.getByRole("checkbox", { name: /独立复核/ }).uncheck();
-  await page.getByRole("button", { name: "保存工作空间", exact: true }).click();
+  await expect(page.getByText("共享协作技能")).toHaveCount(0);
+  await page.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "编辑工作空间", exact: true }).click();
-  await expect(page.getByRole("checkbox", { name: /任务编排/ })).toBeChecked();
+
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const skillsDialog = page.getByRole("dialog", { name: "设置" });
+  // Switch to light theme first so Axe verifies light-theme contrast on the open Skills tab.
+  await skillsDialog.getByRole("tab", { name: "外观", exact: true }).click();
+  await skillsDialog.getByLabel("外观模式", { exact: true }).click();
+  await page.getByRole("option", { name: "浅色", exact: true }).click();
+  await skillsDialog.getByRole("tab", { name: "技能", exact: true }).click();
+  await expect(skillsDialog.getByText("共享协作技能")).toBeVisible();
+
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const skillsLightA11y = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa"])
+    .analyze();
+  expect(skillsLightA11y.violations).toEqual([]);
+
+  // Single toggle + save + reopen.
+  await skillsDialog.getByRole("switch", { name: "独立复核" }).click();
+  await skillsDialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(skillsDialog.getByRole("status")).toContainText("已保存");
   await expect(
-    page.getByRole("checkbox", { name: /独立复核/ }),
+    skillsDialog.getByRole("button", { name: "保存", exact: true }),
+  ).toBeDisabled();
+
+  // Disable all -> sends [] and persists across full page reload.
+  await skillsDialog
+    .getByRole("button", { name: "全部停用", exact: true })
+    .click();
+  await skillsDialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(skillsDialog.getByRole("status")).toContainText("已保存");
+  expect(globalSettings.skill_ids).toEqual([]);
+  await expect(
+    skillsDialog.getByRole("button", { name: "保存", exact: true }),
+  ).toBeDisabled();
+  await page.reload();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await skillsDialog.getByRole("tab", { name: "技能", exact: true }).click();
+  await expect(
+    skillsDialog.getByRole("switch", { name: "任务编排" }),
   ).not.toBeChecked();
+  await expect(
+    skillsDialog.getByRole("switch", { name: "独立复核" }),
+  ).not.toBeChecked();
+
+  // Enable all -> normalizes to null on server and Save button returns disabled.
+  await skillsDialog
+    .getByRole("button", { name: "全部启用", exact: true })
+    .click();
+  await skillsDialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(skillsDialog.getByRole("status")).toContainText("已保存");
+  expect(globalSettings.skill_ids).toBeNull();
+  await expect(
+    skillsDialog.getByRole("button", { name: "保存", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    skillsDialog.getByRole("switch", { name: "任务编排" }),
+  ).toBeChecked();
+  await expect(
+    skillsDialog.getByRole("switch", { name: "独立复核" }),
+  ).toBeChecked();
+  await skillsDialog.getByRole("button", { name: "关闭窗口" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });

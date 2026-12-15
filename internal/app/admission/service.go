@@ -42,30 +42,35 @@ func errorf(code, format string, args ...any) error {
 // SkillStamp holds the pre-computed skill versions and deterministic snapshot
 // hash captured from disk BEFORE opening a SQLite write transaction.
 type SkillStamp struct {
-	Root     string
-	SkillIDs []string
-	Versions map[string]string
-	Hash     string
+	Root      string
+	Selection []string
+	Versions  map[string]string
+	Hash      string
 }
 
 // SnapshotSkills reads built-in/user/project skills from disk once outside any
-// SQLite write lock and returns the frozen versions and snapshot hash.
-func SnapshotSkills(reg *skill.Registry, root string, skillIDs []string) (SkillStamp, error) {
+// SQLite write lock and returns the frozen built-in selection, versions, and
+// snapshot hash. Unknown/removed IDs in selection are tolerated on read paths.
+func SnapshotSkills(reg *skill.Registry, root string, selection []string) (SkillStamp, error) {
 	stamp := SkillStamp{
-		Root:     root,
-		SkillIDs: slices.Clone(skillIDs),
-		Versions: map[string]string{},
+		Root:      root,
+		Selection: slices.Clone(selection),
+		Versions:  map[string]string{},
 	}
 	if reg == nil {
 		return stamp, nil
 	}
+	resolved := reg.ResolveTolerant(selection)
+	stamp.Selection = resolved
 	snap := reg.Snapshot(root)
-	for _, info := range snap.List() {
-		if skillIDs == nil || slices.Contains(skillIDs, info.ID) {
-			stamp.Versions[info.ID] = info.Version
-		}
+	enabled, err := snap.Enabled(resolved)
+	if err != nil {
+		return stamp, err
 	}
-	hash, err := snap.SnapshotHash(skillIDs)
+	for _, info := range enabled {
+		stamp.Versions[info.ID] = info.Version
+	}
+	hash, err := snap.SnapshotHash(resolved)
 	if err != nil {
 		return stamp, err
 	}
@@ -73,16 +78,36 @@ func SnapshotSkills(reg *skill.Registry, root string, skillIDs []string) (SkillS
 	return stamp, nil
 }
 
-// matches reports whether this pre-computed stamp still matches the workspace's
-// current root and skill selection observed inside the write transaction.
-func (s SkillStamp) matches(ws domws.Workspace) bool {
-	if s.Root != ws.Root {
+// SnapshotLegacySkills snapshots a historical Run (Run.SkillIDs == nil) using
+// pre-global-settings allowlist semantics so retrying an older Run never
+// expands its selection to include previously unselected project skills.
+func SnapshotLegacySkills(reg *skill.Registry, root string, selection []string) SkillStamp {
+	stamp := SkillStamp{
+		Root:      root,
+		Selection: slices.Clone(selection),
+		Versions:  map[string]string{},
+	}
+	if reg == nil {
+		return stamp
+	}
+	snap := reg.Snapshot(root)
+	for _, info := range snap.LegacyEnabled(selection) {
+		stamp.Versions[info.ID] = info.Version
+	}
+	stamp.Hash = snap.LegacySnapshotHash(selection)
+	return stamp
+}
+
+// Matches reports whether this pre-computed stamp still matches the root and
+// resolved built-in selection observed inside the write transaction.
+func (s SkillStamp) Matches(root string, selection []string) bool {
+	if s.Root != root {
 		return false
 	}
-	if (s.SkillIDs == nil) != (ws.SkillIDs == nil) {
+	if (s.Selection == nil) != (selection == nil) {
 		return false
 	}
-	return slices.Equal(s.SkillIDs, ws.SkillIDs)
+	return slices.Equal(s.Selection, selection)
 }
 
 // Service validates and persists queued runs atomically via a single factory.
@@ -145,8 +170,9 @@ func (s *Service) SubmitThreadRun(ctx context.Context, threadID, key string, in 
 	if strings.TrimSpace(in.Message) == "" || len([]rune(in.Message)) > 16000 {
 		return domexec.Run{}, errors.New("问题必须为 1–16000 个字符")
 	}
-	// Pre-read workspace root and snapshot skills outside the SQLite write lock.
+	// Pre-read workspace root and global settings to snapshot skills outside the SQLite write lock.
 	var preWS domws.Workspace
+	var preSettings domws.Settings
 	var havePreWS bool
 	_ = s.store.Read(ctx, func(tx *store.Tx) error {
 		th, err := tx.Thread(threadID)
@@ -157,13 +183,17 @@ func (s *Service) SubmitThreadRun(ctx context.Context, threadID, key string, in 
 		if err != nil {
 			return err
 		}
-		preWS, havePreWS = ws, true
+		settings, err := tx.Settings()
+		if err != nil {
+			return err
+		}
+		preWS, preSettings, havePreWS = ws, settings, true
 		return nil
 	})
 	var preStamp SkillStamp
 	var preStampOK bool
 	if havePreWS && s.skills != nil {
-		if stamp, err := SnapshotSkills(s.skills, preWS.Root, preWS.SkillIDs); err == nil {
+		if stamp, err := SnapshotSkills(s.skills, preWS.Root, preSettings.SkillIDs); err == nil {
 			preStamp, preStampOK = stamp, true
 		}
 	}
@@ -210,6 +240,7 @@ func (s *Service) SubmitThreadRun(ctx context.Context, threadID, key string, in 
 // existing latest Run for that Task). Skills are snapshotted before the write lock.
 func (s *Service) StartTaskRun(ctx context.Context, taskID string, opts SubmitOptions) (domexec.Run, error) {
 	var preWS domws.Workspace
+	var preSettings domws.Settings
 	var havePreWS bool
 	_ = s.store.Read(ctx, func(tx *store.Tx) error {
 		task, err := tx.Task(taskID)
@@ -220,13 +251,17 @@ func (s *Service) StartTaskRun(ctx context.Context, taskID string, opts SubmitOp
 		if err != nil {
 			return err
 		}
-		preWS, havePreWS = ws, true
+		settings, err := tx.Settings()
+		if err != nil {
+			return err
+		}
+		preWS, preSettings, havePreWS = ws, settings, true
 		return nil
 	})
 	var preStamp SkillStamp
 	var preStampOK bool
 	if havePreWS && s.skills != nil {
-		if stamp, err := SnapshotSkills(s.skills, preWS.Root, preWS.SkillIDs); err == nil {
+		if stamp, err := SnapshotSkills(s.skills, preWS.Root, preSettings.SkillIDs); err == nil {
 			preStamp, preStampOK = stamp, true
 		}
 	}
@@ -393,13 +428,22 @@ func (s *Service) queueRunInTx(tx *store.Tx, th domconv.Thread, in domexec.RunIn
 		SkillVersions: map[string]string{}, WriteBranch: writeBranch,
 		Delivery: &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}},
 	}
+	settings, err := tx.Settings()
+	if err != nil {
+		return run, err
+	}
+	selection := settings.SkillIDs
+	if s.skills != nil {
+		selection = s.skills.ResolveTolerant(settings.SkillIDs)
+	}
 	stamp := preStamp
-	if !preStampOK || !preStamp.matches(ws) {
-		stamp, err = SnapshotSkills(s.skills, ws.Root, ws.SkillIDs)
+	if !preStampOK || !preStamp.Matches(ws.Root, selection) {
+		stamp, err = SnapshotSkills(s.skills, ws.Root, selection)
 		if err != nil {
 			return run, err
 		}
 	}
+	run.SkillIDs = stamp.Selection
 	run.SkillVersions = stamp.Versions
 	run.SkillSnapshot = stamp.Hash
 
@@ -454,10 +498,8 @@ func (s *Service) queueRunInTx(tx *store.Tx, th domconv.Thread, in domexec.RunIn
 		run.CollaborationPolicy = &copied
 	} else {
 		run.TaskIntake = true
-		if settings, settingsErr := tx.Settings(); settingsErr == nil {
-			copied := domtask.NormalizeBudgetPolicy(settings.CollaborationBudget)
-			run.CollaborationPolicy = &copied
-		}
+		copied := domtask.NormalizeBudgetPolicy(settings.CollaborationBudget)
+		run.CollaborationPolicy = &copied
 	}
 	run.PolicyVersion = 1
 	if err := s.perms.EnsureRunAuthorization(tx, &run, messageID); err != nil {

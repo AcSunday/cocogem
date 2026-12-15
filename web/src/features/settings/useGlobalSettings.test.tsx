@@ -43,6 +43,7 @@ const settings = (overrides: Partial<Settings> = {}): Settings => ({
   },
   execution_mode: "workspace_autonomous",
   permission_epoch: 4,
+  skill_ids: null,
   ...overrides,
 });
 
@@ -74,6 +75,9 @@ function server(initial: Settings) {
     if (body.execution_mode && body.execution_mode !== current.execution_mode) {
       next.execution_mode = body.execution_mode;
       next.permission_epoch = (current.permission_epoch ?? 1) + 1;
+    }
+    if (body.skill_ids !== undefined && body.skill_ids !== null) {
+      next.skill_ids = body.skill_ids;
     }
     next.revision = current.revision + 1;
     current = next;
@@ -238,8 +242,9 @@ it("converges within 2s while another window is visible", async () => {
 
 it("defensively defaults an older record to project_autonomous", () => {
   expect(executionModeOf(undefined)).toBe("workspace_autonomous");
-  expect(executionModeOf({ revision: 1, default_coordinator_id: "" }))
-    .toBe("workspace_autonomous");
+  expect(
+    executionModeOf({ revision: 1, default_coordinator_id: "", skill_ids: null }),
+  ).toBe("workspace_autonomous");
   expect(executionModeOf(settings({ execution_mode: "workspace_autonomous" }))).toBe(
     "workspace_autonomous",
   );
@@ -444,4 +449,132 @@ it("treats concurrent runtime_policy edits as a same-field conflict", async () =
   // Only the initial conflicting PATCH was sent; it did not overwrite the newer value.
   expect(api.calls).toHaveLength(1);
   expect(api.current.runtime_policy?.max_parallel_runs).toBe(12);
+});
+
+it("treats concurrent skill_ids edits as a same-field conflict on 409 and 412", async () => {
+  for (const status of [409, 412] as const) {
+    const api = server(settings({ skill_ids: null }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string, options?: RequestInit) => {
+        const res = await api.fetch(path, options);
+        if (res.status === 409 && status === 412) {
+          return Response.json(
+            { error: { message: "配置已更新，请刷新后重新编辑" } },
+            { status: 412 },
+          );
+        }
+        return res;
+      }),
+    );
+    const { result, unmount } = renderHook(() => useGlobalSettings());
+    await waitFor(() => expect(result.current.settings?.revision).toBe(3));
+    api.external({ skill_ids: ["debugging"] });
+    let caught: unknown;
+    await act(async () => {
+      try {
+        await result.current.patch({ skill_ids: [] });
+      } catch (err) {
+        caught = err;
+      }
+    });
+    expect(caught).toBeInstanceOf(SettingsConflictError);
+    expect(api.calls).toHaveLength(1);
+    expect(api.current.skill_ids).toEqual(["debugging"]);
+    expect(result.current.settings?.skill_ids).toEqual(["debugging"]);
+    unmount();
+  }
+});
+
+it("merges skill_ids cleanly when another window changed an unrelated field", async () => {
+  const api = server(settings({ skill_ids: ["debugging", "tdd"] }));
+  vi.stubGlobal("fetch", api.fetch);
+  const { result } = renderHook(() => useGlobalSettings());
+  await waitFor(() => expect(result.current.settings?.revision).toBe(3));
+  // Another window updated retention only (and skill_ids order differs but set matches).
+  api.external({ retention_days: 30, skill_ids: ["tdd", "debugging"] });
+  await act(() => result.current.patch({ skill_ids: [] }));
+  expect(api.calls.map((call) => call.ifMatch)).toEqual(["3", "4"]);
+  expect(api.current.retention_days).toBe(30);
+  expect(api.current.skill_ids).toEqual([]);
+});
+
+it("blocks overwriting another window's skill_ids after a background refresh when draft base is provided", async () => {
+  const api = server(settings({ skill_ids: null }));
+  vi.stubGlobal("fetch", api.fetch);
+  const { result } = renderHook(() => useGlobalSettings());
+  await waitFor(() => expect(result.current.settings?.revision).toBe(3));
+  const draftBase = result.current.settings!;
+
+  // Window B disables debugging and saves; Window A receives the background refresh.
+  api.external({ skill_ids: ["tdd", "task-handoff"] });
+  await act(async () => {
+    await result.current.refresh();
+  });
+  expect(result.current.settings?.revision).toBe(4);
+  expect(result.current.settings?.skill_ids).toEqual(["tdd", "task-handoff"]);
+
+  // Window A now saves its stale draft (which disabled tdd) passing its starting draftBase.
+  let caught: unknown;
+  await act(async () => {
+    try {
+      await result.current.patch(
+        { skill_ids: ["debugging", "task-handoff"] },
+        { base: draftBase, allSkillIDs: ["debugging", "tdd", "task-handoff"] },
+      );
+    } catch (err) {
+      caught = err;
+    }
+  });
+  expect(caught).toBeInstanceOf(SettingsConflictError);
+  // Zero PATCHes were sent; Window B's selection is untouched.
+  expect(api.calls).toHaveLength(0);
+  expect(api.current.skill_ids).toEqual(["tdd", "task-handoff"]);
+});
+
+it("auto-merges skill_ids after a background refresh when only an unrelated field changed", async () => {
+  const api = server(settings({ skill_ids: null, retention_days: 14 }));
+  vi.stubGlobal("fetch", api.fetch);
+  const { result } = renderHook(() => useGlobalSettings());
+  await waitFor(() => expect(result.current.settings?.revision).toBe(3));
+  const draftBase = result.current.settings!;
+
+  // Window B changes retention_days only; Window A receives the background refresh.
+  api.external({ retention_days: 60 });
+  await act(async () => {
+    await result.current.refresh();
+  });
+  expect(result.current.settings?.revision).toBe(4);
+
+  // Window A saves its skill_ids draft: auto-merges cleanly onto revision 4.
+  await act(() =>
+    result.current.patch(
+      { skill_ids: ["debugging", "task-handoff"] },
+      { base: draftBase, allSkillIDs: ["debugging", "tdd", "task-handoff"] },
+    ),
+  );
+  expect(api.calls.map((call) => call.ifMatch)).toEqual(["4"]);
+  expect(api.current.retention_days).toBe(60);
+  expect(api.current.skill_ids).toEqual(["debugging", "task-handoff"]);
+});
+
+it("treats null and explicit full built-in skill_ids as equivalent in conflict checks", async () => {
+  const all = ["debugging", "tdd", "task-handoff"];
+  const api = server(settings({ skill_ids: all, retention_days: 14 }));
+  vi.stubGlobal("fetch", api.fetch);
+  const { result } = renderHook(() => useGlobalSettings());
+  await waitFor(() => expect(result.current.settings?.revision).toBe(3));
+  const draftBase = result.current.settings!;
+
+  // Server normalized full set to null while another window updated retention_days.
+  api.external({ skill_ids: null, retention_days: 45 });
+  await act(() =>
+    result.current.patch(
+      { skill_ids: ["debugging"] },
+      { base: draftBase, allSkillIDs: all },
+    ),
+  );
+  expect(api.calls.map((call) => call.ifMatch)).toEqual(["3", "4"]);
+  expect(api.current.retention_days).toBe(45);
+  expect(api.current.skill_ids).toEqual(["debugging"]);
 });
