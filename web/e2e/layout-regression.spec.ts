@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import setup from "./setup";
 
 /**
@@ -553,4 +553,128 @@ test("a long board column scrolls internally and keeps card height", async ({
       document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test("task detail header action buttons match in size and alignment", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const headers = await signIn(page);
+  const workspace = await (
+    await page.request.post(baseURL + "/api/v1/workspaces", {
+      headers,
+      data: { name: "任务详情按钮回归" },
+    })
+  ).json();
+  const created = await page.request.post(
+    `${baseURL}/api/v1/workspaces/${workspace.id}/tasks`,
+    {
+      headers,
+      data: {
+        request_id: crypto.randomUUID(),
+        title: "核对详情页头部按钮尺寸",
+        goal: "完成执行并生成可供验收核对的交付回复。",
+      },
+    },
+  );
+  expect(created.ok()).toBeTruthy();
+  const createdBody = await created.json();
+  const taskID = String(createdBody.task.id);
+
+  const started = await page.request.post(
+    `${baseURL}/api/v1/tasks/${taskID}/start`,
+    { headers, data: { request_id: crypto.randomUUID() } },
+  );
+  expect(started.ok()).toBeTruthy();
+
+  await expect
+    .poll(
+      async () => {
+        const response = await page.request.get(
+          `${baseURL}/api/v1/tasks/${taskID}/deliveries`,
+        );
+        if (!response.ok()) return "";
+        const body = await response.json();
+        return body.runs?.[0]?.status ?? "";
+      },
+      { timeout: 30000, intervals: [250, 500, 1000] },
+    )
+    .toBe("succeeded");
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${baseURL}/w/${workspace.id}/tasks/${taskID}`);
+
+  const primary = page.getByRole("button", { name: "去验收", exact: true });
+  await expect(primary).toBeVisible();
+  const headerActions = primary.locator("xpath=..");
+  const secondary = headerActions.getByRole("button", {
+    name: "打开会话",
+    exact: true,
+  });
+  await expect(secondary).toBeVisible();
+
+  const measureButton = (button: Locator) =>
+    button.evaluate((node) => {
+      const rect = node.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      return {
+        top: rect.top,
+        bottom: rect.bottom,
+        height: rect.height,
+        borderRadius: style.borderRadius,
+        fontSize: style.fontSize,
+        paddingLeft: style.paddingLeft,
+        paddingRight: style.paddingRight,
+        whiteSpace: style.whiteSpace,
+      };
+    });
+
+  const primaryBox = await measureButton(primary);
+  const secondaryBox = await measureButton(secondary);
+
+  expect(primaryBox.height).toBe(40);
+  expect(secondaryBox.height).toBe(40);
+  expect(Math.abs(secondaryBox.top - primaryBox.top)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(secondaryBox.bottom - primaryBox.bottom)).toBeLessThanOrEqual(
+    0.5,
+  );
+  expect(secondaryBox.borderRadius).toBe(primaryBox.borderRadius);
+  expect(secondaryBox.fontSize).toBe(primaryBox.fontSize);
+  expect(secondaryBox.paddingLeft).toBe(primaryBox.paddingLeft);
+  expect(secondaryBox.paddingRight).toBe(primaryBox.paddingRight);
+  expect(secondaryBox.whiteSpace).toBe("nowrap");
+  expect(primaryBox.whiteSpace).toBe("nowrap");
+
+  const sidebarOpen = page
+    .getByRole("complementary", { name: "任务属性" })
+    .getByRole("button", { name: "打开会话", exact: true });
+  const viewRun = page.getByRole("button", {
+    name: "查看执行过程",
+    exact: true,
+  });
+  await expect(sidebarOpen).toBeVisible();
+  await expect(viewRun).toBeVisible();
+  expect((await measureButton(sidebarOpen)).height).toBeLessThan(
+    primaryBox.height,
+  );
+  expect((await measureButton(viewRun)).height).toBeLessThan(primaryBox.height);
+
+  await page.setViewportSize({ width: 430, height: 932 });
+  await expect(primary).toBeVisible();
+  await expect(secondary).toBeVisible();
+  const mobilePrimary = await measureButton(primary);
+  const mobileSecondary = await measureButton(secondary);
+  expect(mobilePrimary.height).toBeGreaterThanOrEqual(50);
+  expect(mobileSecondary.height).toBeGreaterThanOrEqual(50);
+  expect(
+    Math.abs(mobileSecondary.height - mobilePrimary.height),
+  ).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(mobileSecondary.top - mobilePrimary.top)).toBeLessThanOrEqual(
+    0.5,
+  );
+  expect(
+    Math.abs(mobileSecondary.bottom - mobilePrimary.bottom),
+  ).toBeLessThanOrEqual(0.5);
+  expect(mobilePrimary.bottom).toBeGreaterThan(900);
+  expect(mobileSecondary.bottom).toBeGreaterThan(900);
 });
