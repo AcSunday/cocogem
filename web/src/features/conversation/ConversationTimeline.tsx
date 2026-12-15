@@ -1,4 +1,4 @@
-import { memo, useCallback } from "react";
+import { memo, useCallback, useMemo, type ComponentProps } from "react";
 import {
   terminal,
   type Agent,
@@ -12,6 +12,7 @@ import {
   type ThreadView,
 } from "../../api/client";
 import type { ModalState } from "../../app/AppModals";
+import type { FileRef, ImagePreview } from "../../lib/fileRefs";
 import { outstandingStepFailures, type RunTurn } from "../../lib/retry";
 import { t, useLanguage } from "../../lib/i18n";
 import {
@@ -100,18 +101,40 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     () => onRefreshThread(threadID),
     [onRefreshThread, threadID],
   );
-  const visibleMessages = filterByPerspective(messages, perspective);
-  const visibleArtifacts = filterByPerspective(artifacts, perspective);
-  const visibleSources = filterByPerspective(view?.sources ?? [], perspective);
-  const visibleStepsByRun: Record<string, Step[]> =
-    perspective.kind === "god"
-      ? stepsByRun
-      : Object.fromEntries(
-          Object.entries(stepsByRun).map(([runID, list]) => [
-            runID,
-            filterByPerspective(list, perspective),
-          ]),
-        );
+  const openImage = useCallback(
+    (preview: ImagePreview) =>
+      onSetModal({
+        kind: "image-lightbox",
+        src: preview.src,
+        title: preview.title,
+        downloadUrl: preview.downloadUrl,
+      }),
+    [onSetModal],
+  );
+  const visibleMessages = useMemo(
+    () => filterByPerspective(messages, perspective),
+    [messages, perspective],
+  );
+  const visibleArtifacts = useMemo(
+    () => filterByPerspective(artifacts, perspective),
+    [artifacts, perspective],
+  );
+  const visibleSources = useMemo(
+    () => filterByPerspective(view?.sources ?? [], perspective),
+    [view?.sources, perspective],
+  );
+  const visibleStepsByRun = useMemo(
+    () =>
+      perspective.kind === "god"
+        ? stepsByRun
+        : Object.fromEntries(
+            Object.entries(stepsByRun).map(([runID, list]) => [
+              runID,
+              filterByPerspective(list, perspective),
+            ]),
+          ),
+    [stepsByRun, perspective],
+  );
 
   return (
     <div className={cx("timeline-inner")}>
@@ -193,23 +216,15 @@ export const ConversationTimeline = memo(function ConversationTimeline({
         // Each turn receives its own events so parallel and
         // retried runs never share one global "latest tool" line.
         const inspected = turn.runs.find((run) => run.id === inspectedRun?.id);
-        const retries = turn.runs.slice(1).map((run) => ({
-          run,
-          steps: visibleStepsByRun[run.id],
-          attempts: attemptsByRun[run.id],
-        }));
         return (
-          <RunSegment
+          <TimelineTurn
             key={turn.root.id}
-            run={turn.root}
-            retries={retries}
-            retryableSteps={outstandingStepFailures(
-              turn.runs,
-              visibleStepsByRun,
-            )}
+            turn={turn}
+            threadID={threadID}
+            stepsByRun={visibleStepsByRun}
+            attemptsByRun={attemptsByRun}
+            onSetModal={onSetModal}
             index={index + 1}
-            steps={visibleStepsByRun[turn.root.id]}
-            attempts={attemptsByRun[turn.root.id]}
             messages={visibleMessages}
             sources={visibleSources}
             artifacts={visibleArtifacts}
@@ -221,48 +236,105 @@ export const ConversationTimeline = memo(function ConversationTimeline({
             latest={turn.runs.some((run) => run.id === currentRun?.id)}
             busy={busy || active}
             pendingStepIDs={pendingStepIDs}
-            onSnapshot={() =>
-              onSetModal({
-                kind: "snapshot",
-                run: turn.runs.at(-1) ?? turn.root,
-              })
-            }
             onRetry={onRetry}
             onResume={onResume}
-            onRefresh={() => onRefreshThread(threadID)}
+            onRefresh={syncQuestions}
             onSource={onOpenSource}
             onArtifact={onOpenArtifact}
-            onOpenFile={(ref) =>
-              onSetModal({
-                kind: "file-viewer",
-                threadID: turn.root.thread_id || threadID,
-                path: ref.path,
-                startLine: ref.startLine,
-                endLine: ref.endLine,
-                initialTab: ref.tab,
-              })
-            }
-            onOpenImage={(preview) =>
-              onSetModal({
-                kind: "image-lightbox",
-                src: preview.src,
-                title: preview.title,
-                downloadUrl: preview.downloadUrl,
-              })
-            }
-            onAdjustTaskBudget={(budgetTaskID, highlight) =>
-              onSetModal({
-                kind: "task-budget",
-                taskID: budgetTaskID,
-                highlight,
-              })
-            }
-            onOpenCollaborationSettings={() =>
-              onSetModal({ kind: "settings", tab: "collaboration" })
-            }
+            onOpenImage={openImage}
           />
         );
       })}
     </div>
   );
 });
+
+type TurnProps = Omit<
+  ComponentProps<typeof RunSegment>,
+  "run" | "onSnapshot"
+> & {
+  turn: RunTurn;
+  threadID: string;
+  stepsByRun: Record<string, Step[]>;
+  attemptsByRun: Record<string, Attempt[]>;
+  onSetModal: (modal: ModalState) => void;
+};
+
+function sameTurn(previous: TurnProps, next: TurnProps) {
+  if (Object.keys(previous).length !== Object.keys(next).length) return false;
+  for (const key of Object.keys(next) as (keyof TurnProps)[]) {
+    if (key !== "messages" && previous[key] !== next[key]) return false;
+  }
+  if (previous.messages === next.messages) return true;
+  if (previous.messages.length !== next.messages.length) return false;
+  // Other runs supply labels to Markdown. Only explicit handoffs read their bodies.
+  return next.messages.every((message, i) => {
+    const old = previous.messages[i];
+    if (message === old) return true;
+    if (
+      message.id !== old.id ||
+      message.run_id !== old.run_id ||
+      message.step_id !== old.step_id ||
+      message.role !== old.role ||
+      message.agent_name !== old.agent_name
+    )
+      return false;
+    return !next.turn.runs.some(
+      (run) =>
+        run.id === message.run_id ||
+        next.stepsByRun[run.id]?.some(
+          (step) =>
+            step.id === message.step_id ||
+            step.context_refs?.includes(message.id),
+        ),
+    );
+  });
+}
+
+const TimelineTurn = memo(function TimelineTurn({
+  turn,
+  threadID,
+  stepsByRun,
+  attemptsByRun,
+  onSetModal,
+  ...props
+}: TurnProps) {
+  const fileThreadID = turn.root.thread_id || threadID;
+  const openFile = useCallback(
+    (ref: FileRef) =>
+      onSetModal({
+        kind: "file-viewer",
+        threadID: fileThreadID,
+        path: ref.path,
+        startLine: ref.startLine,
+        endLine: ref.endLine,
+        initialTab: ref.tab,
+      }),
+    [onSetModal, fileThreadID],
+  );
+  const retries = turn.runs.slice(1).map((run) => ({
+    run,
+    steps: stepsByRun[run.id],
+    attempts: attemptsByRun[run.id],
+  }));
+  return (
+    <RunSegment
+      {...props}
+      run={turn.root}
+      retries={retries}
+      retryableSteps={outstandingStepFailures(turn.runs, stepsByRun)}
+      steps={stepsByRun[turn.root.id]}
+      attempts={attemptsByRun[turn.root.id]}
+      onOpenFile={openFile}
+      onSnapshot={() =>
+        onSetModal({ kind: "snapshot", run: turn.runs.at(-1) ?? turn.root })
+      }
+      onAdjustTaskBudget={(taskID, highlight) =>
+        onSetModal({ kind: "task-budget", taskID, highlight })
+      }
+      onOpenCollaborationSettings={() =>
+        onSetModal({ kind: "settings", tab: "collaboration" })
+      }
+    />
+  );
+}, sameTurn);

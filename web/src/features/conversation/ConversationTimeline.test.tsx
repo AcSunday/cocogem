@@ -110,6 +110,66 @@ function makeStep(
   } as Step;
 }
 
+it("updates an expanded handoff when a referenced message in another turn changes", async () => {
+  const runs = [makeRun("author"), makeRun("review")];
+  const noop = () => {};
+  const props = {
+    runs,
+    turns: runs.map((root) => ({ root, runs: [root] })),
+    threadID: "th",
+    workspaceID: "ws",
+    agents,
+    artifacts: [],
+    stepsByRun: {
+      review: [
+        makeStep({
+          id: "review-step",
+          run_id: "review",
+          agent_id: "cat-b",
+          agent_name: "复核",
+          context_refs: ["upstream"],
+        }),
+      ],
+    },
+    attemptsByRun: {},
+    events: [],
+    busy: false,
+    active: false,
+    connection: "",
+    pendingPermissionCount: 0,
+    messageCursor: "",
+    messagePaging: false,
+    onBrowseMessages: noop,
+    onConvertToTask: noop,
+    onRefreshThread: noop,
+    onNavigateTask: noop,
+    onSetModal: noop,
+    onOpenArtifact: noop,
+    onOpenSource: noop,
+    onRetry: noop,
+    onResume: noop,
+  };
+  const timeline = (content: string) => (
+    <ConversationTimeline
+      {...props}
+      messages={[makeMessage({ id: "upstream", run_id: "author", content })]}
+    />
+  );
+  const { rerender } = render(timeline("初稿正文"));
+  await userEvent.click(
+    screen.getByRole("list", { name: "协作任务" }).querySelector("summary")!,
+  );
+  const quote = await screen.findByText("初稿正文", {
+    selector: "blockquote p",
+  });
+  expect(quote).toBeVisible();
+  rerender(timeline("更新正文"));
+  expect(
+    screen.getByText("更新正文", { selector: "blockquote p" }),
+  ).toBeVisible();
+  expect(screen.queryByText("初稿正文")).toBeNull();
+});
+
 function TimelineHarness({
   events = [],
   pendingPermissionCount = 0,

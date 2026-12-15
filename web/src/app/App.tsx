@@ -846,6 +846,7 @@ function WorkspaceApp({
   }, [ready, threadID, refreshThread]);
   useRunStream({
     inspectedRun,
+    messages: view?.messages.items,
     seededRunID,
     setSeededRunID,
     threadID,
