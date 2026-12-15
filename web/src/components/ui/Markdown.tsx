@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Link, Parent, Root, RootContent, Text } from "mdast";
@@ -463,22 +463,7 @@ function Mention({
   );
 }
 
-export function Markdown({
-  text,
-  members = [],
-  threadID,
-  sources,
-  visualSources,
-  artifacts,
-  messages,
-  steps,
-  resolveInternalRefs = true,
-  highlightMentions = true,
-  onOpenFile,
-  onOpenImage,
-  onOpenSource,
-  onOpenArtifact,
-}: {
+type MarkdownProps = {
   text: string;
   members?: MentionMember[];
   threadID?: string;
@@ -493,7 +478,70 @@ export function Markdown({
   onOpenImage?: (preview: ImagePreview) => void;
   onOpenSource?: (id: string) => void;
   onOpenArtifact?: (artifact: Artifact) => void;
-}) {
+};
+
+// Internal references read labels, never the changing body of another reply.
+function sameLabels(
+  a: MarkdownProps["messages"],
+  b: MarkdownProps["messages"],
+) {
+  return (
+    a === b ||
+    (!!a &&
+      !!b &&
+      a.length === b.length &&
+      a.every(
+        (item, i) =>
+          item === b[i] ||
+          (item.id === b[i].id &&
+            item.role === b[i].role &&
+            item.agent_name === b[i].agent_name),
+      ))
+  );
+}
+
+function sameItems<T>(a?: T[], b?: T[]) {
+  return (
+    a === b ||
+    (!!a && !!b && a.length === b.length && a.every((item, i) => item === b[i]))
+  );
+}
+
+function sameMarkdown(a: MarkdownProps, b: MarkdownProps) {
+  return (
+    a.text === b.text &&
+    sameItems(a.members, b.members) &&
+    a.threadID === b.threadID &&
+    a.sources === b.sources &&
+    a.artifacts === b.artifacts &&
+    a.resolveInternalRefs === b.resolveInternalRefs &&
+    a.highlightMentions === b.highlightMentions &&
+    a.onOpenFile === b.onOpenFile &&
+    a.onOpenImage === b.onOpenImage &&
+    a.onOpenSource === b.onOpenSource &&
+    a.onOpenArtifact === b.onOpenArtifact &&
+    sameLabels(a.steps, b.steps) &&
+    sameLabels(a.messages, b.messages) &&
+    sameItems(a.visualSources, b.visualSources)
+  );
+}
+
+export const Markdown = memo(function Markdown({
+  text,
+  members = [],
+  threadID,
+  sources,
+  visualSources,
+  artifacts,
+  messages,
+  steps,
+  resolveInternalRefs = true,
+  highlightMentions = true,
+  onOpenFile,
+  onOpenImage,
+  onOpenSource,
+  onOpenArtifact,
+}: MarkdownProps) {
   const [language] = useLanguage();
   const entries = useMemo(
     () => (highlightMentions ? entriesFor(members) : []),
@@ -811,4 +859,4 @@ export function Markdown({
       </ReactMarkdown>
     </div>
   );
-}
+}, sameMarkdown);

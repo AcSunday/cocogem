@@ -194,6 +194,108 @@ it("keeps the reply and linked task stable while editing a draft", async () => {
   expect(screen.getByText("result", { selector: "code" })).toBe(code);
 });
 
+it("streams into one reply without rebuilding history or fetching a snapshot per chunk", async () => {
+  history.replaceState({}, "", "/w/ws/t/thread");
+  const thread = {
+    id: "thread",
+    workspace_id: "ws",
+    title: "实时任务",
+    agent_ids: [],
+  };
+  const runs = ["earlier", "run"].map((id) => ({
+    id,
+    agents: [],
+    thread_id: thread.id,
+    status: id === "earlier" ? "succeeded" : "running",
+    created_at: "2026-10-20T00:00:00Z",
+  }));
+  const items = runs.map(({ id }) => ({
+    id,
+    run_id: id,
+    role: "assistant",
+    agent_name: "成员",
+    content: id === "earlier" ? "参考 `readme.md:2`" : "初稿",
+    status: id === "earlier" ? "completed" : "processing",
+    created_at: "2026-10-20T00:00:00Z",
+  }));
+  const streams: { onmessage?: (event: MessageEvent) => void }[] = [];
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      onmessage?: (event: MessageEvent) => void;
+      constructor() {
+        streams.push(this);
+      }
+      close() {}
+    },
+  );
+  let reads = 0;
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path === "/api/v1/system") return Response.json(system);
+    if (path === "/api/v1/workspaces")
+      return Response.json({ items: [{ id: "ws", name: "空间" }] });
+    if (path.startsWith("/api/v1/workspaces/ws/threads"))
+      return Response.json({ items: [thread] });
+    if (path.startsWith("/api/v1/threads/thread?")) {
+      reads++;
+      return Response.json({ thread, messages: { items }, runs, sources: [] });
+    }
+    const run = runs.find((r) => path === "/api/v1/runs/" + r.id);
+    return Response.json(run ? { run, steps: [], cursor: 0 } : { items: [] });
+  });
+  render(<App />);
+  await waitFor(() => expect(streams[0]?.onmessage).toBeDefined());
+  await waitFor(() => expect(reads).toBe(2));
+  const file = await screen.findByRole("button", { name: "readme.md:2" });
+  file.focus();
+  const emit = (seq: number, type: string, data: unknown) =>
+    act(() => {
+      streams[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({ run_id: "run", type, seq, data }),
+        }),
+      );
+    });
+  vi.useFakeTimers();
+  try {
+    emit(1, "message_delta", { message_id: "run", text: "更新" });
+    expect(screen.getByText("初稿更新")).toBeVisible();
+    items[1].content = "已完成更新";
+    emit(2, "message_delta", {
+      message_id: "run",
+      mode: "snapshot",
+      message: items[1],
+    });
+    emit(3, "thinking_delta", { text: "读取" });
+    emit(4, "native_activity", { kind: "text_delta" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(screen.getByText("已完成更新")).toBeVisible();
+    expect(reads).toBe(2);
+    expect(file).toHaveFocus();
+    // Sequence gaps, unrecognised messages and new resources need reconciliation.
+    emit(6, "thinking_delta", { text: "后续" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(reads).toBe(3);
+    emit(7, "message_delta", { message_id: "absent", text: "未知" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(reads).toBe(4);
+    emit(8, "source_captured", {});
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(reads).toBe(5);
+    expect(streams).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("keeps linked drafts and exact artifact versions through theme and stream updates", async () => {
   history.replaceState({}, "", "/w/ws/t/thread");
   const thread = {

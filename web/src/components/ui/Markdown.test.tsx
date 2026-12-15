@@ -36,6 +36,44 @@ it("renders useful Markdown without executing raw HTML or unsafe links", () => {
   expect(container.querySelector('[href^="javascript:"]')).toBeNull();
 });
 
+it("reuses unchanged markup but refreshes reference labels, visibility, language and actions", () => {
+  const id = "550e8400-e29b-41d4-a716-446655440901";
+  const author = {
+    id,
+    agent_name: "研究员",
+    role: "assistant",
+    content: "初稿",
+  };
+  const text = "引用 " + id + " 和 `report.ts:2`";
+  const open = vi.fn();
+  const { rerender } = render(
+    <Markdown text={text} messages={[author]} onOpenFile={open} />,
+  );
+  const file = screen.getByRole("button", { name: "report.ts:2" });
+  file.focus();
+  const updated = { ...author, content: "更新" };
+  rerender(<Markdown text={text} messages={[updated]} onOpenFile={open} />);
+  expect(file).toHaveFocus();
+  expect(screen.getByText("研究员的回复")).toBeVisible();
+  const currentOpen = vi.fn();
+  rerender(
+    <Markdown
+      text={text}
+      messages={[{ ...author, agent_name: "审核员" }]}
+      onOpenFile={currentOpen}
+    />,
+  );
+  expect(screen.getByText("审核员的回复")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "report.ts:2" }));
+  expect(currentOpen).toHaveBeenCalledOnce();
+  expect(open).not.toHaveBeenCalled();
+  act(() => setLanguage("en"));
+  expect(screen.getByText("审核员's reply")).toBeVisible();
+  rerender(<Markdown text={text} messages={[]} onOpenFile={currentOpen} />);
+  expect(screen.queryByText("审核员's reply")).toBeNull();
+  expect(screen.getByText(/550e8400/)).toBeVisible();
+});
+
 it("renders GFM tables, task lists and strikethrough from agent replies", () => {
   const { container } = render(
     <Markdown

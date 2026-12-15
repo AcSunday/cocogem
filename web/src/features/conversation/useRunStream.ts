@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   type Dispatch,
   type MutableRefObject,
   type SetStateAction,
@@ -19,6 +20,7 @@ import {
   type Artifact,
   type Attempt,
   type Event,
+  type Message,
   type Run,
   type Step,
   type ThreadView,
@@ -48,6 +50,7 @@ import {
 
 export type UseRunStreamParams = {
   inspectedRun: Run | undefined;
+  messages?: Message[];
   seededRunID: string;
   setSeededRunID: Dispatch<SetStateAction<string>>;
   threadID: string;
@@ -77,6 +80,7 @@ export type UseRunStreamParams = {
  */
 export function useRunStream({
   inspectedRun,
+  messages,
   seededRunID,
   setSeededRunID,
   threadID,
@@ -352,6 +356,35 @@ export function useRunStream({
     settledSteps,
   ]);
 
+  // Read the current page without reconnecting the stream on every token.
+  const isLocalProgress = useEffectEvent((event: Event) => {
+    const data = event.data as Record<string, unknown> | undefined;
+    if (!data) return false;
+    if (event.type === "thinking_delta")
+      return typeof data.text === "string" || data.truncated === true;
+    if (event.type === "native_activity")
+      return data.kind === "reasoning" || data.kind === "text_delta";
+    if (event.type !== "message_delta" || !data.message_id) return false;
+    if (
+      !messages?.some(
+        (message) =>
+          message.id === data.message_id && message.run_id === event.run_id,
+      )
+    )
+      return false;
+    if (data.mode !== "snapshot")
+      return (
+        (data.mode === undefined || data.mode === "append") &&
+        typeof data.text === "string"
+      );
+    const snapshot = data.message as Partial<Message> | undefined;
+    return (
+      snapshot?.id === data.message_id &&
+      snapshot.run_id === event.run_id &&
+      typeof snapshot.content === "string"
+    );
+  });
+
   useEffect(() => {
     if (!inspectedRun || seededRunID !== inspectedRun.id) return;
     // Finished runs have nothing to stream; their history stays paged.
@@ -396,6 +429,7 @@ export function useRunStream({
       // clear a warning, or trigger a reload.
       if (event.run_id !== id || event.seq <= (confirmedSeq.current[id] ?? 0))
         return;
+      const contiguous = event.seq === (confirmedSeq.current[id] ?? 0) + 1;
       confirmedSeq.current[id] = event.seq;
       setEvents((current) => mergeEvents(current, event, EVENT_WINDOW * 5));
       setLivenessByRun((current) => {
@@ -438,7 +472,6 @@ export function useRunStream({
       const unsealed = eventBlindBatchUnsealed(event);
       if (unsealed) {
         applyBlindUnseal(thread, unsealed);
-        scheduleSSERefresh();
       }
       const nextStep = eventStep(event);
       if (nextStep?.run_id === id) {
@@ -528,7 +561,6 @@ export function useRunStream({
           return current;
         });
       }
-      scheduleSSERefresh();
       if (event.type === "run_finished") {
         stream.close();
         setConnection("");
@@ -538,6 +570,9 @@ export function useRunStream({
         }
         sseRefreshQueued = false;
         void refreshThread(thread);
+      } else if (!contiguous || !isLocalProgress(event)) {
+        // Reconcile gaps, incomplete frames and lifecycle/resource changes.
+        scheduleSSERefresh();
       }
     };
     stream.onerror = () => {

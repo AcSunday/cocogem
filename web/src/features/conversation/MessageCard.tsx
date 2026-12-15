@@ -209,7 +209,7 @@ export function MessageCard({
         merged.push(item);
       }
     }
-    return merged;
+    return merged.length === sources.length ? sources : merged;
   }, [sources, visualSources]);
   const mentionedImageIds = useMemo(() => {
     if (!shown || visualSources.length === 0) return new Set<string>();
