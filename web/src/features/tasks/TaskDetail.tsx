@@ -611,7 +611,7 @@ export function TaskDetail({
               <button
                 type="button"
                 className={cx(
-                  "small",
+                  "large",
                   "task-brief-action",
                   "task-brief-secondary",
                 )}
