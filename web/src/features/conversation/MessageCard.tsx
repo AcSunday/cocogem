@@ -58,6 +58,7 @@ function messageStatusKind(
 }
 
 export type CursorStack = { base: number; items: string[] };
+const firstPage: CursorStack = { base: 0, items: [""] };
 
 /** The exact page whose request failed, so Retry never reloads a good page. */
 type PageFailure = { index: number; cursor: string; message: string };
@@ -137,7 +138,7 @@ export function MessageCard({
   const [page, setPage] = useState<MessageContentPage>();
   // Page indexes are absolute; base is the first cursor still retained.
   const [pageIndex, setPageIndex] = useState(0);
-  const [stack, setStack] = useState({ base: 0, items: [""] });
+  const [stack, setStack] = useState(firstPage);
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<PageFailure>();
   // A different message or run must never receive a response started for the old one.
@@ -149,7 +150,7 @@ export function MessageCard({
     setOpen(false);
     setPage(undefined);
     setPageIndex(0);
-    setStack({ base: 0, items: [""] });
+    setStack(firstPage);
     setLoading(false);
     setFailure(undefined);
   }, [record]);
