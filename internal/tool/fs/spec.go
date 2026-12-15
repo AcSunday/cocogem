@@ -128,7 +128,7 @@ func Register(reg *registry.Registry) {
 
 	reg.Register(registry.ToolSpec{
 		Name:         "write_file",
-		Description:  "Create or replace one UTF-8 text file inside the bound project (at most 32 KiB). Replacing an existing file requires its current expected_sha256; creating a new path requires that path to be absent. Symlinks, hard links, sensitive paths, non-regular files, oversized content and stale hashes are rejected. Returns the new SHA-256 and a captured diff source ID. Retrying the exact same content is idempotent. Use patch_file, when granted, for a targeted edit of a larger existing file. This tool is only available to the developer role in an authorized develop action.",
+		Description:  "Create or replace one UTF-8 text file inside the bound project (at most 32 KiB). Replacing an existing file requires its current expected_sha256; creating a new path requires that path to be absent. Symlinks, hard links, sensitive paths, non-regular files, oversized content and stale hashes are rejected. Returns the new SHA-256 and a captured diff source ID. Retrying the exact same content is idempotent. Use patch_file, when granted, for a targeted edit of a larger existing file. Available in any non-read-only authorized step.",
 		Schema:       registry.ObjectSchema(map[string]any{"path": registry.TextSchema("Relative file path inside the bound project"), "content": registry.TextSchema("Complete UTF-8 file content"), "expected_sha256": registry.TextSchema("Current complete-file SHA-256 from read_file; required when the file already exists, empty for a new path")}, "path", "content"),
 		Action:       "write",
 		ReadOnlySafe: false,
@@ -147,7 +147,7 @@ func Register(reg *registry.Registry) {
 
 	reg.Register(registry.ToolSpec{
 		Name:         "patch_file",
-		Description:  "Replace one exact occurrence of old_text with new_text in an existing UTF-8 file. old_text must occur exactly once and the file must match expected_sha256, the complete-file SHA-256 from read_file. Full files may be up to 1 MiB; old_text and new_text together may be at most 32 KiB. Symlinks, hard links, sensitive paths, non-regular files, ambiguous or missing matches and stale hashes are rejected. Returns the new SHA-256 and a captured diff source ID. An identical retry that provably was already applied returns changed=false and is not applied again. This tool is only available to the developer role in an authorized develop action.",
+		Description:  "Replace one exact occurrence of old_text with new_text in an existing UTF-8 file. old_text must occur exactly once and the file must match expected_sha256, the complete-file SHA-256 from read_file. Full files may be up to 1 MiB; old_text and new_text together may be at most 32 KiB. Symlinks, hard links, sensitive paths, non-regular files, ambiguous or missing matches and stale hashes are rejected. Returns the new SHA-256 and a captured diff source ID. An identical retry that provably was already applied returns changed=false and is not applied again. Available in any non-read-only authorized step.",
 		Schema:       registry.ObjectSchema(map[string]any{"path": registry.TextSchema("Relative file path inside the bound project"), "expected_sha256": registry.TextSchema("Current complete-file SHA-256 from read_file"), "old_text": registry.TextSchema("Exact fragment to replace; must occur exactly once"), "new_text": registry.TextSchema("Replacement fragment")}, "path", "expected_sha256", "old_text", "new_text"),
 		Action:       "write",
 		ReadOnlySafe: false,

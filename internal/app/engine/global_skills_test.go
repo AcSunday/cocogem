@@ -730,7 +730,7 @@ func TestEngineUsesInjectedSkillRegistryWithUserDirForToolsAndSession(t *testing
 	if injectedSess.Fingerprint == defaultSess.Fingerprint {
 		t.Fatalf("expected WithUserDir injected registry to change session fingerprint vs default registry, both were %s", injectedSess.Fingerprint)
 	}
-	req, err := eng.buildRequestWithSkills(t.Context(), run, step, agent, nil, "", conn, adapter, domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: step.ID}, Handoff{}, nil, nil, nil, nil, nil, domexec.Attempt{}, eng.stepSkillView(run))
+	req, err := eng.buildRequestWithSkills(t.Context(), run, step, agent, nil, "", conn, adapter, domconv.Message{ID: domid.NewID(), RunID: run.ID, StepID: step.ID}, Handoff{}, nil, nil, nil, nil, nil, domexec.Attempt{}, eng.stepSkillView(run), "")
 	if err != nil {
 		t.Fatalf("buildRequestWithSkills: %v", err)
 	}
@@ -794,7 +794,7 @@ func TestSingleAttemptSharesFrozenSkillViewAcrossPlanSessionCatalogueAndTools(t 
 		t.Fatal(err)
 	}
 
-	req, err := eng.buildRequestWithSkills(t.Context(), run, prep.step, prep.agent, prep.allowed, prep.required, prep.connection, prep.adapter, prep.message, prep.handoff, prep.scope, prep.history, prep.all, prep.sources, prep.previousDraft, prep.attempt, prep.skillView)
+	req, err := eng.buildRequestWithSkills(t.Context(), run, prep.step, prep.agent, prep.allowed, prep.required, prep.connection, prep.adapter, prep.message, prep.handoff, prep.scope, prep.history, prep.all, prep.sources, prep.previousDraft, prep.attempt, prep.skillView, "")
 	if err != nil {
 		t.Fatalf("buildRequestWithSkills: %v", err)
 	}

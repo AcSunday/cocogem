@@ -47,8 +47,7 @@ type PrepareInput struct {
 	// folds `_shared` digest even when only project/user skills are enabled).
 	// Empty for legacy Runs (Run.SkillIDs == nil) to preserve historical
 	// session fingerprints.
-	SkillSnapshot     string
-	IndependentReview bool
+	SkillSnapshot string
 }
 
 // Prepare computes the compact continuity fingerprint for one attempt and
@@ -226,13 +225,8 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}
-	if managed && !in.IndependentReview {
+	if managed {
 		prepared.Status, prepared.Acknowledgement = "active", "awaiting_runner_ack"
-	} else if in.IndependentReview {
-		// Disposable reviewer/critic/QA steps MUST always start a fresh ephemeral
-		// session so round-2 reviews never try to resume a destroyed verify_dir.
-		managed = false
-		prepared.Status, prepared.Acknowledgement = "fresh_only", "ephemeral_review"
 	}
 
 	for _, sess := range existing {

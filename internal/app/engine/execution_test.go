@@ -7,7 +7,6 @@ import (
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -456,126 +455,6 @@ func TestOversizedNonGitRootThreeConsecutiveRunsDoNotLeakActiveWriters(t *testin
 			t.Fatalf("run %d: expected WriteBranch=false after degradation", i)
 		}
 		checkAccountZero("after run")
-	}
-}
-
-func TestReviewSandboxDegradesToReadOnlyBeforeToolPlanning(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	run := seedRun(t, db)
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	big, err := os.Create(filepath.Join(root, "oversized.bin"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := big.Truncate(33 << 20); err != nil {
-		big.Close()
-		t.Fatal(err)
-	}
-	if err := big.Close(); err != nil {
-		t.Fatal(err)
-	}
-	enableExecutor(t, db, &run, "claude")
-	var reviewStepID string
-	if err := db.Write(t.Context(), func(tx *store.Tx) error {
-		ws, err := tx.Workspace(run.WorkspaceID)
-		if err != nil {
-			return err
-		}
-		ws.Root = root
-		if err := tx.SaveWorkspace(ws); err != nil {
-			return err
-		}
-		current, err := tx.Run(run.ID)
-		if err != nil {
-			return err
-		}
-		current.Workspace = ws
-		current.WriteBranch = false
-		if err := tx.SaveRun(current); err != nil {
-			return err
-		}
-		steps, err := tx.Steps(run.ID)
-		if err != nil {
-			return err
-		}
-		steps[0].Role = "reviewer"
-		steps[0].ReadOnly = false
-		reviewStepID = steps[0].ID
-		return tx.SaveStep(steps[0])
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	var capturedReq contract.Request
-	runner := &testRunner{run: func(ctx context.Context, request contract.Request, attempt int, execute contract.Execute, observe contract.Observe) error {
-		capturedReq = request
-		return observe("text", map[string]any{"text": "只读复核完成。"})
-	}}
-	engine := Engine{
-		Store:      db,
-		Executions: worktree.New(db, filepath.Join(t.TempDir(), "executions"), "engine-owner"),
-		Runners:    map[string]contract.Runner{"claude": runner},
-		Web:        testutil.Web{},
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	if err := engine.Start(ctx); err != nil {
-		cancel()
-		t.Fatal(err)
-	}
-	result := awaitRun(t, db, run.ID)
-	cancel()
-	engine.Wait()
-
-	if result.Status != "succeeded" {
-		t.Fatalf("review run status=%s err=%q", result.Status, result.Error)
-	}
-	if !capturedReq.ReadOnly {
-		t.Fatalf("expected request.ReadOnly=true after review sandbox degradation")
-	}
-	for _, forbidden := range []string{"write_file", "patch_file", "run_command", "run_test"} {
-		if slices.ContainsFunc(capturedReq.Tools, func(tool contract.Tool) bool { return tool.Name == forbidden }) {
-			t.Fatalf("forbidden mutating tool %q was still injected into degraded reviewer request", forbidden)
-		}
-	}
-	var sawNotice, sawReadOnlyStart bool
-	if err := db.Read(t.Context(), func(tx *store.Tx) error {
-		steps, err := tx.Steps(run.ID)
-		if err != nil {
-			return err
-		}
-		if len(steps) != 1 || !steps[0].ReadOnly {
-			t.Fatalf("persisted review step ReadOnly=%v, want true", steps)
-		}
-		events, err := tx.Events(run.ID, 0)
-		if err != nil {
-			return err
-		}
-		for _, ev := range events {
-			if ev.Type == "native_notice" && strings.Contains(string(ev.Data), "verify_sandbox_skipped") {
-				sawNotice = true
-			}
-			if ev.Type == "step_started" && ev.StepID == reviewStepID {
-				var st domexec.Step
-				_ = json.Unmarshal(ev.Data, &st)
-				sawReadOnlyStart = st.ReadOnly
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if !sawNotice {
-		t.Fatal("expected verify_sandbox_skipped native_notice event")
-	}
-	if !sawReadOnlyStart {
-		t.Fatal("expected step_started event to already carry ReadOnly=true")
 	}
 }
 

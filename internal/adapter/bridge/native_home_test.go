@@ -36,14 +36,11 @@ func TestNativeStateRootKeepsEachCLIPersistentState(t *testing.T) {
 	}
 }
 
-// TestManagedNativeSessionSkipsEphemeralReviewer keeps the disposable verify_dir
-// run out of native history while the ordinary author session stays resumable.
-func TestManagedNativeSessionSkipsEphemeralReviewer(t *testing.T) {
-	if managedNativeSession(contract.Request{SessionKey: "sess-author"}) != true {
-		t.Fatal("an author session was not resumable")
-	}
-	if managedNativeSession(contract.Request{SessionKey: "sess-review", EphemeralSession: true}) {
-		t.Fatal("an ephemeral reviewer session was treated as resumable")
+// TestManagedNativeSessionRequiresSessionKey verifies that only attempts with a
+// non-empty continuity ledger key are treated as managed native sessions.
+func TestManagedNativeSessionRequiresSessionKey(t *testing.T) {
+	if !managedNativeSession(contract.Request{SessionKey: "sess-author"}) {
+		t.Fatal("a session with SessionKey was not treated as managed")
 	}
 	if managedNativeSession(contract.Request{}) {
 		t.Fatal("a run without a ledger key was treated as managed")

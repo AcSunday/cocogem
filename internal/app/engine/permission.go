@@ -169,11 +169,6 @@ func (x *stepRuntime) decideHostAccess(ctx context.Context, callID, name string,
 	if run.EffectiveExecutionMode != domperm.ExecutionFullAccess && (action == "read" || action == "write" || action == "execute") && pathscope.SensitivePath(scope) {
 		risk = "sensitive_path"
 	}
-	if x.workRoot != "" && x.workRoot != run.ProjectRoot() {
-		// Independent review executes inside verify_dir; check boundaries against
-		// the step's actual workRoot instead of the author's candidate directory.
-		run.ExecutionRoot = x.workRoot
-	}
 	decision, err := service.CheckToolAccess(ctx, permissionsvc.AccessRequest{
 		Run: run, StepID: x.step.ID, Attempt: x.attemptSnapshot().ID,
 		CallID: callID, Name: name, Action: action, Arguments: input, Scope: scope, Risk: risk,
@@ -303,10 +298,7 @@ func truncateRef(value string) string {
 // targets. Unknown shapes fall back to the project root, which never widens the
 // boundary.
 func (x *stepRuntime) toolScope(name string, input json.RawMessage) string {
-	root := x.stepRoot()
-	if root == "" {
-		root = x.run.ProjectRoot()
-	}
+	root := x.run.ProjectRoot()
 	var args map[string]any
 	_ = json.Unmarshal(input, &args)
 	pick := func(keys ...string) string {

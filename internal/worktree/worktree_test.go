@@ -194,10 +194,10 @@ func TestPruneKeepsCompletedCandidatesAwaitingApply(t *testing.T) {
 	}
 }
 
-// TestVerifyTreeIsIndependentAndLeavesTheAuthorUntouched is the A07 regression.
-func TestVerifyTreeIsIndependentAndLeavesTheAuthorUntouched(t *testing.T) {
+func TestRecordPRSnapshotSkipsNonPRCandidateAndCreatesNoVerifyDir(t *testing.T) {
 	db, _, run, _ := gitExecutionFixture(t)
-	manager := New(db, filepath.Join(t.TempDir(), "executions"), "owner")
+	execBase := filepath.Join(t.TempDir(), "executions")
+	manager := New(db, execBase, "owner")
 	author, err := manager.Prepare(t.Context(), run)
 	if err != nil {
 		t.Fatal(err)
@@ -205,39 +205,25 @@ func TestVerifyTreeIsIndependentAndLeavesTheAuthorUntouched(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(author.Path, "main.txt"), []byte("author change\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	authorDigest, err := manager.WorkspaceDigestOf(author.Path)
+	snap, err := manager.RecordPRSnapshot(t.Context(), author.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	verification, err := manager.VerifyTree(t.Context(), author.ID, "step-review")
+	if snap != nil {
+		t.Fatalf("non-PR candidate unexpectedly recorded PR snapshot: %+v", snap)
+	}
+	matches, err := filepath.Glob(filepath.Join(execBase, "verify-*"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if verification.Kind != "verify_dir" || verification.Path == author.Path {
-		t.Fatalf("verification directory = %+v", verification)
+	if len(matches) != 0 {
+		t.Fatalf("unexpected verify_dir directories created: %v", matches)
 	}
-	if data, err := os.ReadFile(filepath.Join(verification.Path, "main.txt")); err != nil || string(data) != "author change\n" {
-		t.Fatalf("verification copy does not match the author tree: %q %v", data, err)
-	}
-	// The reviewer's own writes never reach the author candidate.
-	if err := os.WriteFile(filepath.Join(verification.Path, "main.txt"), []byte("reviewer probe\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(author.Path, "qa_probe_test.txt"), []byte("qa probe\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := manager.DestroyVerifyTree(t.Context(), verification, author.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(verification.Path); !os.IsNotExist(err) {
-		t.Fatalf("verification directory was not destroyed: %v", err)
-	}
-	after, err := manager.WorkspaceDigestOf(author.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if after != authorDigest {
-		t.Fatalf("author candidate changed during review: %s -> %s", authorDigest, after)
-	}
-	if data, err := os.ReadFile(filepath.Join(author.Path, "main.txt")); err != nil || string(data) != "author change\n" {
-		t.Fatalf("reviewer wrote through to the author: %q %v", data, err)
+	if data, err := os.ReadFile(filepath.Join(author.Path, "qa_probe_test.txt")); err != nil || string(data) != "qa probe\n" {
+		t.Fatalf("shared candidate write did not persist: %q %v", data, err)
 	}
 }
 

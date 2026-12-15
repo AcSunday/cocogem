@@ -83,9 +83,6 @@ type Request struct {
 	// for this attempt. Native CLI session files live exclusively in each CLI's
 	// own home directory; SessionKey is never a filesystem path.
 	SessionKey string `json:"-"`
-	// EphemeralSession marks a disposable reviewer/verify run: the CLI must not
-	// persist a session, so a destroyed directory never enters native history.
-	EphemeralSession bool `json:"-"`
 	// ReadOnly enforces the per-turn Plan-Only / parallel-pass lock at both the
 	// adapter and OS sandbox layers (even when ExecutionMode is full_access).
 	ReadOnly            bool `json:"-"`

@@ -44,12 +44,11 @@ func prepareExecutionSession(tx *store.Tx, in sessionInput) (domexec.ExecutionSe
 			ResolvedModel: in.connection.ResolvedModel,
 			Identity:      in.connection.Identity,
 		},
-		Attempt:           in.attempt,
-		Scope:             in.scope,
-		Sources:           in.sources,
-		EnabledSkills:     view.enabledIDs(),
-		SkillSnapshot:     modernSkillSnapshot(in.run),
-		IndependentReview: isIndependentReview(in.step),
+		Attempt:       in.attempt,
+		Scope:         in.scope,
+		Sources:       in.sources,
+		EnabledSkills: view.enabledIDs(),
+		SkillSnapshot: modernSkillSnapshot(in.run),
 	})
 }
 

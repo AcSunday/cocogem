@@ -112,7 +112,7 @@ func prepareCodexAppServer(request contract.Request, workdir string, gate *bridg
 			return nil, nil, errors.New("write scoped Codex permission profile")
 		}
 	}
-	if bridge.ManagedNativeSession(request) && !request.EphemeralSession {
+	if bridge.ManagedNativeSession(request) {
 		// Keep the user's own Codex home for a managed session: OAuth refresh,
 		// prompt cache and the user's own history all live there. The scoped MCP
 		// config still arrives through single-invocation flags, so this never

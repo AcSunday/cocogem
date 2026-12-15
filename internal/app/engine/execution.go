@@ -221,7 +221,7 @@ func (e *Engine) Candidates(ctx context.Context, threadID string) ([]CandidateVi
 	}
 	for _, item := range executions {
 		// Only an unapplied materialized author candidate is user-visible;
-		// unmaterialized records (still deriving on disk), verification copies,
+		// unmaterialized records (still deriving on disk), legacy verify_dir rows,
 		// and discarded records stay out of the candidate bar.
 		if item.Kind == "verify_dir" || (item.Status != "active" && item.Status != "completed" && item.Status != "uncertain") || (item.TreeDigest == "" && item.BaseTreeDigest == "") {
 			continue

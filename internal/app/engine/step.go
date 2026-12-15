@@ -61,7 +61,6 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 		allowed:        allowed,
 		required:       required,
 		scope:          scope,
-		workRoot:       prep.workRoot,
 		attempt:        attempt,
 		sources:        slices.Clone(prep.sources),
 		nativeCaptured: map[string]bool{},
@@ -73,20 +72,7 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 		stopStep()
 	})
 	rt.thinking = newThinkingWriter(e.Store, stepCtx, 150*time.Millisecond, run.ID, step.ID, a.ID, attempt.ID)
-	request, requestErr := e.buildRequestWithSkills(stepCtx, run, step, a, allowed, required, connection, adapter, message, handoff, scope, prep.history, prep.all, prep.sources, previousDraft, rt.attempt, prep.skillView)
-	if requestErr == nil && prep.workRoot != "" {
-		// A reviewer step runs inside its own sandbox copy, never the author's
-		// candidate or the bound project.
-		request.WorkspaceRoot = prep.workRoot
-	}
-	if requestErr == nil && prep.verifyDir != nil {
-		if qaSnap := e.buildQASnapshotContext(stepCtx, prep.verifyDir); qaSnap != "" && len(request.Messages) > 0 {
-			last := &request.Messages[len(request.Messages)-1]
-			if len(last.Content) > 0 && last.Content[0].Type == "text" {
-				last.Content[0].Text += qaSnap
-			}
-		}
-	}
+	request, requestErr := e.buildRequestWithSkills(stepCtx, run, step, a, allowed, required, connection, adapter, message, handoff, scope, prep.history, prep.all, prep.sources, previousDraft, rt.attempt, prep.skillView, prep.qaSnapshotContext)
 	if requestErr == nil {
 		// Every CLI-owned effect must be admitted by the live host policy before
 		// it happens. The callback is bound here, per attempt, so it always sees
@@ -137,10 +123,7 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 					rt.attempt = freshAttempt
 					rt.retiredSession = retiredNativeSession
 					rt.mu.Unlock()
-					if freshReq, freshErr := e.buildRequestWithSkills(stepCtx, run, step, a, allowed, required, connection, adapter, message, handoff, scope, prep.history, prep.all, prep.sources, previousDraft, freshAttempt, prep.skillView); freshErr == nil {
-						if prep.workRoot != "" {
-							freshReq.WorkspaceRoot = prep.workRoot
-						}
+					if freshReq, freshErr := e.buildRequestWithSkills(stepCtx, run, step, a, allowed, required, connection, adapter, message, handoff, scope, prep.history, prep.all, prep.sources, previousDraft, freshAttempt, prep.skillView, prep.qaSnapshotContext); freshErr == nil {
 						rt.bindNativeAuthorizer(&freshReq)
 						request = freshReq
 						trusted = request.TrustedExecution
@@ -178,52 +161,26 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 	yieldRequest := rt.yieldRequest
 	knownSources := slices.Clone(rt.sources)
 	rt.mu.Unlock()
-	destroyVerify := func() error {
-		if prep.verifyDir == nil || e.Executions == nil {
-			return nil
-		}
-		destroyCtx, stopDestroy := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer stopDestroy()
-		return e.Executions.DestroyVerifyTree(destroyCtx, *prep.verifyDir, run.ExecutionRef)
-	}
 	if yieldRequest != nil && err == nil {
-		if destroyErr := destroyVerify(); destroyErr != nil {
-			e.report(destroyErr)
-			err = destroyErr
-		} else {
-			yieldCtx, stopYield := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			_, _, yieldErr := e.tasks().YieldRun(yieldCtx, run.ID, yieldRequest.Predicate, yieldRequest.ObservationCursor, yieldRequest.WakeSource, yieldRequest.EventID, "")
-			stopYield()
-			if yieldErr == nil {
-				step.Status = "yielded"
-				step.Error = "waiting for durable predicate: " + yieldRequest.Predicate
-				return step
-			}
-			err = yieldErr
+		yieldCtx, stopYield := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_, _, yieldErr := e.tasks().YieldRun(yieldCtx, run.ID, yieldRequest.Predicate, yieldRequest.ObservationCursor, yieldRequest.WakeSource, yieldRequest.EventID, "")
+		stopYield()
+		if yieldErr == nil {
+			step.Status = "yielded"
+			step.Error = "waiting for durable predicate: " + yieldRequest.Predicate
+			return step
 		}
+		err = yieldErr
 	} else if len(delegatedTaskIDs) > 0 && err == nil {
-		if destroyErr := destroyVerify(); destroyErr != nil {
-			e.report(destroyErr)
-			err = destroyErr
-		} else {
-			yieldCtx, stopYield := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			_, _, yieldErr := e.tasks().YieldForSubtasks(yieldCtx, run.ID, delegatedTaskIDs)
-			stopYield()
-			if yieldErr == nil {
-				step.Status = "yielded"
-				step.Error = "waiting for delegated subtasks"
-				return step
-			}
-			err = yieldErr
+		yieldCtx, stopYield := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_, _, yieldErr := e.tasks().YieldForSubtasks(yieldCtx, run.ID, delegatedTaskIDs)
+		stopYield()
+		if yieldErr == nil {
+			step.Status = "yielded"
+			step.Error = "waiting for delegated subtasks"
+			return step
 		}
-	}
-	// The reviewer sandbox is disposable: destroy it after the step settles and
-	// assert the reviewed candidate/project never changed. Tampering MUST fail the step.
-	if destroyErr := destroyVerify(); destroyErr != nil {
-		e.report(destroyErr)
-		if err == nil {
-			err = destroyErr
-		}
+		err = yieldErr
 	}
 	step, attempt, saveErr := e.settleStep(ctx, stepSettlement{
 		run:             run,

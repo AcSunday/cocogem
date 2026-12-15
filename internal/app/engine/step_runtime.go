@@ -24,20 +24,11 @@ import (
 	// stepRuntime owns the mutable state shared by one step's tool handler, event
 	// observer and settlement. Keeping it in one place makes the locking rules and
 	// the lifetime of an attempt explicit instead of relying on closure capture.
-	// stepRoot is the root this step may read and write: its own sandbox copy for a
-	// reviewer, otherwise the run's project or candidate root.
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
-
-func (x *stepRuntime) stepRoot() string {
-	if x.workRoot != "" {
-		return x.workRoot
-	}
-	return x.run.ProjectRoot()
-}
 
 type stepRuntime struct {
 	ctx     context.Context
@@ -51,9 +42,6 @@ type stepRuntime struct {
 	allowed  []string
 	required string
 	scope    *readScope
-	// workRoot is the root this step may read and write. A reviewer step uses its
-	// own sandbox copy; every other step uses the run's project or candidate root.
-	workRoot string
 
 	mu               sync.Mutex
 	writer           *messageWriter
@@ -363,20 +351,17 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 		if slices.Contains([]string{"write_file", "patch_file", "run_test", "run_command"}, name) {
 			x.mutated.Store(true)
 		}
-		// A command starts in the step's own working root: the candidate for an
-		// author, the sandbox copy for a reviewer. The IO directory is a separate
-		// exchange area and never the command root for code work.
 		workDir := ""
 		if slices.Contains(x.allowed, "run_command") {
 			// Both tiers start the command in the step root; when no project root
 			// is bound, fall back to the task exchange directory.
-			workDir = x.stepRoot()
+			workDir = x.run.ProjectRoot()
 			if workDir == "" {
 				workDir = x.run.TaskDirectory
 			}
 		}
 		scope := registry.Scope{
-			Root: x.stepRoot(), WorkDir: workDir, ExecutionMode: x.run.EffectiveExecutionMode, Web: x.engine.Web, Capture: x.capture, ReadOnly: x.step.ReadOnly,
+			Root: x.run.ProjectRoot(), WorkDir: workDir, ExecutionMode: x.run.EffectiveExecutionMode, Web: x.engine.Web, Capture: x.capture, ReadOnly: x.step.ReadOnly,
 			// The exchange area is explicit and separate from the code root.
 			IOInputs: joinNonEmpty(x.run.TaskDirectory, "inputs"), IOOutputs: joinNonEmpty(x.run.TaskDirectory, "outputs"),
 			ResolveAuthorizedImage: x.resolveAuthorizedImage,

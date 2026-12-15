@@ -53,11 +53,13 @@ type Manager struct {
 	digestTree        func(string) (string, error)
 	heartbeatInterval time.Duration
 
-	repoLocksMu sync.Mutex
-	repoLocks   map[string]*sync.Mutex
-	fetchMu     sync.Mutex
-	lastFetch   map[string]time.Time
-	fetchWindow time.Duration
+	repoLocksMu     sync.Mutex
+	repoLocks       map[string]*sync.Mutex
+	snapshotLocksMu sync.Mutex
+	snapshotLocks   map[string]*sync.Mutex
+	fetchMu         sync.Mutex
+	lastFetch       map[string]time.Time
+	fetchWindow     time.Duration
 }
 
 func New(db *store.Store, base, owner string) *Manager {
@@ -70,8 +72,8 @@ func New(db *store.Store, base, owner string) *Manager {
 		// project and its parent are never polluted.
 		base: filepath.Join(base, "worktrees"), owner: owner, now: time.Now,
 		digestTree: toolfs.WorkspaceDigest, heartbeatInterval: leaseTTL / 3,
-		repoLocks: map[string]*sync.Mutex{}, lastFetch: map[string]time.Time{},
-		fetchWindow: defaultFetchWindow,
+		repoLocks: map[string]*sync.Mutex{}, snapshotLocks: map[string]*sync.Mutex{},
+		lastFetch: map[string]time.Time{}, fetchWindow: defaultFetchWindow,
 	}
 }
 
@@ -473,6 +475,10 @@ func (m *Manager) snapshotWorktreeCommit(ctx context.Context, dir, parentOID str
 	if err != nil {
 		return "", err
 	}
+	return m.commitSnapshotTree(ctx, dir, treeOID, parentOID)
+}
+
+func (m *Manager) commitSnapshotTree(ctx context.Context, dir, treeOID, parentOID string) (string, error) {
 	commitArgs := []string{"-c", "user.name=Cocogem", "-c", "user.email=cocogem@local.invalid", "commit-tree", treeOID, "-m", "cocogem candidate snapshot"}
 	if parentOID != "" {
 		commitArgs = []string{"-c", "user.name=Cocogem", "-c", "user.email=cocogem@local.invalid", "commit-tree", treeOID, "-p", parentOID, "-m", "cocogem candidate snapshot"}

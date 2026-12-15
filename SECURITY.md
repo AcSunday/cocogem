@@ -22,8 +22,10 @@ and symlink escapes are rejected. Execution permission is one global policy,
 synchronized between the Composer and Settings. Legacy member tool arrays and
 workspace Grants do not form hidden permission settings for new execution.
 The current task, step role, enablement and exact operation scope still apply;
-independent reviewers cannot use direct write or patch tools, but an authorized
-test can change files in its allowed paths. Project-autonomous operations use a
+independent review and QA steps run in the shared candidate worktree or bound
+workspace with write, test, and command permissions governed by `step.ReadOnly`
+(such as Plan-Only or parallel blind passes) and the global permission mode.
+Project-autonomous operations use a
 verified adapter/OS boundary, and extra scopes require a
 pre-effect decision. Codex project-autonomous execution uses a restricted named
 filesystem profile with an explicit root deny. Native approvals that cannot

@@ -121,7 +121,7 @@ Cocogem 是面向本地单用户的多 Agent 协作项目空间。它调用本�
 
 | 工具 | 契约 |
 | --- | --- |
-| handoff_task | 同任务、同线程与同候选树内协作的首选工具（90% 场景），支持 `delegate`（默认，子步骤结束后回到发送者汇总）和 `relay`（点对点接力，直接将控制权与当前步骤成果移交目标成员，如执行者完成后直接唤起复核者或 QA 在只读 `verify_dir` 验收）两种模式，角色含 `engineer`、`researcher`、`analyst`、`reviewer`、`critic`、`qa`、`coordinator`、`member`；严禁用 `delegate_task` 做代码审查、QA 或简单问答接力 |
+| handoff_task | 同任务、同线程与同候选树内协作的首选工具（90% 场景），支持 `delegate`（默认，子步骤结束后回到发送者汇总）和 `relay`（点对点接力，直接将控制权与当前步骤成果移交目标成员，如执行者完成后直接唤起复核者或 QA 在共享工作根内验收并按需编写测试、探针或修复）两种模式，角色含 `responder`、`engineer`、`researcher`、`analyst`、`reviewer`、`critic`、`qa`、`coordinator`、`member`；严禁用 `delegate_task` 做代码审查、QA 或简单问答接力 |
 | delegate_task | 仅在当前会话已为持久 `Task`、且子目标需要独立代码候选 Worktree、独立多轮迭代周期与任务板独立子任务追踪时使用；允许同一轮内并发调用多次拆出多个子任务，本轮正常返回后宿主自动将父 Run 置为 `yielded`（`WaitingReason="subtasks"`），并在全部子任务结算后自动唤醒续跑 |
 | ask_question | 向用户发起阻塞当前任务的必要澄清问题，原子设置 `WaitingReason="question"` 并挂起等待回答后通过唤醒继续 |
 | submit_review_verdict | 独立复核步骤提交结构化结论（`approved` 提前收敛，`changes_requested` 进入有界返工；上限动态遵循协作预算 `rework_rounds`，0 为不限制） |
@@ -148,7 +148,7 @@ Cocogem 是面向本地单用户的多 Agent 协作项目空间。它调用本�
 全局保存两档权限：`workspace_autonomous`（默认）与 `full_access`。
 
 - `workspace_autonomous`：候选 worktree、`/tmp`、私有 `$TMPDIR`、本机工具链目录内自动读写、测试与命令；允许子进程绑定随机本地端口并仅回环自连；公共检索与依赖经受控代理；高敏凭据路径内核默认拒绝，显式访问时标记 `Risk="sensitive_path"` 发起只能「仅本次允许」的高危审批。跨出工作台、系统安装、`git push` 和外部发布/写入在执行前按确切范围申请；批准目录后该子树内新文件可复用（动作层级 read < write/execute），`/`、`$HOME`、`/Users`、顶层 `/tmp` 不能存为宽泛授权。
-- `full_access`：保留原生 CLI 的本机信任执行，可按任务读写本机文件、执行命令并联网。这不是沙箱隔离；只读和审核角色限制仍然有效。
+- `full_access`：保留原生 CLI 的本机信任执行，可按任务读写本机文件、执行命令并联网。这不是沙箱隔离；「仅规划」和并行盲答等只读步骤限制仍然有效。
 
 CLI 连接配置与正常运行依赖由适配器复用，不要求用户额外登录。没有绑定目录的文件任务使用自己的持久任务目录。
 
@@ -169,13 +169,13 @@ macOS 上的适配器按各自协议验证，具体版本与覆盖范围见验�
 | analyze_csv | 只分析已授权的不可变 CSV 原件，执行有界进程内统计并生成安全 SVG 图表与内部数据集版本，不启动 shell、网络或原文件读写 |
 | handoff_task / delegate_task / ask_question | 分别处理同 Run 内交接（默认首选）、独立工作树持久子任务（含同轮多调用与自动收敛唤醒）及任务级提问挂起；`yield_run` 已转为内部私有机制，不再作为 MCP 工具暴露 |
 | write_file / patch_file | 按任务/角色与全局模式执行，研究文件交付不要求切工程模式；检查确切路径、文件哈希、内容限制和操作授权 |
-| run_test | 按任务/角色和操作范围通过支持的 OS 沙箱执行固定白名单工具链（`auto \| go \| npm \| pnpm \| yarn \| pytest \| cargo` × `test \| typecheck \| lint \| build`）；审核者不能调用直接写工具，但复测本身仍可能改写允许的工程路径 |
+| run_test | 按任务、步骤只读状态与全局模式通过支持的 OS 沙箱执行固定白名单工具链（`auto \| go \| npm \| pnpm \| yarn \| pytest \| cargo` × `test \| typecheck \| lint \| build`）；非只读的复核与 QA 步骤同样可直接执行测试与写入补充用例 |
 
 ### 原生 CLI
 
-Web 默认每个步骤使用新会话和独立配置，复用本机 CLI 现有 API Key、endpoint、provider、默认模型和允许的执行配置。平台不继承无关 hooks、插件或外部 MCP；权限 gate 是宿主生成的私有适配组件。两档全局权限共享托管会话协议：只要适配器证明确切 resume ACK 且模型、连接、角色、上下文、`work_root` 及全局授权版本等指纹一致（非 `fresh_only` 复核步），即可复用宿主私有 session。模型错误按实际原因报告，不能用要求 CLI 登录代替配置转发诊断。
+Web 默认每个步骤使用新会话和独立配置，复用本机 CLI 现有 API Key、endpoint、provider、默认模型和允许的执行配置。平台不继承无关 hooks、插件或外部 MCP；权限 gate 是宿主生成的私有适配组件。两档全局权限共享托管会话协议：只要适配器证明确切 resume ACK 且模型、连接、角色、上下文、`work_root` 及全局授权版本等指纹一致，即可复用宿主私有 session。模型错误按实际原因报告，不能用要求 CLI 登录代替配置转发诊断。
 
-只读步骤（如「仅规划」或并行盲答）按有效范围仅启用 Read、Glob、Grep、WebSearch、WebFetch 等原生只读工具；沙箱自主（`workspace_autonomous`）与完全访问（`full_access`）在可写步骤按真实适配能力启用原生文件、命令及图片工具，额外范围通过可发现的 `request_tool_access` 路径申请；Cocogem 的 handoff、资料引用和成品发布继续经 scoped MCP。明确只读任务和独立 reviewer/critic/qa 的写执行限制不会被会话持续授权绕过。
+只读步骤（如「仅规划」或并行盲答）按有效范围仅启用 Read、Glob、Grep、WebSearch、WebFetch 等原生只读工具；沙箱自主（`workspace_autonomous`）与完全访问（`full_access`）在非只读步骤（包括在共享工作根执行的 `reviewer` / `critic` / `qa` 步骤）按真实适配能力启用原生文件、命令及图片工具，额外范围通过可发现的 `request_tool_access` 路径申请；Cocogem 的 handoff、资料引用和成品发布继续经 scoped MCP。明确只读步骤（「仅规划」或并行盲答）的写执行限制不会被会话持续授权绕过。
 
 文件任务在持久任务工作目录处理输入副本和输出，无需切换其他模式。附件按原件接收，文本提取成功时直接可读；受支持的图片可通过 `view_image` 返回真正的 MCP image 内容；无法直接解析的文件可由已授权原生/宿主命令使用可用程序和库处理。每次最多 5 份附件、原件各不超过 8 MiB；交付文件各不超过 32 MiB。格式不决定能否上传或发布，解析失败不冒充已读。`publish_file` 捕获真实输出字节、文件名、类型和 SHA-256，并在成果中提供绑定确切版本的下载链接。沙箱自主或可信完全访问的可写最终步骤成功时，若允许发布、未委派且尚未显式交付文件，还会尝试收集 `outputs/` 直属的本轮新增或改变的文件；只读步骤不收集 `outputs/`，明确交付仍应显式调用 `publish_file`。旧轮未改变的输出不会冒充本轮成果，失败/取消不自动发布。下载不依赖临时目录继续存在。调用内的瞬态重试不会自动重放已记录的原生命令效果；重启恢复的限制见下文，外部副作用保持部分可观察。
 
@@ -193,9 +193,9 @@ CLI 原生工具库存由 CLI 强制限制，解析器再核对调用和结果�
 
 绑定项目目录的可写 Run 建立独立候选目录（写分支），成员写入落在候选目录而非用户原目录；未绑定项目的文件任务使用任务目录。候选目录未应用前持续复用：同一会话/任务在 Apply 或 Discard 前，后续可写轮次继续在同一 worktree 上演进。会话交付条列出未应用候选及其 `CandidateVerification`（`verified` / `unverified_mutation` / `unchanged`）和变更文件；「应用到项目目录」逐文件核对源目录自 `base_tree_digest` 起未发生外部修改后写回（含新建与删除），拒绝时返回 409 并列出冲突路径；「丢弃变更」只销毁候选，源目录字节不变。两者都需二次确认，协作运行期间禁用；应用或丢弃后下一轮写操作从最新源目录派生新候选。没有可覆盖的 diff/test 证据时一律显示为未验证变更。实际外部副作用不能仅凭目录或树摘要认定已核实。
 
-附件与交付件位于 `$COCOGEM_DATA_DIR/io/<thread|task>/{inputs,outputs}`，与代码候选正交：上传素材和收集的成品不进入代码树，也不进入候选 diff。命令步骤以当前步骤根（作者候选或复核沙箱）为工作目录，IO 目录只作为显式交换区。
+附件与交付件位于 `$COCOGEM_DATA_DIR/io/<thread|task>/{inputs,outputs}`，与代码候选正交：上传素材和收集的成品不进入代码树，也不进入候选 diff。命令步骤以当前步骤根（绑定工作区或共享候选 worktree）为工作目录，IO 目录只作为显式交换区。
 
-独立复核/质疑步骤在派发前从作者的确切候选树派生一次性 `verify_dir` worktree，销毁后断言作者候选摘要未变；复核成员的原生会话为 fresh-only，写入不会回流作者候选。
+独立复核、质疑与黑盒/白盒测试步骤（`reviewer` / `critic` / `qa`）直接运行在共享候选 worktree 或绑定工作区，不再派生一次性 `verify_dir` 副本或因非 Git 大目录降级只读；文件读写、测试与命令权限统一由 `step.ReadOnly`（显式「仅规划」与多人并行盲答）和全局权限模式控制，同时保留非作者独立复核约束、`submit_review_verdict` 结论工具与 `rework_rounds` 返工轮数上限，并支持在稳定共享工作根上复用托管原生会话。
 
 会话移入回收站时撤销持续授权、取消挂起审批并冻结保留未应用候选与 IO 目录，恢复后代码改动完好。永久删除、到期 Purge 和删除工作空间会回收候选 worktree、IO 目录并 `git worktree prune` 主仓元数据。存在未应用候选时修改 `Workspace.Root` 返回 409；换根提交后该空间下绑定旧根的原生会话被标记为 sealed，下一轮在新项目路径开启新会话。
 
@@ -205,12 +205,12 @@ CLI 原生工具库存由 CLI 强制限制，解析器再核对调用和结果�
 
 - **三级配置体系**：全局默认位于 `设置 → 协作`（`pr_delivery_policy`：`auto_push_on_qa_pass` 默认 `false`、`pr_draft` 默认 `true`、`on_accept_action` 默认 `mark_complete_only`、`merge_strategy` 默认 `squash`，field-merge `PATCH /api/v1/settings` 持久化）；工作空间表单支持 `GET /api/v1/directories/git-info` 自动探测 `origin` 远程地址与 `origin/HEAD` 基线分支，配置 `repo_url`（清空即回退纯本地模式）、`base_branch`、`pr_provider`（`auto | github | gitlab | git_only | custom`）、`pr_custom_command` 及项目级覆盖指针 `pr_delivery_override`；人工验收弹窗在「提交验收」上方允许单次切换「仅标记完成」或「验收并合并 PR」。
 - **并发安全的干净基线与惰性建分支**：PR 模式从干净的 `origin/<base_branch>`（回退 `<base_branch>`/HEAD）派生 `--detach` worktree，绝不把主项目目录里用户未提交的脏文件带入任务分支；按仓库根维护轻量 per-repo mutex 仅包裹毫秒级 `.git` 元数据操作（fetch、worktree add/remove/prune、分支与追踪更新），30 秒窗口复用同一次 `git fetch origin`，并发 `git push` 不加锁并避免 `.git/config.lock` 竞争。纯调研、0 代码改动或中途取消的任务不创建任何命名分支；仅在有实际净改动且准备落正式 commit 时才挂上 `cocogem/task-<shortID>`。
-- **隐藏快照 QA 闭环与增量返工**：开发 ↔ QA 内部返工阶段使用不挂分支引用的隐藏快照 commit（记录 `SnapshotOIDs`），QA 在 `--detach` 的只读验证目录运行并在第 2 轮起获得 `prevOID..currOID` 增量 diff；首次收敛通过后生成 1 条干净 commit（遵循 `.gitignore` 与 diff hygiene 检查）。PR 已推送后的评审打回则在同一分支追加新的独立 commit，再次推送幂等复用已有 `PRNumber`/`PRURL` 并追加简短更新评论。
+- **隐藏快照 QA 闭环与增量返工**：开发 ↔ QA 内部返工阶段直接在共享候选 worktree 上记录不挂分支引用的隐藏快照 commit（`RecordPRSnapshot` 追加 `SnapshotOIDs`），QA 与复核步骤直接在共享候选 worktree 运行测试、编写补充用例或探针，并在第 2 轮起获得 `prevOID..currOID` 增量 diff；首次收敛通过后生成 1 条干净 commit（遵循 `.gitignore` 与 diff hygiene 检查）。PR 已推送后的评审打回则在同一分支追加新的独立 commit，再次推送幂等复用已有 `PRNumber`/`PRURL` 并追加简短更新评论。
 - **三层分离的零噪音结构化摘要**：由 `submit_delivery` 工具契约 + 宿主硬校验、按需动态注入的 1–2 句系统提示（未挂载时 0 token 开销）以及 `task-handoff` / `_shared/references/delivery-summary.md` 写作规范共同保障；宿主自动补充真实通过的 `run_test` 命令、仅最终 `approved` 的 QA 验证结论以及折叠的 `git diff --stat` 与 `Cocogem-Task` 元数据，异常未调用时回退为纯客观极简模板（绝不拼入聊天正文）。生成的 PR 草稿持久化在任务上，可在任务详情页预览、编辑（`PATCH /api/v1/tasks/{id}/pr-draft`）并一键推送/重试（`POST /api/v1/tasks/{id}/pr/push`）。
 - **2+1 跨平台 PR 抽象与优雅降级**：`internal/codehost` 不内置重型 SDK、不存明文 Token，支持 GitHub（复用本机 `gh` CLI，兼容 GHE）、GitLab（优先 `git push -o merge_request.*`，可选兼容 `glab`）、通用 Git（`git_only` 解析远端 stderr 建 PR/MR 链接）与 `custom` 外部命令 Hook。网络/鉴权/权限失败时优雅降级为 `push_failed`，保留本地分支与 worktree 供一键重试，不阻塞任务进入待验收。
 - **任务板展示与安全收尾**：任务清单与看板复用单事务批量查询结果展示 PR 状态徽标与直达链接。验收通过选「仅标记完成」时保留远端 PR 与本地分支，仅在已推送且工作区干净时安全回收临时 worktree（未推送分支绝不删除）；选「验收并合并 PR」时调用平台合并，合并成功后清理 worktree 并删除本地临时分支，若合并失败（如 CI 未通过或保护分支拦截）仍保留已完成的验收记录、错误原因以及本地分支与 worktree。
 
-宿主模型与原生 CLI 的 Task Attempt 都持久化独立 ExecutionSession，保存成员/角色/连接/执行目录/授权/上下文指纹、已暴露引用和 visibility epoch。适配器报告 `session_resume_ack=supported` 且 Run 指纹与 visibility epoch 未变化、runner 返回匹配的原生 session 身份时，才复用同一会话/任务、成员、角色、执行分支和 `work_root` 的 session：续接时通过 `session_delta/v1` 仅增量发送未确认的消息与变更的工作项，不重复注入已确认的历史；引用已确认但被替换的约束明确列为 superseded。原生会话不可恢复时注入宿主采集的检查点摘要（候选变更文件、最近工具调用、中断原因），让成员接着半程工作继续而不是从头重来；上下文超限或残损时把旧 `ExecutionSession` 标记为 `sealed` 并换新桌。各家 CLI 的真实会话文件保存在各自原生目录（`~/.claude`、`~/.codex`、`~/.gemini/antigravity`、`~/.pi` 与 OpenCode 原生存储），宿主只传该次 MCP/规则参数，不覆盖 `CODEX_HOME`、`CLAUDE_CONFIG_DIR` 或加常规 `--ephemeral`；沙箱仅放行当前成员所属那一家 CLI 的状态目录。只有一次性 Reviewer `verify_dir` 使用无痕会话，避免已销毁目录污染原生历史列表。没有可核对的 ACK 时仍从工作记录新建，跨线程、成员或 CLI 从工作记录继续。撤销关联资料权限后旧 session 不能继续派生发布：宿主只把数据库中的会话标记为 `revoked` 并清空原生 session ID，不删除也不修改用户自己 CLI 目录中的会话文件。
+宿主模型与原生 CLI 的 Task Attempt 都持久化独立 ExecutionSession，保存成员/角色/连接/执行目录/授权/上下文指纹、已暴露引用和 visibility epoch。适配器报告 `session_resume_ack=supported` 且 Run 指纹与 visibility epoch 未变化、runner 返回匹配的原生 session 身份时，才复用同一会话/任务、成员、角色、执行分支和 `work_root` 的 session：续接时通过 `session_delta/v1` 仅增量发送未确认的消息与变更的工作项，不重复注入已确认的历史；引用已确认但被替换的约束明确列为 superseded。原生会话不可恢复时注入宿主采集的检查点摘要（候选变更文件、最近工具调用、中断原因），让成员接着半程工作继续而不是从头重来；上下文超限或残损时把旧 `ExecutionSession` 标记为 `sealed` 并换新桌。各家 CLI 的真实会话文件保存在各自原生目录（`~/.claude`、`~/.codex`、`~/.gemini/antigravity`、`~/.pi` 与 OpenCode 原生存储），宿主只传该次 MCP/规则参数，不覆盖 `CODEX_HOME`、`CLAUDE_CONFIG_DIR` 或加常规 `--ephemeral`；沙箱仅放行当前成员所属那一家 CLI 的状态目录。复核与 QA 步骤在稳定共享工作根上同样复用托管会话。没有可核对的 ACK 时仍从工作记录新建，跨线程、成员或 CLI 从工作记录继续。撤销关联资料权限后旧 session 不能继续派生发布：宿主只把数据库中的会话标记为 `revoked` 并清空原生 session ID，不删除也不修改用户自己 CLI 目录中的会话文件。
 
 ### 受控工程写入与测试
 
@@ -218,7 +218,7 @@ CLI 原生工具库存由 CLI 强制限制，解析器再核对调用和结果�
 
 写入限定于执行根或已批准的确切范围；未绑定项目的文件任务以任务目录为根。工具拒绝符号链接、硬链接、敏感路径、非普通文件、非 UTF-8、过大内容和过期哈希。重复提交相同修改只在能证明已应用时幂等返回。成功写入生成实际 unified diff 来源；进程内写入与证据读取共享锁，但不提供针对外部编辑器并发写入的完整 compare-and-swap 保证。
 
-可写步骤使用成员可用的 write_file、patch_file 和 run_test；标为 `ReadOnly` 的步骤（例如多人并行盲答）不提供写入工具。独立复核步骤可以复测，但不会改写作者候选目录。
+非只读步骤（含在共享工作根执行的 `reviewer`、`critic` 与 `qa`）可使用成员获准的 `write_file`、`patch_file`、`run_test` 与 `run_command`；标为 `ReadOnly` 的步骤（例如「仅规划」或多人并行盲答）不提供写入与执行工具。
 
 `run_test` 不启动 shell，宿主从校验过的枚举组合固定 argv：`toolchain` 支持 `auto | go | npm | pnpm | yarn | pytest | cargo`，`kind` 为 `test | typecheck | lint | build`，`filter` 只接受 `^[A-Za-z0-9_./:-]+$`（用于 `go -run`、`pytest -k` 或包管理器脚本参数），`target` 是项目内相对目录。默认 120 秒，上限 600 秒。只有 `kind=test` 能验证行为；typecheck/lint/build 只是支持性证据并在输出里明确说明。macOS 使用 deny-default sandbox-exec，限制网络、系统路径、凭据、进程和 AppleEvents；Linux 先运行最小无害 `bwrap` 实测探针，受限 AppArmor/userns 主机报告 `linux_bwrap_userns_unavailable` 并失败关闭，不以 `LookPath` 假装沙箱已生效；其他不支持的平台同样失败关闭。
 

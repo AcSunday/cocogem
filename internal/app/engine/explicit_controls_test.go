@@ -359,7 +359,7 @@ func TestArchivedHistoryListAndLazyReadScope(t *testing.T) {
 	_, _ = oldUserID, recentUserID
 }
 
-func TestQARoleUsesIndependentVerifyIsolationAndVerdict(t *testing.T) {
+func TestQARoleUsesIndependentReviewGovernanceAndVerdict(t *testing.T) {
 	t.Parallel()
 	e, run, _ := collaborationFixture(t)
 	coord := run.Agents[0]
@@ -405,9 +405,8 @@ func TestQARoleUsesIndependentVerifyIsolationAndVerdict(t *testing.T) {
 		return tx.SaveStep(coordStep)
 	})
 
-	// Independent isolation helper covers qa identically to reviewer/critic.
 	if !isIndependentReview(domexec.Step{Role: "qa"}) {
-		t.Fatal("expected qa role to use independent verify_dir isolation")
+		t.Fatal("expected qa role to be governed as an independent review role")
 	}
 
 	// Author cannot be assigned as QA on work they authored in the same run.

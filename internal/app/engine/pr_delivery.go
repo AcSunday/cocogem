@@ -18,6 +18,7 @@ import (
 
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tool/registry"
+	"github.com/AcSunday/cocogem/internal/worktree"
 )
 
 type deliveryToolInput struct {
@@ -937,19 +938,17 @@ func (e *Engine) saveTaskPRState(ctx context.Context, taskID string, state domta
 	})
 }
 
-// buildQASnapshotContext builds a bounded incremental diff note for QA/review
-// rework rounds (round >= 2) using the hidden snapshot OIDs captured on verifyDir.
-func (e *Engine) buildQASnapshotContext(ctx context.Context, verifyDir *domexec.WorkspaceExecution) string {
-	if e.Executions == nil || verifyDir == nil || !verifyDir.PRMode || len(verifyDir.SnapshotOIDs) == 0 {
+func (e *Engine) buildQASnapshotContext(ctx context.Context, qaSnapshot *worktree.PRSnapshot) string {
+	if e.Executions == nil || qaSnapshot == nil || len(qaSnapshot.SnapshotOIDs) == 0 {
 		return ""
 	}
-	round := len(verifyDir.SnapshotOIDs)
-	currOID := verifyDir.SnapshotOIDs[round-1]
+	round := len(qaSnapshot.SnapshotOIDs)
+	currOID := qaSnapshot.SnapshotOIDs[round-1]
 	if round < 2 {
-		return fmt.Sprintf("\nQA hidden snapshot round 1 (detached commit %s; base=%s). Verify changes in this isolated snapshot directory.\n", shortOID(currOID), shortOID(verifyDir.BaseSnapshotOID))
+		return fmt.Sprintf("\nQA hidden snapshot round 1 (detached commit %s; base=%s). Verify and test changes directly in the shared candidate worktree.\n", shortOID(currOID), shortOID(qaSnapshot.BaseSnapshotOID))
 	}
-	prevOID := verifyDir.SnapshotOIDs[round-2]
-	incDiff, err := e.Executions.SnapshotIncrementalDiff(ctx, verifyDir.Path, prevOID, currOID)
+	prevOID := qaSnapshot.SnapshotOIDs[round-2]
+	incDiff, err := e.Executions.SnapshotIncrementalDiff(ctx, qaSnapshot.Path, prevOID, currOID)
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nQA hidden snapshot round %d (detached commit %s; previous QA snapshot %s).\n", round, shortOID(currOID), shortOID(prevOID))
 	if err == nil && strings.TrimSpace(incDiff) != "" {

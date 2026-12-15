@@ -12,16 +12,10 @@ import (
 	"time"
 
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-
-	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	toolfs "github.com/AcSunday/cocogem/internal/tool/fs"
-	"github.com/AcSunday/cocogem/internal/worktree"
-
-	// stepPreparation is the committed input of one attempt. A stopped preparation
-	// has already persisted its terminal or blocked state and must not launch a CLI.
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 type stepPreparation struct {
@@ -45,55 +39,30 @@ type stepPreparation struct {
 	// skillView freezes the single disk scan + verified skill list used across
 	// plan digest, session preparation, prompt catalogue, and tool mounting for
 	// this attempt.
-	skillView *stepSkillView
-	// verifyDir is the independent reviewer sandbox derived before dispatch. It
-	// is destroyed after settlement and the author candidate must be unchanged.
-	verifyDir *domexec.WorkspaceExecution
-	workRoot  string
-	stopped   bool
+	skillView         *stepSkillView
+	qaSnapshotContext string
+	stopped           bool
 }
 
-// isIndependentReviewRole reports whether a task role represents independent
-// white-box review, critique, or black-box QA acceptance.
 func isIndependentReviewRole(role string) bool {
 	return role == "reviewer" || role == "critic" || role == "qa"
 }
 
-// isIndependentReview reports whether this step must run in its own sandbox and
-// a fresh native session, never inside the author's candidate.
 func isIndependentReview(step domexec.Step) bool {
 	return isIndependentReviewRole(step.Role)
 }
 
-// prepareReviewSandbox materializes the reviewer's isolated copy of the author's
-// exact candidate tree (or direct-write project tree) before any child process starts.
-// When a non-git root exceeds isolated copy limits, it reports sandboxSkipped=true
-// so the caller atomically degrades the step to read-only before computing allowed
-// tools, InputPlanDigest, and step_started.
-func (e *Engine) prepareReviewSandbox(ctx context.Context, run domexec.Run, step domexec.Step) (*domexec.WorkspaceExecution, bool, error) {
-	if e.Executions == nil || !isIndependentReview(step) {
-		return nil, false, nil
+func (e *Engine) prepareReviewSnapshotContext(ctx context.Context, run domexec.Run, step domexec.Step) string {
+	if e.Executions == nil || !isIndependentReview(step) || step.ReadOnly || run.ExecutionRef == "" || !run.Workspace.PRModeConfigured() {
+		return ""
 	}
-	if run.ExecutionRef != "" {
-		verification, err := e.Executions.VerifyTree(ctx, run.ExecutionRef, step.ID)
-		if err != nil {
-			return nil, false, err
-		}
-		return &verification, false, nil
+	snapshot, err := e.Executions.RecordPRSnapshot(ctx, run.ExecutionRef)
+	if err != nil {
+		slog.Warn("review PR snapshot skipped; continuing in shared candidate worktree",
+			"run_id", run.ID, "step_id", step.ID, "execution_ref", run.ExecutionRef, "error", err)
+		return ""
 	}
-	if run.Workspace.Root != "" {
-		verification, err := e.Executions.VerifyDirectRoot(ctx, run.Workspace.Root, run.WorkspaceID, run.ThreadID, run.TaskID, step.FromAgentID, step.ID)
-		if err != nil {
-			if errors.Is(err, worktree.ErrSourceTooLarge) || errors.Is(err, toolfs.ErrDigestTooLarge) {
-				slog.Warn("review sandbox skipped; source exceeds isolated copy limits",
-					"run_id", run.ID, "step_id", step.ID, "workspace_root", run.Workspace.Root, "error", err)
-				return nil, true, nil
-			}
-			return nil, false, err
-		}
-		return &verification, false, nil
-	}
-	return nil, false, nil
+	return e.buildQASnapshotContext(ctx, snapshot)
 }
 
 func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step domexec.Step, history, all []domconv.Message, sourceSnapshot []domconv.Source) stepPreparation {
@@ -126,68 +95,6 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 				connectionBlocked = true
 			}
 		}
-	}
-	// Materialize the reviewer's independent sandbox before computing allowed
-	// tools, InputPlanDigest, and step_started so any oversized non-git read-only
-	// degradation is reflected consistently across prompt, policy, and events.
-	var verifyDir *domexec.WorkspaceExecution
-	var sandboxSkipped bool
-	var sandboxErr error
-	if a.Executor == "" || e.Adapters == nil || adapter.Supported {
-		verifyDir, sandboxSkipped, sandboxErr = e.prepareReviewSandbox(ctx, run, step)
-		if sandboxSkipped {
-			step.ReadOnly = true
-		}
-	}
-	cleanupVerify := func() {
-		if verifyDir == nil || e.Executions == nil {
-			return
-		}
-		cleanCtx, stopClean := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer stopClean()
-		if cleanErr := e.Executions.RemoveDirectories(cleanCtx, []domexec.WorkspaceExecution{*verifyDir}); cleanErr != nil {
-			e.report(cleanErr)
-		}
-		verifyDir = nil
-	}
-	if sandboxErr != nil {
-		now := domid.Now()
-		step.Status = "failed"
-		step.FailureKind = failureUnknown
-		step.Error = sandboxErr.Error()
-		if saveErr := e.Store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
-			existing, err := tx.StepAttempts(step.ID)
-			if err != nil {
-				return err
-			}
-			number := len(existing) + 1
-			failedAttempt := domexec.Attempt{
-				ID: domid.NewID(), RunID: run.ID, StepID: step.ID, Number: number,
-				Status: "failed", FailureKind: failureUnknown, Error: sandboxErr.Error(),
-				Reason: "initial", StartedAt: now, LastProgress: now, FinishedAt: now,
-				Executor: a.Executor, Model: a.Model, ResolvedModel: connection.ResolvedModel,
-				ConnectionID: connection.Identity, Adapter: adapter.Adapter,
-				CLIVersion: adapter.Version, CLIProgram: adapter.Program, CLIIdentity: adapter.Identity,
-				SessionMode: "fresh",
-			}
-			step.AttemptCount = number
-			if err := tx.SaveAttempt(failedAttempt); err != nil {
-				return err
-			}
-			if err := tx.SaveStep(step); err != nil {
-				return err
-			}
-			if err := tx.AppendEvent(run.ID, step.ID, a.ID, "attempt_started", failedAttempt); err != nil {
-				return err
-			}
-			if err := tx.AppendEvent(run.ID, step.ID, a.ID, "attempt_finished", failedAttempt); err != nil {
-				return err
-			}
-			return tx.AppendEvent(run.ID, step.ID, a.ID, "step_finished", step)
-		}); saveErr != nil {
-			e.report(saveErr)
-		}
-		return stepPreparation{step: step, stopped: true}
 	}
 	allowed := e.allowedTools(run, a, step)
 	required := ""
@@ -422,18 +329,9 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 				return err
 			}
 		}
-		if sandboxSkipped {
-			if err := tx.AppendEvent(run.ID, step.ID, a.ID, "native_notice", map[string]any{
-				"kind":    "verify_sandbox_skipped",
-				"message": "bound workspace is not a git repository and exceeds isolated copy limits; running review read-only in the workspace root",
-			}); err != nil {
-				return err
-			}
-		}
 		return tx.AppendEvent(run.ID, step.ID, a.ID, "message_started", message)
 	})
 	if err != nil {
-		cleanupVerify()
 		step.Status = "failed"
 		step.FailureKind = failureUnknown
 		step.Error = err.Error()
@@ -443,40 +341,33 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		return stepPreparation{step: step, stopped: true}
 	}
 	if attempt.Status == "blocked" {
-		cleanupVerify()
 		return stepPreparation{step: step, stopped: true}
 	}
 	if step.Status == "failed" {
-		cleanupVerify()
 		// A frozen step deadline already elapsed; no CLI was launched.
 		return stepPreparation{step: step, stopped: true}
 	}
 
-	// The step's working root defaults to the run's project or candidate root.
-	workRoot := run.ProjectRoot()
-	if verifyDir != nil {
-		workRoot = verifyDir.Path
-	}
+	qaSnapshotContext := e.prepareReviewSnapshotContext(ctx, run, step)
 	return stepPreparation{
-		step:           step,
-		agent:          a,
-		allowed:        allowed,
-		required:       required,
-		message:        message,
-		messageSeq:     messageSeq,
-		attempt:        attempt,
-		handoff:        handoff,
-		scope:          scope,
-		history:        stepHistory,
-		all:            stepAll,
-		sources:        stepSources,
-		stepDeadline:   stepDeadline,
-		previousDraft:  previousDraft,
-		retiredSession: retiredSession,
-		adapter:        adapter,
-		connection:     connection,
-		skillView:      skillView,
-		verifyDir:      verifyDir,
-		workRoot:       workRoot,
+		step:              step,
+		agent:             a,
+		allowed:           allowed,
+		required:          required,
+		message:           message,
+		messageSeq:        messageSeq,
+		attempt:           attempt,
+		handoff:           handoff,
+		scope:             scope,
+		history:           stepHistory,
+		all:               stepAll,
+		sources:           stepSources,
+		stepDeadline:      stepDeadline,
+		previousDraft:     previousDraft,
+		retiredSession:    retiredSession,
+		adapter:           adapter,
+		connection:        connection,
+		skillView:         skillView,
+		qaSnapshotContext: qaSnapshotContext,
 	}
 }

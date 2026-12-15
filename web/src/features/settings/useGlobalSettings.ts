@@ -406,8 +406,8 @@ export const executionModes = [
     },
     get description() {
       return t(
-        "直接使用本机 CLI 的完整能力，可按任务需要读写本机任意文件、执行命令并访问网络（无沙箱隔离）。「仅规划」与独立复核的只读限制依然生效。",
-        "Uses the local CLI's full capabilities to read/write local files, run commands, and access the network without sandbox isolation. Read-only limits for Plan-only mode and independent reviewers still apply.",
+        "直接使用本机 CLI 的完整能力，可按任务需要读写本机任意文件、执行命令并访问网络（无沙箱隔离）。「仅规划」与多人并行盲答的只读限制依然生效。",
+        "Uses the local CLI's full capabilities to read/write local files, run commands, and access the network without sandbox isolation. Read-only limits for Plan-only mode and parallel blind passes still apply.",
       );
     },
   },

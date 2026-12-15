@@ -148,7 +148,7 @@ func collaborationToolsForView(view *stepSkillView, run domexec.Run) []contract.
 		out = append(out, contract.Tool{Name: "read_skill", Description: "Read an enabled shared skill or its reference file. Read the relevant skill before collaboration; use only runtime roster IDs.", Schema: object(map[string]any{"skill_id": text(64), "resource": text(200)}, "skill_id")})
 	}
 	if len(run.Agents) > 1 {
-		out = append(out, contract.Tool{Name: "handoff_task", Description: "Default choice for intra-run collaboration sharing the current thread and candidate tree. Set mode='relay' for direct peer-to-peer transfer (for example coordinator -> engineer -> reviewer/qa, where reviewer/qa uses a read-only verify_dir copy and finishes directly if no issues are found, or relays back to engineer only if concrete changes are needed). Omit mode or set mode='delegate' to resume in a continuation step after parallel intra-run branches finish (default audience='blind' isolates parallel teammates until the batch completes and unseals). Set audience='private' with visible_to (member IDs) to create a persistent private or team-only step; use role='responder' to preserve a member's continuous chat session across public and private turns. Finish your invocation after submitting. Never dispatch through @ text, and NEVER use delegate_task for code review, QA, or simple Q&A relay. In delegate mode, context_refs must be exact committed IDs (message_id, id@version, or source ID), and reviewer/critic/qa targets cannot review their own work. In relay mode, your current step's committed reply and captured diffs/tests are passed automatically.", Schema: object(map[string]any{
+		out = append(out, contract.Tool{Name: "handoff_task", Description: "Default choice for intra-run collaboration sharing the current thread and candidate tree. Set mode='relay' for direct peer-to-peer transfer (for example coordinator -> engineer -> reviewer/qa, finishing directly if no issues remain or relaying back only when concrete rework is needed). Omit mode or set mode='delegate' to resume in a continuation step after intra-run branches finish. mode='relay' or a single-target mode='delegate' runs writable in the shared working root (clean up temporary probes and re-run tests after edits before approving), whereas multi-branch parallel blind mode='delegate' runs read-only until unsealed (default audience='blind' isolates parallel teammates until the batch completes). Set audience='private' with visible_to (member IDs) for a persistent private or team-only step; use role='responder' to preserve a member's continuous chat session across public and private turns. Finish your invocation after submitting. Never dispatch through @ text, and NEVER use delegate_task for code review, QA, or simple Q&A relay. In delegate mode, context_refs must be exact committed IDs (message_id, id@version, or source ID), and reviewer/critic/qa targets cannot review their own work. In relay mode, your current step's committed reply and captured diffs/tests are passed automatically.", Schema: object(map[string]any{
 			"request_id": text(100), "target_agent_id": text(100), "task": text(6000),
 			"role":         map[string]any{"type": "string", "enum": []string{"responder", "engineer", "researcher", "analyst", "reviewer", "critic", "qa", "coordinator", "member"}},
 			"mode":         map[string]any{"type": "string", "enum": []string{"delegate", "relay"}},
@@ -625,7 +625,7 @@ func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender dome
 				RequestID:     in.RequestID,
 				ContextRefs:   slices.Clone(in.ContextRefs),
 				Depth:         sender.Depth,
-				ReadOnly:      current.Input.PlanOnly,
+				ReadOnly:      sender.ReadOnly || current.Input.PlanOnly,
 			}
 			child.ApplyAudience(childMeta)
 			for _, s := range steps {
@@ -676,11 +676,31 @@ func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender dome
 				}
 			}
 		}
-		child = domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: target.ID, AgentName: target.DisplayName, Role: in.Role, Instruction: in.Task, DependsOn: []string{sender.ID}, Status: "pending", Kind: "handoff", FromStepID: sender.ID, FromAgentID: sender.AgentID, FromAttemptID: currentAttempt, RequestID: in.RequestID, ContextRefs: slices.Clone(in.ContextRefs), Depth: sender.Depth + 1, ReadOnly: current.Input.PlanOnly}
+		child = domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: target.ID, AgentName: target.DisplayName, Role: in.Role, Instruction: in.Task, DependsOn: []string{sender.ID}, Status: "pending", Kind: "handoff", FromStepID: sender.ID, FromAgentID: sender.AgentID, FromAttemptID: currentAttempt, RequestID: in.RequestID, ContextRefs: slices.Clone(in.ContextRefs), Depth: sender.Depth + 1, ReadOnly: sender.ReadOnly || current.Input.PlanOnly}
 		child.ApplyAudience(childMeta)
+		if childMeta.NormalizedAudience() == domconv.AudienceBlind && childMeta.BlindBatchID != "" {
+			hasBlindSibling := false
+			for _, s := range steps {
+				if s.BlindBatchID == childMeta.BlindBatchID {
+					hasBlindSibling = true
+					break
+				}
+			}
+			if hasBlindSibling {
+				child.ReadOnly = true
+				for _, s := range steps {
+					if s.Status == "pending" && s.BlindBatchID == childMeta.BlindBatchID && !s.ReadOnly {
+						s.ReadOnly = true
+						if err := tx.SaveStep(s); err != nil {
+							return err
+						}
+					}
+				}
+			}
+		}
 		handoffContinuationPrompt := "根据返回的任务结果继续完成用户原始目标。如实处理失败和分歧；只有确实需要时才从当前名册选择后续复核者，否则交付结果。不要重复已完成的委派，也不要为确认收到而创建新任务。"
 		if continuation.ID == "" {
-			continuation = domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: sender.AgentID, AgentName: sender.AgentName, Role: sender.Role, Instruction: handoffContinuationPrompt, DependsOn: []string{sender.ID}, Status: "pending", Kind: "continuation", FromStepID: sender.ID, FromAgentID: sender.AgentID, Depth: sender.Depth, ReadOnly: current.Input.PlanOnly}
+			continuation = domexec.Step{ID: domid.NewID(), RunID: run.ID, AgentID: sender.AgentID, AgentName: sender.AgentName, Role: sender.Role, Instruction: handoffContinuationPrompt, DependsOn: []string{sender.ID}, Status: "pending", Kind: "continuation", FromStepID: sender.ID, FromAgentID: sender.AgentID, Depth: sender.Depth, ReadOnly: sender.ReadOnly || current.Input.PlanOnly}
 			continuation.ApplyAudience(sender.AudienceMeta())
 			// Pending consumers must wait for the delegated task's final continuation.
 			for _, s := range steps {
