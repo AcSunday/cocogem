@@ -372,7 +372,7 @@ export function RunDivider({
               )}
             </span>
           </summary>
-          {steps && steps.length > 0 && (
+          {open && steps && steps.length > 0 && (
             <CollaborationTasks
               run={run}
               steps={steps}
@@ -384,7 +384,7 @@ export function RunDivider({
               onArtifact={onArtifact}
             />
           )}
-          {children}
+          {open && children}
         </details>
       )}
       {run.error && (

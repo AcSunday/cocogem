@@ -1,3 +1,4 @@
+import { memo, useCallback } from "react";
 import {
   terminal,
   type Agent,
@@ -12,7 +13,7 @@ import {
 } from "../../api/client";
 import type { ModalState } from "../../app/AppModals";
 import { outstandingStepFailures, type RunTurn } from "../../lib/retry";
-import { t } from "../../lib/i18n";
+import { t, useLanguage } from "../../lib/i18n";
 import {
   GOD_PERSPECTIVE,
   filterByPerspective,
@@ -29,7 +30,7 @@ import { RunSegment } from "./RunSegment";
 
 const cx = scoped(base, controls, layout, conversation, panels);
 
-export function ConversationTimeline({
+export const ConversationTimeline = memo(function ConversationTimeline({
   view,
   runs,
   turns,
@@ -94,6 +95,11 @@ export function ConversationTimeline({
   onRetry: (runID: string, stepID: string) => void;
   onResume: (runID: string) => void;
 }) {
+  useLanguage();
+  const syncQuestions = useCallback(
+    () => onRefreshThread(threadID),
+    [onRefreshThread, threadID],
+  );
   const visibleMessages = filterByPerspective(messages, perspective);
   const visibleArtifacts = filterByPerspective(artifacts, perspective);
   const visibleSources = filterByPerspective(view?.sources ?? [], perspective);
@@ -116,7 +122,7 @@ export function ConversationTimeline({
               taskID={view.thread.task_id}
               refreshKey={`${runs.map((run) => `${run.id}:${run.status}`).join("|")}|p:${pendingPermissionCount}|q:${view.open_questions?.length ?? 0}`}
               hasOpenQuestions={Boolean(view.open_questions?.length)}
-              onQuestionSync={() => onRefreshThread(view.thread.id)}
+              onQuestionSync={syncQuestions}
               onAdjustBudget={() => {
                 if (view.thread.task_id)
                   onSetModal({
@@ -259,4 +265,4 @@ export function ConversationTimeline({
       })}
     </div>
   );
-}
+});

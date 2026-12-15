@@ -133,6 +133,67 @@ it("keeps the loading animation and retries while the local service starts", asy
   expect(attempts).toBe(3);
 });
 
+it("keeps the reply and linked task stable while editing a draft", async () => {
+  history.replaceState({}, "", "/w/ws/t/thread");
+  const thread = {
+    id: "thread",
+    workspace_id: "ws",
+    title: "持续协作",
+    task_id: "task",
+    agent_ids: [],
+  };
+  const run = {
+    id: "run",
+    agents: [],
+    status: "succeeded",
+    delivery: { message_ids: ["reply"], artifact_refs: [] },
+  };
+  const reply = {
+    id: "reply",
+    run_id: run.id,
+    agent_name: "成员",
+    role: "assistant",
+    content: "处理完成 `result`",
+    status: "completed",
+    created_at: "2026-10-20T00:00:00Z",
+  };
+  let taskReads = 0;
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path === "/api/v1/system") return Response.json(system);
+    if (path === "/api/v1/workspaces")
+      return Response.json({ items: [{ id: "ws", name: "空间" }] });
+    if (path.startsWith("/api/v1/workspaces/ws/threads"))
+      return Response.json({ items: [thread] });
+    if (path.startsWith("/api/v1/threads/thread?"))
+      return Response.json({
+        thread,
+        messages: { items: [reply] },
+        runs: [run],
+        sources: [],
+      });
+    if (path === "/api/v1/runs/run") return Response.json({ run, steps: [] });
+    if (path === "/api/v1/tasks/task") {
+      taskReads++;
+      return Response.json({
+        task: { id: "task", status: "completed", title: "整理结果" },
+        revision: { acceptance: [] },
+      });
+    }
+    return Response.json({ items: [] });
+  });
+  render(<App />);
+  await screen.findByRole("button", { name: "展开关联任务摘要" });
+  const user = userEvent.setup();
+  const input = screen.getByLabelText("输入问题");
+  await user.click(input);
+  const code = screen.getByText("result", { selector: "code" });
+  const reads = taskReads;
+  await user.keyboard("draft");
+  expect(input).toHaveValue("draft");
+  expect(taskReads).toBe(reads);
+  expect(screen.getByText("result", { selector: "code" })).toBe(code);
+});
+
 it("keeps linked drafts and exact artifact versions through theme and stream updates", async () => {
   history.replaceState({}, "", "/w/ws/t/thread");
   const thread = {
@@ -2060,7 +2121,9 @@ it("merges a bounded seed history into the run view without repeating or droppin
   await waitFor(() => expect(detail).toHaveBeenCalled());
   await waitFor(() => expect(tasks.getAllByText(/1 次尝试/)).toHaveLength(5));
   expect(Array.from(list.children)).toHaveLength(5);
-  expect(tasks.getAllByText(/第 1 次/)).toHaveLength(5);
+  for (const summary of list.querySelectorAll("summary"))
+    await userEvent.click(summary);
+  await waitFor(() => expect(tasks.getAllByText(/第 1 次/)).toHaveLength(5));
   for (const name of names) expect(tasks.getByText(name)).toBeVisible();
 });
 

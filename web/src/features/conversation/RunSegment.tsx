@@ -25,7 +25,7 @@ import {
   type ToolActivity,
 } from "../../lib/toolActivity";
 import {
-  isImageMediaOrPath,
+  filterImageSources,
   type FileRef,
   type ImagePreview,
 } from "../../lib/fileRefs";
@@ -733,6 +733,7 @@ export function RunSegment({
           .filter((step) => step.status === "running")
           .map((step) => step.id),
   );
+  const images = filterImageSources(sources);
   const card = (message: Message, final = false) => {
     const failure = retryFor(message);
     const author = runsByID.get(message.run_id)?.agents?.find(
@@ -773,12 +774,7 @@ export function RunSegment({
         }
       />
     ) : undefined;
-    const stepVisualSources = sources.filter((src) => {
-      if (
-        !isImageMediaOrPath(src.media_type || src.path || src.title, src.kind)
-      ) {
-        return false;
-      }
+    const stepVisualSources = images.filter((src) => {
       if (src.capture_step_id && message.step_id) {
         return src.capture_step_id === message.step_id;
       }

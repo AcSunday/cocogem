@@ -87,9 +87,12 @@ it("shows task sender, recipient, context, exact artifact version and committed 
   expect(tasks.getByText("本轮协调成员 →")).toBeVisible();
   expect(tasks.getByText("排队中")).toBeVisible();
   const recipient = tasks.getByText("本轮研究成员", { selector: "strong" });
+  expect(tasks.queryByText(child.instruction)).not.toBeInTheDocument();
+  expect(tasks.queryByText(messages[0].content)).not.toBeInTheDocument();
   await userEvent.click(recipient);
   const task = within(recipient.closest("details")!);
-  expect(task.getByText(child.instruction)).toBeVisible();
+  expect(await task.findByText(child.instruction)).toBeVisible();
+  expect(tasks.queryByText(parent.instruction)).not.toBeInTheDocument();
   expect(task.getByText("需要核对两种方案的证据。")).toBeVisible();
   expect(task.getByText("研究结果保留了未确认的问题。")).toBeVisible();
   await userEvent.click(task.getByRole("button", { name: "来源：来源原文" }));
@@ -98,6 +101,8 @@ it("shows task sender, recipient, context, exact artifact version and committed 
   expect(onArtifact).toHaveBeenCalledWith(artifacts[1]);
   expect(tasks.queryByText("研究笔记 · v1")).not.toBeInTheDocument();
   expect(tasks.queryByText(/artifact@2/)).not.toBeInTheDocument();
+  await userEvent.click(recipient);
+  expect(task.queryByText(child.instruction)).not.toBeInTheDocument();
 });
 
 it("keeps a task expanded while status and results change", async () => {

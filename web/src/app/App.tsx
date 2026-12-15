@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -394,8 +395,11 @@ function WorkspaceApp({
   const workspace = workspaces.find((item) => item.id === workspaceID);
   const runs = view?.runs ?? [];
   const currentRun = runs.at(-1);
-  const turns = runTurns(runs);
-  const memberFailures = failedMemberRetries(runs, stepsByRun);
+  const turns = useMemo(() => runTurns(runs), [runs]);
+  const memberFailures = useMemo(
+    () => failedMemberRetries(runs, stepsByRun),
+    [runs, stepsByRun],
+  );
   // Tool activity belongs to each run's own reply, so the live window is kept
   // for the run that is currently streaming (the latest one).
   const inspectedRun = currentRun;
@@ -405,6 +409,13 @@ function WorkspaceApp({
   // Pending tool authorizations are read from the server, never inferred from
   // the bounded live event window (a refresh must still find the blocked call).
   const permissions = usePermissionRequests(threadID, currentRun);
+  const pendingStepIDs = useMemo(
+    () =>
+      permissions.pending.length
+        ? new Set(permissions.pending.map((item) => item.step_id))
+        : undefined,
+    [permissions.pending],
+  );
   const decidePermission = useCallback(
     async (
       requestID: string,
@@ -1146,7 +1157,7 @@ function WorkspaceApp({
       setError(errorText(error));
     }
   }
-  async function resume(runID: string) {
+  const resume = useCallback(async (runID: string) => {
     if (busy || active) return;
     setBusy(true);
     setError("");
@@ -1164,8 +1175,8 @@ function WorkspaceApp({
     } finally {
       setBusy(false);
     }
-  }
-  async function retry(runID: string, stepID: string) {
+  }, [busy, active, threadID, workspaceID, refreshThread, loadThreads]);
+  const retry = useCallback(async (runID: string, stepID: string) => {
     if (busy || active) return;
     setBusy(true);
     setError("");
@@ -1187,7 +1198,7 @@ function WorkspaceApp({
     } finally {
       setBusy(false);
     }
-  }
+  }, [busy, active, threadID, workspaceID, refreshThread, loadThreads]);
   async function saveFeedback(value: string) {
     if (!artifact) return;
     try {
@@ -1203,7 +1214,7 @@ function WorkspaceApp({
       setError(errorText(error));
     }
   }
-  const openSource = (value: Source | string) => {
+  const openSource = useCallback((value: Source | string) => {
     setTab("sources");
     setPanelOpen(true);
     const id = typeof value === "string" ? value : value.id;
@@ -1222,8 +1233,8 @@ function WorkspaceApp({
       .finally(() => {
         if (generation === sourceGeneration.current) setSourceLoading(false);
       });
-  };
-  async function browseMessages(cursor: string) {
+  }, []);
+  const browseMessages = useCallback(async (cursor: string) => {
     if (!threadID || messagePaging) return;
     const previous = messageCursorRef.current;
     const latest = cursor === "";
@@ -1241,7 +1252,21 @@ function WorkspaceApp({
     } finally {
       setMessagePaging(false);
     }
-  }
+  }, [threadID, messagePaging, refreshThread]);
+  const convertToTask = useCallback(() => setTaskConversion(true), []);
+  const refreshTimeline = useCallback(
+    (id: string) =>
+      void refreshThread(id).catch((failure) => setError(errorText(failure))),
+    [refreshThread],
+  );
+  const navigateTask = useCallback(
+    (ws: string, id: string) => navigate(ws, "", true, id),
+    [navigate],
+  );
+  const openArtifact = useCallback((selected: Artifact) => {
+    setArtifact(selected);
+    setModal({ kind: "artifact" });
+  }, []);
   const close = () => setModal(null);
 
   if (!ready)
@@ -1517,10 +1542,7 @@ function WorkspaceApp({
                     onOpenThread={(id) => navigate(workspaceID, id)}
                     onOpenTask={(id) => navigate(workspaceID, "", true, id)}
                     onBack={() => navigate(workspaceID, "", true, "", "tasks")}
-                    onOpenArtifact={(selected) => {
-                      setArtifact(selected);
-                      setModal({ kind: "artifact" });
-                    }}
+                    onOpenArtifact={openArtifact}
                   />
                 ) : (
                   !threadID &&
@@ -1610,27 +1632,18 @@ function WorkspaceApp({
                   busy={busy}
                   active={active}
                   pendingPermissionCount={permissions.pending.length}
-                  pendingStepIDs={
-                    new Set(permissions.pending.map((item) => item.step_id))
-                  }
+                  pendingStepIDs={pendingStepIDs}
                   messageCursor={messageCursor}
                   messagePaging={messagePaging}
-                  onBrowseMessages={(cursor) => void browseMessages(cursor)}
-                  onConvertToTask={() => setTaskConversion(true)}
-                  onRefreshThread={(id) =>
-                    void refreshThread(id).catch((failure) =>
-                      setError(errorText(failure)),
-                    )
-                  }
-                  onNavigateTask={(ws, id) => navigate(ws, "", true, id)}
+                  onBrowseMessages={browseMessages}
+                  onConvertToTask={convertToTask}
+                  onRefreshThread={refreshTimeline}
+                  onNavigateTask={navigateTask}
                   onSetModal={setModal}
-                  onOpenArtifact={(selected) => {
-                    setArtifact(selected);
-                    setModal({ kind: "artifact" });
-                  }}
+                  onOpenArtifact={openArtifact}
                   onOpenSource={openSource}
-                  onRetry={(runID, stepID) => void retry(runID, stepID)}
-                  onResume={(runID) => void resume(runID)}
+                  onRetry={retry}
+                  onResume={resume}
                 />
               </div>
               {newMessages && (
@@ -1742,10 +1755,7 @@ function WorkspaceApp({
               })
             }
             artifacts={panelArtifacts}
-            onArtifact={(item) => {
-              setArtifact(item);
-              setModal({ kind: "artifact" });
-            }}
+            onArtifact={openArtifact}
             candidates={activeCandidates}
             candidateLocked={!!active || busy}
             onApplyCandidate={async (item) => {

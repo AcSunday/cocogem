@@ -170,7 +170,7 @@ it("renders every research and read-only analysis step role", () => {
   expectRoles(["分析", "质疑", "分析", "复核"]);
 });
 
-it("folds intermediate replies but keeps every explicit final message", () => {
+it("mounts the process on demand and keeps every delivered reply visible", async () => {
   render(
     <RunSegment
       {...props}
@@ -195,9 +195,15 @@ it("folds intermediate replies but keeps every explicit final message", () => {
   expect(process.querySelector("summary")).toHaveTextContent(
     "协作已完成 · 1 条过程",
   );
-  expect(articles("中间过程")[0].closest("details")).toBe(process);
+  expect(process.querySelector("article, ol")).toBeNull();
   expect(articles("最终甲")[0].closest("details")).toBeNull();
   expect(articles("最终乙")[0].closest("details")).toBeNull();
+  await userEvent.click(process.querySelector("summary")!);
+  expect(await within(process).findByText("中间过程")).toBeVisible();
+  expect(within(process).getByRole("list", { name: "协作任务" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "协作过程 · 1 条" }));
+  expect(process.querySelector("article, ol")).toBeNull();
+  expect(articles("最终甲")[0]).toBeVisible();
 });
 
 it("collapses an artifact-only delivery without inventing an empty final message", () => {
@@ -353,7 +359,7 @@ it("reads a final message missing from the page by its exact id", async () => {
   );
   const process = screen.getByTestId("run-process");
   expect(process).not.toHaveAttribute("open");
-  expect(articles("过程回复")[0].closest("details")).toBe(process);
+  expect(screen.queryByText("过程回复")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "查看最终结果" }));
   expect(await screen.findByText("分页外的最终正文")).toBeVisible();
   expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -1013,7 +1019,9 @@ it("keeps a folded process folded when a permission request arrives", async () =
   );
   const folded = screen.getByTestId("run-process");
   expect(folded).not.toHaveAttribute("open");
-  const history = screen.getByTestId("tool-activity");
+  expect(screen.queryByTestId("tool-activity")).not.toBeInTheDocument();
+  await userEvent.click(folded.querySelector("summary")!);
+  const history = await screen.findByTestId("tool-activity");
   expect(folded).toContainElement(history);
   expect(history).toHaveTextContent("等待授权");
   expect(screen.queryByLabelText("等待授权的操作")).not.toBeInTheDocument();
@@ -1472,7 +1480,7 @@ it("surfaces collaboration_limit_reached notices with direct task or global budg
   expect(onOpenCollaborationSettings).toHaveBeenCalledOnce();
 });
 
-it("keeps source run messages before retry messages even when source steps are not loaded", () => {
+it("keeps source run messages before retry messages even when source steps are not loaded", async () => {
   const retryStep = {
     ...step,
     id: "retry-step",
@@ -1524,7 +1532,8 @@ it("keeps source run messages before retry messages even when source steps are n
     />,
   );
   const process = screen.getByTestId("run-process");
-  const processArticles = within(process).getAllByRole("article");
+  await userEvent.click(process.querySelector("summary")!);
+  const processArticles = await within(process).findAllByRole("article");
   expect(processArticles.map((node) => node.textContent ?? "")).toEqual([
     expect.stringContaining("橘猫先接单"),
     expect.stringContaining("布偶猫后执行"),

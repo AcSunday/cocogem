@@ -12,6 +12,7 @@ import {
   type Step,
 } from "../../api/client";
 import {
+  filterImageSources,
   findPlainTextImageMatches,
   isImageMediaOrPath,
   matchImageSource,
@@ -361,10 +362,12 @@ function liftBlockImages(
   sources: Source[],
   numberedSources?: Source[],
 ): void {
-  if (!sources.length) return;
+  // Exclude unrelated file metadata once, before walking every text node.
+  const images = filterImageSources(sources);
+  if (!images.length) return;
   const seen = new Set<string>();
-  collectExplicitImageSourceIds(root, sources, seen);
-  walkContainerAndLiftImages(root, sources, numberedSources, seen);
+  collectExplicitImageSourceIds(root, images, seen);
+  walkContainerAndLiftImages(root, images, numberedSources, seen);
 }
 
 function Mention({

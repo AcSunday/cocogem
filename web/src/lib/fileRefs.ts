@@ -291,7 +291,7 @@ function normalizeImagePath(value: string): string {
   return value.replace(/^(?:\.\/)+/, "");
 }
 
-function filterImageSources(sources: Source[]): Source[] {
+export function filterImageSources(sources: Source[]): Source[] {
   return sources.filter((s) =>
     isImageMediaOrPath(s.media_type || s.path || s.title, s.kind),
   );

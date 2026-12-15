@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from "react";
 import type {
   Artifact,
   Attempt,
@@ -28,6 +29,28 @@ import { Markdown, type MentionMember } from "../../components/ui/Markdown";
 import { Icon } from "../../components/ui/Icon";
 
 const cx = scoped(base, controls, layout, conversation);
+
+// Keep native summary controls, but only build a step's transcript on demand.
+function StepDisclosure({
+  summary,
+  children,
+}: {
+  summary: ReactNode;
+  children: () => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li>
+      <details
+        className={cx("collaboration-task")}
+        onToggle={(event) => setOpen(event.currentTarget.open)}
+      >
+        <summary>{summary}</summary>
+        {open && <div className={cx("task-detail")}>{children()}</div>}
+      </details>
+    </li>
+  );
+}
 
 /** Persisted task records keep handoffs visible after streaming or reloading. */
 export function CollaborationTasks({
@@ -69,18 +92,16 @@ export function CollaborationTasks({
             : [...new Set(upstream.map((item) => item.agent_name))].join(
                 t("、", ", "),
               );
-        const result = messages.filter(
-          (message) => message.step_id === step.id,
-        );
         const waiting =
           step.status === "pending" && (step.depends_on?.length ?? 0) > 0;
         const stepAttempts = attempts.filter(
           (attempt) => attempt.step_id === step.id,
         );
         return (
-          <li key={step.id}>
-            <details className={cx("collaboration-task")}>
-              <summary>
+          <StepDisclosure
+            key={step.id}
+            summary={
+              <>
                 <span className={cx("task-disclosure")}>
                   <Icon name="chevron" size={12} />
                 </span>
@@ -125,12 +146,14 @@ export function CollaborationTasks({
                     ·{" "}
                     {attemptStatusLabel(
                       stepAttempts[stepAttempts.length - 1].status,
-                    ) ||
-                      stepAttempts[stepAttempts.length - 1].status}
+                    ) || stepAttempts[stepAttempts.length - 1].status}
                   </small>
                 )}
-              </summary>
-              <div className={cx("task-detail")}>
+              </>
+            }
+          >
+            {() => (
+              <>
                 {(step.started_at || step.deadline_at) && (
                   <p className={cx("muted")}>
                     {step.started_at
@@ -200,7 +223,10 @@ export function CollaborationTasks({
                             {attemptStatusLabel(attempt.status) ||
                               attempt.status}
                           </span>{" "}
-                          {t(`第 ${attempt.number} 次`, `Attempt #${attempt.number}`)}
+                          {t(
+                            `第 ${attempt.number} 次`,
+                            `Attempt #${attempt.number}`,
+                          )}
                           {attempt.reason
                             ? ` · ${attemptReasonLabel(attempt.reason) || attempt.reason}`
                             : ""}
@@ -261,27 +287,29 @@ export function CollaborationTasks({
                     </ul>
                   </>
                 )}
-                {result.map((message) => (
-                  <section key={message.id}>
-                    <h4>
-                      {message.status === "processing"
-                        ? t("正在回复", "Replying")
-                        : t("处理结果", "Output")}
-                    </h4>
-                    <Markdown
-                      text={message.content}
-                      members={members}
-                      highlightMentions={false}
-                      threadID={run.thread_id}
-                      sources={sources}
-                      artifacts={artifacts}
-                      messages={messages}
-                      steps={steps}
-                      onOpenSource={onSource}
-                      onOpenArtifact={onArtifact}
-                    />
-                  </section>
-                ))}
+                {messages
+                  .filter((message) => message.step_id === step.id)
+                  .map((message) => (
+                    <section key={message.id}>
+                      <h4>
+                        {message.status === "processing"
+                          ? t("正在回复", "Replying")
+                          : t("处理结果", "Output")}
+                      </h4>
+                      <Markdown
+                        text={message.content}
+                        members={members}
+                        highlightMentions={false}
+                        threadID={run.thread_id}
+                        sources={sources}
+                        artifacts={artifacts}
+                        messages={messages}
+                        steps={steps}
+                        onOpenSource={onSource}
+                        onOpenArtifact={onArtifact}
+                      />
+                    </section>
+                  ))}
                 {step.error && (
                   <p
                     className={cx(
@@ -291,9 +319,9 @@ export function CollaborationTasks({
                     {runErrorText(step.error, step.status)}
                   </p>
                 )}
-              </div>
-            </details>
-          </li>
+              </>
+            )}
+          </StepDisclosure>
         );
       })}
     </ol>
