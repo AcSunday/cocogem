@@ -12,10 +12,8 @@ import (
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	tooldoc "github.com/AcSunday/cocogem/internal/tool/doc"
 	"io"
-	"mime"
 	"net/http"
 	"path"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -95,6 +93,8 @@ func (s *Server) importSource(rw http.ResponseWriter, r *http.Request) {
 		kind := "attachment"
 		if strings.HasPrefix(media, "image/") {
 			kind = "image"
+		} else if strings.HasPrefix(media, "video/") {
+			kind = "video"
 		}
 		parsed = domconv.Source{Kind: kind, MediaType: media, Content: "Attached original file. Use view_image for image pixels, or inspect/convert the original in the task directory with run_command. This metadata is not the file contents.", ParseStatus: "available"}
 	}
@@ -181,26 +181,23 @@ func (s *Server) sourceOriginal(rw http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "source"
 	}
-	switch mediaType {
+	normalized := normalizeMediaType(mediaType)
+	switch normalized {
 	case "text/csv", "text/tab-separated-values", "application/pdf",
 		"image/png", "image/jpeg", "image/gif", "image/webp",
+		"video/mp4", "video/webm", "video/quicktime", "video/ogg",
 		tooldoc.DocxMediaType, tooldoc.XlsxMediaType, tooldoc.PptxMediaType,
 		"application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint",
 		"application/rtf", "application/vnd.oasis.opendocument.text", "application/xml", "application/webarchive":
+		mediaType = normalized
 	default:
 		mediaType = "application/octet-stream"
 	}
 	disposition := "attachment"
-	if r.URL.Query().Get("inline") == "1" && strings.HasPrefix(mediaType, "image/") {
+	if r.URL.Query().Get("inline") == "1" && isPreviewableMedia(mediaType) {
 		disposition = "inline"
 	}
-	rw.Header().Set("Content-Type", mediaType)
-	rw.Header().Set("Content-Length", strconv.Itoa(len(content)))
-	rw.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": name}))
-	rw.Header().Set("X-Content-Type-Options", "nosniff")
-	rw.Header().Set("Cache-Control", "private, no-store")
-	rw.WriteHeader(200)
-	_, _ = rw.Write(content)
+	serveMediaBytes(rw, r, name, mediaType, disposition, content)
 }
 
 func (s *Server) deleteSourceImport(rw http.ResponseWriter, r *http.Request) {
