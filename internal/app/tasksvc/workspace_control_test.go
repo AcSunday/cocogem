@@ -3,6 +3,7 @@ package tasksvc
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
@@ -86,6 +87,16 @@ func TestInitializeMembersInTxFreshDatabaseSeedsMeiqiu(t *testing.T) {
 	}
 	if linkedRagdoll.DisplayName != "煤球" || !slices.Equal(linkedRagdoll.Aliases, []string{"布偶猫"}) {
 		t.Fatalf("linked ragdoll = %+v, want DisplayName=煤球 and Aliases=[布偶猫]", *linkedRagdoll)
+	}
+	byHandle := map[string]domws.Agent{}
+	for _, member := range globals {
+		byHandle[member.Handle] = member
+	}
+	if strings.TrimSpace(byHandle["maine"].RoleDescription) == "" || strings.TrimSpace(byHandle["calico"].RoleDescription) == "" {
+		t.Fatalf("expected non-empty role descriptions for maine (%q) and calico (%q)", byHandle["maine"].RoleDescription, byHandle["calico"].RoleDescription)
+	}
+	if strings.Contains(byHandle["calico"].RoleDescription, "不直接修改正式代码") {
+		t.Fatalf("calico role description must not prohibit modifying code: %q", byHandle["calico"].RoleDescription)
 	}
 }
 

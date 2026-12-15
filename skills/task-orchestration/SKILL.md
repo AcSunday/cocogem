@@ -13,7 +13,7 @@ description: "Use when a task needs delegation, review or synthesis across membe
 读取 [共享参考：车道选择](../_shared/references/lane-selection.md)（通过 `read_skill`，`skill_id="_shared"`，`resource="references/lane-selection.md"`），按可逆性、影响面、证据可得性、异构性和持续性五个轴判断：
 
 - 局部、可逆、证据充分 → 单人直达。
-- 有风险但边界清楚 → `handoff_task(mode="relay")`（默认首选）交给执行者，由执行者直接找独立复核者（同线程/同候选树内完成，复核步自动使用只读 `verify_dir`）。
+- 有风险但边界清楚 → `handoff_task(mode="relay")`（默认首选）交给执行者，由执行者直接找独立复核者或测试角色（同线程同工作根内完成，复核与测试步直接拥有写入、测试与命令权限，不把测试工作再转交给其他成员）。
 - 跨阶段、可并行、需独立工作树与看板追踪 → 升级为持久 `Task` 后用 `delegate_task` 拆出独立子任务（同轮可连续调用多次；本轮返回后由宿主自动挂起，待所有子任务收敛后自动唤醒汇总）。严禁用 `delegate_task` 做代码审查、QA 测试或简单问答接力。
 
 ## 名册
