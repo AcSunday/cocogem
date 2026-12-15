@@ -38,6 +38,7 @@ const savedSettings = (value: SettingsInput): Settings => ({
   // Saving collaboration must never move the permission boundary.
   execution_mode: "workspace_autonomous",
   permission_epoch: 1,
+  skill_ids: value.skill_ids ?? null,
 });
 
 it("shows the recorded coordinator and exact shared skill versions", () => {
@@ -151,6 +152,7 @@ it("clears an unavailable member instead of saving the stale id", async () => {
   const settings: Settings = {
     revision: 1,
     default_coordinator_id: "gone",
+    skill_ids: null,
   };
   const saveSettings = vi.fn(async (value: SettingsInput) =>
     savedSettings(value),
@@ -213,7 +215,7 @@ it("saves only the default coordinator and the budget in collaboration settings"
       setSystem={() => {}}
       close={() => {}}
       lock={async () => {}}
-      settings={{ revision: 1, default_coordinator_id: "" }}
+      settings={{ revision: 1, default_coordinator_id: "", skill_ids: null }}
       saveSettings={saveSettings}
       agents={agents}
     />,
@@ -248,6 +250,44 @@ it("shows only the settled run method without raw payloads", () => {
   );
   expect(screen.getByText("本轮方法：直接回答")).toBeVisible();
   expect(screen.queryByText(/选择原因：/)).toBeNull();
+});
+
+it("shows empty shared skills state in SnapshotDialog when global skills are disabled", () => {
+  const baseRun = {
+    id: "disabled-skills-run",
+    created_at: "2026-10-24T00:00:00Z",
+    agents: [],
+    method: "delegation",
+  } as unknown as Run;
+
+  // Modern run with global disable-all: skill_ids: [], skill_versions: {}
+  const { rerender } = render(
+    <SnapshotDialog
+      run={{ ...baseRun, skill_ids: [], skill_versions: {} }}
+      close={() => {}}
+    />,
+  );
+  expect(screen.getByText("共享协作技能")).toBeVisible();
+  expect(screen.getByText("本次协作未启用共享技能。")).toBeVisible();
+
+  // Even if skill_versions is null on a run whose skill_ids is [], empty state still renders.
+  rerender(
+    <SnapshotDialog
+      run={{ ...baseRun, skill_ids: [], skill_versions: null }}
+      close={() => {}}
+    />,
+  );
+  expect(screen.getByText("共享协作技能")).toBeVisible();
+  expect(screen.getByText("本次协作未启用共享技能。")).toBeVisible();
+
+  // Legacy run without either field hides the section.
+  rerender(
+    <SnapshotDialog
+      run={{ ...baseRun, skill_ids: null, skill_versions: null }}
+      close={() => {}}
+    />,
+  );
+  expect(screen.queryByText("共享协作技能")).toBeNull();
 });
 
 const serviceSystem = () =>
@@ -310,24 +350,40 @@ it("uses real tabs with roving focus and arrow-key navigation", async () => {
       setSystem={() => {}}
       close={() => {}}
       lock={async () => {}}
-      settings={{ revision: 1, default_coordinator_id: "" }}
+      settings={{ revision: 1, default_coordinator_id: "", skill_ids: null }}
       saveSettings={async (value) => savedSettings(value)}
+      saveAgent={async (agent) => agent}
+      executionMode="workspace_autonomous"
+      onExecutionModeChange={async () => {}}
+      appearance="system"
+      onAppearance={() => {}}
     />,
   );
   const user = userEvent.setup();
   expect(screen.getByRole("tablist", { name: "设置分类" })).toBeVisible();
-  const collaboration = screen.getByRole("tab", { name: "协作" });
-  collaboration.focus();
-  expect(screen.getByRole("tabpanel")).toHaveAttribute(
-    "aria-labelledby",
-    "settings-tab-collaboration",
-  );
-  await user.keyboard("{ArrowDown}");
-  const service = screen.getByRole("tab", { name: "服务" });
-  expect(service).toHaveFocus();
-  expect(service).toHaveAttribute("aria-selected", "true");
+  const expectedOrder = ["成员", "权限", "协作", "技能", "外观", "服务", "回收站"];
+  expect(
+    screen.getAllByRole("tab").map((tab) => tab.textContent?.trim()),
+  ).toEqual(expectedOrder);
+
+  const first = screen.getByRole("tab", { name: "成员" });
+  first.focus();
+  for (let i = 1; i < expectedOrder.length; i++) {
+    await user.keyboard("{ArrowDown}");
+    const next = screen.getByRole("tab", { name: expectedOrder[i] });
+    expect(next).toHaveFocus();
+    expect(next).toHaveAttribute("aria-selected", "true");
+  }
+  await user.keyboard("{Home}");
+  expect(screen.getByRole("tab", { name: "成员" })).toHaveFocus();
   await user.keyboard("{End}");
   expect(screen.getByRole("tab", { name: "回收站" })).toHaveFocus();
+
+  await user.click(screen.getByRole("tab", { name: "技能" }));
+  expect(screen.getByRole("tabpanel")).toHaveAttribute(
+    "aria-labelledby",
+    "settings-tab-skills",
+  );
 });
 
 it("shows install, execution and connection state independently", async () => {
@@ -373,6 +429,7 @@ it("keeps retention first and restores or purges selected entries only from the 
         revision: 4,
         default_coordinator_id: "one",
         retention_days: 30,
+        skill_ids: null,
       }}
       saveSettings={async (value) => savedSettings(value)}
       onTrashChanged={onTrashChanged}
@@ -450,6 +507,7 @@ it("restores multiple selected trash entries without a confirmation", async () =
         revision: 4,
         default_coordinator_id: "one",
         retention_days: 30,
+        skill_ids: null,
       }}
       saveSettings={async (value) => savedSettings(value)}
       onTrashChanged={onTrashChanged}
@@ -514,6 +572,7 @@ it("selects all trash entries and purges them only after confirmation", async ()
         revision: 4,
         default_coordinator_id: "one",
         retention_days: 30,
+        skill_ids: null,
       }}
       saveSettings={async (value) => savedSettings(value)}
       onTrashChanged={onTrashChanged}
@@ -565,6 +624,7 @@ it("saves retention with the existing collaboration defaults intact", async () =
     revision: 5,
     default_coordinator_id: "one",
     retention_days: 30,
+    skill_ids: null,
   };
   const saveSettings = vi.fn(async (value: SettingsInput) => ({
     ...savedSettings(value),
@@ -632,6 +692,8 @@ it("switches between Chinese and English in Settings → Appearance", async () =
       setSystem={() => {}}
       close={() => {}}
       lock={async () => {}}
+      settings={{ revision: 1, default_coordinator_id: "", skill_ids: null }}
+      saveSettings={async (value) => savedSettings(value)}
       appearance="system"
       onAppearance={() => {}}
     />,
@@ -641,6 +703,7 @@ it("switches between Chinese and English in Settings → Appearance", async () =
   await chooseOption(user, screen.getByLabelText("界面语言"), "en");
   expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe("en");
   expect(screen.getByRole("heading", { name: "Settings" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Skills" })).toBeVisible();
   expect(screen.getByRole("tab", { name: "Appearance" })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -689,6 +752,7 @@ it("edits runtime execution limits in Settings → Service and refreshes system 
       settings={{
         revision: 1,
         default_coordinator_id: "",
+        skill_ids: null,
         runtime_policy: {
           policy_version: 1,
           max_parallel_runs: 6,
@@ -744,6 +808,7 @@ it("renders linked auto-apply and Git auto-commit switches in Settings → Colla
         default_coordinator_id: "",
         auto_apply_on_accept: true,
         auto_commit_on_accept: true,
+        skill_ids: null,
       }}
       saveSettings={saveSettings}
       initialTab="collaboration"
@@ -785,6 +850,7 @@ it("renders linked auto-apply and Git auto-commit switches in Settings → Colla
         default_coordinator_id: "",
         auto_apply_on_accept: false,
         auto_commit_on_accept: true,
+        skill_ids: null,
       }}
       saveSettings={saveSettings}
       initialTab="collaboration"

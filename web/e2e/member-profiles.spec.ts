@@ -96,7 +96,6 @@ test("member profiles: name-colored initials, image avatars and stable identity"
     name: "成员档案验收",
     description: "",
     root: directories.items[0].path,
-    skill_ids: [],
   });
   const members = await api(
     page,
@@ -625,7 +624,6 @@ test("workspace member cards align in a grid and contain long names on mobile", 
   const workspace = await api(page, csrf, "POST", "/api/v1/workspaces", {
     name: "成员布局验收",
     root: directories.items[0].path,
-    skill_ids: [],
   });
   const longName = "负责复杂需求拆解与边界复核的长名字成员";
   await api(page, csrf, "POST", "/api/v1/agents", {

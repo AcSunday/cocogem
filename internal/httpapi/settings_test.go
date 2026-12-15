@@ -290,3 +290,119 @@ func TestRuntimePolicyDefaultsHotReloadAndBudgetUnlimited(t *testing.T) {
 		t.Fatalf("taskless run CollaborationPolicy = %+v", run.CollaborationPolicy)
 	}
 }
+
+func TestGlobalSkillsSettingsAndWorkspaceRejectsSkillIDs(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	api := newDeliveryAPI(t, dir, db, nil)
+
+	// Initial GET exposes skill_ids: null (all built-in skills enabled).
+	var initial domws.Settings
+	rawInitial := api.call("GET", "/api/v1/settings", nil, nil, 200, &initial)
+	validateResponse(t, "/api/v1/settings", "get", 200, rawInitial)
+	if initial.SkillIDs != nil || !bytes.Contains(rawInitial, []byte(`"skill_ids":null`)) {
+		t.Fatalf("initial settings skill_ids = %#v, raw=%s", initial.SkillIDs, rawInitial)
+	}
+
+	// 7. PATCH {skill_ids: []} -> 200, GET returns non-nil [], then PATCH execution_mode preserves [].
+	empty := []string{}
+	var disabled domws.Settings
+	rawDisabled := api.call("PATCH", "/api/v1/settings", SettingsInput{SkillIDs: &empty}, map[string]string{"If-Match": strconv.Itoa(initial.Revision)}, 200, &disabled)
+	validateResponse(t, "/api/v1/settings", "patch", 200, rawDisabled)
+	if disabled.SkillIDs == nil || len(disabled.SkillIDs) != 0 || !bytes.Contains(rawDisabled, []byte(`"skill_ids":[]`)) {
+		t.Fatalf("disabled skill_ids = %#v, raw=%s", disabled.SkillIDs, rawDisabled)
+	}
+	var fetched domws.Settings
+	api.call("GET", "/api/v1/settings", nil, nil, 200, &fetched)
+	if fetched.SkillIDs == nil || len(fetched.SkillIDs) != 0 {
+		t.Fatalf("GET after [] returned %#v", fetched.SkillIDs)
+	}
+	full := domperm.ExecutionFullAccess
+	var afterMode domws.Settings
+	api.call("PATCH", "/api/v1/settings", SettingsInput{ExecutionMode: &full}, map[string]string{"If-Match": strconv.Itoa(disabled.Revision)}, 200, &afterMode)
+	if afterMode.SkillIDs == nil || len(afterMode.SkillIDs) != 0 {
+		t.Fatalf("execution_mode patch clobbered skill_ids=[]: %#v", afterMode.SkillIDs)
+	}
+
+	// 8. PATCH omitting skill_ids keeps stored value.
+	subset := []string{"tdd", "debugging", "tdd"}
+	var savedSubset domws.Settings
+	api.call("PATCH", "/api/v1/settings", SettingsInput{SkillIDs: &subset}, map[string]string{"If-Match": strconv.Itoa(afterMode.Revision)}, 200, &savedSubset)
+	if fmt.Sprint(savedSubset.SkillIDs) != "[debugging tdd]" {
+		t.Fatalf("deduplicated/ordered skill_ids = %v, want [debugging tdd]", savedSubset.SkillIDs)
+	}
+	days := 14
+	var afterOmit domws.Settings
+	api.call("PATCH", "/api/v1/settings", SettingsInput{RetentionDays: &days}, map[string]string{"If-Match": strconv.Itoa(savedSubset.Revision)}, 200, &afterOmit)
+	if fmt.Sprint(afterOmit.SkillIDs) != "[debugging tdd]" {
+		t.Fatalf("omitted skill_ids changed stored value: %v", afterOmit.SkillIDs)
+	}
+
+	// 9. PATCH {"skill_ids": null} is equivalent to omitted and keeps stored value (D2).
+	var afterNull domws.Settings
+	api.call("PATCH", "/api/v1/settings", map[string]any{"skill_ids": nil}, map[string]string{"If-Match": strconv.Itoa(afterOmit.Revision)}, 200, &afterNull)
+	if fmt.Sprint(afterNull.SkillIDs) != "[debugging tdd]" {
+		t.Fatalf("explicit null skill_ids changed stored value: %v", afterNull.SkillIDs)
+	}
+
+	// 11. Unknown ID or _shared rejected with 400 invalid_request and DB stays unchanged.
+	for _, bad := range [][]string{{"unknown-skill"}, {"_shared"}} {
+		b := bad
+		var rejected struct {
+			Error struct{ Code string }
+		}
+		api.call("PATCH", "/api/v1/settings", SettingsInput{SkillIDs: &b}, map[string]string{"If-Match": strconv.Itoa(afterNull.Revision)}, 400, &rejected)
+		if rejected.Error.Code != "invalid_request" {
+			t.Fatalf("bad skill_ids %v returned %+v, want invalid_request", bad, rejected)
+		}
+	}
+	var stillSubset domws.Settings
+	api.call("GET", "/api/v1/settings", nil, nil, 200, &stillSubset)
+	if stillSubset.Revision != afterNull.Revision || fmt.Sprint(stillSubset.SkillIDs) != "[debugging tdd]" {
+		t.Fatalf("rejected PATCH mutated settings: %+v", stillSubset)
+	}
+
+	// 10. Submitting every built-in skill ID normalizes to null.
+	var sys SystemInfo
+	api.call("GET", "/api/v1/system", nil, nil, 200, &sys)
+	allIDs := make([]string, 0, len(sys.Skills))
+	for _, info := range sys.Skills {
+		allIDs = append(allIDs, info.ID)
+	}
+	var normalized domws.Settings
+	rawNormalized := api.call("PATCH", "/api/v1/settings", SettingsInput{SkillIDs: &allIDs}, map[string]string{"If-Match": strconv.Itoa(afterNull.Revision)}, 200, &normalized)
+	if normalized.SkillIDs != nil || !bytes.Contains(rawNormalized, []byte(`"skill_ids":null`)) {
+		t.Fatalf("full built-in set did not normalize to null: %#v, raw=%s", normalized.SkillIDs, rawNormalized)
+	}
+
+	// 13. Stale If-Match on PATCH /api/v1/settings returns 412 revision_conflict.
+	var staleErr struct {
+		Error struct{ Code string }
+	}
+	api.call("PATCH", "/api/v1/settings", SettingsInput{SkillIDs: &empty}, map[string]string{"If-Match": strconv.Itoa(initial.Revision)}, 412, &staleErr)
+	if staleErr.Error.Code != "revision_conflict" {
+		t.Fatalf("stale If-Match error = %+v, want revision_conflict", staleErr)
+	}
+
+	// 12. POST and PATCH /api/v1/workspaces reject skill_ids with 400 invalid_json.
+	var createErr struct {
+		Error struct{ Code string }
+	}
+	api.call("POST", "/api/v1/workspaces", map[string]any{"name": "legacy", "description": "", "root": "", "skill_ids": []string{}}, nil, 400, &createErr)
+	if createErr.Error.Code != "invalid_json" {
+		t.Fatalf("POST /api/v1/workspaces with skill_ids = %+v, want invalid_json", createErr)
+	}
+	var ws domws.Workspace
+	api.call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "clean-ws"}, nil, 200, &ws)
+	var updateErr struct {
+		Error struct{ Code string }
+	}
+	api.call("PATCH", "/api/v1/workspaces/"+ws.ID, map[string]any{"name": "clean-ws", "description": "", "root": "", "skill_ids": []string{"debugging"}}, map[string]string{"If-Match": strconv.Itoa(ws.Revision)}, 400, &updateErr)
+	if updateErr.Error.Code != "invalid_json" {
+		t.Fatalf("PATCH /api/v1/workspaces with skill_ids = %+v, want invalid_json", updateErr)
+	}
+}

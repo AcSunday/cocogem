@@ -195,8 +195,11 @@ func TestListReadCatalogueSnapshotHash(t *testing.T) {
 	if disabled, err := reg.Catalogue([]string{}); err != nil || disabled != "" {
 		t.Fatalf("disabled catalogue = %q, %v", disabled, err)
 	}
-	if _, err := reg.Catalogue([]string{SharedSkillID}); err == nil {
-		t.Fatal("_shared was accepted as enableable")
+	if _, err := reg.Resolve([]string{SharedSkillID}); err == nil {
+		t.Fatal("_shared was accepted as enableable by Resolve")
+	}
+	if sharedCat, err := reg.Catalogue([]string{SharedSkillID}); err != nil || sharedCat != "" {
+		t.Fatalf("tolerant Catalogue(_shared) = %q, %v, want empty without error", sharedCat, err)
 	}
 
 	allHash, err := reg.SnapshotHash(nil)
@@ -335,5 +338,138 @@ func TestThreeTierMergeCachingAndSymlinkRejection(t *testing.T) {
 		if err != nil || gotHash != builtInHash {
 			t.Fatalf("symlinked .agents leaked or errored: %q vs %q, err=%v", gotHash, builtInHash, err)
 		}
+	}
+}
+
+func TestResolveAndTolerantReadPaths(t *testing.T) {
+	t.Parallel()
+	reg := mustBuiltinRegistry(t)
+	allIDs := make([]string, 0, len(reg.List()))
+	for _, info := range reg.List() {
+		allIDs = append(allIDs, info.ID)
+	}
+
+	// 1. Resolve(nil) returns all built-in IDs in catalogue order.
+	gotAll, err := reg.Resolve(nil)
+	if err != nil || !slices.Equal(gotAll, allIDs) {
+		t.Fatalf("Resolve(nil) = %v, %v; want %v", gotAll, err, allIDs)
+	}
+
+	// 2. Resolve([]) returns non-nil []; Resolve deduplicates and sorts by catalogue order.
+	gotEmpty, err := reg.Resolve([]string{})
+	if err != nil || gotEmpty == nil || len(gotEmpty) != 0 {
+		t.Fatalf("Resolve([]) = %#v, %v; want non-nil empty slice", gotEmpty, err)
+	}
+	gotSubset, err := reg.Resolve([]string{"tdd", "debugging", "tdd"})
+	if err != nil || !slices.Equal(gotSubset, []string{"debugging", "tdd"}) {
+		t.Fatalf("Resolve([tdd debugging tdd]) = %v, %v; want [debugging tdd]", gotSubset, err)
+	}
+
+	// 3. Resolve rejects _shared, unknown IDs, and project skill IDs.
+	for _, bad := range [][]string{{SharedSkillID}, {"nope"}, {"debugging", "nope"}, {"proj-custom"}} {
+		if got, err := reg.Resolve(bad); err == nil {
+			t.Fatalf("Resolve(%v) = %v, want error", bad, got)
+		}
+	}
+
+	// ResolveTolerant ignores unknown/removed IDs without error and preserves non-nil empty.
+	if got := reg.ResolveTolerant([]string{"tdd", "removed-skill", "debugging", SharedSkillID}); !slices.Equal(got, []string{"debugging", "tdd"}) {
+		t.Fatalf("ResolveTolerant = %v, want [debugging tdd]", got)
+	}
+	if got := reg.ResolveTolerant([]string{"removed-skill"}); got == nil || len(got) != 0 {
+		t.Fatalf("ResolveTolerant([removed-skill]) = %#v, want non-nil empty slice", got)
+	}
+
+	// 4 & 5. Project skills are always enabled regardless of global selection, and
+	// a project directory matching a disabled built-in never revives that built-in (I3/I5).
+	projRoot := t.TempDir()
+	projDir := filepath.Join(projRoot, ".agents", "skills")
+	writeProjectSkill := func(id, desc, body string) {
+		t.Helper()
+		folder := filepath.Join(projDir, id)
+		if err := os.MkdirAll(folder, 0700); err != nil {
+			t.Fatal(err)
+		}
+		content := "---\nname: " + id + "\ndescription: " + desc + "\n---\n" + body + "\n"
+		if err := os.WriteFile(filepath.Join(folder, "SKILL.md"), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeProjectSkill("proj-custom", "Project local workflow.", "Project instructions")
+	writeProjectSkill("tdd", "Attempt to shadow disabled built-in.", "Shadow instructions")
+
+	cat, err := reg.CatalogueFor(projRoot, []string{"debugging"})
+	if err != nil {
+		t.Fatalf("CatalogueFor(projRoot, [debugging]) err = %v", err)
+	}
+	if !strings.Contains(cat, "`debugging`") || !strings.Contains(cat, "`proj-custom`") {
+		t.Fatalf("CatalogueFor missing debugging or proj-custom:\n%s", cat)
+	}
+	if strings.Contains(cat, "`tdd`") {
+		t.Fatalf("disabled built-in tdd leaked into catalogue:\n%s", cat)
+	}
+
+	enabled, err := reg.Snapshot(projRoot).Enabled([]string{})
+	if err != nil {
+		t.Fatalf("Snapshot.Enabled([]) err = %v", err)
+	}
+	if len(enabled) != 1 || enabled[0].ID != "proj-custom" || !enabled[0].Project {
+		t.Fatalf("Snapshot.Enabled([]) = %+v, want only proj-custom", enabled)
+	}
+
+	// 6. Read-path SnapshotHashFor tolerates unknown IDs and matches the cleaned selection.
+	hashWithUnknown, err := reg.SnapshotHashFor(projRoot, []string{"debugging", "removed-builtin", SharedSkillID})
+	if err != nil {
+		t.Fatalf("SnapshotHashFor with unknown ID errored: %v", err)
+	}
+	hashClean, err := reg.SnapshotHashFor(projRoot, []string{"debugging"})
+	if err != nil {
+		t.Fatalf("SnapshotHashFor clean errored: %v", err)
+	}
+	if hashWithUnknown != hashClean {
+		t.Fatalf("SnapshotHashFor mismatch: withUnknown=%q clean=%q", hashWithUnknown, hashClean)
+	}
+
+	// Legacy allowlist semantics: non-nil selection excludes unselected project skills.
+	legacyEnabled := reg.Snapshot(projRoot).LegacyEnabled([]string{"debugging"})
+	if len(legacyEnabled) != 1 || legacyEnabled[0].ID != "debugging" {
+		t.Fatalf("LegacyEnabled([debugging]) = %+v, want only debugging", legacyEnabled)
+	}
+	legacyBuiltinOnlyHash := reg.LegacySnapshotHashFor(projRoot, []string{"debugging"})
+	builtinOnlyHash, err := reg.SnapshotHash([]string{"debugging"})
+	if err != nil || legacyBuiltinOnlyHash != builtinOnlyHash {
+		t.Fatalf("LegacySnapshotHashFor([debugging]) = %q, want builtin-only hash %q (err=%v)", legacyBuiltinOnlyHash, builtinOnlyHash, err)
+	}
+	if legacyBuiltinOnlyHash == hashClean {
+		t.Fatal("legacy allowlist hash unexpectedly included unselected project skill")
+	}
+
+	// CatalogueInfos renders strictly the pre-verified subset without re-adding extras.
+	exactCat := reg.Snapshot(projRoot).CatalogueInfos([]Info{legacyEnabled[0]})
+	if !strings.Contains(exactCat, "`debugging`") || strings.Contains(exactCat, "`proj-custom`") {
+		t.Fatalf("CatalogueInfos leaked unselected project skill:\n%s", exactCat)
+	}
+
+	// P2-1: when all built-ins are disabled ([]), editing _shared still invalidates
+	// the modern snapshot hash if a project skill is enabled (since _shared stays readable).
+	extraOnlyBefore, err := reg.SnapshotHashFor(projRoot, []string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	editedFiles := bundledFiles(t)
+	editedFiles["_shared/references/delivery-summary.md"].Data = append(
+		editedFiles["_shared/references/delivery-summary.md"].Data,
+		[]byte("\nUpdated shared guidance.\n")...,
+	)
+	editedReg, err := New(editedFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extraOnlyAfter, err := editedReg.SnapshotHashFor(projRoot, []string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if extraOnlyAfter == extraOnlyBefore {
+		t.Fatal("editing _shared did not change SnapshotHashFor when built-ins were disabled and project skill was enabled")
 	}
 }

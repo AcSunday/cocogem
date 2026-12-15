@@ -77,6 +77,7 @@ type SettingsPatch struct {
 	AutoApplyOnAccept    *bool             `json:"auto_apply_on_accept,omitempty"`
 	AutoCommitOnAccept   *bool             `json:"auto_commit_on_accept,omitempty"`
 	PRDeliveryPolicy     *PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
+	SkillIDs             *[]string         `json:"skill_ids,omitempty"`
 	RejectEpoch          bool              `json:"-"`
 }
 

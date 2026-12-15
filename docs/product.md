@@ -139,7 +139,7 @@ Cocogem 是面向本地单用户的多 Agent 协作项目空间。它调用本�
 
 启动时提供 bootstrap 与索引，正文和参考文件按需读取，不安装到用户 CLI 配置目录。技能只描述运行时角色、能力及方法，不绑定具体成员、handle、CLI 或模型。
 
-工作空间技能列表为 null 时默认全部启用，空列表表示全部停用。Run 记录启用项、内容版本与快照摘要；`skill_read` 表示返回了内容，不证明模型遵守了全部说明。
+共享协作技能由全局设置 `Settings.skill_ids`（设置 → 技能）统一控制，工作空间表单不再提供技能开关（`Workspace.skill_ids` 仅保留为只读历史字段用于历史 Run 兼容）。全局 `skill_ids` 为 `null` 时默认启用全部内置技能，空数组 `[]` 表示全部停用，非空数组表示仅启用所列内置 ID；提交全部内置 ID 会归一化回 `null`，`PATCH /api/v1/settings` 缺省或显式 `null` 均保留原值。项目级 `.agents/skills/<id>/SKILL.md` 与用户级技能始终可用、不受全局开关控制，且永不遮蔽同名内置技能。修改全局技能不推进权限版本也不取消在途 Run：新 Run 在准入时将当前全局选择物化冻结到 `Run.skill_ids`、`skill_versions` 与 `skill_snapshot`；历史 Run（`Run.skill_ids == nil`）回退读取自身工作空间快照以保持可恢复；失败重试继承源 Run 的冻结选择；`skill_read` 表示返回了内容，不证明模型遵守了全部说明。
 
 ## 工具与执行边界
 

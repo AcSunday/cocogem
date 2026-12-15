@@ -750,6 +750,179 @@ func TestAcknowledgeExposedRefs(t *testing.T) {
 	}
 }
 
+func TestSessionFingerprintInvalidatesOnSharedSkillSnapshotChangeForProjectOnlyRun(t *testing.T) {
+	t.Parallel()
+	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	now := domid.Now()
+	ws := domws.Workspace{ID: "ws-shared-fp", Name: "shared-fp", Revision: 1, CreatedAt: now}
+	member := domws.Agent{ID: "agent-shared-fp", DisplayName: "Dev", Handle: "dev", Executor: "claude", Model: "default", Revision: 1}
+	th := domconv.Thread{ID: "thread-shared-fp", WorkspaceID: ws.ID, Title: "th", AgentIDs: []string{member.ID}, CoordinatorID: member.ID, Revision: 1, UpdatedAt: now}
+	adapter := session.AdapterMeta{
+		Adapter: "claude-stream-json", Program: "claude", Identity: "claude-v1", Version: "1.0",
+		Capabilities: []string{"session_resume_ack=supported"},
+	}
+	conn := session.ConnectionMeta{ResolvedModel: "claude-sonnet", Identity: "conn-1"}
+
+	var sess1, sess1Reuse, sess2 domexec.ExecutionSession
+	var legacy1, legacy2 domexec.ExecutionSession
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.SaveWorkspace(ws); err != nil {
+			return err
+		}
+		if err := tx.SaveAgent(member); err != nil {
+			return err
+		}
+		if err := tx.SaveThread(th); err != nil {
+			return err
+		}
+
+		// Modern Run 1: all built-ins disabled ([]), only project skill enabled.
+		run1 := domexec.Run{
+			ID: "run-proj-1", WorkspaceID: ws.ID, ThreadID: th.ID, Workspace: ws,
+			SkillIDs: []string{}, SkillVersions: map[string]string{"proj-local": "proj-v1"},
+			SkillSnapshot: "snap-shared-v1", PermissionEpoch: 1, Status: "running", CreatedAt: now,
+		}
+		step1 := domexec.Step{ID: "step-proj-1", RunID: run1.ID, AgentID: member.ID, Role: "engineer", Status: "running"}
+		if err := tx.InsertRun(run1, "idem-proj-1", "h-proj-1"); err != nil {
+			return err
+		}
+		if err := tx.SaveStep(step1); err != nil {
+			return err
+		}
+		sess1, err = session.Prepare(tx, session.PrepareInput{
+			Run: run1, Step: step1, Member: member, Adapter: adapter, Connection: conn,
+			EnabledSkills: []string{"proj-local"},
+		})
+		if err != nil {
+			return err
+		}
+		if err := tx.SaveSession(sess1); err != nil {
+			return err
+		}
+		att1 := domexec.Attempt{ID: "att-proj-1", RunID: run1.ID, StepID: step1.ID, Number: 1, ExecutionSessionRef: sess1.ID, SessionFingerprint: sess1.Fingerprint, Status: "succeeded", StartedAt: now}
+		if err := tx.SaveAttempt(att1); err != nil {
+			return err
+		}
+		if err := session.RecordAck(tx, att1, "native-proj-sess-1"); err != nil {
+			return err
+		}
+		run1.Status = "succeeded"
+		if err := tx.SaveRun(run1); err != nil {
+			return err
+		}
+
+		// Modern Run 1b: identical SkillSnapshot -> must reuse sess1.
+		run1b := run1
+		run1b.ID = "run-proj-1b"
+		run1b.Status = "running"
+		step1b := domexec.Step{ID: "step-proj-1b", RunID: run1b.ID, AgentID: member.ID, Role: "engineer", Status: "running"}
+		if err := tx.InsertRun(run1b, "idem-proj-1b", "h-proj-1b"); err != nil {
+			return err
+		}
+		sess1Reuse, err = session.Prepare(tx, session.PrepareInput{
+			Run: run1b, Step: step1b, Member: member, Adapter: adapter, Connection: conn,
+			EnabledSkills: []string{"proj-local"},
+		})
+		if err != nil {
+			return err
+		}
+		run1b.Status = "succeeded"
+		if err := tx.SaveRun(run1b); err != nil {
+			return err
+		}
+
+		// Modern Run 2: same proj-local@proj-v1, but _shared changed -> new SkillSnapshot.
+		run2 := run1
+		run2.ID = "run-proj-2"
+		run2.Status = "running"
+		run2.SkillSnapshot = "snap-shared-v2"
+		step2 := domexec.Step{ID: "step-proj-2", RunID: run2.ID, AgentID: member.ID, Role: "engineer", Status: "running"}
+		if err := tx.InsertRun(run2, "idem-proj-2", "h-proj-2"); err != nil {
+			return err
+		}
+		sess2, err = session.Prepare(tx, session.PrepareInput{
+			Run: run2, Step: step2, Member: member, Adapter: adapter, Connection: conn,
+			EnabledSkills: []string{"proj-local"},
+		})
+		if err != nil {
+			return err
+		}
+
+		// Legacy Runs (SkillIDs == nil): SkillSnapshot is excluded from fingerprint so
+		// historical sessions remain reusable across upgrade.
+		thLegacy := domconv.Thread{ID: "thread-legacy-fp", WorkspaceID: ws.ID, Title: "legacy", AgentIDs: []string{member.ID}, CoordinatorID: member.ID, Revision: 1, UpdatedAt: now}
+		if err := tx.SaveThread(thLegacy); err != nil {
+			return err
+		}
+		legRun1 := domexec.Run{
+			ID: "run-legacy-1", WorkspaceID: ws.ID, ThreadID: thLegacy.ID, Workspace: ws,
+			SkillIDs: nil, SkillVersions: map[string]string{"proj-local": "proj-v1"},
+			SkillSnapshot: "legacy-snap-a", PermissionEpoch: 1, Status: "running", CreatedAt: now,
+		}
+		legStep1 := domexec.Step{ID: "step-legacy-1", RunID: legRun1.ID, AgentID: member.ID, Role: "engineer", Status: "running"}
+		if err := tx.InsertRun(legRun1, "idem-leg-1", "h-leg-1"); err != nil {
+			return err
+		}
+		if err := tx.SaveStep(legStep1); err != nil {
+			return err
+		}
+		legacy1, err = session.Prepare(tx, session.PrepareInput{
+			Run: legRun1, Step: legStep1, Member: member, Adapter: adapter, Connection: conn,
+			EnabledSkills: []string{"proj-local"},
+		})
+		if err != nil {
+			return err
+		}
+		if err := tx.SaveSession(legacy1); err != nil {
+			return err
+		}
+		legAtt1 := domexec.Attempt{ID: "att-leg-1", RunID: legRun1.ID, StepID: legStep1.ID, Number: 1, ExecutionSessionRef: legacy1.ID, SessionFingerprint: legacy1.Fingerprint, Status: "succeeded", StartedAt: now}
+		if err := tx.SaveAttempt(legAtt1); err != nil {
+			return err
+		}
+		if err := session.RecordAck(tx, legAtt1, "native-legacy-sess-1"); err != nil {
+			return err
+		}
+		legRun1.Status = "succeeded"
+		if err := tx.SaveRun(legRun1); err != nil {
+			return err
+		}
+		legRun2 := legRun1
+		legRun2.ID = "run-legacy-2"
+		legRun2.Status = "running"
+		legRun2.SkillSnapshot = "legacy-snap-b"
+		legStep2 := domexec.Step{ID: "step-legacy-2", RunID: legRun2.ID, AgentID: member.ID, Role: "engineer", Status: "running"}
+		if err := tx.InsertRun(legRun2, "idem-leg-2", "h-leg-2"); err != nil {
+			return err
+		}
+		legacy2, err = session.Prepare(tx, session.PrepareInput{
+			Run: legRun2, Step: legStep2, Member: member, Adapter: adapter, Connection: conn,
+			EnabledSkills: []string{"proj-local"},
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if sess1Reuse.ID != sess1.ID || sess1Reuse.NativeSessionID != "native-proj-sess-1" {
+		t.Fatalf("expected identical modern SkillSnapshot to reuse sess1: got id=%s native=%q, want id=%s", sess1Reuse.ID, sess1Reuse.NativeSessionID, sess1.ID)
+	}
+	if sess2.Fingerprint == sess1.Fingerprint {
+		t.Fatalf("expected modern SkillSnapshot change (_shared mutation) to change session fingerprint, both were %s", sess1.Fingerprint)
+	}
+	if sess2.ID == sess1.ID || sess2.NativeSessionID != "" {
+		t.Fatalf("expected modern SkillSnapshot change to open a fresh session, got id=%s native=%q (old=%s)", sess2.ID, sess2.NativeSessionID, sess1.ID)
+	}
+	if legacy2.Fingerprint != legacy1.Fingerprint || legacy2.ID != legacy1.ID || legacy2.NativeSessionID != "native-legacy-sess-1" {
+		t.Fatalf("expected legacy Run (SkillIDs==nil) to preserve fingerprint and reuse session: leg1=(%s,%s) leg2=(%s,%s,%q)", legacy1.ID, legacy1.Fingerprint, legacy2.ID, legacy2.Fingerprint, legacy2.NativeSessionID)
+	}
+}
+
 func TestSessionImportsOnlyAllowedLayers(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {

@@ -39,10 +39,6 @@ func (s *Server) createWorkspace(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, err)
 		return
 	}
-	if _, err := s.skills.CatalogueFor(in.Root, in.SkillIDs); err != nil {
-		respond(rw, r, nil, err)
-		return
-	}
 	repoURL := strings.TrimSpace(in.RepoURL)
 	baseBranch := strings.TrimSpace(in.BaseBranch)
 	prProvider := strings.TrimSpace(in.PRProvider)
@@ -58,7 +54,7 @@ func (s *Server) createWorkspace(rw http.ResponseWriter, r *http.Request) {
 		ID: domid.NewID(), Name: in.Name, Description: in.Description, Root: root,
 		RepoURL: repoURL, BaseBranch: baseBranch, PRProvider: prProvider,
 		PRCustomCommand: prCustomCmd, PRDeliveryOverride: in.PRDeliveryOverride,
-		SkillIDs: in.SkillIDs, Revision: 1, CreatedAt: domid.Now(),
+		Revision: 1, CreatedAt: domid.Now(),
 	}
 	created, err := s.tasks.CreateWorkspace(r.Context(), ws, s.executorOptions(), s.config.Models)
 	respond(rw, r, created, err)
@@ -103,15 +99,10 @@ func (s *Server) updateWorkspace(rw http.ResponseWriter, r *http.Request) {
 	if repoURL != "" && prProvider == "" {
 		prProvider = domws.PRProviderAuto
 	}
-	if _, err := s.skills.CatalogueFor(in.Root, in.SkillIDs); err != nil {
-		respond(rw, r, nil, err)
-		return
-	}
 	updated, err := s.tasks.UpdateWorkspace(r.Context(), id, r.Header.Get("If-Match"), tasksvc.UpdateWorkspaceInput{
 		Name: in.Name, Description: in.Description, Root: root,
 		RepoURL: repoURL, BaseBranch: baseBranch, PRProvider: prProvider,
 		PRCustomCommand: prCustomCmd, PRDeliveryOverride: in.PRDeliveryOverride,
-		SkillIDs: in.SkillIDs,
 	})
 	respond(rw, r, updated, err)
 }

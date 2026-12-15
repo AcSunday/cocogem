@@ -331,15 +331,6 @@ dialog label.check-label {
   display: flex;
   font-weight: 400;
 }
-.workspace-skills {
-  grid-template-columns: 1fr;
-  max-height: 240px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-.workspace-skills .check-label {
-  align-items: flex-start;
-}
 .directory-location {
   display: flex;
   align-items: end;
@@ -396,14 +387,6 @@ dialog label.check-label {
 .directory-list svg {
   flex-shrink: 0;
   color: var(--text-3);
-}
-.workspace-skills p {
-  margin-bottom: 2px;
-}
-.workspace-skills small {
-  display: block;
-  margin-top: 2px;
-  font-weight: 400;
 }
 dialog p,
 dialog dd,

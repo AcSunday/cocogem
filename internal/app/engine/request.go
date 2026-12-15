@@ -152,6 +152,13 @@ func hasNativeWeb(native []string) bool {
 // are never inlined: the handoff carries bounded previews, exact refs and
 // digests, and the model reads later pages through read_context/read_source.
 func (e *Engine) buildRequest(ctx context.Context, run domexec.Run, step domexec.Step, a domws.Agent, allowed []string, required string, connection contract.ConnectionInfo, adapter contract.AdapterInfo, message domconv.Message, handoff Handoff, scope *readScope, history, all []domconv.Message, sourceSnapshot []domconv.Source, draft *domconv.Artifact, attempt domexec.Attempt) (contract.Request, error) {
+	return e.buildRequestWithSkills(ctx, run, step, a, allowed, required, connection, adapter, message, handoff, scope, history, all, sourceSnapshot, draft, attempt, e.stepSkillView(run))
+}
+
+func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, step domexec.Step, a domws.Agent, allowed []string, required string, connection contract.ConnectionInfo, adapter contract.AdapterInfo, message domconv.Message, handoff Handoff, scope *readScope, history, all []domconv.Message, sourceSnapshot []domconv.Source, draft *domconv.Artifact, attempt domexec.Attempt, skillView *stepSkillView) (contract.Request, error) {
+	if skillView == nil {
+		skillView = e.stepSkillView(run)
+	}
 	in := run.Input
 	request := contract.Request{}
 	resuming := attempt.SessionMode == "resume"
@@ -167,11 +174,7 @@ func (e *Engine) buildRequest(ctx context.Context, run domexec.Run, step domexec
 		// Place workspace-static skill catalogue first, followed by task brief and
 		// monotonically growing Shared history, BEFORE per-run/per-step dynamic
 		// fields (Original user task, Runtime collaboration roster, StepTail).
-		catalogue, err := e.skillCataloguePrompt(run)
-		if err != nil {
-			return request, err
-		}
-		if catalogue != "" {
+		if catalogue := skillView.cataloguePrompt(); catalogue != "" {
 			freshUserBody.WriteString(catalogue + "\n")
 		}
 		brief, err := e.runContextBrief(ctx, run)
@@ -372,7 +375,7 @@ func (e *Engine) buildRequest(ctx context.Context, run domexec.Run, step domexec
 		})
 	}
 
-	tools := append(definitions, collaborationTools(run)...)
+	tools := append(definitions, collaborationToolsForView(skillView, run)...)
 	tools = append(tools, projectTools(run)...)
 	verdictDefs, collabPolicy := e.verdictTools(ctx, run, step)
 	tools = append(tools, verdictDefs...)

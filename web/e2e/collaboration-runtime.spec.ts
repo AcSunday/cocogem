@@ -4,9 +4,9 @@ import type {
   Artifact,
   Event,
   Run,
+  Settings,
   Step,
   ThreadView,
-  Workspace,
 } from "../src/api/client";
 import setup from "./setup";
 
@@ -35,23 +35,35 @@ test("browser, server and scheduler execute research, independent review and res
   await page.getByRole("button", { name: "设置密码并进入" }).click();
   await page.getByRole("button", { name: "高级：手动创建项目" }).click();
   await page.getByLabel("名称", { exact: true }).fill("动态编排验收空间");
-  await page.getByRole("checkbox", { name: /结果汇总/ }).uncheck();
+  await expect(page.getByText("共享协作技能")).toHaveCount(0);
   await page.getByRole("button", { name: "保存工作空间" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  const workspaceID = new URL(page.url()).pathname.split("/w/")[1];
   await page.reload();
   await page.getByRole("button", { name: "编辑工作空间", exact: true }).click();
-  await expect(
-    page.getByRole("checkbox", { name: /结果汇总/ }),
-  ).not.toBeChecked();
-  await page.getByRole("checkbox", { name: /结果汇总/ }).check();
-  await page.getByRole("button", { name: "保存工作空间" }).click();
+  await expect(page.getByText("共享协作技能")).toHaveCount(0);
+  await page.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // Shared collaboration skills are managed globally in Settings → 技能.
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const settingsDialog = page.getByRole("dialog", { name: "设置" });
+  await settingsDialog.getByRole("tab", { name: "技能" }).click();
+  await settingsDialog.getByRole("switch", { name: "结果汇总" }).click();
+  await settingsDialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(settingsDialog.getByRole("status")).toContainText("已保存");
+  await page.getByRole("button", { name: "关闭窗口" }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await settingsDialog.getByRole("tab", { name: "技能" }).click();
+  await expect(
+    settingsDialog.getByRole("switch", { name: "结果汇总" }),
+  ).not.toBeChecked();
+  await settingsDialog.getByRole("switch", { name: "结果汇总" }).click();
+  await settingsDialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(settingsDialog.getByRole("status")).toContainText("已保存");
 
   // Global profiles live in Settings → Members; the top entry only manages
   // this workspace's grants.
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const settingsDialog = page.getByRole("dialog", { name: "设置" });
   await settingsDialog.getByRole("tab", { name: "成员" }).click();
   for (const [handle, name, capability] of [
     ["ragdoll", "调度员", "fixture-coordinate"],
@@ -94,14 +106,12 @@ test("browser, server and scheduler execute research, independent review and res
   const reviewer = members.items.find((member) =>
     member.capabilities?.includes("fixture-review"),
   )!;
-  const spaces: { items: Workspace[] } = await (
-    await page.request.get(`${baseURL}/api/v1/workspaces`)
+  const globalSettings: Settings = await (
+    await page.request.get(`${baseURL}/api/v1/settings`)
   ).json();
-  const savedWorkspace = spaces.items.find(
-    (space) => space.id === workspaceID,
-  )!;
-  // The built-in library is exactly these ten engineering skills.
-  expect(savedWorkspace.skill_ids?.sort()).toEqual([
+  // Re-enabling all built-in skills normalizes global skill_ids back to null (default all-enabled).
+  expect(globalSettings.skill_ids).toBeNull();
+  const expectedBuiltins = [
     "debugging",
     "file-delivery",
     "independent-review",
@@ -112,7 +122,7 @@ test("browser, server and scheduler execute research, independent review and res
     "task-orchestration",
     "tdd",
     "writing-plans",
-  ]);
+  ];
 
   await page
     .getByRole("button", { name: "新建会话", exact: false })
@@ -288,8 +298,9 @@ test("browser, server and scheduler execute research, independent review and res
       version: 1,
     }),
   ]);
+  expect(detail.run.skill_ids?.slice().sort()).toEqual(expectedBuiltins);
   expect(Object.keys(detail.run.skill_versions ?? {}).sort()).toEqual(
-    savedWorkspace.skill_ids?.sort(),
+    expectedBuiltins,
   );
   const eventResponse = await page.request.get(
     `${baseURL}/api/v1/runs/${run.id}/events`,
@@ -333,6 +344,58 @@ test("browser, server and scheduler execute research, independent review and res
   // The reader expanded the process before reloading; that choice survives.
   await expect(page.getByTestId("run-process")).toHaveAttribute("open");
   await expect(tasks.locator("details")).toHaveCount(5);
+
+  // Verify real SQLite persistence for global Settings → Skills three states
+  // (disable-all `[]` survives reload; enable-all normalizes to `null`).
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const skillsSettingsDialog = page.getByRole("dialog", { name: "设置" });
+  await skillsSettingsDialog
+    .getByRole("tab", { name: "技能", exact: true })
+    .click();
+  await skillsSettingsDialog
+    .getByRole("button", { name: "全部停用", exact: true })
+    .click();
+  await skillsSettingsDialog
+    .getByRole("button", { name: "保存", exact: true })
+    .click();
+  await expect(skillsSettingsDialog.getByRole("status")).toContainText(
+    "已保存",
+  );
+  await expect(
+    skillsSettingsDialog.getByRole("button", { name: "保存", exact: true }),
+  ).toBeDisabled();
+  const disabledSettings = await (
+    await page.request.get(`${baseURL}/api/v1/settings`)
+  ).json();
+  expect(disabledSettings.skill_ids).toEqual([]);
+
+  await page.reload();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await skillsSettingsDialog
+    .getByRole("tab", { name: "技能", exact: true })
+    .click();
+  await expect(
+    skillsSettingsDialog.getByText(/已启用 0 \/ \d+ 项/),
+  ).toBeVisible();
+
+  await skillsSettingsDialog
+    .getByRole("button", { name: "全部启用", exact: true })
+    .click();
+  await skillsSettingsDialog
+    .getByRole("button", { name: "保存", exact: true })
+    .click();
+  await expect(skillsSettingsDialog.getByRole("status")).toContainText(
+    "已保存",
+  );
+  await expect(
+    skillsSettingsDialog.getByRole("button", { name: "保存", exact: true }),
+  ).toBeDisabled();
+  const restoredSettings = await (
+    await page.request.get(`${baseURL}/api/v1/settings`)
+  ).json();
+  expect(restoredSettings.skill_ids).toBeNull();
+  await skillsSettingsDialog.getByRole("button", { name: "关闭窗口" }).click();
+
   await page.screenshot({
     path: test.info().outputPath("dynamic-collaboration-runtime.png"),
   });

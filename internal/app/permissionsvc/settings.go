@@ -23,6 +23,7 @@ type SettingsPatch struct {
 	AutoApplyOnAccept    *bool                   `json:"auto_apply_on_accept,omitempty"`
 	AutoCommitOnAccept   *bool                   `json:"auto_commit_on_accept,omitempty"`
 	PRDeliveryPolicy     *domws.PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
+	SkillIDs             *[]string               `json:"skill_ids,omitempty"`
 	// RejectEpoch marks a body that tried to set the server-owned epoch.
 	RejectEpoch bool `json:"-"`
 }
@@ -32,6 +33,9 @@ type SettingsChange struct {
 	Settings        domws.Settings
 	PermissionMoved bool
 	RuntimeMoved    bool
+	// SkillsMoved is informational only; changing global skills never
+	// advances PermissionEpoch or cancels in-flight Runs.
+	SkillsMoved bool
 }
 
 // UpdateSettings applies a field-merge patch under the settings CAS revision.
@@ -96,6 +100,21 @@ func (s *Service) UpdateSettings(ctx context.Context, expected int, patch Settin
 				return errorf("invalid_request", "%s", err.Error())
 			}
 			next.PRDeliveryPolicy = &prPolicy
+		}
+		if patch.SkillIDs != nil {
+			if s.Skills == nil {
+				return errorf("invalid_request", "skill registry is unavailable")
+			}
+			resolved, err := s.Skills.Resolve(*patch.SkillIDs)
+			if err != nil {
+				return errorf("invalid_request", "%s", err.Error())
+			}
+			if len(resolved) == len(s.Skills.List()) {
+				next.SkillIDs = nil
+			} else {
+				next.SkillIDs = resolved
+			}
+			change.SkillsMoved = true
 		}
 		if patch.ExecutionMode != nil {
 			if !domperm.ValidExecutionMode(*patch.ExecutionMode) {

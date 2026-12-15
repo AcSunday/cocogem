@@ -156,7 +156,6 @@ test("long task preview pages to tail evidence and bounds live events", async ({
     name: "长任务浏览器验收",
     description: "",
     root,
-    skill_ids: [],
   });
   const members = await api(
     page,

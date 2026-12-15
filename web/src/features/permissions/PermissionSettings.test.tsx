@@ -36,6 +36,7 @@ const settings = {
   },
   execution_mode: "workspace_autonomous",
   permission_epoch: 9,
+  skill_ids: null,
 } satisfies Settings;
 
 it("describes a permission change in plain language, never internal epochs", () => {

@@ -34,15 +34,20 @@ type ConnectionMeta struct {
 // PrepareInput carries all immutable inputs needed to prepare or reuse a
 // managed native execution session.
 type PrepareInput struct {
-	Run               domexec.Run
-	Step              domexec.Step
-	Member            domws.Agent
-	Adapter           AdapterMeta
-	Connection        ConnectionMeta
-	Attempt           domexec.Attempt
-	Scope             *appctx.ReadScope
-	Sources           []domconv.Source
-	EnabledSkills     []string
+	Run           domexec.Run
+	Step          domexec.Step
+	Member        domws.Agent
+	Adapter       AdapterMeta
+	Connection    ConnectionMeta
+	Attempt       domexec.Attempt
+	Scope         *appctx.ReadScope
+	Sources       []domconv.Source
+	EnabledSkills []string
+	// SkillSnapshot carries the modern Run's frozen SkillSnapshot hash (which
+	// folds `_shared` digest even when only project/user skills are enabled).
+	// Empty for legacy Runs (Run.SkillIDs == nil) to preserve historical
+	// session fingerprints.
+	SkillSnapshot     string
 	IndependentReview bool
 }
 
@@ -125,6 +130,10 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 		skills = append(skills, id+"@"+in.Run.SkillVersions[id])
 	}
 	slices.Sort(skills)
+	skillSnapshot := in.SkillSnapshot
+	if skillSnapshot == "" && in.Run.SkillIDs != nil {
+		skillSnapshot = in.Run.SkillSnapshot
+	}
 
 	grantActions := slices.Clone(in.Run.GrantActions)
 	slices.Sort(grantActions)
@@ -149,6 +158,7 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 		MemberID              string   `json:"member_id"`
 		Role                  string   `json:"role"`
 		Skills                []string `json:"skills"`
+		SkillSnapshot         string   `json:"skill_snapshot,omitempty"`
 		TaskID                string   `json:"task_id"`
 		RequestedMode         string   `json:"requested_execution_mode"`
 		EffectiveMode         string   `json:"effective_execution_mode"`
@@ -171,6 +181,7 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 		MemberID:              in.Member.ID,
 		Role:                  in.Step.Role,
 		Skills:                skills,
+		SkillSnapshot:         skillSnapshot,
 		TaskID:                in.Run.TaskID,
 		RequestedMode:         in.Run.RequestedExecutionMode,
 		EffectiveMode:         in.Run.EffectiveExecutionMode,

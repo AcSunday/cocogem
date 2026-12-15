@@ -319,6 +319,7 @@ func run() error {
 		return err
 	}
 	permSvc := permissionsvc.NewWithDefaults(db, startupRuntime)
+	permSvc.Skills = skillRegistry
 	taskSvc := tasksvc.New(db, permSvc)
 	usageSvc := usagesvc.New(db)
 	admitSvc := admission.New(db, permSvc, taskSvc, skillRegistry)

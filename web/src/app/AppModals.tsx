@@ -34,7 +34,11 @@ import {
   updateThread,
 } from "../api/client";
 import type { Appearance } from "../components/ui/AppearanceSelect";
-import type { BudgetFieldKey, ExecutionMode } from "../features/settings/useGlobalSettings";
+import type {
+  BudgetFieldKey,
+  ExecutionMode,
+  PatchSettingsOptions,
+} from "../features/settings/useGlobalSettings";
 import { t, useLanguage } from "../lib/i18n";
 import { errorText } from "../lib/presentation";
 
@@ -80,6 +84,7 @@ export function AppModals({
   settings,
   setSettings,
   saveSettings,
+  refreshSettings,
   executionMode,
   onExecutionModeChange,
   permissionLoading,
@@ -135,7 +140,11 @@ export function AppModals({
   appearance: Appearance;
   onAppearance: (value: Appearance) => void;
   /** Field-merge settings save shared with the Composer permission select. */
-  saveSettings?: (value: SettingsInput) => Promise<Settings>;
+  saveSettings?: (
+    value: SettingsInput,
+    options?: PatchSettingsOptions,
+  ) => Promise<Settings>;
+  refreshSettings?: () => Promise<Settings | undefined>;
   executionMode?: ExecutionMode;
   onExecutionModeChange?: (mode: ExecutionMode) => Promise<unknown>;
   permissionLoading?: boolean;
@@ -180,7 +189,6 @@ export function AppModals({
                   name: value.name,
                   description: value.description,
                   root: value.root,
-                  skill_ids: value.skill_ids,
                   ...(hadPR || hasPR
                     ? {
                         repo_url: value.repo_url ?? "",
@@ -262,6 +270,7 @@ export function AppModals({
           lock={lock}
           settings={settings}
           saveSettings={saveSettings}
+          refreshSettings={refreshSettings}
           agents={globalAgents}
           saveAgent={async (value) => {
             const saved = await saveGlobalAgent(

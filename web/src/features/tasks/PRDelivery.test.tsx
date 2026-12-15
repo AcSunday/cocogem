@@ -37,6 +37,7 @@ const baseSettings: Settings = {
     on_accept_action: "mark_complete_only",
     merge_strategy: "squash",
   },
+  skill_ids: null,
 };
 
 beforeEach(() => {

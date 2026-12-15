@@ -51,7 +51,75 @@ type handoffInput struct {
 	ContextRefs   []string `json:"context_refs,omitempty"`
 }
 
+// stepSkillView captures one disk snapshot and the verified enabled skill list
+// for a single execution attempt, ensuring plan digest, session fingerprint,
+// prompt catalogue, and read_skill tool mounting share the exact same view even
+// if project files change mid-attempt.
+type stepSkillView struct {
+	snap    *skill.Snapshot
+	enabled []skill.Info
+}
+
+func newStepSkillView(reg *skill.Registry, run domexec.Run) *stepSkillView {
+	if reg == nil {
+		reg = defaultSkillRegistry()
+	}
+	snap := reg.Snapshot(run.Workspace.Root)
+	return &stepSkillView{
+		snap:    snap,
+		enabled: enabledSkillInfosFrom(snap, run),
+	}
+}
+
+func (e *Engine) stepSkillView(run domexec.Run) *stepSkillView {
+	return newStepSkillView(e.SkillRegistry(), run)
+}
+
+func (v *stepSkillView) enabledIDs() []string {
+	if v == nil {
+		return nil
+	}
+	ids := make([]string, 0, len(v.enabled))
+	for _, info := range v.enabled {
+		ids = append(ids, info.ID)
+	}
+	return ids
+}
+
+func (v *stepSkillView) cataloguePrompt() string {
+	if v == nil || v.snap == nil {
+		return ""
+	}
+	catalogue := v.snap.CatalogueInfos(v.enabled)
+	if strings.TrimSpace(catalogue) == "" {
+		return ""
+	}
+	return catalogue + "\n"
+}
+
+func modernSkillSnapshot(run domexec.Run) string {
+	if run.SkillIDs == nil {
+		return ""
+	}
+	return run.SkillSnapshot
+}
+
 func collaborationTools(run domexec.Run) []contract.Tool {
+	return collaborationToolsFor(defaultSkillRegistry(), run)
+}
+
+func (e *Engine) collaborationTools(run domexec.Run) []contract.Tool {
+	return collaborationToolsFor(e.SkillRegistry(), run)
+}
+
+func collaborationToolsFor(reg *skill.Registry, run domexec.Run) []contract.Tool {
+	return collaborationToolsForView(newStepSkillView(reg, run), run)
+}
+
+func collaborationToolsForView(view *stepSkillView, run domexec.Run) []contract.Tool {
+	if view == nil {
+		view = newStepSkillView(defaultSkillRegistry(), run)
+	}
 	object := func(props map[string]any, required ...string) map[string]any {
 		if required == nil {
 			required = []string{}
@@ -76,7 +144,7 @@ func collaborationTools(run domexec.Run) []contract.Tool {
 		"query":  text(200),
 	})})
 	out = append(out, contract.Tool{Name: "list_sources", Description: "List bounded metadata and server-assigned IDs for sources visible to this step, including native CLI observations captured during this attempt. Bodies are not returned; page an exact capture with read_source. Native web output is an observation, not a raw page; native search/Grep/Glob results are leads.", Schema: object(map[string]any{"cursor": text(512)})})
-	if len(enabledSkills(run)) > 0 {
+	if len(view.enabled) > 0 {
 		out = append(out, contract.Tool{Name: "read_skill", Description: "Read an enabled shared skill or its reference file. Read the relevant skill before collaboration; use only runtime roster IDs.", Schema: object(map[string]any{"skill_id": text(64), "resource": text(200)}, "skill_id")})
 	}
 	if len(run.Agents) > 1 {
@@ -93,20 +161,54 @@ func collaborationTools(run domexec.Run) []contract.Tool {
 	return out
 }
 
-func enabledSkills(run domexec.Run) []string {
-	return enabledSkillsFrom(defaultSkillRegistry().Snapshot(run.Workspace.Root), run)
+func enabledSkillsFor(reg *skill.Registry, run domexec.Run) []string {
+	if reg == nil {
+		reg = defaultSkillRegistry()
+	}
+	return enabledSkillsFrom(reg.Snapshot(run.Workspace.Root), run)
+}
+
+func (e *Engine) enabledSkills(run domexec.Run) []string {
+	return enabledSkillsFor(e.SkillRegistry(), run)
+}
+
+func (e *Engine) runSkillSnapshotHash(run domexec.Run) (string, error) {
+	if run.SkillIDs == nil {
+		return e.SkillRegistry().LegacySnapshotHashFor(run.Workspace.Root, run.Workspace.SkillIDs), nil
+	}
+	return e.SkillRegistry().SnapshotHashFor(run.Workspace.Root, run.SkillIDs)
+}
+
+// enabledSkillInfosFrom returns the exact skill Infos admitted for this Run
+// against snap. Modern Runs with a non-nil frozen SkillVersions map admit ONLY
+// skills whose current version matches the frozen version (an empty non-nil map
+// admits nothing even if new project skills appear on disk later). Legacy Runs
+// without SkillVersions fall back to their pre-global-settings allowlist.
+func enabledSkillInfosFrom(snap *skill.Snapshot, run domexec.Run) []skill.Info {
+	if run.SkillVersions != nil {
+		out := []skill.Info{}
+		for _, info := range snap.List() {
+			if version, ok := run.SkillVersions[info.ID]; ok && version == info.Version {
+				out = append(out, info)
+			}
+		}
+		return out
+	}
+	if run.SkillIDs == nil {
+		return snap.LegacyEnabled(run.Workspace.SkillIDs)
+	}
+	enabled, err := snap.Enabled(run.SkillIDs)
+	if err != nil {
+		return []skill.Info{}
+	}
+	return enabled
 }
 
 func enabledSkillsFrom(snap *skill.Snapshot, run domexec.Run) []string {
-	ids := []string{}
-	for _, info := range snap.List() {
-		if run.SkillVersions != nil {
-			if run.SkillVersions[info.ID] == info.Version {
-				ids = append(ids, info.ID)
-			}
-		} else if run.Workspace.SkillIDs == nil || slices.Contains(run.Workspace.SkillIDs, info.ID) {
-			ids = append(ids, info.ID)
-		}
+	infos := enabledSkillInfosFrom(snap, run)
+	ids := make([]string, 0, len(infos))
+	for _, info := range infos {
+		ids = append(ids, info.ID)
 	}
 	return ids
 }
@@ -336,15 +438,7 @@ func (e *Engine) collaborationContext(ctx context.Context, run domexec.Run, step
 }
 
 func (e *Engine) skillCataloguePrompt(run domexec.Run) (string, error) {
-	snap := e.SkillRegistry().Snapshot(run.Workspace.Root)
-	catalogue, err := snap.Catalogue(enabledSkillsFrom(snap, run))
-	if err != nil {
-		return "", err
-	}
-	if strings.TrimSpace(catalogue) == "" {
-		return "", nil
-	}
-	return catalogue + "\n", nil
+	return e.stepSkillView(run).cataloguePrompt(), nil
 }
 
 func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender domexec.Step, raw json.RawMessage) (string, error) {

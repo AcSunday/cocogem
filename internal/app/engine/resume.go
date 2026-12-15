@@ -149,7 +149,7 @@ func (e *Engine) Resume(ctx context.Context, id string) (domexec.Run, error) {
 		}
 	}
 	if run.SkillSnapshot != "" {
-		hash, err := e.SkillRegistry().SnapshotHashFor(run.Workspace.Root, run.Workspace.SkillIDs)
+		hash, err := e.runSkillSnapshotHash(run)
 		if err != nil || hash != run.SkillSnapshot {
 			return run, errors.New("shared skill version changed; start a new run")
 		}

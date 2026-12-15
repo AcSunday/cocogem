@@ -80,7 +80,10 @@ type Workspace struct {
 	PRDeliveryOverride *PRDeliveryPolicyOverride `json:"pr_delivery_override,omitempty"`
 	Revision           int                       `json:"revision"`
 	CreatedAt          string                    `json:"created_at"`
-	SkillIDs           []string                  `json:"skill_ids"`
+	// SkillIDs is legacy data from before the global Skills setting. It is
+	// never written by the API and never consulted for new Runs; it is kept
+	// only so historical Run snapshots still decode and re-hash correctly.
+	SkillIDs []string `json:"skill_ids"`
 }
 
 // PRModeConfigured reports whether this workspace is configured for remote PR
@@ -399,6 +402,12 @@ type Settings struct {
 	AutoApplyOnAccept    *bool             `json:"auto_apply_on_accept,omitempty"`
 	AutoCommitOnAccept   *bool             `json:"auto_commit_on_accept,omitempty"`
 	PRDeliveryPolicy     *PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
+	// SkillIDs is the global enablement of the built-in shared skill library.
+	// nil enables every built-in skill (product default), an empty slice
+	// disables all of them, and a non-nil list enables exactly those IDs.
+	// It never contains a project/user skill ID or the "_shared" pseudoskill.
+	// Must NOT carry omitempty so [] survives SQLite and JSON round-trips.
+	SkillIDs []string `json:"skill_ids"`
 }
 
 // EffectiveAutoApplyOnAccept reports whether passing human acceptance should

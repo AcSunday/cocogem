@@ -4697,6 +4697,15 @@
             ],
             "type": "object"
           },
+          "skill_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "skill_snapshot": {
             "type": "string"
           },
@@ -4914,6 +4923,8 @@
           "input",
           "routing",
           "agents",
+          "skill_ids",
+          "skill_versions",
           "workspace",
           "status",
           "error",
@@ -5927,6 +5938,15 @@
                 ],
                 "type": "object"
               },
+              "skill_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "skill_snapshot": {
                 "type": "string"
               },
@@ -6144,6 +6164,8 @@
               "input",
               "routing",
               "agents",
+              "skill_ids",
+              "skill_versions",
               "workspace",
               "status",
               "error",
@@ -6502,11 +6524,21 @@
               "history_tokens"
             ],
             "type": "object"
+          },
+          "skill_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "revision",
-          "default_coordinator_id"
+          "default_coordinator_id",
+          "skill_ids"
         ],
         "type": "object"
       },
@@ -6703,6 +6735,22 @@
                 "type": "null"
               }
             ]
+          },
+          "skill_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [],
@@ -6886,6 +6934,22 @@
                   "history_tokens"
                 ],
                 "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skill_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
               },
               {
                 "type": "null"
@@ -10063,6 +10127,15 @@
                   ],
                   "type": "object"
                 },
+                "skill_ids": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
                 "skill_snapshot": {
                   "type": "string"
                 },
@@ -10280,6 +10353,8 @@
                 "input",
                 "routing",
                 "agents",
+                "skill_ids",
+                "skill_versions",
                 "workspace",
                 "status",
                 "error",
@@ -13162,6 +13237,15 @@
                   ],
                   "type": "object"
                 },
+                "skill_ids": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
                 "skill_snapshot": {
                   "type": "string"
                 },
@@ -13379,6 +13463,8 @@
                 "input",
                 "routing",
                 "agents",
+                "skill_ids",
+                "skill_versions",
                 "workspace",
                 "status",
                 "error",
@@ -15319,15 +15405,6 @@
           },
           "root": {
             "type": "string"
-          },
-          "skill_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
           }
         },
         "required": [

@@ -52,8 +52,17 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 	if len(e.Runners) == 0 && e.Fallback == nil {
 		return source, errors.New("model is unavailable; cannot retry")
 	}
-	// Pre-compute skill snapshot outside SQLite write transaction.
-	preStamp, preStampErr := admission.SnapshotSkills(e.SkillRegistry(), source.Workspace.Root, source.Workspace.SkillIDs)
+	// Pre-compute skill snapshot outside SQLite write transaction, inheriting
+	// the source run's frozen skill selection rather than live global settings.
+	// Legacy Runs (source.SkillIDs == nil) preserve legacy allowlist semantics so
+	// retrying never expands their selection to unselected project skills.
+	var preStamp admission.SkillStamp
+	var preStampErr error
+	if source.SkillIDs == nil {
+		preStamp = admission.SnapshotLegacySkills(e.SkillRegistry(), source.Workspace.Root, source.Workspace.SkillIDs)
+	} else {
+		preStamp, preStampErr = admission.SnapshotSkills(e.SkillRegistry(), source.Workspace.Root, source.SkillIDs)
+	}
 	requestHash := contentDigest(id + ":" + stepID)
 
 	var retried domexec.Run
@@ -226,15 +235,33 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 		if err := tx.ReserveTaskRun(&run); err != nil {
 			return err
 		}
-		stamp := preStamp
-		if preStampErr != nil || stamp.Root != workspace.Root || !slices.Equal(stamp.SkillIDs, workspace.SkillIDs) {
-			stamp, err = admission.SnapshotSkills(e.SkillRegistry(), workspace.Root, workspace.SkillIDs)
-			if err != nil {
-				return err
+		if current.SkillIDs == nil {
+			// Legacy Run: preserve the source Run's legacy Workspace.SkillIDs
+			// snapshot and allowlist hash without expanding to unselected extras.
+			run.Workspace.SkillIDs = slices.Clone(current.Workspace.SkillIDs)
+			stamp := preStamp
+			if !stamp.Matches(workspace.Root, current.Workspace.SkillIDs) {
+				stamp = admission.SnapshotLegacySkills(e.SkillRegistry(), workspace.Root, current.Workspace.SkillIDs)
 			}
+			run.SkillIDs = nil
+			run.SkillVersions = stamp.Versions
+			run.SkillSnapshot = stamp.Hash
+		} else {
+			inheritedSelection := current.SkillIDs
+			if reg := e.SkillRegistry(); reg != nil {
+				inheritedSelection = reg.ResolveTolerant(inheritedSelection)
+			}
+			stamp := preStamp
+			if preStampErr != nil || !stamp.Matches(workspace.Root, inheritedSelection) {
+				stamp, err = admission.SnapshotSkills(e.SkillRegistry(), workspace.Root, inheritedSelection)
+				if err != nil {
+					return err
+				}
+			}
+			run.SkillIDs = stamp.Selection
+			run.SkillVersions = stamp.Versions
+			run.SkillSnapshot = stamp.Hash
 		}
-		run.SkillVersions = stamp.Versions
-		run.SkillSnapshot = stamp.Hash
 		for _, step := range steps {
 			index := slices.IndexFunc(agents, func(agent domws.Agent) bool { return agent.ID == step.AgentID })
 			if index < 0 {

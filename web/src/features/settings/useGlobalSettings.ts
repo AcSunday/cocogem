@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  APIError,
   getSettings,
   isConflict,
   patchSettings,
@@ -20,6 +21,21 @@ import { t } from "../../lib/i18n";
  */
 export const SETTINGS_CHANNEL = "cocogem-settings";
 
+export type PatchSettingsOptions = {
+  retry?: boolean;
+  /**
+   * Snapshot from which a form draft started. When provided, background
+   * refreshes that already advanced `latest.current` are checked for
+   * same-field conflicts before submitting a PATCH.
+   */
+  base?: Settings;
+  /**
+   * Canonical built-in skill ID list so `null` ("all enabled") and an explicit
+   * full list compare as equivalent in conflict checks.
+   */
+  allSkillIDs?: readonly string[];
+};
+
 export type SettingsState = {
   settings?: Settings;
   /** True until the first read lands (or fails). */
@@ -39,16 +55,36 @@ export type SettingsState = {
    */
   patch: (
     input: SettingsInput,
-    options?: { retry?: boolean },
+    options?: PatchSettingsOptions,
   ) => Promise<Settings>;
 };
 
 /** A real conflict the caller must resolve by re-reading, not by retrying. */
 export class SettingsConflictError extends Error {
-  constructor(message: string) {
+  readonly latest?: Settings;
+  constructor(message: string, latest?: Settings) {
     super(message);
     this.name = "SettingsConflictError";
+    this.latest = latest;
   }
+}
+
+export function normalizeSkillIDsKey(
+  ids?: string[] | null,
+  allSkillIDs?: readonly string[],
+): string {
+  if (ids == null) return "__all__";
+  const unique = [...new Set(ids)].sort();
+  if (allSkillIDs && allSkillIDs.length > 0) {
+    const canonicalAll = [...new Set(allSkillIDs)].sort();
+    if (
+      unique.length === canonicalAll.length &&
+      unique.every((id, index) => id === canonicalAll[index])
+    ) {
+      return "__all__";
+    }
+  }
+  return JSON.stringify(unique);
 }
 
 /** True when the fields this patch writes already differ from the base. */
@@ -56,6 +92,7 @@ function sameFieldChanged(
   input: SettingsInput,
   fresh: Settings,
   base: Settings | undefined,
+  allSkillIDs?: readonly string[],
 ): boolean {
   if (input.execution_mode && base) {
     const decided = fresh.execution_mode ?? "workspace_autonomous";
@@ -103,6 +140,13 @@ function sameFieldChanged(
     base &&
     JSON.stringify(normalizePRDeliveryPolicy(fresh.pr_delivery_policy)) !==
       JSON.stringify(normalizePRDeliveryPolicy(base.pr_delivery_policy))
+  )
+    return true;
+  if (
+    input.skill_ids !== undefined &&
+    base &&
+    normalizeSkillIDsKey(fresh.skill_ids, allSkillIDs) !==
+      normalizeSkillIDsKey(base.skill_ids, allSkillIDs)
   )
     return true;
   return false;
@@ -181,7 +225,7 @@ export function useGlobalSettings(
   refreshRef.current = refresh;
 
   const patch = useCallback(
-    async (input: SettingsInput, options: { retry?: boolean } = {}) => {
+    async (input: SettingsInput, options: PatchSettingsOptions = {}) => {
       // Writing invalidates every read that started before it, so a stale GET
       // can never land after the save and roll the state backward.
       generation.current++;
@@ -201,11 +245,30 @@ export function useGlobalSettings(
           saving.current = Math.max(0, saving.current - 1);
         }
       };
-      const base = latest.current;
+      const current = latest.current;
+      const draftBase = options.base ?? current;
+      // If a background refresh already moved `latest.current` past the draft's
+      // starting snapshot, check whether the same field changed before issuing
+      // a PATCH against the newer revision (which would silently overwrite the
+      // other window's save).
+      if (
+        options.base &&
+        current &&
+        current.revision > options.base.revision &&
+        sameFieldChanged(input, current, options.base, options.allSkillIDs)
+      ) {
+        throw new SettingsConflictError(
+          "other window changed the same setting; reload to keep its newer choice",
+          current,
+        );
+      }
       try {
-        return await attempt(base);
+        return await attempt(current ?? draftBase);
       } catch (failure) {
-        if (!isConflict(failure) || options.retry === false) throw failure;
+        const revisionConflict =
+          isConflict(failure) ||
+          (failure instanceof APIError && failure.status === 412);
+        if (!revisionConflict || options.retry === false) throw failure;
         // CAS rejected this patch. Re-read to see what actually changed.
         const fresh = await refreshRef.current();
         const next = fresh ?? latest.current;
@@ -213,9 +276,10 @@ export function useGlobalSettings(
         // Same-field conflict: another window changed the field this patch
         // would write. Retrying would silently overwrite a newer user choice,
         // so surface it and let the caller decide (the UI re-reads and stops).
-        if (sameFieldChanged(input, next, base)) {
+        if (sameFieldChanged(input, next, draftBase, options.allSkillIDs)) {
           throw new SettingsConflictError(
             "other window changed the same setting; reload to keep its newer choice",
+            next,
           );
         }
         // Only non-conflicting fields (roles, retention, budget) are merged.
