@@ -223,7 +223,7 @@ it("renders a plain-text image filename as a lifted block image while preserving
     <Markdown
       threadID="th-1"
       sources={[source]}
-      onOpenImage={(img) => openedImages.push(img)}
+      onOpenMedia={(img) => openedImages.push(img)}
       onOpenFile={() => {}}
       text="如图 captures/result.png 所示，按钮已对齐。"
     />,
@@ -271,7 +271,7 @@ it("only inlines plain-text image paths that match real sources and leaves missi
     <Markdown
       threadID="th-1"
       sources={[source]}
-      onOpenImage={() => {}}
+      onOpenMedia={() => {}}
       onOpenFile={() => {}}
       text="未捕获路径 assets/missing_logo.png 不应伪造破损图；真实图 standalone.png 正常内联。"
     />,
@@ -328,7 +328,7 @@ it("lifts backtick paths, preview_page source IDs, and numbered refs inside list
       threadID="th-1"
       sources={[sBacktick, sPreview, sFenceOnly, sLinkOnly]}
       visualSources={[sBacktick, sPreview, sFenceOnly, sLinkOnly]}
-      onOpenImage={() => {}}
+      onOpenMedia={() => {}}
       onOpenFile={() => {}}
       text={[
         "- 反引号路径 `captures/backtick_shot.png` 重复提及 captures/backtick_shot.png 与 图1",
@@ -385,7 +385,7 @@ it("does not duplicate an image already rendered via explicit markdown syntax", 
       threadID="th-1"
       sources={[source]}
       visualSources={[source]}
-      onOpenImage={() => {}}
+      onOpenMedia={() => {}}
       text={"说明 captures/home.png 与 图1：\n\n![首页](captures/home.png)"}
     />,
   );
@@ -394,7 +394,7 @@ it("does not duplicate an image already rendered via explicit markdown syntax", 
   expect(imgs[0]).toHaveAttribute("alt", "首页");
 });
 
-it("does not render plain-text image filename as inline image when onOpenImage is absent", () => {
+it("does not render plain-text image filename as inline image when onOpenMedia is absent", () => {
   const source: Source = {
     id: "src-plain-img2",
     workspace_id: "ws-1",
@@ -420,7 +420,6 @@ it("does not render plain-text image filename as inline image when onOpenImage i
       text="执行结果如下：captures/shot.png"
     />,
   );
-  // Without onOpenImage, image inline is off; path rendered as file link button.
   expect(screen.queryByAltText("captures/shot.png")).toBeNull();
   expect(
     screen.getByRole("button", { name: "captures/shot.png" }),
@@ -453,7 +452,7 @@ it("parses file links, inline code paths, and local markdown images without brea
         },
       ]}
       onOpenFile={(ref) => openedFiles.push(ref)}
-      onOpenImage={(img) => openedImages.push(img)}
+      onOpenMedia={(img) => openedImages.push(img)}
       text={
         "请看 `internal/httpapi/thread_files.go:10-20` 和 [第5行](file:///repo/README.md#L5) 以及 src/app.tsx:42。\n\n" +
         "时间 10:30 访问 https://example.com/a.ts:12 保持原样。\n\n" +
@@ -649,7 +648,7 @@ it("keeps fenced code blocks, indented code blocks, markdown links, unknown IDs,
 });
 
 it("lifts image UUID thumbnails while replacing the raw UUID in prose with a clickable image chip", () => {
-  const onOpenImage = vi.fn();
+  const onOpenMedia = vi.fn();
   const onOpenSource = vi.fn();
 
   const { container } = render(
@@ -657,7 +656,7 @@ it("lifts image UUID thumbnails while replacing the raw UUID in prose with a cli
       threadID="th-1"
       sources={[uuidImageSource]}
       visualSources={[uuidImageSource]}
-      onOpenImage={onOpenImage}
+      onOpenMedia={onOpenMedia}
       onOpenSource={onOpenSource}
       text={`预览截图 source_id=\`${UUID_SRC_IMG}\` 已对齐。`}
     />,
@@ -671,8 +670,9 @@ it("lifts image UUID thumbnails while replacing the raw UUID in prose with a cli
   const chip = screen.getByRole("button", { name: "home_preview.png" });
   expect(chip).toHaveAttribute("title", expect.stringContaining(UUID_SRC_IMG));
   fireEvent.click(chip);
-  expect(onOpenImage).toHaveBeenCalledTimes(1);
-  expect(onOpenImage.mock.calls[0]?.[0]?.sourceId).toBe(UUID_SRC_IMG);
+  expect(onOpenMedia).toHaveBeenCalledTimes(1);
+  expect(onOpenMedia.mock.calls[0]?.[0]?.sourceId).toBe(UUID_SRC_IMG);
+  expect(onOpenMedia.mock.calls[0]?.[0]?.kind).toBe("image");
   expect(onOpenSource).not.toHaveBeenCalled();
 
   const gallery = paragraph?.nextElementSibling;
@@ -682,6 +682,72 @@ it("lifts image UUID thumbnails while replacing the raw UUID in prose with a cli
     "src",
     `/api/v1/sources/${UUID_SRC_IMG}/original?inline=1`,
   );
+});
+
+it("renders markdown and plain-text videos as inline playable <video> cards and pauses before opening lightbox", () => {
+  const opened: Array<{ kind: string; src: string; title: string; sourceId?: string }> = [];
+  const pauseSpy = vi
+    .spyOn(HTMLMediaElement.prototype, "pause")
+    .mockImplementation(() => {});
+  const videoSource: Source = {
+    id: "src-vid-flow",
+    workspace_id: "ws-1",
+    thread_id: "th-1",
+    run_id: "run-1",
+    kind: "video",
+    title: "flow.mp4",
+    url: "",
+    path: "/repo/outputs/flow.mp4",
+    start_line: 0,
+    end_line: 0,
+    sha256: "",
+    content: "",
+    truncated: false,
+    captured_at: "2026-12-01T00:00:00Z",
+    media_type: "video/mp4",
+  };
+  const { container } = render(
+    <Markdown
+      threadID="th-1"
+      sources={[videoSource]}
+      visualSources={[videoSource]}
+      onOpenMedia={(preview) => opened.push(preview)}
+      onOpenFile={() => {}}
+      text={"演示录屏 outputs/flow.mp4 已录制完成。\n\n![操作演示](outputs/extra.webm)"}
+    />,
+  );
+
+  const firstParagraph = container.querySelector("p");
+  const gallery = firstParagraph?.nextElementSibling;
+  expect(gallery?.tagName).toBe("DIV");
+  const liftedVideo = gallery?.querySelector("video");
+  expect(liftedVideo).not.toBeNull();
+  expect(liftedVideo).toHaveAttribute("controls");
+  expect(liftedVideo).toHaveAttribute(
+    "src",
+    "/api/v1/sources/src-vid-flow/original?inline=1",
+  );
+
+  expect(container.querySelector("img")).toBeNull();
+  const videos = container.querySelectorAll("video");
+  expect(videos).toHaveLength(2);
+  expect(videos[1]).toHaveAttribute(
+    "src",
+    "/api/v1/threads/th-1/file/raw?path=outputs%2Fextra.webm",
+  );
+
+  const expandButtons = screen.getAllByRole("button", { name: "放大播放视频" });
+  expect(expandButtons).toHaveLength(2);
+  fireEvent.click(expandButtons[0]);
+  expect(pauseSpy).toHaveBeenCalledTimes(1);
+  expect(opened).toEqual([
+    expect.objectContaining({
+      kind: "video",
+      src: "/api/v1/sources/src-vid-flow/original?inline=1",
+      sourceId: "src-vid-flow",
+    }),
+  ]);
+  pauseSpy.mockRestore();
 });
 
 it("falls back to onOpenFile or static span when source/artifact handlers are omitted, and respects resolveInternalRefs=false", () => {

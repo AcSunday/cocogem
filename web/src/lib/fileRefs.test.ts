@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   collectMentionedImageIds,
+  collectMentionedMediaIds,
   findPlainTextImageMatches,
+  findPlainTextMediaMatches,
   matchImageSource,
+  matchMediaSource,
+  mediaKindOf,
+  resolveMarkdownMediaSrc,
   splitTextFileRefs,
+  type MediaURLOverride,
 } from "./fileRefs";
 import type { Source } from "../api/client";
 
@@ -12,6 +18,7 @@ const makeSource = (
   path: string,
   kind = "image",
   title?: string,
+  mediaType?: string,
 ): Source => ({
   id,
   workspace_id: "ws",
@@ -27,7 +34,13 @@ const makeSource = (
   content: "",
   truncated: false,
   captured_at: "2026-11-30T00:00:00Z",
-  media_type: kind === "image" ? "image/png" : "text/plain",
+  media_type:
+    mediaType ??
+    (kind === "image"
+      ? "image/png"
+      : kind === "video"
+        ? "video/mp4"
+        : "text/plain"),
 });
 
 describe("splitTextFileRefs", () => {
@@ -187,5 +200,140 @@ describe("collectMentionedImageIds", () => {
       [src],
     );
     expect(ids.has("src-go")).toBe(false);
+  });
+});
+
+describe("unified image & video media helpers", () => {
+  it("classifies images, videos, and non-media consistently via mediaKindOf", () => {
+    expect(mediaKindOf("image/png")).toBe("image");
+    expect(mediaKindOf("captures/ui.webp")).toBe("image");
+    expect(mediaKindOf("", "image")).toBe("image");
+    expect(mediaKindOf("video/mp4")).toBe("video");
+    expect(mediaKindOf("outputs/demo.webm?v=2")).toBe("video");
+    expect(mediaKindOf("recording.mov")).toBe("video");
+    expect(mediaKindOf("clip.m4v")).toBe("video");
+    expect(mediaKindOf("walkthrough.ogv")).toBe("video");
+    expect(mediaKindOf("", "video")).toBe("video");
+    expect(mediaKindOf("docs/spec.md")).toBeNull();
+    expect(mediaKindOf("application/pdf")).toBeNull();
+  });
+
+  it("parses standalone video filenames and relative video paths in plain prose", () => {
+    const segments = splitTextFileRefs(
+      "请查看 demo.mp4、outputs/ui-flow.webm 和 screen.mov 录屏结果。",
+    );
+    const files = segments.filter((s) => s.kind === "file").map((s) => s.value);
+    expect(files).toEqual(["demo.mp4", "outputs/ui-flow.webm", "screen.mov"]);
+  });
+
+  it("matches video sources by path, basename, and source ID", () => {
+    const vid = makeSource(
+      "src-vid-1",
+      "/repo/outputs/ui-flow.webm",
+      "video",
+      "ui-flow.webm",
+      "video/webm",
+    );
+    expect(matchMediaSource("outputs/ui-flow.webm", [vid])?.id).toBe(
+      "src-vid-1",
+    );
+    expect(matchMediaSource("ui-flow.webm", [vid])?.id).toBe("src-vid-1");
+    expect(matchMediaSource("src-vid-1", [vid])?.id).toBe("src-vid-1");
+  });
+
+  it("resolves both image and video numbered refs independently", () => {
+    const img = makeSource("src-img", "captures/home.png", "image");
+    const vid1 = makeSource("src-vid-1", "outputs/flow.mp4", "video");
+    const vid2 = makeSource("src-vid-2", "outputs/checkout.webm", "video");
+    const matches = findPlainTextMediaMatches(
+      "见图1、视频 1 与 录屏 2，还有 recording 1 和 video 2。",
+      [img, vid1, vid2],
+      [img, vid1, vid2],
+    );
+    expect(matches.map((m) => [m.kind, m.source.id])).toEqual([
+      ["image", "src-img"],
+      ["video", "src-vid-1"],
+      ["video", "src-vid-2"],
+      ["video", "src-vid-1"],
+      ["video", "src-vid-2"],
+    ]);
+  });
+
+  it("collects mentioned video IDs from explicit syntax, backticks, plain text, and numbered refs", () => {
+    const v1 = makeSource("vid-md", "outputs/md.mp4", "video");
+    const v2 = makeSource("vid-bt", "outputs/bt.webm", "video");
+    const v3 = makeSource("vid-plain", "/repo/demo.mov", "video", "demo.mov");
+    const v4 = makeSource("vid-num", "outputs/numbered.mp4", "video");
+    const ids = collectMentionedMediaIds(
+      "见 ![演示](outputs/md.mp4)、`outputs/bt.webm`、demo.mov 与 视频 4。",
+      [v1, v2, v3, v4],
+      { numberedSources: [v1, v2, v3, v4] },
+    );
+    expect([...ids].sort()).toEqual(["vid-bt", "vid-md", "vid-num", "vid-plain"]);
+  });
+
+  it("resolves markdown media URLs using mediaUrls overrides and thread raw fallbacks", () => {
+    const vid = makeSource(
+      "sf-vid",
+      "demo.mp4",
+      "video",
+      "demo.mp4",
+      "video/mp4",
+    );
+    const overrides = new Map<string, MediaURLOverride>([
+      [
+        "sf-vid",
+        {
+          src: "/api/v1/artifacts/art-1/versions/2/files/sf-vid?inline=1",
+          downloadUrl: "/api/v1/artifacts/art-1/versions/2/files/sf-vid",
+        },
+      ],
+    ]);
+
+    expect(resolveMarkdownMediaSrc("demo.mp4", "th-1", [vid], overrides)).toEqual(
+      {
+        kind: "video",
+        src: "/api/v1/artifacts/art-1/versions/2/files/sf-vid?inline=1",
+        downloadUrl: "/api/v1/artifacts/art-1/versions/2/files/sf-vid",
+        matchedSource: vid,
+        cleanPath: "demo.mp4",
+        mimeType: "video/mp4",
+      },
+    );
+
+    expect(resolveMarkdownMediaSrc("outputs/walkthrough.webm", "th-1")).toEqual({
+      kind: "video",
+      src: "/api/v1/threads/th-1/file/raw?path=outputs%2Fwalkthrough.webm",
+      downloadUrl: "/api/v1/threads/th-1/file/raw?path=outputs%2Fwalkthrough.webm",
+      cleanPath: "outputs/walkthrough.webm",
+    });
+
+    expect(resolveMarkdownMediaSrc("javascript:alert(1)", "th-1")).toBeUndefined();
+  });
+
+  it("matches directory-prefixed media refs against a unique basename-only artifact file source without conflating distinct directories", () => {
+    const bareArtifactImg = makeSource(
+      "sf-bare-img",
+      "home.png",
+      "image",
+      "home.png",
+      "image/png",
+    );
+    const bareArtifactVid = makeSource(
+      "sf-bare-vid",
+      "demo.mp4",
+      "video",
+      "demo.mp4",
+      "video/mp4",
+    );
+    expect(matchMediaSource("outputs/home.png", [bareArtifactImg])?.id).toBe(
+      "sf-bare-img",
+    );
+    expect(matchMediaSource("outputs/demo.mp4", [bareArtifactVid])?.id).toBe(
+      "sf-bare-vid",
+    );
+
+    const scopedImg = makeSource("src-a", "a/home.png", "image", "home.png");
+    expect(matchMediaSource("b/home.png", [scopedImg])).toBeUndefined();
   });
 });

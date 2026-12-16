@@ -1,13 +1,13 @@
 import {
-  sourceOriginalImageURL,
+  sourceOriginalMediaURL,
   type Artifact,
   type CandidateView,
   type Source,
 } from "../../api/client";
 import {
-  isImageMediaOrPath,
+  sourceMediaKind,
   type FileRef,
-  type ImagePreview,
+  type MediaPreview,
 } from "../../lib/fileRefs";
 import { t, useLanguage } from "../../lib/i18n";
 import { scoped } from "../../styles/classes";
@@ -24,6 +24,7 @@ import {
 import { ArtifactCard } from "./ArtifactCard";
 import { CandidateChangesPanel } from "./CandidateChangesPanel";
 import { Icon } from "../../components/ui/Icon";
+import { InlineVideoCard } from "../../components/ui/InlineMedia";
 
 const cx = scoped(base, controls, layout, panels, settings);
 
@@ -45,7 +46,7 @@ export function ContextPanel({
   sourceLoading,
   onSource,
   onOpenFile,
-  onOpenImage,
+  onOpenMedia,
   artifacts,
   onArtifact,
   candidates = [],
@@ -65,7 +66,7 @@ export function ContextPanel({
   sourceLoading?: boolean;
   onSource: (source: Source | string) => void;
   onOpenFile?: (ref: FileRef) => void;
-  onOpenImage?: (preview: ImagePreview) => void;
+  onOpenMedia?: (preview: MediaPreview) => void;
   artifacts: Artifact[];
   onArtifact: (artifact: Artifact) => void;
   candidates?: CandidateView[];
@@ -198,12 +199,15 @@ export function ContextPanel({
                 <span className={cx("card-kicker")}>
                   <Icon
                     name={
-                      item.kind === "file" ||
-                      item.kind === "native_file" ||
-                      item.kind === "diff" ||
-                      item.kind === "test"
-                        ? "file"
-                        : "globe"
+                      item.kind === "video"
+                        ? "play"
+                        : item.kind === "file" ||
+                            item.kind === "native_file" ||
+                            item.kind === "diff" ||
+                            item.kind === "test" ||
+                            item.kind === "image"
+                          ? "file"
+                          : "globe"
                     }
                     size={12}
                   />
@@ -239,58 +243,86 @@ export function ContextPanel({
                         : (source.exit_code ?? 0)
                     }`}
                 </small>
-                {(source.path || (isImageMediaOrPath(source.media_type || source.path || source.title, source.kind) && onOpenImage)) && (
-                  <div className={cx("source-actions")}>
-                    {source.path && onOpenFile && (
-                      <button
-                        type="button"
-                        className={cx("ghost", "compact")}
-                        onClick={() =>
-                          onOpenFile({
-                            path: source.path,
-                            startLine: source.start_line > 0 ? source.start_line : undefined,
-                            endLine: source.end_line > 0 ? source.end_line : undefined,
-                            tab: source.kind === "diff" ? "diff" : "file",
-                          })
-                        }
-                      >
-                        {source.kind === "diff"
-                          ? t("打开完整 Diff", "Open full diff")
-                          : t("打开完整文件", "Open file")}
-                      </button>
-                    )}
-                  </div>
-                )}
-                {isImageMediaOrPath(
-                  source.media_type || source.path || source.title,
-                  source.kind,
-                ) ? (
-                  <button
-                    type="button"
-                    className={cx("source-image-preview")}
-                    onClick={() => {
-                      const imgURL = sourceOriginalImageURL(source.id);
-                      const imgTitle =
-                        source.title || source.path || t("视觉证据", "Visual evidence");
-                      onOpenImage?.({
-                        src: imgURL,
-                        title: imgTitle,
-                        downloadUrl: imgURL,
-                        sourceId: source.id,
-                        path: source.path,
-                      });
-                    }}
-                  >
-                    <img
-                      src={sourceOriginalImageURL(source.id)}
-                      alt={source.title || source.path || "preview"}
-                    />
-                  </button>
-                ) : (
-                  <pre className={cx("pre")} tabIndex={0}>
-                    {source.content}
-                  </pre>
-                )}
+                {(() => {
+                  const mediaKind = sourceMediaKind(source);
+                  const mediaURL = mediaKind
+                    ? sourceOriginalMediaURL(source.id)
+                    : "";
+                  const mediaTitle =
+                    source.title ||
+                    source.path ||
+                    (mediaKind === "video"
+                      ? t("视频证据", "Video evidence")
+                      : t("视觉证据", "Visual evidence"));
+                  return (
+                    <>
+                      {source.path && onOpenFile && (
+                        <div className={cx("source-actions")}>
+                          <button
+                            type="button"
+                            className={cx("ghost", "compact")}
+                            onClick={() =>
+                              onOpenFile({
+                                path: source.path,
+                                startLine:
+                                  source.start_line > 0
+                                    ? source.start_line
+                                    : undefined,
+                                endLine:
+                                  source.end_line > 0
+                                    ? source.end_line
+                                    : undefined,
+                                tab: source.kind === "diff" ? "diff" : "file",
+                              })
+                            }
+                          >
+                            {source.kind === "diff"
+                              ? t("打开完整 Diff", "Open full diff")
+                              : t("打开完整文件", "Open file")}
+                          </button>
+                        </div>
+                      )}
+                      {mediaKind === "image" ? (
+                        <button
+                          type="button"
+                          className={cx("source-image-preview")}
+                          onClick={() =>
+                            onOpenMedia?.({
+                              kind: "image",
+                              src: mediaURL,
+                              title: mediaTitle,
+                              downloadUrl: mediaURL,
+                              mimeType: source.media_type || undefined,
+                              sourceId: source.id,
+                              path: source.path || undefined,
+                            })
+                          }
+                        >
+                          <img src={mediaURL} alt={mediaTitle} />
+                        </button>
+                      ) : mediaKind === "video" ? (
+                        <InlineVideoCard
+                          item={{
+                            id: source.id,
+                            kind: "video",
+                            src: mediaURL,
+                            title: mediaTitle,
+                            downloadUrl: mediaURL,
+                            mimeType: source.media_type || undefined,
+                            sourceId: source.id,
+                            path: source.path || undefined,
+                          }}
+                          variant="inline"
+                          onOpenMedia={onOpenMedia}
+                        />
+                      ) : (
+                        <pre className={cx("pre")} tabIndex={0}>
+                          {source.content}
+                        </pre>
+                      )}
+                    </>
+                  );
+                })()}
                 {source.truncated && (
                   <p className={cx("muted")}>
                     {t("内容已截断。", "Content truncated.")}

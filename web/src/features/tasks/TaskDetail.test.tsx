@@ -901,7 +901,7 @@ it("expands the full original goal without restoring goal editing", async () => 
   expect(screen.queryByText(/生成 v2/)).not.toBeInTheDocument();
 });
 
-it("opens the real delivered artifact and its file identity", async () => {
+it("opens the real delivered artifact without listing attachment rows outside the card", async () => {
   const view = makeView((current) => {
     current.last_run_status = "succeeded";
     current.last_run_id = "run";
@@ -921,11 +921,15 @@ it("opens the real delivered artifact and its file identity", async () => {
     />,
   );
   await screen.findByRole("heading", { name: "完成可追溯研究" });
-  expect(screen.getByText("report.txt")).toBeVisible();
-  expect(screen.getByText("2 KB")).toBeVisible();
+  const deliverables = screen.getByRole("region", { name: "成果" });
+  expect(within(deliverables).queryByText("report.txt")).toBeNull();
   await user.click(screen.getByRole("button", { name: /研究报告 · v2/ }));
   expect(openArtifact).toHaveBeenCalledWith(
-    expect.objectContaining({ id: "report", version: 2 }),
+    expect.objectContaining({
+      id: "report",
+      version: 2,
+      files: artifact.files,
+    }),
   );
 });
 
@@ -1134,4 +1138,69 @@ it("shows auto-apply and git commit summary in the acceptance notice when return
       "验收已记录，任务已完成；已自动应用 3 个文件并提交到 Git（abc1234）。",
     ),
   ).toBeVisible();
+});
+
+it("keeps task deliverables compact without outer media players and opens the artifact on click", async () => {
+  const user = userEvent.setup();
+  const onOpenArtifact = vi.fn();
+  const mediaArtifact = {
+    ...artifact,
+    title: "UI 验收报告",
+    files: [
+      {
+        media_type: "image/png",
+        name: "home.png",
+        sha256: "sha-img",
+        size: 1024,
+        source_id: "src-img",
+      },
+      {
+        media_type: "video/mp4",
+        name: "demo.mp4",
+        sha256: "sha-vid",
+        size: 4096,
+        source_id: "src-vid",
+      },
+      {
+        media_type: "text/plain",
+        name: "notes.txt",
+        sha256: "sha-txt",
+        size: 512,
+        source_id: "src-txt",
+      },
+    ],
+  };
+  mockRoutes({
+    view: makeView((current) => {
+      current.last_run_status = "succeeded";
+      current.last_run_id = "run";
+    }),
+    delivery: deliveries({
+      runs: [succeededRun],
+      artifacts: [mediaArtifact],
+    }),
+  });
+
+  render(
+    <TaskDetail
+      taskID="task"
+      agents={[]}
+      onOpenThread={() => {}}
+      onOpenArtifact={onOpenArtifact}
+    />,
+  );
+
+  const deliverables = await screen.findByRole("region", { name: "成果" });
+  expect(deliverables.querySelectorAll("img")).toHaveLength(0);
+  expect(deliverables.querySelectorAll("video")).toHaveLength(0);
+  expect(deliverables.querySelectorAll("ul")).toHaveLength(0);
+  expect(within(deliverables).queryByText("home.png")).toBeNull();
+  expect(within(deliverables).queryByText("demo.mp4")).toBeNull();
+  expect(within(deliverables).queryByText("notes.txt")).toBeNull();
+
+  const openButton = within(deliverables).getByRole("button", {
+    name: /UI 验收报告/,
+  });
+  await user.click(openButton);
+  expect(onOpenArtifact).toHaveBeenCalledWith(mediaArtifact);
 });

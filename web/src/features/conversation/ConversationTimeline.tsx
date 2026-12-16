@@ -12,7 +12,7 @@ import {
   type ThreadView,
 } from "../../api/client";
 import type { ModalState } from "../../app/AppModals";
-import type { FileRef, ImagePreview } from "../../lib/fileRefs";
+import type { FileRef, MediaPreview } from "../../lib/fileRefs";
 import { outstandingStepFailures, type RunTurn } from "../../lib/retry";
 import { t, useLanguage } from "../../lib/i18n";
 import {
@@ -59,6 +59,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   onRefreshThread,
   onNavigateTask,
   onSetModal,
+  onOpenMedia,
   onOpenArtifact,
   onOpenSource,
   onRetry,
@@ -91,6 +92,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   onRefreshThread: (id: string) => void;
   onNavigateTask: (workspaceID: string, taskID: string) => void;
   onSetModal: (modal: ModalState) => void;
+  onOpenMedia?: (preview: MediaPreview) => void;
   onOpenArtifact: (artifact: Artifact) => void;
   onOpenSource: (source: Source | string) => void;
   onRetry: (runID: string, stepID: string) => void;
@@ -100,16 +102,6 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   const syncQuestions = useCallback(
     () => onRefreshThread(threadID),
     [onRefreshThread, threadID],
-  );
-  const openImage = useCallback(
-    (preview: ImagePreview) =>
-      onSetModal({
-        kind: "image-lightbox",
-        src: preview.src,
-        title: preview.title,
-        downloadUrl: preview.downloadUrl,
-      }),
-    [onSetModal],
   );
   const visibleMessages = useMemo(
     () => filterByPerspective(messages, perspective),
@@ -241,7 +233,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
             onRefresh={syncQuestions}
             onSource={onOpenSource}
             onArtifact={onOpenArtifact}
-            onOpenImage={openImage}
+            onOpenMedia={onOpenMedia}
           />
         );
       })}

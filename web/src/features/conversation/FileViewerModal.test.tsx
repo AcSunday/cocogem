@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FileViewerModal } from "./FileViewerModal";
 import { MessageCard } from "./MessageCard";
@@ -21,6 +27,7 @@ describe("FileViewerModal & visual evidence thumbnails", () => {
   });
 
   afterEach(() => {
+    cleanup();
     vi.restoreAllMocks();
   });
 
@@ -71,6 +78,61 @@ describe("FileViewerModal & visual evidence thumbnails", () => {
     expect(diffView).toHaveTextContent('+ println("hi")');
   });
 
+  it("renders inline video preview inside FileViewerModal and expands via onOpenMedia", async () => {
+    const pauseSpy = vi
+      .spyOn(HTMLMediaElement.prototype, "pause")
+      .mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          kind: "video",
+          path: "/repo/outputs/demo.mp4",
+          display_path: "outputs/demo.mp4",
+          root_kind: "task",
+          content: "",
+          media_type: "video/mp4",
+          raw_url: "/api/v1/threads/th-1/file/raw?path=outputs%2Fdemo.mp4",
+          start_line: 0,
+          end_line: 0,
+          total_lines: 0,
+          truncated: false,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const onOpenMedia = vi.fn();
+    render(
+      <FileViewerModal
+        threadID="th-1"
+        path="outputs/demo.mp4"
+        onOpenMedia={onOpenMedia}
+        close={() => {}}
+      />,
+    );
+
+    const modal = await screen.findByTestId("file-viewer-modal");
+    await waitFor(() => {
+      expect(modal.querySelector("video")).not.toBeNull();
+    });
+    const video = modal.querySelector("video")!;
+    expect(video).toHaveAttribute("controls");
+    expect(video).toHaveAttribute(
+      "src",
+      "/api/v1/threads/th-1/file/raw?path=outputs%2Fdemo.mp4",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "放大播放视频" }));
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+    expect(onOpenMedia).toHaveBeenCalledWith({
+      kind: "video",
+      src: "/api/v1/threads/th-1/file/raw?path=outputs%2Fdemo.mp4",
+      title: "outputs/demo.mp4",
+      downloadUrl: "/api/v1/threads/th-1/file/raw?path=outputs%2Fdemo.mp4",
+      mimeType: "video/mp4",
+      path: "/repo/outputs/demo.mp4",
+    });
+    pauseSpy.mockRestore();
+  });
+
   it("renders visual evidence thumbnail strip on member messages and opens lightbox", () => {
     const message: Message = {
       id: "msg-1",
@@ -104,13 +166,13 @@ describe("FileViewerModal & visual evidence thumbnails", () => {
         media_type: "image/png",
       },
     ];
-    const opened: Array<{ src: string; title: string }> = [];
+    const opened: Array<{ kind: string; src: string; title: string }> = [];
     render(
       <MessageCard
         message={message}
         threadID="th-1"
         visualSources={visualSources}
-        onOpenImage={(img) => opened.push(img)}
+        onOpenMedia={(media) => opened.push(media)}
       />,
     );
 
@@ -120,9 +182,11 @@ describe("FileViewerModal & visual evidence thumbnails", () => {
     fireEvent.click(img!.closest("button")!);
     expect(opened).toEqual([
       {
+        kind: "image",
         src: "/api/v1/sources/src-shot-1/original?inline=1",
         title: "acceptance_home.png",
         downloadUrl: "/api/v1/sources/src-shot-1/original?inline=1",
+        mimeType: "image/png",
         sourceId: "src-shot-1",
         path: "captures/acceptance_home.png",
       },

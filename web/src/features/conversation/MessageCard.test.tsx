@@ -1,4 +1,11 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { MessageCard, rememberCursor } from "./MessageCard";
@@ -420,7 +427,7 @@ it("renders inline body image and hides strip when mentioned via markdown syntax
         content_bytes: 50,
       })}
       visualSources={visualSources}
-      onOpenImage={() => {}}
+      onOpenMedia={() => {}}
     />,
   );
   const inlineImg = screen.getByAltText("验收截图");
@@ -431,7 +438,7 @@ it("renders inline body image and hides strip when mentioned via markdown syntax
   expect(screen.queryByTestId("visual-evidence-strip")).not.toBeInTheDocument();
 });
 
-it("keeps unrendered plain-text image in strip when onOpenImage is absent", () => {
+it("keeps unrendered plain-text image in strip when onOpenMedia is absent", () => {
   const visualSources: Source[] = [
     {
       id: "vsrc-no-handler",
@@ -461,7 +468,6 @@ it("keeps unrendered plain-text image in strip when onOpenImage is absent", () =
       visualSources={visualSources}
     />,
   );
-  // Without onOpenImage, plain-text auto-inlining is off, so strip preserves the image.
   const strip = screen.getByTestId("visual-evidence-strip");
   expect(strip.querySelector("img")).toHaveAttribute(
     "src",
@@ -521,7 +527,7 @@ it("inlines backtick paths and preview source IDs while keeping code-block and l
         content_bytes: 120,
       })}
       visualSources={[sBacktick, sPreview, sFence, sLink]}
-      onOpenImage={() => {}}
+      onOpenMedia={() => {}}
     />,
   );
   const strip = screen.getByTestId("visual-evidence-strip");
@@ -572,7 +578,7 @@ it("shows visual sources strip for images not mentioned in the body", () => {
         content_bytes: 20,
       })}
       visualSources={visualSources}
-      onOpenImage={() => {}}
+      onOpenMedia={() => {}}
     />,
   );
   expect(screen.getByTestId("visual-evidence-strip")).toBeInTheDocument();
@@ -610,7 +616,7 @@ it("shows only unmentioned images in strip when body mentions some without dupli
         content_bytes: 40,
       })}
       visualSources={[mentioned, unmentioned]}
-      onOpenImage={() => {}}
+      onOpenMedia={() => {}}
     />,
   );
   const strip = screen.getByTestId("visual-evidence-strip");
@@ -799,4 +805,59 @@ it("hydrates known internal refs in assistant replies but leaves user messages u
   expect(screen.queryByRole("button", { name: "index.ts" })).toBeNull();
   expect(screen.getByText(new RegExp(srcID))).toBeVisible();
   expect(screen.getByText(new RegExp(memberID))).toBeVisible();
+});
+
+it("renders unmentioned video sources as playable video cards in the visual evidence strip", () => {
+  const onOpenMedia = vi.fn();
+  const pauseSpy = vi
+    .spyOn(HTMLMediaElement.prototype, "pause")
+    .mockImplementation(() => {});
+  const videoSource: Source = {
+    id: "vsrc-video-1",
+    workspace_id: "ws",
+    thread_id: "th",
+    run_id: "run",
+    kind: "video",
+    title: "checkout_demo.mp4",
+    url: "",
+    path: "outputs/checkout_demo.mp4",
+    start_line: 0,
+    end_line: 0,
+    sha256: "",
+    content: "",
+    truncated: false,
+    captured_at: "2026-12-01T00:00:00Z",
+    media_type: "video/mp4",
+  };
+
+  render(
+    <MessageCard
+      message={message({
+        content: "录屏验收完成。",
+        content_truncated: false,
+        content_bytes: 20,
+      })}
+      visualSources={[videoSource]}
+      onOpenMedia={onOpenMedia}
+    />,
+  );
+
+  const strip = screen.getByTestId("visual-evidence-strip");
+  const video = strip.querySelector("video");
+  expect(video).not.toBeNull();
+  expect(video).toHaveAttribute("controls");
+  expect(video).toHaveAttribute(
+    "src",
+    "/api/v1/sources/vsrc-video-1/original?inline=1",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "放大播放视频" }));
+  expect(pauseSpy).toHaveBeenCalledTimes(1);
+  expect(onOpenMedia).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: "video",
+      src: "/api/v1/sources/vsrc-video-1/original?inline=1",
+      sourceId: "vsrc-video-1",
+    }),
+  );
+  pauseSpy.mockRestore();
 });

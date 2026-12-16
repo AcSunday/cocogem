@@ -8,7 +8,7 @@ import {
 } from "react";
 import {
   messageContent,
-  sourceOriginalImageURL,
+  sourceOriginalMediaURL,
   statusText,
   type Artifact,
   type Message,
@@ -16,8 +16,14 @@ import {
   type Source,
   type Step,
 } from "../../api/client";
-import type { FileRef, ImagePreview } from "../../lib/fileRefs";
-import { collectMentionedImageIds } from "../../lib/fileRefs";
+import type { MediaEvidenceItem } from "../../lib/artifactMedia";
+import {
+  autoInlineMediaEnabled,
+  collectMentionedMediaIds,
+  sourceMediaKind,
+  type FileRef,
+  type MediaPreview,
+} from "../../lib/fileRefs";
 import { t, useLanguage } from "../../lib/i18n";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
@@ -34,6 +40,7 @@ import {
 import { audienceBadge } from "../../lib/visibility";
 import { Avatar } from "../../components/ui/Avatar";
 import { Icon } from "../../components/ui/Icon";
+import { MediaEvidenceStrip } from "../../components/ui/InlineMedia";
 import { Markdown, type MentionMember } from "../../components/ui/Markdown";
 
 const cx = scoped(base, controls, layout, conversation);
@@ -98,7 +105,7 @@ export function MessageCard({
   messages,
   steps,
   onOpenFile,
-  onOpenImage,
+  onOpenMedia,
   onOpenSource,
   onOpenArtifact,
   final = false,
@@ -119,7 +126,7 @@ export function MessageCard({
   messages?: Pick<Message, "id" | "agent_name" | "role">[];
   steps?: Pick<Step, "id" | "agent_name" | "role">[];
   onOpenFile?: (ref: FileRef) => void;
-  onOpenImage?: (preview: ImagePreview) => void;
+  onOpenMedia?: (preview: MediaPreview) => void;
   onOpenSource?: (id: string) => void;
   onOpenArtifact?: (artifact: Artifact) => void;
   /** Delivered results fill the member column so the run footer can align. */
@@ -211,16 +218,37 @@ export function MessageCard({
     }
     return merged.length === sources.length ? sources : merged;
   }, [sources, visualSources]);
-  const mentionedImageIds = useMemo(() => {
+  const mentionedMediaIds = useMemo(() => {
     if (!shown || visualSources.length === 0) return new Set<string>();
-    return collectMentionedImageIds(shown, effectiveSources ?? visualSources, {
-      includeAutoInline: Boolean(onOpenImage),
+    return collectMentionedMediaIds(shown, effectiveSources ?? visualSources, {
+      includeAutoInline: autoInlineMediaEnabled(onOpenMedia),
       numberedSources: visualSources,
     });
-  }, [shown, effectiveSources, visualSources, onOpenImage]);
-  const unmentionedVisualSources = visualSources.filter(
-    (s) => !mentionedImageIds.has(s.id),
-  );
+  }, [shown, effectiveSources, visualSources, onOpenMedia]);
+  const unmentionedMediaItems = useMemo<MediaEvidenceItem[]>(() => {
+    return visualSources
+      .filter((s) => !mentionedMediaIds.has(s.id))
+      .map((srcItem) => {
+        const kind = sourceMediaKind(srcItem) ?? "image";
+        const mediaURL = sourceOriginalMediaURL(srcItem.id);
+        const mediaTitle =
+          srcItem.title ||
+          srcItem.path ||
+          (kind === "video"
+            ? t("验收视频", "Video evidence")
+            : t("验收截图", "Visual evidence"));
+        return {
+          id: srcItem.id,
+          kind,
+          src: mediaURL,
+          title: mediaTitle,
+          downloadUrl: mediaURL,
+          mimeType: srcItem.media_type || undefined,
+          sourceId: srcItem.id,
+          path: srcItem.path || undefined,
+        };
+      });
+  }, [visualSources, mentionedMediaIds]);
   const retryTarget =
     retryLabel || message.agent_name || t("成员", "member");
   const badge = audienceBadge(message, members);
@@ -290,46 +318,22 @@ export function MessageCard({
                 steps={user ? undefined : steps}
                 resolveInternalRefs={!user}
                 onOpenFile={user ? undefined : onOpenFile}
-                onOpenImage={user ? undefined : onOpenImage}
+                onOpenMedia={user ? undefined : onOpenMedia}
                 onOpenSource={user ? undefined : onOpenSource}
                 onOpenArtifact={user ? undefined : onOpenArtifact}
               />
             </div>
           )}
-          {!user && unmentionedVisualSources.length > 0 && (
-            <div
+          {!user && unmentionedMediaItems.length > 0 && (
+            <MediaEvidenceStrip
+              items={unmentionedMediaItems}
+              variant="compact"
+              showCaption
+              onOpenMedia={onOpenMedia}
+              testId="visual-evidence-strip"
+              ariaLabel={t("视觉验收证据", "Visual evidence")}
               className={cx("visual-evidence-strip")}
-              data-testid="visual-evidence-strip"
-              aria-label={t("视觉验收截图", "Visual evidence")}
-            >
-              {unmentionedVisualSources.map((srcItem) => {
-                const imgURL = sourceOriginalImageURL(srcItem.id);
-                const imgTitle =
-                  srcItem.title || srcItem.path || t("验收截图", "Visual evidence");
-                return (
-                  <button
-                    key={srcItem.id}
-                    type="button"
-                    className={cx("visual-evidence-thumb")}
-                    title={t(`点击放大查看：${imgTitle}`, `Inspect image: ${imgTitle}`)}
-                    onClick={() =>
-                      onOpenImage?.({
-                        src: imgURL,
-                        title: imgTitle,
-                        downloadUrl: imgURL,
-                        sourceId: srcItem.id,
-                        path: srcItem.path,
-                      })
-                    }
-                  >
-                    <img src={imgURL} alt={imgTitle} loading="lazy" />
-                    <span className={cx("visual-evidence-caption")}>
-                      {imgTitle}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            />
           )}
         </div>
         {onRetry && (
