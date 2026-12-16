@@ -1738,3 +1738,80 @@ it("hydrates internal refs in assistant replies and missing final results while 
   ).toBeVisible();
 });
 
+it("keeps delivered artifact media files inside the artifact instead of showing outer strips in the conversation", async () => {
+  const user = userEvent.setup();
+  const onArtifact = vi.fn();
+  const imgSource: Source = {
+    id: "src-art-img",
+    workspace_id: "ws",
+    thread_id: "thread",
+    run_id: "run",
+    kind: "file_output",
+    title: "extra.png",
+    url: "",
+    path: "outputs/extra.png",
+    start_line: 0,
+    end_line: 0,
+    sha256: "sha-img",
+    content: "",
+    truncated: false,
+    captured_at: "2026-12-01T00:00:00Z",
+    media_type: "image/png",
+  };
+  const vidSource: Source = {
+    ...imgSource,
+    id: "src-art-vid",
+    title: "demo.mp4",
+    path: "outputs/demo.mp4",
+    sha256: "sha-vid",
+    media_type: "video/mp4",
+  };
+  const mediaArtifact: Artifact = {
+    ...artifact(1, "UI 验收报告"),
+    id: "art-media",
+    source_ids: [imgSource.id, vidSource.id],
+    files: [
+      {
+        source_id: imgSource.id,
+        name: "extra.png",
+        media_type: "image/png",
+        size: 1024,
+        sha256: "sha-img",
+      },
+      {
+        source_id: vidSource.id,
+        name: "demo.mp4",
+        media_type: "video/mp4",
+        size: 4096,
+        sha256: "sha-vid",
+      },
+    ],
+  };
+
+  const { container } = render(
+    <RunSegment
+      {...props}
+      run={{
+        ...baseRun,
+        status: "succeeded",
+        delivery: {
+          message_ids: ["reply"],
+          artifact_refs: [{ id: mediaArtifact.id, version: 1 }],
+        },
+      }}
+      steps={[step]}
+      sources={[imgSource, vidSource]}
+      artifacts={[mediaArtifact]}
+      onArtifact={onArtifact}
+      messages={[message("reply", "已完成验收，请打开产物报告查看截图与录屏。")]}
+    />,
+  );
+
+  expect(screen.queryByTestId("visual-evidence-strip")).toBeNull();
+  expect(container.querySelectorAll("img")).toHaveLength(0);
+  expect(container.querySelectorAll("video")).toHaveLength(0);
+
+  await user.click(screen.getByRole("button", { name: /UI 验收报告/ }));
+  expect(onArtifact).toHaveBeenCalledWith(mediaArtifact);
+});
+

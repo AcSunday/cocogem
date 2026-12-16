@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { answerTaskQuestion, type Question } from "../../api/client";
-import type { FileRef, ImagePreview } from "../../lib/fileRefs";
+import type { FileRef, MediaPreview } from "../../lib/fileRefs";
 import { t, useLanguage } from "../../lib/i18n";
 import { errorText } from "../../lib/presentation";
 import { scoped } from "../../styles/classes";
@@ -31,13 +31,13 @@ export function QuestionPromptCard({
   questions,
   threadID,
   onOpenFile,
-  onOpenImage,
+  onOpenMedia,
   onAnswered,
 }: {
   questions: Question[];
   threadID?: string;
   onOpenFile?: (ref: FileRef) => void;
-  onOpenImage?: (preview: ImagePreview) => void;
+  onOpenMedia?: (preview: MediaPreview) => void;
   onAnswered?: (question: Question) => Promise<void> | void;
 }) {
   useLanguage();
@@ -149,7 +149,7 @@ export function QuestionPromptCard({
             text={active.body}
             threadID={threadID}
             onOpenFile={onOpenFile}
-            onOpenImage={onOpenImage}
+            onOpenMedia={onOpenMedia}
           />
         </div>
         {!!active.options?.length && (

@@ -5,22 +5,26 @@ import type { Link, Parent, Root, RootContent, Text } from "mdast";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  sourceOriginalImageURL,
+  sourceOriginalMediaURL,
   type Artifact,
   type Message,
   type Source,
   type Step,
 } from "../../api/client";
+import type { MediaEvidenceItem } from "../../lib/artifactMedia";
 import {
-  filterImageSources,
-  findPlainTextImageMatches,
-  isImageMediaOrPath,
-  matchImageSource,
+  autoInlineMediaEnabled,
+  filterMediaSources,
+  findPlainTextMediaMatches,
+  isPreviewableMediaOrPath,
+  matchMediaSource,
   parseFileRef,
-  resolveMarkdownImageSrc,
+  resolveMarkdownMediaSrc,
+  sourceMediaKind,
   splitTextFileRefs,
   type FileRef,
-  type ImagePreview,
+  type MediaPreview,
+  type MediaURLOverride,
 } from "../../lib/fileRefs";
 import {
   createInternalRefIndex,
@@ -31,6 +35,7 @@ import {
 } from "../../lib/internalRefs";
 import { t, useLanguage } from "../../lib/i18n";
 import { Avatar } from "./Avatar";
+import { InlineVideoCard } from "./InlineMedia";
 import { scoped } from "../../styles/classes";
 import controls from "../../styles/controls.module.css";
 
@@ -254,25 +259,25 @@ function rewrite(
   parent.children = children as Parent["children"];
 }
 
-function collectExplicitImageSourceIds(
+function collectExplicitMediaSourceIds(
   node: Parent | RootContent,
   sources: Source[],
   out: Set<string>,
 ): void {
   if (node.type === "image") {
-    const url = (node as unknown as { url?: string }).url ?? "";
-    const matched = matchImageSource(url, sources);
+    const url = "url" in node && typeof node.url === "string" ? node.url : "";
+    const matched = matchMediaSource(url, sources);
     if (matched) out.add(matched.id);
     return;
   }
   if ("children" in node && Array.isArray(node.children)) {
     for (const child of node.children as RootContent[]) {
-      collectExplicitImageSourceIds(child, sources, out);
+      collectExplicitMediaSourceIds(child, sources, out);
     }
   }
 }
 
-function collectBlockImageMentions(
+function collectBlockMediaMentions(
   node: Parent | RootContent,
   sources: Source[],
   numberedSources: Source[] | undefined,
@@ -281,12 +286,14 @@ function collectBlockImageMentions(
 ): void {
   if (LIFT_SKIP_NODES.has(node.type)) return;
   if (node.type === "inlineCode") {
-    const raw = ((node as unknown as { value?: string }).value ?? "").trim();
+    const raw = (
+      "value" in node && typeof node.value === "string" ? node.value : ""
+    ).trim();
     if (!raw) return;
-    const matched = matchImageSource(raw, sources);
+    const matched = matchMediaSource(raw, sources);
     if (matched && !seen.has(matched.id)) {
       seen.add(matched.id);
-      const alt = isImageMediaOrPath(raw)
+      const alt = isPreviewableMediaOrPath(raw)
         ? raw
         : matched.title || matched.path || raw;
       out.push({ source: matched, alt });
@@ -295,7 +302,7 @@ function collectBlockImageMentions(
   }
   if (node.type === "text") {
     const value = (node as Text).value ?? "";
-    for (const m of findPlainTextImageMatches(value, sources, numberedSources)) {
+    for (const m of findPlainTextMediaMatches(value, sources, numberedSources)) {
       if (seen.has(m.source.id)) continue;
       seen.add(m.source.id);
       out.push({ source: m.source, alt: m.label });
@@ -304,12 +311,12 @@ function collectBlockImageMentions(
   }
   if ("children" in node && Array.isArray(node.children)) {
     for (const child of node.children as RootContent[]) {
-      collectBlockImageMentions(child, sources, numberedSources, seen, out);
+      collectBlockMediaMentions(child, sources, numberedSources, seen, out);
     }
   }
 }
 
-function walkContainerAndLiftImages(
+function walkContainerAndLiftMedia(
   container: Parent,
   sources: Source[],
   numberedSources: Source[] | undefined,
@@ -319,12 +326,17 @@ function walkContainerAndLiftImages(
   for (const child of container.children as RootContent[]) {
     nextChildren.push(child);
     if (CONTAINER_BLOCKS.has(child.type) && "children" in child) {
-      walkContainerAndLiftImages(child as Parent, sources, numberedSources, seen);
+      walkContainerAndLiftMedia(
+        child as Parent,
+        sources,
+        numberedSources,
+        seen,
+      );
       continue;
     }
     if (LIFTABLE_BLOCKS.has(child.type)) {
       const lifted: Array<{ source: Source; alt: string }> = [];
-      collectBlockImageMentions(child, sources, numberedSources, seen, lifted);
+      collectBlockMediaMentions(child, sources, numberedSources, seen, lifted);
       if (lifted.length > 0) {
         nextChildren.push({
           type: "paragraph",
@@ -347,27 +359,52 @@ function walkContainerAndLiftImages(
   container.children = nextChildren as Parent["children"];
 }
 
-/**
- * Walks the pristine MDAST tree before mention/file-link rewriting and lifts
- * matched image references (plain-text filenames, backtick paths/source IDs,
- * and numbered figure refs) into a clean image-card paragraph immediately after
- * the mentioning paragraph, list item, heading, blockquote paragraph, or table.
- *
- * Original sentence text and inline code chips stay intact so reading flow is
- * never broken, explicit `![alt](src)` images are never duplicated, and each
- * matched source ID is rendered at most once.
- */
-function liftBlockImages(
+function liftBlockMedia(
   root: Root,
   sources: Source[],
   numberedSources?: Source[],
 ): void {
   // Exclude unrelated file metadata once, before walking every text node.
-  const images = filterImageSources(sources);
-  if (!images.length) return;
+  const media = filterMediaSources(sources);
+  if (!media.length) return;
   const seen = new Set<string>();
-  collectExplicitImageSourceIds(root, images, seen);
-  walkContainerAndLiftImages(root, images, numberedSources, seen);
+  collectExplicitMediaSourceIds(root, media, seen);
+  walkContainerAndLiftMedia(root, media, numberedSources, seen);
+}
+
+function transformMarkdownTree(
+  tree: Root,
+  options: {
+    matcher: RegExp | null;
+    byName: Map<string, Entry>;
+    enableFileLinks: boolean;
+    enableMediaInline: boolean;
+    enableInternalRefs: boolean;
+    refIndex: InternalRefIndex;
+    sources?: Source[];
+    visualSources?: Source[];
+  },
+): void {
+  if (
+    !options.matcher &&
+    !options.enableFileLinks &&
+    !options.enableMediaInline &&
+    !options.enableInternalRefs
+  ) {
+    return;
+  }
+  if (options.enableMediaInline && options.sources?.length) {
+    liftBlockMedia(tree, options.sources, options.visualSources);
+  }
+  if (options.matcher || options.enableFileLinks || options.enableInternalRefs) {
+    rewrite(
+      tree,
+      options.matcher,
+      options.byName,
+      options.enableFileLinks,
+      options.refIndex,
+    );
+  }
 }
 
 function Mention({
@@ -469,13 +506,14 @@ type MarkdownProps = {
   threadID?: string;
   sources?: Source[];
   visualSources?: Source[];
+  mediaUrls?: ReadonlyMap<string, MediaURLOverride>;
   artifacts?: Artifact[];
   messages?: Pick<Message, "id" | "agent_name" | "role">[];
   steps?: Pick<Step, "id" | "agent_name" | "role">[];
   resolveInternalRefs?: boolean;
   highlightMentions?: boolean;
   onOpenFile?: (ref: FileRef) => void;
-  onOpenImage?: (preview: ImagePreview) => void;
+  onOpenMedia?: (preview: MediaPreview) => void;
   onOpenSource?: (id: string) => void;
   onOpenArtifact?: (artifact: Artifact) => void;
 };
@@ -513,11 +551,12 @@ function sameMarkdown(a: MarkdownProps, b: MarkdownProps) {
     sameItems(a.members, b.members) &&
     a.threadID === b.threadID &&
     a.sources === b.sources &&
+    a.mediaUrls === b.mediaUrls &&
     a.artifacts === b.artifacts &&
     a.resolveInternalRefs === b.resolveInternalRefs &&
     a.highlightMentions === b.highlightMentions &&
     a.onOpenFile === b.onOpenFile &&
-    a.onOpenImage === b.onOpenImage &&
+    a.onOpenMedia === b.onOpenMedia &&
     a.onOpenSource === b.onOpenSource &&
     a.onOpenArtifact === b.onOpenArtifact &&
     sameLabels(a.steps, b.steps) &&
@@ -532,13 +571,14 @@ export const Markdown = memo(function Markdown({
   threadID,
   sources,
   visualSources,
+  mediaUrls,
   artifacts,
   messages,
   steps,
   resolveInternalRefs = true,
   highlightMentions = true,
   onOpenFile,
-  onOpenImage,
+  onOpenMedia,
   onOpenSource,
   onOpenArtifact,
 }: MarkdownProps) {
@@ -578,53 +618,77 @@ export const Markdown = memo(function Markdown({
     ],
   );
   const enableFileLinks = Boolean(onOpenFile);
-  const enableImageInline = Boolean(onOpenImage && sources?.length);
+  const enableMediaInline =
+    autoInlineMediaEnabled(onOpenMedia) && Boolean(sources?.length);
   const enableInternalRefs = refIndex.hasEntries;
   const plugin = useMemo(
-    () => () => (tree: Root) => {
-      if (
-        !matcher &&
-        !enableFileLinks &&
-        !enableImageInline &&
-        !enableInternalRefs
-      )
-        return;
-      if (enableImageInline && sources?.length) {
-        liftBlockImages(tree, sources, visualSources);
-      }
-      if (matcher || enableFileLinks || enableInternalRefs) {
-        rewrite(tree, matcher ?? null, byName, enableFileLinks, refIndex);
-      }
-    },
+    () => () => (tree: Root) =>
+      transformMarkdownTree(tree, {
+        matcher: matcher ?? null,
+        byName,
+        enableFileLinks,
+        enableMediaInline,
+        enableInternalRefs,
+        refIndex,
+        sources,
+        visualSources,
+      }),
     [
       matcher,
       byName,
       enableFileLinks,
-      enableImageInline,
+      enableMediaInline,
       enableInternalRefs,
       refIndex,
       sources,
       visualSources,
     ],
   );
+  const resolveKnownMediaPreview = (
+    raw: string,
+    label?: string,
+  ): MediaPreview | null => {
+    if (!onOpenMedia || !sources?.length) return null;
+    const matched = matchMediaSource(raw, sources);
+    if (!matched) return null;
+    const resolved = resolveMarkdownMediaSrc(
+      matched.id,
+      threadID,
+      sources,
+      mediaUrls,
+    );
+    if (!resolved) return null;
+    return {
+      kind: resolved.kind,
+      src: resolved.src,
+      title:
+        label ||
+        matched.title ||
+        matched.path ||
+        resolved.cleanPath ||
+        raw,
+      downloadUrl: resolved.downloadUrl,
+      mimeType: resolved.mimeType,
+      sourceId: matched.id,
+      path: resolved.cleanPath,
+    };
+  };
   const renderInternalRef = (resolved: ResolvedInternalRef) => {
     switch (resolved.kind) {
       case "member":
         return <Mention agent={resolved.member}>{resolved.label}</Mention>;
       case "source": {
-        const isImage = isImageMediaOrPath(
-          resolved.source.media_type ||
-            resolved.source.path ||
-            resolved.source.title,
-          resolved.source.kind,
-        );
-        if (isImage && onOpenImage) {
-          const imgUrl = sourceOriginalImageURL(resolved.source.id);
-          const preview: ImagePreview = {
-            src: imgUrl,
+        const mediaKind = sourceMediaKind(resolved.source);
+        if (mediaKind && onOpenMedia) {
+          const override = mediaUrls?.get(resolved.source.id);
+          const fallbackUrl = sourceOriginalMediaURL(resolved.source.id);
+          const preview: MediaPreview = {
+            kind: mediaKind,
+            src: override?.src ?? fallbackUrl,
             title:
               resolved.source.title || resolved.source.path || resolved.label,
-            downloadUrl: imgUrl,
+            downloadUrl: override?.downloadUrl ?? fallbackUrl,
+            mimeType: resolved.source.media_type || undefined,
             sourceId: resolved.source.id,
             path: resolved.source.path || undefined,
           };
@@ -633,7 +697,7 @@ export const Markdown = memo(function Markdown({
               type="button"
               className={cx("inline-ref-chip")}
               title={resolved.title}
-              onClick={() => onOpenImage(preview)}
+              onClick={() => onOpenMedia(preview)}
             >
               {resolved.label}
             </button>
@@ -737,24 +801,69 @@ export const Markdown = memo(function Markdown({
         const resolved = refIndex.resolveToken(raw);
         if (resolved) return renderInternalRef(resolved);
       }
-      if (href?.startsWith(FILE_PREFIX) && onOpenFile) {
+      if (href?.startsWith(FILE_PREFIX)) {
         let raw: string;
         try {
           raw = decodeURIComponent(href.slice(FILE_PREFIX.length));
         } catch {
           raw = href.slice(FILE_PREFIX.length);
         }
-        const ref = parseFileRef(raw);
-        if (ref) {
+        const mediaPreview = resolveKnownMediaPreview(raw);
+        if (mediaPreview && onOpenMedia) {
           return (
             <button
               type="button"
               className={cx("inline-file-link")}
-              title={t("点击查看文件、指定行或 Diff", "Inspect file, lines or diff")}
-              onClick={() => onOpenFile(ref)}
+              title={
+                mediaPreview.kind === "video"
+                  ? t("点击放大播放视频", "Click to expand video")
+                  : t("点击查看大图", "Click to view full image")
+              }
+              onClick={() => onOpenMedia(mediaPreview)}
             >
               {children}
             </button>
+          );
+        }
+        if (onOpenFile) {
+          const ref = parseFileRef(raw);
+          if (ref) {
+            return (
+              <button
+                type="button"
+                className={cx("inline-file-link")}
+                title={t("点击查看文件、指定行或 Diff", "Inspect file, lines or diff")}
+                onClick={() => onOpenFile(ref)}
+              >
+                {children}
+              </button>
+            );
+          }
+        }
+      }
+      if (href) {
+        const mediaPreview = resolveKnownMediaPreview(
+          href,
+          typeof children === "string" ? children : undefined,
+        );
+        if (mediaPreview && onOpenMedia) {
+          return (
+            <a
+              href={href}
+              title={
+                title ||
+                (mediaPreview.kind === "video"
+                  ? t("点击放大播放视频", "Click to expand video")
+                  : t("点击查看大图", "Click to view full image"))
+              }
+              className={cx("inline-file-link")}
+              onClick={(event) => {
+                event.preventDefault();
+                onOpenMedia(mediaPreview);
+              }}
+            >
+              {children}
+            </a>
           );
         }
       }
@@ -793,42 +902,94 @@ export const Markdown = memo(function Markdown({
     code: ({ className, children }) => {
       const textValue = typeof children === "string" ? children : "";
       const isBlock = Boolean(className) || textValue.includes("\n");
-      if (!isBlock && textValue && onOpenFile) {
-        const ref = parseFileRef(textValue);
-        if (ref) {
+      if (!isBlock && textValue) {
+        const mediaPreview = resolveKnownMediaPreview(textValue);
+        if (mediaPreview && onOpenMedia) {
           return (
             <button
               type="button"
               className={cx("inline-file-link", "inline-file-code")}
-              title={t("点击查看文件、指定行或 Diff", "Inspect file, lines or diff")}
-              onClick={() => onOpenFile(ref)}
+              title={
+                mediaPreview.kind === "video"
+                  ? t("点击放大播放视频", "Click to expand video")
+                  : t("点击查看大图", "Click to view full image")
+              }
+              onClick={() => onOpenMedia(mediaPreview)}
             >
               <code>{children}</code>
             </button>
           );
         }
+        if (onOpenFile) {
+          const ref = parseFileRef(textValue);
+          if (ref) {
+            return (
+              <button
+                type="button"
+                className={cx("inline-file-link", "inline-file-code")}
+                title={t("点击查看文件、指定行或 Diff", "Inspect file, lines or diff")}
+                onClick={() => onOpenFile(ref)}
+              >
+                <code>{children}</code>
+              </button>
+            );
+          }
+        }
       }
       return <code className={className}>{children}</code>;
     },
     img: ({ src, alt, title }) => {
-      const resolved = resolveMarkdownImageSrc(src, threadID, sources);
+      const resolved = resolveMarkdownMediaSrc(
+        src,
+        threadID,
+        sources,
+        mediaUrls,
+      );
       if (!resolved) {
         return <span>{alt || ""}</span>;
       }
-      const preview: ImagePreview = {
+      const item: MediaEvidenceItem = {
+        id: resolved.matchedSource?.id || resolved.src,
+        kind: resolved.kind,
         src: resolved.src,
-        title: alt || title || resolved.cleanPath || t("图片预览", "Image preview"),
-        downloadUrl: resolved.src,
+        title:
+          alt ||
+          title ||
+          resolved.matchedSource?.title ||
+          resolved.cleanPath ||
+          (resolved.kind === "video"
+            ? t("视频预览", "Video preview")
+            : t("图片预览", "Image preview")),
+        downloadUrl: resolved.downloadUrl,
+        mimeType: resolved.mimeType,
         sourceId: resolved.matchedSource?.id,
         path: resolved.cleanPath,
       };
-      if (onOpenImage) {
+      if (resolved.kind === "video") {
+        return (
+          <InlineVideoCard
+            item={item}
+            variant="inline"
+            onOpenMedia={onOpenMedia}
+          />
+        );
+      }
+      if (onOpenMedia) {
+        const preview: MediaPreview = {
+          kind: "image",
+          src: item.src,
+          title: item.title,
+          downloadUrl: item.downloadUrl,
+          mimeType: item.mimeType,
+          sourceId: item.sourceId,
+          path: item.path,
+        };
         return (
           <button
             type="button"
             className={cx("md-image-thumb")}
             title={t("点击查看大图", "Click to view full image")}
-            onClick={() => onOpenImage(preview)}
+            onClick={() => onOpenMedia(preview)}
           >
             <img src={resolved.src} alt={alt || ""} loading="lazy" />
           </button>

@@ -1096,9 +1096,6 @@ button.task-brief-option.selected::before { border-color: var(--accent); backgro
 }
 .task-criteria-summary li:first-child { border-top: 0; }
 .task-criteria-summary li > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
-.task-brief-artifact-wrap { display: grid; gap: 4px; }
-.task-brief-files { display: grid; gap: 2px; margin: 0; padding: 0 12px 4px 53px; list-style: none; }
-.task-brief-files li { display: flex; justify-content: space-between; gap: 12px; font-size: 11px; color: var(--text-3); }
 .task-brief-deliveries { display: grid; gap: 7px; }
 .task-brief-records { margin-top: 14px; }
 .task-brief-records > summary { font-size: 12px; color: var(--text-3); cursor: pointer; }

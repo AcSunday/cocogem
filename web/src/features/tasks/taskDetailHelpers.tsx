@@ -190,13 +190,6 @@ export const artifactRef = (item: Artifact) =>
   `artifact:${item.id}@v${item.version}`;
 export const messageRef = (item: Message) => `message:${item.id}`;
 
-export function fileSize(bytes: number) {
-  if (!bytes) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
 export function deliveryCount(run?: Run) {
   return run?.delivery?.message_ids?.length ?? 0;
 }

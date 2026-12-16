@@ -19,7 +19,6 @@ import { Icon } from "../../components/ui/Icon";
 import {
   artifactRef,
   failureStatuses,
-  fileSize,
   producerLabels,
   resultLabels,
 } from "./taskDetailHelpers";
@@ -321,40 +320,26 @@ export function TaskDeliverablesSection({
       {artifacts.length ? (
         <div className={cx("task-brief-artifacts")}>
           {artifacts.map((item) => (
-            <div
-              className={cx("task-brief-artifact-wrap")}
+            <button
+              type="button"
+              className={cx("task-brief-artifact")}
               key={artifactRef(item)}
+              onClick={() => onOpenArtifact(item)}
             >
-              <button
-                type="button"
-                className={cx("task-brief-artifact")}
-                onClick={() => onOpenArtifact(item)}
-              >
-                <span className={cx("task-brief-artifact-icon")}>
-                  {item.type === "report" ? "▤" : "▥"}
-                </span>
-                <span>
-                  <strong>
-                    {item.title} · v{item.version}
-                  </strong>
-                  <small>
-                    {artifactTypeLabel(item.type) || item.type} ·{" "}
-                    {formatDateTime(item.created_at)}
-                  </small>
-                </span>
-                <span aria-hidden="true">→</span>
-              </button>
-              {!!item.files?.length && (
-                <ul className={cx("task-brief-files")}>
-                  {item.files.map((file) => (
-                    <li key={file.source_id}>
-                      <span>{file.name}</span>
-                      <span>{fileSize(file.size)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+              <span className={cx("task-brief-artifact-icon")}>
+                {item.type === "report" ? "▤" : "▥"}
+              </span>
+              <span>
+                <strong>
+                  {item.title} · v{item.version}
+                </strong>
+                <small>
+                  {artifactTypeLabel(item.type) || item.type} ·{" "}
+                  {formatDateTime(item.created_at)}
+                </small>
+              </span>
+              <span aria-hidden="true">→</span>
+            </button>
           ))}
         </div>
       ) : deliveredMessages.length ? (

@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { sourceOriginalImageURL, type Agent, type Source } from "../../api/client";
+import { sourceOriginalMediaURL, type Agent, type Source } from "../../api/client";
 import {
-  isImageMediaOrPath,
+  isPreviewableMediaOrPath,
   parseFileRef,
+  sourceMediaKind,
   type FileRef,
-  type ImagePreview,
+  type MediaPreview,
 } from "../../lib/fileRefs";
 import { formatToolDuration } from "../../lib/duration";
 import { t, useLanguage } from "../../lib/i18n";
@@ -92,15 +93,15 @@ function toolActivityFileRef(activity: ToolActivity): FileRef | null {
   };
 }
 
-function toolActivityImagePreview(
+function toolActivityMediaPreview(
   activity: ToolActivity,
   sources?: Source[],
-): ImagePreview | null {
+): MediaPreview | null {
   if (
     activity.name !== "preview_page" &&
     activity.name !== "view_image" &&
     activity.name !== "publish_file" &&
-    !isImageMediaOrPath(activity.target)
+    !isPreviewableMediaOrPath(activity.target)
   ) {
     return null;
   }
@@ -108,7 +109,7 @@ function toolActivityImagePreview(
     const matched = [...sources]
       .reverse()
       .find((src) => {
-        if (!isImageMediaOrPath(src.media_type || src.path || src.title, src.kind)) {
+        if (!sourceMediaKind(src)) {
           return false;
         }
         if (src.capture_step_id && src.capture_step_id === activity.stepID) {
@@ -122,11 +123,14 @@ function toolActivityImagePreview(
         );
       });
     if (matched) {
-      const url = sourceOriginalImageURL(matched.id);
+      const kind = sourceMediaKind(matched) ?? "image";
+      const url = sourceOriginalMediaURL(matched.id);
       return {
+        kind,
         src: url,
         title: matched.title || matched.path || activity.label,
         downloadUrl: url,
+        mimeType: matched.media_type || undefined,
         sourceId: matched.id,
         path: matched.path,
       };
@@ -144,18 +148,18 @@ function ToolStepItem({
   activity,
   sources,
   onOpenFile,
-  onOpenImage,
+  onOpenMedia,
 }: {
   activity: ToolActivity;
   sources?: Source[];
   onOpenFile?: (ref: FileRef) => void;
-  onOpenImage?: (preview: ImagePreview) => void;
+  onOpenMedia?: (preview: MediaPreview) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const inputText = expanded ? formattedInput(activity) : "";
   const fileRef = onOpenFile ? toolActivityFileRef(activity) : null;
-  const imagePreview = onOpenImage
-    ? toolActivityImagePreview(activity, sources)
+  const mediaPreview = onOpenMedia
+    ? toolActivityMediaPreview(activity, sources)
     : null;
   const hasDetails =
     Boolean(inputText) ||
@@ -187,13 +191,15 @@ function ToolStepItem({
             <span className={styles.exit}>exit {activity.exitCode}</span>
           )}
         </button>
-        {imagePreview && onOpenImage && (
+        {mediaPreview && onOpenMedia && (
           <button
             type="button"
             className={styles.toolAction}
-            onClick={() => onOpenImage(imagePreview)}
+            onClick={() => onOpenMedia(mediaPreview)}
           >
-            {t("查看截图", "Image")}
+            {mediaPreview.kind === "video"
+              ? t("查看视频", "Video")
+              : t("查看截图", "Image")}
           </button>
         )}
         {fileRef && onOpenFile && (
@@ -316,7 +322,7 @@ export function ToolActivityBlock({
   showNarration = true,
   sources,
   onOpenFile,
-  onOpenImage,
+  onOpenMedia,
   onHistory,
 }: {
   group: ToolActivityGroup;
@@ -326,7 +332,7 @@ export function ToolActivityBlock({
   showNarration?: boolean;
   sources?: Source[];
   onOpenFile?: (ref: FileRef) => void;
-  onOpenImage?: (preview: ImagePreview) => void;
+  onOpenMedia?: (preview: MediaPreview) => void;
   onHistory?: (activity: ToolActivity) => void;
 }) {
   useLanguage();
@@ -427,7 +433,7 @@ export function ToolActivityBlock({
                   activity={step.activity}
                   sources={sources}
                   onOpenFile={onOpenFile}
-                  onOpenImage={onOpenImage}
+                  onOpenMedia={onOpenMedia}
                 />
               )}
             </li>
@@ -449,7 +455,7 @@ export function MemberToolActivity({
   activeStepIDs,
   sources,
   onOpenFile,
-  onOpenImage,
+  onOpenMedia,
   onHistory,
   showMember = true,
 }: {
@@ -458,7 +464,7 @@ export function MemberToolActivity({
   activeStepIDs?: Set<string>;
   sources?: Source[];
   onOpenFile?: (ref: FileRef) => void;
-  onOpenImage?: (preview: ImagePreview) => void;
+  onOpenMedia?: (preview: MediaPreview) => void;
   onHistory?: (activity: ToolActivity) => void;
   showMember?: boolean;
 }) {
@@ -492,7 +498,7 @@ export function MemberToolActivity({
               active={isActive}
               sources={sources}
               onOpenFile={onOpenFile}
-              onOpenImage={onOpenImage}
+              onOpenMedia={onOpenMedia}
               onHistory={onHistory}
             />
           </section>

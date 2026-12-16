@@ -154,7 +154,7 @@ func (r browserRunner) Run(ctx context.Context, request contract.Request, execut
 	}
 	if len(request.Messages) > 0 && len(request.Messages[0].Content) > 0 && slices.ContainsFunc(request.Tools, func(tool contract.Tool) bool { return tool.Name == "promote_to_task" }) {
 		text := request.Messages[0].Content[0].Text
-		for _, marker := range []string{"文件交付浏览器验收：", "任务触发浏览器验收："} {
+		for _, marker := range []string{"文件交付浏览器验收：", "任务触发浏览器验收：", "媒体产物浏览器验收："} {
 			if strings.Contains(text, "Original user task:\n"+marker) {
 				goal := strings.SplitN(strings.SplitN(text, "Original user task:\n", 2)[1], "\n", 2)[0]
 				raw, _ := json.Marshal(map[string]string{"title": "浏览器合成任务", "goal": goal, "evidence_quote": goal})
@@ -165,6 +165,42 @@ func (r browserRunner) Run(ctx context.Context, request contract.Request, execut
 	}
 	if browserOriginalTaskHasPrefix(request, "Original user task:\n权限审批浏览器验收：") || browserOriginalTaskHasPrefix(request, "权限审批浏览器验收：") {
 		return r.runPermissionFixture(ctx, request, execute, observe)
+	}
+	if len(request.Messages) > 0 && len(request.Messages[0].Content) > 0 && strings.Contains(request.Messages[0].Content[0].Text, "Original user task:\n媒体产物浏览器验收：") {
+		if !request.TrustedExecution || request.WorkingDirectory == "" {
+			return fmt.Errorf("media fixture requires authorized task execution")
+		}
+		pngBytes, decErr := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+		if decErr != nil {
+			return decErr
+		}
+		mp4Bytes, decErr := base64.StdEncoding.DecodeString(browserTinyMP4Base64)
+		if decErr != nil {
+			return decErr
+		}
+		outDir := filepath.Join(request.WorkingDirectory, "outputs")
+		if err := os.MkdirAll(outDir, 0700); err != nil {
+			return err
+		}
+		for name, content := range map[string][]byte{
+			"home.png":  pngBytes,
+			"extra.png": pngBytes,
+			"demo.mp4":  mp4Bytes,
+			"notes.txt": []byte("media acceptance notes"),
+		} {
+			if err := os.WriteFile(filepath.Join(outDir, name), content, 0600); err != nil {
+				return err
+			}
+		}
+		raw, _ := json.Marshal(map[string]any{
+			"paths": []string{"outputs/home.png", "outputs/demo.mp4", "outputs/extra.png", "outputs/notes.txt"},
+			"title": "UI 媒体验收报告",
+			"body":  "桌面端截图见 outputs/home.png，交互录屏见 `outputs/demo.mp4`。",
+		})
+		if _, err := execute(ctx, "publish_file", raw); err != nil {
+			return err
+		}
+		return observe("text", map[string]any{"text": "已交付截图、录屏与验收说明。"})
 	}
 	if len(request.Messages) > 0 && len(request.Messages[0].Content) > 0 && strings.Contains(request.Messages[0].Content[0].Text, "Original user task:\n文件交付浏览器验收：") {
 		if !request.TrustedExecution || request.WorkingDirectory == "" {
@@ -194,8 +230,9 @@ func (r browserRunner) Run(ctx context.Context, request contract.Request, execut
 }
 
 const (
-	browserLongStart = "长任务正文起始标记：浏览器合成预览。"
-	browserLongTail  = "末页反证：否定条件 3.25 USD/kg；日期 2026-10-27；冲突输入 4.10 USD/kg；证据不足。"
+	browserLongStart     = "长任务正文起始标记：浏览器合成预览。"
+	browserLongTail      = "末页反证：否定条件 3.25 USD/kg；日期 2026-10-27；冲突输入 4.10 USD/kg；证据不足。"
+	browserTinyMP4Base64 = "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMybW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAAZAAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAl10cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAAZAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAEAAAABAAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAGQAAAAAAABAAAAAAHVbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAoAAAAEABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABgG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAUBzdGJsAAAAuHN0c2QAAAAAAAAAAQAAAKhhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAEAAQABIAAAASAAAAAAAAAABFExhdmM2My4xLjEwMSBsaWJ4MjY0AAAAAAAAAAAAAAAAGP//AAAALmF2Y0MBQsAK/+EAFmdCwAraEJsBEAAAAwAQAAADAUDxImoBAAVozgJcgAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAADfcAAAAAAAAABhzdHRzAAAAAAAAAAEAAAAEAAAEAAAAABRzdHNzAAAAAAAAAAEAAAABAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAAEAAAAAQAAACRzdHN6AAAAAAAAAAAAAAAEAAACegAAACMAAAAkAAAACgAAABRzdGNvAAAAAAAAAAEAAANiAAAAYXVkdGEAAABZbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAsaWxzdAAAACSpdG9vAAAAHGRhdGEAAAABAAAAAExhdmY2My4xLjEwMQAAAAhmcmVlAAAC021kYXQAAAJUBgX//1DcRem95tlIt5Ys2CDZI+7veDI2NCAtIGNvcmUgMTY1IHIzMjIyIGIzNTYwNWEgLSBILjI2NC9NUEVHLTQgQVZDIGNvZGVjIC0gQ29weWxlZnQgMjAwMy0yMDI1IC0gaHR0cDovL3d3dy52aWRlb2xhbi5vcmcveDI2NC5odG1sIC0gb3B0aW9uczogY2FiYWM9MCByZWY9MSBkZWJsb2NrPTA6MDowIGFuYWx5c2U9MDowIG1lPWRpYSBzdWJtZT0wIHBzeT0xIHBzeV9yZD0xLjAwOjAuMDAgbWl4ZWRfcmVmPTAgbWVfcmFuZ2U9MTYgY2hyb21hX21lPTEgdHJlbGxpcz0wIDh4OGRjdD0wIGNxbT0wIGRlYWR6b25lPTIxLDExIGZhc3RfcHNraXA9MSBjaHJvbWFfcXBfb2Zmc2V0PTAgdGhyZWFkcz0yIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MCB3ZWlnaHRwPTAga2V5aW50PTI1MCBrZXlpbnRfbWluPTEwIHNjZW5lY3V0PTAgaW50cmFfcmVmcmVzaD0wIHJjPWNyZiBtYnRyZWU9MCBjcmY9MzUuMCBxY29tcD0wLjYwIHFwbWluPTAgcXBtYXg9NjkgcXBzdGVwPTQgaXBfcmF0aW89MS40MCBhcT0wAIAAAAAeZYiEOhGKAAIAccAAQEI4ABmTk5OuuuuuuuuuuuvAAAAAH0GaIBGvV/q/1f6v9X+r/V/q/1f6v9X+r/V/q/1f6vgAAAAgQZpAEq8Zd3d3d3d3d3eJ8T4nz+fz+fz+fz+fz+fz+fwAAAAGQZpgEqCM"
 )
 
 func browserLongBody() string {

@@ -201,7 +201,7 @@ it("keeps sources openable and the artifacts tab usable", async () => {
 it("renders image sources inline and offers open-file and zoom actions", async () => {
   const user = userEvent.setup();
   const onOpenFile = vi.fn();
-  const onOpenImage = vi.fn();
+  const onOpenMedia = vi.fn();
   const imgSource: Source = {
     id: "src-image-panel",
     workspace_id: "ws-1",
@@ -230,7 +230,7 @@ it("renders image sources inline and offers open-file and zoom actions", async (
       sourceID={imgSource.id}
       onSource={() => {}}
       onOpenFile={onOpenFile}
-      onOpenImage={onOpenImage}
+      onOpenMedia={onOpenMedia}
       artifacts={[]}
       onArtifact={() => {}}
     />,
@@ -242,7 +242,13 @@ it("renders image sources inline and offers open-file and zoom actions", async (
     "/api/v1/sources/src-image-panel/original?inline=1",
   );
   await user.click(img.closest("button")!);
-  expect(onOpenImage).toHaveBeenCalledTimes(1);
+  expect(onOpenMedia).toHaveBeenCalledTimes(1);
+  expect(onOpenMedia).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: "image",
+      sourceId: "src-image-panel",
+    }),
+  );
 
   await user.click(screen.getByRole("button", { name: "打开完整文件" }));
   expect(onOpenFile).toHaveBeenCalledWith({
@@ -251,6 +257,63 @@ it("renders image sources inline and offers open-file and zoom actions", async (
     endLine: undefined,
     tab: "file",
   });
+});
+
+it("renders video sources inline in ContextPanel and expands via onOpenMedia", async () => {
+  const user = userEvent.setup();
+  const pauseSpy = vi
+    .spyOn(HTMLMediaElement.prototype, "pause")
+    .mockImplementation(() => {});
+  const onOpenMedia = vi.fn();
+  const videoSource: Source = {
+    id: "src-video-panel",
+    workspace_id: "ws-1",
+    thread_id: "th-1",
+    run_id: "run-1",
+    kind: "video",
+    title: "walkthrough.mp4",
+    url: "",
+    path: "outputs/walkthrough.mp4",
+    start_line: 0,
+    end_line: 0,
+    sha256: "",
+    content: "",
+    truncated: false,
+    captured_at: "2026-11-28T10:00:00Z",
+    media_type: "video/mp4",
+  };
+  const { container } = render(
+    <ContextPanel
+      open
+      close={() => {}}
+      tab="sources"
+      setTab={() => {}}
+      sources={[videoSource]}
+      source={videoSource}
+      sourceID={videoSource.id}
+      onSource={() => {}}
+      onOpenMedia={onOpenMedia}
+      artifacts={[]}
+      onArtifact={() => {}}
+    />,
+  );
+  const video = container.querySelector("video");
+  expect(video).not.toBeNull();
+  expect(video).toHaveAttribute("controls");
+  expect(video).toHaveAttribute(
+    "src",
+    "/api/v1/sources/src-video-panel/original?inline=1",
+  );
+  await user.click(screen.getByRole("button", { name: "放大播放视频" }));
+  expect(pauseSpy).toHaveBeenCalledTimes(1);
+  expect(onOpenMedia).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: "video",
+      src: "/api/v1/sources/src-video-panel/original?inline=1",
+      sourceId: "src-video-panel",
+    }),
+  );
+  pauseSpy.mockRestore();
 });
 
 const candidateItem: CandidateView = {

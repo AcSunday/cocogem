@@ -114,44 +114,54 @@
 .artifact-card {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
   width: 100%;
-  margin-bottom: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--raise);
-  box-shadow: var(--shadow-1);
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
   text-align: left;
+  white-space: normal;
   overflow-wrap: anywhere;
   transition:
     border-color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur) var(--ease-out),
-    transform var(--dur-spring) var(--spring);
+    background var(--dur-fast) var(--ease-out);
 }
 .artifact-card:hover:not(:disabled) {
-  border-color: var(--line-2);
-  background: var(--raise);
-  box-shadow: var(--shadow);
-  transform: translateY(-1px);
+  border-color: var(--border-strong);
+  background: var(--surface-2);
 }
-.artifact-card > svg {
-  flex-shrink: 0;
-  box-sizing: content-box;
-  padding: 9px;
-  border-radius: 10px;
-  background: var(--info-bg);
-  color: var(--info-fg);
+.artifact-card-icon {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 .artifact-card-content {
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: 2px;
+  gap: 1px;
 }
-.artifact-card-content small {
-  color: var(--ink-3);
-  font-size: 12px;
+.artifact-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 400;
+}
+.artifact-card-arrow {
+  margin-left: auto;
+  flex: 0 0 auto;
+  color: var(--text-3);
 }
 .source-card.selected {
   border-color: var(--accent-line);
@@ -165,14 +175,19 @@
   font-size: 12px;
   font-weight: 400;
 }
-.source-card strong,
-.artifact-card strong {
+.source-card strong {
   color: var(--ink);
   font-size: 13.5px;
   font-weight: 600;
 }
-.source-card small,
-.artifact-card small {
+.artifact-card strong {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.source-card small {
   font-weight: 400;
 }
 .source-detail {
@@ -707,46 +722,13 @@ dialog dd ul {
   border-radius: var(--radius-sm);
 }
 
-.lightbox-shell {
-  display: grid;
-  gap: 10px;
-}
-.lightbox-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.lightbox-toolbar button[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-.lightbox-stage {
+.file-viewer-video-wrap {
   display: flex;
   justify-content: center;
-  align-items: center;
-  max-height: 70dvh;
-  overflow: auto;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface-2);
-}
-.lightbox-stage-actual {
-  justify-content: flex-start;
-  align-items: flex-start;
-}
-.lightbox-image {
-  display: block;
-  max-width: 100%;
-  max-height: 65dvh;
-  object-fit: contain;
-  border-radius: var(--radius-sm);
-}
-.lightbox-image-actual {
-  max-width: none;
-  max-height: none;
 }
 
 /* Antigravity-style right sidebar candidate changes panel */

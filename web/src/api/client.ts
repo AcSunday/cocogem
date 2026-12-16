@@ -540,7 +540,15 @@ export function threadFileRawURL(threadID: string, path: string): string {
   return `/api/v1/threads/${encodeURIComponent(threadID)}/file/raw?${query}`;
 }
 
-/** URL for inline rendering of a captured image source. */
-export function sourceOriginalImageURL(sourceID: string): string {
+export function artifactFileURL(
+  artifactID: string,
+  version: number,
+  sourceID: string,
+  options?: { inline?: boolean },
+): string {
+  return `/api/v1/artifacts/${encodeURIComponent(artifactID)}/versions/${version}/files/${encodeURIComponent(sourceID)}${options?.inline ? "?inline=1" : ""}`;
+}
+
+export function sourceOriginalMediaURL(sourceID: string): string {
   return `/api/v1/sources/${encodeURIComponent(sourceID)}/original?inline=1`;
 }

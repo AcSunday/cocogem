@@ -1,5 +1,5 @@
 import {
-  sourceOriginalImageURL,
+  sourceOriginalMediaURL,
   threadFileRawURL,
   type Source,
 } from "../api/client";
@@ -12,12 +12,21 @@ export type FileRef = {
   label?: string;
 };
 
-export type ImagePreview = {
+export type MediaKind = "image" | "video";
+
+export type MediaPreview = {
+  kind: MediaKind;
   src: string;
   title: string;
   downloadUrl?: string;
+  mimeType?: string;
   sourceId?: string;
   path?: string;
+};
+
+export type MediaURLOverride = {
+  src: string;
+  downloadUrl: string;
 };
 
 const KNOWN_FILENAMES = new Set([
@@ -96,6 +105,11 @@ const CODE_AND_DOC_EXTS = new Set([
   "webp",
   "bmp",
   "ico",
+  "mp4",
+  "webm",
+  "mov",
+  "m4v",
+  "ogv",
   "pdf",
 ]);
 
@@ -110,23 +124,95 @@ const IMAGE_EXTS = new Set([
   "ico",
 ]);
 
+const VIDEO_EXTS = new Set(["mp4", "webm", "mov", "m4v", "ogv"]);
+
+const NON_MEDIA_SOURCE_KINDS = new Set([
+  "diff",
+  "test",
+  "search_snippet",
+  "search_results",
+  "native_search",
+]);
+
 const LINE_HASH_RE = /#L(\d+)(?:-L?(\d+))?$/i;
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const LINE_COLON_RE = /:(\d+)(?:-(\d+))?(?::\d+)?$/;
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|gif|webp);base64,/i;
 
+export function mediaKindOf(
+  pathOrMedia?: string | null,
+  sourceKind?: string | null,
+): MediaKind | null {
+  if (sourceKind === "image") return "image";
+  if (sourceKind === "video") return "video";
+  if (!pathOrMedia) return null;
+  const trimmed = pathOrMedia.trim().toLowerCase();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("image/") || SAFE_DATA_IMAGE_RE.test(trimmed)) {
+    return "image";
+  }
+  if (trimmed.startsWith("video/")) {
+    return "video";
+  }
+  const clean = trimmed.split(/[?#]/)[0] ?? "";
+  const dot = clean.lastIndexOf(".");
+  if (dot < 0) return null;
+  const ext = clean.slice(dot + 1);
+  if (IMAGE_EXTS.has(ext)) return "image";
+  if (VIDEO_EXTS.has(ext)) return "video";
+  return null;
+}
+
+export function sourceMediaKind(
+  source: Pick<Source, "kind" | "media_type" | "path" | "title">,
+): MediaKind | null {
+  if (source.kind === "image" || source.kind === "video") return source.kind;
+  if (NON_MEDIA_SOURCE_KINDS.has(source.kind)) return null;
+  const fromMime = mediaKindOf(source.media_type);
+  if (fromMime) return fromMime;
+  if (
+    source.media_type &&
+    source.media_type.trim().toLowerCase().startsWith("text/")
+  ) {
+    return null;
+  }
+  return mediaKindOf(source.path) ?? mediaKindOf(source.title);
+}
+
+export function artifactFileMediaKind(file: {
+  media_type?: string | null;
+  name?: string | null;
+}): MediaKind | null {
+  const fromMime = mediaKindOf(file.media_type);
+  if (fromMime) return fromMime;
+  if (
+    file.media_type &&
+    file.media_type.trim().toLowerCase().startsWith("text/")
+  ) {
+    return null;
+  }
+  return mediaKindOf(file.name);
+}
+
 export function isImageMediaOrPath(
   pathOrMedia?: string | null,
   kind?: string | null,
 ): boolean {
-  if (kind === "image") return true;
-  if (!pathOrMedia) return false;
-  const trimmed = pathOrMedia.trim().toLowerCase();
-  if (trimmed.startsWith("image/")) return true;
-  const clean = trimmed.split(/[?#]/)[0] ?? "";
-  const dot = clean.lastIndexOf(".");
-  if (dot < 0) return false;
-  return IMAGE_EXTS.has(clean.slice(dot + 1));
+  return mediaKindOf(pathOrMedia, kind) === "image";
+}
+
+export function isVideoMediaOrPath(
+  pathOrMedia?: string | null,
+  kind?: string | null,
+): boolean {
+  return mediaKindOf(pathOrMedia, kind) === "video";
+}
+
+export function isPreviewableMediaOrPath(
+  pathOrMedia?: string | null,
+  kind?: string | null,
+): boolean {
+  return mediaKindOf(pathOrMedia, kind) !== null;
 }
 
 export function stripFileScheme(raw: string): string {
@@ -143,14 +229,6 @@ export function stripFileScheme(raw: string): string {
   return trimmed.slice("file://".length);
 }
 
-/**
- * Parses a candidate file reference such as:
- * - `internal/httpapi/thread_files.go:10-25`
- * - `web/src/components/Markdown.tsx#L12-L40`
- * - `file:///Users/sunday/Workspace/cocogem/Makefile#L5`
- * - `README.md`
- * Returns null for web URLs, timestamps, version numbers, or ordinary prose.
- */
 export function parseFileRef(raw: string, label?: string): FileRef | null {
   let text = raw.trim();
   if (!text || text.length > 512) return null;
@@ -237,14 +315,23 @@ export type TextSegment =
   | { kind: "text"; value: string }
   | { kind: "file"; value: string; ref: FileRef };
 
-// Matches:
-// 1. http(s):// URLs (consumed and skipped so embedded paths are not mis-parsed)
-// 2. file:// URLs
-// 3. Paths containing at least one `/` with optional :line / #L suffix
-// 4. Standalone image filenames (e.g. `standalone.png`) without requiring a line suffix
-// 5. Other bare filenames only when accompanied by a :line or #L annotation (avoids `Node.js`)
-const TEXT_FILE_TOKEN_RE =
-  /(?:https?:\/\/[^\s<>()[\]"']+|file:\/\/[^\s<>()[\]"']+|(?:\.{0,2}\/)?(?:[A-Za-z0-9_@.-]+\/)+[A-Za-z0-9_.-]+(?::\d+(?:-\d+)?(?::\d+)?|#L\d+(?:-L?\d+)?)?|[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:png|jpe?g|gif|webp|svg|bmp|ico)(?![A-Za-z0-9_.-])|[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,8}(?::\d+(?:-\d+)?(?::\d+)?|#L\d+(?:-L?\d+)?))/gi;
+const HTTP_URL_PATTERN = String.raw`https?:\/\/[^\s<>()[\]"']+`;
+const FILE_URL_PATTERN = String.raw`file:\/\/[^\s<>()[\]"']+`;
+const LINE_SUFFIX_PATTERN = String.raw`(?::\d+(?:-\d+)?(?::\d+)?|#L\d+(?:-L?\d+)?)`;
+const SLASH_PATH_PATTERN = String.raw`(?:\.{0,2}\/)?(?:[A-Za-z0-9_@.-]+\/)+[A-Za-z0-9_.-]+${LINE_SUFFIX_PATTERN}?`;
+const STANDALONE_MEDIA_FILENAME_PATTERN = String.raw`[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:png|jpe?g|gif|webp|svg|bmp|ico|mp4|webm|mov|m4v|ogv)(?![A-Za-z0-9_.-])`;
+const LINE_ANNOTATED_FILENAME_PATTERN = String.raw`[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,8}${LINE_SUFFIX_PATTERN}`;
+
+const TEXT_FILE_TOKEN_RE = new RegExp(
+  `(?:${[
+    HTTP_URL_PATTERN,
+    FILE_URL_PATTERN,
+    SLASH_PATH_PATTERN,
+    STANDALONE_MEDIA_FILENAME_PATTERN,
+    LINE_ANNOTATED_FILENAME_PATTERN,
+  ].join("|")})`,
+  "gi",
+);
 
 /** Splits plain prose into text and clickable file-reference segments without altering layout. */
 export function splitTextFileRefs(text: string): TextSegment[] {
@@ -287,59 +374,77 @@ function safeDecodeURIComponent(value: string): string {
   }
 }
 
-function normalizeImagePath(value: string): string {
+function normalizeMediaPath(value: string): string {
   return value.replace(/^(?:\.\/)+/, "");
 }
 
-export function filterImageSources(sources: Source[]): Source[] {
-  return sources.filter((s) =>
-    isImageMediaOrPath(s.media_type || s.path || s.title, s.kind),
-  );
-}
-
-/**
- * Matches a raw string (from markdown image src, plain text, or inline code)
- * against the sources array with deterministic precedence and ambiguity guards:
- *   1. Exact source ID
- *   2. Exact normalized path
- *   3. Relative path suffix against an absolute source path (e.g. `captures/x.png` -> `/repo/captures/x.png`)
- *   4. Unique basename or exact title (when no slash is present)
- *   5. Unique exact title containing `/`
- *
- * Also strips optional Markdown image title (`src "title"`, `src 'title'`, `src (title)`)
- * and angle brackets (`<src>`).
- */
-export function matchImageSource(
-  raw: string,
-  sources: Source[],
-): Source | undefined {
-  if (!raw || !sources.length) return undefined;
+function unwrapMarkdownDestination(raw: string): string {
   const trimmed = raw.trim();
-  if (!trimmed) return undefined;
+  if (!trimmed) return "";
   const noTitle = trimmed
     .replace(/\s+(?:"[^"]*"|'[^']*'|\([^)]*\))$/, "")
     .trim();
-  const unwrapped = noTitle.replace(/^<(.+)>$/, "$1").trim();
+  return noTitle.replace(/^<(.+)>$/, "$1").trim();
+}
+
+export function filterMediaSources(sources: Source[]): Source[] {
+  return sources.filter((s) => sourceMediaKind(s) !== null);
+}
+
+export function filterImageSources(sources: Source[]): Source[] {
+  return sources.filter((s) => sourceMediaKind(s) === "image");
+}
+
+function filterVideoSources(sources: Source[]): Source[] {
+  return sources.filter((s) => sourceMediaKind(s) === "video");
+}
+
+function matchUniqueBareFilenameSource(
+  candidates: Source[],
+  clean: string,
+  decoded: string,
+): Source | undefined {
+  const cleanBase = clean.split("/").pop() ?? "";
+  const decodedBase = decoded.split("/").pop() ?? "";
+  if (!cleanBase) return undefined;
+  const bareMatches = candidates.filter((s) => {
+    const normPath = normalizeMediaPath(s.path ?? "");
+    const srcTitle = (s.title ?? "").trim();
+    if (normPath.includes("/") || srcTitle.includes("/")) return false;
+    return (
+      (normPath !== "" &&
+        (normPath === cleanBase || normPath === decodedBase)) ||
+      (srcTitle !== "" && (srcTitle === cleanBase || srcTitle === decodedBase))
+    );
+  });
+  return bareMatches.length === 1 ? bareMatches[0] : undefined;
+}
+
+function matchFilteredSource(
+  raw: string,
+  candidates: Source[],
+): Source | undefined {
+  if (!raw || !candidates.length) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const unwrapped = unwrapMarkdownDestination(trimmed);
   if (!unwrapped) return undefined;
-  const clean = normalizeImagePath(stripFileScheme(unwrapped));
+  const clean = normalizeMediaPath(stripFileScheme(unwrapped));
   if (!clean) return undefined;
   const decoded = safeDecodeURIComponent(clean);
 
-  const imageSources = filterImageSources(sources);
-  if (!imageSources.length) return undefined;
-
   // Tier 1: exact source ID
-  for (let i = imageSources.length - 1; i >= 0; i--) {
-    const s = imageSources[i];
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const s = candidates[i];
     if (s.id === trimmed || s.id === unwrapped || s.id === clean) {
       return s;
     }
   }
 
   // Tier 2: exact normalized path
-  for (let i = imageSources.length - 1; i >= 0; i--) {
-    const s = imageSources[i];
-    const normPath = normalizeImagePath(s.path ?? "");
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const s = candidates[i];
+    const normPath = normalizeMediaPath(s.path ?? "");
     if (
       normPath &&
       (s.path === trimmed ||
@@ -353,8 +458,8 @@ export function matchImageSource(
 
   // Tier 3: relative path suffix match against absolute source path
   if (clean.includes("/")) {
-    const suffixMatches = imageSources.filter((s) => {
-      const normPath = normalizeImagePath(s.path ?? "");
+    const suffixMatches = candidates.filter((s) => {
+      const normPath = normalizeMediaPath(s.path ?? "");
       return (
         normPath !== "" &&
         (normPath.endsWith("/" + clean) || normPath.endsWith("/" + decoded))
@@ -363,16 +468,18 @@ export function matchImageSource(
     if (suffixMatches.length === 1) return suffixMatches[0];
     if (suffixMatches.length > 1) {
       const distinctPaths = new Set(
-        suffixMatches.map((s) => normalizeImagePath(s.path ?? "")),
+        suffixMatches.map((s) => normalizeMediaPath(s.path ?? "")),
       );
-      if (distinctPaths.size === 1) return suffixMatches[suffixMatches.length - 1];
+      if (distinctPaths.size === 1) {
+        return suffixMatches[suffixMatches.length - 1];
+      }
     }
   }
 
   // Tier 4: unique basename or exact title when ref has no slash
   if (!clean.includes("/")) {
-    const baseMatches = imageSources.filter((s) => {
-      const normPath = normalizeImagePath(s.path ?? "");
+    const baseMatches = candidates.filter((s) => {
+      const normPath = normalizeMediaPath(s.path ?? "");
       const srcBase = normPath ? (normPath.split("/").pop() ?? "") : "";
       const srcTitle = (s.title ?? "").trim();
       return (
@@ -384,24 +491,44 @@ export function matchImageSource(
     if (baseMatches.length === 1) return baseMatches[0];
   } else {
     // Tier 5: unique exact title containing `/`
-    const titleMatches = imageSources.filter((s) => {
+    const titleMatches = candidates.filter((s) => {
       const srcTitle = (s.title ?? "").trim();
       return (
         srcTitle !== "" && (srcTitle === trimmed || srcTitle === unwrapped)
       );
     });
     if (titleMatches.length === 1) return titleMatches[0];
+
+    const bareMatch = matchUniqueBareFilenameSource(candidates, clean, decoded);
+    if (bareMatch) return bareMatch;
   }
 
   return undefined;
 }
 
-export type InlineImageMatch = {
+export function matchMediaSource(
+  raw: string,
+  sources: Source[],
+): Source | undefined {
+  return matchFilteredSource(raw, filterMediaSources(sources));
+}
+
+export function matchImageSource(
+  raw: string,
+  sources: Source[],
+): Source | undefined {
+  return matchFilteredSource(raw, filterImageSources(sources));
+}
+
+export type InlineMediaMatch = {
   source: Source;
+  kind: MediaKind;
   label: string;
   start: number;
   end: number;
 };
+
+export type InlineImageMatch = InlineMediaMatch;
 
 const CN_EXPLICIT_FIG_RE = /(?:截图|图片|附图)\s*([1-9]\d*)(?![0-9.])/g;
 const CN_SHORT_FIG_RE =
@@ -409,49 +536,57 @@ const CN_SHORT_FIG_RE =
 const EN_FIG_RE =
   /(^|[^A-Za-z0-9_])(?:figure|fig\.|screenshot|image)\s*([1-9]\d*)(?![0-9.])/gi;
 
-/**
- * Finds matched image references inside a plain-text segment (outside code
- * blocks, inline code, links, and explicit markdown image syntax), sorted in
- * order of appearance. Shared by both `Markdown` and `collectMentionedImageIds`
- * so inline rendering and strip deduplication never diverge.
- */
-export function findPlainTextImageMatches(
+const CN_VIDEO_RE = /(?:视频|录屏|录像)\s*([1-9]\d*)(?![0-9.])/g;
+const EN_VIDEO_RE =
+  /(^|[^A-Za-z0-9_])(?:video|recording|screencast)\s*([1-9]\d*)(?![0-9.])/gi;
+
+export function findPlainTextMediaMatches(
   value: string,
   sources: Source[],
   numberedSources?: Source[],
-): InlineImageMatch[] {
+): InlineMediaMatch[] {
   if (!value || !sources.length) return [];
-  const imageSources = filterImageSources(sources);
-  if (!imageSources.length) return [];
+  const mediaSources = filterMediaSources(sources);
+  if (!mediaSources.length) return [];
 
-  const orderedNumbered = filterImageSources(numberedSources ?? sources);
-  const matches: InlineImageMatch[] = [];
+  const numberedPool = numberedSources ?? sources;
+  const orderedImages = filterImageSources(numberedPool);
+  const orderedVideos = filterVideoSources(numberedPool);
+  const matches: InlineMediaMatch[] = [];
   const occupied: Array<[number, number]> = [];
   const overlaps = (start: number, end: number) =>
     occupied.some(([s, e]) => start < e && end > s);
-  const record = (source: Source, label: string, start: number, end: number) => {
+  const record = (
+    source: Source,
+    kind: MediaKind,
+    label: string,
+    start: number,
+    end: number,
+  ) => {
     if (overlaps(start, end)) return;
     occupied.push([start, end]);
-    matches.push({ source, label, start, end });
+    matches.push({ source, kind, label, start, end });
   };
 
-  // 1. File / image path tokens (captures/result.png, standalone.png, file:///...)
   let offset = 0;
   for (const segment of splitTextFileRefs(value)) {
     const start = offset;
     const end = offset + segment.value.length;
     offset = end;
     if (segment.kind !== "file") continue;
-    if (!isImageMediaOrPath(segment.value)) continue;
-    const matched = matchImageSource(segment.value, imageSources);
+    if (!isPreviewableMediaOrPath(segment.value)) continue;
+    const matched = matchFilteredSource(segment.value, mediaSources);
     if (matched) {
-      record(matched, segment.value, start, end);
+      const kind =
+        sourceMediaKind(matched) ?? mediaKindOf(segment.value) ?? "image";
+      record(matched, kind, segment.value, start, end);
     }
   }
 
   // 2. Explicit source IDs in plain text (e.g. `src-preview-1` or UUIDs)
-  for (const s of imageSources) {
+  for (const s of mediaSources) {
     if (!s.id || s.id.length < 3) continue;
+    const kind = sourceMediaKind(s) ?? "image";
     const idRe = new RegExp(
       `(^|[^A-Za-z0-9_-])(${escapeRegExp(s.id)})(?![A-Za-z0-9_-])`,
       "g",
@@ -461,17 +596,23 @@ export function findPlainTextImageMatches(
       const token = m[2] ?? "";
       const start = (m.index ?? 0) + prefix.length;
       const end = start + token.length;
-      record(s, s.title || s.path || token, start, end);
+      record(s, kind, s.title || s.path || token, start, end);
     }
   }
 
   // 3. Numbered image references (图1, 截图 2, Figure 1, Screenshot 2)
-  if (orderedNumbered.length > 0) {
+  if (orderedImages.length > 0) {
     const recordNumbered = (numText: string, start: number, end: number) => {
       const idx = Number(numText) - 1;
-      if (idx < 0 || idx >= orderedNumbered.length) return;
-      const s = orderedNumbered[idx];
-      record(s, s.title || s.path || value.slice(start, end), start, end);
+      if (idx < 0 || idx >= orderedImages.length) return;
+      const s = orderedImages[idx];
+      record(
+        s,
+        "image",
+        s.title || s.path || value.slice(start, end),
+        start,
+        end,
+      );
     };
 
     for (const m of value.matchAll(CN_EXPLICIT_FIG_RE)) {
@@ -490,8 +631,45 @@ export function findPlainTextImageMatches(
     }
   }
 
+  if (orderedVideos.length > 0) {
+    const recordVideo = (numText: string, start: number, end: number) => {
+      const idx = Number(numText) - 1;
+      if (idx < 0 || idx >= orderedVideos.length) return;
+      const s = orderedVideos[idx];
+      record(
+        s,
+        "video",
+        s.title || s.path || value.slice(start, end),
+        start,
+        end,
+      );
+    };
+
+    for (const m of value.matchAll(CN_VIDEO_RE)) {
+      const start = m.index ?? 0;
+      recordVideo(m[1] ?? "", start, start + m[0].length);
+    }
+    for (const m of value.matchAll(EN_VIDEO_RE)) {
+      const prefix = m[1] ?? "";
+      const start = (m.index ?? 0) + prefix.length;
+      recordVideo(m[2] ?? "", start, (m.index ?? 0) + m[0].length);
+    }
+  }
+
   matches.sort((a, b) => a.start - b.start);
   return matches;
+}
+
+export function findPlainTextImageMatches(
+  value: string,
+  sources: Source[],
+  numberedSources?: Source[],
+): InlineImageMatch[] {
+  return findPlainTextMediaMatches(
+    value,
+    filterImageSources(sources),
+    numberedSources ? filterImageSources(numberedSources) : undefined,
+  );
 }
 
 /** Parses a balanced `[...]` bracket span starting at `openIdx`, returning the index of `]` or -1. */
@@ -569,50 +747,16 @@ function parseParenDestination(
   return null;
 }
 
-export type CollectMentionedImageOptions = {
-  /**
-   * Whether plain-text / inline-code / source-id / numbered mentions are
-   * auto-inlined by `Markdown`. Must match `Markdown`'s `enableImageInline`
-   * (i.e. `Boolean(onOpenImage)`) so hidden strip items are always rendered.
-   * Defaults to `true`.
-   */
-  includeAutoInline?: boolean;
-  /**
-   * Ordered step visual sources used to resolve 1-based numbered references
-   * like `图1` / `截图 2`. Defaults to image sources in `sources`.
-   */
-  numberedSources?: Source[];
-};
+type MarkdownMediaToken =
+  | { kind: "explicit-media"; alt: string; dest: string }
+  | { kind: "inline-code"; value: string }
+  | { kind: "plain-text"; value: string };
 
-/**
- * Scans a markdown text body and returns the set of image source IDs that
- * `Markdown` will render inline, so the visual-evidence strip can skip them
- * without ever dropping an image or rendering duplicates.
- *
- * Respects Markdown structure:
- *   - Fenced code blocks, indented code blocks, and link definitions are ignored
- *   - Markdown links `[label](dest)` do not auto-inline plain text or code
- *     (only explicit `![alt](src)` inside a link label is counted)
- *   - Standard `![alt](src)` images always count when matching `sources`
- *   - When `includeAutoInline` is true, inline code spans matching a source
- *     and plain-text paths / source IDs / numbered references count identically
- *     to `Markdown`'s remark plugin.
- */
-export function collectMentionedImageIds(
-  text: string,
-  sources: Source[],
-  options?: CollectMentionedImageOptions,
-): Set<string> {
-  const mentioned = new Set<string>();
-  if (!text || !sources.length) return mentioned;
+function scanMarkdownMediaTokens(text: string): MarkdownMediaToken[] {
+  const tokens: MarkdownMediaToken[] = [];
+  if (!text) return tokens;
 
-  const imageSources = filterImageSources(sources);
-  if (!imageSources.length) return mentioned;
-
-  const includeAutoInline = options?.includeAutoInline ?? true;
-  const numberedSources = options?.numberedSources ?? imageSources;
-
-  const scanExplicitImagesOnly = (fragment: string) => {
+  const scanExplicitMediaOnly = (fragment: string) => {
     let idx = 0;
     while (idx < fragment.length) {
       if (fragment[idx] === "\\" && idx + 1 < fragment.length) {
@@ -631,8 +775,11 @@ export function collectMentionedImageIds(
         if (closeBracket >= 0 && fragment[closeBracket + 1] === "(") {
           const parsed = parseParenDestination(fragment, closeBracket + 1);
           if (parsed) {
-            const matched = matchImageSource(parsed.dest, imageSources);
-            if (matched) mentioned.add(matched.id);
+            tokens.push({
+              kind: "explicit-media",
+              alt: fragment.slice(idx + 2, closeBracket),
+              dest: parsed.dest,
+            });
             idx = parsed.end;
             continue;
           }
@@ -645,15 +792,7 @@ export function collectMentionedImageIds(
   let plainBuf = "";
   const flushPlain = () => {
     if (!plainBuf) return;
-    if (includeAutoInline) {
-      for (const m of findPlainTextImageMatches(
-        plainBuf,
-        imageSources,
-        numberedSources,
-      )) {
-        mentioned.add(m.source.id);
-      }
-    }
+    tokens.push({ kind: "plain-text", value: plainBuf });
     plainBuf = "";
   };
 
@@ -664,8 +803,8 @@ export function collectMentionedImageIds(
 
   while (i < text.length) {
     if (atLineStart) {
-      // 1. Fenced code block: ``` or ~~~ (up to 3 leading spaces)
       const rest = text.slice(i);
+      // 1. Fenced code block: ``` or ~~~ (up to 3 leading spaces)
       const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(rest);
       if (fenceMatch) {
         flushPlain();
@@ -765,10 +904,7 @@ export function collectMentionedImageIds(
           rawCode.trim().length > 0
             ? rawCode.slice(1, -1)
             : rawCode;
-        if (includeAutoInline && codeValue.trim()) {
-          const matched = matchImageSource(codeValue.trim(), imageSources);
-          if (matched) mentioned.add(matched.id);
-        }
+        tokens.push({ kind: "inline-code", value: codeValue });
         i = close + ticks;
         continue;
       }
@@ -777,15 +913,17 @@ export function collectMentionedImageIds(
       continue;
     }
 
-    // Explicit Markdown image: ![alt](dest)
     if (ch === "!" && text[i + 1] === "[") {
       const closeBracket = findClosingBracket(text, i + 1);
       if (closeBracket >= 0 && text[closeBracket + 1] === "(") {
         const parsed = parseParenDestination(text, closeBracket + 1);
         if (parsed) {
           flushPlain();
-          const matched = matchImageSource(parsed.dest, imageSources);
-          if (matched) mentioned.add(matched.id);
+          tokens.push({
+            kind: "explicit-media",
+            alt: text.slice(i + 2, closeBracket),
+            dest: parsed.dest,
+          });
           i = parsed.end;
           continue;
         }
@@ -801,8 +939,7 @@ export function collectMentionedImageIds(
           const parsed = parseParenDestination(text, closeBracket + 1);
           if (parsed) {
             flushPlain();
-            const label = text.slice(i + 1, closeBracket);
-            scanExplicitImagesOnly(label);
+            scanExplicitMediaOnly(text.slice(i + 1, closeBracket));
             i = parsed.end;
             continue;
           }
@@ -810,8 +947,7 @@ export function collectMentionedImageIds(
           const closeRef = findClosingBracket(text, closeBracket + 1);
           if (closeRef >= 0) {
             flushPlain();
-            const label = text.slice(i + 1, closeBracket);
-            scanExplicitImagesOnly(label);
+            scanExplicitMediaOnly(text.slice(i + 1, closeBracket));
             i = closeRef + 1;
             continue;
           }
@@ -821,7 +957,9 @@ export function collectMentionedImageIds(
 
     // Autolink <https://...> or <mailto:...>
     if (ch === "<") {
-      const autoMatch = /^<(?:https?:\/\/|mailto:)[^>\s]+>/i.exec(text.slice(i));
+      const autoMatch = /^<(?:https?:\/\/|mailto:)[^>\s]+>/i.exec(
+        text.slice(i),
+      );
       if (autoMatch) {
         flushPlain();
         i += autoMatch[0].length;
@@ -834,23 +972,108 @@ export function collectMentionedImageIds(
   }
 
   flushPlain();
+  return tokens;
+}
+
+export function autoInlineMediaEnabled(
+  onOpenMedia: ((preview: MediaPreview) => void) | undefined,
+): boolean {
+  return Boolean(onOpenMedia);
+}
+
+export type CollectMentionedMediaOptions = {
+  includeAutoInline?: boolean;
+  numberedSources?: Source[];
+};
+
+export type CollectMentionedImageOptions = CollectMentionedMediaOptions;
+
+export function collectMentionedMediaIds(
+  text: string,
+  sources: Source[],
+  options?: CollectMentionedMediaOptions,
+): Set<string> {
+  const mentioned = new Set<string>();
+  if (!text || !sources.length) return mentioned;
+
+  const mediaSources = filterMediaSources(sources);
+  if (!mediaSources.length) return mentioned;
+
+  const includeAutoInline = options?.includeAutoInline ?? true;
+  const numberedSources = options?.numberedSources ?? mediaSources;
+
+  for (const token of scanMarkdownMediaTokens(text)) {
+    switch (token.kind) {
+      case "explicit-media": {
+        const matched = matchFilteredSource(token.dest, mediaSources);
+        if (matched) mentioned.add(matched.id);
+        break;
+      }
+      case "inline-code": {
+        if (!includeAutoInline) break;
+        const trimmed = token.value.trim();
+        if (!trimmed) break;
+        const matched = matchFilteredSource(trimmed, mediaSources);
+        if (matched) mentioned.add(matched.id);
+        break;
+      }
+      case "plain-text": {
+        if (!includeAutoInline) break;
+        for (const m of findPlainTextMediaMatches(
+          token.value,
+          mediaSources,
+          numberedSources,
+        )) {
+          mentioned.add(m.source.id);
+        }
+        break;
+      }
+      default: {
+        const _exhaustive: never = token;
+        return _exhaustive;
+      }
+    }
+  }
+
   return mentioned;
 }
 
-/**
- * Resolves a Markdown image `src` into a fetchable authenticated URL inside the
- * thread UI, returning `undefined` when unsafe or empty.
- *
- * Uses `matchImageSource` so that relative-text vs absolute-path and basename
- * lookups are handled consistently with `collectMentionedImageIds`.
- */
-export function resolveMarkdownImageSrc(
+export function collectMentionedImageIds(
+  text: string,
+  sources: Source[],
+  options?: CollectMentionedImageOptions,
+): Set<string> {
+  return collectMentionedMediaIds(
+    text,
+    filterImageSources(sources),
+    options
+      ? {
+          ...options,
+          numberedSources: options.numberedSources
+            ? filterImageSources(options.numberedSources)
+            : undefined,
+        }
+      : undefined,
+  );
+}
+
+export type ResolvedMarkdownMedia = {
+  kind: MediaKind;
+  src: string;
+  downloadUrl: string;
+  matchedSource?: Source;
+  cleanPath?: string;
+  mimeType?: string;
+};
+
+export function resolveMarkdownMediaSrc(
   rawSrc?: string,
   threadID?: string,
   sources?: Source[],
-): { src: string; matchedSource?: Source; cleanPath?: string } | undefined {
+  mediaUrls?: ReadonlyMap<string, MediaURLOverride>,
+): ResolvedMarkdownMedia | undefined {
   if (!rawSrc) return undefined;
-  const trimmed = rawSrc.trim();
+  const trimmed = unwrapMarkdownDestination(rawSrc);
   if (!trimmed) return undefined;
   if (/^(?:javascript|vbscript):/i.test(trimmed)) return undefined;
   if (
@@ -859,22 +1082,36 @@ export function resolveMarkdownImageSrc(
     trimmed.startsWith("blob:") ||
     SAFE_DATA_IMAGE_RE.test(trimmed)
   ) {
-    return { src: trimmed };
+    return {
+      kind: mediaKindOf(trimmed) ?? "image",
+      src: trimmed,
+      downloadUrl: trimmed,
+    };
   }
   if (sources?.length) {
-    const matched = matchImageSource(trimmed, sources);
+    const matched = matchMediaSource(trimmed, sources);
     if (matched) {
+      const override = mediaUrls?.get(matched.id);
+      const fallbackUrl = sourceOriginalMediaURL(matched.id);
+      const kind = sourceMediaKind(matched) ?? mediaKindOf(trimmed) ?? "image";
       return {
-        src: sourceOriginalImageURL(matched.id),
+        kind,
+        src: override?.src ?? fallbackUrl,
+        downloadUrl: override?.downloadUrl ?? fallbackUrl,
         matchedSource: matched,
-        cleanPath: matched.path || stripFileScheme(trimmed).replace(/^\.\//, ""),
+        cleanPath:
+          matched.path || stripFileScheme(trimmed).replace(/^\.\//, ""),
+        mimeType: matched.media_type || undefined,
       };
     }
   }
   if (threadID) {
     const cleanPath = stripFileScheme(trimmed);
+    const url = threadFileRawURL(threadID, cleanPath);
     return {
-      src: threadFileRawURL(threadID, cleanPath),
+      kind: mediaKindOf(cleanPath) ?? "image",
+      src: url,
+      downloadUrl: url,
       cleanPath,
     };
   }

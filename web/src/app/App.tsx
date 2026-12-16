@@ -95,6 +95,7 @@ import {
   withRunWarnings,
 } from "./merge";
 import { AppModals, type ModalState } from "./AppModals";
+import type { MediaPreview } from "../lib/fileRefs";
 import {
   submitPermissionDecision,
   usePermissionRequests,
@@ -294,6 +295,13 @@ function WorkspaceApp({
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState<ModalState | null>(null);
+  const [lightbox, setLightbox] = useState<MediaPreview | null>(null);
+  const openMedia = useCallback((preview: MediaPreview) => {
+    setLightbox(preview);
+  }, []);
+  const closeLightbox = useCallback(() => {
+    setLightbox(null);
+  }, []);
   const [drafts, setDrafts] = useState<Record<string, string>>(() => {
     try {
       const stored = sessionStorage.getItem("cocogem-drafts");
@@ -331,6 +339,7 @@ function WorkspaceApp({
     if (taskID || (!threadID && projectView !== "home")) {
       setNavOpen(false);
       setPanelOpen(false);
+      setLightbox(null);
     }
   }, [taskID, threadID, projectView]);
   const activeCandidates = !taskID && threadID ? candidates : [];
@@ -565,6 +574,7 @@ function WorkspaceApp({
       }
       setNavOpen(false);
       setPanelOpen(false);
+      setLightbox(null);
       setPendingRequest(pendingSubmission.current.has(th));
       setSteeringReceipt("");
       setPlanOnly(false);
@@ -1641,6 +1651,7 @@ function WorkspaceApp({
                   onRefreshThread={refreshTimeline}
                   onNavigateTask={navigateTask}
                   onSetModal={setModal}
+                  onOpenMedia={openMedia}
                   onOpenArtifact={openArtifact}
                   onOpenSource={openSource}
                   onRetry={retry}
@@ -1692,14 +1703,7 @@ function WorkspaceApp({
                     initialTab: ref.tab,
                   })
                 }
-                onOpenImage={(preview) =>
-                  setModal({
-                    kind: "image-lightbox",
-                    src: preview.src,
-                    title: preview.title,
-                    downloadUrl: preview.downloadUrl,
-                  })
-                }
+                onOpenMedia={openMedia}
                 onAnswered={async () => {
                   await Promise.all([
                     refreshThread(threadID),
@@ -1747,14 +1751,7 @@ function WorkspaceApp({
                 initialTab: ref.tab,
               })
             }
-            onOpenImage={(preview) =>
-              setModal({
-                kind: "image-lightbox",
-                src: preview.src,
-                title: preview.title,
-                downloadUrl: preview.downloadUrl,
-              })
-            }
+            onOpenMedia={openMedia}
             artifacts={panelArtifacts}
             onArtifact={openArtifact}
             candidates={activeCandidates}
@@ -1898,6 +1895,9 @@ function WorkspaceApp({
         saveFeedback={saveFeedback}
         appearance={appearance}
         onAppearance={changeAppearance}
+        lightbox={lightbox}
+        closeLightbox={closeLightbox}
+        onOpenMedia={openMedia}
       />
     </div>
   );

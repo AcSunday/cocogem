@@ -78,14 +78,17 @@ test("opens files at exact lines and diffs, renders visual evidence thumbnails &
     .toBe(true);
   await expect(page.getByTestId("visual-evidence-strip")).toHaveCount(0);
 
-  // Clicking the inline thumbnail opens the full-size ImageLightboxModal.
   await inlineImg.locator("..").click();
-  const lightbox = page.getByTestId("image-lightbox-modal");
+  const lightbox = page.getByTestId("media-lightbox");
   await expect(lightbox).toBeVisible();
-  const zoomBtn = lightbox.locator("button[aria-pressed]");
-  await expect(zoomBtn).toHaveAttribute("aria-pressed", "false");
-  await zoomBtn.click();
-  await expect(zoomBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(lightbox.locator("h2")).toHaveCount(0);
+  const lightboxImg = lightbox.locator("img");
+  await expect(lightboxImg).toBeVisible();
+  await lightboxImg.click();
+  await expect(lightbox).toHaveCount(0);
+
+  await inlineImg.locator("..").click();
+  await expect(lightbox).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(lightbox).toHaveCount(0);
 
@@ -130,4 +133,127 @@ test("opens files at exact lines and diffs, renders visual evidence thumbnails &
   await expect(
     page.getByText("PLAN_ONLY_VERIFIED: 只读模式已限制命令与写入").last(),
   ).toBeVisible({ timeout: 30000 });
+});
+
+test("keeps outer deliverable rows compact and renders inline image and video deliverables inside artifact reader with unified top-layer lightbox", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const status = await (await page.request.get(`${baseURL}/auth/status`)).json();
+  const auth = await (
+    await page.request.post(
+      `${baseURL}${status.initialized ? "/auth/login" : "/auth/setup"}`,
+      { data: { password: "p0-file-image-password" } },
+    )
+  ).json();
+  const headers = { "X-CSRF-Token": auth.csrf_token };
+
+  const settings = await (await page.request.get(`${baseURL}/api/v1/settings`)).json();
+  await page.request.patch(`${baseURL}/api/v1/settings`, {
+    headers: { ...headers, "If-Match": String(settings.revision) },
+    data: { execution_mode: "full_access" },
+  });
+
+  const ws = await (
+    await page.request.post(`${baseURL}/api/v1/workspaces`, {
+      headers,
+      data: { name: "媒体产物验收空间" },
+    })
+  ).json();
+  const { items: members } = await (
+    await page.request.get(`${baseURL}/api/v1/workspaces/${ws.id}/agents`)
+  ).json();
+  const member = members[0];
+  const th = await (
+    await page.request.post(`${baseURL}/api/v1/workspaces/${ws.id}/threads`, {
+      headers,
+      data: {
+        title: "图文视频产物验收",
+        agent_ids: [member.id],
+        coordinator_id: member.id,
+      },
+    })
+  ).json();
+
+  await page.goto(`${baseURL}/w/${ws.id}/t/${th.id}`);
+  await page.locator("#composer-input").fill("媒体产物浏览器验收：交付截图与录屏验收证据。");
+  await page.getByRole("button", { name: "发送", exact: true }).click();
+  await expect(page.getByText("已交付截图、录屏与验收说明。").last()).toBeVisible({
+    timeout: 30000,
+  });
+
+  await expect(page.getByTestId("visual-evidence-strip")).toHaveCount(0);
+  const artifactStrip = page.getByLabel("第 1 次协作产物");
+  const artifactCard = artifactStrip.getByRole("button", { name: /UI 媒体验收报告/ });
+  await expect(artifactCard).toBeVisible();
+  await expect(artifactStrip.locator("img")).toHaveCount(0);
+  await expect(artifactStrip.locator("video")).toHaveCount(0);
+  await expect(artifactCard).not.toContainText("home.png");
+  await expect(artifactCard).not.toContainText("demo.mp4");
+  await expect(artifactCard).not.toContainText("extra.png");
+  await expect(artifactCard).not.toContainText("notes.txt");
+
+  const { items: tasks } = await (
+    await page.request.get(`${baseURL}/api/v1/workspaces/${ws.id}/tasks`)
+  ).json();
+  const promoted = tasks.find((item: { task: { thread_id: string } }) => item.task.thread_id === th.id);
+  expect(promoted?.task?.id).toBeTruthy();
+
+  await page.goto(`${baseURL}/w/${ws.id}/tasks/${promoted.task.id}`);
+
+  const deliverables = page.getByRole("region", { name: "成果" });
+  const reportBtn = deliverables.getByRole("button", { name: /UI 媒体验收报告/ });
+  await expect(reportBtn).toBeVisible({ timeout: 15000 });
+  await expect(deliverables.locator("img")).toHaveCount(0);
+  await expect(deliverables.locator("video")).toHaveCount(0);
+  await expect(deliverables.locator("ul")).toHaveCount(0);
+  await expect(deliverables.getByText("home.png")).toHaveCount(0);
+  await expect(deliverables.getByText("demo.mp4")).toHaveCount(0);
+  await expect(deliverables.getByText("extra.png")).toHaveCount(0);
+  await expect(deliverables.getByText("notes.txt")).toHaveCount(0);
+
+  await reportBtn.click();
+  const reader = page.getByTestId("artifact-detail");
+  await expect(reader).toBeVisible();
+  await expect
+    .poll(async () =>
+      reader.evaluate((el) => {
+        const imgs = [...el.querySelectorAll("img")];
+        const vids = [...el.querySelectorAll("video")];
+        return (
+          imgs.length === 2 &&
+          imgs.every((i) => i.complete && i.naturalWidth > 0) &&
+          vids.length === 1 &&
+          vids.every((v) => v.readyState >= 1 && v.videoWidth > 0)
+        );
+      }),
+    )
+    .toBe(true);
+  await expect(reader.getByRole("link", { name: /下载 notes\.txt/ })).toBeVisible();
+  await expect(reader.getByRole("link", { name: /下载 home\.png/ })).toHaveCount(0);
+  await expect(reader.getByRole("link", { name: /下载 demo\.mp4/ })).toHaveCount(0);
+  await expect(reader.getByTestId("artifact-media-gallery").locator("img")).toHaveCount(1);
+
+  await reader.locator("img").first().click();
+  const lightbox = page.getByTestId("media-lightbox");
+  await expect(lightbox).toBeVisible();
+  await expect(lightbox.locator("h2")).toHaveCount(0);
+  await expect(page.locator("dialog[open]")).toHaveCount(2);
+  await lightbox.locator("img").click();
+  await expect(lightbox).toHaveCount(0);
+  await expect(reader).toBeVisible();
+
+  await reader.getByRole("button", { name: /放大播放视频|Expand video/ }).first().click();
+  await expect(lightbox).toBeVisible();
+  const lbVideo = lightbox.locator("video");
+  await expect
+    .poll(async () =>
+      lbVideo.evaluate((v: HTMLVideoElement) => v.readyState >= 1 && v.videoWidth > 0),
+    )
+    .toBe(true);
+  await lbVideo.click({ position: { x: 12, y: 12 } });
+  await expect(lightbox).toBeVisible();
+  await page.mouse.click(16, 300);
+  await expect(lightbox).toHaveCount(0);
+  await expect(reader).toBeVisible();
 });

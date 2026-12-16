@@ -25,9 +25,9 @@ import {
   type ToolActivity,
 } from "../../lib/toolActivity";
 import {
-  filterImageSources,
+  filterMediaSources,
   type FileRef,
-  type ImagePreview,
+  type MediaPreview,
 } from "../../lib/fileRefs";
 import { t, useLanguage } from "../../lib/i18n";
 import { GOD_PERSPECTIVE, type Perspective } from "../../lib/visibility";
@@ -80,7 +80,7 @@ function MissingFinalResults({
   artifacts,
   messages,
   onOpenFile,
-  onOpenImage,
+  onOpenMedia,
   onOpenSource,
   onOpenArtifact,
 }: {
@@ -93,7 +93,7 @@ function MissingFinalResults({
   artifacts?: Artifact[];
   messages?: Message[];
   onOpenFile?: (ref: FileRef) => void;
-  onOpenImage?: (preview: ImagePreview) => void;
+  onOpenMedia?: (preview: MediaPreview) => void;
   onOpenSource?: (id: string) => void;
   onOpenArtifact?: (artifact: Artifact) => void;
 }) {
@@ -270,7 +270,7 @@ function MissingFinalResults({
                 messages={messages}
                 steps={steps}
                 onOpenFile={onOpenFile}
-                onOpenImage={onOpenImage}
+                onOpenMedia={onOpenMedia}
                 onOpenSource={onOpenSource}
                 onOpenArtifact={onOpenArtifact}
               />
@@ -398,7 +398,7 @@ export function RunSegment({
   onSource,
   onArtifact,
   onOpenFile,
-  onOpenImage,
+  onOpenMedia,
   onAdjustTaskBudget,
   onOpenCollaborationSettings,
 }: {
@@ -426,7 +426,7 @@ export function RunSegment({
   onSource?: (id: string) => void;
   onArtifact?: (artifact: Artifact) => void;
   onOpenFile?: (ref: FileRef) => void;
-  onOpenImage?: (preview: ImagePreview) => void;
+  onOpenMedia?: (preview: MediaPreview) => void;
   onAdjustTaskBudget?: (
     taskID: string,
     highlight?: "rework_rounds" | "max_handoffs",
@@ -733,7 +733,15 @@ export function RunSegment({
           .filter((step) => step.status === "running")
           .map((step) => step.id),
   );
-  const images = filterImageSources(sources);
+  const artifactFileSourceIDs = new Set(
+    finalArtifacts.flatMap((artifact) =>
+      (artifact.files ?? []).map((file) => file.source_id),
+    ),
+  );
+  const mediaSources = filterMediaSources(sources).filter(
+    (src) =>
+      !(src.kind === "file_output" && artifactFileSourceIDs.has(src.id)),
+  );
   const card = (message: Message, final = false) => {
     const failure = retryFor(message);
     const author = runsByID.get(message.run_id)?.agents?.find(
@@ -765,7 +773,7 @@ export function RunSegment({
         showNarration={showNarration}
         sources={sources}
         onOpenFile={onOpenFile}
-        onOpenImage={onOpenImage}
+        onOpenMedia={onOpenMedia}
         onHistory={(item: ToolActivity) =>
           setHistory({
             runID: item.runID,
@@ -774,7 +782,7 @@ export function RunSegment({
         }
       />
     ) : undefined;
-    const stepVisualSources = images.filter((src) => {
+    const stepVisualSources = mediaSources.filter((src) => {
       if (src.capture_step_id && message.step_id) {
         return src.capture_step_id === message.step_id;
       }
@@ -795,7 +803,7 @@ export function RunSegment({
         messages={messages}
         steps={allSteps}
         onOpenFile={onOpenFile}
-        onOpenImage={onOpenImage}
+        onOpenMedia={onOpenMedia}
         onOpenSource={onSource}
         onOpenArtifact={onArtifact}
         final={final}
@@ -863,7 +871,7 @@ export function RunSegment({
             activeStepIDs={activeStepIDs}
             sources={sources}
             onOpenFile={onOpenFile}
-            onOpenImage={onOpenImage}
+            onOpenMedia={onOpenMedia}
             onHistory={(activity) =>
               setHistory({
                 runID: activity.runID,
@@ -1057,7 +1065,7 @@ export function RunSegment({
           artifacts={artifacts}
           messages={messages}
           onOpenFile={onOpenFile}
-          onOpenImage={onOpenImage}
+          onOpenMedia={onOpenMedia}
           onOpenSource={onSource}
           onOpenArtifact={onArtifact}
         />

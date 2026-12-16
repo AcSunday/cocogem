@@ -139,6 +139,8 @@ const paths = {
     </>
   ),
   open: <path d="m7 17 10-10M7 7h10v10" />,
+  expand: <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />,
+  play: <polygon points="7 5 19 12 7 19 7 5" fill="currentColor" stroke="none" />,
   eye: (
     <>
       <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />

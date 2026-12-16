@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { threadFile, type ThreadFileView } from "../../api/client";
-import type { ImagePreview } from "../../lib/fileRefs";
+import type { MediaPreview } from "../../lib/fileRefs";
 import { t } from "../../lib/i18n";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import panels from "../../styles/panels.module.css";
+import { InlineVideoCard } from "../../components/ui/InlineMedia";
 import { Modal } from "../../components/ui/Modal";
 
 const cx = scoped(base, controls, panels);
@@ -16,7 +17,7 @@ export type FileViewerModalProps = {
   startLine?: number;
   endLine?: number;
   initialTab?: "file" | "diff";
-  onOpenImage?: (preview: ImagePreview) => void;
+  onOpenMedia?: (preview: MediaPreview) => void;
   close: () => void;
 };
 
@@ -59,7 +60,7 @@ export function FileViewerModal({
   startLine,
   endLine,
   initialTab = "file",
-  onOpenImage,
+  onOpenMedia,
   close,
 }: FileViewerModalProps) {
   const [view, setView] = useState<ThreadFileView | null>(null);
@@ -227,27 +228,51 @@ export function FileViewerModal({
               )}
             </div>
 
-            {view.kind === "image" && view.raw_url && tab !== "diff" && (
-              <div className={cx("file-viewer-image-wrap")}>
-                <button
-                  type="button"
-                  className={cx("file-viewer-image-button")}
-                  onClick={() =>
-                    onOpenImage?.({
-                      src: view.raw_url!,
-                      title: view.display_path || view.path,
-                      downloadUrl: view.raw_url,
-                      sourceId: view.source_id,
-                      path: view.path,
-                    })
-                  }
-                >
-                  <img
-                    src={view.raw_url}
-                    alt={view.display_path || view.path}
-                    className={cx("file-viewer-image")}
-                  />
-                </button>
+            {view.kind === "image" && view.raw_url && tab !== "diff" && (() => {
+              const rawUrl = view.raw_url;
+              return (
+                <div className={cx("file-viewer-image-wrap")}>
+                  <button
+                    type="button"
+                    className={cx("file-viewer-image-button")}
+                    onClick={() =>
+                      onOpenMedia?.({
+                        kind: "image",
+                        src: rawUrl,
+                        title: view.display_path || view.path,
+                        downloadUrl: rawUrl,
+                        mimeType: view.media_type || undefined,
+                        sourceId: view.source_id,
+                        path: view.path,
+                      })
+                    }
+                  >
+                    <img
+                      src={rawUrl}
+                      alt={view.display_path || view.path}
+                      className={cx("file-viewer-image")}
+                    />
+                  </button>
+                </div>
+              );
+            })()}
+
+            {view.kind === "video" && view.raw_url && tab !== "diff" && (
+              <div className={cx("file-viewer-video-wrap")}>
+                <InlineVideoCard
+                  item={{
+                    id: view.source_id || view.raw_url,
+                    kind: "video",
+                    src: view.raw_url,
+                    title: view.display_path || view.path,
+                    downloadUrl: view.raw_url,
+                    mimeType: view.media_type || undefined,
+                    sourceId: view.source_id,
+                    path: view.path,
+                  }}
+                  variant="inline"
+                  onOpenMedia={onOpenMedia}
+                />
               </div>
             )}
 

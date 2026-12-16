@@ -1,5 +1,20 @@
-import { useState } from "react";
-import type { Artifact, Message, Source, Step } from "../../api/client";
+import { useEffect, useMemo, useState } from "react";
+import {
+  artifactFileURL,
+  getSource,
+  sourceOriginalMediaURL,
+  type Artifact,
+  type Message,
+  type Source,
+  type Step,
+} from "../../api/client";
+import { buildArtifactMediaContext } from "../../lib/artifactMedia";
+import {
+  autoInlineMediaEnabled,
+  sourceMediaKind,
+  type FileRef,
+  type MediaPreview,
+} from "../../lib/fileRefs";
 import { t, useLanguage } from "../../lib/i18n";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
@@ -13,6 +28,7 @@ import {
   severityLabel,
 } from "../../lib/presentation";
 import { Icon } from "../../components/ui/Icon";
+import { MediaEvidenceStrip } from "../../components/ui/InlineMedia";
 import { DataChart } from "./DataChart";
 import { Markdown, type MentionMember } from "../../components/ui/Markdown";
 import { Modal } from "../../components/ui/Modal";
@@ -32,6 +48,8 @@ export function ArtifactReader({
   onReference,
   onSource,
   onArtifact,
+  onOpenMedia,
+  onOpenFile,
   onError,
 }: {
   artifact: Artifact;
@@ -45,18 +63,100 @@ export function ArtifactReader({
   onReference: () => void;
   onSource: (id: string) => void;
   onArtifact?: (artifact: Artifact) => void;
+  onOpenMedia?: (preview: MediaPreview) => void;
+  onOpenFile?: (ref: FileRef) => void;
   onError: (error: unknown) => void;
 }) {
   useLanguage();
   const [copied, setCopied] = useState(false);
+  const artifactKey = `${artifact.id}:${artifact.version}`;
+  const [fetchedSources, setFetchedSources] = useState<{
+    key: string;
+    items: Source[];
+  }>({ key: "", items: [] });
+
+  useEffect(() => {
+    const knownIDs = new Set<string>([
+      ...sources.map((s) => s.id),
+      ...(artifact.files ?? []).map((f) => f.source_id),
+    ]);
+    const missingIDs = [
+      ...new Set([
+        ...(artifact.source_ids ?? []),
+        ...(artifact.findings ?? []).flatMap((f) => f.source_ids ?? []),
+      ]),
+    ].filter((id) => id && !knownIDs.has(id));
+    if (!missingIDs.length) return;
+    let canceled = false;
+    void Promise.all(
+      missingIDs.map((id) => getSource(id).catch(() => null)),
+    ).then((loaded) => {
+      if (canceled) return;
+      const valid = loaded.filter((item): item is Source => item !== null);
+      setFetchedSources({ key: artifactKey, items: valid });
+    });
+    return () => {
+      canceled = true;
+    };
+  }, [
+    artifactKey,
+    artifact.source_ids,
+    artifact.findings,
+    artifact.files,
+    sources,
+  ]);
+
+  const mergedSources = useMemo(() => {
+    const loaded =
+      fetchedSources.key === artifactKey ? fetchedSources.items : [];
+    if (!loaded.length) return sources;
+    const seen = new Set(sources.map((s) => s.id));
+    return [...sources, ...loaded.filter((s) => !seen.has(s.id))];
+  }, [sources, fetchedSources, artifactKey]);
+
+  const mediaContext = useMemo(
+    () =>
+      buildArtifactMediaContext(artifact, mergedSources, {
+        includeAutoInline: autoInlineMediaEnabled(onOpenMedia),
+      }),
+    [artifact, mergedSources, onOpenMedia],
+  );
+
   const knownArtifacts = artifacts?.length ? artifacts : [artifact];
+  const findSource = (id: string) =>
+    mediaContext.mediaSources.find((source) => source.id === id);
   const title = (id: string) =>
-    sources.find((source) => source.id === id)?.title ?? id.slice(0, 8);
+    findSource(id)?.title ??
+    artifact.files?.find((file) => file.source_id === id)?.name ??
+    id.slice(0, 8);
+  const openSourceOrMedia = (id: string) => {
+    const src = findSource(id);
+    const kind = src ? sourceMediaKind(src) : null;
+    if (src && kind && onOpenMedia) {
+      const override = mediaContext.mediaUrls.get(src.id);
+      const url = override?.src ?? sourceOriginalMediaURL(src.id);
+      onOpenMedia({
+        kind,
+        src: url,
+        title: src.title || src.path || id.slice(0, 8),
+        downloadUrl: override?.downloadUrl ?? url,
+        mimeType: src.media_type || undefined,
+        sourceId: src.id,
+        path: src.path || undefined,
+      });
+      return;
+    }
+    onSource(id);
+  };
   const sourceButtons = (ids: string[] | null | undefined) =>
     (ids ?? []).length > 0 && (
       <div className={cx("source-links")}>
         {(ids ?? []).map((id) => (
-          <button key={id} className={cx("small")} onClick={() => onSource(id)}>
+          <button
+            key={id}
+            className={cx("small")}
+            onClick={() => openSourceOrMedia(id)}
+          >
             <Icon name="file" size={14} />
             {t(`打开来源：${title(id)}`, `Open source: ${title(id)}`)}
           </button>
@@ -116,18 +216,22 @@ export function ArtifactReader({
             {t("下载 Markdown", "Download Markdown")}
           </a>
         </div>
-        {!!artifact.files?.length && (
+        {mediaContext.downloadFiles.length > 0 && (
           <section
             className={cx("reader-section")}
             aria-label={t("交付文件", "Delivered files")}
           >
             <h3>{t("交付文件", "Delivered files")}</h3>
             <div className={cx("artifact-actions")}>
-              {artifact.files.map((file) => (
+              {mediaContext.downloadFiles.map((file) => (
                 <a
                   key={file.source_id}
                   className={cx("button")}
-                  href={`/api/v1/artifacts/${artifact.id}/versions/${artifact.version}/files/${file.source_id}`}
+                  href={artifactFileURL(
+                    artifact.id,
+                    artifact.version,
+                    file.source_id,
+                  )}
                   download={file.name}
                 >
                   <Icon name="download" size={14} />
@@ -147,13 +251,32 @@ export function ArtifactReader({
             text={artifact.body}
             members={members}
             threadID={artifact.thread_id}
-            sources={sources}
+            sources={mediaContext.mediaSources}
+            visualSources={mediaContext.visualSources}
+            mediaUrls={mediaContext.mediaUrls}
             artifacts={knownArtifacts}
             messages={messages}
             steps={steps}
+            onOpenFile={onOpenFile}
+            onOpenMedia={onOpenMedia}
             onOpenSource={onSource}
             onOpenArtifact={onArtifact}
           />
+        )}
+        {mediaContext.unmentionedMedia.length > 0 && (
+          <section
+            className={cx("reader-section")}
+            aria-label={t("验收媒体预览", "Media deliverables")}
+          >
+            <h3>{t("验收媒体", "Media deliverables")}</h3>
+            <MediaEvidenceStrip
+              items={mediaContext.unmentionedMedia}
+              showCaption
+              onOpenMedia={onOpenMedia}
+              testId="artifact-media-gallery"
+              ariaLabel={t("验收媒体预览", "Media deliverables")}
+            />
+          </section>
         )}
         {(artifact.findings ?? []).length > 0 && (
           <section className={cx("reader-section")}>
@@ -176,10 +299,14 @@ export function ArtifactReader({
                   text={finding.detail}
                   members={members}
                   threadID={artifact.thread_id}
-                  sources={sources}
+                  sources={mediaContext.mediaSources}
+                  visualSources={mediaContext.visualSources}
+                  mediaUrls={mediaContext.mediaUrls}
                   artifacts={knownArtifacts}
                   messages={messages}
                   steps={steps}
+                  onOpenFile={onOpenFile}
+                  onOpenMedia={onOpenMedia}
                   onOpenSource={onSource}
                   onOpenArtifact={onArtifact}
                 />

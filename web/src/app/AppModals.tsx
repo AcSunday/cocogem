@@ -12,8 +12,8 @@ import type {
 } from "../api/client";
 import { ArtifactReader } from "../features/conversation/ArtifactReader";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { MediaLightbox } from "../components/ui/MediaLightbox";
 import { FileViewerModal } from "../features/conversation/FileViewerModal";
-import { ImageLightboxModal } from "../features/conversation/ImageLightboxModal";
 import {
   SettingsDialog,
   SnapshotDialog,
@@ -39,6 +39,7 @@ import type {
   ExecutionMode,
   PatchSettingsOptions,
 } from "../features/settings/useGlobalSettings";
+import type { MediaPreview } from "../lib/fileRefs";
 import { t, useLanguage } from "../lib/i18n";
 import { errorText } from "../lib/presentation";
 
@@ -58,19 +59,9 @@ export type ModalState =
       endLine?: number;
       initialTab?: "file" | "diff";
     }
-  | {
-      kind: "image-lightbox";
-      src: string;
-      title: string;
-      downloadUrl?: string;
-    }
   | { kind: "rename-thread"; thread: Thread }
   | { kind: "delete-workspace"; workspace: Workspace };
 
-/**
- * Every dialog the shell can open. Rendering is exclusive by construction:
- * `modal` holds a single state, so two dialogs can never stack.
- */
 export function AppModals({
   modal,
   close,
@@ -108,10 +99,16 @@ export function AppModals({
   appearance,
   onAppearance,
   setModal,
+  lightbox,
+  closeLightbox,
+  onOpenMedia,
 }: {
   modal: ModalState | null;
   setModal: (value: ModalState | null) => void;
   close: () => void;
+  lightbox?: MediaPreview | null;
+  closeLightbox?: () => void;
+  onOpenMedia?: (preview: MediaPreview) => void;
   system?: System;
   setSystem: (value: System) => void;
   workspace?: Workspace;
@@ -349,6 +346,20 @@ export function AppModals({
             close();
             openSource(id);
           }}
+          onOpenMedia={onOpenMedia}
+          onOpenFile={
+            artifact.thread_id || view?.thread.id
+              ? (ref) =>
+                  setModal({
+                    kind: "file-viewer",
+                    threadID: artifact.thread_id || view?.thread.id || "",
+                    path: ref.path,
+                    startLine: ref.startLine,
+                    endLine: ref.endLine,
+                    initialTab: ref.tab,
+                  })
+              : undefined
+          }
           onError={(error) => setError(errorText(error))}
         />
       )}
@@ -359,22 +370,7 @@ export function AppModals({
           startLine={modal.startLine}
           endLine={modal.endLine}
           initialTab={modal.initialTab}
-          onOpenImage={(preview) =>
-            setModal({
-              kind: "image-lightbox",
-              src: preview.src,
-              title: preview.title,
-              downloadUrl: preview.downloadUrl,
-            })
-          }
-          close={close}
-        />
-      )}
-      {modal?.kind === "image-lightbox" && (
-        <ImageLightboxModal
-          src={modal.src}
-          title={modal.title}
-          downloadUrl={modal.downloadUrl}
+          onOpenMedia={onOpenMedia}
           close={close}
         />
       )}
@@ -418,6 +414,9 @@ export function AppModals({
             )}
           </p>
         </ConfirmDialog>
+      )}
+      {lightbox && closeLightbox && (
+        <MediaLightbox preview={lightbox} close={closeLightbox} />
       )}
     </>
   );

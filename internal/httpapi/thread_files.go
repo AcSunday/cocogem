@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -53,6 +54,7 @@ const (
 	maxThreadFileLines     = 2000
 	windowThreadFileLines  = 1200
 	maxThreadImageBytes    = 16 << 20
+	maxThreadVideoBytes    = 64 << 20
 )
 
 var (
@@ -116,13 +118,9 @@ func threadFileSensitive(path string) bool {
 	return pathscope.SensitivePath(path)
 }
 
-func isPreviewableImageMedia(mediaType string) bool {
-	base := strings.ToLower(strings.TrimSpace(strings.SplitN(mediaType, ";", 2)[0]))
-	switch base {
-	case "image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml":
-		return true
-	}
-	return false
+func matchThreadSource(src domconv.Source, cleanPath, norm string) bool {
+	srcPath := strings.TrimPrefix(filepath.ToSlash(src.Path), "./")
+	return srcPath == norm || src.Path == cleanPath || src.Title == cleanPath || src.ID == cleanPath
 }
 
 type resolvedThreadTarget struct {
@@ -399,17 +397,24 @@ func (s *Server) threadFile(rw http.ResponseWriter, r *http.Request) {
 			respond(rw, r, nil, openErr)
 			return
 		}
-		data, readErr := io.ReadAll(io.LimitReader(f, maxThreadFileReadBytes+1))
-		_ = f.Close()
-		if readErr != nil {
-			respond(rw, r, nil, readErr)
+		var sniffBuf [512]byte
+		n, sniffErr := io.ReadFull(f, sniffBuf[:])
+		if sniffErr != nil && sniffErr != io.EOF && sniffErr != io.ErrUnexpectedEOF {
+			_ = f.Close()
+			respond(rw, r, nil, sniffErr)
 			return
 		}
-		media := tooldoc.FileMediaType(target.absPath, data)
-		if isPreviewableImageMedia(media) {
+		sniff := sniffBuf[:n]
+		media := tooldoc.FileMediaType(target.absPath, sniff)
+		if isPreviewableImageMedia(media) || isPreviewableVideoMedia(media) {
+			_ = f.Close()
+			kind := "image"
+			if isPreviewableVideoMedia(media) {
+				kind = "video"
+			}
 			diffText, diffSourceID := s.lookupFileDiff(r.Context(), target)
 			respond(rw, r, ThreadFileView{
-				Kind:         "image",
+				Kind:         kind,
 				Path:         target.absPath,
 				DisplayPath:  target.displayPath,
 				RootKind:     target.rootKind,
@@ -420,6 +425,13 @@ func (s *Server) threadFile(rw http.ResponseWriter, r *http.Request) {
 			}, nil)
 			return
 		}
+		rest, readErr := io.ReadAll(io.LimitReader(f, int64(maxThreadFileReadBytes+1-len(sniff))))
+		_ = f.Close()
+		if readErr != nil {
+			respond(rw, r, nil, readErr)
+			return
+		}
+		data := append(sniff, rest...)
 		fileTruncated := len(data) > maxThreadFileReadBytes
 		if fileTruncated {
 			data = data[:maxThreadFileReadBytes]
@@ -451,13 +463,24 @@ func (s *Server) threadFile(rw http.ResponseWriter, r *http.Request) {
 	var matchedFile, matchedDiff *domconv.Source
 	for i := len(target.sources) - 1; i >= 0; i-- {
 		src := target.sources[i]
-		srcPath := strings.TrimPrefix(filepath.ToSlash(src.Path), "./")
-		if srcPath != norm && src.Path != cleanPath && src.Title != cleanPath && src.ID != cleanPath {
+		if !matchThreadSource(src, cleanPath, norm) {
 			continue
 		}
 		if src.Kind == "image" || isPreviewableImageMedia(src.MediaType) {
 			respond(rw, r, ThreadFileView{
 				Kind:        "image",
+				Path:        src.Path,
+				DisplayPath: src.Title,
+				RootKind:    "source",
+				MediaType:   src.MediaType,
+				RawURL:      "/api/v1/sources/" + url.PathEscape(src.ID) + "/original?inline=1",
+				SourceID:    src.ID,
+			}, nil)
+			return
+		}
+		if src.Kind == "video" || isPreviewableVideoMedia(src.MediaType) {
+			respond(rw, r, ThreadFileView{
+				Kind:        "video",
 				Path:        src.Path,
 				DisplayPath: src.Title,
 				RootKind:    "source",
@@ -571,40 +594,82 @@ func (s *Server) threadFileRaw(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, err)
 		return
 	}
-	if target.absPath == "" {
-		respond(rw, r, nil, &RequestError{404, "file_not_found", "未找到该图片文件"})
+	if target.absPath != "" {
+		f, err := os.Open(target.absPath)
+		if err != nil {
+			respond(rw, r, nil, err)
+			return
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			respond(rw, r, nil, err)
+			return
+		}
+		var sniffBuf [512]byte
+		n, readErr := io.ReadFull(f, sniffBuf[:])
+		if readErr != nil && readErr != io.EOF && readErr != io.ErrUnexpectedEOF {
+			respond(rw, r, nil, readErr)
+			return
+		}
+		if _, seekErr := f.Seek(0, io.SeekStart); seekErr != nil {
+			respond(rw, r, nil, seekErr)
+			return
+		}
+		media := tooldoc.FileMediaType(target.absPath, sniffBuf[:n])
+		switch {
+		case isPreviewableImageMedia(media):
+			if info.Size() > maxThreadImageBytes {
+				respond(rw, r, nil, &RequestError{413, "file_too_large", "图片文件超过 16 MiB 预览上限"})
+				return
+			}
+		case isPreviewableVideoMedia(media):
+			if info.Size() > maxThreadVideoBytes {
+				respond(rw, r, nil, &RequestError{413, "file_too_large", "视频文件超过 64 MiB 预览上限"})
+				return
+			}
+		default:
+			respond(rw, r, nil, &RequestError{415, "unsupported_media", "仅支持预览常见图片或视频格式"})
+			return
+		}
+		serveMediaContent(rw, r, filepath.Base(target.absPath), media, "inline", f)
 		return
 	}
-	f, err := os.Open(target.absPath)
-	if err != nil {
-		respond(rw, r, nil, err)
+
+	norm := strings.TrimPrefix(filepath.ToSlash(cleanPath), "./")
+	for i := len(target.sources) - 1; i >= 0; i-- {
+		src := target.sources[i]
+		if src.OriginalContent == "" || !matchThreadSource(src, cleanPath, norm) {
+			continue
+		}
+		if src.Path != "" && threadFileSensitive(src.Path) {
+			continue
+		}
+		data, decodeErr := base64.StdEncoding.DecodeString(src.OriginalContent)
+		if decodeErr != nil || len(data) == 0 {
+			continue
+		}
+		media := strings.TrimSpace(src.MediaType)
+		if media == "" || normalizeMediaType(media) == "application/octet-stream" {
+			media = tooldoc.FileMediaType(firstNonEmptyString(src.Path, src.Title), data)
+		}
+		if !isPreviewableMedia(media) {
+			continue
+		}
+		if isPreviewableImageMedia(media) && len(data) > maxThreadImageBytes {
+			continue
+		}
+		if isPreviewableVideoMedia(media) && len(data) > maxThreadVideoBytes {
+			continue
+		}
+		name := strings.TrimSpace(src.Title)
+		if name == "" && strings.TrimSpace(src.Path) != "" {
+			name = filepath.Base(src.Path)
+		}
+		serveMediaBytes(rw, r, name, media, "inline", data)
 		return
 	}
-	data, readErr := io.ReadAll(io.LimitReader(f, maxThreadImageBytes+1))
-	_ = f.Close()
-	if readErr != nil {
-		respond(rw, r, nil, readErr)
-		return
-	}
-	if len(data) > maxThreadImageBytes {
-		respond(rw, r, nil, &RequestError{413, "file_too_large", "图片文件超过 16 MiB 预览上限"})
-		return
-	}
-	media := tooldoc.FileMediaType(target.absPath, data)
-	if !isPreviewableImageMedia(media) {
-		respond(rw, r, nil, &RequestError{415, "unsupported_media", "仅支持预览常见图片格式"})
-		return
-	}
-	rw.Header().Set("Content-Type", media)
-	rw.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	rw.Header().Set("Content-Disposition", "inline")
-	rw.Header().Set("X-Content-Type-Options", "nosniff")
-	rw.Header().Set("Cache-Control", "private, no-store")
-	if strings.HasPrefix(strings.ToLower(media), "image/svg+xml") {
-		rw.Header().Set("Content-Security-Policy", "sandbox")
-	}
-	rw.WriteHeader(200)
-	_, _ = rw.Write(data)
+	respond(rw, r, nil, &RequestError{404, "file_not_found", "未找到该媒体文件"})
 }
 
 func decodeJSONString(raw string, out any) bool {

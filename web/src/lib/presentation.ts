@@ -994,7 +994,11 @@ const legacySearchResultURL = (raw: string) => {
   return false;
 };
 export const sourceKindLabel = (source: Pick<Source, "kind" | "url">) =>
-  source.kind === "file"
+  source.kind === "image"
+    ? t("图片", "Image")
+    : source.kind === "video"
+      ? t("视频", "Video")
+      : source.kind === "file"
     ? t("文件", "File")
     : source.kind === "native_file"
       ? t("文件 · 原生读取", "File · Native read")
