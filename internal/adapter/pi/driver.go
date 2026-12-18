@@ -13,13 +13,15 @@ import (
 
 // Plan is the frozen Pi launch snapshot cached by connection identity.
 type Plan struct {
-	Info     contract.ConnectionInfo
-	Auth     []byte
-	Models   []byte
-	Settings []byte
-	Env      []string
-	Model    string
-	Thinking string
+	Info        contract.ConnectionInfo
+	Auth        []byte
+	Models      []byte
+	ModelsStore []byte
+	Settings    []byte
+	BinDir      string
+	Env         []string
+	Model       string
+	Thinking    string
 }
 
 // Driver implements contract.Driver for Pi CLI (`pi`).
@@ -79,22 +81,11 @@ func (d Driver) Run(ctx context.Context, request contract.Request, execute contr
 	if opts.Command != nil {
 		d.Command = opts.Command
 	}
-	if request.WorkspaceRoot != "" && (request.ExecutionMode == "workspace_autonomous" || request.ReadOnly) && request.AuthorizeNative != nil {
-		if request.ExpectedConnection.Identity != "" {
-			if _, ok := contract.CachedPlan("pi", request.ExpectedConnection.Identity); !ok {
-				info, err := d.InspectConnection(ctx, request.Model, request.ThinkingLevel)
-				if err != nil {
-					return err
-				}
-				if info.Identity != request.ExpectedConnection.Identity {
-					return errors.New("Pi connection changed before the gated launch")
-				}
-			}
-		}
-		return d.RunNative(ctx, request, execute, observe, opts)
-	}
 	if opts.Model != "" {
 		request.Model = opts.Model
+	}
+	if request.WorkspaceRoot != "" && (request.ExecutionMode == "workspace_autonomous" || request.ReadOnly) && request.AuthorizeNative != nil {
+		return d.RunNative(ctx, request, execute, observe, opts)
 	}
 	sess, err := bridge.StartSession(ctx, request, execute, observe, opts, false)
 	if err != nil {

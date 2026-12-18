@@ -410,3 +410,62 @@ func TestInstalledPiGateCallbackErrorDenies(t *testing.T) {
 		t.Fatal("a failing host callback allowed the effect")
 	}
 }
+
+func TestInstalledPiGateOutsideWriteAndSubsequentEditCommit(t *testing.T) {
+	area := t.TempDir()
+	root := filepath.Join(area, "workspace")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(area, "outside-target.txt")
+	var turns atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.URL.Path, "chat/completions") {
+			http.Error(w, "fixture", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		switch turns.Add(1) {
+		case 1:
+			args, _ := json.Marshal(map[string]any{"path": outside, "content": "FIRST"})
+			installedPiChunk(w, map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
+				"index": 0, "id": "call_write_1", "type": "function",
+				"function": map[string]any{"name": "write", "arguments": string(args)},
+			}}}, "tool_calls")
+		case 2:
+			args, _ := json.Marshal(map[string]any{
+				"path":  outside,
+				"edits": []any{map[string]any{"oldText": "FIRST", "newText": "SECOND"}},
+			})
+			installedPiChunk(w, map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
+				"index": 0, "id": "call_edit_2", "type": "function",
+				"function": map[string]any{"name": "edit", "arguments": string(args)},
+			}}}, "tool_calls")
+		default:
+			installedPiChunk(w, map[string]any{"role": "assistant", "content": "OUTSIDE_WRITE_DONE"}, nil)
+			installedPiChunk(w, map[string]any{}, "stop")
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	var callbacks atomic.Int32
+	request, provider := piGateRequest(t, root, server.URL, func(perm contract.NativePermissionRequest) (contract.NativePermissionDecision, error) {
+		callbacks.Add(1)
+		return contract.NativePermissionDecision{Allow: true, Scope: contract.NativeScopeOnce, ResourceScope: perm.Resource}, nil
+	})
+	lifecycle, err := runPiGate(t, request, provider)
+	if err != nil {
+		t.Fatalf("outside write+edit step failed: %v", err)
+	}
+	if callbacks.Load() != 2 {
+		t.Fatalf("host callbacks=%d, want 2", callbacks.Load())
+	}
+	if len(lifecycle.finished) != 2 || lifecycle.status[lifecycle.finished[0]] != "succeeded" || lifecycle.status[lifecycle.finished[1]] != "succeeded" {
+		t.Fatalf("write+edit lifecycle failed: finished=%v status=%v output=%v", lifecycle.finished, lifecycle.status, lifecycle.output)
+	}
+	data, readErr := os.ReadFile(outside)
+	if readErr != nil || string(data) != "SECOND" {
+		t.Fatalf("outside target after write+edit = %q err=%v, want SECOND", string(data), readErr)
+	}
+}

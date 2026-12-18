@@ -184,3 +184,50 @@ func TestInstalledPiOAuthRefreshKeepsConnectionIdentity(t *testing.T) {
 		t.Fatalf("OAuth token replacement changed the same provider/model connection, err=%v", err)
 	}
 }
+
+func TestInstalledPiHttpProxySettingDoesNotHijackLoopbackMCP(t *testing.T) {
+	var turns int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turns++
+		w.Header().Set("Content-Type", "text/event-stream")
+		if turns == 1 {
+			installedPiChunk(w, map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
+				"index": 0, "id": "call_proxy_probe", "type": "function",
+				"function": map[string]any{"name": "mcp__cocogem__probe", "arguments": `{}`},
+			}}}, "tool_calls")
+		} else {
+			installedPiChunk(w, map[string]any{"role": "assistant", "content": "LOOPBACK_OK"}, nil)
+			installedPiChunk(w, map[string]any{}, "stop")
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+	request := installedPiRequest(t, server.URL)
+	dir := os.Getenv("PI_CODING_AGENT_DIR")
+	for _, key := range []string{"NO_PROXY", "no_proxy", "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
+		t.Setenv(key, "")
+		_ = os.Unsetenv(key)
+	}
+	writePiFixture(t, dir, "settings.json", `{"defaultProvider":"fixture","defaultModel":"fixture-model","defaultThinkingLevel":"off","httpProxy":"http://127.0.0.1:1","retry":{"enabled":false}}`)
+	request.Tools = []contract.Tool{{Name: "probe", Description: "Loopback MCP probe", Schema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}}
+	request.RequiredTools = []string{"probe"}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var mcpCalls int
+	var gotText strings.Builder
+	err := (Provider{}).Run(ctx, request, func(_ context.Context, name string, _ json.RawMessage) (string, error) {
+		if name == "probe" {
+			mcpCalls++
+			return `{"ok":true}`, nil
+		}
+		return "", fmt.Errorf("unexpected tool %s", name)
+	}, func(kind string, data map[string]any) error {
+		if kind == "text" {
+			gotText.WriteString(data["text"].(string))
+		}
+		return nil
+	})
+	if err != nil || mcpCalls != 1 || gotText.String() != "LOOPBACK_OK" {
+		t.Fatalf("httpProxy hijacked loopback traffic: mcpCalls=%d text=%q err=%v", mcpCalls, gotText.String(), err)
+	}
+}
