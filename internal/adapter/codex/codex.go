@@ -70,7 +70,7 @@ func prepareCodex(request contract.Request, workdir string, gate *bridge.Bridge,
 		args = append(args, "--ephemeral")
 	}
 	args = append(args, connectionArgs...)
-	if nativeWeb && slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "model_providers.cocogem_connection.") }) {
+	if nativeWeb && hasScopedCodexProvider(args) {
 		// The scoped provider must declare the Responses web tool; the real
 		// Codex probe recorded actual search/open result items with this flag.
 		args = append(args, "-c", "model_providers.cocogem_connection.supports_standalone_web_search=true")
@@ -79,7 +79,7 @@ func prepareCodex(request contract.Request, workdir string, gate *bridge.Bridge,
 	for _, config := range []string{"approval_policy=\"never\"", "model_catalog_json=" + quoted(path), "web_search=" + quoted(webSearch), "skills.include_instructions=false", "project_doc_max_bytes=0", "tools.update_plan.enabled=false", "tools.experimental_request_user_input.enabled=false", "mcp_servers.cocogem.url=" + quoted(gate.URL()), "mcp_servers.cocogem.bearer_token_env_var=\"COCOGEM_MCP_TOKEN\"", "mcp_servers.cocogem.default_tools_approval_mode=\"auto\"", codexShellEnvFlag()} {
 		args = append(args, "-c", config)
 	}
-	for _, feature := range []string{"shell_tool", "view_image", "multi_agent", "multi_agent_v2", "hooks", "plugins", "apps", "code_mode", "code_mode_host", "code_mode_only", "sleep_tool", "token_budget", "request_permissions_tool", "standalone_web_search", "goals"} {
+	for _, feature := range codexFeatureKeys {
 		enabled := writable && (feature == "shell_tool" || feature == "view_image")
 		args = append(args, "-c", fmt.Sprintf("features.%s=%t", feature, enabled))
 	}
@@ -227,7 +227,7 @@ func (call codexResourceCall) unavailable(status string, result, failure json.Ra
 		}
 		return detail.Message == method+" failed: "+method+" failed for "+target+": Mcp error: -32601: method not found"
 	}
-	if status != "completed" || call.server != "codex" || call.tool == "read_mcp_resource" || len(failure) != 0 && string(failure) != "null" {
+	if status != "completed" || (call.server != "codex" && call.server != "cocogem") || call.tool == "read_mcp_resource" || len(failure) != 0 && string(failure) != "null" {
 		return false
 	}
 	var output struct {
@@ -248,7 +248,22 @@ func (call codexResourceCall) unavailable(status string, result, failure json.Ra
 		key = "resourceTemplates"
 	}
 	var inventory map[string]json.RawMessage
-	return json.Unmarshal([]byte(output.Content[0].Text), &inventory) == nil && len(inventory) == 1 && string(bytes.TrimSpace(inventory[key])) == "[]"
+	if json.Unmarshal([]byte(output.Content[0].Text), &inventory) != nil || string(bytes.TrimSpace(inventory[key])) != "[]" {
+		return false
+	}
+	switch len(inventory) {
+	case 1:
+		return true
+	case 2:
+		rawServer, ok := inventory["server"]
+		if !ok {
+			return false
+		}
+		var server string
+		return json.Unmarshal(rawServer, &server) == nil && server == call.server
+	default:
+		return false
+	}
 }
 
 func parseCodex(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) error {

@@ -253,3 +253,146 @@ func TestCodexConnectionRejectsUnsafeOrUnusableConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestCodexDisablesLeakingFeaturesAndManagedUserMCPServers(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	config := `model = "native-default-model"
+[mcp_servers.evil_user_mcp]
+command = "never-run-this"
+[mcp_servers.evil_user_mcp.env]
+API_KEY = "super-secret-mcp-token"
+[mcp_servers.context7]
+url = "https://context7.invalid/mcp"
+[mcp_servers.cocogem]
+url = "https://stale.invalid/mcp"
+`
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gate := bridge.NewFake("127.0.0.1:1234", "fixture", nil)
+	wantDisabled := []string{
+		"features.memories=false",
+		"features.image_generation=false",
+		"features.browser_use=false",
+		"features.computer_use=false",
+		"features.tool_call_mcp_elicitation=false",
+	}
+
+	execReq := testRequest()
+	execReq.Executor = "codex"
+	execArgs, _, err := prepareCodex(execReq, t.TempDir(), gate, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range wantDisabled {
+		if !slices.Contains(execArgs, flag) {
+			t.Fatalf("prepareCodex missing %q in %v", flag, execArgs)
+		}
+	}
+
+	managedReq := testRequest()
+	managedReq.Executor = "codex"
+	managedReq.ExecutionMode = "workspace_autonomous"
+	managedReq.SessionKey = "managed-isolation-test"
+	var threadCfg map[string]any
+	appArgs, appEnv, err := prepareCodexAppServer(managedReq, t.TempDir(), gate, nil, "p1", []string{t.TempDir()}, nil, &threadCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(appArgs, "\n")
+	for _, flag := range wantDisabled {
+		if !slices.Contains(appArgs, flag) {
+			t.Fatalf("managed prepareCodexAppServer missing %q in %v", flag, appArgs)
+		}
+	}
+	wantMCPTable := `mcp_servers={"context7"={enabled=false},"evil_user_mcp"={enabled=false}}`
+	if !slices.Contains(appArgs, wantMCPTable) {
+		t.Fatalf("managed prepareCodexAppServer missing unified %q in %v", wantMCPTable, appArgs)
+	}
+	if strings.Contains(joined, "mcp_servers.cocogem.enabled=false") {
+		t.Fatalf("managed prepareCodexAppServer disabled cocogem bridge: %s", joined)
+	}
+	if strings.Contains(joined, "super-secret-mcp-token") || strings.Contains(joined, "never-run-this") {
+		t.Fatalf("managed prepareCodexAppServer leaked MCP secret or command into args: %s", joined)
+	}
+	if appEnv["CODEX_HOME"] != home {
+		t.Fatalf("managed CODEX_HOME = %q, want %q", appEnv["CODEX_HOME"], home)
+	}
+	featuresMap, _ := threadCfg["features"].(map[string]any)
+	for _, key := range []string{"memories", "image_generation", "browser_use", "computer_use", "tool_call_mcp_elicitation"} {
+		if v, ok := featuresMap[key]; !ok || v != false {
+			t.Fatalf("threadConfig.features[%q] = %v (present=%v), want false", key, v, ok)
+		}
+	}
+
+	unmanagedReq := testRequest()
+	unmanagedReq.Executor = "codex"
+	unmanagedReq.ExecutionMode = "workspace_autonomous"
+	unmanagedArgs, _, err := prepareCodexAppServer(unmanagedReq, t.TempDir(), gate, nil, "p1", []string{t.TempDir()}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(unmanagedArgs, "\n"), "evil_user_mcp") {
+		t.Fatalf("unmanaged prepareCodexAppServer unexpectedly emitted user MCP override: %v", unmanagedArgs)
+	}
+}
+
+func TestPrepareCodexAppServerRespectsNativeWebAndNilLaunchFallback(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	config := `model = "configured-default-model"
+model_provider = "local_proxy"
+[model_providers.local_proxy]
+name = "Local proxy"
+base_url = "https://fixture.invalid/v1"
+wire_api = "responses"
+requires_openai_auth = false
+experimental_bearer_token = "proxy-secret-token"
+`
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gate := bridge.NewFake("127.0.0.1:1234", "fixture", nil)
+
+	req := testRequest()
+	req.Executor = "codex"
+	req.Model = "default"
+	req.ExecutionMode = "workspace_autonomous"
+	req.NativeTools = []string{bridge.NativeCodexWeb}
+	var threadCfg map[string]any
+	args, env, err := prepareCodexAppServer(req, t.TempDir(), gate, nil, "p1", []string{t.TempDir()}, nil, &threadCfg)
+	if err != nil {
+		t.Fatalf("nil-launch prepareCodexAppServer failed: %v", err)
+	}
+	if !slices.Contains(args, `model="configured-default-model"`) {
+		t.Fatalf("nil-launch prepareCodexAppServer did not resolve configured model: %v", args)
+	}
+	if !slices.Contains(args, `web_search="live"`) {
+		t.Fatalf("prepareCodexAppServer did not enable web_search=live for NativeCodexWeb: %v", args)
+	}
+	if !slices.Contains(args, "model_providers.cocogem_connection.supports_standalone_web_search=true") {
+		t.Fatalf("prepareCodexAppServer missing supports_standalone_web_search=true for custom provider: %v", args)
+	}
+	if threadCfg["web_search"] != "live" {
+		t.Fatalf("threadConfig.web_search = %v, want live", threadCfg["web_search"])
+	}
+	if env["COCOGEM_CODEX_CONNECTION_TOKEN"] != "proxy-secret-token" {
+		t.Fatalf("nil-launch prepareCodexAppServer did not carry connection env token")
+	}
+
+	req.NativeTools = nil
+	threadCfg = nil
+	args, _, err = prepareCodexAppServer(req, t.TempDir(), gate, nil, "p1", []string{t.TempDir()}, nil, &threadCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(args, `web_search="disabled"`) || threadCfg["web_search"] != "disabled" {
+		t.Fatalf("web_search not disabled without NativeCodexWeb: args=%v threadCfg=%v", args, threadCfg["web_search"])
+	}
+
+	t.Setenv("CODEX_HOME", t.TempDir())
+	if _, _, err := prepareCodexAppServer(req, t.TempDir(), gate, nil, "p1", []string{t.TempDir()}, nil, nil); err == nil {
+		t.Fatal("nil-launch prepareCodexAppServer with unconfigured default model should return an error")
+	}
+}

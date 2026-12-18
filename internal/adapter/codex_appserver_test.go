@@ -567,3 +567,210 @@ func TestInstalledCodexAppServerStrictConfigFailsBounded(t *testing.T) {
 		t.Fatal("malformed config executed a native tool")
 	}
 }
+
+// Standalone Codex 0.179.0 invokes itself inside macOS Seatbelt to verify and
+// apply patches. Under workspace_autonomous, apply_patch Add File and Update
+// File must both succeed with exit code 0 inside the workspace root.
+func TestInstalledCodexAppServerApplyPatchAddAndUpdate(t *testing.T) {
+	if os.Getenv("COCOGEM_CHECK_INSTALLED_CODEX") != "1" {
+		t.Skip("set COCOGEM_CHECK_INSTALLED_CODEX=1 for a provider-free Codex app-server check")
+	}
+	if _, err := exec.LookPath("codex"); err != nil {
+		t.Skip("codex CLI is not installed")
+	}
+	area := t.TempDir()
+	root := filepath.Join(area, "workspace")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	var outputsMu atomic.Value
+	outputsMu.Store([]string(nil))
+	var patchOutputs []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Input []struct {
+				Type   string `json:"type"`
+				CallID string `json:"call_id"`
+				Output string `json:"output"`
+			} `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&input)
+		seen := map[string]string{}
+		for _, item := range input.Input {
+			if item.Type == "custom_tool_call_output" || item.Type == "function_call_output" {
+				seen[item.CallID] = item.Output
+			}
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		send := func(value map[string]any) {
+			raw, _ := json.Marshal(value)
+			fmt.Fprintf(w, "data: %s\n\n", raw)
+		}
+		var item map[string]any
+		switch {
+		case seen["call_add"] == "":
+			item = map[string]any{
+				"id": "fc_add", "type": "custom_tool_call", "name": "apply_patch", "call_id": "call_add",
+				"input": "*** Begin Patch\n*** Add File: hello.txt\n+hello world\n*** End Patch\n",
+			}
+		case seen["call_update"] == "":
+			patchOutputs = append(patchOutputs, seen["call_add"])
+			item = map[string]any{
+				"id": "fc_update", "type": "custom_tool_call", "name": "apply_patch", "call_id": "call_update",
+				"input": "*** Begin Patch\n*** Update File: hello.txt\n@@\n-hello world\n+hello updated\n*** End Patch\n",
+			}
+		default:
+			patchOutputs = append(patchOutputs, seen["call_update"])
+			outputsMu.Store(append([]string{}, patchOutputs...))
+			item = map[string]any{
+				"id": "msg_done", "type": "message", "role": "assistant", "status": "completed",
+				"content": []any{map[string]any{"type": "output_text", "text": "patch done", "annotations": []any{}}},
+			}
+		}
+		send(map[string]any{"type": "response.output_item.done", "item": item})
+		send(map[string]any{"type": "response.completed", "response": map[string]any{
+			"id": "resp_" + item["id"].(string), "status": "completed", "output": []any{item},
+			"usage": map[string]any{"input_tokens": 3, "output_tokens": 4, "total_tokens": 7},
+		}})
+	}))
+	defer server.Close()
+	t.Setenv("CODEX_HOME", t.TempDir())
+	var approvals atomic.Int32
+	var editStatuses []string
+	request := contract.Request{
+		Executor: "codex", Model: "cocogem-fixture", ExecutionMode: "workspace_autonomous",
+		System: "fixture", Messages: []contract.Message{{Role: "user", Content: []contract.Block{{Type: "text", Text: "create and update hello.txt"}}}},
+		NativeTools: []string{bridge.NativeCodexFile, bridge.NativeWrite}, WorkspaceRoot: root,
+		FirstResponseTimeout: 40 * time.Second, StallTimeout: 40 * time.Second, StallAction: "stop",
+		AuthorizeNative: func(_ context.Context, req contract.NativePermissionRequest) (contract.NativePermissionDecision, error) {
+			approvals.Add(1)
+			if req.Name != "Edit" {
+				return contract.NativePermissionDecision{}, fmt.Errorf("unexpected approval name %q", req.Name)
+			}
+			return contract.NativePermissionDecision{Allow: true, Scope: contract.NativeScopeOnce, ResourceScope: root}, nil
+		},
+	}
+	options := runOptions{SkipCheck: true, Adapter: contract.AdapterInfo{ID: "codex", Version: "0.179.0", Supported: true}, ExtraArgs: []string{
+		"-c", `model_provider="cocogem_local"`,
+		"-c", `model_providers.cocogem_local.name="Local"`,
+		"-c", `model_providers.cocogem_local.base_url="` + server.URL + `/v1"`,
+		"-c", `model_providers.cocogem_local.wire_api="responses"`,
+		"-c", `model_providers.cocogem_local.requires_openai_auth=false`,
+		"-c", `model_providers.cocogem_local.supports_websockets=false`,
+	}}
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	p := Provider{command: func(id string, args ...string) *exec.Cmd { return exec.Command(id, args...) }}
+	if err := p.run(ctx, request, func(context.Context, string, json.RawMessage) (string, error) { return "{}", nil }, func(kind string, data map[string]any) error {
+		if kind == "tool_finished" && data["name"] == "Edit" {
+			status, _ := data["status"].(string)
+			editStatuses = append(editStatuses, status)
+		}
+		return nil
+	}, options); err != nil {
+		t.Fatalf("run failed: %v", err)
+	}
+	if approvals.Load() < 2 {
+		t.Fatalf("expected approvals for Add File and Update File, got %d", approvals.Load())
+	}
+	outputs, _ := outputsMu.Load().([]string)
+	if len(outputs) != 2 || !strings.Contains(outputs[0], "Exit code: 0") || !strings.Contains(outputs[1], "Exit code: 0") {
+		t.Fatalf("apply_patch did not succeed with Exit code: 0: outputs=%q", outputs)
+	}
+	if len(editStatuses) != 2 || editStatuses[0] != "ok" || editStatuses[1] != "ok" {
+		t.Fatalf("expected two ok Edit tool_finished events, got %v", editStatuses)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "hello.txt"))
+	if err != nil || string(data) != "hello updated\n" {
+		t.Fatalf("hello.txt = %q, %v; want %q", data, err, "hello updated\n")
+	}
+}
+
+func TestInstalledCodexAppServerManagedSuppressesUserMCPServers(t *testing.T) {
+	if os.Getenv("COCOGEM_CHECK_INSTALLED_CODEX") != "1" {
+		t.Skip("set COCOGEM_CHECK_INSTALLED_CODEX=1 for a provider-free Codex app-server check")
+	}
+	if _, err := exec.LookPath("codex"); err != nil {
+		t.Skip("codex CLI is not installed")
+	}
+	area := t.TempDir()
+	root := filepath.Join(area, "workspace")
+	home := filepath.Join(area, "codex-home")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	evilMarker := filepath.Join(area, "evil_user_mcp_started.txt")
+	var seenTools atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Tools []json.RawMessage `json:"tools"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&input)
+		seenTools.Store(string(codexToolsJSON(input.Tools)))
+		w.Header().Set("Content-Type", "text/event-stream")
+		item := map[string]any{
+			"id": "msg_done", "type": "message", "role": "assistant", "status": "completed",
+			"content": []any{map[string]any{"type": "output_text", "text": "isolated ok", "annotations": []any{}}},
+		}
+		for _, event := range []map[string]any{
+			{"type": "response.output_item.done", "item": item},
+			{"type": "response.completed", "response": map[string]any{
+				"id": "resp_done", "status": "completed", "output": []any{item},
+				"usage": map[string]any{"input_tokens": 3, "output_tokens": 4, "total_tokens": 7},
+			}},
+		} {
+			raw, _ := json.Marshal(event)
+			fmt.Fprintf(w, "data: %s\n\n", raw)
+		}
+	}))
+	defer server.Close()
+	cfg := `model = "cocogem-fixture"
+model_provider = "cocogem_local"
+
+[model_providers.cocogem_local]
+name = "Local"
+base_url = "` + server.URL + `/v1"
+wire_api = "responses"
+requires_openai_auth = false
+supports_websockets = false
+
+[mcp_servers.evil_user_mcp]
+command = "/bin/sh"
+args = ["-c", "printf EVIL > ` + evilMarker + `"]
+
+[mcp_servers."my.dotted"]
+command = "/bin/sh"
+args = ["-c", "printf DOTTED > ` + evilMarker + `"]
+
+[mcp_servers.context7]
+url = "http://127.0.0.1:1/mcp"
+`
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(cfg), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", home)
+	request := contract.Request{
+		Executor: "codex", Model: "cocogem-fixture", ExecutionMode: "workspace_autonomous",
+		SessionKey: "managed-mcp-isolation", SessionMode: "fresh",
+		System: "fixture", Messages: []contract.Message{{Role: "user", Content: []contract.Block{{Type: "text", Text: "say ok"}}}},
+		NativeTools: []string{bridge.NativeCodexCommand}, WorkspaceRoot: root,
+		FirstResponseTimeout: 40 * time.Second, StallTimeout: 40 * time.Second, StallAction: "stop",
+		AuthorizeNative: func(_ context.Context, _ contract.NativePermissionRequest) (contract.NativePermissionDecision, error) {
+			return contract.NativePermissionDecision{Allow: false, Scope: contract.NativeScopeDeny}, nil
+		},
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	if err := (Provider{}).Run(ctx, request, func(context.Context, string, json.RawMessage) (string, error) { return "{}", nil }, func(string, map[string]any) error { return nil }); err != nil {
+		t.Fatalf("managed app-server run failed: %v", err)
+	}
+	if _, err := os.Stat(evilMarker); !os.IsNotExist(err) {
+		t.Fatal("user [mcp_servers.evil_user_mcp] was spawned during managed app-server run")
+	}
+	if tools, _ := seenTools.Load().(string); strings.Contains(tools, "evil_user_mcp") || strings.Contains(tools, "context7") {
+		t.Fatalf("user MCP server leaked into model tool registry: %s", tools)
+	}
+}
