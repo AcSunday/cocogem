@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -19,9 +20,82 @@ import (
 // Only the Codex process needs the scoped bridge and provider environment.
 var codexShellEnvExclusions = []string{"COCOGEM_MCP_TOKEN", "CODEX_HOME", "COCOGEM_CODEX_CONNECTION_*"}
 
+// Feature flags explicitly controlled on every scoped Codex launch (both exec
+// and app-server). Only keys accepted by codex app-server --strict-config belong here.
+var codexFeatureKeys = []string{
+	"shell_tool", "view_image", "multi_agent", "multi_agent_v2",
+	"hooks", "plugins", "apps", "code_mode", "code_mode_host", "code_mode_only",
+	"sleep_tool", "token_budget", "request_permissions_tool", "standalone_web_search", "goals",
+	"memories", "image_generation", "browser_use", "computer_use", "tool_call_mcp_elicitation",
+}
+
 func codexShellEnvFlag() string {
 	exclusions, _ := json.Marshal(codexShellEnvExclusions)
 	return "shell_environment_policy.exclude=" + string(exclusions)
+}
+
+func hasScopedCodexProvider(args []string) bool {
+	return slices.ContainsFunc(args, func(arg string) bool {
+		trimmed := strings.TrimSpace(arg)
+		return strings.HasPrefix(trimmed, "model_providers.cocogem_connection.") ||
+			strings.Contains(trimmed, "cocogem_connection = {") ||
+			trimmed == "model_provider = 'cocogem_connection'" ||
+			trimmed == `model_provider="cocogem_connection"`
+	})
+}
+
+func readCodexUserMCPServerNames(home string) ([]string, error) {
+	if home == "" {
+		return nil, nil
+	}
+	path := filepath.Join(home, "config.toml")
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 1024*1024 {
+		return nil, errors.New("native Codex configuration is unavailable or exceeds its size limit")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, errors.New("open native Codex configuration")
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, 1024*1024+1))
+	if err != nil || len(raw) > 1024*1024 {
+		return nil, errors.New("read native Codex configuration within budget")
+	}
+	var parsed struct {
+		MCPServers map[string]struct{} `toml:"mcp_servers"`
+	}
+	if toml.Unmarshal(raw, &parsed) != nil {
+		return nil, errors.New("native Codex configuration is not valid TOML")
+	}
+	names := make([]string, 0, len(parsed.MCPServers))
+	for name := range parsed.MCPServers {
+		if name == "" || name == "cocogem" {
+			continue
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+func codexTOMLBasicString(value string) string {
+	encoded, _ := json.Marshal(value)
+	return strings.ReplaceAll(string(encoded), "\x7f", `\u007f`)
+}
+
+func codexDisableMCPServerArgs(names []string) []string {
+	if len(names) == 0 {
+		return nil
+	}
+	entries := make([]string, 0, len(names))
+	for _, name := range names {
+		entries = append(entries, codexTOMLBasicString(name)+"={enabled=false}")
+	}
+	return []string{"-c", "mcp_servers={" + strings.Join(entries, ",") + "}"}
 }
 
 // Only connection fields enter the child configuration. Hooks, tools and plugins stay host-owned.

@@ -24,9 +24,9 @@ import (
 )
 
 type openCodeCredential struct {
-	ID, Integration, Label, Value string
-	Connector, Method             sql.NullString
-	Created, Updated              int64
+	ID, Label, Value               string
+	Integration, Connector, Method sql.NullString
+	Created, Updated               int64
 }
 
 // Only connection fields cross the boundary; user agents, plugins, skills,
@@ -278,11 +278,9 @@ func (d Driver) openCodeAPI(ctx context.Context, dir string, env []string, opera
 
 // openCodeCatalog queries OpenCode's model endpoints through a short-lived
 // isolated server and waits for async provider/model catalog boot
-// (model.updated) before reading /api/model or /api/model/default.
-// OpenCode 2.4+ boots providers asynchronously after reporting readiness, so a
-// one-shot `opencode api model.default --standalone` returns null before
-// user-configured providers finish loading.
-func (d Driver) openCodeCatalog(ctx context.Context, dir string, env []string, operation string) ([]byte, error) {
+// (model.updated and expected model settlement) before passing the catalog
+// payload and live provider endpoint lookup to handle.
+func (d Driver) openCodeCatalog(ctx context.Context, dir string, env []string, operation, expected string, handle func(raw []byte, providerBaseURL func(providerID string) string) error) error {
 	apiPath := "/api/model/default"
 	if operation == "model.list" {
 		apiPath = "/api/model"
@@ -293,7 +291,7 @@ func (d Driver) openCodeCatalog(ctx context.Context, dir string, env []string, o
 	}
 	var secret [16]byte
 	if _, err := rand.Read(secret[:]); err != nil {
-		return nil, errors.New("cannot generate OpenCode catalog password")
+		return errors.New("cannot generate OpenCode catalog password")
 	}
 	password := hex.EncodeToString(secret[:])
 	command := d.Command
@@ -307,18 +305,18 @@ func (d Driver) openCodeCatalog(ctx context.Context, dir string, env []string, o
 	cmd.Stderr = bridge.NewBoundedBuffer(8192, true)
 	lease, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+		return errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
 	}
 	defer lease.Close()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+		return errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
 	}
 	if err := bridge.ConfigureProcess(cmd); err != nil {
-		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+		return errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+		return errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -352,11 +350,11 @@ func (d Driver) openCodeCatalog(ctx context.Context, dir string, env []string, o
 	select {
 	case endpoint = <-ready:
 	case <-probeCtx.Done():
-		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+		return errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
 	}
 	parsed, err := url.Parse(endpoint)
 	if err != nil || parsed.Scheme != "http" || parsed.Hostname() != "127.0.0.1" || parsed.Port() == "" || parsed.User != nil {
-		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+		return errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
 	}
 	client := &http.Client{
 		Transport:     &http.Transport{Proxy: nil, ResponseHeaderTimeout: 15 * time.Second},
@@ -364,28 +362,135 @@ func (d Driver) openCodeCatalog(ctx context.Context, dir string, env []string, o
 	}
 	defer client.CloseIdleConnections()
 	query := "?location[directory]=" + url.QueryEscape(resolvedDir)
-	waitOpenCodeCatalogReady(probeCtx, client, endpoint, query, password)
-	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, endpoint+apiPath+query, nil)
+	waitOpenCodeCatalogReady(probeCtx, client, endpoint, query, password, operation, expected)
+	raw, err := openCodeCatalogGet(probeCtx, client, endpoint+apiPath+query, password)
 	if err != nil {
-		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+		return errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+	}
+	providerBaseURL := func(providerID string) string {
+		if providerID == "" {
+			return ""
+		}
+		body, err := openCodeCatalogGet(probeCtx, client, endpoint+"/api/provider/"+url.PathEscape(providerID)+query, password)
+		if err != nil {
+			return ""
+		}
+		var providerResp struct {
+			Data struct {
+				Settings struct {
+					BaseURL string `json:"baseURL"`
+				} `json:"settings"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(body, &providerResp) != nil {
+			return ""
+		}
+		return providerResp.Data.Settings.BaseURL
+	}
+	return handle(raw, providerBaseURL)
+}
+
+func openCodeCatalogGet(ctx context.Context, client *http.Client, target, password string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, err
 	}
 	req.SetBasicAuth("opencode", password)
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+		return nil, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024+1))
 	if err != nil || len(raw) > 8*1024*1024 || resp.StatusCode != http.StatusOK {
-		return nil, errors.New("OpenCode could not resolve its connection; check local provider/model configuration")
+		return nil, errors.New("catalog request failed")
 	}
 	return raw, nil
 }
 
+func openCodeCatalogHasModel(ctx context.Context, client *http.Client, endpoint, apiPath, query, password, operation, expected string) bool {
+	raw, err := openCodeCatalogGet(ctx, client, endpoint+apiPath+query, password)
+	if err != nil {
+		return false
+	}
+	var response struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if json.Unmarshal(raw, &response) != nil {
+		return false
+	}
+	if operation == "model.default" {
+		var item struct {
+			ProviderID string `json:"providerID"`
+			ID         string `json:"id"`
+		}
+		return json.Unmarshal(response.Data, &item) == nil && item.ProviderID != "" && item.ID != "" && item.ProviderID+"/"+item.ID == expected
+	}
+	var items []struct {
+		ProviderID string `json:"providerID"`
+		ID         string `json:"id"`
+	}
+	if json.Unmarshal(response.Data, &items) != nil {
+		return false
+	}
+	for _, item := range items {
+		if item.ProviderID != "" && item.ID != "" && item.ProviderID+"/"+item.ID == expected {
+			return true
+		}
+	}
+	return false
+}
+
+func openCodeExpectedModel(config map[string]any, selected string) string {
+	if selected != "" && selected != "default" {
+		base, _, _ := strings.Cut(selected, "#")
+		return base
+	}
+	switch configured := config["model"].(type) {
+	case string:
+		base, _, _ := strings.Cut(configured, "#")
+		return base
+	case map[string]any:
+		provider, _ := configured["providerID"].(string)
+		id, _ := configured["model"].(string)
+		if id == "" {
+			id, _ = configured["id"].(string)
+		}
+		if provider != "" && id != "" {
+			return provider + "/" + id
+		}
+	}
+	return ""
+}
+
+func openCodeConfigBaseURL(config map[string]any, providerID string) string {
+	if providerID == "" {
+		return ""
+	}
+	for _, schema := range []struct{ group, settings string }{
+		{"providers", "settings"},
+		{"provider", "options"},
+	} {
+		providers, _ := config[schema.group].(map[string]any)
+		raw, exists := providers[providerID]
+		if !exists {
+			continue
+		}
+		provider, _ := raw.(map[string]any)
+		settings, _ := provider[schema.settings].(map[string]any)
+		if base, _ := settings["baseURL"].(string); base != "" {
+			return base
+		}
+		return ""
+	}
+	return ""
+}
+
 // waitOpenCodeCatalogReady subscribes to /api/event, triggers location boot, and
-// waits for OpenCode's model.updated event so configured providers and custom
-// default models are fully registered before reading the catalog.
-func waitOpenCodeCatalogReady(ctx context.Context, client *http.Client, endpoint, query, password string) {
+// waits for OpenCode's model.updated event. When expected is non-empty, it keeps
+// checking the catalog endpoint on subsequent model.updated events and a short
+// poll interval until the configured/selected model appears or timeout expires.
+func waitOpenCodeCatalogReady(ctx context.Context, client *http.Client, endpoint, query, password, operation, expected string) {
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(waitCtx, http.MethodGet, endpoint+"/api/event", nil)
@@ -398,15 +503,38 @@ func waitOpenCodeCatalogReady(ctx context.Context, client *http.Client, endpoint
 	if err != nil {
 		return
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		resp.Body.Close()
 		return
 	}
 	reader := newOpenCodeEvents(resp.Body)
 	connected, err := reader.next()
 	if err != nil || connected.Type != "server.connected" {
+		resp.Body.Close()
 		return
 	}
+	modelUpdated := make(chan struct{}, 1)
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		for {
+			ev, err := reader.next()
+			if err != nil {
+				return
+			}
+			if ev.Type == "model.updated" {
+				select {
+				case modelUpdated <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}()
+	defer func() {
+		cancel()
+		resp.Body.Close()
+		<-readerDone
+	}()
 	// Trigger location service boot after subscribing so model.updated is never missed.
 	go func() {
 		trigger, err := http.NewRequestWithContext(waitCtx, http.MethodGet, endpoint+"/api/model/default"+query, nil)
@@ -419,9 +547,35 @@ func waitOpenCodeCatalogReady(ctx context.Context, client *http.Client, endpoint
 			r.Body.Close()
 		}
 	}()
+	select {
+	case <-modelUpdated:
+	case <-readerDone:
+	case <-waitCtx.Done():
+		return
+	}
+	if expected == "" {
+		return
+	}
+	apiPath := "/api/model/default"
+	if operation == "model.list" {
+		apiPath = "/api/model"
+	}
+	if openCodeCatalogHasModel(waitCtx, client, endpoint, apiPath, query, password, operation, expected) {
+		return
+	}
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
 	for {
-		ev, err := reader.next()
-		if err != nil || ev.Type == "model.updated" {
+		select {
+		case <-modelUpdated:
+			if openCodeCatalogHasModel(waitCtx, client, endpoint, apiPath, query, password, operation, expected) {
+				return
+			}
+		case <-ticker.C:
+			if openCodeCatalogHasModel(waitCtx, client, endpoint, apiPath, query, password, operation, expected) {
+				return
+			}
+		case <-waitCtx.Done():
 			return
 		}
 	}
@@ -480,66 +634,77 @@ func (d Driver) openCodePlan(ctx context.Context, selected string) (Plan, error)
 	if selected != "" && selected != "default" {
 		operation = "model.list"
 	}
-	raw, err := d.openCodeCatalog(ctx, dir, plan.Env, operation)
-	if err != nil {
-		return plan, err
-	}
-	var response struct {
-		Data json.RawMessage `json:"data"`
-	}
-	if json.Unmarshal(raw, &response) != nil {
-		return plan, errors.New("OpenCode returned an invalid model catalog")
-	}
-	var models []map[string]any
-	if operation == "model.default" {
-		var item map[string]any
-		if json.Unmarshal(response.Data, &item) == nil && item != nil {
-			models = append(models, item)
+	expected := openCodeExpectedModel(config, selected)
+	err = d.openCodeCatalog(ctx, dir, plan.Env, operation, expected, func(raw []byte, providerBaseURL func(string) string) error {
+		var response struct {
+			Data json.RawMessage `json:"data"`
 		}
-	} else {
-		_ = json.Unmarshal(response.Data, &models)
-	}
-	base, variant, _ := strings.Cut(selected, "#")
-	for _, item := range models {
-		provider, _ := item["providerID"].(string)
-		id, _ := item["id"].(string)
-		if provider == "" || id == "" || operation != "model.default" && base != provider+"/"+id {
-			continue
+		if json.Unmarshal(raw, &response) != nil {
+			return errors.New("OpenCode returned an invalid model catalog")
 		}
-		resolved := provider + "/" + id
-		if variant != "" {
-			resolved += "#" + variant
-		} else if configured, ok := config["model"].(string); ok && strings.HasPrefix(configured, resolved+"#") && operation == "model.default" {
-			resolved = configured
-		}
-		if configured, ok := config["model"].(map[string]any); ok && operation == "model.default" {
-			if configured["providerID"] == provider && configured["model"] == id {
-				if variant, ok := configured["variant"].(string); ok && variant != "" {
-					resolved += "#" + variant
-				}
+		var models []map[string]any
+		if operation == "model.default" {
+			var item map[string]any
+			if json.Unmarshal(response.Data, &item) == nil && item != nil {
+				models = append(models, item)
 			}
+		} else {
+			_ = json.Unmarshal(response.Data, &models)
 		}
-		plan.Model = resolved
-		if variants, ok := item["variants"].([]any); ok {
-			for _, value := range variants {
-				if variant, ok := value.(map[string]any); ok {
-					if id, ok := variant["id"].(string); ok && id != "" {
-						plan.Variants = append(plan.Variants, id)
+		base, variant, _ := strings.Cut(selected, "#")
+		for _, item := range models {
+			provider, _ := item["providerID"].(string)
+			id, _ := item["id"].(string)
+			if provider == "" || id == "" || operation != "model.default" && base != provider+"/"+id {
+				continue
+			}
+			resolved := provider + "/" + id
+			if variant != "" {
+				resolved += "#" + variant
+			} else if configured, ok := config["model"].(string); ok && strings.HasPrefix(configured, resolved+"#") && operation == "model.default" {
+				resolved = configured
+			}
+			if configured, ok := config["model"].(map[string]any); ok && operation == "model.default" {
+				if configured["providerID"] == provider && configured["model"] == id {
+					if variant, ok := configured["variant"].(string); ok && variant != "" {
+						resolved += "#" + variant
 					}
 				}
 			}
-		}
-		encoded, _ := json.Marshal(item)
-		if _, variant, ok := strings.Cut(resolved, "#"); ok {
-			if _, err := openCodeModelVariant(plan, variant); err != nil {
-				return plan, err
+			plan.Model = resolved
+			if variants, ok := item["variants"].([]any); ok {
+				for _, value := range variants {
+					if variant, ok := value.(map[string]any); ok {
+						if id, ok := variant["id"].(string); ok && id != "" {
+							plan.Variants = append(plan.Variants, id)
+						}
+					}
+				}
 			}
+			encoded, _ := json.Marshal(item)
+			if _, variant, ok := strings.Cut(resolved, "#"); ok {
+				if _, err := openCodeModelVariant(plan, variant); err != nil {
+					return err
+				}
+			}
+			plan.BaseURL = openCodeConfigBaseURL(config, provider)
+			if plan.BaseURL == "" {
+				if settings, ok := item["settings"].(map[string]any); ok {
+					if endpoint, ok := settings["baseURL"].(string); ok {
+						plan.BaseURL = endpoint
+					}
+				}
+			}
+			if plan.BaseURL == "" {
+				plan.BaseURL = providerBaseURL(provider)
+			}
+			plan.Catalog = contract.RedactedConfigDigest(encoded)
+			plan.Info = contract.ConnectionInfo{ResolvedModel: resolved, Identity: contract.ConnectionDigest(map[string]string{"executor": "opencode", "model": resolved, "connection": plan.Catalog})}
+			return nil
 		}
-		plan.Catalog = contract.RedactedConfigDigest(encoded)
-		plan.Info = contract.ConnectionInfo{ResolvedModel: resolved, Identity: contract.ConnectionDigest(map[string]string{"executor": "opencode", "model": resolved, "connection": plan.Catalog})}
-		return plan, nil
-	}
-	return plan, errors.New("OpenCode has no matching configured model; use provider/model or provider/model#variant")
+		return errors.New("OpenCode has no matching configured model; use provider/model or provider/model#variant")
+	})
+	return plan, err
 }
 
 // writeOpenCodePlugin installs the private execute.before host gate. A local
@@ -550,6 +715,7 @@ func writeOpenCodePlugin(dir string) error {
 	}
 	code := `import { Plugin } from "@opencode/plugin"
 import fs from "node:fs"
+import nodePath from "node:path"
 
 const endpoint = process.env.COCOGEM_PLUGIN_URL
 const tokenFile = process.env.COCOGEM_PLUGIN_TOKEN_FILE
@@ -598,8 +764,9 @@ export default Plugin.define({
       const root = process.env.COCOGEM_PROJECT_ROOT || ""
       const outside = (value) => {
         if (!root || !value) return false
+        const resolved = nodePath.resolve(root, value)
         const prefix = root.endsWith("/") ? root : root + "/"
-        return !(value === root || value.startsWith(prefix))
+        return !(resolved === root || resolved.startsWith(prefix))
       }
       for (const name of ["read", "write", "edit"]) {
         if (!editor.get(name)) continue

@@ -90,7 +90,7 @@ func StartSession(ctx context.Context, req contract.Request, execFn contract.Exe
 	gate.sessionMode, gate.sessionID = req.SessionMode, req.SessionID
 	gate.managedSession = managed
 	gate.readOnly = req.ReadOnly
-	gate.reportsEveryTool = req.Executor == "claude" || req.Executor == "agy"
+	gate.reportsEveryTool = req.Executor == "claude" || req.Executor == "agy" || req.Executor == "opencode"
 
 	base, err := os.MkdirTemp("", "cocogem-native-*")
 	if err != nil {

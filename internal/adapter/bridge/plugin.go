@@ -66,6 +66,7 @@ func (b *bridge) servePlugin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (b *bridge) pluginPermission(w http.ResponseWriter, ctx context.Context, raw []byte) {
+	b.noteTool()
 	var request struct {
 		ID    string          `json:"id"`
 		Tool  string          `json:"tool"`
@@ -106,6 +107,7 @@ func (b *bridge) pluginPermission(w http.ResponseWriter, ctx context.Context, ra
 }
 
 func (b *bridge) pluginExecute(w http.ResponseWriter, ctx context.Context, raw []byte) {
+	b.noteTool()
 	var request struct {
 		ID    string          `json:"id"`
 		Tool  string          `json:"tool"`
@@ -227,6 +229,7 @@ func writePluginJSON(w http.ResponseWriter, value any) {
 }
 
 func (b *bridge) pluginFile(w http.ResponseWriter, _ context.Context, raw []byte) {
+	b.noteTool()
 	var request struct {
 		ID    string          `json:"id"`
 		Tool  string          `json:"tool"`

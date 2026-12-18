@@ -14,25 +14,30 @@ import (
 	"strings"
 )
 
+type claudeModelUsage struct {
+	CostUSD *float64 `json:"costUSD"`
+}
+
 // claudeEvent is one decoded stream-json frame. The parser validates the frame
 // before any handler can turn it into persisted evidence.
 type claudeEvent struct {
-	Type              string            `json:"type"`
-	Subtype           string            `json:"subtype"`
-	SessionID         string            `json:"session_id"`
-	UUID              string            `json:"uuid"`
-	IsError           bool              `json:"is_error"`
-	Result            string            `json:"result"`
-	Errors            []string          `json:"errors"`
-	Tools             []string          `json:"tools"`
-	TerminalReason    string            `json:"terminal_reason"`
-	Message           json.RawMessage   `json:"message"`
-	Stream            json.RawMessage   `json:"event"`
-	ToolUseResult     json.RawMessage   `json:"tool_use_result"`
-	Usage             bridge.TokenUsage `json:"usage"`
-	TotalCostUSD      *float64          `json:"total_cost_usd"`
-	Error             json.RawMessage   `json:"error"`
-	IsAPIErrorMessage bool              `json:"is_api_error_message"`
+	Type                      string                      `json:"type"`
+	Subtype                   string                      `json:"subtype"`
+	SessionID                 string                      `json:"session_id"`
+	UUID                      string                      `json:"uuid"`
+	IsError                   bool                        `json:"is_error"`
+	Result                    string                      `json:"result"`
+	Errors                    []string                    `json:"errors"`
+	Tools                     []string                    `json:"tools"`
+	TerminalReason            string                      `json:"terminal_reason"`
+	Message                   json.RawMessage             `json:"message"`
+	Stream                    json.RawMessage             `json:"event"`
+	ToolUseResult             json.RawMessage             `json:"tool_use_result"`
+	Usage                     bridge.TokenUsage           `json:"usage"`
+	TotalCostUSD              *float64                    `json:"total_cost_usd"`
+	ModelUsageSinceLastResult map[string]claudeModelUsage `json:"model_usage_since_last_result"`
+	Error                     json.RawMessage             `json:"error"`
+	IsAPIErrorMessage         bool                        `json:"is_api_error_message"`
 	// APIErrorStatus is the HTTP status of the provider request that ended the
 	// turn; null when the failure was not an HTTP error response.
 	APIErrorStatus *int `json:"api_error_status"`
@@ -584,9 +589,37 @@ func (p *claudeParser) handleAssistantText(item string, index int, text string) 
 	return p.gate.Emit("text", map[string]any{"text": text + "\n", "activity": true})
 }
 
+func claudeReportedCost(event claudeEvent) (*float64, error) {
+	var (
+		sum float64
+		any bool
+	)
+	for _, entry := range event.ModelUsageSinceLastResult {
+		if entry.CostUSD == nil {
+			continue
+		}
+		if !bridge.ValidCost(entry.CostUSD) {
+			return nil, contract.NewFailure(contract.FailureProtocol, "native CLI returned invalid token usage")
+		}
+		sum += *entry.CostUSD
+		any = true
+	}
+	if any {
+		if !bridge.ValidCost(&sum) {
+			return nil, contract.NewFailure(contract.FailureProtocol, "native CLI returned invalid token usage")
+		}
+		return &sum, nil
+	}
+	return event.TotalCostUSD, nil
+}
+
 func (p *claudeParser) handleResult(event claudeEvent, errorCode, errorMessage string) error {
 	usage := event.Usage
-	usage.ReportedCostUSD = event.TotalCostUSD
+	cost, err := claudeReportedCost(event)
+	if err != nil {
+		return err
+	}
+	usage.ReportedCostUSD = cost
 	if err := p.gate.RecordUsage(usage); err != nil {
 		return err
 	}
@@ -641,7 +674,11 @@ func (p *claudeParser) handleResult(event claudeEvent, errorCode, errorMessage s
 
 func (p *claudeParser) handleError(event claudeEvent, errorCode, errorMessage string) error {
 	usage := event.Usage
-	usage.ReportedCostUSD = event.TotalCostUSD
+	cost, err := claudeReportedCost(event)
+	if err != nil {
+		return err
+	}
+	usage.ReportedCostUSD = cost
 	if err := p.gate.RecordUsage(usage); err != nil {
 		return err
 	}

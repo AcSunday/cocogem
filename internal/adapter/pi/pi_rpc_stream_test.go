@@ -296,6 +296,65 @@ func TestPiToolResultOutputIsBoundedAndHonest(t *testing.T) {
 	}
 }
 
+func TestPiToolResultOutputHandlesStringStructuredContent(t *testing.T) {
+	raw := json.RawMessage(`{"content":[{"type":"text","text":"line 1\nline 2"}],"structuredContent":"line 1\nline 2"}`)
+	got := piToolResultOutput(raw)
+	if got != "line 1\nline 2" {
+		t.Fatalf("piToolResultOutput(string structuredContent) = %q, want %q", got, "line 1\nline 2")
+	}
+	rawNull := json.RawMessage(`{"content":[{"type":"text","text":"only text"}],"structuredContent":null}`)
+	if got := piToolResultOutput(rawNull); got != "only text" {
+		t.Fatalf("piToolResultOutput(null structuredContent) = %q, want %q", got, "only text")
+	}
+	rawObjWhitespace := json.RawMessage(`{"content":[{"type":"text","text":"cmd out"}],"structuredContent":  {"output":"cmd out","exit_code":2}}`)
+	if got := piToolResultOutput(rawObjWhitespace); got != "cmd out\nexit_code=2" {
+		t.Fatalf("piToolResultOutput(whitespace object structuredContent) = %q, want %q", got, "cmd out\nexit_code=2")
+	}
+}
+
+func TestParsePiRPCIgnoresStandardNonTerminalEventsWithoutExhaustingNoticeCap(t *testing.T) {
+	var notices []capturedEvent
+	gate := newTestGate(t, []contract.Tool{{Name: "probe", Schema: map[string]any{"type": "object"}}}, func(kind string, data map[string]any) error {
+		if kind == "native_notice" {
+			notices = append(notices, capturedEvent{kind: kind, data: data})
+		}
+		return nil
+	})
+	standardEvents := []string{
+		"agent_start", "agent_end", "turn_start", "turn_end",
+		"entry_appended", "session_info_changed", "thinking_level_changed",
+		"queue_update", "compaction_start", "compaction_end",
+		"summarization_retry_start", "summarization_retry_end", "extension_ui_request",
+	}
+	lines := []string{
+		piRecord(t, map[string]any{"id": "cocogem-state", "type": "response", "command": "get_state", "success": true,
+			"data": map[string]any{"sessionId": piSession}}),
+		piRecord(t, map[string]any{"id": "cocogem-prompt", "type": "response", "command": "prompt", "success": true,
+			"data": map[string]any{"disposition": "started"}}),
+	}
+	for range 5 {
+		for _, eventType := range standardEvents {
+			lines = append(lines, piRecord(t, map[string]any{"type": eventType}))
+		}
+	}
+	lines = append(lines,
+		piRecord(t, map[string]any{"type": "message_start", "message": map[string]any{"role": "assistant"}}),
+		piRecord(t, map[string]any{"type": "tool_execution_start", "toolCallId": "host_call", "toolName": "mcp__cocogem__probe", "args": map[string]any{}}),
+		piRecord(t, map[string]any{"type": "tool_execution_end", "toolCallId": "host_call", "toolName": "mcp__cocogem__probe", "isError": true}),
+		piRecord(t, map[string]any{"type": "message_update", "assistantMessageEvent": map[string]any{"type": "text_end", "contentIndex": 0, "content": "done"}}),
+		piRecord(t, map[string]any{"type": "message_end", "message": map[string]any{"role": "assistant", "stopReason": "stop"}}),
+		piRecord(t, map[string]any{"type": "agent_settled", "aborted": false}),
+	)
+	reader := newBlockingReader(lines...)
+	defer close(reader.done)
+	if err := parsePiRPC(reader, gate, nil, newTestPiStdin()); err != nil {
+		t.Fatalf("parsePiRPC failed: %v", err)
+	}
+	if len(notices) != 1 || notices[0].data["kind"] != "pi_host_tool_failed" {
+		t.Fatalf("notices = %+v (count=%d), want exactly 1 notice for pi_host_tool_failed", notices, len(notices))
+	}
+}
+
 func TestPiRPCRejectsChangedResumeIdentity(t *testing.T) {
 	gate := newTestGate(t, nil, discardObserve)
 	gate.SetSession("resume", "11111111-1111-4111-8111-111111111111", true)

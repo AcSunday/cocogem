@@ -20,6 +20,7 @@ type Plan struct {
 	Credentials []openCodeCredential
 	Env         []string
 	Model       string
+	BaseURL     string
 	Variants    []string
 	Catalog     string
 }

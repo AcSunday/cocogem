@@ -50,8 +50,9 @@ function gate(path, body) {
       res.setEncoding("utf8");
       res.on("data", (chunk) => { data += chunk; });
       res.on("end", () => {
-        if (res.statusCode !== 200) { resolve(null); return; }
-        try { resolve(JSON.parse(data)); } catch { resolve(null); }
+        let parsed = null;
+        try { parsed = JSON.parse(data); } catch {}
+        resolve({ status: res.statusCode, data: parsed });
       });
     });
     req.on("error", () => resolve(null));
@@ -62,11 +63,11 @@ function gate(path, body) {
 }
 
 async function authorize(callID, name, input) {
-  const decision = await gate("/gate/pi/tool_call", { call_id: callID, name, input });
-  if (!decision) {
+  const res = await gate("/gate/pi/tool_call", { call_id: callID, name, input });
+  if (!res || res.status !== 200 || !res.data) {
     return { allow: false, reason: "the Cocogem approval gate is unavailable; the tool was not executed" };
   }
-  return decision;
+  return res.data;
 }
 
 export default function (pi) {
@@ -89,7 +90,11 @@ export default function (pi) {
   });
 
   pi.on("tool_result", async (event) => {
-    await gate("/gate/pi/finalize", { call_id: event.toolCallId, is_error: Boolean(event.isError) });
+    const res = await gate("/gate/pi/finalize", { call_id: event.toolCallId, is_error: Boolean(event.isError) });
+    if (!event.isError && (!res || res.status !== 200 || !res.data || res.data.ok !== true)) {
+      const detail = (res && res.data && typeof res.data.error === "string" && res.data.error) || "failed to finalize approved file write";
+      return { isError: true, content: [{ type: "text", text: detail }] };
+    }
     return undefined;
   });
 }
@@ -149,7 +154,14 @@ func preparePiNative(request contract.Request, workdir string, gate *bridge.Brid
 		"-e", "builtin:mcp", "-e", extension, "--tools", strings.Join(names, ","),
 	)
 	if plan.Model != "" {
-		args = append(args, "--model", plan.Model, "--thinking", plan.Thinking)
+		args = append(args, "--model", plan.Model)
+	}
+	thinking := plan.Thinking
+	if request.ThinkingLevel != "" {
+		thinking = request.ThinkingLevel
+	}
+	if thinking != "" {
+		args = append(args, "--thinking", thinking)
 	}
 	args = append(args, piAppendSystemArgs(request.System)...)
 	return args, piScopedEnv(dir), nil

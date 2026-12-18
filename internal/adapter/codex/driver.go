@@ -205,12 +205,20 @@ func (d Driver) Run(ctx context.Context, request contract.Request, execute contr
 		return err
 	}
 	args = append(args, opts.ExtraArgs...)
-	if opts.SkipCheck {
+	if opts.SkipCheck && !bridge.ManagedNativeSession(request) {
 		env = bridge.MergeEnv(env, map[string]string{"CODEX_HOME": sess.WorkDir})
 	}
 	env = bridge.MergeEnv(env, opts.ExtraEnv)
 
 	cmd := sess.Command("codex", args...)
+	if codexAppServer && cmd != nil && cmd.Path != "" {
+		// Resolve symlink wrappers (e.g. ~/.local/bin/codex -> standalone release)
+		// so macOS Seatbelt fs sandbox helpers can execvp the physical binary
+		// without broadening sandbox read rules to ~/.local/bin.
+		if resolved, err := filepath.EvalSymlinks(cmd.Path); err == nil && resolved != "" {
+			cmd.Path = resolved
+		}
+	}
 	cmd.Dir = cwdDir
 	bridge.ApplyCommonEnv(cmd, request, env, nil, sess.EffectiveProxy, opts.SkipCheck)
 	inputText := bridge.BuildInputText(request, sess.PromptJSON, sess.Gate.TrustedNative(), nativeNames, true)

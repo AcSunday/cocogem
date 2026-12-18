@@ -22,7 +22,9 @@ type agyGatePolicy struct {
 }
 
 func newAgyGatePolicy(files, web, roots []string, mcpSchemaDir string, readOnly, fullAccess bool) *agyGatePolicy {
-	allowed := map[string]bool{}
+	allowed := map[string]bool{
+		"update_steps": true,
+	}
 	for _, logical := range files {
 		switch logical {
 		case bridge.NativeRead:
@@ -55,6 +57,7 @@ func newAgyGatePolicy(files, web, roots []string, mcpSchemaDir string, readOnly,
 				allowed["command_status"] = true
 				allowed["send_command_input"] = true
 				allowed["read_terminal"] = true
+				allowed["manage_task"] = true
 			}
 		}
 	}
@@ -255,7 +258,7 @@ func serveAgyAuthorize(b *bridge.GateBroker, policy *agyGatePolicy, w http.Respo
 		writeAgyHookDeny(w, "autonomous native writes and commands are disabled for this step")
 		return
 	}
-	if call.IsNetwork() {
+	if call.IsNetwork() || !call.HasTargetSpec() {
 		writeAgyHookAllow(w, nil)
 		return
 	}

@@ -3,10 +3,13 @@ package bridge
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Installed native tool schemas. Classification must use the exact fields the
@@ -58,6 +61,8 @@ var agyNativeToolSpecs = map[string]gateToolSpec{
 	"command_status":             {action: "read"},
 	"send_command_input":         {action: "execute"},
 	"read_terminal":              {action: "read"},
+	"manage_task":                {action: "execute"},
+	"update_steps":               {action: "read"},
 }
 
 // gateCall is one classified pre-effect call. Input is the CLI's original
@@ -128,7 +133,7 @@ func classifyNativeCallForGate(adapter, name string, input json.RawMessage, cwd 
 			continue
 		}
 		call.PathKey = key
-		call.Target = pathscope.ResolveTarget(text, cwd)
+		call.Target = resolveGatePath(adapter, name, text, cwd)
 		break
 	}
 	if spec.commandKey == "" && call.Target == "" && len(spec.pathKeys) != 0 {
@@ -140,6 +145,9 @@ func classifyNativeCallForGate(adapter, name string, input json.RawMessage, cwd 
 		normalized := map[string]any{}
 		for key, value := range values {
 			normalized[key] = value
+		}
+		if call.PathKey != "" {
+			normalized[call.PathKey] = call.Target
 		}
 		normalized["file_path"] = call.Target
 		encoded, err := json.Marshal(normalized)
@@ -181,4 +189,51 @@ func gateScopeTarget(call gateCall) string {
 		return ""
 	}
 	return filepath.Clean(call.Target)
+}
+
+var piScreenshotAMPM = regexp.MustCompile(`(?i) (AM|PM)\.`)
+
+func resolveGatePath(adapter, name, raw, cwd string) string {
+	normalized := normalizeGatePath(adapter, raw)
+	resolved := pathscope.ResolveTarget(normalized, cwd)
+	if adapter != "pi" || name != "read" || resolved == "" {
+		return resolved
+	}
+	if _, err := os.Stat(resolved); err == nil {
+		return resolved
+	}
+	// Mirror Pi's resolveReadPathAsync fallback variants so symlinks under
+	// macOS screenshot narrow spaces, NFD, or curly quotes cannot bypass the gate.
+	nfd := norm.NFD.String(resolved)
+	candidates := []string{
+		piScreenshotAMPM.ReplaceAllString(resolved, "\u202F$1."),
+		nfd,
+		strings.ReplaceAll(resolved, "'", "\u2019"),
+		strings.ReplaceAll(nfd, "'", "\u2019"),
+	}
+	for _, candidate := range candidates {
+		if candidate == "" || candidate == resolved {
+			continue
+		}
+		if _, err := os.Stat(candidate); err == nil {
+			if physical := pathscope.ResolvePhysical(candidate); physical != "" {
+				return physical
+			}
+			return candidate
+		}
+	}
+	return resolved
+}
+
+func normalizeGatePath(adapter, raw string) string {
+	if adapter != "pi" {
+		return raw
+	}
+	cleaned := strings.TrimPrefix(raw, "@")
+	return strings.Map(func(r rune) rune {
+		if r == '\u00A0' || (r >= '\u2000' && r <= '\u200A') || r == '\u202F' || r == '\u205F' || r == '\u3000' {
+			return ' '
+		}
+		return r
+	}, cleaned)
 }

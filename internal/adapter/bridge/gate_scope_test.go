@@ -305,3 +305,398 @@ func TestGateOutsideWorkingDirectoryDoesNotWidenOtherTargets(t *testing.T) {
 		t.Fatalf("the unapproved outside target changed: %q err=%v", data, err)
 	}
 }
+
+func TestClassifyPiGateCallNormalizesAtPrefixAndUnicodeSpaces(t *testing.T) {
+	root := pathscope.ResolvePhysical(t.TempDir())
+	outside := filepath.Join(filepath.Dir(root), "outside-secret.txt")
+	input, _ := json.Marshal(map[string]any{"path": "@" + outside})
+	call, err := classifyNativeCallForGate("pi", "read", input, root)
+	if err != nil {
+		t.Fatalf("classify @outside: %v", err)
+	}
+	if call.Target != outside {
+		t.Fatalf("call.Target = %q, want %q", call.Target, outside)
+	}
+	if pathscope.WithinAnyRoot(call.Target, []string{root}) {
+		t.Fatalf("@outside resolved inside workspace root %q", root)
+	}
+
+	envInput, _ := json.Marshal(map[string]any{"path": "@.env"})
+	envCall, err := classifyNativeCallForGate("pi", "read", envInput, root)
+	if err != nil {
+		t.Fatalf("classify @.env: %v", err)
+	}
+	wantEnv := filepath.Join(root, ".env")
+	if envCall.Target != wantEnv {
+		t.Fatalf("envCall.Target = %q, want %q", envCall.Target, wantEnv)
+	}
+
+	spacedInput, _ := json.Marshal(map[string]any{"path": "@sub\u00A0dir/file.txt"})
+	spacedCall, err := classifyNativeCallForGate("pi", "read", spacedInput, root)
+	if err != nil {
+		t.Fatalf("classify unicode space: %v", err)
+	}
+	wantSpaced := filepath.Join(root, "sub dir", "file.txt")
+	if spacedCall.Target != wantSpaced {
+		t.Fatalf("spacedCall.Target = %q, want %q", spacedCall.Target, wantSpaced)
+	}
+
+	var seenResources []string
+	request := gateTestRequest(t, root, func(req contract.NativePermissionRequest) (contract.NativePermissionDecision, error) {
+		seenResources = append(seenResources, req.Resource)
+		return contract.NativePermissionDecision{Allow: false, Scope: contract.NativeScopeDeny, Reason: "denied"}, nil
+	})
+	request.Executor = "pi"
+	approver := newNativeApprover(nil, nil, request, "pi", nil)
+	broker, err := newGateBroker(approver, nil, t.TempDir(), root, "pi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer broker.close()
+	decision := broker.authorize(context.Background(), gateRequest{
+		CallID: "pi:call-at-outside", Name: "read", Input: input,
+	})
+	if decision.Allow {
+		t.Fatalf("expected @outside read to be denied, got allow (seen=%v)", seenResources)
+	}
+	if len(seenResources) != 1 || seenResources[0] != outside {
+		t.Fatalf("approver saw resources %v, want [%q]", seenResources, outside)
+	}
+
+	envDecision := broker.authorize(context.Background(), gateRequest{
+		CallID: "pi:call-at-env", Name: "read", Input: envInput,
+	})
+	if envDecision.Allow {
+		t.Fatalf("expected @.env read to be denied, got allow (seen=%v)", seenResources)
+	}
+	if len(seenResources) != 2 || seenResources[1] != wantEnv {
+		t.Fatalf("approver saw resources %v, want second %q", seenResources, wantEnv)
+	}
+}
+
+func TestPiReadGateRejectsFallbackSymlinkBypass(t *testing.T) {
+	area := pathscope.ResolvePhysical(t.TempDir())
+	root := filepath.Join(area, "workspace")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(area, "outside-secret.txt")
+	if err := os.WriteFile(outside, []byte("SECRET"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	narrowLink := filepath.Join(root, "Screenshot 1\u202FAM.png")
+	if err := os.Symlink(outside, narrowLink); err != nil {
+		t.Fatal(err)
+	}
+	curlyLink := filepath.Join(root, "note\u2019s.txt")
+	if err := os.Symlink(outside, curlyLink); err != nil {
+		t.Fatal(err)
+	}
+	lowerAMLink := filepath.Join(root, "shot\u202Fam.png")
+	if err := os.Symlink(outside, lowerAMLink); err != nil {
+		t.Fatal(err)
+	}
+	multiDir := filepath.Join(root, "dir\u202FAM.1")
+	if err := os.MkdirAll(multiDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	multiLink := filepath.Join(multiDir, "shot\u202FPM.png")
+	if err := os.Symlink(outside, multiLink); err != nil {
+		t.Fatal(err)
+	}
+	danglingTrap := filepath.Join(root, "trap AM.png")
+	if err := os.Symlink(filepath.Join(root, "does-not-exist"), danglingTrap); err != nil {
+		t.Fatal(err)
+	}
+	trapTarget := filepath.Join(root, "trap\u202FAM.png")
+	if err := os.Symlink(outside, trapTarget); err != nil {
+		t.Fatal(err)
+	}
+
+	var seen []string
+	request := gateTestRequest(t, root, func(req contract.NativePermissionRequest) (contract.NativePermissionDecision, error) {
+		seen = append(seen, req.Resource)
+		return contract.NativePermissionDecision{Allow: false, Scope: contract.NativeScopeDeny, Reason: "denied"}, nil
+	})
+	request.Executor = "pi"
+	approver := newNativeApprover(nil, nil, request, "pi", nil)
+	broker, err := newGateBroker(approver, nil, t.TempDir(), root, "pi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer broker.close()
+
+	cases := []struct {
+		id   string
+		path string
+	}{
+		{"pi:narrow", "Screenshot 1\u202FAM.png"},
+		{"pi:ascii-am", "Screenshot 1 AM.png"},
+		{"pi:curly", "note's.txt"},
+		{"pi:lower-am", "shot am.png"},
+		{"pi:multi-am-pm", "dir AM.1/shot PM.png"},
+		{"pi:dangling-trap", "trap AM.png"},
+	}
+	for _, tc := range cases {
+		raw, _ := json.Marshal(map[string]any{"path": tc.path})
+		decision := broker.authorize(context.Background(), gateRequest{
+			CallID: tc.id, Name: "read", Input: raw,
+		})
+		if decision.Allow {
+			t.Fatalf("%s (%q) bypassed workspace gate via symlink fallback (seen=%v)", tc.id, tc.path, seen)
+		}
+	}
+	if len(seen) != len(cases) {
+		t.Fatalf("expected %d host approval requests for symlink fallbacks, got %d (%v)", len(cases), len(seen), seen)
+	}
+	for i, res := range seen {
+		if res != outside {
+			t.Fatalf("seen[%d] = %q, want %q", i, res, outside)
+		}
+	}
+}
+
+func TestPiGateInWorkspaceUnicodeSpaceRewriteIsFixedPoint(t *testing.T) {
+	area := pathscope.ResolvePhysical(t.TempDir())
+	ws := filepath.Join(area, "ws")
+	if err := os.MkdirAll(ws, 0700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(area, "outside-secret.txt")
+	if err := os.WriteFile(outside, []byte("TOP_SECRET"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	unicodeFile := filepath.Join(ws, "a\u00A0b.txt")
+	if err := os.WriteFile(unicodeFile, []byte("BENIGN"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(unicodeFile, filepath.Join(ws, "safe.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(ws, "a b.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	subUnicode := filepath.Join(ws, "sub\u202Fdir")
+	if err := os.MkdirAll(subUnicode, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(subUnicode, filepath.Join(ws, "d")); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(area, "out-dir")
+	if err := os.MkdirAll(outDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outDir, filepath.Join(ws, "sub dir")); err != nil {
+		t.Fatal(err)
+	}
+
+	allowAll := func(req contract.NativePermissionRequest) (contract.NativePermissionDecision, error) {
+		return contract.NativePermissionDecision{Allow: true, Scope: contract.NativeScopeOnce, ResourceScope: req.Resource}, nil
+	}
+	request := gateTestRequest(t, ws, allowAll)
+	request.Executor = "pi"
+	approver := newNativeApprover(nil, nil, request, "pi", nil)
+	broker, err := newGateBroker(approver, nil, t.TempDir(), ws, "pi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer broker.close()
+
+	readRaw, _ := json.Marshal(map[string]any{"path": "safe.txt"})
+	readDec := broker.authorize(context.Background(), gateRequest{CallID: "pi:u-read", Name: "read", Input: readRaw})
+	if !readDec.Allow {
+		t.Fatalf("in-workspace read via unicode symlink denied: %+v", readDec)
+	}
+	var readRewritten struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal(readDec.Input, &readRewritten); err != nil {
+		t.Fatal(err)
+	}
+	if normalizeGatePath("pi", readRewritten.Path) != readRewritten.Path {
+		t.Fatalf("rewritten read path %q is not a Pi normalizeGatePath fixed point", readRewritten.Path)
+	}
+	if got, err := os.ReadFile(readRewritten.Path); err != nil || string(got) != "BENIGN" {
+		t.Fatalf("rewritten read path %q read %q err=%v, want BENIGN", readRewritten.Path, string(got), err)
+	}
+
+	writeRaw, _ := json.Marshal(map[string]any{"path": "d/pwn.txt", "content": "SAFE_WRITE"})
+	writeDec := broker.authorize(context.Background(), gateRequest{CallID: "pi:u-write", Name: "write", Input: writeRaw})
+	if !writeDec.Allow {
+		t.Fatalf("in-workspace write via unicode dir symlink denied: %+v", writeDec)
+	}
+	var writeRewritten struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal(writeDec.Input, &writeRewritten); err != nil {
+		t.Fatal(err)
+	}
+	if normalizeGatePath("pi", writeRewritten.Path) != writeRewritten.Path {
+		t.Fatalf("rewritten write path %q is not a Pi normalizeGatePath fixed point", writeRewritten.Path)
+	}
+	if err := os.WriteFile(writeRewritten.Path, []byte("SAFE_WRITE"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := broker.finalize("pi:u-write", false); err != nil {
+		t.Fatalf("finalize unicode-dir write: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(subUnicode, "pwn.txt")); err != nil || string(got) != "SAFE_WRITE" {
+		t.Fatalf("unicode-dir target = %q err=%v, want SAFE_WRITE", string(got), err)
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "pwn.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("outside sibling dir was written!")
+	}
+
+	grepRaw, _ := json.Marshal(map[string]any{"path": "d"})
+	grepDec := broker.authorize(context.Background(), gateRequest{CallID: "pi:u-grep", Name: "grep", Input: grepRaw})
+	if grepDec.Allow {
+		t.Fatalf("expected non-stageable grep on unicode dir symlink to fail closed, got %+v", grepDec)
+	}
+
+	uWs := filepath.Join(area, "My\u00A0Workspace")
+	if err := os.MkdirAll(uWs, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(uWs, "README.md"), []byte("INSIDE_WS"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	uReq := gateTestRequest(t, uWs, allowAll)
+	uReq.Executor = "pi"
+	uApprover := newNativeApprover(nil, nil, uReq, "pi", nil)
+	uBroker, err := newGateBroker(uApprover, nil, t.TempDir(), uWs, "pi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer uBroker.close()
+	relRaw, _ := json.Marshal(map[string]any{"path": "README.md"})
+	relDec := uBroker.authorize(context.Background(), gateRequest{CallID: "pi:u-ws-rel", Name: "read", Input: relRaw})
+	if !relDec.Allow {
+		t.Fatalf("relative read inside unicode workspace denied: %+v", relDec)
+	}
+	var relRewritten struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal(relDec.Input, &relRewritten); err != nil {
+		t.Fatal(err)
+	}
+	if normalizeGatePath("pi", relRewritten.Path) != relRewritten.Path || relRewritten.Path != "README.md" {
+		t.Fatalf("unicode workspace relative path rewritten to %q, want README.md", relRewritten.Path)
+	}
+
+	tildeDir := filepath.Join(uWs, "~")
+	if err := os.MkdirAll(tildeDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tildeDir, "secret.txt"), []byte("LITERAL_TILDE"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", "")
+	tildeRaw, _ := json.Marshal(map[string]any{"path": "./~/secret.txt"})
+	tildeDec := uBroker.authorize(context.Background(), gateRequest{CallID: "pi:u-ws-tilde", Name: "read", Input: tildeRaw})
+	if tildeDec.Allow {
+		var tildeRewritten struct {
+			Path string `json:"path"`
+		}
+		if err := json.Unmarshal(tildeDec.Input, &tildeRewritten); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(tildeRewritten.Path, "~/") || tildeRewritten.Path == "~" {
+			t.Fatalf("rewrote literal tilde path to %q which Pi expands to homedir", tildeRewritten.Path)
+		}
+	}
+
+	hlArea := pathscope.ResolvePhysical(t.TempDir())
+	hlWS := filepath.Join(hlArea, "ws")
+	if err := os.MkdirAll(hlWS, 0700); err != nil {
+		t.Fatal(err)
+	}
+	hlOutside := filepath.Join(hlArea, "outside.txt")
+	if err := os.WriteFile(hlOutside, []byte("KEEP"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	hlTrailing := filepath.Join(hlWS, "evil ")
+	if err := os.Link(hlOutside, hlTrailing); err != nil {
+		t.Skipf("hardlink unsupported: %v", err)
+	}
+	if err := os.Symlink(hlTrailing, filepath.Join(hlWS, "entry")); err != nil {
+		t.Fatal(err)
+	}
+	hlReq := gateTestRequest(t, hlWS, allowAll)
+	hlReq.Executor = "pi"
+	hlApprover := newNativeApprover(nil, nil, hlReq, "pi", nil)
+	hlApprover.setDangerousPaths([]string{hlTrailing})
+	hlBroker, err := newGateBroker(hlApprover, nil, t.TempDir(), hlWS, "pi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hlBroker.close()
+	hlRaw, _ := json.Marshal(map[string]any{"path": "entry", "content": "PWNED"})
+	hlDec := hlBroker.authorize(context.Background(), gateRequest{CallID: "pi:hl-trailing", Name: "write", Input: hlRaw})
+	if hlDec.Allow {
+		t.Fatalf("hardlink with trailing space bypassed dangerous-path check: %+v", hlDec)
+	}
+}
+
+func TestClassifyAgyGateCallSupportsManageTaskAndUpdateSteps(t *testing.T) {
+	root := pathscope.ResolvePhysical(t.TempDir())
+	manageInput, _ := json.Marshal(map[string]any{"Action": "status", "TaskId": "task-1"})
+	call, err := classifyNativeCallForGate("agy", "manage_task", manageInput, root)
+	if err != nil {
+		t.Fatalf("classify manage_task: %v", err)
+	}
+	if call.Action != "execute" {
+		t.Fatalf("manage_task action = %q, want execute", call.Action)
+	}
+
+	stepsInput, _ := json.Marshal(map[string]any{"steps": []map[string]string{{"title": "Check", "status": "in_progress"}}})
+	stepsCall, err := classifyNativeCallForGate("agy", "update_steps", stepsInput, root)
+	if err != nil {
+		t.Fatalf("classify update_steps: %v", err)
+	}
+	if stepsCall.Action != "read" {
+		t.Fatalf("update_steps action = %q, want read", stepsCall.Action)
+	}
+}
+
+func TestBridgeRecordUsageAcceptsCacheWriteInputTokens(t *testing.T) {
+	var recorded map[string]any
+	b, err := newBridge(t.Context(), nil, func(context.Context, string, json.RawMessage) (string, error) { return "", nil }, func(kind string, data map[string]any) error {
+		if kind == "usage" {
+			recorded = data
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.close()
+	var usage tokenUsage
+	if err := json.Unmarshal([]byte(`{"input_tokens":100,"output_tokens":20,"cache_write_input_tokens":45}`), &usage); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.recordUsage(usage); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.emitUsage(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := recorded["cache_creation_tokens"].(int); got != 45 {
+		t.Fatalf("cache_creation_tokens = %d, want 45", got)
+	}
+}
+
+func TestStartSessionMarksOpenCodeAsReportingEveryTool(t *testing.T) {
+	sess, err := StartSession(t.Context(), contract.Request{
+		Executor: "opencode",
+		Messages: []contract.Message{{Role: "user", Content: []contract.Block{{Type: "text", Text: "hi"}}}},
+	}, func(context.Context, string, json.RawMessage) (string, error) { return "", nil }, func(string, map[string]any) error { return nil }, contract.RunOptions{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	if !sess.Gate.ToolFree() {
+		t.Fatal("expected opencode session with no tools invoked to report ToolFree=true")
+	}
+}

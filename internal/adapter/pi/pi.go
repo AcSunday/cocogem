@@ -57,7 +57,7 @@ func piSettingsForScope(raw []byte) []byte {
 	if json.Unmarshal(raw, &settings) != nil {
 		return raw
 	}
-	for _, key := range []string{"packages", "extensions", "skills", "prompts", "themes", "defaultProjectTrust", "sessionDir"} {
+	for _, key := range []string{"packages", "extensions", "skills", "prompts", "themes", "defaultProjectTrust", "sessionDir", "shellCommandPrefix", "shellPath"} {
 		delete(settings, key)
 	}
 	encoded, err := json.Marshal(settings)
@@ -126,20 +126,24 @@ func preparePi(request contract.Request, workdir string, gate *bridge.Bridge, pr
 	for _, tool := range request.Tools {
 		names = append(names, "mcp__cocogem__"+tool.Name)
 	}
-	// --no-extensions would also disable the built-in MCP extension, so user
-	// extensions are excluded through the scoped agent directory instead.
+	// --no-extensions disables user and project extensions; explicit
+	// -e builtin:mcp keeps the built-in MCP client enabled.
 	sessionArgs, err := piSessionArgs(request)
 	if err != nil {
 		return nil, nil, err
 	}
 	args := append([]string{"--mode", "json", "--print"}, sessionArgs...)
-	args = append(args, "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files", "--no-approve", "--no-builtin-tools")
+	args = append(args, "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files", "--no-approve", "--no-extensions", "-e", "builtin:mcp")
 	if gate.TrustedNative() && !request.ReadOnly {
-		args = args[:len(args)-1]
 		names = append(names, "read", "bash", "edit", "write", "grep", "find", "ls")
+	} else {
+		args = append(args, "--no-builtin-tools")
 	}
 	if plan.Model != "" {
-		args = append(args, "--model", plan.Model, "--thinking", plan.Thinking)
+		args = append(args, "--model", plan.Model)
+		if plan.Thinking != "" {
+			args = append(args, "--thinking", plan.Thinking)
+		}
 	}
 	args = append(args, piAppendSystemArgs(request.System)...)
 	if len(names) == 0 {
@@ -474,7 +478,7 @@ func parsePi(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) error
 				return err
 			}
 			finished = true
-		case "agent_start", "agent_end", "turn_start", "turn_end", "entry_appended", "session_info_changed", "thinking_level_changed", "queue_update", "compaction_start", "compaction_end", "summarization_retry_scheduled", "summarization_retry_attempt_start", "summarization_retry_finished", "extension_error":
+		case "agent_start", "agent_end", "turn_start", "turn_end", "entry_appended", "session_info_changed", "thinking_level_changed", "queue_update", "compaction_start", "compaction_end", "summarization_retry_start", "summarization_retry_end", "summarization_retry_scheduled", "summarization_retry_attempt_start", "summarization_retry_finished", "extension_ui_request", "extension_error":
 			live.Notice(event.Type)
 			if err := gate.Notice(event.Type, "ignored non-terminal session notification"); err != nil {
 				return err

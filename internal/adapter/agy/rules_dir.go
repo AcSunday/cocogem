@@ -12,15 +12,19 @@ import (
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
 )
 
+const agyMaxRuleBytes = 24000
+
 var agyRulesDirMu sync.Mutex
 
 // ensureAgyRulesDir materializes staticSystem into a content-addressed,
 // read-only (0500 dir, 0400 AGENTS.md) directory outside the workspace so
 // repeated turns of the same member pass an identical --add-dir path without
-// concurrent write contention or tampering.
+// concurrent write contention or tampering. Oversized prompts exceeding agy's
+// 24,000-byte AGENTS.md limit return "" so the driver falls back to passing
+// the complete system prompt inline without silent truncation.
 func ensureAgyRulesDir(staticSystem string) (string, error) {
 	trimmed := strings.TrimSpace(staticSystem)
-	if trimmed == "" {
+	if trimmed == "" || len(trimmed) > agyMaxRuleBytes {
 		return "", nil
 	}
 	base, err := bridge.RuntimeCacheDir("agy-rules")

@@ -27,3 +27,18 @@ func TestGrantCoversActionLevels(t *testing.T) {
 		t.Fatalf("ActionForTool(list_history) = %q, want read", got)
 	}
 }
+
+func TestActionForNativeToolCoversModernCLITools(t *testing.T) {
+	cases := map[string]string{
+		"patch":              "write",
+		"NotebookEdit":       "write",
+		"manage_task":        "execute",
+		"send_command_input": "execute",
+		"update_steps":       "read",
+	}
+	for tool, want := range cases {
+		if got := ActionForNativeTool(tool); got != want {
+			t.Errorf("ActionForNativeTool(%q) = %q, want %q", tool, got, want)
+		}
+	}
+}

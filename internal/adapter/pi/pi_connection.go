@@ -15,7 +15,12 @@ import (
 )
 
 func piScopedEnv(dir string) map[string]string {
-	return map[string]string{"PI_CODING_AGENT_DIR": dir, "PI_OFFLINE": "1", "PI_SKIP_VERSION_CHECK": "1", "PI_TELEMETRY": "0"}
+	env := bridge.LoopbackNoProxyEnv(os.Getenv("NO_PROXY") + "," + os.Getenv("no_proxy"))
+	env["PI_CODING_AGENT_DIR"] = dir
+	env["PI_OFFLINE"] = "1"
+	env["PI_SKIP_VERSION_CHECK"] = "1"
+	env["PI_TELEMETRY"] = "0"
+	return env
 }
 
 func writePiConfig(workdir string, plan Plan) (string, error) {
@@ -27,12 +32,24 @@ func writePiConfig(workdir string, plan Plan) (string, error) {
 	if len(settings) == 0 {
 		settings = []byte("{}")
 	}
-	for name, data := range map[string][]byte{"auth.json": plan.Auth, "models.json": plan.Models, "settings.json": settings} {
+	for name, data := range map[string][]byte{
+		"auth.json":         plan.Auth,
+		"models.json":       plan.Models,
+		"models-store.json": plan.ModelsStore,
+		"settings.json":     settings,
+	} {
 		if len(data) == 0 {
 			continue
 		}
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
 			return "", errors.New("write scoped Pi configuration")
+		}
+	}
+	if plan.BinDir != "" {
+		if info, err := os.Stat(plan.BinDir); err == nil && info.IsDir() {
+			if err := os.Symlink(plan.BinDir, filepath.Join(dir, "bin")); err != nil {
+				return "", errors.New("link scoped Pi binaries")
+			}
 		}
 	}
 	return dir, nil
@@ -42,12 +59,22 @@ func writePiConfig(workdir string, plan Plan) (string, error) {
 func (d Driver) piPlan(ctx context.Context, model string) (Plan, error) {
 	plan := Plan{Env: os.Environ()}
 	if dir := piAgentDir(); dir != "" {
-		for name, target := range map[string]*[]byte{"auth.json": &plan.Auth, "models.json": &plan.Models, "settings.json": &plan.Settings} {
+		for name, target := range map[string]*[]byte{
+			"auth.json":         &plan.Auth,
+			"models.json":       &plan.Models,
+			"models-store.json": &plan.ModelsStore,
+			"settings.json":     &plan.Settings,
+		} {
 			data, err := readPiFile(filepath.Join(dir, name))
 			if err != nil {
 				return plan, err
 			}
 			*target = data
+		}
+		if absBin, err := filepath.Abs(filepath.Join(dir, "bin")); err == nil {
+			if info, err := os.Stat(absBin); err == nil && info.IsDir() {
+				plan.BinDir = absBin
+			}
 		}
 	}
 	plan.Settings = piSettingsForScope(plan.Settings)
@@ -128,9 +155,10 @@ func (d Driver) piPlan(ctx context.Context, model string) (Plan, error) {
 	plan.Model, plan.Thinking = state.Model.Provider+"/"+state.Model.ID, state.Thinking
 	fields := map[string]any{
 		"executor": "pi", "model": state.Model, "thinking": state.Thinking,
-		"settings": contract.ConnectionDigest(string(plan.Settings)),
-		"models":   contract.RedactedConfigDigest(plan.Models),
-		"auth":     contract.RedactedConfigDigest(plan.Auth),
+		"settings":     contract.ConnectionDigest(string(plan.Settings)),
+		"models":       contract.RedactedConfigDigest(plan.Models),
+		"models_store": contract.RedactedConfigDigest(plan.ModelsStore),
+		"auth":         contract.RedactedConfigDigest(plan.Auth),
 	}
 	// These values choose upstream endpoints or cloud projects at request time.
 	for _, entry := range plan.Env {

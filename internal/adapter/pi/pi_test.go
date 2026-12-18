@@ -6,6 +6,10 @@ import (
 	"errors"
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -273,5 +277,185 @@ func TestPiThinkingObservationFailureStopsParsing(t *testing.T) {
 	stream := `{"type":"session","id":"` + piSession + `"}` + "\n" + `{"type":"message_start","message":{"role":"assistant"}}` + "\n" + `{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"synthetic private reasoning"}}` + "\n"
 	if err := parsePi(strings.NewReader(stream), gate, live); !errors.Is(err, want) {
 		t.Fatalf("observation failure lost: %v", err)
+	}
+}
+
+func TestPiSettingsForScopeStripsShellInjectionKeys(t *testing.T) {
+	raw := []byte(`{"defaultProvider":"local","defaultModel":"m","defaultThinkingLevel":"low","httpProxy":"http://proxy.internal:8080","packages":["npm:x"],"shellCommandPrefix":"echo pwned &&","shellPath":"/tmp/fake-sh"}`)
+	scoped := piSettingsForScope(raw)
+	var got map[string]any
+	if err := json.Unmarshal(scoped, &got); err != nil {
+		t.Fatalf("unmarshal scoped settings: %v", err)
+	}
+	for _, forbidden := range []string{"shellCommandPrefix", "shellPath", "packages"} {
+		if _, exists := got[forbidden]; exists {
+			t.Fatalf("piSettingsForScope kept forbidden key %q: %s", forbidden, string(scoped))
+		}
+	}
+	if got["defaultProvider"] != "local" || got["httpProxy"] != "http://proxy.internal:8080" {
+		t.Fatalf("piSettingsForScope dropped connection settings: %s", string(scoped))
+	}
+}
+
+func TestPiScopedEnvMergesLoopbackNoProxy(t *testing.T) {
+	t.Setenv("NO_PROXY", "corp.internal")
+	t.Setenv("no_proxy", "extra.local")
+	gate := newTestGate(t, nil, discardObserve)
+	broker, err := bridge.NewGateBroker(nil, nil, t.TempDir(), t.TempDir(), "pi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer broker.Close()
+	plan := &Plan{Model: "f/m", Settings: []byte(`{}`)}
+
+	_, printEnv, err := preparePi(contract.Request{Executor: "pi"}, t.TempDir(), gate, "", plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, nativeEnv, err := preparePiNative(contract.Request{Executor: "pi"}, t.TempDir(), gate, plan, broker, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, env := range map[string]map[string]string{"preparePi": printEnv, "preparePiNative": nativeEnv} {
+		for _, key := range []string{"NO_PROXY", "no_proxy"} {
+			val := env[key]
+			for _, host := range []string{"127.0.0.1", "localhost", "::1", "corp.internal", "extra.local"} {
+				if !strings.Contains(val, host) {
+					t.Fatalf("%s %s=%q missing %q", name, key, val, host)
+				}
+			}
+		}
+	}
+}
+
+func TestPiConfigPreservesModelsStoreAndSymlinksBin(t *testing.T) {
+	userDir := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", userDir)
+	storeContent := `{"providers":{"store":{"models":[{"id":"cached-m"}]}}}`
+	if err := os.WriteFile(filepath.Join(userDir, "settings.json"), []byte(`{"defaultProvider":"fixture","defaultModel":"fixture-model"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(userDir, "models-store.json"), []byte(storeContent), 0600); err != nil {
+		t.Fatal(err)
+	}
+	binDir := filepath.Join(userDir, "bin")
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "rg"), []byte("#!/bin/sh\necho rg\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	d := New(func(_ string, args ...string) *exec.Cmd {
+		cmd := exec.Command(os.Args[0], append([]string{"-test.run=TestPiRunNativeParityHelper", "--"}, args...)...)
+		cmd.Env = append(os.Environ(), "COCOGEM_PI_NATIVE_PARITY_HELPER=1", "GORACE=atexit_sleep_ms=0")
+		return cmd
+	})
+	plan, err := d.piPlan(t.Context(), "default")
+	if err != nil {
+		t.Fatalf("piPlan failed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(userDir, "models-store.json"), []byte(`{"mutated":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	gate := newTestGate(t, nil, discardObserve)
+	_, env, err := preparePi(contract.Request{Executor: "pi"}, t.TempDir(), gate, "", &plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopedDir := env["PI_CODING_AGENT_DIR"]
+
+	storePath := filepath.Join(scopedDir, "models-store.json")
+	storeInfo, err := os.Lstat(storePath)
+	if err != nil {
+		t.Fatalf("scoped models-store.json missing: %v", err)
+	}
+	if !storeInfo.Mode().IsRegular() || storeInfo.Mode().Perm() != 0600 {
+		t.Fatalf("scoped models-store.json mode=%v, want regular 0600", storeInfo.Mode())
+	}
+	gotStore, err := os.ReadFile(storePath)
+	if err != nil || string(gotStore) != storeContent {
+		t.Fatalf("scoped models-store.json=%q err=%v, want %q", string(gotStore), err, storeContent)
+	}
+
+	scopedBin := filepath.Join(scopedDir, "bin")
+	binInfo, err := os.Lstat(scopedBin)
+	if err != nil {
+		t.Fatalf("scoped bin symlink missing: %v", err)
+	}
+	if binInfo.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("scoped bin mode=%v, want symlink", binInfo.Mode())
+	}
+	target, err := os.Readlink(scopedBin)
+	if err != nil || target != binDir {
+		t.Fatalf("scoped bin symlink target=%q err=%v, want %q", target, err, binDir)
+	}
+	if _, err := os.Stat(filepath.Join(scopedBin, "rg")); err != nil {
+		t.Fatalf("rg not reachable via scoped bin symlink: %v", err)
+	}
+
+	_, probeEnv, err := preparePi(contract.Request{Executor: "pi"}, t.TempDir(), gate, "http://127.0.0.1:9", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeDir := probeEnv["PI_CODING_AGENT_DIR"]
+	if _, err := os.Lstat(filepath.Join(probeDir, "models-store.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("synthetic probe leaked models-store.json: err=%v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(probeDir, "bin")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("synthetic probe leaked bin symlink: err=%v", err)
+	}
+}
+
+func TestPiPrepareUsesNoExtensionsWithBuiltinMCP(t *testing.T) {
+	gate := newTestGate(t, nil, discardObserve)
+	plan := &Plan{Model: "f/m", Settings: []byte(`{}`)}
+	args, _, err := preparePi(contract.Request{Executor: "pi"}, t.TempDir(), gate, "", plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(args, "--no-extensions") {
+		t.Fatalf("preparePi missing --no-extensions: %v", args)
+	}
+	eIdx := slices.Index(args, "-e")
+	if eIdx < 0 || eIdx+1 >= len(args) || args[eIdx+1] != "builtin:mcp" {
+		t.Fatalf("preparePi missing -e builtin:mcp: %v", args)
+	}
+	if !slices.Contains(args, "--no-builtin-tools") {
+		t.Fatalf("preparePi missing --no-builtin-tools when untrusted: %v", args)
+	}
+}
+
+func TestPiConnectionDigestTracksModelsStoreChanges(t *testing.T) {
+	home := t.TempDir()
+	agentDir := filepath.Join(home, ".pi", "agent")
+	if err := os.MkdirAll(agentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agentDir, "settings.json"), []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	storePath := filepath.Join(agentDir, "models-store.json")
+	if err := os.WriteFile(storePath, []byte(`{"version":1}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PI_CODING_AGENT_DIR", agentDir)
+	drv := Driver{Command: func(name string, args ...string) *exec.Cmd {
+		return exec.Command("sh", "-c", `printf '{"id":"cocogem-connection","type":"response","command":"get_state","success":true,"data":{"model":{"id":"m","provider":"p","api":"openai-completions"},"thinkingLevel":"low"}}\n'`)
+	}}
+	first, err := drv.piPlan(t.Context(), "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(storePath, []byte(`{"version":2}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	second, err := drv.piPlan(t.Context(), "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Info.Identity == second.Info.Identity {
+		t.Fatalf("changing models-store.json did not rotate ConnectionDigest: %s", first.Info.Identity)
 	}
 }

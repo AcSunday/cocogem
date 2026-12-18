@@ -41,7 +41,7 @@ func (d Driver) streamOpenCode(ctx context.Context, cmd *exec.Cmd, gate *bridge.
 	server.Dir, server.Env = cmd.Dir, bridge.OverrideEnv(cmd.Env, map[string]string{"OPENCODE_PASSWORD": gate.Token()})
 	if gate.PluginTokenFile() != "" {
 		server.Env = bridge.OverrideEnv(server.Env, map[string]string{
-			"COCOGEM_PLUGIN_URL": gate.PluginURL(), "COCOGEM_PLUGIN_TOKEN_FILE": gate.PluginTokenFile(), "COCOGEM_PROJECT_ROOT": gate.CWD(),
+			"COCOGEM_PLUGIN_URL": gate.PluginURL(), "COCOGEM_PLUGIN_TOKEN_FILE": gate.PluginTokenFile(), "COCOGEM_PROJECT_ROOT": cmd.Dir,
 		})
 	}
 	if gate.Sandbox() != nil {
@@ -49,13 +49,14 @@ func (d Driver) streamOpenCode(ctx context.Context, cmd *exec.Cmd, gate *bridge.
 		if profileErr != nil {
 			return profileErr
 		}
-		server = command("sandbox-exec", "-f", profile, "--", "opencode", serveArgs[0], serveArgs[1], serveArgs[2], serveArgs[3])
+		sandboxArgs := append([]string{"-f", profile, "--", "opencode"}, serveArgs...)
+		server = command("sandbox-exec", sandboxArgs...)
 		server.Dir = cmd.Dir
 		server.Env = bridge.OverrideEnv(cmd.Env, gate.Sandbox().Env())
 		server.Env = bridge.OverrideEnv(server.Env, map[string]string{"OPENCODE_PASSWORD": gate.Token(), "PWD": cmd.Dir})
 		if gate.PluginTokenFile() != "" {
 			server.Env = bridge.OverrideEnv(server.Env, map[string]string{
-				"COCOGEM_PLUGIN_URL": gate.PluginURL(), "COCOGEM_PLUGIN_TOKEN_FILE": gate.PluginTokenFile(),
+				"COCOGEM_PLUGIN_URL": gate.PluginURL(), "COCOGEM_PLUGIN_TOKEN_FILE": gate.PluginTokenFile(), "COCOGEM_PROJECT_ROOT": cmd.Dir,
 			})
 		}
 	}
@@ -156,7 +157,7 @@ func (d Driver) streamOpenCode(ctx context.Context, cmd *exec.Cmd, gate *bridge.
 				} `json:"state"`
 			} `json:"data"`
 		}
-		if err := openCodeRequest(ctx, client, http.MethodGet, endpoint+"/api/plugin", gate.Token(), nil, &plugins); err != nil {
+		if err := openCodeRequest(ctx, client, http.MethodGet, endpoint+"/api/plugin?location[directory]="+url.QueryEscape(cmd.Dir), gate.Token(), nil, &plugins); err != nil {
 			return contract.NewFailure(contract.FailurePermission, "OpenCode plugin inventory could not be verified")
 		}
 		found := false

@@ -338,6 +338,7 @@ type tokenUsage struct {
 	CacheRead          *int `json:"cache_read_input_tokens"`
 	CacheReadAlt       *int `json:"cache_read_tokens"`
 	CacheCreation      *int `json:"cache_creation_input_tokens"`
+	CacheWriteAlt      *int `json:"cache_write_input_tokens"`
 	CachedInput        *int `json:"cached_input_tokens"`
 	Cached             *int `json:"cached"`
 	InputTokensDetails *struct {
@@ -371,7 +372,7 @@ func (b *bridge) recordUsage(usage tokenUsage) error {
 		detailsCached = usage.InputTokensDetails.CachedTokens
 	}
 	cacheRead := firstIntPtr(usage.CacheRead, usage.CacheReadAlt, usage.CachedInput, usage.Cached, detailsCached)
-	cacheCreation := usage.CacheCreation
+	cacheCreation := firstIntPtr(usage.CacheCreation, usage.CacheWriteAlt)
 	if usage.Input == nil && usage.Output == nil && cacheRead == nil && cacheCreation == nil && usage.ReportedCostUSD == nil {
 		return nil
 	}

@@ -14,11 +14,13 @@ import (
 )
 
 type agyUsage struct {
-	InputTokens     *int `json:"input_tokens"`
-	OutputTokens    *int `json:"output_tokens"`
-	ThinkingTokens  *int `json:"thinking_tokens"`
-	CacheReadTokens *int `json:"cache_read_tokens"`
-	TotalTokens     *int `json:"total_tokens"`
+	InputTokens         *int `json:"input_tokens"`
+	OutputTokens        *int `json:"output_tokens"`
+	ThinkingTokens      *int `json:"thinking_tokens"`
+	CacheReadTokens     *int `json:"cache_read_tokens"`
+	CacheCreationTokens *int `json:"cache_creation_tokens"`
+	CacheCreationAlt    *int `json:"cache_creation_input_tokens"`
+	TotalTokens         *int `json:"total_tokens"`
 }
 
 func (u agyUsage) toTokenUsage() bridge.TokenUsage {
@@ -26,8 +28,125 @@ func (u agyUsage) toTokenUsage() bridge.TokenUsage {
 		Input:              u.InputTokens,
 		Output:             u.OutputTokens,
 		CacheReadAlt:       u.CacheReadTokens,
+		CacheCreation:      bridge.FirstIntPtr(u.CacheCreationTokens, u.CacheCreationAlt),
 		InputIncludesCache: false,
 	}
+}
+
+type agyStepUsage struct {
+	input         int
+	output        int
+	cacheRead     int
+	cacheCreation int
+	inputKnown    bool
+	outputKnown   bool
+}
+
+type agyUsageTracker struct {
+	steps map[int]agyStepUsage
+}
+
+func (t *agyUsageTracker) recordStep(gate *bridge.Bridge, stepIndex int, u *agyUsage) error {
+	if u == nil {
+		return nil
+	}
+	cacheCreation := bridge.FirstIntPtr(u.CacheCreationTokens, u.CacheCreationAlt)
+	if u.InputTokens == nil && u.OutputTokens == nil && u.CacheReadTokens == nil && cacheCreation == nil {
+		return nil
+	}
+	if (u.InputTokens != nil && *u.InputTokens < 0) ||
+		(u.OutputTokens != nil && *u.OutputTokens < 0) ||
+		(u.CacheReadTokens != nil && *u.CacheReadTokens < 0) ||
+		(cacheCreation != nil && *cacheCreation < 0) {
+		return contract.NewFailure(contract.FailureProtocol, "native CLI returned invalid token usage")
+	}
+	prev, exists := t.steps[stepIndex]
+	var entry agyStepUsage
+	switch {
+	case u.InputTokens != nil && u.OutputTokens != nil:
+		entry = agyStepUsage{
+			input:       *u.InputTokens,
+			output:      *u.OutputTokens,
+			inputKnown:  true,
+			outputKnown: true,
+		}
+		if u.CacheReadTokens != nil {
+			entry.cacheRead = *u.CacheReadTokens
+		}
+		if cacheCreation != nil {
+			entry.cacheCreation = *cacheCreation
+		}
+	case exists && prev.inputKnown && prev.outputKnown:
+		entry = prev
+		if u.CacheReadTokens != nil && entry.cacheRead == 0 {
+			entry.cacheRead = *u.CacheReadTokens
+		}
+		if cacheCreation != nil && entry.cacheCreation == 0 {
+			entry.cacheCreation = *cacheCreation
+		}
+	default:
+		entry = prev
+		if u.InputTokens != nil {
+			entry.input, entry.inputKnown = *u.InputTokens, true
+		}
+		if u.OutputTokens != nil {
+			entry.output, entry.outputKnown = *u.OutputTokens, true
+		}
+		if u.CacheReadTokens != nil {
+			entry.cacheRead = *u.CacheReadTokens
+		}
+		if cacheCreation != nil {
+			entry.cacheCreation = *cacheCreation
+		}
+	}
+	const maxInt = int(^uint(0) >> 1)
+	totalInput, totalOutput, totalCacheRead, totalCacheCreation := 0, 0, 0, 0
+	allKnown := true
+	add := func(total *int, delta int) bool {
+		if delta < 0 || delta > maxInt-*total {
+			return false
+		}
+		*total += delta
+		return true
+	}
+	accumulate := func(s agyStepUsage) bool {
+		if !s.inputKnown || !s.outputKnown {
+			allKnown = false
+		}
+		return add(&totalInput, s.input) &&
+			add(&totalOutput, s.output) &&
+			add(&totalCacheRead, s.cacheRead) &&
+			add(&totalCacheCreation, s.cacheCreation)
+	}
+	if !accumulate(entry) {
+		return contract.NewFailure(contract.FailureProtocol, "native CLI returned invalid token usage")
+	}
+	for idx, s := range t.steps {
+		if idx == stepIndex {
+			continue
+		}
+		if !accumulate(s) {
+			return contract.NewFailure(contract.FailureProtocol, "native CLI returned invalid token usage")
+		}
+	}
+	if t.steps == nil {
+		t.steps = map[int]agyStepUsage{}
+	}
+	t.steps[stepIndex] = entry
+	gate.SetCumulativeUsage(totalInput, totalOutput, totalCacheRead, totalCacheCreation, 0, false, allKnown)
+	return nil
+}
+
+func (t *agyUsageTracker) hasComplete() bool {
+	if len(t.steps) == 0 {
+		return false
+	}
+	for _, s := range t.steps {
+		if !s.inputKnown || !s.outputKnown {
+			return false
+		}
+	}
+	return true
 }
 
 type agyEvent struct {
@@ -61,6 +180,7 @@ type agyEvent struct {
 		Status         string    `json:"status"`
 		Response       string    `json:"response"`
 		Error          string    `json:"error"`
+		FinishedReason string    `json:"finished_reason"`
 		Usage          *agyUsage `json:"usage"`
 	} `json:"result"`
 }
@@ -93,6 +213,7 @@ func parseAgy(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) erro
 	sessionID := ""
 	textStreamed := false
 	toolsByStep := map[int]*agyTrackedTool{}
+	var usageTracker agyUsageTracker
 
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
@@ -134,7 +255,7 @@ func parseAgy(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) erro
 			}
 			su := event.StepUpdate
 			if su.Usage != nil {
-				if err := gate.RecordUsage(su.Usage.toTokenUsage()); err != nil {
+				if err := usageTracker.recordStep(gate, su.StepIndex, su.Usage); err != nil {
 					return err
 				}
 			}
@@ -258,6 +379,9 @@ func parseAgy(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) erro
 					}
 				}
 
+			case "error_message":
+				live.Notice("error_message")
+
 			default:
 				if su.State == "ACTIVE" || su.State == "DONE" {
 					live.Valid("step_update")
@@ -269,6 +393,16 @@ func parseAgy(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) erro
 				return contract.NewFailure(contract.FailureProtocol, "native CLI emitted an empty result frame")
 			}
 			res := event.Result
+			if res.Usage != nil && !usageTracker.hasComplete() && gate.SessionMode() != "resume" {
+				if err := gate.RecordUsage(res.Usage.toTokenUsage()); err != nil {
+					return err
+				}
+			}
+			status := strings.ToUpper(strings.TrimSpace(res.Status))
+			if status != "SUCCESS" || strings.TrimSpace(res.Error) != "" {
+				finished = true
+				return classifyAgyResultFailure(status, res.FinishedReason, res.Error, res.Response)
+			}
 			id := strings.TrimSpace(res.ConversationID)
 			if id == "" {
 				id = strings.TrimSpace(event.ConversationID)
@@ -284,20 +418,6 @@ func parseAgy(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) erro
 				}
 			} else if id != "" && id != sessionID {
 				return contract.NewFailure(contract.FailureProtocol, "native CLI changed its session identity")
-			}
-			if res.Usage != nil {
-				if err := gate.RecordUsage(res.Usage.toTokenUsage()); err != nil {
-					return err
-				}
-			}
-			status := strings.ToUpper(strings.TrimSpace(res.Status))
-			if status != "SUCCESS" || strings.TrimSpace(res.Error) != "" {
-				finished = true
-				detail := strings.TrimSpace(res.Error)
-				if detail == "" {
-					detail = strings.TrimSpace(res.Response)
-				}
-				return contract.ClassifiedNativeFailure("", status, detail)
 			}
 			if !textStreamed && res.Response != "" {
 				if strings.TrimSpace(res.Response) != "" {
@@ -330,24 +450,71 @@ func parseAgy(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) erro
 	return nil
 }
 
+type agyErrorPayload struct {
+	Status     string `json:"status"`
+	ShortError string `json:"short_error"`
+	Message    string `json:"message"`
+	ErrorCode  int    `json:"error_code"`
+}
+
+func parseAgyErrorPayload(text string) (agyErrorPayload, bool) {
+	idx := strings.LastIndex(text, "AGY_ERROR:")
+	if idx < 0 {
+		return agyErrorPayload{}, false
+	}
+	raw := strings.TrimSpace(text[idx+len("AGY_ERROR:"):])
+	if lineEnd := strings.IndexByte(raw, '\n'); lineEnd >= 0 {
+		raw = strings.TrimSpace(raw[:lineEnd])
+	}
+	var payload agyErrorPayload
+	if json.Unmarshal([]byte(raw), &payload) != nil {
+		return agyErrorPayload{}, false
+	}
+	if payload.Status == "" && payload.ErrorCode == 0 && strings.TrimSpace(payload.ShortError) == "" && strings.TrimSpace(payload.Message) == "" {
+		return agyErrorPayload{}, false
+	}
+	return payload, true
+}
+
+func classifyAgyResultFailure(status, finishedReason, errMsg, response string) error {
+	finishedReason = strings.TrimSpace(finishedReason)
+	errMsg = strings.TrimSpace(errMsg)
+	response = strings.TrimSpace(response)
+	subtype := status
+	if subtype == "" {
+		subtype = finishedReason
+	}
+	if payload, ok := parseAgyErrorPayload(errMsg); ok {
+		detail := firstNonEmpty(strings.TrimSpace(payload.ShortError), strings.TrimSpace(payload.Message), finishedReason, response)
+		errCategory := firstNonEmpty(strings.TrimSpace(payload.Status), finishedReason)
+		return contract.ClassifiedEndpointFailure(finishedReason, firstNonEmpty(strings.TrimSpace(payload.Status), subtype), payload.ErrorCode, errCategory, detail)
+	}
+	detail := errMsg
+	if detail == "" {
+		detail = finishedReason
+	} else if finishedReason != "" && !strings.Contains(strings.ToLower(detail), strings.ToLower(finishedReason)) {
+		detail = detail + " " + finishedReason
+	}
+	if detail == "" {
+		detail = response
+	}
+	return contract.ClassifiedNativeFailure(finishedReason, subtype, detail)
+}
+
 func agyStartupFailure(streamErr error, stderr string, outputBytes int64) error {
 	var failure *contract.Failure
-	if outputBytes != 0 || !errors.As(streamErr, &failure) || failure.Kind != contract.FailureProtocol || failure.Reason != "native CLI ended without a confirmed terminal result" {
+	if !errors.As(streamErr, &failure) || failure.IsConfirmed() {
 		return streamErr
 	}
-	if idx := strings.LastIndex(stderr, "AGY_ERROR:"); idx >= 0 {
-		raw := strings.TrimSpace(stderr[idx+len("AGY_ERROR:"):])
-		if lineEnd := strings.IndexByte(raw, '\n'); lineEnd >= 0 {
-			raw = raw[:lineEnd]
+	missingResult := failure.Kind == contract.FailureProtocol && failure.Reason == "native CLI ended without a confirmed terminal result"
+	if missingResult || (failure.Kind == contract.FailureProtocol && (failure.Reason == "native CLI output could not be read" || failure.Reason == "native CLI emitted a malformed event")) {
+		if payload, ok := parseAgyErrorPayload(stderr); ok {
+			detail := firstNonEmpty(strings.TrimSpace(payload.ShortError), strings.TrimSpace(payload.Message))
+			return contract.ClassifiedEndpointFailure("", payload.Status, payload.ErrorCode, payload.Status, detail)
 		}
-		var payload struct {
-			Status    string `json:"status"`
-			Message   string `json:"message"`
-			ErrorCode int    `json:"error_code"`
-		}
-		if json.Unmarshal([]byte(raw), &payload) == nil && (payload.Status != "" || payload.ErrorCode != 0 || payload.Message != "") {
-			return contract.ClassifiedEndpointFailure("", payload.Status, payload.ErrorCode, payload.Status, payload.Message)
-		}
+	}
+	if outputBytes != 0 || !missingResult {
+		return streamErr
 	}
 	lower := strings.ToLower(stderr)
 	if strings.Contains(lower, "unauthenticated") || strings.Contains(lower, "login") || strings.Contains(lower, "api key") {

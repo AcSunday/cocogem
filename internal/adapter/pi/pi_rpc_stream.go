@@ -440,6 +440,15 @@ func parsePiRPC(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness, in
 			// UI answers, so the stream would otherwise block forever; closing
 			// stdin after this return is Pi's orderly shutdown.
 			return nil
+		case "agent_start", "agent_end", "turn_start", "turn_end", "entry_appended",
+			"session_info_changed", "thinking_level_changed", "queue_update",
+			"compaction_start", "compaction_end",
+			"summarization_retry_start", "summarization_retry_end",
+			"summarization_retry_scheduled", "summarization_retry_attempt_start", "summarization_retry_finished",
+			"extension_ui_request":
+			if live != nil {
+				live.Notice(event.Type)
+			}
 		default:
 			if strings.Contains(strings.ToLower(event.Type), "tool") {
 				return contract.NewFailure(contract.FailureProtocol, "native CLI emitted an unknown tool action: %s", contract.SafeToken(event.Type))
@@ -509,10 +518,7 @@ func piToolResultOutput(raw json.RawMessage) string {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
-		StructuredContent struct {
-			Output   string `json:"output"`
-			ExitCode *int   `json:"exit_code"`
-		} `json:"structuredContent"`
+		StructuredContent json.RawMessage `json:"structuredContent"`
 	}
 	if json.Unmarshal(raw, &result) != nil {
 		return truncateUTF8(string(raw), 4096)
@@ -523,11 +529,19 @@ func piToolResultOutput(raw json.RawMessage) string {
 			parts = append(parts, block.Text)
 		}
 	}
-	if result.StructuredContent.ExitCode != nil {
-		parts = append(parts, fmt.Sprintf("exit_code=%d", *result.StructuredContent.ExitCode))
-	}
-	if len(parts) == 0 && result.StructuredContent.Output != "" {
-		parts = append(parts, result.StructuredContent.Output)
+	if trimmed := bytes.TrimSpace(result.StructuredContent); len(trimmed) > 0 && trimmed[0] == '{' {
+		var structured struct {
+			Output   string `json:"output"`
+			ExitCode *int   `json:"exit_code"`
+		}
+		if json.Unmarshal(trimmed, &structured) == nil {
+			if structured.ExitCode != nil {
+				parts = append(parts, fmt.Sprintf("exit_code=%d", *structured.ExitCode))
+			}
+			if len(parts) == 0 && structured.Output != "" {
+				parts = append(parts, structured.Output)
+			}
+		}
 	}
 	return truncateUTF8(strings.Join(parts, "\n"), 4096)
 }

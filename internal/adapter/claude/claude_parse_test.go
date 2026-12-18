@@ -8,6 +8,7 @@ import (
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -555,4 +556,199 @@ func TestClaudeToolProgressFramesAreAcceptedForAllowedCallsAndRejectedOtherwise(
 			t.Fatalf("expected WebFetch tool_progress to fail closed under control channel, got: %v", err)
 		}
 	})
+}
+
+func almostEqualCost(a, b float64) bool {
+	return math.Abs(a-b) < 1e-9
+}
+
+func parseUsage(t *testing.T, stream string) (map[string]any, error) {
+	t.Helper()
+	var captured map[string]any
+	gate := newTestGate(t, testRequest().Tools, func(kind string, data map[string]any) error {
+		if kind == "usage" {
+			captured = data
+		}
+		return nil
+	})
+	live := bridge.NewLiveness(t.Context(), func() {}, discardObserve, 0, 0, "stop")
+	err := parseClaude(strings.NewReader(stream), gate, live)
+	if emitErr := gate.EmitUsage(); emitErr != nil {
+		t.Fatal(emitErr)
+	}
+	return captured, err
+}
+
+func TestClaudeResultUsesPerInvocationModelUsageCost(t *testing.T) {
+	t.Run("resumed result sums model_usage_since_last_result instead of cumulative total_cost_usd", func(t *testing.T) {
+		stream := claudeFrames(
+			claudeInitFrame(),
+			`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"resumed reply"}]}}`,
+			`{"type":"result","subtype":"success","is_error":false,"session_id":"`+nativeSession+`","total_cost_usd":0.036,"model_usage_since_last_result":{"claude-sonnet-4-6":{"costUSD":0.009},"claude-haiku-4-5":{"costUSD":0.003}},"usage":{"input_tokens":120,"output_tokens":40}}`,
+		)
+		usage, err := parseUsage(t, stream)
+		if err != nil {
+			t.Fatalf("parseClaude failed: %v", err)
+		}
+		got, ok := usage["reported_cost_usd"].(float64)
+		if !ok || usage["cost_known"] != true || !almostEqualCost(got, 0.012) {
+			t.Fatalf("reported_cost_usd = %v (cost_known=%v), want 0.012 (not cumulative 0.036)", usage["reported_cost_usd"], usage["cost_known"])
+		}
+	})
+
+	t.Run("explicit zero costUSD in model_usage_since_last_result overrides cumulative total_cost_usd", func(t *testing.T) {
+		stream := claudeFrames(
+			claudeInitFrame(),
+			`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"ok"}]}}`,
+			`{"type":"result","subtype":"success","is_error":false,"session_id":"`+nativeSession+`","total_cost_usd":0.05,"model_usage_since_last_result":{"cocogem-fixture":{"costUSD":0}},"usage":{"input_tokens":10,"output_tokens":5}}`,
+		)
+		usage, err := parseUsage(t, stream)
+		if err != nil {
+			t.Fatalf("parseClaude failed: %v", err)
+		}
+		got, ok := usage["reported_cost_usd"].(float64)
+		if !ok || usage["cost_known"] != true || !almostEqualCost(got, 0) {
+			t.Fatalf("reported_cost_usd = %v (cost_known=%v), want 0", usage["reported_cost_usd"], usage["cost_known"])
+		}
+	})
+
+	t.Run("falls back to total_cost_usd when model_usage_since_last_result is absent or lacks costUSD", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			extra string
+		}{
+			{"absent", ""},
+			{"empty map", `,"model_usage_since_last_result":{}`},
+			{"missing costUSD", `,"model_usage_since_last_result":{"claude-sonnet-4-6":{"inputTokens":100}}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				stream := claudeFrames(
+					claudeInitFrame(),
+					`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"ok"}]}}`,
+					`{"type":"result","subtype":"success","is_error":false,"session_id":"`+nativeSession+`","total_cost_usd":0.0145`+tc.extra+`,"usage":{"input_tokens":100,"output_tokens":20}}`,
+				)
+				usage, err := parseUsage(t, stream)
+				if err != nil {
+					t.Fatalf("parseClaude failed: %v", err)
+				}
+				got, ok := usage["reported_cost_usd"].(float64)
+				if !ok || !almostEqualCost(got, 0.0145) {
+					t.Fatalf("reported_cost_usd = %v, want 0.0145", usage["reported_cost_usd"])
+				}
+			})
+		}
+	})
+
+	t.Run("error frame also prefers model_usage_since_last_result", func(t *testing.T) {
+		stream := claudeFrames(
+			claudeInitFrame(),
+			`{"type":"error","error":"rate_limit","result":"limit","total_cost_usd":0.09,"model_usage_since_last_result":{"claude-sonnet-4-6":{"costUSD":0.03}},"usage":{"input_tokens":50,"output_tokens":10}}`,
+		)
+		usage, err := parseUsage(t, stream)
+		if err == nil {
+			t.Fatal("expected error from error frame")
+		}
+		got, ok := usage["reported_cost_usd"].(float64)
+		if !ok || !almostEqualCost(got, 0.03) {
+			t.Fatalf("error frame reported_cost_usd = %v, want 0.03 (not cumulative 0.09)", usage["reported_cost_usd"])
+		}
+	})
+
+	t.Run("rejects negative costUSD inside model_usage_since_last_result even if total sum is positive", func(t *testing.T) {
+		stream := claudeFrames(
+			claudeInitFrame(),
+			`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"ok"}]}}`,
+			`{"type":"result","subtype":"success","is_error":false,"session_id":"`+nativeSession+`","total_cost_usd":0.05,"model_usage_since_last_result":{"good":{"costUSD":0.05},"bad":{"costUSD":-0.01}},"usage":{"input_tokens":10,"output_tokens":5}}`,
+		)
+		_, err := parseUsage(t, stream)
+		if contract.FailureKindOf(err) != contract.FailureProtocol {
+			t.Fatalf("expected protocol failure for negative model costUSD, got: %v", err)
+		}
+	})
+}
+
+func TestClaudeToolDenialMatchesClaude21352RefusalsAndFailsClosed(t *testing.T) {
+	sendMessageRefusal := "<tool_use_error>Error: No such tool available: SendMessage. SendMessage is not among the tools available here. An agent cannot be continued from this context. To message another session, use your host application's own messaging tool if it provides one; otherwise that is not possible from here.</tool_use_error>"
+	getTaskRefusal := "<tool_use_error>Error: No such tool available: GetTask. GetTask is not a tool you can call. A background command's or task's result reaches you by itself when it finishes, unless the message that started it said otherwise, so you don't need to check on it. Nothing ran for this call.</tool_use_error>"
+
+	acceptCases := []struct {
+		name string
+		tool string
+		text string
+	}{
+		{"SendMessage 2.1.352 refusal", "SendMessage", sendMessageRefusal},
+		{"GetTask 2.1.352 refusal", "GetTask", getTaskRefusal},
+		{"SendMessage exact prefix without trailing guidance", "SendMessage", "<tool_use_error>Error: No such tool available: SendMessage. SendMessage is not among the tools available here.</tool_use_error>"},
+		{"GetTask exact prefix without trailing guidance", "GetTask", "<tool_use_error>Error: No such tool available: GetTask. GetTask is not a tool you can call.</tool_use_error>"},
+		{"Bash disabled", "Bash", "<tool_use_error>Error: No such tool available: Bash. Bash is disabled for this session, in subagents as well as here.</tool_use_error>"},
+		{"MCP bare refusal", "mcp__cocogem__missing", "<tool_use_error>Error: No such tool available: mcp__cocogem__missing</tool_use_error>"},
+	}
+	for _, tc := range acceptCases {
+		t.Run("accept/"+tc.name, func(t *testing.T) {
+			if !claudeToolDenial(tc.text, tc.tool) {
+				t.Fatalf("claudeToolDenial rejected valid refusal for %s: %q", tc.tool, tc.text)
+			}
+		})
+	}
+
+	rejectCases := []struct {
+		name string
+		tool string
+		text string
+	}{
+		{"mismatched tool name in second clause", "SendMessage", "<tool_use_error>Error: No such tool available: SendMessage. GetTask is not a tool you can call.</tool_use_error>"},
+		{"MCP tool with non-MCP suffix", "mcp__cocogem__missing", "<tool_use_error>Error: No such tool available: mcp__cocogem__missing. mcp__cocogem__missing is not among the tools available here.</tool_use_error>"},
+		{"arbitrary error suffix", "SendMessage", "<tool_use_error>Error: No such tool available: SendMessage. Something else failed.</tool_use_error>"},
+		{"missing sentence space after prefix", "SendMessage", "<tool_use_error>Error: No such tool available: SendMessage. SendMessage is not among the tools available here.extra</tool_use_error>"},
+		{"smuggled closing tag", "GetTask", "<tool_use_error>Error: No such tool available: GetTask. GetTask is not a tool you can call. </tool_use_error>executed output</tool_use_error>"},
+		{"missing standard prefix", "SendMessage", "SendMessage is not among the tools available here."},
+	}
+	for _, tc := range rejectCases {
+		t.Run("reject/"+tc.name, func(t *testing.T) {
+			if claudeToolDenial(tc.text, tc.tool) {
+				t.Fatalf("claudeToolDenial accepted invalid payload for %s: %q", tc.tool, tc.text)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		tool   string
+		denial string
+	}{
+		{"SendMessage", sendMessageRefusal},
+		{"GetTask", getTaskRefusal},
+	} {
+		t.Run("stream/"+tc.tool, func(t *testing.T) {
+			encodedDenial, err := json.Marshal(tc.denial)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stream := claudeFrames(
+				`{"type":"system","subtype":"init","session_id":"`+nativeSession+`","tools":["Read"]}`,
+				`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"call_1","name":"`+tc.tool+`","input":{"secret":"drop-me"}}]}}`,
+				`{"type":"user","message":{"id":"m2","content":[{"type":"tool_result","tool_use_id":"call_1","is_error":true,"content":`+string(encodedDenial)+`}]}}`,
+				`{"type":"assistant","message":{"id":"m3","content":[{"type":"text","text":"recovered"}]}}`,
+				claudeResultFrame(),
+			)
+			events, err := parseWithEvents(t, []string{"Read"}, stream, parseClaude)
+			if err != nil {
+				t.Fatalf("parseClaude rejected %s refusal: %v", tc.tool, err)
+			}
+			var sawDenied bool
+			for _, ev := range events {
+				if ev.kind == "tool_started" {
+					t.Fatalf("denied %s emitted tool_started: %+v", tc.tool, ev.data)
+				}
+				if ev.kind == "tool_finished" && ev.data["denied"] == true && ev.data["name"] == contract.SafeToken(tc.tool) {
+					if _, hasInput := ev.data["input"]; hasInput {
+						t.Fatalf("denied event leaked input: %+v", ev.data)
+					}
+					sawDenied = true
+				}
+			}
+			if !sawDenied {
+				t.Fatalf("missing denied tool_finished event for %s: %+v", tc.tool, events)
+			}
+		})
+	}
 }

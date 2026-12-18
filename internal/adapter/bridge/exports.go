@@ -256,6 +256,10 @@ func RewriteNativePath(input json.RawMessage, key, path string) (json.RawMessage
 }
 func GateScopeTarget(call GateCall) string { return gateScopeTarget(call) }
 func (c GateCall) IsNetwork() bool         { return c.Spec.network }
+func (c GateCall) HasTargetSpec() bool     { return len(c.Spec.pathKeys) > 0 || c.Spec.commandKey != "" }
+func LoopbackNoProxyEnv(existingNoProxy string) map[string]string {
+	return loopbackNoProxyEnv(existingNoProxy)
+}
 
 // --- EgressProxy & ModelGateway ---
 

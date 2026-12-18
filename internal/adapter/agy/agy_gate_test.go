@@ -2,6 +2,7 @@ package agy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 )
 
 func TestAgyGatePolicyEnforcesMCPAndNativeBoundaries(t *testing.T) {
@@ -93,5 +95,76 @@ func TestAgyGatePolicyEnforcesMCPAndNativeBoundaries(t *testing.T) {
 	}
 	if res := callAuthorize("search_web", map[string]any{"query": "go proxy"}); res["decision"] != "allow" {
 		t.Fatalf("granted web search denied: %+v", res)
+	}
+	if res := callAuthorize("update_steps", map[string]any{"steps": []any{map[string]any{"title": "Check", "status": "in_progress"}}}); res["decision"] != "allow" {
+		t.Fatalf("update_steps denied in non-autonomous read-only mode: %+v", res)
+	}
+	if res := callAuthorize("manage_task", map[string]any{"Action": "list"}); res["decision"] != "deny" {
+		t.Fatalf("manage_task allowed in read-only non-autonomous mode: %+v", res)
+	}
+}
+
+func TestAgyGatePolicyManageTaskAndUpdateStepsAutonomous(t *testing.T) {
+	root := t.TempDir()
+	req := contract.Request{
+		Executor:      "agy",
+		ExecutionMode: "workspace_autonomous",
+		WorkspaceRoot: root,
+		AuthorizeNative: func(_ context.Context, r contract.NativePermissionRequest) (contract.NativePermissionDecision, error) {
+			return contract.NativePermissionDecision{Allow: true, Scope: contract.NativeScopeOnce}, nil
+		},
+	}
+	approver := bridge.NewNativeApprover(nil, nil, req, "agy", nil)
+	broker, err := bridge.NewGateBroker(approver, nil, t.TempDir(), root, "agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer broker.Close()
+
+	send := func(policy *agyGatePolicy, name string, args any) map[string]any {
+		t.Helper()
+		rawArgs, _ := json.Marshal(args)
+		payload, _ := json.Marshal(map[string]any{
+			"hookEventName":  "PreToolUse",
+			"conversationId": "11111111-1111-4111-8111-111111111111",
+			"cwd":            root,
+			"stepIdx":        2,
+			"toolCall": map[string]any{
+				"id":   "call-" + name,
+				"name": name,
+				"args": json.RawMessage(rawArgs),
+			},
+		})
+		httpReq := httptest.NewRequest(http.MethodPost, broker.URL()+"/gate/agy/authorize", bytes.NewReader(payload))
+		httpReq.Host = broker.Addr()
+		httpReq.Header.Set("Authorization", "Bearer "+broker.Token())
+		rw := httptest.NewRecorder()
+		serveAgyAuthorize(broker, policy, rw, httpReq)
+		var out map[string]any
+		if err := json.Unmarshal(rw.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	bashPolicy := newAgyGatePolicy([]string{bridge.NativeBash}, nil, []string{root}, "", false, false)
+	if res := send(bashPolicy, "manage_task", map[string]any{"Action": "list"}); res["decision"] != "allow" {
+		t.Fatalf("manage_task denied when NativeBash granted and !readOnly: %+v", res)
+	}
+	if res := send(bashPolicy, "update_steps", map[string]any{"steps": []any{}}); res["decision"] != "allow" {
+		t.Fatalf("update_steps denied in autonomous mode: %+v", res)
+	}
+
+	readOnlyBashPolicy := newAgyGatePolicy([]string{bridge.NativeBash}, nil, []string{root}, "", true, false)
+	if res := send(readOnlyBashPolicy, "manage_task", map[string]any{"Action": "list"}); res["decision"] != "deny" {
+		t.Fatalf("manage_task allowed when readOnly=true: %+v", res)
+	}
+	if res := send(readOnlyBashPolicy, "update_steps", map[string]any{"steps": []any{}}); res["decision"] != "allow" {
+		t.Fatalf("update_steps denied when readOnly=true in autonomous mode: %+v", res)
+	}
+
+	noBashPolicy := newAgyGatePolicy([]string{bridge.NativeRead}, nil, []string{root}, "", false, false)
+	if res := send(noBashPolicy, "manage_task", map[string]any{"Action": "list"}); res["decision"] != "deny" {
+		t.Fatalf("manage_task allowed without NativeBash: %+v", res)
 	}
 }

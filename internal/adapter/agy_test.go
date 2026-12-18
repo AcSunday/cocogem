@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
@@ -45,11 +46,14 @@ echo "--input-format --output-format --settings --add-dir --disable-slash-comman
 }
 
 func TestAgyStepSettingsAndPrepareAgy(t *testing.T) {
-	settings := agyStepSettings(map[string]any{
+	base := map[string]any{
 		"agentMode":             "sandbox",
 		"enableTerminalSandbox": true,
 		"toolPermission":        "ask",
-	}, "http://127.0.0.1:9999")
+		"sharedServer":          "auto",
+		"permissions":           map[string]any{"deny": []any{"Bash(*)"}},
+	}
+	settings := agyStepSettings(base, "http://127.0.0.1:9999")
 	if settings["agentMode"] != "" {
 		t.Fatalf("agentMode not cleared: %v", settings["agentMode"])
 	}
@@ -58,6 +62,15 @@ func TestAgyStepSettingsAndPrepareAgy(t *testing.T) {
 	}
 	if settings["toolPermission"] != "always-proceed" {
 		t.Fatalf("toolPermission = %v", settings["toolPermission"])
+	}
+	if settings["sharedServer"] != "off" {
+		t.Errorf("sharedServer = %v, want off", settings["sharedServer"])
+	}
+	if _, hasPerms := settings["permissions"]; hasPerms {
+		t.Errorf("inherited permissions was not stripped: %+v", settings["permissions"])
+	}
+	if _, stillInBase := base["permissions"]; !stillInBase {
+		t.Error("agyStepSettings mutated base map")
 	}
 	if settings["modelProvider"] != "gemini" || settings["model"] != "cocogem-probe" {
 		t.Fatalf("probe settings invalid: %+v", settings)
@@ -87,9 +100,9 @@ func TestAgyStepSettingsAndPrepareAgy(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(args, " ")
-	for _, want := range []string{"--input-format stream-json", "--output-format stream-json", "--disable-slash-commands", "--add-dir " + configDir, "--conversation 11111111-1111-4111-8111-111111111111", "--effort xhigh"} {
+	for _, want := range []string{"--input-format stream-json", "--output-format stream-json", "--disable-slash-commands", "--no-server", "--add-dir " + configDir, "--conversation 11111111-1111-4111-8111-111111111111", "--effort xhigh"} {
 		if !strings.Contains(joined, want) {
-			t.Fatalf("args %q missing %q", joined, want)
+			t.Errorf("args %q missing %q", joined, want)
 		}
 	}
 	mcpData, err := os.ReadFile(filepath.Join(configDir, ".agents", "mcp_config.json"))
@@ -97,8 +110,12 @@ func TestAgyStepSettingsAndPrepareAgy(t *testing.T) {
 		t.Fatalf("mcp_config.json invalid: err=%v body=%s", err, mcpData)
 	}
 	hooksData, err := os.ReadFile(filepath.Join(configDir, ".agents", "hooks.json"))
-	if err != nil || !strings.Contains(string(hooksData), "PreToolUse") || !strings.Contains(string(hooksData), "PostToolUse") {
+	if err != nil || !strings.Contains(string(hooksData), "PreToolUse") || !strings.Contains(string(hooksData), "PostToolUse") || !strings.Contains(string(hooksData), `"timeout":3600`) {
 		t.Fatalf("hooks.json invalid: err=%v body=%s", err, hooksData)
+	}
+	hookScript, err := os.ReadFile(filepath.Join(configDir, "gate-hook.sh"))
+	if err != nil || !strings.Contains(string(hookScript), "--max-time 3540") {
+		t.Errorf("gate-hook.sh missing --max-time 3540 safety margin: err=%v body=%s", err, hookScript)
 	}
 }
 
@@ -240,5 +257,70 @@ printf '%s\n' '{"event":"result","result":{"conversation_id":"22222222-2222-4222
 	}
 	if gotText.String() != "agy fixture ok" {
 		t.Fatalf("text = %q want agy fixture ok", gotText.String())
+	}
+}
+
+func TestAgyOversizedSystemFallsBackToStdinPromptWithoutTruncation(t *testing.T) {
+	dir := t.TempDir()
+	stdinCapture := filepath.Join(dir, "stdin.json")
+	argsCapture := filepath.Join(dir, "args.txt")
+	script := filepath.Join(dir, "agy")
+	body := `#!/bin/sh
+printf '%s\n' "$@" > ` + bridge.ShellQuote(argsCapture) + `
+cat > ` + bridge.ShellQuote(stdinCapture) + `
+printf '%s\n' '{"event":"init","conversation_id":"22222222-2222-4222-8222-222222222222","init":{}}'
+printf '%s\n' '{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"ok"}}'
+printf '%s\n' '{"event":"result","result":{"conversation_id":"22222222-2222-4222-8222-222222222222","status":"SUCCESS","response":"ok","usage":{"input_tokens":7,"output_tokens":3,"total_tokens":10}}}'
+`
+	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COCOGEM_DATA_DIR", t.TempDir())
+	tailMarker := "TAIL_MARKER_MUST_NOT_BE_TRUNCATED"
+	oversizedSystem := strings.Repeat("x", 24001-len(tailMarker)) + tailMarker
+	p := Provider{command: func(_ string, args ...string) *exec.Cmd { return exec.Command(script, args...) }}
+	req := contract.Request{
+		Executor: "agy",
+		Model:    "default",
+		System:   oversizedSystem,
+		Messages: []contract.Message{{Role: "user", Content: []contract.Block{{Type: "text", Text: "hello"}}}},
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := p.run(ctx, req, func(context.Context, string, json.RawMessage) (string, error) {
+		return "{}", nil
+	}, func(string, map[string]any) error { return nil }, runOptions{
+		SkipCheck: true,
+		Adapter:   contract.AdapterInfo{ID: "agy", Version: "1.6.0", Supported: true, Adapter: "agy-stream-json"},
+	}); err != nil {
+		t.Fatalf("p.run(agy) error: %v", err)
+	}
+	rawArgs, err := os.ReadFile(argsCapture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addDirCount := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(rawArgs)), "\n") {
+		if line == "--add-dir" {
+			addDirCount++
+		}
+	}
+	if addDirCount != 1 {
+		t.Fatalf("expected only 1 --add-dir (configDir without rulesDir) for oversized system, got %d:\n%s", addDirCount, rawArgs)
+	}
+	rawStdin, err := os.ReadFile(stdinCapture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(rawStdin), &payload); err != nil {
+		t.Fatalf("unmarshal captured stdin: %v", err)
+	}
+	if !strings.Contains(payload.Message.Content, tailMarker) || !strings.Contains(payload.Message.Content, oversizedSystem) {
+		t.Fatalf("oversized system prompt missing or truncated in stdin content (len=%d)", len(payload.Message.Content))
 	}
 }

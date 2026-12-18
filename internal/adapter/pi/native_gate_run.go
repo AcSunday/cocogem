@@ -10,6 +10,8 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
 
 // RunNative is the workspace_autonomous / read-only gated Pi entry point.
@@ -23,6 +25,12 @@ func (d Driver) RunNative(ctx context.Context, request contract.Request, execute
 	if request.ExecutionMode != "workspace_autonomous" && !request.ReadOnly {
 		return errors.New("the gated native path is only for workspace_autonomous or read-only turns")
 	}
+	if err := domws.ValidateExecutionOptions(request.Executor, request.ContextSize, request.ThinkingLevel); err != nil {
+		return err
+	}
+	if opts.Model != "" {
+		request.Model = opts.Model
+	}
 	adapterInfo := opts.Adapter
 	command := opts.Command
 	if command == nil {
@@ -31,6 +39,7 @@ func (d Driver) RunNative(ctx context.Context, request contract.Request, execute
 	if command == nil {
 		command = exec.Command
 	}
+	d.Command = command
 	parent := ctx
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -69,7 +78,10 @@ func (d Driver) RunNative(ctx context.Context, request contract.Request, execute
 	if budget, exceeded := request.ExceedsInputBudget(prompt); exceeded {
 		return contract.NewFailure(contract.FailureHostInputLimit, "required context exceeds the %d-token host input budget", budget)
 	}
-	launch := resolveLaunchPlan(request)
+	launch, err := d.resolveLaunchPlan(runCtx, request)
+	if err != nil {
+		return err
+	}
 	live := bridge.NewLiveness(runCtx, cancel, observe, request.FirstResponseTimeout, request.StallTimeout, request.StallAction)
 	gate.SetLiveness(live)
 	effectiveProxy := opts.EffectiveProxy(request)
@@ -93,6 +105,17 @@ func (d Driver) RunNative(ctx context.Context, request contract.Request, execute
 	gate.SetNative(nativeNames)
 	cmd := command("pi", args...)
 	cmd.Dir = request.WorkspaceRoot
+	if len(opts.ExtraEnv) != 0 {
+		env = bridge.MergeEnv(env, opts.ExtraEnv)
+	}
+	if request.WorkingDirectory != "" {
+		ioRoot := pathscope.ResolvePhysical(request.WorkingDirectory)
+		env = bridge.MergeEnv(env, map[string]string{
+			"COCOGEM_IO_DIR":     ioRoot,
+			"COCOGEM_IO_INPUTS":  filepath.Join(ioRoot, "inputs"),
+			"COCOGEM_IO_OUTPUTS": filepath.Join(ioRoot, "outputs"),
+		})
+	}
 	cmd.Env = bridge.OverrideEnv(mergeBaseEnvironment(cmd.Env, launchEnvironment(launch)), env)
 	if effectiveProxy != "" {
 		cmd.Env = bridge.OverrideEnv(cmd.Env, bridge.NativeProxyEnv(effectiveProxy, os.Getenv("NO_PROXY")+","+os.Getenv("no_proxy")))
@@ -131,16 +154,30 @@ func mergeBaseEnvironment(current, fallback []string) []string {
 	return os.Environ()
 }
 
-func resolveLaunchPlan(request contract.Request) *Plan {
-	if request.ExpectedConnection.Identity == "" {
-		return nil
-	}
-	if cached, ok := contract.CachedPlan("pi", request.ExpectedConnection.Identity); ok {
-		if plan, ok := cached.(Plan); ok {
-			return &plan
+func (d Driver) resolveLaunchPlan(ctx context.Context, request contract.Request) (*Plan, error) {
+	if request.ExpectedConnection.Identity != "" {
+		if cached, ok := contract.CachedPlan("pi", request.ExpectedConnection.Identity); ok {
+			if plan, ok := cached.(Plan); ok {
+				return &plan, nil
+			}
 		}
 	}
-	return nil
+	info, err := d.InspectConnection(ctx, request.Model, request.ThinkingLevel)
+	if err != nil {
+		return nil, err
+	}
+	if request.ExpectedConnection.Identity != "" && info.Identity != request.ExpectedConnection.Identity {
+		return nil, errors.New("Pi connection changed before the gated launch")
+	}
+	cached, ok := contract.CachedPlan("pi", info.Identity)
+	if !ok {
+		return nil, errors.New("Pi connection snapshot is unavailable")
+	}
+	plan, ok := cached.(Plan)
+	if !ok {
+		return nil, errors.New("Pi connection snapshot is unavailable")
+	}
+	return &plan, nil
 }
 
 func launchEnvironment(plan *Plan) []string {
@@ -151,5 +188,8 @@ func launchEnvironment(plan *Plan) []string {
 }
 
 func piGateToolNames(request contract.Request) []string {
+	if request.ReadOnly {
+		return []string{"read"}
+	}
 	return []string{"read", "bash", "edit", "write"}
 }

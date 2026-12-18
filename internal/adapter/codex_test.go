@@ -28,6 +28,8 @@ func TestCodexResourceHelpersContinueOnlyAfterConfirmedEmptyOrRefusedResult(t *t
 	}{
 		{"empty discovery", "codex", "list_mcp_resources", `{}`, "completed", `{"content":[{"type":"text","text":"{\"resources\":[]}"}],"structured_content":null}`, `null`},
 		{"empty templates", "codex", "list_mcp_resource_templates", `{}`, "completed", `{"content":[{"type":"text","text":"{\"resourceTemplates\":[]}"}],"structured_content":null}`, `null`},
+		{"empty scoped list", "cocogem", "list_mcp_resources", `{"server":"cocogem"}`, "completed", `{"content":[{"type":"text","text":"{\"server\":\"cocogem\",\"resources\":[]}"}],"structured_content":null}`, `null`},
+		{"empty scoped templates", "cocogem", "list_mcp_resource_templates", `{"server":"cocogem"}`, "completed", `{"content":[{"type":"text","text":"{\"server\":\"cocogem\",\"resourceTemplates\":[]}"}],"structured_content":null}`, `null`},
 		{"refused list", "cocogem", "list_mcp_resources", `{"server":"cocogem"}`, "failed", `null`, `{"message":"resources/list failed: resources/list failed for ` + "`cocogem`" + `: Mcp error: -32601: method not found"}`},
 		{"refused read", "cocogem", "read_mcp_resource", `{"server":"cocogem","uri":"file:///private/fixture"}`, "failed", `null`, `{"message":"resources/read failed: resources/read failed for ` + "`cocogem`" + ` (file:///private/fixture): Mcp error: -32601: method not found"}`},
 	} {
@@ -79,6 +81,9 @@ func TestCodexResourceHelpersFailClosed(t *testing.T) {
 		{"resource read succeeded", item("a", "cocogem", "read_mcp_resource", `{"server":"cocogem","uri":"fixture://secret"}`, "completed", empty, "null")},
 		{"nonempty discovery", item("a", "codex", "list_mcp_resources", `{}`, "completed", `{"content":[{"type":"text","text":"{\"resources\":[{\"uri\":\"fixture://secret\"}]}"}]}`, "null")},
 		{"discovery cursor", item("a", "codex", "list_mcp_resources", `{}`, "completed", `{"content":[{"type":"text","text":"{\"resources\":[],\"nextCursor\":\"secret\"}"}]}`, "null")},
+		{"scoped mismatched inventory server", item("a", "cocogem", "list_mcp_resources", `{"server":"cocogem"}`, "completed", `{"content":[{"type":"text","text":"{\"server\":\"external\",\"resources\":[]}"}],"structured_content":null}`, "null")},
+		{"scoped extra inventory key", item("a", "cocogem", "list_mcp_resources", `{"server":"cocogem"}`, "completed", `{"content":[{"type":"text","text":"{\"server\":\"cocogem\",\"resources\":[],\"nextCursor\":\"secret\"}"}],"structured_content":null}`, "null")},
+		{"scoped nonempty inventory", item("a", "cocogem", "list_mcp_resources", `{"server":"cocogem"}`, "completed", `{"content":[{"type":"text","text":"{\"server\":\"cocogem\",\"resources\":[{\"uri\":\"fixture://secret\"}]}"}],"structured_content":null}`, "null")},
 		{"unrecognized refusal", item("a", "cocogem", "read_mcp_resource", `{"server":"cocogem","uri":"fixture://secret"}`, "failed", "null", `{"message":"timeout"}`)},
 		{"unexpected arguments", item("a", "codex", "list_mcp_resources", `{"path":"private"}`, "completed", empty, "null")},
 		{"structured result", item("a", "codex", "list_mcp_resources", `{}`, "completed", `{"content":[{"type":"text","text":"{\"resources\":[]}"}],"structured_content":{"secret":"private"}}`, "null")},
