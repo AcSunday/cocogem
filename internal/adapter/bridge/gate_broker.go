@@ -187,6 +187,15 @@ func (b *gateBroker) authorize(ctx context.Context, request gateRequest) gateDec
 		// Host MCP tools are authorized by the bridge's own tool permissions.
 		return gateDecision{Allow: true, Input: request.Input, Action: call.Action}
 	}
+	if call.Target != "" {
+		cleanedTarget := filepath.Clean(call.Target)
+		if b.approver != nil && b.approver.dangerous[cleanedTarget] {
+			return gateDecision{Reason: "this path links outside the workspace and cannot be accessed by native tools"}
+		}
+		if pathscope.ResolveTarget(call.Target, b.cwd) != cleanedTarget {
+			return gateDecision{Reason: "this path cannot be normalized safely without changing its target"}
+		}
+	}
 	digest := callDigest(request.Name, call.Normalized)
 	b.mu.Lock()
 	if settled := b.decided[request.CallID]; settled != nil {
@@ -321,7 +330,27 @@ func (b *gateBroker) scopeInput(ctx context.Context, request gateRequest, call g
 		return request.Input, nil, "", nil
 	}
 	if pathscope.WithinAnyRoot(target, b.approver.roots) {
-		return request.Input, nil, "", nil
+		if b.adapter != "pi" || call.PathKey == "" {
+			return request.Input, nil, "", nil
+		}
+		if piFixedPoint(target) {
+			rewritten, err := rewriteNativePath(request.Input, call.PathKey, target)
+			if err != nil {
+				return nil, nil, err.Error(), nil
+			}
+			return rewritten, nil, "", nil
+		}
+		if rel, ok := piRelativeFixedPoint(b.cwd, target); ok {
+			rewritten, err := rewriteNativePath(request.Input, call.PathKey, rel)
+			if err != nil {
+				return nil, nil, err.Error(), nil
+			}
+			return rewritten, nil, "", nil
+		}
+		if call.Name == "read" || call.Name == "write" || call.Name == "edit" {
+			return b.stageFile(request, call, target)
+		}
+		return nil, nil, "Pi path normalization cannot safely address a target containing Unicode spaces", nil
 	}
 	writable := call.Action == "write"
 	scopes := authorization.ReadScopes
@@ -331,6 +360,10 @@ func (b *gateBroker) scopeInput(ctx context.Context, request gateRequest, call g
 	if !scopeApproved(scopes, target) {
 		return nil, nil, "the host approved a different resource; this path was not executed", nil
 	}
+	return b.stageFile(request, call, target)
+}
+
+func (b *gateBroker) stageFile(request gateRequest, call gateCall, target string) (json.RawMessage, *gateCommit, string, error) {
 	if b.staging == "" {
 		return nil, nil, "no private staging area is available for the approved outside path", nil
 	}
@@ -338,7 +371,15 @@ func (b *gateBroker) scopeInput(ctx context.Context, request gateRequest, call g
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, nil, "cannot prepare the approved outside path", nil
 	}
-	staged := filepath.Join(dir, filepath.Base(target))
+	baseName := filepath.Base(target)
+	if b.adapter == "pi" {
+		baseName = piSafeStagedBase(baseName)
+	}
+	staged := filepath.Join(dir, baseName)
+	if b.adapter == "pi" && !piFixedPoint(staged) {
+		return nil, nil, "Pi path normalization cannot safely address the staging path", nil
+	}
+	writable := call.Action == "write"
 	if data, err := os.ReadFile(target); err == nil {
 		if err := os.WriteFile(staged, data, 0600); err != nil {
 			return nil, nil, "cannot stage the approved outside path", nil
@@ -358,6 +399,49 @@ func (b *gateBroker) scopeInput(ctx context.Context, request gateRequest, call g
 		return rewritten, nil, "", nil
 	}
 	return rewritten, &gateCommit{callID: request.CallID, staged: staged, final: target}, "", nil
+}
+
+func piFixedPoint(path string) bool {
+	return path != "" &&
+		path != "~" &&
+		!strings.HasPrefix(path, "~/") &&
+		!strings.HasPrefix(path, "file://") &&
+		normalizeGatePath("pi", path) == path
+}
+
+func piRelativeFixedPoint(cwd, target string) (string, bool) {
+	if cwd == "" {
+		return "", false
+	}
+	base := pathscope.ResolvePhysical(cwd)
+	if base == "" {
+		base = cwd
+	}
+	rel, err := filepath.Rel(base, target)
+	if err != nil || rel == "" || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	if !piFixedPoint(rel) {
+		return "", false
+	}
+	if pathscope.ResolveTarget(rel, cwd) != target {
+		return "", false
+	}
+	return rel, true
+}
+
+func piSafeStagedBase(base string) string {
+	cleaned := strings.TrimLeft(base, "@")
+	cleaned = strings.Map(func(r rune) rune {
+		if r == '\u00A0' || (r >= '\u2000' && r <= '\u200A') || r == '\u202F' || r == '\u205F' || r == '\u3000' {
+			return '_'
+		}
+		return r
+	}, cleaned)
+	if cleaned == "" || cleaned == "." || cleaned == ".." {
+		return "staged-file"
+	}
+	return cleaned
 }
 
 func (b *gateBroker) scopeCommand(ctx context.Context, request gateRequest, call gateCall, authorization nativeAuthorization) (json.RawMessage, *gateCommit, string, error) {

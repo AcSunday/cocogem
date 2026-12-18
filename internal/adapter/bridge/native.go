@@ -244,12 +244,7 @@ func configInsideRoot(root, dir string) bool {
 	return rel == "." || rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// nativeProxyEnv forwards the resolved public-web proxy to the native child
-// only. Loopback MCP stays direct and existing NO_PROXY entries are preserved.
-func nativeProxyEnv(proxy, existingNoProxy string) map[string]string {
-	if proxy == "" {
-		return nil
-	}
+func loopbackNoProxyEnv(existingNoProxy string) map[string]string {
 	noProxy := []string{"127.0.0.1", "localhost", "::1"}
 	for _, value := range strings.Split(existingNoProxy, ",") {
 		if value = strings.TrimSpace(value); value != "" && !slices.Contains(noProxy, value) {
@@ -257,12 +252,16 @@ func nativeProxyEnv(proxy, existingNoProxy string) map[string]string {
 		}
 	}
 	joined := strings.Join(noProxy, ",")
-	env := map[string]string{}
+	return map[string]string{"NO_PROXY": joined, "no_proxy": joined}
+}
+
+func nativeProxyEnv(proxy, existingNoProxy string) map[string]string {
+	if proxy == "" {
+		return nil
+	}
+	env := loopbackNoProxyEnv(existingNoProxy)
 	for _, key := range []string{"HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy"} {
 		env[key] = proxy
-	}
-	for _, key := range []string{"NO_PROXY", "no_proxy"} {
-		env[key] = joined
 	}
 	return env
 }

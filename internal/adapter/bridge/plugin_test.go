@@ -119,3 +119,32 @@ func TestPluginBrokerRejectsChangedCWD(t *testing.T) {
 		t.Fatal("a changed cwd reused the decision")
 	}
 }
+
+func TestPluginBrokerClearsToolFreeOnToolEndpoints(t *testing.T) {
+	root := t.TempDir()
+	gate := pluginTestBridge(t, root, func(context.Context, contract.NativePermissionRequest) (contract.NativePermissionDecision, error) {
+		return contract.NativePermissionDecision{Allow: false, Scope: contract.NativeScopeDeny, Reason: "denied"}, nil
+	})
+	gate.reportsEveryTool = true
+	if !gate.toolFree() {
+		t.Fatal("expected fresh bridge to be toolFree")
+	}
+	_ = pluginPost(t, gate, "/plugin/permission", map[string]any{"id": "tf-1", "tool": "shell", "input": map[string]any{"command": "pwd"}})
+	if gate.toolFree() {
+		t.Fatal("pluginPermission did not clear toolFree")
+	}
+
+	gateExec := pluginTestBridge(t, root, nil)
+	gateExec.reportsEveryTool = true
+	_ = pluginPost(t, gateExec, "/plugin/execute", map[string]any{"id": "tf-2", "tool": "shell", "input": map[string]any{"command": "pwd"}})
+	if gateExec.toolFree() {
+		t.Fatal("pluginExecute did not clear toolFree")
+	}
+
+	gateFile := pluginTestBridge(t, root, nil)
+	gateFile.reportsEveryTool = true
+	_ = pluginPost(t, gateFile, "/plugin/file", map[string]any{"id": "tf-3", "tool": "read", "input": map[string]any{"path": filepath.Join(root, "a.txt")}})
+	if gateFile.toolFree() {
+		t.Fatal("pluginFile did not clear toolFree")
+	}
+}
