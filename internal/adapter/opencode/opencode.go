@@ -78,9 +78,8 @@ func (d Driver) prepareOpenCode(ctx context.Context, request contract.Request, d
 		policies = append(policies, map[string]any{"action": "tool.use", "resource": "cocogem_" + tool.Name + ":*", "effect": "allow"})
 	}
 	if gate.TrustedNative() || request.ExecutionMode == "workspace_autonomous" || request.ExecutionMode == "full_access" && gate.Approver() != nil {
-		policies = []any{map[string]any{"action": "tool.use", "resource": "*", "effect": "allow"}}
+		policies = append(policies, map[string]any{"action": "tool.use", "resource": "*", "effect": "allow"})
 	}
-	config["policies"] = policies
 	systemPrompt := strings.TrimSpace(request.System)
 	if systemPrompt == "" {
 		systemPrompt = "Complete only the supplied step using the authorized Cocogem tools."
@@ -90,7 +89,7 @@ func (d Driver) prepareOpenCode(ctx context.Context, request contract.Request, d
 	}
 	config["agents"] = map[string]any{"cocogem": map[string]any{"mode": "primary", "system": systemPrompt, "permissions": permissions}}
 	config["default_agent"], config["share"], config["update"] = "cocogem", "disabled", "disable"
-	config["snapshots"], config["warming"] = false, false
+	config["snapshots"], config["warming"], config["automations"] = false, false, false
 	config["skills"], config["instructions"] = []string{}, []string{}
 	plugins := []string{"-opencode.tool.skill", "-opencode.skill", "-opencode.config.skill", "-opencode.config.compatibility"}
 	if gate.Approver() != nil {
@@ -98,11 +97,16 @@ func (d Driver) prepareOpenCode(ctx context.Context, request contract.Request, d
 		if err := writeOpenCodePlugin(pluginDir); err != nil {
 			return nil, nil, err
 		}
+		if eval, err := filepath.EvalSymlinks(pluginDir); err == nil {
+			pluginDir = eval
+		}
 		plugins = append([]string{pluginDir}, plugins...)
+		policies = append(policies, map[string]any{"action": "plugin.use", "resource": pluginDir, "effect": "allow"})
 	}
+	config["policies"] = policies
 	config["plugins"] = plugins
 	if request.ExecutionMode == "workspace_autonomous" && gate.Sandbox() != nil && gate.ModelGateway() == nil {
-		gateway, err := openCodeModelGateway(config, plan.Model, effectiveProxy)
+		gateway, err := openCodeModelGateway(config, plan.Model, plan.BaseURL, effectiveProxy)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -138,7 +142,7 @@ func (d Driver) prepareOpenCode(ctx context.Context, request contract.Request, d
 // openCodeModelGateway points the sandboxed CLI at a loopback reverse proxy so
 // the model connection stays outside the sandbox while tool processes see only
 // the private listener.
-func openCodeModelGateway(config map[string]any, selectedModel, upstreamProxy string) (*bridge.ModelGateway, error) {
+func openCodeModelGateway(config map[string]any, selectedModel, fallbackBaseURL, upstreamProxy string) (*bridge.ModelGateway, error) {
 	providerID, modelID, valid := strings.Cut(selectedModel, "/")
 	if valid && providerID != "" && modelID != "" {
 		// OpenCode gives an explicit providers entry precedence over the
@@ -161,6 +165,29 @@ func openCodeModelGateway(config map[string]any, selectedModel, upstreamProxy st
 			gateway, err := bridge.NewModelGateway(base, upstreamProxy)
 			if err != nil {
 				return nil, err
+			}
+			settings["baseURL"] = gateway.URL()
+			return gateway, nil
+		}
+		if fallbackBaseURL != "" {
+			gateway, err := bridge.NewModelGateway(fallbackBaseURL, upstreamProxy)
+			if err != nil {
+				return nil, err
+			}
+			providers, ok := config["providers"].(map[string]any)
+			if !ok || providers == nil {
+				providers = map[string]any{}
+				config["providers"] = providers
+			}
+			provider, ok := providers[providerID].(map[string]any)
+			if !ok || provider == nil {
+				provider = map[string]any{}
+				providers[providerID] = provider
+			}
+			settings, ok := provider["settings"].(map[string]any)
+			if !ok || settings == nil {
+				settings = map[string]any{}
+				provider["settings"] = settings
 			}
 			settings["baseURL"] = gateway.URL()
 			return gateway, nil

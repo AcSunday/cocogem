@@ -221,3 +221,96 @@ func TestOpenCodeGatewayRejectsMissingSelectedEndpoint(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenCodeGatewayUsesPlanBaseURLFallback(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "plan-base "+r.URL.Path)
+	}))
+	defer upstream.Close()
+
+	plan := opencode.Plan{
+		Config:  map[string]any{"providers": map[string]any{"opencode-go": map[string]any{"settings": map[string]any{"timeout": 60000}}}},
+		Model:   "opencode-go/deepseek-v4.1-flash",
+		BaseURL: upstream.URL + "/v1",
+	}
+	gate := bridge.NewFake("127.0.0.1:1", "synthetic", &sandbox.Native{})
+	t.Cleanup(func() {
+		if gate.ModelGateway() != nil {
+			gate.ModelGateway().Close()
+		}
+	})
+	dir := t.TempDir()
+	_, _, err := (Provider{}).prepareOpenCode(t.Context(), contract.Request{ExecutionMode: "workspace_autonomous"}, dir, gate, "", &plan)
+	if err != nil {
+		t.Fatalf("prepare built-in provider plan fallback: %v", err)
+	}
+	if gate.ModelGateway() == nil {
+		t.Fatal("gateway missing")
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "opencode.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var written map[string]any
+	if err := json.Unmarshal(raw, &written); err != nil {
+		t.Fatal(err)
+	}
+	settings := written["providers"].(map[string]any)["opencode-go"].(map[string]any)["settings"].(map[string]any)
+	if settings["baseURL"] != gate.ModelGateway().URL() || settings["timeout"] != float64(60000) {
+		t.Fatalf("unexpected injected provider settings: %+v", settings)
+	}
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Get(gate.ModelGateway().URL() + "/chat/completions")
+	if err != nil {
+		t.Fatalf("gateway request failed: %v", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK || string(body) != "plan-base /v1/chat/completions" {
+		t.Fatalf("gateway reached wrong upstream: status=%d body=%q err=%v", resp.StatusCode, body, err)
+	}
+}
+
+func TestLiveOpenCodeGoGatewayPrepare(t *testing.T) {
+	if os.Getenv("COCOGEM_CHECK_OPENCODE_GO_GATEWAY") != "1" {
+		t.Skip("set COCOGEM_CHECK_OPENCODE_GO_GATEWAY=1 to verify built-in opencode-go loopback gateway preparation")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	drv := opencode.New(nil, "")
+	plan, err := drv.ResolvePlan(ctx, "opencode-go/deepseek-v4.1-flash")
+	if err != nil {
+		t.Fatalf("ResolvePlan(opencode-go/deepseek-v4.1-flash) failed: %v", err)
+	}
+	if plan.Model != "opencode-go/deepseek-v4.1-flash" || plan.BaseURL == "" {
+		t.Fatalf("unexpected resolved plan: model=%q baseURL=%q", plan.Model, plan.BaseURL)
+	}
+	gate := bridge.NewFake("127.0.0.1:1", "synthetic", &sandbox.Native{})
+	t.Cleanup(func() {
+		if gate.ModelGateway() != nil {
+			gate.ModelGateway().Close()
+		}
+	})
+	dir := t.TempDir()
+	args, _, err := drv.Prepare(ctx, contract.Request{ExecutionMode: "workspace_autonomous"}, dir, gate, "", &plan)
+	if err != nil {
+		t.Fatalf("Prepare(workspace_autonomous) failed: %v", err)
+	}
+	if gate.ModelGateway() == nil {
+		t.Fatal("ModelGateway was not created for opencode-go")
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "opencode.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var written map[string]any
+	if err := json.Unmarshal(raw, &written); err != nil {
+		t.Fatal(err)
+	}
+	providers, _ := written["providers"].(map[string]any)
+	prov, _ := providers["opencode-go"].(map[string]any)
+	settings, _ := prov["settings"].(map[string]any)
+	if settings["baseURL"] != gate.ModelGateway().URL() {
+		t.Fatalf("written opencode-go baseURL=%v want %q", settings["baseURL"], gate.ModelGateway().URL())
+	}
+	t.Logf("resolved model=%s baseURL=%s gateway=%s args=%v", plan.Model, plan.BaseURL, gate.ModelGateway().URL(), args)
+}

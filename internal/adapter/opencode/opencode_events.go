@@ -78,6 +78,9 @@ func runOpenCodeTurn(ctx context.Context, client *http.Client, endpoint, dir, pa
 		if session.Data.ID != gate.SessionID() {
 			return contract.NewFailure(contract.FailureProtocol, "OpenCode resumed a different session identity")
 		}
+		if err := openCodeRequest(ctx, client, http.MethodPost, endpoint+"/api/session/"+url.PathEscape(session.Data.ID)+"/model", password, map[string]any{"model": model}, nil); err != nil {
+			return err
+		}
 		mode = "resume"
 	} else if err := openCodeRequest(ctx, client, http.MethodPost, endpoint+"/api/session", password, map[string]any{"agent": "cocogem", "title": "Cocogem step", "location": map[string]string{"directory": dir}, "model": model}, &session); err != nil {
 		return err
@@ -135,12 +138,18 @@ type openCodeEventData struct {
 	Resources []string        `json:"resources"`
 	Message   string          `json:"message"`
 	Finish    string          `json:"finish"`
+	Source    string          `json:"source"`
 	Error     json.RawMessage `json:"error"`
 	Cost      *float64        `json:"cost"`
-	Tokens    struct {
-		Input  *int `json:"input"`
-		Output *int `json:"output"`
-		Cache  *struct {
+	Form      *struct {
+		ID        string `json:"id"`
+		SessionID string `json:"sessionID"`
+	} `json:"form"`
+	Tokens struct {
+		Input     *int `json:"input"`
+		Output    *int `json:"output"`
+		Reasoning *int `json:"reasoning"`
+		Cache     *struct {
 			Read  *int `json:"read"`
 			Write *int `json:"write"`
 		} `json:"cache"`
@@ -183,9 +192,22 @@ func (r *openCodeEvents) next() (openCodeEvent, error) {
 			}
 			event.ID, event.Type = envelope.ID, envelope.Type
 			switch {
-			case strings.HasPrefix(event.Type, "session.text."), strings.HasPrefix(event.Type, "session.reasoning."), strings.HasPrefix(event.Type, "session.tool."), strings.HasPrefix(event.Type, "session.step."), strings.HasPrefix(event.Type, "session.execution."), event.Type == "permission.asked":
+			case strings.HasPrefix(event.Type, "session.text."),
+				strings.HasPrefix(event.Type, "session.reasoning."),
+				strings.HasPrefix(event.Type, "session.tool."),
+				strings.HasPrefix(event.Type, "session.shell."),
+				strings.HasPrefix(event.Type, "session.step."),
+				strings.HasPrefix(event.Type, "session.execution."),
+				strings.HasPrefix(event.Type, "session.compaction."),
+				event.Type == "session.retry.scheduled",
+				event.Type == "session.usage.recorded",
+				event.Type == "permission.asked",
+				event.Type == "form.created":
 				if json.Unmarshal(envelope.Data, &event.Data) != nil {
 					return event, contract.NewFailure(contract.FailureProtocol, "OpenCode emitted malformed execution data")
+				}
+				if event.Type == "form.created" && event.Data.SessionID == "" && event.Data.Form != nil {
+					event.Data.SessionID = event.Data.Form.SessionID
 				}
 			}
 			return event, nil
@@ -205,6 +227,106 @@ func (r *openCodeEvents) next() (openCodeEvent, error) {
 	return openCodeEvent{}, contract.NewFailure(contract.FailureProtocol, "OpenCode event stream ended before execution completed")
 }
 
+type openCodeUsage struct {
+	input, output         int
+	cacheRead, cacheWrite int
+	costUSD               float64
+	costKnown             bool
+	known                 bool
+}
+
+func openCodeHasTokenFields(data openCodeEventData) bool {
+	return data.Tokens.Input != nil || data.Tokens.Output != nil || data.Tokens.Reasoning != nil ||
+		data.Tokens.Cache != nil || data.Tokens.CacheRead != nil || data.Tokens.CacheWrite != nil
+}
+
+func openCodeHasUsageFields(data openCodeEventData) bool {
+	return openCodeHasTokenFields(data) || data.Cost != nil
+}
+
+func (u *openCodeUsage) add(data openCodeEventData, requireTokens bool, gate *bridge.Bridge) error {
+	maxInt := int(^uint(0) >> 1)
+	if requireTokens || openCodeHasTokenFields(data) {
+		if data.Tokens.Input == nil || data.Tokens.Output == nil {
+			u.known = false
+		} else {
+			if *data.Tokens.Input < 0 || *data.Tokens.Output < 0 || *data.Tokens.Input > maxInt-u.input || *data.Tokens.Output > maxInt-u.output {
+				return contract.NewFailure(contract.FailureProtocol, "OpenCode returned invalid token usage")
+			}
+			u.input += *data.Tokens.Input
+			u.output += *data.Tokens.Output
+		}
+		if data.Tokens.Reasoning != nil {
+			if *data.Tokens.Reasoning < 0 || *data.Tokens.Reasoning > maxInt-u.output {
+				return contract.NewFailure(contract.FailureProtocol, "OpenCode returned invalid token usage")
+			}
+			u.output += *data.Tokens.Reasoning
+		}
+	}
+	var stepCacheRead, stepCacheWrite *int
+	if data.Tokens.Cache != nil {
+		stepCacheRead, stepCacheWrite = data.Tokens.Cache.Read, data.Tokens.Cache.Write
+	}
+	stepCacheRead = bridge.FirstIntPtr(stepCacheRead, data.Tokens.CacheRead)
+	stepCacheWrite = bridge.FirstIntPtr(stepCacheWrite, data.Tokens.CacheWrite)
+	if stepCacheRead != nil {
+		if *stepCacheRead < 0 || *stepCacheRead > maxInt-u.cacheRead {
+			return contract.NewFailure(contract.FailureProtocol, "OpenCode returned invalid token usage")
+		}
+		u.cacheRead += *stepCacheRead
+	}
+	if stepCacheWrite != nil {
+		if *stepCacheWrite < 0 || *stepCacheWrite > maxInt-u.cacheWrite {
+			return contract.NewFailure(contract.FailureProtocol, "OpenCode returned invalid token usage")
+		}
+		u.cacheWrite += *stepCacheWrite
+	}
+	if data.Cost != nil {
+		if !bridge.ValidCost(data.Cost) {
+			return contract.NewFailure(contract.FailureProtocol, "OpenCode returned invalid token usage")
+		}
+		u.costUSD += *data.Cost
+		u.costKnown = true
+	}
+	gate.SetCumulativeUsage(u.input, u.output, u.cacheRead, u.cacheWrite, u.costUSD, u.costKnown, u.known)
+	return nil
+}
+
+func openCodeExecutionFailure(raw json.RawMessage) error {
+	var payload struct {
+		Type    string `json:"type"`
+		Message string `json:"message"`
+		Status  int    `json:"status"`
+	}
+	if json.Unmarshal(raw, &payload) != nil {
+		var detail string
+		if json.Unmarshal(raw, &detail) != nil {
+			detail = ""
+		}
+		return contract.ClassifiedEndpointFailure("", "opencode", 0, "", detail)
+	}
+	subtype := payload.Type
+	if subtype == "" {
+		subtype = "opencode"
+	}
+	category := ""
+	switch payload.Type {
+	case "provider.auth":
+		category = "authentication_error"
+	case "provider.rate-limit", "provider.quota", "provider.free-limit", "provider.go-limit", "provider.budget-limit", "provider.model-budget-limit":
+		category = "quota_exceeded"
+	case "provider.internal":
+		category = "server_error"
+	case "provider.timeout", "provider.transport":
+		category = "network_error"
+	case "permission.rejected":
+		category = "permission_denied"
+	case "output-limit", "provider.invalid-output", "provider.content-filter":
+		category = "protocol_error"
+	}
+	return contract.ClassifiedEndpointFailure("", subtype, payload.Status, category, payload.Message)
+}
+
 func parseOpenCodeEvents(ctx context.Context, reader *openCodeEvents, session string, gate *bridge.Bridge, live *bridge.Liveness, client *http.Client, endpoint, password string) error {
 	streams := bridge.NewTextStreams()
 	activity := bridge.NewActivityTracker()
@@ -213,10 +335,8 @@ func parseOpenCodeEvents(ctx context.Context, reader *openCodeEvents, session st
 	calls := map[string]toolCall{}
 	message, lastFinish := "", ""
 	stepOpen := false
-	input, output := 0, 0
-	cacheRead, cacheWrite := 0, 0
-	costUSD, costKnown := 0.0, false
-	known := true
+	compactionUsageRecorded := false
+	usage := openCodeUsage{known: true}
 	for {
 		event, err := reader.next()
 		if err != nil {
@@ -224,12 +344,16 @@ func parseOpenCodeEvents(ctx context.Context, reader *openCodeEvents, session st
 		}
 		data := event.Data
 		if event.Type == "form.created" {
+			if data.SessionID != "" && data.SessionID != "global" && data.SessionID != session {
+				continue
+			}
 			return contract.ConfirmedFailure(contract.FailurePermission, "OpenCode requested interaction outside this step's permissions")
 		}
 		if data.SessionID != session {
 			continue
 		}
 		if event.Type == "permission.asked" {
+			gate.NoteTool()
 			if err := handleOpenCodePermission(ctx, gate, live, client, endpoint, password, session, data); err != nil {
 				return err
 			}
@@ -246,6 +370,12 @@ func parseOpenCodeEvents(ctx context.Context, reader *openCodeEvents, session st
 			}
 			message, stepOpen, lastFinish = data.MessageID, true, ""
 			streams, blocks = bridge.NewTextStreams(), map[string]bool{}
+		case "session.retry.scheduled":
+			if stepOpen && data.MessageID == message && len(calls) == 0 {
+				stepOpen = false
+				streams, blocks = bridge.NewTextStreams(), map[string]bool{}
+			}
+			live.Notice(event.Type)
 		case "session.text.started", "session.text.delta", "session.text.ended", "session.reasoning.started", "session.reasoning.delta", "session.reasoning.ended":
 			if !stepOpen || data.MessageID != message || data.Ordinal == nil || *data.Ordinal < 0 {
 				return contract.NewFailure(contract.FailureProtocol, "OpenCode streamed content outside its active step")
@@ -292,7 +422,11 @@ func parseOpenCodeEvents(ctx context.Context, reader *openCodeEvents, session st
 					return err
 				}
 			}
+		case "session.shell.started":
+			gate.NoteTool()
+			live.Notice(event.Type)
 		case "session.tool.input.started":
+			gate.NoteTool()
 			name := strings.TrimPrefix(data.Name, "cocogem_")
 			if !stepOpen || data.MessageID != message || data.ID == "" || (!gate.TrustedNative() && !gate.NativeBoundary() && (!strings.HasPrefix(data.Name, "cocogem_") || !gate.AllowedToolName("mcp__cocogem__"+name))) {
 				return contract.NewFailure(contract.FailureProtocol, "OpenCode requested an unauthorized tool")
@@ -307,7 +441,12 @@ func parseOpenCodeEvents(ctx context.Context, reader *openCodeEvents, session st
 				}
 			}
 			live.Valid("tool_call")
-		case "session.tool.called", "session.tool.input.delta", "session.tool.input.ended", "session.tool.progress", "session.tool.success", "session.tool.failed":
+		case "session.tool.called", "session.tool.input.delta", "session.tool.input.ended", "session.tool.durable", "session.tool.progress", "session.tool.success", "session.tool.failed":
+			if event.Type == "session.tool.failed" && !stepOpen {
+				live.Notice(event.Type)
+				continue
+			}
+			gate.NoteTool()
 			call, ok := calls[data.ID]
 			if !ok || !stepOpen || data.MessageID != message {
 				return contract.NewFailure(contract.FailureProtocol, "OpenCode returned an unmatched tool event")
@@ -320,10 +459,15 @@ func parseOpenCodeEvents(ctx context.Context, reader *openCodeEvents, session st
 				call.called = true
 				calls[data.ID] = call
 				live.Valid("tool_call")
-			case "session.tool.success", "session.tool.failed":
+			case "session.tool.durable", "session.tool.progress":
+				live.Valid("tool_progress")
+			case "session.tool.success":
 				if !call.called {
 					return contract.NewFailure(contract.FailureProtocol, "OpenCode returned a tool result before its call")
 				}
+				delete(calls, data.ID)
+				live.Valid("tool_result")
+			case "session.tool.failed":
 				delete(calls, data.ID)
 				live.Valid("tool_result")
 			}
@@ -336,57 +480,59 @@ func parseOpenCodeEvents(ctx context.Context, reader *openCodeEvents, session st
 					return contract.NewFailure(contract.FailureProtocol, "OpenCode ended a step with incomplete text")
 				}
 			}
-			maxInt := int(^uint(0) >> 1)
-			if data.Tokens.Input == nil || data.Tokens.Output == nil {
-				known = false
-			} else {
-				if *data.Tokens.Input < 0 || *data.Tokens.Output < 0 || *data.Tokens.Input > maxInt-input || *data.Tokens.Output > maxInt-output {
-					return contract.NewFailure(contract.FailureProtocol, "OpenCode returned invalid token usage")
-				}
-				input += *data.Tokens.Input
-				output += *data.Tokens.Output
+			if err := usage.add(data, true, gate); err != nil {
+				return err
 			}
-			var stepCacheRead, stepCacheWrite *int
-			if data.Tokens.Cache != nil {
-				stepCacheRead, stepCacheWrite = data.Tokens.Cache.Read, data.Tokens.Cache.Write
-			}
-			stepCacheRead = bridge.FirstIntPtr(stepCacheRead, data.Tokens.CacheRead)
-			stepCacheWrite = bridge.FirstIntPtr(stepCacheWrite, data.Tokens.CacheWrite)
-			if stepCacheRead != nil {
-				if *stepCacheRead < 0 || *stepCacheRead > maxInt-cacheRead {
-					return contract.NewFailure(contract.FailureProtocol, "OpenCode returned invalid token usage")
-				}
-				cacheRead += *stepCacheRead
-			}
-			if stepCacheWrite != nil {
-				if *stepCacheWrite < 0 || *stepCacheWrite > maxInt-cacheWrite {
-					return contract.NewFailure(contract.FailureProtocol, "OpenCode returned invalid token usage")
-				}
-				cacheWrite += *stepCacheWrite
-			}
-			if data.Cost != nil {
-				if !bridge.ValidCost(data.Cost) {
-					return contract.NewFailure(contract.FailureProtocol, "OpenCode returned invalid token usage")
-				}
-				costUSD += *data.Cost
-				costKnown = true
-			}
-			gate.SetCumulativeUsage(input, output, cacheRead, cacheWrite, costUSD, costKnown, known)
-			if data.Finish != "stop" && data.Finish != "tool-calls" {
+			if data.Finish != "stop" && data.Finish != "tool-calls" && data.Finish != "length" {
 				return contract.NewFailure(contract.FailureProtocol, "OpenCode did not confirm a complete reply")
 			}
 			lastFinish, stepOpen = data.Finish, false
+		case "session.step.failed":
+			if stepOpen && data.MessageID == message {
+				if openCodeHasUsageFields(data) {
+					if err := usage.add(data, false, gate); err != nil {
+						return err
+					}
+				}
+				stepOpen = false
+				calls = map[string]toolCall{}
+				blocks = map[string]bool{}
+				streams = bridge.NewTextStreams()
+				lastFinish = ""
+				live.Notice(event.Type)
+			} else if !stepOpen {
+				live.Notice(event.Type)
+			} else {
+				return contract.NewFailure(contract.FailureProtocol, "OpenCode failed an inactive step")
+			}
+		case "session.usage.recorded":
+			if err := usage.add(data, true, gate); err != nil {
+				return err
+			}
+			if data.Source == "compaction" {
+				compactionUsageRecorded = true
+			}
+			live.Notice(event.Type)
+		case "session.compaction.ended":
+			if !compactionUsageRecorded && openCodeHasUsageFields(data) {
+				if err := usage.add(data, true, gate); err != nil {
+					return err
+				}
+			}
+			compactionUsageRecorded = false
+			live.Notice(event.Type)
+		case "session.compaction.failed":
+			compactionUsageRecorded = false
+			live.Notice(event.Type)
 		case "session.execution.succeeded":
 			if stepOpen || lastFinish != "stop" {
 				return contract.NewFailure(contract.FailureProtocol, "OpenCode completed with an unfinished step")
 			}
 			return gate.RequireTools()
-		case "session.step.failed", "session.execution.failed":
-			return contract.NativeFailure("opencode", string(data.Error))
+		case "session.execution.failed":
+			return openCodeExecutionFailure(data.Error)
 		case "session.execution.interrupted":
 			return contract.ConfirmedFailure(contract.FailureProtocol, "OpenCode execution was interrupted")
-		case "form.created":
-			return contract.ConfirmedFailure(contract.FailurePermission, "OpenCode requested interaction outside this step's permissions")
 		default:
 			if strings.HasPrefix(event.Type, "session.tool.") {
 				return contract.NewFailure(contract.FailureProtocol, "OpenCode emitted an unknown tool event")

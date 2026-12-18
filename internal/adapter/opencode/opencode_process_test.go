@@ -2,12 +2,23 @@ package opencode
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/AcSunday/cocogem/internal/adapter/bridge"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
 func TestOpenCodeMCPReadiness(t *testing.T) {
@@ -114,8 +125,112 @@ func TestWaitOpenCodeCatalogReadyStopsOnModelUpdated(t *testing.T) {
 	}))
 	defer server.Close()
 	start := time.Now()
-	waitOpenCodeCatalogReady(t.Context(), server.Client(), server.URL, "?location[directory]=%2Ftmp", "synthetic")
+	waitOpenCodeCatalogReady(t.Context(), server.Client(), server.URL, "?location[directory]=%2Ftmp", "synthetic", "model.default", "")
 	if time.Since(start) > 2*time.Second {
 		t.Fatalf("waitOpenCodeCatalogReady took too long: %v", time.Since(start))
+	}
+}
+
+func TestStreamOpenCodeSandboxEnvArgsAndPluginLocation(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("sandbox-exec launcher path is darwin-specific")
+	}
+	t.Setenv("COCOGEM_DEBUG_NATIVE", "1")
+	workDir := filepath.Join(t.TempDir(), "real-ws")
+	if err := os.MkdirAll(workDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	symlinkWorkDir := filepath.Join(t.TempDir(), "link-ws")
+	if err := os.Symlink(workDir, symlinkWorkDir); err != nil {
+		t.Fatal(err)
+	}
+	resolvedWorkDir, err := filepath.EvalSymlinks(symlinkWorkDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokenFile := filepath.Join(t.TempDir(), "plugin-token")
+	if err := os.WriteFile(tokenFile, []byte("secret-plugin-tok"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	envOut := filepath.Join(t.TempDir(), "captured-env.txt")
+
+	var mu sync.Mutex
+	var pluginLocation string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/mcp":
+			fmt.Fprint(w, `{"data":[{"name":"cocogem","status":{"status":"connected"}}]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/model":
+			fmt.Fprint(w, `{"data":[{"providerID":"fixture","id":"model"}]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/plugin":
+			mu.Lock()
+			pluginLocation = r.URL.Query().Get("location[directory]")
+			mu.Unlock()
+			fmt.Fprint(w, `{"data":[{"id":"cocogem-native-gate","state":{"status":"active"}}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/session":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": openCodeSession}})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/event":
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {\"type\":\"server.connected\",\"data\":{}}\n\n"+openCodeStart()+openCodeEnd("stop"))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/session/"+openCodeSession+"/prompt":
+			fmt.Fprint(w, `{}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	sb, err := sandbox.NewNative(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate, err := bridge.New(t.Context(), nil, func(context.Context, string, json.RawMessage) (string, error) { return "", nil }, discardObserve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Close()
+	gate.SetSandbox(sb)
+	gate.SetCWD(symlinkWorkDir)
+	gate.SetPluginTokenFile(tokenFile)
+
+	var capturedName string
+	var capturedArgs []string
+	d := Driver{
+		Command: func(name string, args ...string) *exec.Cmd {
+			capturedName = name
+			capturedArgs = append([]string{}, args...)
+			return exec.Command("sh", "-c", fmt.Sprintf(`env > %q; printf '{"url":"%s"}\n'; exec cat >/dev/null`, envOut, server.URL))
+		},
+	}
+	cmd := exec.Command("opencode", "run", "--model", "fixture/model")
+	cmd.Dir = symlinkWorkDir
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+	cmd.Stdin = strings.NewReader("hello")
+	live := bridge.NewLiveness(t.Context(), func() {}, discardObserve, 0, 0, "")
+	if err := d.streamOpenCode(t.Context(), cmd, gate, live); err != nil {
+		t.Fatalf("streamOpenCode failed: %v", err)
+	}
+	if capturedName != "sandbox-exec" {
+		t.Fatalf("launcher=%q want sandbox-exec", capturedName)
+	}
+	for _, wantArg := range []string{"--log-level", "debug", "--print-logs"} {
+		if !slices.Contains(capturedArgs, wantArg) {
+			t.Errorf("sandbox-exec args dropped %q: got %v", wantArg, capturedArgs)
+		}
+	}
+	envRaw, err := os.ReadFile(envOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRootEnv := "COCOGEM_PROJECT_ROOT=" + resolvedWorkDir
+	if !strings.Contains(string(envRaw), wantRootEnv) {
+		t.Errorf("sandboxed server env missing %q", wantRootEnv)
+	}
+	mu.Lock()
+	gotLocation := pluginLocation
+	mu.Unlock()
+	if gotLocation != resolvedWorkDir {
+		t.Errorf("/api/plugin location[directory]=%q want %q", gotLocation, resolvedWorkDir)
 	}
 }
