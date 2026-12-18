@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -403,4 +404,365 @@ func TestInstalledClaudeExternalWriteMockJourney(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInstalledClaude21352Compatibility(t *testing.T) {
+	if os.Getenv("COCOGEM_CHECK_INSTALLED_NATIVE_TOOLS") != "1" {
+		t.Skip("set COCOGEM_CHECK_INSTALLED_NATIVE_TOOLS=1 for an installed-binary compatibility check")
+	}
+	path, err := exec.LookPath("claude")
+	if err != nil {
+		t.Skip("claude CLI is not installed")
+	}
+
+	unsetClaudeCode := func(t *testing.T) {
+		t.Helper()
+		previous, had := os.LookupEnv("CLAUDECODE")
+		_ = os.Unsetenv("CLAUDECODE")
+		t.Cleanup(func() {
+			if had {
+				_ = os.Setenv("CLAUDECODE", previous)
+			}
+		})
+	}
+
+	t.Run("resumed_per_invocation_cost", func(t *testing.T) {
+		unsetClaudeCode(t)
+		var turns atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "count_tokens") {
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"input_tokens":1}`)
+				return
+			}
+			_, _ = io.ReadAll(r.Body)
+			turn := turns.Add(1)
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_%d\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-6\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":100,\"output_tokens\":0}}}\n\n", turn)
+			fmt.Fprint(w, "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n")
+			fmt.Fprint(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n")
+			fmt.Fprint(w, "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n")
+			fmt.Fprint(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":20}}\n\n")
+			fmt.Fprint(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+		}))
+		defer server.Close()
+
+		workspace := t.TempDir()
+		request := contract.Request{
+			Executor: "claude", Model: "claude-sonnet-4-6",
+			System: "Reply concisely.", NativeTools: []string{"Read"}, WorkspaceRoot: workspace,
+			SessionKey: "cost-resume-check", SessionMode: "fresh",
+			FirstResponseTimeout: 30 * time.Second, StallTimeout: 30 * time.Second, StallAction: "stop",
+		}
+		options := runOptions{
+			SkipCheck: true,
+			Adapter:   contract.AdapterInfo{ID: "claude", Version: "2.1.352", Supported: true, Adapter: "claude-stream-json", Program: path},
+			Settings: map[string]any{"env": map[string]string{
+				"ANTHROPIC_AUTH_TOKEN": "cocogem-fixture",
+				"ANTHROPIC_BASE_URL":   server.URL,
+				"ANTHROPIC_MODEL":      "claude-sonnet-4-6",
+			}},
+		}
+		p := Provider{command: func(id string, args ...string) *exec.Cmd { return exec.Command(id, args...) }}
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+
+		var costs []float64
+		var nativeID string
+		for i, mode := range []string{"fresh", "resume"} {
+			request.SessionMode = mode
+			request.SessionID = nativeID
+			request.Messages = []contract.Message{{Role: "user", Content: []contract.Block{{Type: "text", Text: fmt.Sprintf("turn %d", i+1)}}}}
+			var turnCost float64
+			var costKnown bool
+			err := p.run(ctx, request, func(context.Context, string, json.RawMessage) (string, error) { return "", nil }, func(kind string, data map[string]any) error {
+				switch kind {
+				case "native_session":
+					nativeID, _ = data["session_id"].(string)
+				case "usage":
+					costKnown, _ = data["cost_known"].(bool)
+					turnCost, _ = data["reported_cost_usd"].(float64)
+				}
+				return nil
+			}, options)
+			if err != nil {
+				t.Fatalf("%s turn failed: %v", mode, err)
+			}
+			if !costKnown || turnCost <= 0 {
+				t.Fatalf("%s turn missing positive reported_cost_usd: cost_known=%v cost=%v", mode, costKnown, turnCost)
+			}
+			costs = append(costs, turnCost)
+		}
+		if !almostEqualCost(costs[0], costs[1]) {
+			t.Fatalf("resumed turn double-counted cumulative cost: turn1=%v turn2=%v", costs[0], costs[1])
+		}
+	})
+
+	t.Run("denied_send_message_and_get_task", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			input map[string]any
+		}{
+			{"SendMessage", map[string]any{"to": "peer", "message": "hello"}},
+			{"GetTask", map[string]any{"id": "task-1"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				unsetClaudeCode(t)
+				t.Setenv("ENABLE_TOOL_SEARCH", "false")
+				var turns atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					body, _ := io.ReadAll(r.Body)
+					if strings.Contains(r.URL.Path, "count_tokens") {
+						w.Header().Set("Content-Type", "application/json")
+						fmt.Fprint(w, `{"input_tokens":1}`)
+						return
+					}
+					w.Header().Set("Content-Type", "text/event-stream")
+					turn := turns.Add(1)
+					if strings.Contains(string(body), "No such tool available") {
+						fmt.Fprint(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_done\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"cocogem-fixture\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n")
+						fmt.Fprint(w, "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n")
+						fmt.Fprint(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"RECOVERED\"}}\n\n")
+						fmt.Fprint(w, "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n")
+						fmt.Fprint(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":1}}\n\n")
+						fmt.Fprint(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+						return
+					}
+					encoded, _ := json.Marshal(tc.input)
+					fmt.Fprintf(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_%d\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"cocogem-fixture\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n", turn)
+					fmt.Fprintf(w, "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tool_%d\",\"name\":%q,\"input\":{}}}\n\n", turn, tc.name)
+					fmt.Fprintf(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":%q}}\n\n", string(encoded))
+					fmt.Fprint(w, "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n")
+					fmt.Fprint(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":1}}\n\n")
+					fmt.Fprint(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+				}))
+				defer server.Close()
+
+				var events []capturedEvent
+				request := contract.Request{
+					Executor: "claude", Model: "cocogem-fixture",
+					System: "Use only Read.", NativeTools: []string{"Read"}, WorkspaceRoot: t.TempDir(),
+					Messages:             []contract.Message{{Role: "user", Content: []contract.Block{{Type: "text", Text: "try denied tool"}}}},
+					FirstResponseTimeout: 30 * time.Second, StallTimeout: 30 * time.Second, StallAction: "stop",
+				}
+				options := runOptions{
+					SkipCheck: true,
+					Adapter:   contract.AdapterInfo{ID: "claude", Version: "2.1.352", Supported: true, Adapter: "claude-stream-json", Program: path},
+					Settings: map[string]any{"env": map[string]string{
+						"ANTHROPIC_AUTH_TOKEN": "cocogem-fixture",
+						"ANTHROPIC_BASE_URL":   server.URL,
+						"ANTHROPIC_MODEL":      "cocogem-fixture",
+					}},
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+				defer cancel()
+				p := Provider{command: func(id string, args ...string) *exec.Cmd { return exec.Command(id, args...) }}
+				if err := p.run(ctx, request, func(context.Context, string, json.RawMessage) (string, error) { return "", nil }, func(kind string, data map[string]any) error {
+					events = append(events, capturedEvent{kind: kind, data: data})
+					return nil
+				}, options); err != nil {
+					t.Fatalf("installed CLI %s refusal was rejected: %v", tc.name, err)
+				}
+				sawDenied := false
+				for _, ev := range events {
+					if ev.kind == "tool_started" && ev.data["name"] == contract.SafeToken(tc.name) {
+						t.Fatalf("denied %s emitted tool_started", tc.name)
+					}
+					if ev.kind == "tool_finished" && ev.data["denied"] == true && ev.data["name"] == contract.SafeToken(tc.name) {
+						sawDenied = true
+					}
+				}
+				if !sawDenied {
+					t.Fatalf("missing denied tool_finished for %s: %+v", tc.name, events)
+				}
+			})
+		}
+	})
+
+	t.Run("full_access_disallowed_tools_and_notebook_edit", func(t *testing.T) {
+		unsetClaudeCode(t)
+		area := t.TempDir()
+		root := filepath.Join(area, "workspace")
+		if err := os.MkdirAll(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		nbPath := filepath.Join(root, "demo.ipynb")
+		originalNB := `{"cells":[{"cell_type":"code","id":"c1","source":["x=1"],"metadata":{},"outputs":[],"execution_count":null}],"metadata":{},"nbformat":4,"nbformat_minor":5}`
+		if err := os.WriteFile(nbPath, []byte(originalNB), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		var turns atomic.Int32
+		var mu sync.Mutex
+		var exposed []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			if strings.Contains(r.URL.Path, "count_tokens") {
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"input_tokens":1}`)
+				return
+			}
+			var payload struct {
+				Tools []struct {
+					Name string `json:"name"`
+				} `json:"tools"`
+			}
+			if json.Unmarshal(body, &payload) == nil {
+				mu.Lock()
+				for _, tool := range payload.Tools {
+					exposed = append(exposed, tool.Name)
+				}
+				mu.Unlock()
+			}
+			turn := turns.Add(1)
+			w.Header().Set("Content-Type", "text/event-stream")
+			writeCall := func(id, name string, input any) {
+				encoded, _ := json.Marshal(input)
+				fmt.Fprintf(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_%d\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"cocogem-fixture\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n", turn)
+				fmt.Fprintf(w, "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":%q,\"name\":%q,\"input\":{}}}\n\n", id, name)
+				fmt.Fprintf(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":%q}}\n\n", string(encoded))
+				fmt.Fprint(w, "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n")
+				fmt.Fprint(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":1}}\n\n")
+				fmt.Fprint(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+			}
+			bodyText := string(body)
+			switch {
+			case !strings.Contains(bodyText, "tool_read"):
+				writeCall("tool_read", "Read", map[string]any{"file_path": nbPath})
+			case !strings.Contains(bodyText, "tool_nb"):
+				writeCall("tool_nb", "NotebookEdit", map[string]any{"notebook_path": nbPath, "cell_id": "c1", "new_source": "x=2", "edit_mode": "replace"})
+			default:
+				fmt.Fprintf(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_%d\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"cocogem-fixture\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n", turn)
+				fmt.Fprint(w, "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n")
+				fmt.Fprint(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"done\"}}\n\n")
+				fmt.Fprint(w, "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n")
+				fmt.Fprint(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":1}}\n\n")
+				fmt.Fprint(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+			}
+		}))
+		defer server.Close()
+
+		var authMu sync.Mutex
+		var authRequests []contract.NativePermissionRequest
+		var events []capturedEvent
+		request := contract.Request{
+			Executor: "claude", Model: "cocogem-fixture",
+			ExecutionMode: "full_access", TrustedExecution: true,
+			WorkspaceRoot: root, WorkingDirectory: root,
+			System:               "Inspect and edit the notebook.",
+			Messages:             []contract.Message{{Role: "user", Content: []contract.Block{{Type: "text", Text: "read then edit demo.ipynb"}}}},
+			FirstResponseTimeout: 30 * time.Second, StallTimeout: 30 * time.Second, StallAction: "stop",
+			AuthorizeNative: func(_ context.Context, req contract.NativePermissionRequest) (contract.NativePermissionDecision, error) {
+				authMu.Lock()
+				authRequests = append(authRequests, req)
+				authMu.Unlock()
+				if req.Name == "NotebookEdit" {
+					return contract.NativePermissionDecision{Allow: false, Scope: contract.NativeScopeDeny, Reason: "fixture notebook deny"}, nil
+				}
+				return contract.NativePermissionDecision{Allow: true, Scope: contract.NativeScopeOnce, ResourceScope: root}, nil
+			},
+		}
+		options := runOptions{
+			SkipCheck: true,
+			Adapter:   contract.AdapterInfo{ID: "claude", Version: "2.1.352", Supported: true, Adapter: "claude-stream-json", Program: path},
+			Settings: map[string]any{"env": map[string]string{
+				"ANTHROPIC_AUTH_TOKEN": "cocogem-fixture",
+				"ANTHROPIC_BASE_URL":   server.URL,
+				"ANTHROPIC_MODEL":      "cocogem-fixture",
+			}},
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		stdoutCapture := filepath.Join(area, "claude-stdout.jsonl")
+		wrapper := filepath.Join(area, "claude-wrapper")
+		script := "#!/bin/bash\nset -o pipefail\n\"$COCOGEM_REAL_CLAUDE\" \"$@\" | tee \"$COCOGEM_CAPTURE_STDOUT\"\n"
+		if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COCOGEM_REAL_CLAUDE", path)
+		t.Setenv("COCOGEM_CAPTURE_STDOUT", stdoutCapture)
+		p := Provider{command: func(_ string, args ...string) *exec.Cmd { return exec.Command(wrapper, args...) }}
+		if err := p.run(ctx, request, func(context.Context, string, json.RawMessage) (string, error) { return "", nil }, func(kind string, data map[string]any) error {
+			events = append(events, capturedEvent{kind: kind, data: data})
+			return nil
+		}, options); err != nil {
+			t.Fatalf("full-access run failed: %v", err)
+		}
+
+		rawStdout, err := os.ReadFile(stdoutCapture)
+		if err != nil {
+			t.Fatalf("read captured stdout: %v", err)
+		}
+		var initTools []string
+		for _, line := range strings.Split(string(rawStdout), "\n") {
+			var frame struct {
+				Type    string   `json:"type"`
+				Subtype string   `json:"subtype"`
+				Tools   []string `json:"tools"`
+			}
+			if json.Unmarshal([]byte(line), &frame) == nil && frame.Type == "system" && frame.Subtype == "init" {
+				initTools = frame.Tools
+				break
+			}
+		}
+		if len(initTools) == 0 {
+			t.Fatalf("failed to capture non-empty system/init.tools from claude stdout")
+		}
+		for _, wantPresent := range []string{"NotebookEdit", "ToolSearch"} {
+			if !slices.Contains(initTools, wantPresent) {
+				t.Fatalf("expected %q in system/init.tools: %v", wantPresent, initTools)
+			}
+		}
+
+		blocked := []string{
+			"Agent", "Task", "TeamCreate", "SendMessage",
+			"CronCreate", "CronDelete", "CronList",
+			"EnterWorktree", "ExitWorktree",
+			"ListAgents", "Monitor", "ReportFindings",
+			"ScheduleWakeup", "TaskStop", "Workflow",
+		}
+		for _, tool := range initTools {
+			if slices.Contains(blocked, tool) {
+				t.Fatalf("disallowed tool %q leaked into system/init.tools: %v", tool, initTools)
+			}
+		}
+		mu.Lock()
+		for _, tool := range exposed {
+			if slices.Contains(blocked, tool) {
+				t.Fatalf("disallowed tool %q leaked into Claude model tool list: %v", tool, exposed)
+			}
+		}
+		mu.Unlock()
+
+		authMu.Lock()
+		sawNotebookAuth := false
+		for _, req := range authRequests {
+			if req.Name == "NotebookEdit" {
+				if req.Action != "write" {
+					t.Fatalf("NotebookEdit action = %q, want write", req.Action)
+				}
+				sawNotebookAuth = true
+			}
+		}
+		authMu.Unlock()
+		if !sawNotebookAuth {
+			t.Fatalf("NotebookEdit bypassed PreToolUse host authorization: %+v", authRequests)
+		}
+
+		sawStarted, sawDeniedFinished := false, false
+		for _, ev := range events {
+			if ev.kind == "tool_started" && ev.data["origin"] == "native" && ev.data["name"] == "NotebookEdit" {
+				sawStarted = true
+			}
+			if ev.kind == "tool_finished" && ev.data["origin"] == "native" && ev.data["status"] == "denied" && ev.data["name"] == "notebookedit" {
+				sawDeniedFinished = true
+			}
+		}
+		if !sawStarted || !sawDeniedFinished {
+			t.Fatalf("NotebookEdit missing native audit events (started=%v deniedFinished=%v): %+v", sawStarted, sawDeniedFinished, events)
+		}
+		if after, err := os.ReadFile(nbPath); err != nil || string(after) != originalNB {
+			t.Fatalf("denied NotebookEdit modified file: %q err=%v", after, err)
+		}
+	})
 }

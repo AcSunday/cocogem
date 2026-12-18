@@ -39,22 +39,28 @@ func InfoFromSettings(settings map[string]any, selectedModel string) contract.Co
 			resolved = env["ANTHROPIC_MODEL"]
 		} else if configured, ok := settings["model"].(string); ok && configured != "" {
 			resolved = configured
+		} else if env["ANTHROPIC_DEFAULT_MODEL"] != "" {
+			resolved = env["ANTHROPIC_DEFAULT_MODEL"]
 		}
 	}
 	if resolved == "" || resolved == "default" {
 		resolved = "cli-default"
 	}
 	fields := map[string]any{
-		"executor":     "claude",
-		"model":        resolved,
-		"base_url":     env["ANTHROPIC_BASE_URL"],
-		"api_key":      env["ANTHROPIC_API_KEY"] != "",
-		"auth_token":   env["ANTHROPIC_AUTH_TOKEN"] != "",
-		"settings":     settings["model"],
-		"effort":       settings["effortLevel"],
-		"opus_model":   env["ANTHROPIC_DEFAULT_OPUS_MODEL"],
-		"sonnet_model": env["ANTHROPIC_DEFAULT_SONNET_MODEL"],
-		"haiku_model":  env["ANTHROPIC_DEFAULT_HAIKU_MODEL"],
+		"executor":       "claude",
+		"model":          resolved,
+		"base_url":       env["ANTHROPIC_BASE_URL"],
+		"api_key":        env["ANTHROPIC_API_KEY"] != "",
+		"auth_token":     env["ANTHROPIC_AUTH_TOKEN"] != "",
+		"settings":       settings["model"],
+		"effort":         settings["effortLevel"],
+		"effort_env":     env["CLAUDE_CODE_EFFORT_LEVEL"],
+		"default_model":  env["ANTHROPIC_DEFAULT_MODEL"],
+		"opus_model":     env["ANTHROPIC_DEFAULT_OPUS_MODEL"],
+		"sonnet_model":   env["ANTHROPIC_DEFAULT_SONNET_MODEL"],
+		"haiku_model":    env["ANTHROPIC_DEFAULT_HAIKU_MODEL"],
+		"fable_model":    env["ANTHROPIC_DEFAULT_FABLE_MODEL"],
+		"model_settings": settings["modelSettings"],
 	}
 	return contract.ConnectionInfo{ResolvedModel: resolved, Identity: contract.ConnectionDigest(fields)}
 }
@@ -112,7 +118,7 @@ func (Driver) Run(ctx context.Context, request contract.Request, execute contrac
 		files, web = bridge.SanitizeExecutionNativeTools(request.Executor, request.NativeTools, request.WorkspaceRoot, "workspace_autonomous")
 	}
 	if sess.Gate.TrustedNative() {
-		files = []string{bridge.NativeRead, bridge.NativeGlob, bridge.NativeGrep, bridge.NativeBash, bridge.NativeWrite, bridge.NativeEdit}
+		files = []string{bridge.NativeRead, bridge.NativeGlob, bridge.NativeGrep, bridge.NativeBash, bridge.NativeWrite, bridge.NativeEdit, "NotebookEdit"}
 		web = []string{bridge.NativeWebFetch, bridge.NativeWebSearch}
 	}
 	degraded := false
@@ -142,6 +148,9 @@ func (Driver) Run(ctx context.Context, request contract.Request, execute contrac
 		cwdDir = emptyDir
 	}
 	nativeNames := bridge.NativeToolNames(files, web)
+	if sess.Gate.TrustedNative() {
+		nativeNames = append(nativeNames, "ToolSearch")
+	}
 	sess.Gate.SetNative(nativeNames)
 	adapter := opts.Adapter
 	if err := sess.Gate.Emit("native_adapter", map[string]any{"executor": adapter.ID, "version": adapter.Version, "program": adapter.Program, "identity": adapter.Identity, "adapter": adapter.Adapter, "isolation": adapter.Isolation, "native_tools": nativeNames}); err != nil {

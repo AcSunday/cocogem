@@ -47,7 +47,18 @@ func claudeConnectionSettings() (map[string]any, error) {
 		}
 		dir = filepath.Join(base, ".claude")
 	}
-	allowed := []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL"}
+	allowed := []string{
+		"ANTHROPIC_API_KEY",
+		"ANTHROPIC_AUTH_TOKEN",
+		"ANTHROPIC_BASE_URL",
+		"ANTHROPIC_MODEL",
+		"ANTHROPIC_DEFAULT_MODEL",
+		"ANTHROPIC_DEFAULT_OPUS_MODEL",
+		"ANTHROPIC_DEFAULT_SONNET_MODEL",
+		"ANTHROPIC_DEFAULT_HAIKU_MODEL",
+		"ANTHROPIC_DEFAULT_FABLE_MODEL",
+		"CLAUDE_CODE_EFFORT_LEVEL",
+	}
 	env := map[string]string{}
 	for _, key := range allowed {
 		if value, exists := os.LookupEnv(key); exists {
@@ -63,10 +74,11 @@ func claudeConnectionSettings() (map[string]any, error) {
 		return settings, nil
 	}
 	var input struct {
-		Env          map[string]string `json:"env"`
-		Model        string            `json:"model"`
-		Effort       string            `json:"effortLevel"`
-		APIKeyHelper json.RawMessage   `json:"apiKeyHelper"`
+		Env           map[string]string `json:"env"`
+		Model         string            `json:"model"`
+		Effort        string            `json:"effortLevel"`
+		ModelSettings map[string]any    `json:"modelSettings"`
+		APIKeyHelper  json.RawMessage   `json:"apiKeyHelper"`
 	}
 	if json.Unmarshal(b, &input) != nil {
 		return nil, errors.New("local Claude settings JSON is invalid")
@@ -91,6 +103,9 @@ func claudeConnectionSettings() (map[string]any, error) {
 	}
 	if input.Effort != "" {
 		settings["effortLevel"] = input.Effort
+	}
+	if len(input.ModelSettings) > 0 {
+		settings["modelSettings"] = input.ModelSettings
 	}
 	return settings, nil
 }

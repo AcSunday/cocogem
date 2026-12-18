@@ -21,11 +21,14 @@ type claudeNativeCall struct {
 // A denied tool call is recoverable only when the CLI itself proves the tool
 // was unavailable with its fixed, tool-specific error.
 const (
-	maxClaudeDeniedCalls  = 3
-	claudeDenialPrefix    = "<tool_use_error>Error: No such tool available: "
-	claudeDenialSuffix    = "</tool_use_error>"
-	claudeDenialDisabled  = " is disabled for this session, in subagents as well as here."
-	claudeDenialEventText = "Native tool call denied by the CLI: No such tool available: "
+	maxClaudeDeniedCalls    = 3
+	claudeDenialPrefix      = "<tool_use_error>Error: No such tool available: "
+	claudeDenialSuffix      = "</tool_use_error>"
+	claudeDenialDisabled    = " is disabled for this session, in subagents as well as here."
+	claudeDenialNotAmong    = " is not among the tools available here."
+	claudeDenialNotCallable = " is not a tool you can call."
+	claudeDenialEventText   = "Native tool call denied by the CLI: No such tool available: "
+	claudeDisallowedTools   = "Agent,Task,TeamCreate,SendMessage,CronCreate,CronDelete,CronList,EnterWorktree,ExitWorktree,ListAgents,Monitor,ReportFindings,ScheduleWakeup,TaskStop,Workflow"
 )
 
 type deniedCall struct {
@@ -39,7 +42,24 @@ func claudeToolDenial(text, name string) bool {
 		return false
 	}
 	rest := strings.TrimSuffix(strings.TrimPrefix(text, claudeDenialPrefix+name), claudeDenialSuffix)
-	return rest == "" || rest == ". "+name+claudeDenialDisabled
+	if rest == "" {
+		return true
+	}
+	if strings.HasPrefix(name, "mcp__") || strings.Contains(rest, claudeDenialSuffix) || strings.Contains(rest, "<tool_use_error>") {
+		return false
+	}
+	if rest == ". "+name+claudeDenialDisabled {
+		return true
+	}
+	for _, prefix := range []string{
+		". " + name + claudeDenialNotAmong,
+		". " + name + claudeDenialNotCallable,
+	} {
+		if rest == prefix || strings.HasPrefix(rest, prefix+" ") {
+			return true
+		}
+	}
+	return false
 }
 
 func emitClaudeDelta(text, key string, streams *bridge.TextStreams, live *bridge.Liveness, gate *bridge.Bridge) error {
@@ -165,7 +185,7 @@ func BidirectionalArgs(configPath, settingsPath string, native []string, request
 		"--tools", toolSet,
 		"--strict-mcp-config", "--mcp-config", configPath,
 		"--allowedTools", allowed,
-		"--disallowedTools", "Agent,Task,TeamCreate,SendMessage",
+		"--disallowedTools", claudeDisallowedTools,
 		"--disable-slash-commands", "--no-chrome",
 	}
 	if !bridge.ManagedNativeSession(request) {
@@ -211,7 +231,7 @@ func ExecutionArgs(configPath, settingsPath string, native []string, request con
 	}
 	args = append(args, "--tools", toolSet, "--strict-mcp-config", "--mcp-config", configPath, "--permission-mode", permissionMode, "--permission-prompts", "none", "--allowedTools", strings.Join(allowed, ","), "--disable-slash-commands", "--no-chrome")
 	if request.TrustedExecution && fullAccess {
-		args = append(args, "--disallowedTools", "Agent,Task,TeamCreate,SendMessage")
+		args = append(args, "--disallowedTools", claudeDisallowedTools)
 	}
 	if !bridge.ManagedNativeSession(request) {
 		args = append(args, "--no-session-persistence")
