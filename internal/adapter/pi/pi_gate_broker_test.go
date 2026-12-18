@@ -17,6 +17,7 @@ import (
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
+	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
 func postPiGate(t *testing.T, broker *bridge.GateBroker, path string, body any) (*http.Response, []byte) {
@@ -382,7 +383,17 @@ func TestPiRunNativeSetsIOEnvAndFallsBackToInspectConnection(t *testing.T) {
 			return contract.NativePermissionDecision{Scope: contract.NativeScopeDeny}, nil
 		},
 	}
-	err := d.RunNative(t.Context(), req, func(context.Context, string, json.RawMessage) (string, error) {
+	plan, err := d.resolveLaunchPlan(t.Context(), req)
+	if err != nil {
+		t.Fatalf("resolveLaunchPlan with empty ExpectedConnection failed: %v", err)
+	}
+	if plan == nil || plan.Model != "fixture/fixture-model" {
+		t.Fatalf("resolveLaunchPlan = %+v, want fixture/fixture-model", plan)
+	}
+	if _, err := sandbox.NewNative(t.TempDir()); err != nil {
+		t.Skipf("native sandbox unavailable on this host: %v", err)
+	}
+	err = d.RunNative(t.Context(), req, func(context.Context, string, json.RawMessage) (string, error) {
 		return "{}", nil
 	}, func(kind string, data map[string]any) error {
 		if kind == "native_adapter" {
