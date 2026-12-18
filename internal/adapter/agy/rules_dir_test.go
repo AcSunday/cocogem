@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -101,5 +102,33 @@ func TestAcquireAgySessionConfigDirIsStableAndCleansSecrets(t *testing.T) {
 	defer cleanupOther()
 	if dirOther == dir1 {
 		t.Fatalf("different sessions shared config dir %q", dir1)
+	}
+}
+
+func TestEnsureAgyRulesDirSkipsOversizedSystemPrompt(t *testing.T) {
+	t.Setenv("COCOGEM_DATA_DIR", t.TempDir())
+
+	exact := strings.Repeat("a", 24000)
+	dir, err := ensureAgyRulesDir(exact)
+	if err != nil {
+		t.Fatalf("24000-byte system prompt error: %v", err)
+	}
+	if dir == "" {
+		t.Fatal("expected 24000-byte system prompt to materialize AGENTS.md")
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
+	data, err := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
+	if err != nil || len(data) != 24000 {
+		t.Fatalf("AGENTS.md len = %d err = %v, want 24000", len(data), err)
+	}
+
+	oversized := strings.Repeat("b", 24001)
+	overDir, err := ensureAgyRulesDir(oversized)
+	if err != nil {
+		t.Fatalf("24001-byte system prompt error: %v", err)
+	}
+	if overDir != "" {
+		t.Cleanup(func() { _ = os.Chmod(overDir, 0700) })
+		t.Fatalf("24001-byte system prompt returned rulesDir %q, want empty to avoid silent truncation", overDir)
 	}
 }

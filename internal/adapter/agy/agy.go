@@ -109,7 +109,7 @@ func agyInfoFromSettings(settings map[string]any, selectedModel string) contract
 func agyStepSettings(base map[string]any, probeURL string) map[string]any {
 	settings := map[string]any{}
 	for key, value := range base {
-		if key == "_cocogem_meta" {
+		if key == "_cocogem_meta" || key == "permissions" {
 			continue
 		}
 		settings[key] = value
@@ -119,6 +119,7 @@ func agyStepSettings(base map[string]any, probeURL string) map[string]any {
 	settings["agentMode"] = ""
 	settings["enableTerminalSandbox"] = false
 	settings["toolPermission"] = "always-proceed"
+	settings["sharedServer"] = "off"
 	if probeURL != "" {
 		settings["modelProvider"] = "gemini"
 		settings["model"] = "cocogem-probe"
@@ -141,7 +142,7 @@ func agyHookScript(brokerURL, token string) string {
 # commits or releases any staged outside-project write.
 action="${1:-authorize}"
 payload=$(cat)
-reply=$(printf '%s' "$payload" | /usr/bin/curl --noproxy 127.0.0.1,localhost --silent --show-error --max-time 3600 \
+reply=$(printf '%s' "$payload" | /usr/bin/curl --noproxy 127.0.0.1,localhost --silent --show-error --max-time 3540 \
   -H 'Content-Type: application/json' -H "Authorization: Bearer ` + token + `" \
   --data-binary @- "` + brokerURL + `/gate/agy/$action" 2>/dev/null)
 status=$?
@@ -251,6 +252,7 @@ func prepareAgy(request contract.Request, configDir, rulesDir string, gate *brid
 		"--input-format", "stream-json",
 		"--output-format", "stream-json",
 		"--disable-slash-commands",
+		"--no-server",
 	}
 	if rulesDir != "" {
 		args = append(args, "--add-dir", rulesDir)
