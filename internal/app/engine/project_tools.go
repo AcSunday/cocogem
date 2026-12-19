@@ -119,7 +119,7 @@ func (x *stepRuntime) executeProjectTool(ctx context.Context, name string, input
 			}
 		}
 		view, err := service.DelegateTask(ctx, tasksvc.DelegateTaskInput{
-			ParentTaskID: x.run.TaskID, ParentAttemptID: x.attempt.ID, OwnerMemberID: in.OwnerMemberID,
+			ParentTaskID: x.run.TaskID, ParentAttemptID: x.attemptSnapshot().ID, OwnerMemberID: in.OwnerMemberID,
 			Goal: in.Goal, RequestID: in.RequestID, ContextRefs: in.ContextRefs,
 		})
 		if err == nil {
@@ -164,7 +164,7 @@ func (x *stepRuntime) executeProjectTool(ctx context.Context, name string, input
 			return "", true, err
 		}
 		value, err := tooldoc.AnalyzeCSV(ctx, x.engine.Store, tooldoc.AnalyzeCSVInput{
-			TaskID: x.run.TaskID, RunID: x.run.ID, StepID: x.step.ID, AttemptID: x.attempt.ID,
+			TaskID: x.run.TaskID, RunID: x.run.ID, StepID: x.step.ID, AttemptID: x.attemptSnapshot().ID,
 			MemberID: x.step.AgentID, Audience: x.step.AudienceMeta(),
 			SourceID: in.SourceID, Column: in.Column, RequestID: in.RequestID,
 		}, "", permissionsvc.InheritAttemptDisclosure)

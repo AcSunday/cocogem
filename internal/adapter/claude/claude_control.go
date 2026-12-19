@@ -113,6 +113,9 @@ func (c *claudeControl) close() {
 		}
 		c.pending = map[string]context.CancelFunc{}
 		c.mu.Unlock()
+		if f, ok := c.stdin.(*os.File); ok {
+			_ = f.SetWriteDeadline(time.Now())
+		}
 		_ = c.stdin.Close()
 	})
 }

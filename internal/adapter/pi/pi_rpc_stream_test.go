@@ -6,8 +6,15 @@ import (
 	"errors"
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"github.com/AcSunday/cocogem/internal/proc"
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -386,3 +393,81 @@ func (discardWriter) Write(p []byte) (int, error) { return len(p), nil }
 type writeCloser struct{ discardWriter }
 
 func (writeCloser) Close() error { return nil }
+
+func TestStreamPiRPCRealExitWithEscapedSetsidChildHoldingStdout(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("unix process test")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 unavailable")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+
+	pidFile := filepath.Join(t.TempDir(), "pi-rpc-escaped.pid")
+	t.Cleanup(func() {
+		raw, err := os.ReadFile(pidFile)
+		if err != nil {
+			return
+		}
+		parts := strings.SplitN(strings.TrimSpace(string(raw)), "\n", 2)
+		if len(parts) == 2 {
+			if pid, convErr := strconv.Atoi(parts[0]); convErr == nil && pid > 1 {
+				if cur, inspErr := proc.Inspect(pid); inspErr == nil && cur.Start == parts[1] {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+				}
+			}
+		}
+	})
+
+	py := `import json, os, subprocess, sys, time
+pid_file = sys.argv[1]
+session_id = sys.argv[2]
+for line in sys.stdin:
+    msg = json.loads(line)
+    mtype = msg.get("type")
+    if mtype == "get_state":
+        sys.stdout.write(json.dumps({"id":"cocogem-state","type":"response","command":"get_state","success":True,"data":{"sessionId":session_id}}) + "\n")
+        sys.stdout.flush()
+    elif mtype == "prompt":
+        subprocess.Popen(
+            ["python3", "-c", "import os, signal, subprocess, sys, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\np = os.getpid()\nstart = ' '.join(subprocess.check_output(['ps','-p',str(p),'-o','lstart='], env=dict(os.environ, LC_ALL='C')).decode().split())\nwith open(sys.argv[1]+'.tmp','w') as f: f.write(f'{p}\\n{start}\\n')\nos.replace(sys.argv[1]+'.tmp', sys.argv[1])\ntime.sleep(30)", pid_file],
+            stdin=subprocess.DEVNULL,
+            stdout=None,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        deadline = time.time() + 5
+        while not os.path.exists(pid_file) and time.time() < deadline:
+            time.sleep(0.01)
+        sys.stdout.write(json.dumps({"id":"cocogem-prompt","type":"response","command":"prompt","success":True,"data":{"disposition":"started"}}) + "\n")
+        sys.stdout.write(json.dumps({"type":"message_start","message":{"role":"assistant"}}) + "\n")
+        sys.stdout.write(json.dumps({"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"done"}}) + "\n")
+        sys.stdout.write(json.dumps({"type":"message_update","assistantMessageEvent":{"type":"text_end","contentIndex":0,"content":"done"}}) + "\n")
+        sys.stdout.write(json.dumps({"type":"message_end","message":{"role":"assistant","stopReason":"stop"}}) + "\n")
+        sys.stdout.write(json.dumps({"type":"agent_settled","aborted":False}) + "\n")
+        sys.stdout.flush()
+        os._exit(0)
+`
+	gate := newTestGate(t, nil, discardObserve)
+	live := bridge.NewLiveness(ctx, cancel, discardObserve, 0, 0, "warn")
+	cmd := exec.Command("python3", "-c", py, pidFile, piSession)
+	started := time.Now()
+	err := streamPiRPC(ctx, cmd, gate, live, "hello")
+	if elapsed := time.Since(started); elapsed > 8*time.Second {
+		t.Fatalf("Pi RPC hung with escaped setsid child: %s", elapsed)
+	}
+	raw, readErr := os.ReadFile(pidFile)
+	if readErr != nil {
+		t.Fatalf("escaped child pid file missing: %v", readErr)
+	}
+	parts := strings.SplitN(strings.TrimSpace(string(raw)), "\n", 2)
+	childPID, _ := strconv.Atoi(parts[0])
+	if cur, inspErr := proc.Inspect(childPID); inspErr == nil && cur.Start == parts[1] {
+		if contract.FailureKindOf(err) != contract.FailureProcessUncertain || !contract.HasUntrackedProcessUncertainty(err) {
+			t.Fatalf("surviving escaped Pi RPC child did not report UntrackedProcess FailureProcessUncertain: %v", err)
+		}
+	} else if err != nil {
+		t.Fatalf("Pi RPC failed despite reaped escaped child: %v", err)
+	}
+}

@@ -368,12 +368,24 @@ type LivenessWarning struct {
 	ObservedAt     string `json:"observed_at"`
 }
 
+// ProcessDescendant is the persisted ownership proof for an escaped descendant
+// process (for example a PTY shell or subprocess in a distinct PGID).
+type ProcessDescendant struct {
+	PID   int    `json:"pid"`
+	PPID  int    `json:"ppid,omitempty"`
+	PGID  int    `json:"pgid,omitempty"`
+	Start string `json:"start,omitempty"`
+}
+
 // ProcessRef is the persisted ownership proof for a native child process.
 type ProcessRef struct {
-	PID        int    `json:"pid"`
-	PGID       int    `json:"pgid,omitempty"`
-	Start      string `json:"start,omitempty"`
-	Executable string `json:"executable,omitempty"`
+	PID                  int                 `json:"pid"`
+	PGID                 int                 `json:"pgid,omitempty"`
+	Start                string              `json:"start,omitempty"`
+	Executable           string              `json:"executable,omitempty"`
+	Descendants          []ProcessDescendant `json:"descendants,omitempty"`
+	DescendantsTruncated bool                `json:"descendants_truncated,omitempty"`
+	UntrackedUncertain   bool                `json:"untracked_uncertain,omitempty"`
 }
 
 // RunClaim serializes recovery and dispatch between live server instances.

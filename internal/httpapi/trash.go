@@ -63,7 +63,11 @@ func (s *Server) restoreThread(rw http.ResponseWriter, r *http.Request) {
 
 func (s *Server) permanentDeleteThread(rw http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	cleanup, err := s.tasks.PermanentDeleteThread(r.Context(), id, r.Header.Get("If-Match"))
+	var checkAlive func(context.Context, string) (bool, error)
+	if s.engine != nil {
+		checkAlive = s.engine.OwnedProcessAlive
+	}
+	cleanup, err := s.tasks.PermanentDeleteThread(r.Context(), id, r.Header.Get("If-Match"), checkAlive)
 	if err == nil && s.engine != nil {
 		if releaseErr := s.engine.ReleaseDeletedTaskExecutions(context.WithoutCancel(r.Context()), cleanup.Candidates, cleanup.IOScopes, cleanup.Roots); releaseErr != nil {
 			slog.Error("release thread executions failed", "thread", id, "error", releaseErr)

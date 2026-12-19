@@ -1218,10 +1218,20 @@ export interface components {
       number: number;
       output_tokens?: number;
       process?: {
+        descendants?:
+          | {
+              pgid?: number;
+              pid: number;
+              ppid?: number;
+              start?: string;
+            }[]
+          | null;
+        descendants_truncated?: boolean;
         executable?: string;
         pgid?: number;
         pid: number;
         start?: string;
+        untracked_uncertain?: boolean;
       } | null;
       reason?: string;
       recovered_from?: string;
@@ -1958,10 +1968,20 @@ export interface components {
         | null;
     };
     ProcessRef: {
+      descendants?:
+        | {
+            pgid?: number;
+            pid: number;
+            ppid?: number;
+            start?: string;
+          }[]
+        | null;
+      descendants_truncated?: boolean;
       executable?: string;
       pgid?: number;
       pid: number;
       start?: string;
+      untracked_uncertain?: boolean;
     };
     Question: {
       answer?: string;
@@ -2286,10 +2306,20 @@ export interface components {
             number: number;
             output_tokens?: number;
             process?: {
+              descendants?:
+                | {
+                    pgid?: number;
+                    pid: number;
+                    ppid?: number;
+                    start?: string;
+                  }[]
+                | null;
+              descendants_truncated?: boolean;
               executable?: string;
               pgid?: number;
               pid: number;
               start?: string;
+              untracked_uncertain?: boolean;
             } | null;
             reason?: string;
             recovered_from?: string;

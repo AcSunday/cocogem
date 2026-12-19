@@ -11,13 +11,16 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"github.com/AcSunday/cocogem/internal/proc"
 	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
@@ -232,5 +235,94 @@ func TestStreamOpenCodeSandboxEnvArgsAndPluginLocation(t *testing.T) {
 	mu.Unlock()
 	if gotLocation != resolvedWorkDir {
 		t.Errorf("/api/plugin location[directory]=%q want %q", gotLocation, resolvedWorkDir)
+	}
+}
+
+func TestStreamOpenCodeDetectsEscapedSetsidChildHoldingStdoutOrStderr(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("unix setsid test")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 unavailable")
+	}
+	for _, pipe := range []string{"stdout", "stderr"} {
+		t.Run("escaped_child_holds_"+pipe, func(t *testing.T) {
+			workDir := t.TempDir()
+			pidFile := filepath.Join(t.TempDir(), "opencode-"+pipe+".pid")
+			t.Cleanup(func() {
+				raw, err := os.ReadFile(pidFile)
+				if err != nil {
+					return
+				}
+				parts := strings.SplitN(strings.TrimSpace(string(raw)), "\n", 2)
+				if len(parts) == 2 {
+					if pid, convErr := strconv.Atoi(parts[0]); convErr == nil && pid > 1 {
+						if cur, inspErr := proc.Inspect(pid); inspErr == nil && cur.Start == parts[1] {
+							_ = syscall.Kill(pid, syscall.SIGKILL)
+						}
+					}
+				}
+			})
+
+			stdoutOpt, stderrOpt := "subprocess.DEVNULL", "subprocess.DEVNULL"
+			if pipe == "stdout" {
+				stdoutOpt = "None"
+			} else {
+				stderrOpt = "None"
+			}
+			// Spawn an escaped setsid child holding ONLY the chosen pipe, wait
+			// until it writes its identity, emit an invalid URL to trigger
+			// cleanup teardown, and exit immediately so the child reparents.
+			py := fmt.Sprintf(`import os, subprocess, sys, time
+pid_file = sys.argv[1]
+subprocess.Popen(
+    ["python3", "-c", "import os, signal, subprocess, sys, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\np = os.getpid()\nstart = ' '.join(subprocess.check_output(['ps','-p',str(p),'-o','lstart='], env=dict(os.environ, LC_ALL='C')).decode().split())\nwith open(sys.argv[1]+'.tmp','w') as f: f.write(f'{p}\\n{start}\\n')\nos.replace(sys.argv[1]+'.tmp', sys.argv[1])\ntime.sleep(30)", pid_file],
+    stdin=subprocess.DEVNULL,
+    stdout=%s,
+    stderr=%s,
+    start_new_session=True,
+)
+deadline = time.time() + 5
+while not os.path.exists(pid_file) and time.time() < deadline:
+    time.sleep(0.01)
+sys.stdout.write('{"url":"invalid"}\n')
+sys.stdout.flush()
+os._exit(0)
+`, stdoutOpt, stderrOpt)
+
+			gate, err := bridge.New(t.Context(), nil, func(context.Context, string, json.RawMessage) (string, error) { return "", nil }, discardObserve)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer gate.Close()
+			gate.SetCWD(workDir)
+
+			d := Driver{
+				Command: func(string, ...string) *exec.Cmd {
+					return exec.Command("python3", "-c", py, pidFile)
+				},
+			}
+			cmd := exec.Command("opencode", "run", "--model", "fixture/model")
+			cmd.Dir = workDir
+			cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+			cmd.Stdin = strings.NewReader("hello")
+			live := bridge.NewLiveness(t.Context(), func() {}, discardObserve, 0, 0, "")
+			started := time.Now()
+			err = d.streamOpenCode(t.Context(), cmd, gate, live)
+			if elapsed := time.Since(started); elapsed > 8*time.Second {
+				t.Fatalf("streamOpenCode hung on escaped %s-holding child: %s", pipe, elapsed)
+			}
+			raw, readErr := os.ReadFile(pidFile)
+			if readErr != nil {
+				t.Fatalf("escaped child pid file missing: %v", readErr)
+			}
+			parts := strings.SplitN(strings.TrimSpace(string(raw)), "\n", 2)
+			childPID, _ := strconv.Atoi(parts[0])
+			if cur, inspErr := proc.Inspect(childPID); inspErr == nil && cur.Start == parts[1] {
+				if !strings.Contains(err.Error(), string(contract.FailureProcessUncertain)) || !contract.HasUntrackedProcessUncertainty(err) {
+					t.Fatalf("surviving escaped OpenCode %s-holding child did not report UntrackedProcess FailureProcessUncertain: %v", pipe, err)
+				}
+			}
+		})
 	}
 }

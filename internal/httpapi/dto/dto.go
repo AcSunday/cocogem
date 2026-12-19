@@ -37,6 +37,7 @@ type (
 	Step               = domexec.Step
 	Attempt            = domexec.Attempt
 	ProcessRef         = domexec.ProcessRef
+	ProcessDescendant  = domexec.ProcessDescendant
 	StructuredDelivery = domexec.StructuredDelivery
 	WorkspaceExecution = domexec.WorkspaceExecution
 

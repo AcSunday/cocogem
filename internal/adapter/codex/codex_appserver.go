@@ -468,60 +468,28 @@ func withoutNativeFileEffectTools(tools []string) []string {
 }
 
 func (Driver) streamCodexAppServer(ctx context.Context, cmd *exec.Cmd, gate *bridge.Bridge, live *bridge.Liveness, prompt string, approver *bridge.NativeApprover, profile string, roots, denies []string, threadConfig map[string]any) error {
-	if err := bridge.ConfigureProcess(cmd); err != nil {
-		return err
-	}
-	stderr := bridge.NewBoundedBuffer(8192, true)
-	cmd.Stderr = stderr
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return contract.NewFailure(contract.FailureProcess, "open native CLI output")
-	}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return contract.NewFailure(contract.FailureProcess, "open native CLI input")
-	}
-	if err := cmd.Start(); err != nil {
-		return contract.NewFailure(contract.FailureProcess, "start native CLI: executable unavailable")
-	}
-	if live != nil {
-		live.Dispatched()
-	}
-	server := &codexAppServer{gate: gate, live: live, approver: approver, stdin: stdin, pending: map[int]chan codexRPCResponse{}, deltaSeen: map[string]bool{}, reasoningSeen: map[string]bool{}, completed: map[string]bool{}, startedItem: map[string]string{}, fileChanges: map[string]json.RawMessage{}, roots: roots, denies: denies, profile: profile, threadConfig: threadConfig}
-	identity, owned, err := bridge.InspectOwnership(cmd.Process.Pid, cmd.Path)
-	if err != nil {
-		bridge.TerminateProcess(cmd)
-		_ = cmd.Wait()
-		return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process ownership could not be recorded")
-	}
-	if owned {
-		if err := gate.Emit("native_process", map[string]any{"pid": identity.PID, "pgid": identity.PGID, "start": identity.Start, "executable": identity.Executable}); err != nil {
-			bridge.TerminateProcess(cmd)
-			_ = cmd.Wait()
-			return err
-		}
-	}
-	joinCancel := bridge.WatchCancel(ctx, func() { bridge.TerminateProcess(cmd) })
-	streamErr := server.serve(ctx, stdout, prompt)
-	if streamErr != nil {
-		bridge.TerminateProcess(cmd)
-	}
-	_ = stdin.Close()
-	waitDone := make(chan error, 1)
-	go func() { waitDone <- cmd.Wait() }()
-	var waitErr error
-	select {
-	case waitErr = <-waitDone:
-	case <-time.After(2 * time.Second):
-		bridge.TerminateProcess(cmd)
-		waitErr = <-waitDone
-	}
-	joinCancel()
-	groupErr := bridge.ConvergeProcessGroup(cmd, identity, owned)
-	if bridge.DebugNative() && stderr.String() != "" {
-		fmt.Fprintf(os.Stderr, "native debug: codex stderr=%s\n", stderr.String())
-	}
-	return bridge.StreamFailure(ctx.Err(), groupErr, streamErr, waitErr)
+	server := &codexAppServer{gate: gate, live: live, approver: approver, pending: map[int]chan codexRPCResponse{}, deltaSeen: map[string]bool{}, reasoningSeen: map[string]bool{}, completed: map[string]bool{}, startedItem: map[string]string{}, fileChanges: map[string]json.RawMessage{}, roots: roots, denies: denies, profile: profile, threadConfig: threadConfig}
+	return bridge.RunProcess(ctx, cmd, gate, live, bridge.ProcessHooks{
+		NeedsStdin: true,
+		OnStart: func(stdin io.WriteCloser) (func() error, error) {
+			server.stdin = stdin
+			return func() error {
+				if f, ok := stdin.(*os.File); ok {
+					_ = f.SetWriteDeadline(time.Now())
+				}
+				return stdin.Close()
+			}, nil
+		},
+		ParseStdout: func(stdout io.Reader) error {
+			return server.serve(ctx, stdout, prompt)
+		},
+		WrapError: func(streamErr error, stderrText string) error {
+			if bridge.DebugNative() && stderrText != "" {
+				fmt.Fprintf(os.Stderr, "native debug: codex stderr=%s\n", stderrText)
+			}
+			return streamErr
+		},
+	})
 }
 
 func (s *codexAppServer) writeMessage(value any) error {
@@ -687,6 +655,14 @@ func (s *codexAppServer) serve(ctx context.Context, reader io.Reader, prompt str
 		}
 		return err
 	case <-ctx.Done():
+		// RunProcess unblocks stdout via SetReadDeadline and closes stdin; wait
+		// briefly for readLoop to exit cleanly before returning so no reader
+		// outlives ParseStdout.
+		_ = s.stdin.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+		}
 		return ctx.Err()
 	}
 }
@@ -1225,10 +1201,19 @@ func (s *codexAppServer) handleNotification(message codexMessage) error {
 			}
 		}
 		if params.Turn.Status != "completed" {
-			s.failure = contract.ClassifiedNativeFailure("", "turn_"+contract.SafeToken(params.Turn.Status), params.Turn.Error.Message)
-			return nil
+			if s.failure == nil || strings.TrimSpace(params.Turn.Error.Message) != "" {
+				s.failure = contract.ClassifiedNativeFailure("", "turn_"+contract.SafeToken(params.Turn.Status), params.Turn.Error.Message)
+			}
+			s.finished = true
+			if s.gate != nil {
+				s.gate.MarkTerminal()
+			}
+			return s.failure
 		}
 		s.finished = true
+		if s.gate != nil {
+			s.gate.MarkTerminal()
+		}
 		return nil
 	default:
 		if s.gate != nil {

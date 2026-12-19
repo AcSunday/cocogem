@@ -89,7 +89,7 @@ export function isStepRetryable(
   if (step.status === "failed" || step.status === "canceled") {
     return true;
   }
-  if (step.status !== "skipped") {
+  if (step.status !== "skipped" && step.status !== "interrupted") {
     return false;
   }
   return (step.depends_on ?? []).every((depID) => succeededIDs.has(depID));

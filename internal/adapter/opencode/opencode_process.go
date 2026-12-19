@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
@@ -60,48 +61,150 @@ func (d Driver) streamOpenCode(ctx context.Context, cmd *exec.Cmd, gate *bridge.
 			})
 		}
 	}
-	server.Stderr = bridge.NewBoundedBuffer(8192, true)
-	lease, err := server.StdinPipe()
-	if err != nil {
-		return contract.NewFailure(contract.FailureProcess, "open OpenCode server lease")
-	}
-	defer lease.Close()
-	stdout, err := server.StdoutPipe()
+	stderrBuf := bridge.NewBoundedBuffer(8192, true)
+	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		return contract.NewFailure(contract.FailureProcess, "open OpenCode server output")
 	}
+	stderrR, stderrW, err := os.Pipe()
+	if err != nil {
+		_ = stdoutW.Close()
+		_ = stdoutR.Close()
+		return contract.NewFailure(contract.FailureProcess, "open OpenCode server error output")
+	}
+	server.Stdout = stdoutW
+	server.Stderr = stderrW
+	lease, err := server.StdinPipe()
+	if err != nil {
+		_ = stdoutW.Close()
+		_ = stdoutR.Close()
+		_ = stderrW.Close()
+		_ = stderrR.Close()
+		return contract.NewFailure(contract.FailureProcess, "open OpenCode server lease")
+	}
+	defer lease.Close()
 	if err := bridge.ConfigureProcess(server); err != nil {
+		_ = stdoutW.Close()
+		_ = stdoutR.Close()
+		_ = stderrW.Close()
+		_ = stderrR.Close()
 		return err
 	}
 	if err := server.Start(); err != nil {
+		_ = stdoutW.Close()
+		_ = stdoutR.Close()
+		_ = stderrW.Close()
+		_ = stderrR.Close()
 		return contract.NewFailure(contract.FailureProcess, "start isolated OpenCode server")
 	}
-	join := bridge.WatchCancel(ctx, func() { bridge.TerminateProcess(server) })
+	_ = stdoutW.Close()
+	_ = stderrW.Close()
+	stderrDone := make(chan struct{})
+	var stderrEOF atomic.Bool
+	go func() {
+		defer close(stderrDone)
+		buf := make([]byte, 4096)
+		for {
+			n, readErr := stderrR.Read(buf)
+			if n > 0 {
+				_, _ = stderrBuf.Write(buf[:n])
+			}
+			if errors.Is(readErr, io.EOF) {
+				stderrEOF.Store(true)
+				return
+			}
+			if readErr != nil {
+				return
+			}
+		}
+	}()
+
+	tracker := bridge.NewProcessTracker(server, proc.Identity{}, false, gate)
+	join := bridge.WatchCancel(ctx, func() { _ = tracker.TerminateNow() })
 	var identity proc.Identity
 	var owned bool
 	var drained <-chan struct{}
+	var stdoutEOF atomic.Bool
 	defer func() {
-		bridge.TerminateProcess(server)
-		_ = server.Wait()
-		join()
-		if drained != nil {
-			<-drained
+		_ = tracker.TerminateNow()
+		waitDone := tracker.StartWait()
+		waitTimedOut := false
+		select {
+		case <-waitDone:
+		case <-time.After(3 * time.Second):
+			_ = tracker.TerminateNow()
+			select {
+			case <-waitDone:
+			case <-time.After(2 * time.Second):
+				waitTimedOut = true
+			}
 		}
-		result = errors.Join(result, bridge.ConvergeProcessGroup(server, identity, owned))
+		join()
+		tracker.StopPolling()
+		var groupErrs []error
+		if err := tracker.Converge(); err != nil {
+			groupErrs = append(groupErrs, err)
+		}
+		if waitTimedOut {
+			groupErrs = append(groupErrs, contract.NewUntrackedProcessFailure("OpenCode server did not exit within bounded shutdown window"))
+		}
+		stdoutHung := false
+		if drained != nil {
+			select {
+			case <-drained:
+			case <-time.After(50 * time.Millisecond):
+				bridge.UnblockPipeRead(stdoutR)
+				select {
+				case <-drained:
+				case <-time.After(500 * time.Millisecond):
+					stdoutHung = true
+				}
+			}
+		}
+		if stdoutHung {
+			groupErrs = append(groupErrs, contract.NewUntrackedProcessFailure("OpenCode server stdout reader did not settle after cleanup; an escaped child may still be running"))
+		} else if !stdoutEOF.Load() && !bridge.VerifyPipeClosed(stdoutR, 50*time.Millisecond) {
+			groupErrs = append(groupErrs, contract.NewUntrackedProcessFailure("OpenCode server stdout remained open after cleanup; an escaped child may still be running"))
+		}
+		stderrHung := false
+		select {
+		case <-stderrDone:
+		case <-time.After(50 * time.Millisecond):
+			bridge.UnblockPipeRead(stderrR)
+			select {
+			case <-stderrDone:
+			case <-time.After(500 * time.Millisecond):
+				stderrHung = true
+			}
+		}
+		if stderrHung {
+			groupErrs = append(groupErrs, contract.NewUntrackedProcessFailure("OpenCode server stderr reader did not settle after cleanup; an escaped child may still be running"))
+		} else if !stderrEOF.Load() && !bridge.VerifyPipeClosed(stderrR, 50*time.Millisecond) {
+			groupErrs = append(groupErrs, contract.NewUntrackedProcessFailure("OpenCode server stderr remained open after cleanup; an escaped child may still be running"))
+		}
+		if !stdoutHung {
+			_ = stdoutR.Close()
+		}
+		if !stderrHung {
+			_ = stderrR.Close()
+		}
+		result = errors.Join(append([]error{result}, groupErrs...)...)
 	}()
 	identity, owned, err = bridge.InspectOwnership(server.Process.Pid, server.Path)
 	if err != nil || !owned {
-		return contract.NewFailure(contract.FailureProcessUncertain, "OpenCode server process ownership could not be recorded")
+		return contract.NewUntrackedProcessFailure("OpenCode server process ownership could not be recorded")
 	}
+	tracker.SetIdentity(identity, owned)
 	if err := gate.Emit("native_process", map[string]any{"pid": identity.PID, "pgid": identity.PGID, "start": identity.Start, "executable": identity.Executable}); err != nil {
 		return err
 	}
+	tracker.StartPolling(2 * time.Second)
 	ready := make(chan string, 1)
 	done := make(chan struct{})
 	drained = done
 	go func() {
 		defer close(done)
-		scanner := bufio.NewScanner(stdout)
+		scanner := bufio.NewScanner(stdoutR)
 		scanner.Buffer(make([]byte, 4096), 65536)
 		endpoint := ""
 		if scanner.Scan() {
@@ -115,6 +218,9 @@ func (d Driver) streamOpenCode(ctx context.Context, cmd *exec.Cmd, gate *bridge.
 		ready <- endpoint
 		for scanner.Scan() {
 		}
+		if scanner.Err() == nil {
+			stdoutEOF.Store(true)
+		}
 	}()
 	startup, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -127,9 +233,7 @@ func (d Driver) streamOpenCode(ctx context.Context, cmd *exec.Cmd, gate *bridge.
 	parsed, err := url.Parse(endpoint)
 	if err != nil || parsed.Scheme != "http" || parsed.Hostname() != "127.0.0.1" || parsed.Port() == "" || parsed.User != nil {
 		if bridge.DebugNative() {
-			if buffer, ok := server.Stderr.(*bridge.BoundedBuffer); ok {
-				fmt.Fprintf(os.Stderr, "native debug: opencode server stderr=%s\n", buffer.String())
-			}
+			fmt.Fprintf(os.Stderr, "native debug: opencode server stderr=%s\n", stderrBuf.String())
 		}
 		return contract.NewFailure(contract.FailureProtocol, "OpenCode returned an invalid private server address")
 	}

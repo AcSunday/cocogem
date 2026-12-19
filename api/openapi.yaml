@@ -796,6 +796,36 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "descendants": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "pgid": {
+                          "type": "integer"
+                        },
+                        "pid": {
+                          "type": "integer"
+                        },
+                        "ppid": {
+                          "type": "integer"
+                        },
+                        "start": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "pid"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "descendants_truncated": {
+                    "type": "boolean"
+                  },
                   "executable": {
                     "type": "string"
                   },
@@ -807,6 +837,9 @@
                   },
                   "start": {
                     "type": "string"
+                  },
+                  "untracked_uncertain": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -3953,6 +3986,36 @@
       "ProcessRef": {
         "additionalProperties": false,
         "properties": {
+          "descendants": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "pgid": {
+                  "type": "integer"
+                },
+                "pid": {
+                  "type": "integer"
+                },
+                "ppid": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "pid"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "descendants_truncated": {
+            "type": "boolean"
+          },
           "executable": {
             "type": "string"
           },
@@ -3964,6 +4027,9 @@
           },
           "start": {
             "type": "string"
+          },
+          "untracked_uncertain": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -5403,6 +5469,36 @@
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "descendants": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "pgid": {
+                                "type": "integer"
+                              },
+                              "pid": {
+                                "type": "integer"
+                              },
+                              "ppid": {
+                                "type": "integer"
+                              },
+                              "start": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "pid"
+                            ],
+                            "type": "object"
+                          },
+                          "type": [
+                            "array",
+                            "null"
+                          ]
+                        },
+                        "descendants_truncated": {
+                          "type": "boolean"
+                        },
                         "executable": {
                           "type": "string"
                         },
@@ -5414,6 +5510,9 @@
                         },
                         "start": {
                           "type": "string"
+                        },
+                        "untracked_uncertain": {
+                          "type": "boolean"
                         }
                       },
                       "required": [

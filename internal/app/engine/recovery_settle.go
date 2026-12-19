@@ -129,32 +129,55 @@ func (r *recoveryTransaction) block(reason string) error {
 }
 
 // settle finishes a run whose steps already reached a real failure or
-// cancellation. It reports whether unfinished steps remain for requeue.
-func (r *recoveryTransaction) settle() (bool, bool, error) {
+// cancellation. When blocked is true and any step has already failed, it
+// settles the run as failed (marking unfinished peers interrupted without
+// auto-requeue) so confirmed failures never deadlock in Run=interrupted +
+// Step=failed where neither Resume nor RetryStep can operate.
+func (r *recoveryTransaction) settle(blocked bool) (bool, bool, error) {
+	hasFailed := false
 	failed := ""
+	failedKind := ""
+	hasCanceled := false
 	canceled := ""
 	unfinished := false
 	for _, step := range r.steps {
 		switch step.Status {
 		case "failed":
+			hasFailed = true
 			if failed == "" {
 				failed = step.Error
+				if failed == "" {
+					failed = "step failed"
+				}
+			}
+			if failedKind == "" && step.FailureKind != "" {
+				failedKind = step.FailureKind
 			}
 		case "canceled":
+			hasCanceled = true
 			canceled = step.Error
 		case "pending", "running", "interrupted":
 			unfinished = true
 		case "skipped":
-			if failed == "" {
-				failed = step.Error
+			if !step.Converged && step.Error != "" {
+				hasFailed = true
+				if failed == "" {
+					failed = step.Error
+				}
+				if failedKind == "" && step.FailureKind != "" {
+					failedKind = step.FailureKind
+				}
 			}
 		}
 	}
-	if unfinished || (failed == "" && canceled == "") {
+	if !hasFailed && !hasCanceled {
+		return unfinished, false, nil
+	}
+	if unfinished && !(blocked && hasFailed) {
 		return unfinished, false, nil
 	}
 	status, cause := "failed", failed
-	if failed == "" {
+	if !hasFailed {
 		status, cause = "canceled", canceled
 	}
 	if err := settlePending(r.tx, r.id, "run ended during restart recovery"); err != nil {
@@ -194,6 +217,12 @@ func (r *recoveryTransaction) settle() (bool, bool, error) {
 	}
 	r.run.Status = status
 	r.run.Error = cause
+	if status == "failed" {
+		if failedKind == "" {
+			failedKind = failureUnknown
+		}
+		r.run.FailureKind = failedKind
+	}
 	r.run.FinishedAt = domid.Now()
 	if err := r.tx.SaveRun(*r.run); err != nil {
 		return false, false, err

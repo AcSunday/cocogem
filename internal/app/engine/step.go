@@ -117,8 +117,8 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 			// session fails before mutating (e.g. context overflow or corrupted
 			// thinking signature after Stop), seal the broken session and retry
 			// cleanly with a fresh session + Continuity Capsule in this same step.
-			if a.Executor != "" && err != nil && request.SessionMode == "resume" && !rt.mutated.Load() && stepCtx.Err() == nil && shouldAutoSealResumeError(err) {
-				if freshAttempt, retiredNativeSession, sealErr := e.sealAndResetFreshAttempt(stepCtx, run, step, a, adapter, connection, scope, prep.sources, rt.attempt.ID, request.SessionID, prep.skillView); sealErr == nil {
+			if a.Executor != "" && err != nil && request.SessionMode == "resume" && !rt.mutated.Load() && stepCtx.Err() == nil && !hasFailureKind(err, cliadapter.FailureProcessUncertain) && shouldAutoSealResumeError(err) {
+				if freshAttempt, retiredNativeSession, sealErr := e.sealAndResetFreshAttempt(stepCtx, run, step, a, adapter, connection, scope, prep.sources, rt.attemptSnapshot().ID, request.SessionID, prep.skillView); sealErr == nil {
 					rt.mu.Lock()
 					rt.attempt = freshAttempt
 					rt.retiredSession = retiredNativeSession
@@ -187,7 +187,7 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 		step:            step,
 		agent:           a,
 		required:        required,
-		attempt:         rt.attempt,
+		attempt:         rt.attemptSnapshot(),
 		message:         message,
 		published:       publishedCopy,
 		delegated:       delegatedCopy,
@@ -202,7 +202,7 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 	// disconnect, so a trusted invocation is never replayed to guess whether
 	// they happened. It is replayed only when its adapter proves the CLI
 	// reported the failure itself before requesting any tool.
-	replaySafe := !rt.mutated.Load() && (!trusted || cliadapter.ToolFree(err))
+	replaySafe := !rt.mutated.Load() && !hasFailureKind(err, cliadapter.FailureProcessUncertain) && (!trusted || cliadapter.ToolFree(err))
 	// Automatic retries create a fresh Attempt and Message after the failed
 	// evidence is durable. Only a transient provider/connection failure with
 	// no committed side effect, live context and untriggered checkpoint is
@@ -253,7 +253,32 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 // signature after Stop) or missing/invalid native session identity, so the
 // host can seal the session and transparently restart with a Continuity Capsule.
 func shouldAutoSealResumeError(err error) bool {
+	if hasFailureKind(err, cliadapter.FailureProcessUncertain) {
+		return false
+	}
 	return session.ShouldAutoSealError(string(cliadapter.FailureKindOf(err)), err)
+}
+
+func hasFailureKind(err error, target cliadapter.FailureKind) bool {
+	if err == nil {
+		return false
+	}
+	var failure *cliadapter.Failure
+	if errors.As(err, &failure) && failure.Kind == target {
+		return true
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, inner := range joined.Unwrap() {
+			if hasFailureKind(inner, target) {
+				return true
+			}
+		}
+		return false
+	}
+	if inner := errors.Unwrap(err); inner != nil {
+		return hasFailureKind(inner, target)
+	}
+	return false
 }
 
 func (e *Engine) sealAndResetFreshAttempt(ctx context.Context, run domexec.Run, step domexec.Step, a domws.Agent, adapter contract.AdapterInfo, connection contract.ConnectionInfo, scope *readScope, sourceSnapshot []domconv.Source, attemptID, fallbackSessionID string, skillView *stepSkillView) (domexec.Attempt, string, error) {

@@ -478,6 +478,7 @@ func parsePi(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) error
 				return err
 			}
 			finished = true
+			gate.MarkTerminal()
 		case "agent_start", "agent_end", "turn_start", "turn_end", "entry_appended", "session_info_changed", "thinking_level_changed", "queue_update", "compaction_start", "compaction_end", "summarization_retry_start", "summarization_retry_end", "summarization_retry_scheduled", "summarization_retry_attempt_start", "summarization_retry_finished", "extension_ui_request", "extension_error":
 			live.Notice(event.Type)
 			if err := gate.Notice(event.Type, "ignored non-terminal session notification"); err != nil {
@@ -494,10 +495,14 @@ func parsePi(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) error
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		if errors.Is(err, bufio.ErrTooLong) {
+		if finished && errors.Is(err, os.ErrDeadlineExceeded) {
+			// RunProcess bounded the post-terminal EOF wait; agent_settled
+			// was already validated above.
+		} else if errors.Is(err, bufio.ErrTooLong) {
 			return contract.NewFailure(contract.FailureProtocol, "native CLI output frame exceeds the 16 MiB frame limit")
+		} else {
+			return contract.NewFailure(contract.FailureProtocol, "native CLI output could not be read")
 		}
-		return contract.NewFailure(contract.FailureProtocol, "native CLI output could not be read")
 	}
 	if !finished {
 		return contract.NewFailure(contract.FailureProtocol, "native CLI ended without a confirmed terminal result")

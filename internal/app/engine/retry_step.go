@@ -120,7 +120,7 @@ func retryStepPlan(tx *store.Tx, runID string, source domexec.Run, stepID string
 	target = byID[stepID]
 	switch target.Status {
 	case "failed", "canceled":
-	case "skipped":
+	case "interrupted", "skipped":
 		if source.Status != "failed" && source.Status != "canceled" {
 			return nil, errors.New("只能重试本轮中失败、已停止或未启动的成员步骤")
 		}
