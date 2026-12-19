@@ -75,6 +75,7 @@ var pricingTable = map[string]ModelPrice{
 	"agy:gemini-4-argon":         {2, 10, 0.10, 2.50},
 	"agy:gemini-4-neon":          {3, 15, 0.15, 3.75},
 	"agy:gemini-4-hydrogen":      {1.50, 7.50, 0.075, 1.875},
+	"agy:gemini-helium":          {1.50, 7.50, 0.075, 1.875},
 	"agy:gemini-3.8-flash":       {0.75, 3.75, 0.075, 0.9375},
 	"agy:gemini-3.6-flash":       {0.75, 3.75, 0.075, 0.9375},
 	"agy:gemini-3.5-flash-lite":  {0.30, 2.50, 0.03, 0.375},
