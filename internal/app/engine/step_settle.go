@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/adapter"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
@@ -38,14 +39,15 @@ type stepSettlement struct {
 
 // stepCompletion is the immutable input of the final persistence transaction.
 type stepCompletion struct {
-	run       domexec.Run
-	step      domexec.Step
-	agentID   string
-	required  string
-	attempt   domexec.Attempt
-	message   domconv.Message
-	published *domconv.Artifact
-	sources   []domconv.Source
+	run                       domexec.Run
+	step                      domexec.Step
+	agentID                   string
+	required                  string
+	attempt                   domexec.Attempt
+	message                   domconv.Message
+	published                 *domconv.Artifact
+	sources                   []domconv.Source
+	untrackedProcessUncertain bool
 }
 
 func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (domexec.Step, domexec.Attempt, error) {
@@ -130,15 +132,17 @@ func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (domexec.Step
 			attempt.DraftArtifact = published
 		}
 	}
+	untrackedUncertain := contract.HasUntrackedProcessUncertainty(s.cause)
 	completion := stepCompletion{
-		run:       s.run,
-		step:      step,
-		agentID:   s.agent.ID,
-		required:  s.required,
-		attempt:   attempt,
-		message:   message,
-		published: published,
-		sources:   s.sources,
+		run:                       s.run,
+		step:                      step,
+		agentID:                   s.agent.ID,
+		required:                  s.required,
+		attempt:                   attempt,
+		message:                   message,
+		published:                 published,
+		sources:                   s.sources,
+		untrackedProcessUncertain: untrackedUncertain,
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -155,6 +159,15 @@ func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (domexec.Step
 			stored.Status = "failed"
 			stored.Error = saveErr.Error()
 			stored.FailureKind = failureUnknown
+			if attempt.Recovery != "" {
+				stored.Recovery = attempt.Recovery
+			}
+			if untrackedUncertain {
+				if stored.Process == nil {
+					stored.Process = &domexec.ProcessRef{}
+				}
+				stored.Process.UntrackedUncertain = true
+			}
 			stored.FinishedAt = domid.Now()
 			if err := tx.SaveAttempt(stored); err != nil {
 				return err
@@ -253,7 +266,18 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 			stored.ReportedCostUSD = attempt.ReportedCostUSD
 			stored.CostKnown = attempt.CostKnown
 			stored.FinishedAt = attempt.FinishedAt
+			if c.untrackedProcessUncertain {
+				if stored.Process == nil {
+					stored.Process = &domexec.ProcessRef{}
+				}
+				stored.Process.UntrackedUncertain = true
+			}
 			attempt = stored
+		} else if c.untrackedProcessUncertain {
+			if attempt.Process == nil {
+				attempt.Process = &domexec.ProcessRef{}
+			}
+			attempt.Process.UntrackedUncertain = true
 		}
 		if digest, err := checkpointDigest(tx, c.run.ID, c.run.ThreadID, step.ID, attempt.SourceIDs, attempt.DraftArtifact); err == nil {
 			attempt.CheckpointDigest = digest

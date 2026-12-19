@@ -486,6 +486,7 @@ func parseCodex(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) er
 				return contract.NewFailure(contract.FailureProtocol, "native CLI ended with an unresolved MCP resource helper")
 			}
 			finished = true
+			gate.MarkTerminal()
 		case "turn.failed":
 			usage := event.Usage
 			usage.InputIncludesCache = true
@@ -515,10 +516,14 @@ func parseCodex(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) er
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		if errors.Is(err, bufio.ErrTooLong) {
+		if finished && errors.Is(err, os.ErrDeadlineExceeded) {
+			// RunProcess bounded the post-terminal EOF wait; turn.completed
+			// was already validated above.
+		} else if errors.Is(err, bufio.ErrTooLong) {
 			return contract.NewFailure(contract.FailureProtocol, "native CLI output frame exceeds the 16 MiB frame limit")
+		} else {
+			return contract.NewFailure(contract.FailureProtocol, "native CLI output could not be read")
 		}
-		return contract.NewFailure(contract.FailureProtocol, "native CLI output could not be read")
 	}
 	if !finished {
 		return contract.NewFailure(contract.FailureProtocol, "native CLI ended without a confirmed terminal result")

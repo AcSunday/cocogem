@@ -431,6 +431,7 @@ func parseAgy(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) erro
 				return err
 			}
 			finished = true
+			gate.MarkTerminal()
 
 		default:
 			if err := gate.Notice("agy."+contract.SafeToken(event.Event), "ignored unknown Antigravity stream event"); err != nil {
@@ -439,10 +440,14 @@ func parseAgy(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) erro
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		if errors.Is(err, bufio.ErrTooLong) {
+		if finished && errors.Is(err, os.ErrDeadlineExceeded) {
+			// RunProcess bounded the post-terminal EOF wait; the terminal
+			// result was already validated above.
+		} else if errors.Is(err, bufio.ErrTooLong) {
 			return contract.NewFailure(contract.FailureProtocol, "native CLI output frame exceeds the 16 MiB frame limit")
+		} else {
+			return contract.NewFailure(contract.FailureProtocol, "native CLI output could not be read")
 		}
-		return contract.NewFailure(contract.FailureProtocol, "native CLI output could not be read")
 	}
 	if !finished {
 		return contract.NewFailure(contract.FailureProtocol, "native CLI ended without a confirmed terminal result")

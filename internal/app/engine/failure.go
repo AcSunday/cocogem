@@ -240,19 +240,43 @@ type stepOutcome struct {
 }
 
 func classifyStepError(err error, ctxErr error, checkpointed, internal bool, runExpired, stepExpired bool) stepOutcome {
+	uncertain, finalKind, recoverableKind := processUncertainEvidence(err)
 	if runExpired {
-		return stepOutcome{step: "failed", attempt: "failed", kind: failureRunTimeout, reason: "run_timeout: the frozen run deadline elapsed before this step committed a result"}
+		outcome := stepOutcome{step: "failed", attempt: "failed", kind: failureRunTimeout, reason: "run_timeout: the frozen run deadline elapsed before this step committed a result"}
+		if uncertain {
+			outcome.recovery = recoveryProcessUncertain
+			if err != nil {
+				outcome.reason += "; " + err.Error()
+			}
+		}
+		return outcome
 	}
 	if stepExpired {
-		return stepOutcome{step: "failed", attempt: "failed", kind: failureStepTimeout, reason: "step_timeout: the frozen step deadline elapsed without a committed result"}
+		outcome := stepOutcome{step: "failed", attempt: "failed", kind: failureStepTimeout, reason: "step_timeout: the frozen step deadline elapsed without a committed result"}
+		if uncertain {
+			outcome.recovery = recoveryProcessUncertain
+			if err != nil {
+				outcome.reason += "; " + err.Error()
+			}
+		}
+		return outcome
 	}
 	if err == nil {
 		return stepOutcome{step: "succeeded", attempt: "succeeded"}
 	}
 	if internal {
-		return stepOutcome{step: "failed", attempt: "failed", kind: failureKind(err), reason: err.Error()}
+		kind := failureKind(err)
+		if finalKind != "" {
+			kind = string(finalKind)
+		} else if real := independentRealFailure(err); real != nil {
+			kind = failureKind(real)
+		}
+		outcome := stepOutcome{step: "failed", attempt: "failed", kind: kind, reason: err.Error()}
+		if uncertain {
+			outcome.recovery = recoveryProcessUncertain
+		}
+		return outcome
 	}
-	uncertain, finalKind, recoverableKind := processUncertainEvidence(err)
 	if recoverableKind != "" {
 		// A recoverable interrupt signal (stall, first response, overflow)
 		// joined with an independent real failure must not hide that failure.

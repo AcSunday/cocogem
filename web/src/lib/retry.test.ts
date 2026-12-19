@@ -304,3 +304,24 @@ it("deduplicates accepted retries in selectRetryableStep and guards non-terminal
   expect(isStepRetryable(succeededRun, stepA, [stepA], [succeededRun])).toBe(false);
   expect(selectRetryableStep(runningRun, [stepA], [runningRun])).toBeUndefined();
 });
+
+it("allows retrying interrupted peer steps in failed runs once upstream succeeded", () => {
+  const failedRun = run({ id: "run-crash", status: "failed" });
+  const interruptedRun = run({ id: "run-int", status: "interrupted" });
+  const stepFailed = { id: "A", status: "failed", depends_on: [] } as unknown as Step;
+  const peerInterrupted = { id: "B", status: "interrupted", depends_on: [] } as unknown as Step;
+  const blockedChild = { id: "C", status: "interrupted", depends_on: ["A"] } as unknown as Step;
+  const retryA = run({
+    id: "R-A",
+    status: "queued",
+    input: { retry_of_run_id: failedRun.id },
+    retry_of_step_id: "A",
+  });
+
+  expect(isStepRetryable(failedRun, peerInterrupted, [stepFailed, peerInterrupted])).toBe(true);
+  expect(isStepRetryable(failedRun, blockedChild, [stepFailed, blockedChild])).toBe(false);
+  expect(isStepRetryable(interruptedRun, peerInterrupted, [peerInterrupted])).toBe(false);
+  expect(selectRetryableStep(failedRun, [stepFailed, peerInterrupted], [failedRun, retryA])).toEqual(
+    peerInterrupted,
+  );
+});

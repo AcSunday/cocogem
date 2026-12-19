@@ -10,6 +10,24 @@ import (
 	"github.com/AcSunday/cocogem/internal/proc"
 )
 
+func attemptProcessTree(ref *domexec.ProcessRef) (proc.Identity, []proc.Identity) {
+	if ref == nil {
+		return proc.Identity{}, nil
+	}
+	root := proc.Identity{PID: ref.PID, PGID: ref.PGID, Start: ref.Start, Executable: ref.Executable}
+	if len(ref.Descendants) == 0 {
+		return root, nil
+	}
+	tracked := make([]proc.Identity, 0, len(ref.Descendants))
+	for _, d := range ref.Descendants {
+		if d.PID <= 1 || d.Start == "" {
+			continue
+		}
+		tracked = append(tracked, proc.Identity{PID: d.PID, PPID: d.PPID, PGID: d.PGID, Start: d.Start})
+	}
+	return root, tracked
+}
+
 // reconcileAttempt proves process ownership before any resume decision.
 func (e *Engine) reconcileAttempt(attempt domexec.Attempt) attemptVerdict {
 	if attempt.Process == nil || attempt.Process.PID <= 0 || attempt.Process.Start == "" {
@@ -18,26 +36,37 @@ func (e *Engine) reconcileAttempt(attempt domexec.Attempt) attemptVerdict {
 	if attempt.Process.PGID <= 0 || attempt.Process.PGID != attempt.Process.PID {
 		return attemptVerdict{status: "uncertain", reason: "owned process group cannot be verified; no process was signaled", recovery: "manual", uncertain: true}
 	}
-	if current, err := proc.Inspect(attempt.Process.PID); err == nil {
-		if current.Start != attempt.Process.Start {
+	root, tracked := attemptProcessTree(attempt.Process)
+	alive, err := proc.TreeAlive(root, tracked)
+	if err != nil {
+		if errors.Is(err, proc.ErrIdentityMismatch) {
 			return attemptVerdict{status: "uncertain", reason: "owned process identity no longer matches; no process was signaled", recovery: "manual", uncertain: true}
 		}
-	} else if !errors.Is(err, proc.ErrNotRunning) {
-		return attemptVerdict{status: "uncertain", reason: "process state could not be verified: " + err.Error() + "; no process was signaled", recovery: "manual", uncertain: true}
+		if errors.Is(err, proc.ErrOwnershipUnverified) {
+			return attemptVerdict{status: "uncertain", reason: "remaining processes in historical group cannot be proven owned; no process was signaled", recovery: "manual", uncertain: true}
+		}
+		return attemptVerdict{status: "uncertain", reason: "owned process tree state could not be verified: " + err.Error() + "; no process was signaled", recovery: "manual", uncertain: true}
 	}
-	members, err := proc.GroupMembers(attempt.Process.PGID)
-	if err != nil {
-		return attemptVerdict{status: "uncertain", reason: "owned process group state could not be verified: " + err.Error() + "; no process was signaled", recovery: "manual", uncertain: true}
-	}
-	if len(members) == 0 {
+	if !alive {
+		if attempt.Process.DescendantsTruncated {
+			return attemptVerdict{status: "uncertain", reason: "persisted descendant list was truncated; manual confirmation is required", recovery: "manual", uncertain: true}
+		}
+		if attempt.Process.UntrackedUncertain {
+			return attemptVerdict{status: "uncertain", reason: "untracked escaped process may still be running; manual confirmation is required", recovery: "manual", uncertain: true}
+		}
 		return attemptVerdict{status: "interrupted", reason: "service restarted after the owned process group exited without a committed result; continuing from saved context", recovery: "new_attempt_from_context"}
 	}
-	owned := proc.Identity{PID: attempt.Process.PID, PGID: attempt.Process.PGID, Start: attempt.Process.Start}
-	if err := proc.Terminate(owned, 3*time.Second); err != nil {
+	if err := proc.TerminateTree(root, tracked, 3*time.Second); err != nil {
 		return attemptVerdict{status: "uncertain", reason: "owned process group could not be stopped: " + err.Error(), recovery: "manual", uncertain: true}
 	}
-	if alive, err := proc.GroupAlive(attempt.Process.PGID); err != nil || alive {
+	if alive, err := proc.TreeAlive(root, tracked); err != nil || alive {
 		return attemptVerdict{status: "uncertain", reason: "owned process group cleanup could not be verified; no new attempt was started", recovery: "manual", uncertain: true}
+	}
+	if attempt.Process.DescendantsTruncated {
+		return attemptVerdict{status: "uncertain", reason: "persisted descendant list was truncated; stopped known processes but manual confirmation is required", recovery: "manual", uncertain: true}
+	}
+	if attempt.Process.UntrackedUncertain {
+		return attemptVerdict{status: "uncertain", reason: "untracked escaped process may still be running; stopped known processes but manual confirmation is required", recovery: "manual", uncertain: true}
 	}
 	return attemptVerdict{status: "interrupted", reason: "service restarted; the owned process group was stopped and its result is unknown; continuing from saved context", recovery: "owned_process_reclaimed"}
 }

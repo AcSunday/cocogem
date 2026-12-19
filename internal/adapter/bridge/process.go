@@ -7,10 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
@@ -86,6 +90,497 @@ func watchCancel(ctx context.Context, stop func()) func() {
 // The verdict always comes from checking the group afterwards, not from it.
 const processGroupGrace = 250 * time.Millisecond
 
+// Configurable timings for bounded cancellation, post-terminal drain, and
+// escaped-descendant observation. Tests may lower these to keep runs fast.
+var (
+	cancelStdoutDrainGrace = 500 * time.Millisecond
+	postTerminalDrainGrace = 2 * time.Second
+	postTerminalExitGrace  = 250 * time.Millisecond
+	parseUnblockGrace      = time.Second
+	descendantPollInterval = 2 * time.Second
+	stopPollingGrace       = 500 * time.Millisecond
+	observerPersistGrace   = 500 * time.Millisecond
+)
+
+// ProcessTracker records the root process and any verified descendants (such as
+// detached PTY shells or session leaders in distinct PGIDs) so termination and
+// convergence cover the full process tree without blind group signaling.
+type ProcessTracker struct {
+	cmd         *exec.Cmd
+	gate        *Bridge
+	sigMu       sync.Mutex
+	waitStarted atomic.Bool
+	reaped      atomic.Bool
+
+	mu             sync.Mutex
+	root           proc.Identity
+	owned          bool
+	tracked        map[int]proc.Identity
+	live           map[int]proc.Identity
+	lastEmittedKey string
+	pollStarted    bool
+	pollStop       chan struct{}
+	pollDone       chan struct{}
+	pollStopOnce   sync.Once
+}
+
+func newProcessTracker(cmd *exec.Cmd, id proc.Identity, owned bool, gate *Bridge) *ProcessTracker {
+	root := id
+	if !owned && cmd != nil && cmd.Process != nil {
+		root = proc.Identity{PID: cmd.Process.Pid, PGID: cmd.Process.Pid}
+	}
+	return &ProcessTracker{
+		cmd:      cmd,
+		gate:     gate,
+		root:     root,
+		owned:    owned,
+		tracked:  map[int]proc.Identity{},
+		live:     map[int]proc.Identity{},
+		pollStop: make(chan struct{}),
+		pollDone: make(chan struct{}),
+	}
+}
+
+func (t *ProcessTracker) SetIdentity(id proc.Identity, owned bool) {
+	t.setIdentity(id, owned)
+}
+
+func (t *ProcessTracker) setIdentity(id proc.Identity, owned bool) {
+	t.mu.Lock()
+	if owned {
+		t.root = id
+		t.owned = true
+	} else if t.cmd != nil && t.cmd.Process != nil {
+		t.root = proc.Identity{PID: t.cmd.Process.Pid, PGID: t.cmd.Process.Pid}
+		t.owned = false
+	}
+	t.mu.Unlock()
+}
+
+// MarkReaped records that cmd.Wait() has returned for the root process. Once
+// reaped, any live process holding root.PID is guaranteed to be PID reuse.
+func (t *ProcessTracker) MarkReaped() {
+	if t != nil {
+		t.reaped.Store(true)
+	}
+}
+
+func (t *ProcessTracker) treeOptions(root proc.Identity) proc.TreeOptions {
+	waitStarted := t.waitStarted.Load()
+	reaped := t.reaped.Load()
+	return proc.TreeOptions{
+		// Once cmd.Wait() has started, an unrecorded root (Start == "") cannot
+		// be distinguished from PID reuse between kernel wait4 and cmd.Wait()
+		// returning (for example while waiting for a stdin copy goroutine).
+		RootReaped:   reaped || (waitStarted && root.Start == ""),
+		RootUnreaped: !waitStarted && !reaped,
+		IsRootReaped: func() bool {
+			return t.reaped.Load() || (t.waitStarted.Load() && root.Start == "")
+		},
+		IsRootUnreaped: func() bool {
+			return !t.waitStarted.Load() && !t.reaped.Load()
+		},
+	}
+}
+
+// StartWait snapshots any live children in root's PGID while root is still
+// guaranteed unreaped, then disables the unreaped direct-handle fallback under
+// sigMu and starts cmd.Wait() in a goroutine that sets reaped immediately on
+// return.
+func (t *ProcessTracker) StartWait() <-chan error {
+	_ = t.snapshotInMemory()
+	t.sigMu.Lock()
+	t.waitStarted.Store(true)
+	t.sigMu.Unlock()
+	done := make(chan error, 1)
+	go func() {
+		err := t.cmd.Wait()
+		t.reaped.Store(true)
+		done <- err
+	}()
+	return done
+}
+
+// StartPolling periodically snapshots descendants so escaped-PGID children are
+// persisted onto the attempt before a server crash or restart.
+func (t *ProcessTracker) StartPolling(interval time.Duration) {
+	if interval <= 0 {
+		return
+	}
+	t.mu.Lock()
+	if t.pollStarted || !t.owned || t.root.PID <= 0 {
+		t.mu.Unlock()
+		return
+	}
+	t.pollStarted = true
+	t.mu.Unlock()
+	go func() {
+		defer close(t.pollDone)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-t.pollStop:
+				return
+			case <-ticker.C:
+				t.Snapshot()
+			}
+		}
+	}()
+}
+
+// StopPolling halts the background descendant observer and waits up to
+// stopPollingGrace so a blocked persistence callback cannot stall shutdown.
+func (t *ProcessTracker) StopPolling() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	started := t.pollStarted
+	t.mu.Unlock()
+	t.pollStopOnce.Do(func() { close(t.pollStop) })
+	if !started {
+		return
+	}
+	timer := time.NewTimer(stopPollingGrace)
+	defer timer.Stop()
+	select {
+	case <-t.pollDone:
+	case <-timer.C:
+	}
+}
+
+// snapshotInMemory refreshes verified descendants (walking from both root and
+// already-tracked escaped descendants) without performing persistence I/O.
+func (t *ProcessTracker) snapshotInMemory() []proc.Identity {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	root := t.root
+	existing := make([]proc.Identity, 0, len(t.tracked))
+	for _, d := range t.tracked {
+		existing = append(existing, d)
+	}
+	t.mu.Unlock()
+
+	if root.PID > 0 || len(existing) > 0 {
+		opts := t.treeOptions(root)
+		hadUnreaped := opts.RootUnreaped
+		if desc, err := proc.DescendantsTreeWithOptions(root, existing, opts); err == nil {
+			// If StartWait() began while ps was in flight, discard this stale
+			// pre-Wait snapshot so post-Wait orphans in a reused PGID can never
+			// be recorded into t.tracked.
+			if !hadUnreaped || (!t.waitStarted.Load() && !t.reaped.Load()) {
+				liveNow := make(map[int]proc.Identity, len(desc))
+				t.mu.Lock()
+				for _, d := range desc {
+					if d.PID > 1 && d.Start != "" {
+						liveNow[d.PID] = d
+						t.tracked[d.PID] = d
+					}
+				}
+				t.live = liveNow
+				t.mu.Unlock()
+			}
+		}
+	}
+
+	t.mu.Lock()
+	all := make([]proc.Identity, 0, len(t.tracked))
+	for _, d := range t.live {
+		all = append(all, d)
+	}
+	for pid, d := range t.tracked {
+		if _, isLive := t.live[pid]; !isLive {
+			all = append(all, d)
+		}
+	}
+	t.mu.Unlock()
+	return all
+}
+
+// persistEscaped emits newly discovered escaped-PGID descendants via the bridge
+// with currently-live descendants ordered strictly ahead of historical records
+// so dead low-PID entries can never evict an active escaped child. It advances
+// lastEmittedKey only after persistence succeeds.
+func (t *ProcessTracker) persistEscaped() error {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	root := t.root
+	liveEscaped := make([]proc.Identity, 0)
+	histEscaped := make([]proc.Identity, 0)
+	for pid, d := range t.tracked {
+		if root.PGID > 0 && d.PGID == root.PGID {
+			continue
+		}
+		if liveEntry, isLive := t.live[pid]; isLive && liveEntry.Start == d.Start {
+			liveEscaped = append(liveEscaped, liveEntry)
+		} else {
+			histEscaped = append(histEscaped, d)
+		}
+	}
+	slices.SortFunc(liveEscaped, func(a, b proc.Identity) int { return a.PID - b.PID })
+	slices.SortFunc(histEscaped, func(a, b proc.Identity) int { return a.PID - b.PID })
+	escaped := make([]proc.Identity, 0, len(liveEscaped)+len(histEscaped))
+	escaped = append(escaped, liveEscaped...)
+	escaped = append(escaped, histEscaped...)
+	var key strings.Builder
+	for i, d := range escaped {
+		if i > 0 {
+			key.WriteByte(',')
+		}
+		key.WriteString(strconv.Itoa(d.PID))
+		key.WriteByte(':')
+		key.WriteString(strconv.Itoa(d.PGID))
+		key.WriteByte(':')
+		key.WriteString(d.Start)
+	}
+	keyStr := key.String()
+	needsEmit := len(escaped) > 0 && keyStr != t.lastEmittedKey
+	gate := t.gate
+	t.mu.Unlock()
+
+	if !needsEmit || gate == nil {
+		return nil
+	}
+	if err := gate.emitProcessDescendants(escaped); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	t.lastEmittedKey = keyStr
+	t.mu.Unlock()
+	return nil
+}
+
+func (t *ProcessTracker) persistEscapedBounded(limit time.Duration) error {
+	if t == nil {
+		return nil
+	}
+	if limit <= 0 {
+		return t.persistEscaped()
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- t.persistEscaped()
+	}()
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-timer.C:
+		return context.DeadlineExceeded
+	}
+}
+
+// Snapshot inspects live descendants and persists any newly observed escaped
+// descendants without advancing liveness.
+func (t *ProcessTracker) Snapshot() []proc.Identity {
+	all := t.snapshotInMemory()
+	_ = t.persistEscaped()
+	return all
+}
+
+func (t *ProcessTracker) rootAndOwned() (proc.Identity, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.root, t.owned
+}
+
+// TerminateNow snapshots descendants while the parent is still alive and forces
+// immediate SIGSTOP -> re-verify -> SIGKILL teardown across the verified tree.
+func (t *ProcessTracker) TerminateNow() error {
+	return t.terminate(0)
+}
+
+// TerminateGraceful sends SIGTERM top-down and escalates to SIGSTOP -> re-verify
+// -> SIGKILL if the verified process tree does not exit within grace.
+func (t *ProcessTracker) TerminateGraceful(grace time.Duration) error {
+	return t.terminate(grace)
+}
+
+func (t *ProcessTracker) terminate(grace time.Duration) error {
+	if t == nil {
+		return nil
+	}
+	t.sigMu.Lock()
+	defer t.sigMu.Unlock()
+	tracked := t.snapshotInMemory()
+	root, _ := t.rootAndOwned()
+	opts := t.treeOptions(root)
+	var termErr error
+	if root.PID > 0 || len(tracked) > 0 {
+		termErr = proc.TerminateTreeWithOptions(root, tracked, grace, opts)
+	}
+	// Never send an unverified negative-PGID fallback. Only while cmd.Wait()
+	// has not yet started (so the kernel still guarantees cmd.Process owns its
+	// PID exclusively) and TerminateTreeWithOptions failed for a non-mismatch
+	// reason (such as `ps` failure), kill ONLY the direct root process handle.
+	if termErr != nil && !errors.Is(termErr, proc.ErrIdentityMismatch) && !errors.Is(termErr, proc.ErrOwnershipUnverified) && !t.waitStarted.Load() && !t.reaped.Load() && t.cmd != nil && t.cmd.Process != nil {
+		_ = t.cmd.Process.Kill()
+	}
+	return termErr
+}
+
+// Converge proves that neither the owned process group nor any verified
+// descendant survives. Unverifiable or surviving processes yield
+// FailureProcessUncertain so callers never replay beside a live child.
+func (t *ProcessTracker) Converge() error {
+	if t == nil {
+		return nil
+	}
+	tracked := t.snapshotInMemory()
+	t.sigMu.Lock()
+	root, owned := t.rootAndOwned()
+	opts := t.treeOptions(root)
+	err := convergeProcessTreeWithOptions(t.cmd, root, owned, tracked, opts)
+	t.sigMu.Unlock()
+	if err != nil {
+		t.snapshotInMemory()
+		if persistErr := t.persistEscapedBounded(observerPersistGrace); persistErr != nil {
+			return errors.Join(err, contract.NewUntrackedProcessFailure("escaped descendant ownership could not be persisted"))
+		}
+	}
+	return err
+}
+
+// trackedPipeReader wraps an *os.File pipe read end and records whether real
+// io.EOF or a read deadline was observed.
+type trackedPipeReader struct {
+	file        *os.File
+	eofSeen     atomic.Bool
+	deadlineHit atomic.Bool
+}
+
+func (r *trackedPipeReader) Read(p []byte) (int, error) {
+	n, err := r.file.Read(p)
+	if errors.Is(err, io.EOF) {
+		r.eofSeen.Store(true)
+	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		r.deadlineHit.Store(true)
+	}
+	return n, err
+}
+
+type pipeEOFState int
+
+const (
+	pipeEOFClosed pipeEOFState = iota
+	pipeEOFStillOpen
+	pipeEOFUnverifiable
+)
+
+// probePipeEOF checks whether the write end of pipeR is genuinely closed after
+// process cleanup. Unlike returning a boolean that hides deadline errors, it
+// distinguishes closed, still-open, and unverifiable states.
+func probePipeEOF(pipeR *os.File, wait time.Duration) pipeEOFState {
+	if pipeR == nil {
+		return pipeEOFClosed
+	}
+	if err := pipeR.SetReadDeadline(time.Now().Add(wait)); err != nil {
+		return pipeEOFUnverifiable
+	}
+	defer func() { _ = pipeR.SetReadDeadline(time.Time{}) }()
+	buf := make([]byte, 4096)
+	var drained int
+	const maxDrain = 64 * 1024
+	for drained < maxDrain {
+		n, err := pipeR.Read(buf)
+		drained += n
+		if errors.Is(err, io.EOF) {
+			return pipeEOFClosed
+		}
+		if err != nil {
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				return pipeEOFStillOpen
+			}
+			return pipeEOFUnverifiable
+		}
+	}
+	// If exactly 64 KiB was buffered, do one extra read to see whether EOF
+	// immediately follows rather than falsely reporting an open writer.
+	var one [1]byte
+	_, err := pipeR.Read(one[:])
+	if errors.Is(err, io.EOF) {
+		return pipeEOFClosed
+	}
+	if err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		return pipeEOFStillOpen
+	}
+	return pipeEOFUnverifiable
+}
+
+func unblockPipeRead(pipeR *os.File) {
+	if pipeR == nil {
+		return
+	}
+	if err := pipeR.SetReadDeadline(time.Now()); err != nil {
+		_ = pipeR.Close()
+	}
+}
+
+func unblockAndCloseStdin(stdin io.WriteCloser) {
+	if stdin == nil {
+		return
+	}
+	if f, ok := stdin.(*os.File); ok {
+		_ = f.SetWriteDeadline(time.Now())
+	}
+	_ = stdin.Close()
+}
+
+func waitForParse(ctx context.Context, parseDone <-chan error, terminalCh <-chan struct{}, stdoutR *os.File, stdin io.WriteCloser, onTerminal func()) (streamErr error, postTerminalTimedOut bool, parseHung bool) {
+	var postTimer *time.Timer
+	var postC <-chan time.Time
+	defer func() {
+		if postTimer != nil {
+			postTimer.Stop()
+		}
+	}()
+	termCh := terminalCh
+	awaitUnblocked := func(postTerm bool) (error, bool, bool) {
+		unblockTimer := time.NewTimer(parseUnblockGrace)
+		defer unblockTimer.Stop()
+		select {
+		case err := <-parseDone:
+			return err, postTerm, false
+		case <-unblockTimer.C:
+			return nil, postTerm, true
+		}
+	}
+	for {
+		select {
+		case err := <-parseDone:
+			return err, false, false
+		case <-termCh:
+			termCh = nil
+			postTimer = time.NewTimer(postTerminalDrainGrace)
+			postC = postTimer.C
+			if onTerminal != nil {
+				onTerminal()
+			}
+		case <-postC:
+			unblockPipeRead(stdoutR)
+			return awaitUnblocked(true)
+		case <-ctx.Done():
+			drain := time.NewTimer(cancelStdoutDrainGrace)
+			defer drain.Stop()
+			select {
+			case err := <-parseDone:
+				return err, false, false
+			case <-drain.C:
+				unblockPipeRead(stdoutR)
+				unblockAndCloseStdin(stdin)
+				return awaitUnblocked(false)
+			}
+		}
+	}
+}
+
 // ProcessHooks supplies CLI-specific stdin initialization, stdout stream
 // parsing and exit-error wrapping to RunProcess without coupling bridge to any
 // specific CLI protocol.
@@ -105,36 +600,157 @@ type ProcessHooks struct {
 
 // RunProcess launches cmd in its own process group, records process ownership,
 // runs hooks.ParseStdout under cancellation/liveness bounds, converges the
-// process group on exit, and returns the joined typed error.
+// process tree on exit, verifies stdout/stderr EOF, and returns the joined typed error.
 func RunProcess(ctx context.Context, cmd *exec.Cmd, gate *Bridge, live *Liveness, hooks ProcessHooks) error {
 	if err := configureProcess(cmd); err != nil {
 		return err
 	}
 	stderr := &boundedBuffer{limit: 8192, truncate: true}
-	cmd.Stderr = stderr
-	stdout, err := cmd.StdoutPipe()
+	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		return contract.NewFailure(contract.FailureProcess, "open native CLI output")
 	}
+	stderrR, stderrW, err := os.Pipe()
+	if err != nil {
+		_ = stdoutW.Close()
+		_ = stdoutR.Close()
+		return contract.NewFailure(contract.FailureProcess, "open native CLI error output")
+	}
+	cmd.Stdout = stdoutW
+	cmd.Stderr = stderrW
 	var stdin io.WriteCloser
 	if hooks.NeedsStdin {
 		stdin, err = cmd.StdinPipe()
 		if err != nil {
+			_ = stdoutW.Close()
+			_ = stdoutR.Close()
+			_ = stderrW.Close()
+			_ = stderrR.Close()
 			return contract.NewFailure(contract.FailureProcess, "open native CLI input")
 		}
 	}
 	if err := cmd.Start(); err != nil {
+		_ = stdoutW.Close()
+		_ = stdoutR.Close()
+		_ = stderrW.Close()
+		_ = stderrR.Close()
 		return contract.NewFailure(contract.FailureProcess, "start native CLI: executable unavailable")
 	}
+	_ = stdoutW.Close()
+	_ = stderrW.Close()
+
+	trackedStdout := &trackedPipeReader{file: stdoutR}
+	trackedStderr := &trackedPipeReader{file: stderrR}
+	stderrDone := make(chan struct{})
+	go func() {
+		defer close(stderrDone)
+		_, _ = io.Copy(stderr, trackedStderr)
+	}()
+
+	var parseHung bool
+	var stderrHung bool
+	defer func() {
+		if !parseHung {
+			_ = stdoutR.Close()
+		}
+		if !stderrHung {
+			_ = stderrR.Close()
+		}
+	}()
+
 	if live != nil {
 		live.dispatched()
 	}
+	tracker := newProcessTracker(cmd, proc.Identity{}, false, gate)
+	defer tracker.StopPolling()
+
+	var joinCancel func()
+
+	boundedWait := func(initialGrace time.Duration, escalate func() error) (error, bool) {
+		waitDone := tracker.StartWait()
+		finalGrace := cmd.WaitDelay + 2*time.Second
+		if finalGrace < 3*time.Second {
+			finalGrace = 3 * time.Second
+		}
+		if initialGrace > 0 {
+			timer := time.NewTimer(initialGrace)
+			select {
+			case err := <-waitDone:
+				timer.Stop()
+				return err, false
+			case <-timer.C:
+				if escalate != nil {
+					_ = escalate()
+				}
+			}
+		}
+		finalTimer := time.NewTimer(finalGrace)
+		defer finalTimer.Stop()
+		select {
+		case err := <-waitDone:
+			return err, false
+		case <-finalTimer.C:
+			return nil, true
+		}
+	}
+
+	// finalize runs on every post-cmd.Start exit path to stop polling, converge
+	// the verified process tree, and prove both stdout and stderr reached real
+	// EOF. Each evidence check is collected independently and joined so a normal
+	// tracked FailureProcessUncertain can never swallow untracked open-pipe or
+	// hung-reader evidence.
+	finalize := func(waitTimedOut bool, waitTimeoutMsg string) error {
+		if joinCancel != nil {
+			joinCancel()
+		}
+		tracker.StopPolling()
+		var errs []error
+		if err := tracker.Converge(); err != nil {
+			errs = append(errs, err)
+		}
+		if waitTimedOut || parseHung {
+			if waitTimeoutMsg == "" {
+				waitTimeoutMsg = "native CLI process did not settle within bounded shutdown window"
+			}
+			errs = append(errs, contract.NewUntrackedProcessFailure("%s", waitTimeoutMsg))
+		}
+		if !parseHung && !trackedStdout.eofSeen.Load() {
+			if state := probePipeEOF(stdoutR, 50*time.Millisecond); state != pipeEOFClosed {
+				errs = append(errs, contract.NewUntrackedProcessFailure("native CLI stdout remained open after process cleanup; an escaped child may still be running"))
+			}
+		}
+		stderrClosed := false
+		select {
+		case <-stderrDone:
+			stderrClosed = trackedStderr.eofSeen.Load()
+		case <-time.After(50 * time.Millisecond):
+			unblockPipeRead(stderrR)
+			select {
+			case <-stderrDone:
+				stderrClosed = trackedStderr.eofSeen.Load()
+				if !stderrClosed && probePipeEOF(stderrR, 50*time.Millisecond) == pipeEOFClosed {
+					stderrClosed = true
+				}
+			case <-time.After(500 * time.Millisecond):
+				stderrHung = true
+			}
+		}
+		if stderrHung || !stderrClosed {
+			errs = append(errs, contract.NewUntrackedProcessFailure("native CLI stderr remained open after process cleanup; an escaped child may still be running"))
+		}
+		return errors.Join(errs...)
+	}
+
 	var finishStdin func() error
 	if hooks.OnStart != nil {
 		finishStdin, err = hooks.OnStart(stdin)
 		if err != nil {
-			terminateProcess(cmd)
-			_ = cmd.Wait()
+			_ = tracker.TerminateNow()
+			_, waitTimedOut := boundedWait(0, nil)
+			groupErr := finalize(waitTimedOut, "native CLI process did not exit after startup failure")
+			if groupErr != nil {
+				return errors.Join(groupErr, err)
+			}
 			return err
 		}
 		if finishStdin != nil {
@@ -145,32 +761,55 @@ func RunProcess(ctx context.Context, cmd *exec.Cmd, gate *Bridge, live *Liveness
 			}()
 		}
 	}
-	joinCancel := watchCancel(ctx, func() { terminateProcess(cmd) })
+	joinCancel = watchCancel(ctx, func() { _ = tracker.TerminateNow() })
 	defer joinCancel()
 	identity, owned, err := inspectOwnership(cmd.Process.Pid, cmd.Path)
 	if err != nil {
-		terminateProcess(cmd)
-		_ = cmd.Wait()
-		joinCancel()
-		if groupErr := convergeProcessGroup(cmd, proc.Identity{}, false); groupErr != nil {
+		_ = tracker.TerminateNow()
+		_, waitTimedOut := boundedWait(0, nil)
+		groupErr := finalize(waitTimedOut, "native CLI process did not exit after ownership check failure")
+		if groupErr != nil {
 			return errors.Join(groupErr, err)
 		}
-		return errors.Join(contract.NewFailure(contract.FailureProcessUncertain, "native CLI process ownership could not be recorded"), err)
+		return errors.Join(contract.NewUntrackedProcessFailure("native CLI process ownership could not be recorded"), err)
 	}
+	tracker.setIdentity(identity, owned)
 	if owned {
 		if err := gate.emit("native_process", map[string]any{"pid": identity.PID, "pgid": identity.PGID, "start": identity.Start, "executable": identity.Executable}); err != nil {
-			terminateProcess(cmd)
-			_ = cmd.Wait()
-			joinCancel()
-			if groupErr := convergeProcessGroup(cmd, identity, true); groupErr != nil {
+			_ = tracker.TerminateNow()
+			_, waitTimedOut := boundedWait(0, nil)
+			groupErr := finalize(waitTimedOut, "native CLI process did not exit after ownership observation failure")
+			if groupErr != nil {
 				return errors.Join(groupErr, err)
 			}
 			return err
 		}
+		tracker.StartPolling(descendantPollInterval)
 	}
+
+	terminalCh := make(chan struct{})
+	var terminalSeen atomic.Bool
+	var terminalOnce sync.Once
+	if gate != nil {
+		gate.setTerminalHook(func() {
+			terminalSeen.Store(true)
+			terminalOnce.Do(func() { close(terminalCh) })
+		})
+		defer gate.setTerminalHook(nil)
+	}
+
 	var streamErr error
+	var postTerminalTimedOut bool
 	if hooks.ParseStdout != nil {
-		streamErr = hooks.ParseStdout(stdout)
+		parseDone := make(chan error, 1)
+		go func() {
+			parseDone <- hooks.ParseStdout(trackedStdout)
+		}()
+		streamErr, postTerminalTimedOut, parseHung = waitForParse(ctx, parseDone, terminalCh, stdoutR, stdin, func() {
+			// Refresh descendants asynchronously in memory only so terminal-frame
+			// handling never blocks postTimer or waits on persistence mutexes.
+			go func() { _ = tracker.snapshotInMemory() }()
+		})
 	}
 	if finishStdin != nil {
 		finish := finishStdin
@@ -179,12 +818,43 @@ func RunProcess(ctx context.Context, cmd *exec.Cmd, gate *Bridge, live *Liveness
 			streamErr = controlErr
 		}
 	}
-	if streamErr != nil {
-		terminateProcess(cmd)
+	if streamErr != nil || parseHung {
+		_ = tracker.TerminateNow()
 	}
-	waitErr := cmd.Wait()
-	joinCancel()
-	groupErr := convergeProcessGroup(cmd, identity, owned)
+
+	// Single-owner cmd.Wait() with bounded escalation across every exit path:
+	// terminal-seen (even if stdout closed early), cancellation, parse error,
+	// or normal EOF.
+	var waitErr error
+	var waitTimedOut bool
+	switch {
+	case (terminalSeen.Load() || postTerminalTimedOut) && streamErr == nil && !parseHung && ctx.Err() == nil:
+		waitErr, waitTimedOut = boundedWait(postTerminalExitGrace, func() error {
+			return tracker.TerminateGraceful(processGroupGrace)
+		})
+	case ctx.Err() != nil || streamErr != nil || parseHung:
+		waitGrace := cmd.WaitDelay + time.Second
+		if waitGrace < 2*time.Second {
+			waitGrace = 2 * time.Second
+		}
+		waitErr, waitTimedOut = boundedWait(waitGrace, tracker.TerminateNow)
+	default:
+		waitDone := tracker.StartWait()
+		select {
+		case waitErr = <-waitDone:
+		case <-ctx.Done():
+			_ = tracker.TerminateNow()
+			finalTimer := time.NewTimer(cmd.WaitDelay + 2*time.Second)
+			select {
+			case waitErr = <-waitDone:
+				finalTimer.Stop()
+			case <-finalTimer.C:
+				waitTimedOut = true
+			}
+		}
+	}
+
+	groupErr := finalize(waitTimedOut, "")
 	if hooks.WrapError != nil {
 		streamErr = hooks.WrapError(streamErr, stderr.String())
 	}
@@ -237,41 +907,46 @@ func confirmedStreamFailure(err error) bool {
 	return errors.As(err, &failure) && failure.IsConfirmed()
 }
 
-// convergeProcessGroup proves that no member of the group started by this
-// invocation survives. A leader exiting normally proves nothing: a child can
-// keep the group after closing the output pipes.
+// convergeProcessGroup proves that no member of the group or descendant tree
+// started by this invocation survives. A leader exiting normally proves
+// nothing: a child can keep the group or a detached PTY group alive after
+// closing the output pipes.
 func convergeProcessGroup(cmd *exec.Cmd, identity proc.Identity, recorded bool) error {
-	pid := cmd.Process.Pid
-	pgid := pid
-	if recorded {
-		if identity.PGID <= 0 || identity.PGID != pid {
-			return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process group ownership cannot be verified")
-		}
-		pgid = identity.PGID
-	}
-	members, err := proc.GroupMembers(pgid)
-	if err != nil {
-		return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process group state could not be verified")
-	}
-	if len(members) == 0 {
+	opts := proc.TreeOptions{RootReaped: cmd != nil && cmd.ProcessState != nil}
+	return convergeProcessTreeWithOptions(cmd, identity, recorded, nil, opts)
+}
+
+func convergeProcessTreeWithOptions(cmd *exec.Cmd, identity proc.Identity, recorded bool, tracked []proc.Identity, opts proc.TreeOptions) error {
+	if cmd == nil || cmd.Process == nil {
 		return nil
 	}
+	pid := cmd.Process.Pid
+	root := proc.Identity{PID: pid, PGID: pid}
 	if recorded {
-		// A live pid with a different start time is no longer this attempt;
-		// never signal whatever group now happens to use that number.
-		if current, err := proc.Inspect(pid); err != nil && !errors.Is(err, proc.ErrNotRunning) {
-			return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process identity could not be verified")
-		} else if err == nil && current.Start != identity.Start {
-			return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process identity changed before its group could be verified")
+		if identity.PGID <= 0 || identity.PGID != pid {
+			return contract.NewUntrackedProcessFailure("native CLI process group ownership cannot be verified")
 		}
+		root = identity
 	}
-	terminateProcess(cmd)
-	if !recorded {
-		// Setpgid makes the started pid the group id even after the leader exits.
-		identity = proc.Identity{PID: pid, PGID: pgid}
+	alive, err := proc.TreeAliveWithOptions(root, tracked, opts)
+	if err != nil {
+		if errors.Is(err, proc.ErrIdentityMismatch) {
+			return contract.NewUntrackedProcessFailure("native CLI process identity changed before its group could be verified")
+		}
+		if errors.Is(err, proc.ErrOwnershipUnverified) {
+			return contract.NewUntrackedProcessFailure("native CLI process group ownership cannot be verified")
+		}
+		return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process group state could not be verified")
 	}
-	_ = proc.Terminate(identity, processGroupGrace)
-	if alive, err := proc.GroupAlive(pgid); err != nil || alive {
+	if !alive {
+		return nil
+	}
+	termErr := proc.TerminateTreeWithOptions(root, tracked, processGroupGrace, opts)
+	alive, err = proc.TreeAliveWithOptions(root, tracked, opts)
+	if errors.Is(termErr, proc.ErrIdentityMismatch) || errors.Is(termErr, proc.ErrOwnershipUnverified) || errors.Is(err, proc.ErrIdentityMismatch) || errors.Is(err, proc.ErrOwnershipUnverified) {
+		return contract.NewUntrackedProcessFailure("native CLI process group ownership could not be verified during cleanup")
+	}
+	if termErr != nil || err != nil || alive {
 		return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process group cleanup could not be verified")
 	}
 	return nil

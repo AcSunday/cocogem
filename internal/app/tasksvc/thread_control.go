@@ -285,8 +285,23 @@ func (s *Service) RestoreThread(ctx context.Context, id, ifMatch string) (domcon
 	return restored, err
 }
 
-// PermanentDeleteThread deletes a trashed thread under CAS and returns disk/git cleanup targets.
-func (s *Service) PermanentDeleteThread(ctx context.Context, id, ifMatch string) (ExecutionCleanup, error) {
+// PermanentDeleteThread deletes a trashed thread under CAS after confirming
+// no owned process remains alive, returning disk/git cleanup targets.
+func (s *Service) PermanentDeleteThread(ctx context.Context, id, ifMatch string, ownedProcessAlive func(context.Context, string) (bool, error)) (ExecutionCleanup, error) {
+	expectedFP := ""
+	if ownedProcessAlive != nil {
+		if err := s.store.Read(ctx, func(tx *store.Tx) error {
+			var err error
+			expectedFP, err = threadExecutionFingerprint(tx, id)
+			return err
+		}); err != nil {
+			return ExecutionCleanup{}, err
+		}
+		live, err := ownedProcessAlive(ctx, id)
+		if err != nil || live {
+			return ExecutionCleanup{}, errorf("conflict", "会话关联的进程仍在运行或状态未核实，暂时不能删除")
+		}
+	}
 	var out ExecutionCleanup
 	out.ThreadID = id
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
@@ -299,6 +314,15 @@ func (s *Service) PermanentDeleteThread(ctx context.Context, id, ifMatch string)
 		}
 		if err := checkIfMatch(ifMatch, thread.Revision); err != nil {
 			return err
+		}
+		if ownedProcessAlive != nil {
+			actualFP, err := threadExecutionFingerprint(tx, id)
+			if err != nil {
+				return err
+			}
+			if actualFP != expectedFP {
+				return errorf("conflict", "会话关联的执行记录已变化，请重试删除")
+			}
 		}
 		var captureErr error
 		out.Candidates, out.IOScopes, out.Roots, captureErr = captureThreadCleanup(tx, thread)
@@ -324,10 +348,23 @@ func (s *Service) PurgeExpiredThreads(ctx context.Context, ownedProcessAlive fun
 	}
 	cutoff := time.Now().UTC()
 	var expired []domconv.Thread
+	expectedFPs := map[string]string{}
 	if err := s.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		expired, err = tx.ExpiredThreads(domid.Now())
-		return err
+		if err != nil {
+			return err
+		}
+		if ownedProcessAlive != nil {
+			for _, thread := range expired {
+				fp, fpErr := threadExecutionFingerprint(tx, thread.ID)
+				if fpErr != nil {
+					return fpErr
+				}
+				expectedFPs[thread.ID] = fp
+			}
+		}
+		return nil
 	}); err != nil {
 		return nil, err
 	}
@@ -371,6 +408,15 @@ func (s *Service) PurgeExpiredThreads(ctx context.Context, ownedProcessAlive fun
 			purgeAt, err := time.Parse(time.RFC3339Nano, thread.PurgeAt)
 			if err != nil || purgeAt.After(cutoff) {
 				continue
+			}
+			if ownedProcessAlive != nil {
+				actualFP, fpErr := threadExecutionFingerprint(tx, thread.ID)
+				if fpErr != nil {
+					return fpErr
+				}
+				if actualFP != expectedFPs[thread.ID] {
+					continue
+				}
 			}
 			execs, ioScopes, roots, err := captureThreadCleanup(tx, thread)
 			if err != nil {

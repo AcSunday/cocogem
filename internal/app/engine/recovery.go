@@ -173,16 +173,34 @@ func (e *Engine) recoverRun(ctx context.Context, id string) error {
 		e.release(ctx, id)
 		return nil
 	}
+	stepStatusByID := make(map[string]string, len(steps))
+	for _, step := range steps {
+		stepStatusByID[step.ID] = step.Status
+	}
 	verdicts := map[string]attemptVerdict{}
 	uncertain := ""
 	for _, attempt := range attempts {
-		if attempt.Status != "running" {
+		attemptUncertain := isAttemptProcessUncertain(attempt)
+		if attempt.Status != "running" && !attemptUncertain {
 			continue
 		}
+		if attempt.Status == "running" {
+			verdict := e.reconcileAttempt(attempt)
+			verdicts[attempt.ID] = verdict
+			if verdict.uncertain {
+				uncertain = verdict.reason
+			}
+			continue
+		}
+		// An already-settled uncertain attempt (e.g. crash between step
+		// settlement and run settlement) must still be reconciled so any live
+		// owned process or escaped descendant is stopped, and non-failed steps
+		// are never auto-requeued without manual confirmation.
 		verdict := e.reconcileAttempt(attempt)
-		verdicts[attempt.ID] = verdict
 		if verdict.uncertain {
 			uncertain = verdict.reason
+		} else if stepStatusByID[attempt.StepID] != "failed" && uncertain == "" {
+			uncertain = "attempt previously ended with unverified process state; manual confirmation is required"
 		}
 	}
 	blockedReason := ""
@@ -240,16 +258,19 @@ func (e *Engine) recoverRun(ctx context.Context, id string) error {
 				}
 			}
 		}
-		if blockedReason != "" {
-			return r.block(blockedReason)
-		}
-		unfinished, settled, err := r.settle()
+		// Settle already-terminal failed/canceled runs before applying a
+		// checkpoint block, and never turn a run containing a confirmed failed
+		// step into "interrupted" (which would lock out both Resume and RetryStep).
+		unfinished, settled, err := r.settle(blockedReason != "")
 		if err != nil {
 			return err
 		}
 		if settled {
 			settledRun = *r.run
 			return nil
+		}
+		if blockedReason != "" {
+			return r.block(blockedReason)
 		}
 		if !unfinished {
 			if err := r.succeed(); err != nil {

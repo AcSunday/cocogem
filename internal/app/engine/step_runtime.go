@@ -670,6 +670,32 @@ func (x *stepRuntime) observeEvent(kind string, data map[string]any) error {
 			x.attempt = current
 			return tx.AppendEvent(x.run.ID, x.step.ID, x.agent.ID, "usage_updated", data)
 		})
+	case "native_process_descendants":
+		saveCtx, stop := context.WithTimeout(context.WithoutCancel(x.ctx), 2*time.Second)
+		defer stop()
+		return x.engine.Store.Write(saveCtx, func(tx *store.Tx) error {
+			current, err := tx.Attempt(x.attempt.ID)
+			if err != nil {
+				return err
+			}
+			if current.Process == nil {
+				return nil
+			}
+			incoming := parseProcessDescendants(data["descendants"])
+			if len(incoming) == 0 {
+				return nil
+			}
+			merged, truncated := mergeProcessDescendants(current.Process.Descendants, incoming)
+			current.Process.Descendants = merged
+			if truncated {
+				current.Process.DescendantsTruncated = true
+			}
+			if err := tx.SaveAttempt(current); err != nil {
+				return err
+			}
+			x.attempt = current
+			return nil
+		})
 	case "native_adapter", "native_session", "native_process", "tool_started", "tool_finished":
 		if kind == "tool_started" {
 			if x.thinking != nil {
@@ -745,4 +771,70 @@ func joinNonEmpty(dir, child string) string {
 		return ""
 	}
 	return filepath.Join(dir, child)
+}
+
+func parseProcessDescendants(raw any) []domexec.ProcessDescendant {
+	var out []domexec.ProcessDescendant
+	appendItem := func(item map[string]any) {
+		pid := intValue(item["pid"])
+		start := stringValue(item["start"])
+		if pid <= 1 || start == "" {
+			return
+		}
+		out = append(out, domexec.ProcessDescendant{
+			PID:   pid,
+			PPID:  intValue(item["ppid"]),
+			PGID:  intValue(item["pgid"]),
+			Start: start,
+		})
+	}
+	switch items := raw.(type) {
+	case []map[string]any:
+		for _, item := range items {
+			appendItem(item)
+		}
+	case []any:
+		for _, entry := range items {
+			if item, ok := entry.(map[string]any); ok {
+				appendItem(item)
+			}
+		}
+	}
+	return out
+}
+
+const maxPersistedProcessDescendants = 256
+
+func mergeProcessDescendants(existing, incoming []domexec.ProcessDescendant) ([]domexec.ProcessDescendant, bool) {
+	type key struct {
+		pid   int
+		start string
+	}
+	seen := make(map[key]bool, len(existing)+len(incoming))
+	out := make([]domexec.ProcessDescendant, 0, min(len(existing)+len(incoming), maxPersistedProcessDescendants))
+	truncated := false
+	add := func(d domexec.ProcessDescendant) {
+		if d.PID <= 1 || d.Start == "" {
+			return
+		}
+		k := key{pid: d.PID, start: d.Start}
+		if seen[k] {
+			return
+		}
+		seen[k] = true
+		if len(out) >= maxPersistedProcessDescendants {
+			truncated = true
+			return
+		}
+		out = append(out, d)
+	}
+	// Prioritize live incoming descendants over older historical records so
+	// active escaped children are never evicted by dead processes.
+	for _, d := range incoming {
+		add(d)
+	}
+	for _, d := range existing {
+		add(d)
+	}
+	return out, truncated
 }

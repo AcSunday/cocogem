@@ -10,9 +10,11 @@ import (
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 )
 
 // streamPiRPC drives Pi's bidirectional RPC mode: one persona prompt on stdin,
@@ -22,65 +24,26 @@ import (
 // extension's approval round-trip; RPC mode keeps the process alive and the
 // extension gate blocks each tool call until the host answers.
 func streamPiRPC(ctx context.Context, cmd *exec.Cmd, gate *bridge.Bridge, live *bridge.Liveness, prompt string) error {
-	if err := bridge.ConfigureProcess(cmd); err != nil {
-		return err
-	}
-	cmd.Stderr = bridge.NewBoundedBuffer(8192, true)
-	// The input pipe must exist before the process starts; a StdinPipe created
-	// afterwards always fails.
+	// The input pipe must exist before the process starts; clear any prior Stdin.
 	cmd.Stdin = nil
-	input, err := newPiRPCStdin(cmd, prompt)
-	if err != nil {
-		return err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		input.close()
-		return contract.NewFailure(contract.FailureProcess, "open native CLI output")
-	}
-	if err := cmd.Start(); err != nil {
-		input.close()
-		return contract.NewFailure(contract.FailureProcess, "start native CLI: executable unavailable")
-	}
-	if live != nil {
-		live.Dispatched()
-	}
-	identity, owned, err := bridge.InspectOwnership(cmd.Process.Pid, cmd.Path)
-	if err != nil {
-		bridge.TerminateProcess(cmd)
-		_ = cmd.Wait()
-		return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process ownership could not be recorded")
-	}
-	if owned {
-		if err := gate.Emit("native_process", map[string]any{"pid": identity.PID, "pgid": identity.PGID, "start": identity.Start, "executable": identity.Executable}); err != nil {
-			bridge.TerminateProcess(cmd)
-			_ = cmd.Wait()
-			_ = bridge.ConvergeProcessGroup(cmd, identity, true)
-			return err
-		}
-	}
-	joinCancel := bridge.WatchCancel(ctx, func() { bridge.TerminateProcess(cmd) })
-	defer input.close()
-	if err := input.begin(); err != nil {
-		bridge.TerminateProcess(cmd)
-		input.close()
-		_ = cmd.Wait()
-		_ = bridge.ConvergeProcessGroup(cmd, identity, owned)
-		return err
-	}
-	streamErr := parsePiRPC(stdout, gate, live, input)
-	// Pi keeps its RPC stdin open for further commands and will not exit on
-	// EOF-less stdin. A confirmed terminal (agent_settled) or any failure ends
-	// this private session, so stdin is closed explicitly before Wait; a
-	// cancellation is joined the same way.
-	input.close()
-	if streamErr != nil {
-		bridge.TerminateProcess(cmd)
-	}
-	waitErr := cmd.Wait()
-	joinCancel()
-	groupErr := bridge.ConvergeProcessGroup(cmd, identity, owned)
-	return bridge.StreamFailure(ctx.Err(), groupErr, streamErr, waitErr)
+	var input *piRPCStdin
+	return bridge.RunProcess(ctx, cmd, gate, live, bridge.ProcessHooks{
+		NeedsStdin: true,
+		OnStart: func(stdin io.WriteCloser) (func() error, error) {
+			input = &piRPCStdin{stdin: stdin, prompt: prompt}
+			if err := input.begin(); err != nil {
+				input.close()
+				return nil, err
+			}
+			return func() error {
+				input.close()
+				return nil
+			}, nil
+		},
+		ParseStdout: func(stdout io.Reader) error {
+			return parsePiRPC(stdout, gate, live, input)
+		},
+	})
 }
 
 // piRPCStdin owns Pi's stdin. The session identity is requested first and the
@@ -92,14 +55,6 @@ type piRPCStdin struct {
 	prompt  string
 	sent    bool
 	failure error
-}
-
-func newPiRPCStdin(cmd *exec.Cmd, prompt string) (*piRPCStdin, error) {
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, contract.NewFailure(contract.FailureProcess, "open native CLI input")
-	}
-	return &piRPCStdin{stdin: stdin, prompt: prompt}, nil
 }
 
 func (p *piRPCStdin) write(value map[string]any) error {
@@ -137,6 +92,9 @@ func (p *piRPCStdin) sendPrompt() error {
 }
 
 func (p *piRPCStdin) close() {
+	if f, ok := p.stdin.(*os.File); ok {
+		_ = f.SetWriteDeadline(time.Now())
+	}
 	_ = p.stdin.Close()
 }
 
@@ -436,6 +394,7 @@ func parsePiRPC(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness, in
 				return err
 			}
 			finished = true
+			gate.MarkTerminal()
 			// agent_settled is terminal. Pi keeps its stdin open for extension
 			// UI answers, so the stream would otherwise block forever; closing
 			// stdin after this return is Pi's orderly shutdown.
@@ -462,10 +421,14 @@ func parsePiRPC(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness, in
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		if errors.Is(err, bufio.ErrTooLong) {
+		if finished && errors.Is(err, os.ErrDeadlineExceeded) {
+			// RunProcess bounded the post-terminal wait; agent_settled was
+			// already validated above.
+		} else if errors.Is(err, bufio.ErrTooLong) {
 			return contract.NewFailure(contract.FailureProtocol, "native CLI output frame exceeds the 16 MiB frame limit")
+		} else {
+			return contract.NewFailure(contract.FailureProtocol, "native CLI output could not be read")
 		}
-		return contract.NewFailure(contract.FailureProtocol, "native CLI output could not be read")
 	}
 	if !finished {
 		if reported != nil {

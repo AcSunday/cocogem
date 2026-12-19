@@ -325,10 +325,14 @@ func (p *claudeParser) parse(reader io.Reader) error {
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		if errors.Is(err, bufio.ErrTooLong) {
+		if p.finished && errors.Is(err, os.ErrDeadlineExceeded) {
+			// RunProcess bounded the post-terminal EOF wait; the terminal
+			// result was already validated above.
+		} else if errors.Is(err, bufio.ErrTooLong) {
 			return contract.NewFailure(contract.FailureProtocol, "native CLI output frame exceeds the 16 MiB frame limit")
+		} else {
+			return contract.NewFailure(contract.FailureProtocol, "native CLI output could not be read")
 		}
-		return contract.NewFailure(contract.FailureProtocol, "native CLI output could not be read")
 	}
 	if p.control != nil {
 		if err := p.control.failure(); err != nil {
@@ -669,6 +673,7 @@ func (p *claudeParser) handleResult(event claudeEvent, errorCode, errorMessage s
 		}
 	}
 	p.finished = true
+	p.gate.MarkTerminal()
 	return nil
 }
 

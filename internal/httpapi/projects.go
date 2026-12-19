@@ -106,7 +106,11 @@ func (s *Server) deleteProjectTasks(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, err)
 		return
 	}
-	value, err := s.tasks.PermanentDeleteTasks(r.Context(), in.TaskIDs)
+	var checkAlive func(context.Context, string) (bool, error)
+	if s.engine != nil {
+		checkAlive = s.engine.OwnedProcessAlive
+	}
+	value, err := s.tasks.PermanentDeleteTasks(r.Context(), in.TaskIDs, checkAlive)
 	if err == nil && s.engine != nil {
 		// A permanently deleted task must not leave a candidate directory or an
 		// exchange area behind, even though its rows are already gone.

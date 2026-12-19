@@ -41,6 +41,11 @@ type Failure struct {
 	// confirmed marks a failure read from explicit protocol error fields rather
 	// than inferred from stdio that a cancellation may have truncated.
 	confirmed bool
+	// UntrackedProcess marks a FailureProcessUncertain that cannot be ruled out
+	// solely by re-checking the recorded root/descendant ProcessRef (for example
+	// when an untracked escaped child keeps stdout/stderr open after root exit,
+	// or root ownership could not be recorded).
+	UntrackedProcess bool
 }
 
 func (f *Failure) Error() string { return string(f.Kind) + ": " + f.Reason }
@@ -61,6 +66,39 @@ func FailureKindOf(err error) FailureKind {
 // NewFailure constructs an unconfirmed structured adapter failure.
 func NewFailure(kind FailureKind, format string, args ...any) error {
 	return &Failure{Kind: kind, Reason: fmt.Sprintf(format, args...)}
+}
+
+// NewUntrackedProcessFailure constructs a FailureProcessUncertain whose liveness
+// cannot be excluded from the persisted ProcessRef alone.
+func NewUntrackedProcessFailure(format string, args ...any) error {
+	return &Failure{Kind: FailureProcessUncertain, Reason: fmt.Sprintf(format, args...), UntrackedProcess: true}
+}
+
+// HasUntrackedProcessUncertainty reports whether err wraps any
+// FailureProcessUncertain carrying untracked-process evidence.
+func HasUntrackedProcessUncertainty(err error) bool {
+	if err == nil {
+		return false
+	}
+	var walk func(error) bool
+	walk = func(current error) bool {
+		if current == nil {
+			return false
+		}
+		if failure, ok := current.(*Failure); ok {
+			return failure.Kind == FailureProcessUncertain && failure.UntrackedProcess
+		}
+		if joined, ok := current.(interface{ Unwrap() []error }); ok {
+			for _, inner := range joined.Unwrap() {
+				if walk(inner) {
+					return true
+				}
+			}
+			return false
+		}
+		return walk(errors.Unwrap(current))
+	}
+	return walk(err)
 }
 
 // ToolFree reports whether err proves that the native CLI ended its turn on a

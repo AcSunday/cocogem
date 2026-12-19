@@ -6,15 +6,20 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"github.com/AcSunday/cocogem/internal/proc"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
 
@@ -735,3 +740,130 @@ func TestCodexAppServerAuthorizesEveryFileChangeTargetAndRelativeCWD(t *testing.
 type bufferWriteCloser struct{ bytes.Buffer }
 
 func (b *bufferWriteCloser) Close() error { return nil }
+
+func TestStreamCodexAppServerFailedTerminalWithOpenStdioSettlesPromptly(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("unix process test")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 unavailable")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+
+	// Persistent app-server that emits turn/completed with status=failed and
+	// then keeps stdout/stderr/stdin open forever while ignoring SIGTERM.
+	py := `import json, signal, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+for line in sys.stdin:
+    msg = json.loads(line)
+    mid = msg.get("id")
+    method = msg.get("method")
+    if method == "initialize":
+        sys.stdout.write(json.dumps({"jsonrpc":"2.0","id":mid,"result":{}}) + "\n")
+        sys.stdout.flush()
+    elif method == "thread/start":
+        sys.stdout.write(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"thread":{"id":"12345678-1234-4234-8234-123456789abc"}}}) + "\n")
+        sys.stdout.flush()
+    elif method == "turn/start":
+        sys.stdout.write(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"turn":{"id":"t1"}}}) + "\n")
+        sys.stdout.write(json.dumps({"jsonrpc":"2.0","method":"turn/completed","params":{"turn":{"id":"t1","status":"failed","error":{"message":"invalid api key"}}}}) + "\n")
+        sys.stdout.flush()
+        time.sleep(30)
+        break
+`
+	gate := newTestGate(t, nil, func(string, map[string]any) error { return nil })
+	live := bridge.NewLiveness(ctx, cancel, func(string, map[string]any) error { return nil }, 0, 0, "warn")
+	cmd := exec.Command("python3", "-c", py)
+	started := time.Now()
+	err := (Driver{}).streamCodexAppServer(ctx, cmd, gate, live, "hello", nil, "", nil, nil, nil)
+	if elapsed := time.Since(started); elapsed > 6*time.Second {
+		t.Fatalf("Codex app-server hung after failed turn/completed with open stdio: %s", elapsed)
+	}
+	if kind := contract.FailureKindOf(err); kind != contract.FailureAuthentication {
+		t.Fatalf("failed turn/completed err = %v (kind=%q), want FailureAuthentication", err, kind)
+	}
+	if cmd.Process != nil {
+		if alive, gErr := proc.GroupAlive(cmd.Process.Pid); gErr != nil || alive {
+			t.Fatalf("Codex app-server group survived failed turn cleanup: alive=%v err=%v", alive, gErr)
+		}
+	}
+}
+
+func TestStreamCodexAppServerEscapedSetsidChildHoldingStdout(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("unix process test")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 unavailable")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+
+	pidFile := filepath.Join(t.TempDir(), "codex-escaped.pid")
+	t.Cleanup(func() {
+		raw, err := os.ReadFile(pidFile)
+		if err != nil {
+			return
+		}
+		parts := strings.SplitN(strings.TrimSpace(string(raw)), "\n", 2)
+		if len(parts) == 2 {
+			if pid, convErr := strconv.Atoi(parts[0]); convErr == nil && pid > 1 {
+				if cur, inspErr := proc.Inspect(pid); inspErr == nil && cur.Start == parts[1] {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+				}
+			}
+		}
+	})
+
+	py := `import json, os, subprocess, sys, time
+pid_file = sys.argv[1]
+for line in sys.stdin:
+    msg = json.loads(line)
+    mid = msg.get("id")
+    method = msg.get("method")
+    if method == "initialize":
+        sys.stdout.write(json.dumps({"jsonrpc":"2.0","id":mid,"result":{}}) + "\n")
+        sys.stdout.flush()
+    elif method == "thread/start":
+        sys.stdout.write(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"thread":{"id":"12345678-1234-4234-8234-123456789abc"}}}) + "\n")
+        sys.stdout.flush()
+    elif method == "turn/start":
+        subprocess.Popen(
+            ["python3", "-c", "import os, signal, subprocess, sys, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\np = os.getpid()\nstart = ' '.join(subprocess.check_output(['ps','-p',str(p),'-o','lstart='], env=dict(os.environ, LC_ALL='C')).decode().split())\nwith open(sys.argv[1]+'.tmp','w') as f: f.write(f'{p}\\n{start}\\n')\nos.replace(sys.argv[1]+'.tmp', sys.argv[1])\ntime.sleep(30)", pid_file],
+            stdin=subprocess.DEVNULL,
+            stdout=None,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        deadline = time.time() + 5
+        while not os.path.exists(pid_file) and time.time() < deadline:
+            time.sleep(0.01)
+        sys.stdout.write(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"turn":{"id":"t1"}}}) + "\n")
+        sys.stdout.write(json.dumps({"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"itemId":"m1","delta":"done"}}) + "\n")
+        sys.stdout.write(json.dumps({"jsonrpc":"2.0","method":"turn/completed","params":{"turn":{"id":"t1","status":"completed"}}}) + "\n")
+        sys.stdout.flush()
+        os._exit(0)
+`
+	gate := newTestGate(t, nil, func(string, map[string]any) error { return nil })
+	live := bridge.NewLiveness(ctx, cancel, func(string, map[string]any) error { return nil }, 0, 0, "warn")
+	cmd := exec.Command("python3", "-c", py, pidFile)
+	started := time.Now()
+	err := (Driver{}).streamCodexAppServer(ctx, cmd, gate, live, "hello", nil, "", nil, nil, nil)
+	if elapsed := time.Since(started); elapsed > 8*time.Second {
+		t.Fatalf("Codex app-server hung with escaped setsid child: %s", elapsed)
+	}
+	raw, readErr := os.ReadFile(pidFile)
+	if readErr != nil {
+		t.Fatalf("escaped child pid file missing: %v", readErr)
+	}
+	parts := strings.SplitN(strings.TrimSpace(string(raw)), "\n", 2)
+	childPID, _ := strconv.Atoi(parts[0])
+	if cur, inspErr := proc.Inspect(childPID); inspErr == nil && cur.Start == parts[1] {
+		if contract.FailureKindOf(err) != contract.FailureProcessUncertain || !contract.HasUntrackedProcessUncertainty(err) {
+			t.Fatalf("surviving escaped Codex app-server child did not report UntrackedProcess FailureProcessUncertain: %v", err)
+		}
+	} else if err != nil {
+		t.Fatalf("Codex app-server failed despite reaped escaped child: %v", err)
+	}
+}

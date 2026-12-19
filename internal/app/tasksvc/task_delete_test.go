@@ -1,6 +1,7 @@
 package tasksvc
 
 import (
+	"context"
 	"errors"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
@@ -80,7 +81,7 @@ func TestPermanentDeleteTasksRemovesOwnedTreeAndConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	deletion, err := service.PermanentDeleteTasks(t.Context(), []string{root.Task.ID})
+	deletion, err := service.PermanentDeleteTasks(t.Context(), []string{root.Task.ID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,7 @@ func TestPermanentDeleteTasksRefusesActiveRunAndUnresolvedEffect(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.PermanentDeleteTasks(t.Context(), []string{created.Task.ID}); !IsCode(err, "conflict") {
+	if _, err := service.PermanentDeleteTasks(t.Context(), []string{created.Task.ID}, nil); !IsCode(err, "conflict") {
 		t.Fatalf("active run deletion error = %v", err)
 	}
 	if _, err := service.Task(t.Context(), created.Task.ID); err != nil {
@@ -169,7 +170,7 @@ func TestPermanentDeleteTasksRefusesActiveRunAndUnresolvedEffect(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.PermanentDeleteTasks(t.Context(), []string{second.Task.ID}); !IsCode(err, "conflict") {
+	if _, err := service.PermanentDeleteTasks(t.Context(), []string{second.Task.ID}, nil); !IsCode(err, "conflict") {
 		t.Fatalf("unresolved effect deletion error = %v", err)
 	}
 }
@@ -198,13 +199,126 @@ func TestPermanentDeleteTasksRefusesValidDependencyFromOutside(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.PermanentDeleteTasks(t.Context(), []string{producer.Task.ID}); !IsCode(err, "conflict") {
+	if _, err := service.PermanentDeleteTasks(t.Context(), []string{producer.Task.ID}, nil); !IsCode(err, "conflict") {
 		t.Fatalf("dependency deletion error = %v", err)
 	}
 	if _, err := service.Task(t.Context(), producer.Task.ID); err != nil {
 		t.Fatalf("producer was removed despite dependency: %v", err)
 	}
-	if _, err := service.PermanentDeleteTasks(t.Context(), []string{producer.Task.ID, consumer.Task.ID}); err != nil {
+	if _, err := service.PermanentDeleteTasks(t.Context(), []string{producer.Task.ID, consumer.Task.ID}, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPermanentDeleteTasksAndThreadRefuseLiveOwnedProcess(t *testing.T) {
+	db, service, th := setup(t)
+	created := create(t, service, th)
+	liveCheck := func(_ context.Context, threadID string) (bool, error) {
+		return threadID == th.ID, nil
+	}
+	if _, err := service.PermanentDeleteTasks(t.Context(), []string{created.Task.ID}, liveCheck); !IsCode(err, "conflict") {
+		t.Fatalf("task permanent delete with live owned process = %v, want conflict", err)
+	}
+	if _, err := service.Task(t.Context(), created.Task.ID); err != nil {
+		t.Fatalf("task was deleted despite live owned process: %v", err)
+	}
+
+	// Trash a standalone thread and verify PermanentDeleteThread also refuses while alive.
+	trashed := domconv.Thread{
+		ID: "trashed-live-thread", WorkspaceID: th.WorkspaceID, Title: "回收站活跃进程",
+		CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1,
+		DeletedAt: domid.Now(), PurgeAt: domid.Now(), UpdatedAt: domid.Now(),
+	}
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		return tx.SaveThread(trashed)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.PermanentDeleteThread(t.Context(), trashed.ID, "1", func(_ context.Context, tid string) (bool, error) {
+		return tid == trashed.ID, nil
+	}); !IsCode(err, "conflict") {
+		t.Fatalf("thread permanent delete with live owned process = %v, want conflict", err)
+	}
+	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		_, err := tx.ThreadAny(trashed.ID)
+		return err
+	}); err != nil {
+		t.Fatalf("trashed thread was removed despite live owned process: %v", err)
+	}
+}
+
+func TestPermanentDeleteTasksAndThreadRefuseExecutionMutationDuringCheck(t *testing.T) {
+	db, service, th := setup(t)
+	created := create(t, service, th)
+
+	// Simulate a TOCTOU race: after pre-check reads the thread fingerprint and
+	// before PermanentDeleteTasks enters its write tx, a new run+attempt settles
+	// with untracked process uncertainty on the same thread.
+	injectDuringCheck := func(ctx context.Context, threadID string) (bool, error) {
+		if threadID == th.ID {
+			if err := db.Write(ctx, func(tx *store.Tx) error {
+				run := domexec.Run{
+					ID: "toctou-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID,
+					TaskID: created.Task.ID, Status: "failed", CreatedAt: domid.Now(), FinishedAt: domid.Now(),
+				}
+				if err := tx.InsertRun(run, "toctou-run-key", "toctou-run-hash"); err != nil {
+					return err
+				}
+				return tx.SaveAttempt(domexec.Attempt{
+					ID: "toctou-attempt", RunID: run.ID, StepID: "toctou-step", Number: 1,
+					Status: "failed", Recovery: "process_uncertain", StartedAt: domid.Now(), FinishedAt: domid.Now(),
+					Process: &domexec.ProcessRef{PID: 999994, PGID: 999994, Start: "Mon Jan  1 00:00:00 2001", UntrackedUncertain: true},
+				})
+			}); err != nil {
+				return false, err
+			}
+		}
+		return false, nil
+	}
+	if _, err := service.PermanentDeleteTasks(t.Context(), []string{created.Task.ID}, injectDuringCheck); !IsCode(err, "conflict") {
+		t.Fatalf("PermanentDeleteTasks missed execution mutation during TOCTOU window: %v", err)
+	}
+	if _, err := service.Task(t.Context(), created.Task.ID); err != nil {
+		t.Fatalf("task was deleted despite execution mutation during pre-check: %v", err)
+	}
+
+	// Same TOCTOU protection for PermanentDeleteThread.
+	trashed := domconv.Thread{
+		ID: "trashed-toctou-thread", WorkspaceID: th.WorkspaceID, Title: "回收站并发变化",
+		CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1,
+		DeletedAt: domid.Now(), PurgeAt: domid.Now(), UpdatedAt: domid.Now(),
+	}
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		return tx.SaveThread(trashed)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.PermanentDeleteThread(t.Context(), trashed.ID, "1", func(ctx context.Context, tid string) (bool, error) {
+		if tid == trashed.ID {
+			if err := db.Write(ctx, func(tx *store.Tx) error {
+				run := domexec.Run{
+					ID: "toctou-thread-run", WorkspaceID: th.WorkspaceID, ThreadID: trashed.ID,
+					Status: "failed", CreatedAt: domid.Now(), FinishedAt: domid.Now(),
+				}
+				if err := tx.InsertRun(run, "toctou-thread-key", "toctou-thread-hash"); err != nil {
+					return err
+				}
+				return tx.SaveAttempt(domexec.Attempt{
+					ID: "toctou-thread-attempt", RunID: run.ID, StepID: "s1", Number: 1,
+					Status: "uncertain", Recovery: "process_uncertain", StartedAt: domid.Now(),
+				})
+			}); err != nil {
+				return false, err
+			}
+		}
+		return false, nil
+	}); !IsCode(err, "conflict") {
+		t.Fatalf("PermanentDeleteThread missed execution mutation during TOCTOU window: %v", err)
+	}
+	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		_, err := tx.ThreadAny(trashed.ID)
+		return err
+	}); err != nil {
+		t.Fatalf("trashed thread was deleted despite execution mutation during pre-check: %v", err)
 	}
 }

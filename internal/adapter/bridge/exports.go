@@ -128,6 +128,10 @@ func (b *bridge) RequireTools() error                         { return b.require
 func (b *bridge) Notice(kind, detail string) error            { return b.notice(kind, detail) }
 func (b *bridge) NoteTool()                                   { b.noteTool() }
 func (b *bridge) ToolFree() bool                              { return b.toolFree() }
+func (b *bridge) MarkTerminal()                               { b.markTerminal() }
+func (b *bridge) EmitProcessDescendants(desc []proc.Identity) error {
+	return b.emitProcessDescendants(desc)
+}
 func (b *bridge) AcknowledgeSession(exec, id, cwd string) error {
 	return b.acknowledgeSession(exec, id, cwd)
 }
@@ -328,6 +332,13 @@ func WaitFailure(err error) error           { return waitFailure(err) }
 func ConfirmedStreamFailure(err error) bool { return confirmedStreamFailure(err) }
 func ConvergeProcessGroup(cmd *exec.Cmd, id proc.Identity, recorded bool) error {
 	return convergeProcessGroup(cmd, id, recorded)
+}
+func NewProcessTracker(cmd *exec.Cmd, id proc.Identity, owned bool, gate *Bridge) *ProcessTracker {
+	return newProcessTracker(cmd, id, owned, gate)
+}
+func UnblockPipeRead(pipeR *os.File) { unblockPipeRead(pipeR) }
+func VerifyPipeClosed(pipeR *os.File, wait time.Duration) bool {
+	return probePipeEOF(pipeR, wait) == pipeEOFClosed
 }
 func InspectOwnership(pid int, executable string) (proc.Identity, bool, error) {
 	return inspectOwnership(pid, executable)

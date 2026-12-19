@@ -21,8 +21,16 @@ import (
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
+func isAttemptProcessUncertain(attempt domexec.Attempt) bool {
+	return attempt.Status == "uncertain" ||
+		attempt.FailureKind == string(cliadapter.FailureProcessUncertain) ||
+		attempt.Recovery == recoveryProcessUncertain ||
+		(attempt.Process != nil && (attempt.Process.UntrackedUncertain || attempt.Process.DescendantsTruncated))
+}
+
 func (e *Engine) OwnedProcessAlive(ctx context.Context, threadID string) (bool, error) {
-	var identities []proc.Identity
+	var refs []*domexec.ProcessRef
+	unverifiedUncertain := false
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		runs, err := tx.Runs(threadID)
 		if err != nil {
@@ -34,19 +42,65 @@ func (e *Engine) OwnedProcessAlive(ctx context.Context, threadID string) (bool, 
 				return err
 			}
 			for _, attempt := range attempts {
-				if attempt.Process == nil || attempt.Status == "succeeded" || attempt.Status == "blocked" {
+				if attempt.Status == "succeeded" || attempt.Status == "blocked" {
 					continue
 				}
-				identities = append(identities, proc.Identity{PID: attempt.Process.PID, PGID: attempt.Process.PGID, Start: attempt.Process.Start})
+				uncertain := isAttemptProcessUncertain(attempt)
+				if attempt.Process == nil {
+					if uncertain {
+						unverifiedUncertain = true
+					}
+					continue
+				}
+				if attempt.Process.UntrackedUncertain || attempt.Process.DescendantsTruncated {
+					unverifiedUncertain = true
+					continue
+				}
+				if uncertain && (attempt.Process.PID <= 0 || attempt.Process.Start == "" || attempt.Process.PGID <= 0 || attempt.Process.PGID != attempt.Process.PID) {
+					unverifiedUncertain = true
+					continue
+				}
+				procCopy := *attempt.Process
+				refs = append(refs, &procCopy)
 			}
 		}
 		return nil
 	}); err != nil {
 		return false, err
 	}
-	for _, identity := range identities {
-		if identity.PGID > 0 && identity.PGID == identity.PID {
-			alive, err := proc.GroupAlive(identity.PGID)
+	if unverifiedUncertain {
+		return true, nil
+	}
+	if len(refs) == 0 {
+		return false, nil
+	}
+	snap, err := proc.Snapshot()
+	if err != nil {
+		return false, err
+	}
+	for _, ref := range refs {
+		if ref.DescendantsTruncated || ref.UntrackedUncertain {
+			return true, nil
+		}
+		root, tracked := attemptProcessTree(ref)
+		if root.PGID > 0 && root.PGID == root.PID {
+			alive, err := proc.TreeAliveFromSnapshot(snap, root, tracked, proc.TreeOptions{})
+			if errors.Is(err, proc.ErrOwnershipUnverified) {
+				return true, nil
+			}
+			if errors.Is(err, proc.ErrIdentityMismatch) {
+				// Root PID was reused; still check any verified tracked descendants.
+				if len(tracked) > 0 {
+					descAlive, descErr := proc.TreeAliveFromSnapshot(snap, proc.Identity{}, tracked, proc.TreeOptions{})
+					if descErr != nil {
+						return false, descErr
+					}
+					if descAlive {
+						return true, nil
+					}
+				}
+				continue
+			}
 			if err != nil {
 				return false, err
 			}
@@ -55,8 +109,20 @@ func (e *Engine) OwnedProcessAlive(ctx context.Context, threadID string) (bool, 
 			}
 			continue
 		}
-		if identity.Start != "" && identity.Alive() {
-			return true, nil
+		if root.Start != "" {
+			alive, err := proc.TreeAliveFromSnapshot(snap, root, nil, proc.TreeOptions{})
+			if err == nil && alive {
+				return true, nil
+			}
+		}
+		if len(tracked) > 0 {
+			descAlive, descErr := proc.TreeAliveFromSnapshot(snap, proc.Identity{}, tracked, proc.TreeOptions{})
+			if descErr != nil {
+				return false, descErr
+			}
+			if descAlive {
+				return true, nil
+			}
 		}
 	}
 	return false, nil
@@ -374,7 +440,7 @@ func (e *Engine) verifyResumeProcesses(attempts []domexec.Attempt) error {
 // verifyResumeProcesses is shared by the automatic and human paths.
 func verifyResumeProcesses(attempts []domexec.Attempt, humanConfirmed bool) error {
 	for _, attempt := range attempts {
-		uncertain := attempt.Status == "uncertain" || attempt.FailureKind == string(cliadapter.FailureProcessUncertain) || attempt.Recovery == recoveryProcessUncertain
+		uncertain := isAttemptProcessUncertain(attempt)
 		if uncertain && attempt.Process == nil {
 			// Without a recorded identity there is no way to prove the owned
 			// group exited; never skip it and dispatch beside it. A human resume
@@ -384,32 +450,32 @@ func verifyResumeProcesses(attempts []domexec.Attempt, humanConfirmed bool) erro
 			}
 			return ErrRecoveryUncertain
 		}
-		if attempt.Status == "succeeded" || attempt.Status == "blocked" || attempt.Status == "failed" {
+		// Never skip a failed attempt that also carries unverified process state
+		// (for example a confirmed auth/protocol/timeout failure joined with
+		// FailureProcessUncertain while an escaped descendant is still alive).
+		if attempt.Status == "succeeded" || attempt.Status == "blocked" || (attempt.Status == "failed" && !uncertain) {
 			continue
 		}
 		if attempt.Process == nil {
 			continue
 		}
+		root, tracked := attemptProcessTree(attempt.Process)
 		if attempt.Process.Start == "" || attempt.Process.PGID <= 0 || attempt.Process.PGID != attempt.Process.PID {
+			// Even on human-confirmed resume, never skip verifiable live descendants.
+			if len(tracked) > 0 {
+				if descAlive, err := proc.TreeAlive(proc.Identity{}, tracked); err != nil || descAlive {
+					return ErrRecoveryUncertain
+				}
+			}
 			if humanConfirmed {
 				continue
 			}
 			return ErrRecoveryUncertain
 		}
-		if alive, err := proc.GroupAlive(attempt.Process.PGID); err != nil || alive {
+		if alive, err := proc.TreeAlive(root, tracked); err != nil || alive {
 			return ErrRecoveryUncertain
 		}
-		if !uncertain {
-			continue
-		}
-		if current, err := proc.Inspect(attempt.Process.PID); err == nil {
-			if current.Start != attempt.Process.Start {
-				return ErrRecoveryUncertain
-			}
-		} else if !errors.Is(err, proc.ErrNotRunning) {
-			return ErrRecoveryUncertain
-		}
-		if alive, err := proc.GroupAlive(attempt.Process.PGID); err != nil || alive {
+		if (attempt.Process.DescendantsTruncated || attempt.Process.UntrackedUncertain) && !humanConfirmed {
 			return ErrRecoveryUncertain
 		}
 	}

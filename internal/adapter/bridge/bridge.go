@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"github.com/AcSunday/cocogem/internal/proc"
 	"github.com/AcSunday/cocogem/internal/security/sandbox"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -80,6 +81,7 @@ type bridge struct {
 	// an unset toolSeen prove that none ran.
 	toolSeen         bool
 	reportsEveryTool bool
+	terminalHook     func()
 }
 
 // activityInterval bounds metadata-only activity signals; the first one in an
@@ -451,6 +453,62 @@ func (b *bridge) emitUsage() error {
 		return err
 	}
 	return nil
+}
+
+// setTerminalHook registers a per-RunProcess callback invoked once the parser
+// validates a terminal protocol frame, allowing RunProcess to bound the
+// post-terminal EOF drain.
+func (b *bridge) setTerminalHook(fn func()) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	b.terminalHook = fn
+	b.mu.Unlock()
+}
+
+// markTerminal notifies RunProcess that the CLI emitted a valid terminal frame.
+func (b *bridge) markTerminal() {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	fn := b.terminalHook
+	b.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+// emitProcessDescendants persists observed escaped-PGID descendants onto the
+// attempt record without advancing liveness or mutating bridge error state.
+func (b *bridge) emitProcessDescendants(descendants []proc.Identity) error {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	observe := b.observe
+	failed := b.observeFailed
+	b.mu.Unlock()
+	if observe == nil {
+		return nil
+	}
+	if failed {
+		return errors.New("bridge observer unavailable")
+	}
+	items := make([]map[string]any, 0, len(descendants))
+	for _, d := range descendants {
+		if d.PID <= 1 || d.Start == "" {
+			continue
+		}
+		items = append(items, map[string]any{
+			"pid":   d.PID,
+			"ppid":  d.PPID,
+			"pgid":  d.PGID,
+			"start": d.Start,
+		})
+	}
+	return observe("native_process_descendants", map[string]any{"descendants": items})
 }
 
 func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
