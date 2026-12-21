@@ -86,6 +86,85 @@ func watchCancel(ctx context.Context, stop func()) func() {
 // The verdict always comes from checking the group afterwards, not from it.
 const processGroupGrace = 250 * time.Millisecond
 
+// stdoutCancelGrace gives ParseStdout a brief window after process-tree
+// termination to drain already-buffered terminal/error frames before force-
+// closing the read end of stdout to unblock a stuck pipe.
+const stdoutCancelGrace = 250 * time.Millisecond
+
+// postParseWaitGrace bounds how long RunProcess waits for a CLI leader to exit
+// on its own after stdout parsing returns before terminating its process tree.
+const postParseWaitGrace = 2 * time.Second
+
+type processTracker struct {
+	mu          sync.Mutex
+	identity    proc.Identity
+	owned       bool
+	descendants map[int]proc.Identity
+}
+
+func newProcessTracker() *processTracker {
+	return &processTracker{descendants: map[int]proc.Identity{}}
+}
+
+func (t *processTracker) setIdentity(id proc.Identity, owned bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.identity = id
+	t.owned = owned
+}
+
+func (t *processTracker) record(list []proc.Identity) {
+	if len(list) == 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, d := range list {
+		if d.PID <= 0 {
+			continue
+		}
+		if _, ok := t.descendants[d.PID]; !ok {
+			t.descendants[d.PID] = d
+		}
+	}
+}
+
+func (t *processTracker) capture(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
+		return
+	}
+	t.mu.Lock()
+	id, owned := t.identity, t.owned
+	t.mu.Unlock()
+	root := proc.Identity{PID: cmd.Process.Pid, PGID: cmd.Process.Pid}
+	if owned {
+		root = id
+	}
+	if list, err := proc.Descendants(root); err == nil {
+		t.record(list)
+	}
+}
+
+func (t *processTracker) terminate(cmd *exec.Cmd) {
+	t.mu.Lock()
+	id, owned := t.identity, t.owned
+	t.mu.Unlock()
+	t.record(terminateProcessTree(cmd, id, owned))
+}
+
+func (t *processTracker) snapshot() []proc.Identity {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.descendants) == 0 {
+		return nil
+	}
+	out := make([]proc.Identity, 0, len(t.descendants))
+	for _, d := range t.descendants {
+		out = append(out, d)
+	}
+	return out
+}
+
 // ProcessHooks supplies CLI-specific stdin initialization, stdout stream
 // parsing and exit-error wrapping to RunProcess without coupling bridge to any
 // specific CLI protocol.
@@ -129,11 +208,12 @@ func RunProcess(ctx context.Context, cmd *exec.Cmd, gate *Bridge, live *Liveness
 	if live != nil {
 		live.dispatched()
 	}
+	tracker := newProcessTracker()
 	var finishStdin func() error
 	if hooks.OnStart != nil {
 		finishStdin, err = hooks.OnStart(stdin)
 		if err != nil {
-			terminateProcess(cmd)
+			tracker.terminate(cmd)
 			_ = cmd.Wait()
 			return err
 		}
@@ -145,24 +225,39 @@ func RunProcess(ctx context.Context, cmd *exec.Cmd, gate *Bridge, live *Liveness
 			}()
 		}
 	}
-	joinCancel := watchCancel(ctx, func() { terminateProcess(cmd) })
+	parseDone := make(chan struct{})
+	var closeParseDone sync.Once
+	markParseDone := func() { closeParseDone.Do(func() { close(parseDone) }) }
+	joinCancel := watchCancel(ctx, func() {
+		tracker.terminate(cmd)
+		select {
+		case <-parseDone:
+		case <-time.After(stdoutCancelGrace):
+			_ = stdout.Close()
+		}
+	})
 	defer joinCancel()
+	// Defer markParseDone after joinCancel so LIFO unblocks watchCancel first on early returns.
+	defer markParseDone()
 	identity, owned, err := inspectOwnership(cmd.Process.Pid, cmd.Path)
 	if err != nil {
-		terminateProcess(cmd)
+		markParseDone()
+		tracker.terminate(cmd)
 		_ = cmd.Wait()
 		joinCancel()
-		if groupErr := convergeProcessGroup(cmd, proc.Identity{}, false); groupErr != nil {
+		if groupErr := convergeProcessTree(cmd, proc.Identity{}, false, tracker.snapshot()); groupErr != nil {
 			return errors.Join(groupErr, err)
 		}
 		return errors.Join(contract.NewFailure(contract.FailureProcessUncertain, "native CLI process ownership could not be recorded"), err)
 	}
+	tracker.setIdentity(identity, owned)
 	if owned {
 		if err := gate.emit("native_process", map[string]any{"pid": identity.PID, "pgid": identity.PGID, "start": identity.Start, "executable": identity.Executable}); err != nil {
-			terminateProcess(cmd)
+			markParseDone()
+			tracker.terminate(cmd)
 			_ = cmd.Wait()
 			joinCancel()
-			if groupErr := convergeProcessGroup(cmd, identity, true); groupErr != nil {
+			if groupErr := convergeProcessTree(cmd, identity, true, tracker.snapshot()); groupErr != nil {
 				return errors.Join(groupErr, err)
 			}
 			return err
@@ -172,6 +267,7 @@ func RunProcess(ctx context.Context, cmd *exec.Cmd, gate *Bridge, live *Liveness
 	if hooks.ParseStdout != nil {
 		streamErr = hooks.ParseStdout(stdout)
 	}
+	markParseDone()
 	if finishStdin != nil {
 		finish := finishStdin
 		finishStdin = nil
@@ -179,12 +275,21 @@ func RunProcess(ctx context.Context, cmd *exec.Cmd, gate *Bridge, live *Liveness
 			streamErr = controlErr
 		}
 	}
+	tracker.capture(cmd)
 	if streamErr != nil {
-		terminateProcess(cmd)
+		tracker.terminate(cmd)
 	}
-	waitErr := cmd.Wait()
+	waitDone := make(chan error, 1)
+	go func() { waitDone <- cmd.Wait() }()
+	var waitErr error
+	select {
+	case waitErr = <-waitDone:
+	case <-time.After(postParseWaitGrace):
+		tracker.terminate(cmd)
+		waitErr = <-waitDone
+	}
 	joinCancel()
-	groupErr := convergeProcessGroup(cmd, identity, owned)
+	groupErr := convergeProcessTree(cmd, identity, owned, tracker.snapshot())
 	if hooks.WrapError != nil {
 		streamErr = hooks.WrapError(streamErr, stderr.String())
 	}
@@ -241,6 +346,10 @@ func confirmedStreamFailure(err error) bool {
 // invocation survives. A leader exiting normally proves nothing: a child can
 // keep the group after closing the output pipes.
 func convergeProcessGroup(cmd *exec.Cmd, identity proc.Identity, recorded bool) error {
+	return convergeProcessTree(cmd, identity, recorded, nil)
+}
+
+func convergeProcessTree(cmd *exec.Cmd, identity proc.Identity, recorded bool, descendants []proc.Identity) error {
 	pid := cmd.Process.Pid
 	pgid := pid
 	if recorded {
@@ -253,26 +362,32 @@ func convergeProcessGroup(cmd *exec.Cmd, identity proc.Identity, recorded bool) 
 	if err != nil {
 		return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process group state could not be verified")
 	}
-	if len(members) == 0 {
+	if len(members) == 0 && len(descendants) == 0 {
 		return nil
 	}
-	if recorded {
-		// A live pid with a different start time is no longer this attempt;
-		// never signal whatever group now happens to use that number.
-		if current, err := proc.Inspect(pid); err != nil && !errors.Is(err, proc.ErrNotRunning) {
-			return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process identity could not be verified")
-		} else if err == nil && current.Start != identity.Start {
-			return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process identity changed before its group could be verified")
+	target := proc.Identity{}
+	if len(members) > 0 {
+		if recorded {
+			// A live pid with a different start time is no longer this attempt;
+			// never signal whatever group now happens to use that number.
+			if current, err := proc.Inspect(pid); err != nil && !errors.Is(err, proc.ErrNotRunning) {
+				return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process identity could not be verified")
+			} else if err == nil && current.Start != identity.Start {
+				return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process identity changed before its group could be verified")
+			}
+			target = identity
+		} else {
+			// Setpgid makes the started pid the group id even after the leader exits.
+			target = proc.Identity{PID: pid, PGID: pgid}
 		}
 	}
-	terminateProcess(cmd)
-	if !recorded {
-		// Setpgid makes the started pid the group id even after the leader exits.
-		identity = proc.Identity{PID: pid, PGID: pgid}
-	}
-	_ = proc.Terminate(identity, processGroupGrace)
-	if alive, err := proc.GroupAlive(pgid); err != nil || alive {
+	if err := proc.TerminateWithDescendants(target, descendants, processGroupGrace); err != nil {
 		return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process group cleanup could not be verified")
+	}
+	if len(members) > 0 {
+		if alive, err := proc.GroupAlive(pgid); err != nil || alive {
+			return contract.NewFailure(contract.FailureProcessUncertain, "native CLI process group cleanup could not be verified")
+		}
 	}
 	return nil
 }
