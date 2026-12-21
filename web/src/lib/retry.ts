@@ -57,6 +57,7 @@ export function isStepRetryable(
   runs: Run[] = [],
   stepsByRun: Record<string, Step[]> = {},
 ): boolean {
+  if (step.resource_wait && !step.resource_wait.retry_allowed) return false;
   if (run.status !== "failed" && run.status !== "canceled") {
     return false;
   }

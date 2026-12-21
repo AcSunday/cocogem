@@ -2467,6 +2467,26 @@ export interface components {
                 worktree_cleaned?: boolean;
               } | null;
               priority: number;
+              resource_wait?: {
+                agent_id: string;
+                budget_ref?: string;
+                evidence_refs?: string[] | null;
+                extra_paid_limit_usd: number;
+                input_digest?: string;
+                observed_at: string;
+                pending_step_ref: string;
+                prior_attempt_ref?: string;
+                provider?: string;
+                reason: string;
+                remaining?: number | null;
+                replacement_agent_ids?: string[] | null;
+                reset_at?: string;
+                resume_condition: string;
+                retry_allowed: boolean;
+                run_id: string;
+                source: string;
+                subscription_ref?: string;
+              } | null;
               root_control_epoch: number;
               root_task_id: string;
               status: string;
@@ -2648,6 +2668,7 @@ export interface components {
       workspace_id: string;
     };
     RetryInput: {
+      replacement_agent_id?: string;
       step_id: string;
     };
     Routing: {
@@ -3115,7 +3136,33 @@ export interface components {
             instruction: string;
             kind?: string;
             read_only?: boolean;
+            reassignment?: {
+              authorization: string;
+              from_agent_id: string;
+              to_agent_id: string;
+            } | null;
             request_id?: string;
+            resource_wait?: {
+              agent_id: string;
+              budget_ref?: string;
+              evidence_refs?: string[] | null;
+              extra_paid_limit_usd: number;
+              input_digest?: string;
+              observed_at: string;
+              pending_step_ref: string;
+              prior_attempt_ref?: string;
+              provider?: string;
+              reason: string;
+              remaining?: number | null;
+              replacement_agent_ids?: string[] | null;
+              reset_at?: string;
+              resume_condition: string;
+              retry_allowed: boolean;
+              run_id: string;
+              source: string;
+              subscription_ref?: string;
+            } | null;
+            retry_connection_id?: string;
             retry_of_step_id?: string;
             review_verdict?: string;
             role: string;
@@ -3334,7 +3381,33 @@ export interface components {
       instruction: string;
       kind?: string;
       read_only?: boolean;
+      reassignment?: {
+        authorization: string;
+        from_agent_id: string;
+        to_agent_id: string;
+      } | null;
       request_id?: string;
+      resource_wait?: {
+        agent_id: string;
+        budget_ref?: string;
+        evidence_refs?: string[] | null;
+        extra_paid_limit_usd: number;
+        input_digest?: string;
+        observed_at: string;
+        pending_step_ref: string;
+        prior_attempt_ref?: string;
+        provider?: string;
+        reason: string;
+        remaining?: number | null;
+        replacement_agent_ids?: string[] | null;
+        reset_at?: string;
+        resume_condition: string;
+        retry_allowed: boolean;
+        run_id: string;
+        source: string;
+        subscription_ref?: string;
+      } | null;
+      retry_connection_id?: string;
       retry_of_step_id?: string;
       review_verdict?: string;
       role: string;
@@ -3605,6 +3678,26 @@ export interface components {
         worktree_cleaned?: boolean;
       } | null;
       priority: number;
+      resource_wait?: {
+        agent_id: string;
+        budget_ref?: string;
+        evidence_refs?: string[] | null;
+        extra_paid_limit_usd: number;
+        input_digest?: string;
+        observed_at: string;
+        pending_step_ref: string;
+        prior_attempt_ref?: string;
+        provider?: string;
+        reason: string;
+        remaining?: number | null;
+        replacement_agent_ids?: string[] | null;
+        reset_at?: string;
+        resume_condition: string;
+        retry_allowed: boolean;
+        run_id: string;
+        source: string;
+        subscription_ref?: string;
+      } | null;
       root_control_epoch: number;
       root_task_id: string;
       status: string;
@@ -3817,6 +3910,26 @@ export interface components {
                 worktree_cleaned?: boolean;
               } | null;
               priority: number;
+              resource_wait?: {
+                agent_id: string;
+                budget_ref?: string;
+                evidence_refs?: string[] | null;
+                extra_paid_limit_usd: number;
+                input_digest?: string;
+                observed_at: string;
+                pending_step_ref: string;
+                prior_attempt_ref?: string;
+                provider?: string;
+                reason: string;
+                remaining?: number | null;
+                replacement_agent_ids?: string[] | null;
+                reset_at?: string;
+                resume_condition: string;
+                retry_allowed: boolean;
+                run_id: string;
+                source: string;
+                subscription_ref?: string;
+              } | null;
               root_control_epoch: number;
               root_task_id: string;
               status: string;
@@ -4250,6 +4363,26 @@ export interface components {
                 worktree_cleaned?: boolean;
               } | null;
               priority: number;
+              resource_wait?: {
+                agent_id: string;
+                budget_ref?: string;
+                evidence_refs?: string[] | null;
+                extra_paid_limit_usd: number;
+                input_digest?: string;
+                observed_at: string;
+                pending_step_ref: string;
+                prior_attempt_ref?: string;
+                provider?: string;
+                reason: string;
+                remaining?: number | null;
+                replacement_agent_ids?: string[] | null;
+                reset_at?: string;
+                resume_condition: string;
+                retry_allowed: boolean;
+                run_id: string;
+                source: string;
+                subscription_ref?: string;
+              } | null;
               root_control_epoch: number;
               root_task_id: string;
               status: string;
@@ -4513,6 +4646,26 @@ export interface components {
           worktree_cleaned?: boolean;
         } | null;
         priority: number;
+        resource_wait?: {
+          agent_id: string;
+          budget_ref?: string;
+          evidence_refs?: string[] | null;
+          extra_paid_limit_usd: number;
+          input_digest?: string;
+          observed_at: string;
+          pending_step_ref: string;
+          prior_attempt_ref?: string;
+          provider?: string;
+          reason: string;
+          remaining?: number | null;
+          replacement_agent_ids?: string[] | null;
+          reset_at?: string;
+          resume_condition: string;
+          retry_allowed: boolean;
+          run_id: string;
+          source: string;
+          subscription_ref?: string;
+        } | null;
         root_control_epoch: number;
         root_task_id: string;
         status: string;
@@ -5424,6 +5577,18 @@ export interface components {
         workspace_id: string;
         workspace_name: string;
       }[];
+      resource_quotas?:
+        | {
+            extra_paid_limit_usd: number;
+            observed_at: string;
+            provider?: string;
+            remaining?: number | null;
+            reset_at?: string;
+            source: string;
+            subscription_known: boolean;
+            waiting_tasks: number;
+          }[]
+        | null;
       series: {
         attempts: number;
         cache_creation_tokens: number;

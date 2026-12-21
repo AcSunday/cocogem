@@ -57,6 +57,7 @@ export type TaskPhase =
   | "not_started"
   | "paused"
   | "waiting_budget"
+  | "waiting_resource"
   | "waiting_other"
   | "review"
   | "completed"
@@ -387,6 +388,8 @@ export function taskPhase(
   )
     return "waiting_budget";
   if (reason === "uncertain_effect") return "needs_retry";
+  if (view.task.status === "waiting" && view.task.resource_wait)
+    return "waiting_resource";
   if (reason) return "waiting_other";
 
   const runStatus = view.last_run_status ?? "";
@@ -618,6 +621,35 @@ export function taskPhaseMeta(
           kind: "budget",
           label: t("调整预算", "Adjust budget"),
         },
+      };
+    }
+    case "waiting_resource": {
+      const wait = view.task.resource_wait!;
+      const reasons: Record<string, string> = {
+        quota: t("订阅暂时限流", "Rate limited"),
+        quota_exhausted: t("订阅额度已用完", "Subscription quota exhausted"),
+        network: t("网络连接中断", "Network interrupted"),
+        authentication: t("连接认证失败", "Connection authentication failed"),
+        model_unavailable: t("模型不可用", "Model unavailable"),
+        capability_blocked: t("成员能力不符", "Capability unavailable"),
+        connection_blocked: t("连接不可用", "Connection unavailable"),
+      };
+      const label =
+        reasons[wait.reason] ?? t("服务暂不可用", "Service unavailable");
+      return {
+        phase,
+        group: "attention",
+        column: "waiting",
+        tone: "attention",
+        label,
+        current: t(`${label}，进度已保存`, `${label}. Progress saved.`),
+        next: wait.replacement_agent_ids?.length
+          ? t(
+              "等待恢复或改派未完成步骤",
+              "Wait for recovery or reassign the unfinished step",
+            )
+          : wait.resume_condition,
+        action: { kind: "wait", label: t("查看任务", "View task") },
       };
     }
     case "waiting_other": {

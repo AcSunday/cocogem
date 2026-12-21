@@ -196,7 +196,7 @@ export function TaskAcceptanceSection({
       >
         {goalOpen ? revision.goal : undefined}
       </p>
-      {!acceptanceAvailable && (
+      {!acceptanceAvailable && focusPhase !== "waiting_resource" && (
         <p className={cx("section-note")}>
           {["completed", "canceled"].includes(focusPhase)
             ? t(

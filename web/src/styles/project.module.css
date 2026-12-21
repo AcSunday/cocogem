@@ -969,6 +969,9 @@ button.task-brief-back:hover {
 .task-brief-rail { display: grid; gap: 14px; align-content: start; }
 
 .task-brief-ask-list { display: grid; gap: 10px; }
+.task-checks { overflow-wrap: anywhere; }
+.task-checks select { min-width: 0; max-width: 100%; }
+.task-checks code { color: var(--text-3); font-size: 12px; }
 .task-brief-ask {
   padding: 18px 20px 19px;
   border: 1px solid color-mix(in srgb, var(--warn-text) 27%, var(--border));
