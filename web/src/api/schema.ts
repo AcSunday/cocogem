@@ -148,6 +148,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/me/memories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listPersonalMemories"];
+    put?: never;
+    post: operations["proposePersonalMemory"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/memories/{id}/decisions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["decideMemory"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/memories/{id}/revisions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["memoryHistory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/permission-grants/{id}/revoke": {
     parameters: {
       query?: never;
@@ -252,6 +300,22 @@ export interface paths {
       cookie?: never;
     };
     get: operations["runTrajectory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/runs/{id}/memories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["runMemories"];
     put?: never;
     post?: never;
     delete?: never;
@@ -916,6 +980,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{id}/learning-settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["getWorkspaceLearningSettings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: operations["patchWorkspaceLearningSettings"];
+    trace?: never;
+  };
   "/api/v1/workspaces/{id}/members/{agentID}": {
     parameters: {
       query?: never;
@@ -930,6 +1010,22 @@ export interface paths {
     options?: never;
     head?: never;
     patch: operations["updateMember"];
+    trace?: never;
+  };
+  "/api/v1/workspaces/{id}/memories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listWorkspaceMemories"];
+    put?: never;
+    post: operations["proposeWorkspaceMemory"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/api/v1/workspaces/{id}/overview": {
@@ -1232,6 +1328,7 @@ export interface components {
         state: string;
         tool_active: boolean;
       } | null;
+      memory_set_digest?: string;
       model?: string;
       number: number;
       output_tokens?: number;
@@ -1758,6 +1855,113 @@ export interface components {
       name: string;
       project?: boolean;
       version: string;
+    };
+    MemoryCorrection: {
+      applies_when?: string;
+      body: string;
+      expires_at?: string;
+      hints?: string[] | null;
+      topic: string;
+    };
+    MemoryDecision: {
+      /** @enum {string} */
+      action:
+        | "approve"
+        | "defer"
+        | "reject"
+        | "revoke"
+        | "suspend"
+        | "resume"
+        | "correct"
+        | "forget";
+      /** @description Required and true only for permanent erasure of all revisions. */
+      confirm_forget?: boolean;
+      correction?: components["schemas"]["MemoryCorrection"];
+      digest: string;
+      reason?: string;
+      request_id: string;
+      revision: number;
+    };
+    MemoryEntry: {
+      applies_when?: string;
+      author_id: string;
+      body: string;
+      cleanup_pending?: boolean;
+      created_at: string;
+      current_revision?: number;
+      digest: string;
+      evidence_grade: string;
+      expires_at?: string;
+      generation: number;
+      hard?: boolean;
+      hints?: string[] | null;
+      id: string;
+      kind: string;
+      match_reason?: string;
+      member_id?: string;
+      recipient_ids?: string[] | null;
+      revision: number;
+      scope: string;
+      source_message_id?: string;
+      source_thread_id?: string;
+      status: string;
+      topic: string;
+      workspace_id: string;
+      workspace_ids?: string[] | null;
+    };
+    MemoryLearningSettings: {
+      memory_enabled: boolean;
+    };
+    MemoryPage: {
+      affected_runs: number;
+      affected_threads: number;
+      items: components["schemas"]["MemoryEntry"][];
+      next_cursor?: string;
+      partial: boolean;
+    };
+    MemoryProposal: {
+      applies_when?: string;
+      body: string;
+      expires_at?: string;
+      hard?: boolean;
+      hints?: string[] | null;
+      kind: string;
+      member_id?: string;
+      recipient_ids?: string[] | null;
+      request_id: string;
+      scope: string;
+      source_message_id?: string;
+      source_thread_id?: string;
+      topic: string;
+      workspace_ids?: string[] | null;
+    };
+    MemoryUse: {
+      attempt_id: string;
+      call_key?: string;
+      channel: string;
+      created_at: string;
+      digest?: string;
+      dispatch?: number;
+      event: string;
+      evidence_grade?: string;
+      excerpt?: string;
+      length?: number;
+      match_reason?: string;
+      member_id: string;
+      memory_id: string;
+      offset?: number;
+      output_ref?: string;
+      reason?: string;
+      revision: number;
+      run_id: string;
+      scope?: string;
+      source_message_id?: string;
+      source_thread_id?: string;
+      step_id: string;
+      topic?: string;
+    };
+    MemoryUses: {
+      items: components["schemas"]["MemoryUse"][];
     };
     Message: {
       agent_id: string;
@@ -2419,6 +2623,7 @@ export interface components {
               state: string;
               tool_active: boolean;
             } | null;
+            memory_set_digest?: string;
             model?: string;
             number: number;
             output_tokens?: number;
@@ -5502,6 +5707,147 @@ export interface operations {
       };
     };
   };
+  listPersonalMemories: {
+    parameters: {
+      query?: {
+        q?: string;
+        kind?: string;
+        status?: string;
+        member_id?: string;
+        source_message_id?: string;
+        cursor?: string;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryPage"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  proposePersonalMemory: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemoryProposal"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryEntry"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  decideMemory: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+        "If-Match": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemoryDecision"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryEntry"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  memoryHistory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryPage"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
   revokePermissionGrant: {
     parameters: {
       query?: never;
@@ -5731,6 +6077,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Trajectory"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  runMemories: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryUses"];
         };
       };
       /** @description Structured error */
@@ -7353,6 +7730,74 @@ export interface operations {
       };
     };
   };
+  getWorkspaceLearningSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryLearningSettings"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  patchWorkspaceLearningSettings: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemoryLearningSettings"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryLearningSettings"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
   linkMember: {
     parameters: {
       query?: never;
@@ -7452,6 +7897,82 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Agent"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  listWorkspaceMemories: {
+    parameters: {
+      query?: {
+        q?: string;
+        kind?: string;
+        status?: string;
+        member_id?: string;
+        source_message_id?: string;
+        cursor?: string;
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryPage"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  proposeWorkspaceMemory: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemoryProposal"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryEntry"];
         };
       };
       /** @description Structured error */

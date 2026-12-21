@@ -8,6 +8,10 @@ import { createServer } from "node:net";
 export const PERMISSION_OUTSIDE_CONTENT = "PERMISSION_E2E_OUTSIDE_CONTENT";
 
 export default async function setup() {
+  return startBrowserFixture();
+}
+
+export async function startBrowserFixture() {
   const dir = await mkdtemp(join(tmpdir(), "cocogem-e2e-"));
   const binary = join(dir, "httpapi.test");
   // A real file OUTSIDE the bound fixture root (`<dir>/fixtures`). The server

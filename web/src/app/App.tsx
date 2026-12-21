@@ -52,6 +52,11 @@ import {
   type Workspace,
 } from "../api/client";
 import { AuthScreen } from "../features/settings/AuthScreen";
+import {
+  getWorkspaceLearningSettings,
+  updateWorkspaceLearningSettings,
+} from "../api/memories";
+import { MemoryContext } from "../features/memory/MemoryContext";
 import type { Appearance } from "../components/ui/AppearanceSelect";
 import { BrandLogo } from "../components/ui/BrandLogo";
 import {
@@ -403,6 +408,67 @@ function WorkspaceApp({
     new Map<string, { message: string; key: string; threadID?: string }>(),
   );
   const workspace = workspaces.find((item) => item.id === workspaceID);
+  const [memoryEnabledByWorkspace, setMemoryEnabledByWorkspace] = useState<
+    Record<string, boolean>
+  >({});
+  useEffect(() => {
+    const id = workspace?.id;
+    if (!id) return;
+    let live = true;
+    getWorkspaceLearningSettings(id)
+      .then((result) => {
+        if (!live) return;
+        setMemoryEnabledByWorkspace((current) => ({
+          ...current,
+          [id]: !!result.memory_enabled,
+        }));
+      })
+      .catch(() => {
+        if (!live) return;
+        setMemoryEnabledByWorkspace((current) =>
+          id in current ? current : { ...current, [id]: false },
+        );
+      });
+    return () => {
+      live = false;
+    };
+  }, [workspace?.id]);
+  const memoryEnabled = workspace
+    ? !!memoryEnabledByWorkspace[workspace.id]
+    : false;
+  const setMemoryEnabled = useCallback(
+    async (enabled: boolean) => {
+      const id = workspace?.id;
+      if (!id) return;
+      const result = await updateWorkspaceLearningSettings(id, {
+        memory_enabled: enabled,
+      });
+      setMemoryEnabledByWorkspace((current) => ({
+        ...current,
+        [id]: !!result.memory_enabled,
+      }));
+    },
+    [workspace?.id],
+  );
+  const memoryProject = useMemo(
+    () =>
+      workspace
+        ? {
+            workspace,
+            workspaces,
+            members: agents.filter(
+              (item) =>
+                !item.disabled &&
+                item.membership?.enabled !== false &&
+                (item.membership?.workspace_id || item.workspace_id) ===
+                  workspace.id,
+            ),
+            memoryEnabled,
+            setMemoryEnabled,
+          }
+        : undefined,
+    [workspace, workspaces, agents, memoryEnabled, setMemoryEnabled],
+  );
   const runs = view?.runs ?? [];
   const currentRun = runs.at(-1);
   const turns = useMemo(() => runTurns(runs), [runs]);
@@ -883,9 +949,19 @@ function WorkspaceApp({
     livenessClearedAt,
     settledSteps,
   });
+  const openedSource = useRef("");
   useEffect(() => {
     const element = timeline.current;
     if (!element || !view) return;
+    const target = location.hash.slice(1);
+    if (target.startsWith("message-") && openedSource.current !== target) {
+      const source = document.getElementById(target);
+      if (source && element.contains(source)) {
+        openedSource.current = target;
+        source.scrollIntoView({ block: "center" });
+        return;
+      }
+    }
     if (follows.current) {
       element.scrollTop = element.scrollHeight;
       setNewMessages(false);
@@ -1417,7 +1493,7 @@ function WorkspaceApp({
       onSettings={() => setModal({ kind: "settings" })}
     />
   );
-  return (
+  const shell = (
     <div
       className={`${cx("app-shell")} ${permissionStyles.sheetBackground}`}
       data-surface={
@@ -1912,4 +1988,5 @@ function WorkspaceApp({
       />
     </div>
   );
+  return <MemoryContext value={memoryProject}>{shell}</MemoryContext>;
 }

@@ -1,4 +1,6 @@
-import { useId, type RefObject } from "react";
+import { Fragment, useContext, useId, type RefObject } from "react";
+import { MemoryActions } from "../memory/MemoryActions";
+import { MemoryContext } from "../memory/MemoryContext";
 import type {
   Agent,
   Artifact,
@@ -298,6 +300,7 @@ export function TaskDeliverablesSection({
   onOpenArtifact: (artifact: Artifact) => void;
   onOpenThread: (threadID: string) => void;
 }) {
+  const memory = useContext(MemoryContext);
   return (
     <section
       ref={sectionRef}
@@ -317,7 +320,7 @@ export function TaskDeliverablesSection({
               : ""}
         </span>
       </div>
-      {artifacts.length ? (
+      {artifacts.length > 0 && (
         <div className={cx("task-brief-artifacts")}>
           {artifacts.map((item) => (
             <button
@@ -342,34 +345,38 @@ export function TaskDeliverablesSection({
             </button>
           ))}
         </div>
-      ) : deliveredMessages.length ? (
+      )}
+      {!!deliveredMessages.length && (!artifacts.length || memory?.memoryEnabled) && (
         <div className={cx("task-brief-deliveries")}>
           {deliveredMessages.map((message) => (
-            <button
-              type="button"
-              className={cx("task-brief-artifact")}
-              key={message.id}
-              onClick={() => onOpenThread(threadID)}
-            >
-              <span className={cx("task-brief-artifact-icon")}>▤</span>
-              <span>
-                <strong>
-                  {t(
-                    `${message.agent_name || "成员"} 的交付`,
-                    `Delivery from ${message.agent_name || "member"}`,
-                  )}
-                </strong>
-                <small>
-                  {taskGoalSummary(message.content, 120)}
-                  {" · "}
-                  {formatDateTime(message.created_at)}
-                </small>
-              </span>
-              <span aria-hidden="true">→</span>
-            </button>
+            <Fragment key={message.id}>
+              <button
+                type="button"
+                className={cx("task-brief-artifact")}
+                onClick={() => onOpenThread(threadID)}
+              >
+                <span className={cx("task-brief-artifact-icon")}>▤</span>
+                <span>
+                  <strong>
+                    {t(
+                      `${message.agent_name || "成员"} 的交付`,
+                      `Delivery from ${message.agent_name || "member"}`,
+                    )}
+                  </strong>
+                  <small>
+                    {taskGoalSummary(message.content, 120)}
+                    {" · "}
+                    {formatDateTime(message.created_at)}
+                  </small>
+                </span>
+                <span aria-hidden="true">→</span>
+              </button>
+              <MemoryActions message={message} delivery />
+            </Fragment>
           ))}
         </div>
-      ) : (
+      )}
+      {!artifacts.length && !deliveredMessages.length && (
         <p className={cx("section-note")}>
           {!latestRunStatus
             ? t(

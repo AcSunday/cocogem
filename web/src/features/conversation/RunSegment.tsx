@@ -795,6 +795,7 @@ export function RunSegment({
       <MessageCard
         key={message.id}
         message={displayMessage}
+        memoryActions={perspective.kind === "god"}
         avatar={author?.avatar}
         executor={author?.executor}
         role={step?.role}
@@ -843,6 +844,7 @@ export function RunSegment({
           <MessageCard
             key={message.id}
             message={message}
+            memoryActions={perspective.kind === "god"}
             members={mentionMembers}
           />
         ))}
