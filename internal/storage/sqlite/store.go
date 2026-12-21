@@ -57,13 +57,40 @@ type Tx struct {
 // Open initializes a private SQLite database in WAL mode with separated
 // writer and concurrent reader pools.
 func Open(path string) (*Store, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
-	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return nil, errors.New("database must not be a symlink")
+	u := url.URL{Scheme: "file", Path: path}
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return nil, err
+	case !info.Mode().IsRegular():
+		return nil, errors.New("database must be a regular file")
+	case info.Size() != 0:
+		if err := preflightSchema(u); err != nil {
+			return nil, fmt.Errorf("check database compatibility: %w", err)
+		}
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if info == nil || info.Size() == 0 {
+		for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+			if _, err := os.Lstat(path + suffix); err == nil {
+				return nil, fmt.Errorf("incomplete database: primary file missing or empty with %s present", suffix)
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
+		}
+	}
+	flags := os.O_RDWR
+	if info == nil {
+		flags |= os.O_CREATE | os.O_EXCL
+	}
+	f, err := os.OpenFile(path, flags, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -74,15 +101,14 @@ func Open(path string) (*Store, error) {
 	if err = f.Close(); err != nil {
 		return nil, err
 	}
-	u := url.URL{Scheme: "file", Path: path}
-	baseDSN := u.String() + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	baseDSN := u.String() + "?mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
 	writerDB, err := sql.Open("sqlite", baseDSN)
 	if err != nil {
 		return nil, err
 	}
 	writerDB.SetMaxOpenConns(1)
 	writerDB.SetMaxIdleConns(1)
-	if err = resetStaleSchema(writerDB); err != nil {
+	if err = initializeSchema(writerDB); err != nil {
 		writerDB.Close()
 		return nil, fmt.Errorf("initialize schema: %w", err)
 	}
