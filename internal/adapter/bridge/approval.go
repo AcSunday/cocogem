@@ -90,6 +90,11 @@ func (a *nativeApprover) authorize(ctx context.Context, callID, name string, inp
 		return nativeAuthorization{}, ctx.Err()
 	}
 	action, primary, targets, network := classifyNativeCall(name, input, a.cwd, a.roots)
+	if action == "execute" {
+		if hit, blocked := shellast.FindInteractiveCLISubstitution(primary); blocked {
+			return nativeAuthorization{Allow: false, Reason: hit.RefusalMessage()}, nil
+		}
+	}
 	if a.mode != "full_access" {
 		for _, target := range targets {
 			if a.dangerous[pathscope.ResolvePhysical(target)] {

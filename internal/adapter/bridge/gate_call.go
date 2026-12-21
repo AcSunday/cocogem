@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
+	"github.com/AcSunday/cocogem/internal/security/shellast"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -116,6 +117,9 @@ func classifyNativeCallForGate(adapter, name string, input json.RawMessage, cwd 
 		command, _ := values[spec.commandKey].(string)
 		if strings.TrimSpace(command) == "" {
 			return call, errors.New("the native command is empty")
+		}
+		if hit, blocked := shellast.FindInteractiveCLISubstitution(command); blocked {
+			return call, errors.New(hit.RefusalMessage())
 		}
 	}
 	// The declared directory argument is a real resource for shell and search
