@@ -27,6 +27,13 @@ description: "Use when verifying another member's claim or code as a non-author.
 
 纯后端、命令行或算法改动硬豁免截图要求。没有可用浏览器内核时报告 `browser_engine_unavailable`，说明未做渲染验证，不假装看过页面。
 
+## 信任边界与打回门槛
+
+- 默认信任本机受信任依赖与既有信任边界，不自行扩大威胁模型，不要求假设性防御。
+- 风格意见、未来担忧或未命中真实失败路径的想法放进 `non_blocking_notes`（最多 5 条）并给 `approved`，不为显得严谨点 `changes_requested`。
+- `changes_requested` 必须提供 1–3 条结构化 `blocking_issues`：`category` 限定 `bug | regression | missing_requirement | broken_test | in_scope_security`，写明改动或直接调用链的 `location` 与可复现失败/具体触发条件的 `evidence`。
+- 第 2 轮起进入收敛模式：只验证上一轮已登记的 `blocking_issues` 是否修复以及是否引入新回归，禁止追加新范围阻塞项（新想法只放 `non_blocking_notes`）。
+
 ## 结论
 
-用 `submit_review_verdict` 给出 `approved` 或 `changes_requested`。返工必须指出文件、失败命令或缺失证据；遵守当前运行配置的返工轮数上限（见工具说明与系统提示），达到上限后不再打回，如实交付分歧。
+用 `submit_review_verdict` 给出 `approved` 或 `changes_requested`。遵守当前运行配置的返工轮数上限（见工具说明与系统提示）：达到上限或触发生产代码膨胀红灯刹车时不再打回；测试通过且无高风险阻塞则按最小改动静默收口并附注未采纳建议；红灯刹车时给出“保留当前方案 vs 回退精简”二选一收口建议。

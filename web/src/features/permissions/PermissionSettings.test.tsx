@@ -184,7 +184,7 @@ it("saves 7-field collaboration budget with unlimited toggles and v2 policy_vers
   await user.click(screen.getByRole("button", { name: "保存协作预算" }));
   expect(save).toHaveBeenLastCalledWith({
     policy_version: 2,
-    rework_rounds: 5,
+    rework_rounds: 2,
     max_handoffs: 80,
     auto_continuations: 150,
     parallel_branches: 8,

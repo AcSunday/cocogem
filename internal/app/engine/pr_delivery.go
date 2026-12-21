@@ -128,6 +128,7 @@ func (e *Engine) submitDelivery(ctx context.Context, run domexec.Run, sender dom
 	}); err != nil {
 		return "", err
 	}
+	e.ensureCodeExpansionBaseline(ctx, run, sender)
 	encoded, err := json.Marshal(map[string]any{
 		"accepted":        true,
 		"commit_subject":  candidate.CommitSubject,
@@ -342,10 +343,10 @@ func collectRunPRFacts(tx *store.Tx, run domexec.Run) (passingTests []string, qa
 	}
 	// Extract ONLY the final approved submit_review_verdict summary from events.
 	if lastReviewStep != nil && lastReviewStep.ReviewVerdict == "approved" {
-		page, evErr := tx.EventPage(run.ID, 0, 500)
+		events, evErr := tx.EventsByType(run.ID, "review_verdict_submitted")
 		if evErr == nil {
-			for _, ev := range page.Items {
-				if ev.Type != "review_verdict_submitted" || ev.StepID != lastReviewStep.ID {
+			for _, ev := range events {
+				if ev.StepID != lastReviewStep.ID {
 					continue
 				}
 				var payload struct {

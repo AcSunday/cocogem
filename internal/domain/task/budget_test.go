@@ -60,7 +60,7 @@ func TestValidateBudgetPolicyBounds(t *testing.T) {
 
 func TestDefaultBudgetMatchesFiveMemberTeamBaseline(t *testing.T) {
 	budget := DefaultBudgetPolicy()
-	if budget.ReworkRounds != 5 || budget.MaxHandoffs != 80 || budget.AutoContinuations != 150 ||
+	if budget.ReworkRounds != 2 || budget.MaxHandoffs != 80 || budget.AutoContinuations != 150 ||
 		budget.ParallelBranches != 8 || budget.WriterBranches != 4 || budget.FixRounds != 8 || budget.NoProgressFailures != 4 {
 		t.Fatalf("unexpected DefaultBudgetPolicy: %+v", budget)
 	}

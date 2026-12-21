@@ -419,12 +419,45 @@ func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, st
 		stepTail.WriteString("\nWhen passing multi-line text or Markdown containing backticks (such as PR bodies or commit messages) to shell commands like gh or git, use a single-quoted heredoc (--body-file - <<'EOF' or git commit -F -) or single quotes; never put unescaped backticks inside double quotes or launch bare interactive TUIs (agy, claude, codex, opencode, pi).")
 	}
 
-	if slices.ContainsFunc(tools, func(tool contract.Tool) bool { return tool.Name == "submit_review_verdict" }) {
+	hasVerdictTool := slices.ContainsFunc(tools, func(tool contract.Tool) bool { return tool.Name == "submit_review_verdict" })
+	var (
+		priorReviewRounds int
+		priorIssues       []blockingIssue
+		priorSummary      string
+		expState          *CodeExpansionState
+	)
+	if hasVerdictTool || run.ExecutionRef != "" || len(run.Agents) > 1 {
+		_ = e.Store.Read(ctx, func(tx *store.Tx) error {
+			if hasVerdictTool {
+				priorReviewRounds, priorIssues, priorSummary = reviewConvergenceContext(tx, run, step)
+			}
+			expState = latestCodeExpansion(tx, run.ID)
+			return nil
+		})
+	}
+	if hasVerdictTool {
 		if collabPolicy.ReworkRounds > 0 {
-			fmt.Fprintf(&stepTail, "\nWhen reviewing or critiquing, call submit_review_verdict: use verdict='approved' when verified with no blocking objections, or verdict='changes_requested' when concrete defects, missing verification, or unresolved disputes require a repair round (%d changes_requested rounds on the same issue chain is the configured limit; after that deliver remaining disagreements honestly).", collabPolicy.ReworkRounds)
+			fmt.Fprintf(&stepTail, "\nWhen reviewing or critiquing, call submit_review_verdict: trust local in-scope dependencies and existing trust boundaries by default (do not expand the threat model or request speculative hardening). Put style preferences, future concerns, or unverified ideas in non_blocking_notes with verdict='approved'. Use verdict='changes_requested' ONLY with 1-3 blocking_issues (category: bug|regression|missing_requirement|broken_test|in_scope_security, plus location and factual evidence). After %d changes_requested rounds on the same issue chain, silently converge on the minimal verified change if tests pass and no high-risk blocker remains, noting unadopted suggestions concisely instead of pausing for user arbitration.", collabPolicy.ReworkRounds)
 		} else {
-			stepTail.WriteString("\nWhen reviewing or critiquing, call submit_review_verdict: use verdict='approved' when verified with no blocking objections, or verdict='changes_requested' when concrete defects, missing verification, or unresolved disputes require a repair round (no hard rework cap is configured; converge promptly).")
+			stepTail.WriteString("\nWhen reviewing or critiquing, call submit_review_verdict: trust local in-scope dependencies and existing trust boundaries by default (do not expand the threat model or request speculative hardening). Put style preferences, future concerns, or unverified ideas in non_blocking_notes with verdict='approved'. Use verdict='changes_requested' ONLY with 1-3 blocking_issues (category: bug|regression|missing_requirement|broken_test|in_scope_security, plus location and factual evidence). No hard rework cap is configured; converge promptly.")
 		}
+		if priorReviewRounds >= 1 {
+			fmt.Fprintf(&stepTail, "\nConvergence mode (review round %d): verify ONLY whether the prior blocking_issues below are resolved and whether the fix introduced any new regression. Do NOT open new-scope blocking_issues; put any new observations in non_blocking_notes and approve if prior blockers are resolved.", priorReviewRounds+1)
+			if len(priorIssues) > 0 {
+				for i, issue := range priorIssues {
+					fmt.Fprintf(&stepTail, "\n  %d. [%s] %s: %s", i+1, issue.Category, issue.Location, issue.Evidence)
+				}
+			} else if strings.TrimSpace(priorSummary) != "" {
+				fmt.Fprintf(&stepTail, "\n  Prior summary: %s", strings.TrimSpace(priorSummary))
+			}
+		}
+	}
+	if len(run.Agents) > 1 && !isIndependentReview(step) && !step.ReadOnly {
+		stepTail.WriteString("\nAuthor push-back: if a review changes_requested violates YAGNI, expands scope or threat model, or lacks concrete failure evidence, push back with factual reasons without changing code instead of stacking defensive code.")
+		stepTail.WriteString("\nRisk-tiered fast lane: for localized, reversible, single-commit changes that do not touch permissions, persisted data/schemas, external/API contracts, or core foundations, converge directly after targeted tests and author self-verification without stacking extra independent review rounds. Escalate to the user only for direction/requirement changes, irreversible external actions, real security/permission/data risks, or unrecoverable convergence failure.")
+	}
+	if expState != nil {
+		stepTail.WriteString(formatExpansionStepTail(*expState, isIndependentReview(step)))
 	}
 	if run.ProjectRoot() != "" && isIndependentReview(step) && !step.ReadOnly && (slices.Contains(allowed, "write_file") || slices.Contains(allowed, "run_test") || slices.Contains(allowed, "run_command")) {
 		stepTail.WriteString("\nThis review and QA step runs directly in the shared working root with your granted write, test, and command tools under the global permission mode, overriding older background profile limits. Write and run unit or end-to-end tests, probes, fixtures, or targeted fixes directly instead of handing testing off to another member. Remove temporary debug or probe files before submitting verdict='approved', and re-run tests after your last edit so candidate verification passes.")

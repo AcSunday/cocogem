@@ -491,7 +491,22 @@ func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender dome
 		// to the same author up to policy.ReworkRounds times (0 = unlimited).
 		if relayMode && isIndependentReviewRole(sender.Role) && slices.Contains([]string{"engineer", "researcher", "analyst", "member"}, in.Role) {
 			usedRounds := reviewRoundCount(steps, sender.AgentID, target.ID)
+			expState := latestCodeExpansion(tx, run.ID)
 			if policy.ReworkRounds > 0 && usedRounds >= policy.ReworkRounds {
+				if expState != nil && expState.Level == ExpansionYellow {
+					redState := *expState
+					redState.StepID = sender.ID
+					redState.Round++
+					redState.Level = ExpansionRed
+					redState.Reason = "rework_limit_reached_after_yellow"
+					if evErr := tx.AppendEvent(run.ID, sender.ID, sender.AgentID, "code_expansion", redState); evErr != nil {
+						return evErr
+					}
+					if evErr := appendCodeExpansionBrake(tx, run.ID, sender.ID, sender.AgentID, current.TaskID, redState); evErr != nil {
+						return evErr
+					}
+					expState = &redState
+				}
 				if evErr := tx.AppendEvent(run.ID, sender.ID, sender.AgentID, "collaboration_limit_reached", map[string]any{
 					"limit_kind":      "rework_rounds",
 					"used":            usedRounds,
@@ -501,7 +516,18 @@ func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender dome
 				}); evErr != nil {
 					return evErr
 				}
-				limitErr = fmt.Errorf("rework limit reached (%d/%d rounds completed for this issue chain); deliver the current state and remaining disagreements instead of another relay rework", usedRounds, policy.ReworkRounds)
+				closing := "if tests pass and no high-risk security, data, or permission blocker remains, silently converge and deliver the minimal verified change with unadopted suggestions noted concisely instead of pausing for user arbitration"
+				if expState != nil && expState.Level == ExpansionRed {
+					closing = "code expansion brake (RED) is active; deliver a concise two-option closing note (Option A: keep current implementation vs Option B: revert and simplify) without pausing for user arbitration"
+				}
+				limitErr = fmt.Errorf("rework limit reached (%d/%d rounds completed for this issue chain); %s", usedRounds, policy.ReworkRounds, closing)
+				return nil
+			}
+			if expState != nil && expState.Level == ExpansionRed {
+				if evErr := appendCodeExpansionBrake(tx, run.ID, sender.ID, sender.AgentID, current.TaskID, *expState); evErr != nil {
+					return evErr
+				}
+				limitErr = fmt.Errorf("code expansion brake triggered (red): production code grew from +%d to +%d lines after yellow warning; stop further rework relays and deliver a concise two-option closing note (Option A: keep current implementation vs Option B: revert and simplify) without pausing for user arbitration", expState.Baseline.NetLines, expState.Current.NetLines)
 				return nil
 			}
 		}

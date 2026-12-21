@@ -72,6 +72,9 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 		stopStep()
 	})
 	rt.thinking = newThinkingWriter(e.Store, stepCtx, 150*time.Millisecond, run.ID, step.ID, a.ID, attempt.ID)
+	if isIndependentReview(step) {
+		e.observeCodeExpansion(stepCtx, run, step)
+	}
 	request, requestErr := e.buildRequestWithSkills(stepCtx, run, step, a, allowed, required, connection, adapter, message, handoff, scope, prep.history, prep.all, prep.sources, previousDraft, rt.attempt, prep.skillView, prep.qaSnapshotContext)
 	if requestErr == nil {
 		// Every CLI-owned effect must be admitted by the live host policy before

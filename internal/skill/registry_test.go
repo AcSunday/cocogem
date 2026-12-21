@@ -106,6 +106,10 @@ func TestParseInfo(t *testing.T) {
 	if err != nil || folded.Description != valid {
 		t.Fatalf("folded description = %q, %v", folded.Description, err)
 	}
+	longBody := "---\nname: test-skill\ndescription: " + valid + "\n---\n" + strings.Repeat("line\n", 120)
+	if _, err := parseInfo("test-skill", longBody); err != nil {
+		t.Fatalf("120-line skill body should be accepted: %v", err)
+	}
 	for _, tt := range []struct {
 		name    string
 		content string
@@ -118,7 +122,7 @@ func TestParseInfo(t *testing.T) {
 		{name: "unknown field", content: "---\nname: test-skill\ndescription: " + valid + "\ncommands: true\n---\nBody"},
 		{name: "missing use-when", content: "---\nname: test-skill\ndescription: Not for work. Output: evidence.\n---\nBody"},
 		{name: "description too long", content: "---\nname: test-skill\ndescription: Use when " + strings.Repeat("x", 240) + " Not for y Output: z\n---\nBody"},
-		{name: "body too long", content: "---\nname: test-skill\ndescription: " + valid + "\n---\n" + strings.Repeat("line\n", 95)},
+		{name: "body too long", content: "---\nname: test-skill\ndescription: " + valid + "\n---\n" + strings.Repeat("x", maxBodyBytes+1)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -133,20 +137,28 @@ func TestListReadCatalogueSnapshotHash(t *testing.T) {
 	t.Parallel()
 	reg := mustBuiltinRegistry(t)
 	infos := reg.List()
-	want := []string{
-		"debugging", "file-delivery", "independent-review", "quality-gate",
-		"receive-review", "synthesize-results", "task-handoff", "task-orchestration",
-		"tdd", "writing-plans",
+	if len(infos) == 0 {
+		t.Fatal("built-in skill library must not be empty")
 	}
-	ids := []string{}
+	ids := make([]string, 0, len(infos))
+	seen := map[string]bool{}
 	for _, info := range infos {
+		if !validID(info.ID) || seen[info.ID] {
+			t.Fatalf("invalid or duplicate skill ID: %+v", info)
+		}
+		seen[info.ID] = true
 		ids = append(ids, info.ID)
 		if info.Name != info.ID || info.Description == "" || len(info.Version) != 64 {
 			t.Fatalf("incomplete skill metadata: %+v", info)
 		}
 	}
-	if !slices.Equal(ids, want) {
-		t.Fatalf("skill IDs = %v, want %v", ids, want)
+	if !slices.IsSorted(ids) {
+		t.Fatalf("skill IDs are not sorted: %v", ids)
+	}
+	for _, core := range []string{"task-handoff", "independent-review"} {
+		if !seen[core] {
+			t.Fatalf("missing core skill %q in %v", core, ids)
+		}
 	}
 	infos[0].Name = "mutated"
 	if reg.List()[0].Name == "mutated" {
@@ -186,8 +198,9 @@ func TestListReadCatalogueSnapshotHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len([]rune(catalogue)) > 1200*4 {
-		t.Fatalf("catalogue is %d characters, over budget", len([]rune(catalogue)))
+	maxCatalogueRunes := len([]rune(reg.bootstrap)) + len(infos)*(maxDescription+128)
+	if len([]rune(catalogue)) > maxCatalogueRunes {
+		t.Fatalf("catalogue is %d characters, over proportional budget %d", len([]rune(catalogue)), maxCatalogueRunes)
 	}
 	if strings.Contains(catalogue, explicit) {
 		t.Fatal("catalogue eagerly included skill body")

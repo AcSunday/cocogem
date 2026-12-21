@@ -460,7 +460,7 @@ export function normalizePRDeliveryPolicy(
 }
 
 export const defaultBudgetPolicy = {
-  rework_rounds: 5,
+  rework_rounds: 2,
   max_handoffs: 80,
   auto_continuations: 150,
   parallel_branches: 8,

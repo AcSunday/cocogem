@@ -109,7 +109,7 @@ Cocogem 是面向本地单用户的多 Agent 协作项目空间。它调用本�
 
 ### 复核收敛与防乒乓
 
-独立复核与验收（`reviewer` / `critic` / `qa`）不能是作者本人，且必须引用已提交的确切上游引用。复核/验收步骤可调用 `submit_review_verdict`：`approved` 表示问题已核实、无需返工；`changes_requested` 表示还需一轮修复。同一复核者对同一作者的点对点返工上限由有效协作预算的 `rework_rounds` 显式控制（默认 5 轮，支持设为 0 不限制），单轮交接总数由 `max_handoffs` 显式控制（默认 80 次，支持设为 0 不限制），不再硬编码步骤总数和委派嵌套深度上限；达到有限上限时，宿主记录 `collaboration_limit_reached` 事件并在会话中提示直接调整任务预算或全局协作预算。
+独立复核与验收（`reviewer` / `critic` / `qa`）不能是作者本人，且必须引用已提交的确切上游引用。复核/验收步骤可调用 `submit_review_verdict`：`approved` 表示问题已核实、无需返工（非阻塞建议、风格偏好或未来担忧记入可选 `non_blocking_notes`，最多 5 条）；`changes_requested` 必须提供 1–3 条结构化 `blocking_issues`（限定 `bug | regression | missing_requirement | broken_test | in_scope_security`，写明改动或直接调用链的 `location` 与可复现失败/具体触发条件的 `evidence`）。第 2 轮起自动进入收敛模式，只核验已登记阻塞项是否修复及是否引入新回归，禁止追加新范围阻塞项。同一复核者对同一作者的点对点返工上限由有效协作预算的 `rework_rounds` 显式控制（默认 2 轮，支持手动调大或设为 0 不限制），单轮交接总数由 `max_handoffs` 显式控制（默认 80 次，支持设为 0 不限制），不再硬编码步骤总数和委派嵌套深度上限；达到有限上限时，宿主记录 `collaboration_limit_reached` 事件并在测试通过且无高风险阻塞时引导按最小改动静默收口交付，未采纳建议附注记录。工作区 diff 检查另提供剔除测试文件的生产代码膨胀两档刹车：黄灯在 `StepTail` 注入客观行数/模块统计促作者自纠，黄灯后继续明显膨胀或触发返工上限升级红灯，记录 `code_expansion_brake` 并拦停继续返工，给出保留当前方案或回退精简的二选一收口建议。
 
 ### 设置
 
@@ -124,7 +124,7 @@ Cocogem 是面向本地单用户的多 Agent 协作项目空间。它调用本�
 | handoff_task | 同任务、同线程与同候选树内协作的首选工具（90% 场景），支持 `delegate`（默认，子步骤结束后回到发送者汇总）和 `relay`（点对点接力，直接将控制权与当前步骤成果移交目标成员，如执行者完成后直接唤起复核者或 QA 在共享工作根内验收并按需编写测试、探针或修复）两种模式，角色含 `responder`、`engineer`、`researcher`、`analyst`、`reviewer`、`critic`、`qa`、`coordinator`、`member`；严禁用 `delegate_task` 做代码审查、QA 或简单问答接力 |
 | delegate_task | 仅在当前会话已为持久 `Task`、且子目标需要独立代码候选 Worktree、独立多轮迭代周期与任务板独立子任务追踪时使用；允许同一轮内并发调用多次拆出多个子任务，本轮正常返回后宿主自动将父 Run 置为 `yielded`（`WaitingReason="subtasks"`），并在全部子任务结算后自动唤醒续跑 |
 | ask_question | 向用户发起阻塞当前任务的必要澄清问题，原子设置 `WaitingReason="question"` 并挂起等待回答后通过唤醒继续 |
-| submit_review_verdict | 独立复核步骤提交结构化结论（`approved` 提前收敛，`changes_requested` 进入有界返工；上限动态遵循协作预算 `rework_rounds`，0 为不限制） |
+| submit_review_verdict | 独立复核步骤提交结构化结论（`approved` 可附 `non_blocking_notes` 提前收敛，`changes_requested` 必填 1–3 条带证据的 `blocking_issues`；上限动态遵循协作预算 `rework_rounds`，默认 2 轮，0 为不限制） |
 | submit_delivery | 仅在关联远程仓库的 PR 模式可写代码任务步按需挂载（`additionalProperties: false`），提交受宿主强校验的 `commit_subject`（单行 ≤72 字）、1–5 条 `summary_bullets`（每条 ≤120 字）与可选 0–3 条 `risks`（每条 ≤120 字）；不合规直接返回确切长度/条数错误让成员自修，不做粗暴截断 |
 | get_task | 查询当前 Run 中任务自己的持久状态及后续回传结果 |
 | list_history / read_context | 按需列出并分页读取滑出内联历史窗口的更早会话归档消息，避免长会话失忆 |
@@ -135,7 +135,7 @@ Cocogem 是面向本地单用户的多 Agent 协作项目空间。它调用本�
 
 平台接收任务不等于任务完成。`delegate` 模式下当前 CLI 调用结束后运行子任务并在收敛后回传发送者；`relay` 模式下直接调度下一位接力成员。独立步骤可并行，嵌套委派会延后消费者；单轮交接上限由协作预算 `max_handoffs` 显式控制（默认 80 次，支持设为 0 不限制）。运行期间立项/编排步与已完成的中间上游步骤收纳在协作过程抽屉展示。
 
-共享技能唯一源为顶层 `skills/` 目录（由 `skills/embed.go` 精确通配嵌入，并由 `internal/skill` 注入加载）。内置 10 个工程技能：`task-orchestration`、`task-handoff`、`independent-review`、`synthesize-results`、`file-delivery`、`writing-plans`、`debugging`、`tdd`、`quality-gate`、`receive-review`。每条 `description` 必须包含 `Use when` / `Not for` / `Output` 且 ≤240 字符，单篇正文 ≤90 行，`internal/skill/registry_test.go` 静态强校验，保证 bootstrap 索引稳定。跨技能方法位于 `skills/_shared/references/*.md`，通过 `read_skill(skill_id="_shared")` 读取；任一技能或 `_shared` 内容变化都会改变 `SnapshotHash`。项目可在 `.agents/skills/<id>/SKILL.md` 只读提供最多 8 个项目技能：符号链接越界、敏感路径、同名内置技能均被拒绝，项目技能只读、只接受 `SKILL.md`，并纳入同一快照。
+共享技能唯一源为顶层 `skills/` 目录（由 `skills/embed.go` 精确通配嵌入，并由 `internal/skill` 注入加载）。内置技能库不锁死数量与 90 行正文上限，可按实际收益增删、合并或精简；当前内置核心工程与协作技能包含 `task-orchestration`、`task-handoff`、`independent-review`、`synthesize-results`、`file-delivery`、`writing-plans`、`debugging`、`tdd`、`quality-gate`、`receive-review`。为控制常驻索引开销，每条 `description` 必须包含 `Use when` / `Not for` / `Output` 且 ≤240 字符，正文受 64 KiB 安全上限约束，由 `internal/skill/registry_test.go` 校验无死链、零品牌耦合与比例化目录预算。跨技能方法位于 `skills/_shared/references/*.md`，通过 `read_skill(skill_id="_shared")` 读取；任一技能或 `_shared` 内容变化都会改变 `SnapshotHash`。项目可在 `.agents/skills/<id>/SKILL.md` 只读提供最多 32 个项目技能：符号链接越界、敏感路径、同名内置技能均被拒绝，项目技能只读、只接受 `SKILL.md`，并纳入同一快照。
 
 启动时提供 bootstrap 与索引，正文和参考文件按需读取，不安装到用户 CLI 配置目录。技能只描述运行时角色、能力及方法，不绑定具体成员、handle、CLI 或模型。
 
@@ -334,7 +334,7 @@ cmd/
   checksecrets/       已跟踪文件的凭据扫描
   smoke/              正式服务、持久化和备份恢复检查
   release/            本地候选包与校验和
-skills/               唯一源内嵌共享技能资产（embed.go 精确通配 + BOOTSTRAP.md + _shared/ + 10 个技能）
+skills/               唯一源内嵌共享技能资产（embed.go 精确通配 + BOOTSTRAP.md + _shared/ + 可演化的内置技能）
 internal/
   domain/             [L5] 零 IO 纯领域实体与不变式（id/workspace/conversation/task/execution/permission）
   storage/sqlite/     [L5] Clean Cutover v2、writerDB 单写 + readerDB WAL 并发读池与按域仓储

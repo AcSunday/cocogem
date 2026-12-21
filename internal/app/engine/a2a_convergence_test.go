@@ -175,7 +175,7 @@ func TestSessionResumePreservesReviewerHandoffAcrossRounds(t *testing.T) {
 			if err := observe("native_session", map[string]any{"session_id": reviewerSessionID, "mode": request.SessionMode}); err != nil {
 				return err
 			}
-			if _, err := execute(ctx, "submit_review_verdict", json.RawMessage(`{"verdict":"changes_requested","summary":"需要补充空切片检查"}`)); err != nil {
+			if _, err := execute(ctx, "submit_review_verdict", json.RawMessage(`{"verdict":"changes_requested","summary":"需要补充空切片检查","blocking_issues":[{"category":"bug","location":"app.go","evidence":"empty slice causes index panic"}]}`)); err != nil {
 				return err
 			}
 			payload, _ := json.Marshal(map[string]any{
@@ -573,7 +573,7 @@ func TestReworkLimitStopsTheThirdRelayRound(t *testing.T) {
 			return observe("text", map[string]any{"text": fmt.Sprintf("第 %d 轮修复完成", round)})
 		case strings.Contains(request.System, members[2].DisplayName):
 			round := reviewerRounds.Add(1)
-			if _, err := execute(ctx, "submit_review_verdict", json.RawMessage(`{"verdict":"changes_requested","summary":"仍需返工"}`)); err != nil {
+			if _, err := execute(ctx, "submit_review_verdict", json.RawMessage(`{"verdict":"changes_requested","summary":"仍需返工","blocking_issues":[{"category":"bug","location":"app.go","evidence":"reproduced failure in round review"}]}`)); err != nil {
 				return err
 			}
 			payload, _ := json.Marshal(map[string]any{
@@ -600,7 +600,7 @@ func TestReworkLimitStopsTheThirdRelayRound(t *testing.T) {
 	if thirdRejected == "" {
 		t.Fatal("rework round past the configured limit was not rejected")
 	}
-	if !strings.Contains(thirdRejected, "rework limit reached (5/5") {
+	if !strings.Contains(thirdRejected, "rework limit reached (2/2") {
 		t.Fatalf("unexpected rejection reason: %q", thirdRejected)
 	}
 	if reviewerRounds.Load() != int32(domtask.DefaultBudgetPolicy().ReworkRounds) {

@@ -25,9 +25,9 @@ var ErrNotFound = errors.New("skill or resource not found")
 
 const (
 	maxDescription   = 240
-	maxBodyLines     = 90
-	maxProjectSkills = 8
-	maxUserSkills    = 16
+	maxBodyBytes     = 64 << 10
+	maxProjectSkills = 32
+	maxUserSkills    = 32
 )
 
 var requiredDescriptionMarkers = []string{"Use when", "Not for", "Output"}
@@ -595,8 +595,8 @@ func parseInfoWithMarkers(id, content string, requireMarkers bool) (Info, error)
 	if !ok || strings.TrimSpace(body) == "" {
 		return info, fmt.Errorf("skill %q requires instructions", id)
 	}
-	if lines := strings.Count(strings.TrimRight(body, "\n"), "\n") + 1; lines > maxBodyLines {
-		return info, fmt.Errorf("skill %q body is %d lines, over the %d-line budget", id, lines, maxBodyLines)
+	if len(body) > maxBodyBytes {
+		return info, fmt.Errorf("skill %q body is %d bytes, over the %d-byte safety limit", id, len(body), maxBodyBytes)
 	}
 	fields := map[string]string{}
 	lines := strings.Split(frontmatter, "\n")

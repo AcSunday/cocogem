@@ -157,7 +157,7 @@ func TestRuntimePolicyDefaultsHotReloadAndBudgetUnlimited(t *testing.T) {
 	if initial.RuntimePolicy.MaxParallelRuns != 9 || initial.RuntimePolicy.TransientRetryLimit != 7 || initial.RuntimePolicy.StallAction != "stop" || initial.RuntimePolicy.HistoryTokens != 180000 {
 		t.Fatalf("GET /api/v1/settings did not expose startup DefaultRuntimePolicy: %+v", initial.RuntimePolicy)
 	}
-	if initial.CollaborationBudget.PolicyVersion != domtask.BudgetPolicyVersion || initial.CollaborationBudget.ReworkRounds != 5 || initial.CollaborationBudget.MaxHandoffs != 80 || initial.CollaborationBudget.AutoContinuations != 150 {
+	if initial.CollaborationBudget.PolicyVersion != domtask.BudgetPolicyVersion || initial.CollaborationBudget.ReworkRounds != 2 || initial.CollaborationBudget.MaxHandoffs != 80 || initial.CollaborationBudget.AutoContinuations != 150 {
 		t.Fatalf("GET /api/v1/settings budget defaults = %+v", initial.CollaborationBudget)
 	}
 

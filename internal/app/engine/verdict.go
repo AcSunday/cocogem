@@ -17,9 +17,94 @@ import (
 	"github.com/AcSunday/cocogem/internal/tool/registry"
 )
 
+const (
+	maxNonBlockingNotes      = 5
+	maxBlockingIssues        = 3
+	maxVerdictNoteChars      = 300
+	maxBlockingLocationChars = 200
+	maxBlockingEvidenceChars = 500
+)
+
+var allowedBlockingCategories = []string{"bug", "regression", "missing_requirement", "broken_test", "in_scope_security"}
+
+type blockingIssue struct {
+	Category string `json:"category"`
+	Location string `json:"location"`
+	Evidence string `json:"evidence"`
+}
+
 type verdictInput struct {
-	Verdict string `json:"verdict"`
-	Summary string `json:"summary"`
+	Verdict          string          `json:"verdict"`
+	Summary          string          `json:"summary"`
+	NonBlockingNotes []string        `json:"non_blocking_notes,omitempty"`
+	BlockingIssues   []blockingIssue `json:"blocking_issues,omitempty"`
+}
+
+type reviewVerdictRecord struct {
+	Verdict           string          `json:"verdict"`
+	Summary           string          `json:"summary"`
+	NonBlockingNotes  []string        `json:"non_blocking_notes,omitempty"`
+	BlockingIssues    []blockingIssue `json:"blocking_issues,omitempty"`
+	ReworkLimit       bool            `json:"rework_limit"`
+	ReworkRoundsLimit int             `json:"rework_rounds_limit"`
+	RoundsBefore      int             `json:"rounds_before"`
+}
+
+func validateVerdictInput(in verdictInput) (verdictInput, error) {
+	in.Verdict = strings.TrimSpace(in.Verdict)
+	in.Summary = strings.TrimSpace(in.Summary)
+	if in.Verdict != "approved" && in.Verdict != "changes_requested" {
+		return in, errors.New("verdict must be approved or changes_requested")
+	}
+	if in.Summary == "" || utf8.RuneCountInString(in.Summary) > 2000 {
+		return in, errors.New("summary must be 1 to 2000 characters")
+	}
+	if len(in.NonBlockingNotes) > maxNonBlockingNotes {
+		return in, fmt.Errorf("non_blocking_notes must have at most %d items (got %d)", maxNonBlockingNotes, len(in.NonBlockingNotes))
+	}
+	if len(in.NonBlockingNotes) > 0 {
+		notes := make([]string, len(in.NonBlockingNotes))
+		for i, raw := range in.NonBlockingNotes {
+			note := strings.TrimSpace(raw)
+			if note == "" {
+				return in, fmt.Errorf("non_blocking_notes[%d] must not be empty", i)
+			}
+			if n := utf8.RuneCountInString(note); n > maxVerdictNoteChars {
+				return in, fmt.Errorf("non_blocking_notes[%d] must be <= %d characters (got %d)", i, maxVerdictNoteChars, n)
+			}
+			notes[i] = note
+		}
+		in.NonBlockingNotes = notes
+	}
+	if in.Verdict == "approved" {
+		if len(in.BlockingIssues) > 0 {
+			return in, errors.New("approved verdict must not carry blocking_issues; put optional observations in non_blocking_notes instead")
+		}
+		return in, nil
+	}
+	if len(in.BlockingIssues) == 0 || len(in.BlockingIssues) > maxBlockingIssues {
+		return in, fmt.Errorf("changes_requested verdict requires 1 to %d blocking_issues (got %d)", maxBlockingIssues, len(in.BlockingIssues))
+	}
+	issues := make([]blockingIssue, len(in.BlockingIssues))
+	for i, raw := range in.BlockingIssues {
+		issue := blockingIssue{
+			Category: strings.TrimSpace(raw.Category),
+			Location: strings.TrimSpace(raw.Location),
+			Evidence: strings.TrimSpace(raw.Evidence),
+		}
+		if !slices.Contains(allowedBlockingCategories, issue.Category) {
+			return in, fmt.Errorf("blocking_issues[%d].category %q is invalid; allowed values: %s", i, issue.Category, strings.Join(allowedBlockingCategories, ", "))
+		}
+		if issue.Location == "" || utf8.RuneCountInString(issue.Location) > maxBlockingLocationChars {
+			return in, fmt.Errorf("blocking_issues[%d].location must be 1 to %d characters", i, maxBlockingLocationChars)
+		}
+		if issue.Evidence == "" || utf8.RuneCountInString(issue.Evidence) > maxBlockingEvidenceChars {
+			return in, fmt.Errorf("blocking_issues[%d].evidence must be 1 to %d characters", i, maxBlockingEvidenceChars)
+		}
+		issues[i] = issue
+	}
+	in.BlockingIssues = issues
+	return in, nil
 }
 
 // verdictTools offers the structured review verdict to independent review
@@ -58,7 +143,7 @@ func (e *Engine) verdictTools(ctx context.Context, run domexec.Run, step domexec
 	}
 	return []contract.Tool{{
 		Name:        "submit_review_verdict",
-		Description: "Record the structured independent review verdict. Choose 'approved' when the reviewed work is verified and needs no further rework, or 'changes_requested' when concrete defects or missing evidence require one more bounded repair round. " + limitDesc,
+		Description: "Record the structured independent review verdict. Choose 'approved' when the reviewed work is verified and needs no further rework (record style/future ideas in non_blocking_notes), or 'changes_requested' when concrete defects or missing evidence require one more bounded repair round with structured blocking_issues. " + limitDesc,
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -72,6 +157,45 @@ func (e *Engine) verdictTools(ctx context.Context, run domexec.Run, step domexec
 					"minLength":   1,
 					"maxLength":   2000,
 					"description": "Concise factual basis for this verdict.",
+				},
+				"non_blocking_notes": map[string]any{
+					"type":     "array",
+					"maxItems": maxNonBlockingNotes,
+					"items": map[string]any{
+						"type":      "string",
+						"minLength": 1,
+						"maxLength": maxVerdictNoteChars,
+					},
+					"description": "Optional non-blocking suggestions, style preferences, or future concerns (max 5). Use with verdict='approved' instead of forcing rework.",
+				},
+				"blocking_issues": map[string]any{
+					"type":     "array",
+					"maxItems": maxBlockingIssues,
+					"items": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"category": map[string]any{
+								"type":        "string",
+								"enum":        allowedBlockingCategories,
+								"description": "Allowed blocker category; excludes style refactors and speculative threat-model expansion.",
+							},
+							"location": map[string]any{
+								"type":        "string",
+								"minLength":   1,
+								"maxLength":   maxBlockingLocationChars,
+								"description": "File or symbol in the current change or its direct call chain.",
+							},
+							"evidence": map[string]any{
+								"type":        "string",
+								"minLength":   1,
+								"maxLength":   maxBlockingEvidenceChars,
+								"description": "Reproduced failure, concrete error path, or specific trigger condition; no purely hypothetical rejections.",
+							},
+						},
+						"required":             []string{"category", "location", "evidence"},
+						"additionalProperties": false,
+					},
+					"description": "Required (1-3 items) when verdict='changes_requested'; must be omitted when verdict='approved'.",
 				},
 			},
 			"required":             []string{"verdict", "summary"},
@@ -99,23 +223,59 @@ func reviewRoundCount(steps []domexec.Step, reviewerID, authorID string) int {
 	return rounds
 }
 
+// reviewConvergenceContext returns how many changes_requested verdicts this
+// reviewer already issued against this author, plus the latest blocking_issues
+// and summary so round 2+ reviews lock scope to verifying those items only.
+func reviewConvergenceContext(tx *store.Tx, run domexec.Run, step domexec.Step) (priorRounds int, priorIssues []blockingIssue, priorSummary string) {
+	steps, err := tx.Steps(run.ID)
+	if err != nil {
+		return 0, nil, ""
+	}
+	priorRounds = reviewRoundCount(steps, step.AgentID, step.FromAgentID)
+	if priorRounds == 0 {
+		return 0, nil, ""
+	}
+	var priorStepID string
+	for _, s := range steps {
+		if s.ID != step.ID && s.AgentID == step.AgentID && s.FromAgentID == step.FromAgentID && s.ReviewVerdict == "changes_requested" {
+			priorStepID = s.ID
+		}
+	}
+	if priorStepID == "" {
+		return priorRounds, nil, ""
+	}
+	events, err := tx.EventsByType(run.ID, "review_verdict_submitted")
+	if err != nil {
+		return priorRounds, nil, ""
+	}
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].StepID != priorStepID {
+			continue
+		}
+		var rec reviewVerdictRecord
+		if json.Unmarshal(events[i].Data, &rec) == nil {
+			return priorRounds, rec.BlockingIssues, rec.Summary
+		}
+		break
+	}
+	return priorRounds, nil, ""
+}
+
 func (e *Engine) submitReviewVerdict(ctx context.Context, run domexec.Run, sender domexec.Step, raw json.RawMessage) (string, error) {
 	var in verdictInput
 	if err := registry.Decode(raw, &in); err != nil {
 		return "", err
 	}
-	in.Verdict = strings.TrimSpace(in.Verdict)
-	in.Summary = strings.TrimSpace(in.Summary)
-	if in.Verdict != "approved" && in.Verdict != "changes_requested" {
-		return "", errors.New("verdict must be approved or changes_requested")
-	}
-	if in.Summary == "" || utf8.RuneCountInString(in.Summary) > 2000 {
-		return "", errors.New("summary must be 1 to 2000 characters")
+	var err error
+	in, err = validateVerdictInput(in)
+	if err != nil {
+		return "", err
 	}
 
 	reachedLimit := false
+	redBrakeActive := false
 	reworkLimit := 0
-	err := e.Store.Write(ctx, func(tx *store.Tx) error {
+	err = e.Store.Write(ctx, func(tx *store.Tx) error {
 		current, err := tx.Run(run.ID)
 		if err != nil {
 			return err
@@ -147,25 +307,49 @@ func (e *Engine) submitReviewVerdict(ctx context.Context, run domexec.Run, sende
 			reachedLimit = true
 			in.Summary += fmt.Sprintf("（已达 %d 轮返工上限，保留分歧按现状交付）", reworkLimit)
 		}
+		if in.Verdict == "changes_requested" {
+			if expState := latestCodeExpansion(tx, run.ID); expState != nil {
+				if reachedLimit && expState.Level == ExpansionYellow {
+					redState := *expState
+					redState.StepID = step.ID
+					redState.Round++
+					redState.Level = ExpansionRed
+					redState.Reason = "rework_limit_reached_after_yellow"
+					if err := tx.AppendEvent(run.ID, step.ID, step.AgentID, "code_expansion", redState); err != nil {
+						return err
+					}
+					if err := appendCodeExpansionBrake(tx, run.ID, step.ID, step.AgentID, current.TaskID, redState); err != nil {
+						return err
+					}
+					redBrakeActive = true
+				} else if expState.Level == ExpansionRed {
+					redBrakeActive = true
+				}
+			}
+		}
 		step.ReviewVerdict = in.Verdict
 		steps[idx] = step
 		if err := tx.SaveStep(step); err != nil {
 			return err
 		}
-		return tx.AppendEvent(run.ID, step.ID, step.AgentID, "review_verdict_submitted", map[string]any{
-			"verdict":             in.Verdict,
-			"summary":             in.Summary,
-			"rework_limit":        reachedLimit,
-			"rework_rounds_limit": reworkLimit,
-			"rounds_before":       roundsBefore,
+		return tx.AppendEvent(run.ID, step.ID, step.AgentID, "review_verdict_submitted", reviewVerdictRecord{
+			Verdict:           in.Verdict,
+			Summary:           in.Summary,
+			NonBlockingNotes:  in.NonBlockingNotes,
+			BlockingIssues:    in.BlockingIssues,
+			ReworkLimit:       reachedLimit,
+			ReworkRoundsLimit: reworkLimit,
+			RoundsBefore:      roundsBefore,
 		})
 	})
 	if err != nil {
 		return "", err
 	}
 	instruction := "Verdict recorded. Complete your clear user-facing review summary for this step now."
-	if reachedLimit {
-		instruction = fmt.Sprintf("The %d-round rework limit is reached. Record the remaining defects and disagreements in your final reply, do not request another rework round, and deliver the current state honestly.", reworkLimit)
+	if redBrakeActive {
+		instruction = "Code expansion brake (RED) is active. Do not request another rework round; conclude delivery with a concise two-option summary (Option A: keep current implementation vs Option B: revert and simplify) without pausing for user arbitration."
+	} else if reachedLimit {
+		instruction = fmt.Sprintf("The %d-round rework limit is reached. Do not request another rework round. If tests pass and no high-risk security, data, or permission blocker remains, silently converge and deliver the minimal verified change with unadopted suggestions noted concisely instead of pausing for user arbitration.", reworkLimit)
 	} else if in.Verdict == "approved" {
 		instruction = "Verdict recorded as approved. Present your verified review summary clearly now to conclude this stage."
 	}
