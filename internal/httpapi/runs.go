@@ -88,6 +88,12 @@ func (s *Server) run(rw http.ResponseWriter, r *http.Request) {
 	respond(rw, r, RunView{Run: run, Steps: steps, Attempts: attempts, Cursor: cursor}, err)
 }
 
+func (s *Server) runTrajectory(rw http.ResponseWriter, r *http.Request) {
+	view, err := s.usage.Trajectory(r.Context(), r.PathValue("id"))
+	rw.Header().Set("Cache-Control", "no-store")
+	respond(rw, r, view, err)
+}
+
 func (s *Server) cancel(rw http.ResponseWriter, r *http.Request) {
 	if err := s.visibleRunRead(r, r.PathValue("id")); err != nil {
 		respond(rw, r, nil, err)

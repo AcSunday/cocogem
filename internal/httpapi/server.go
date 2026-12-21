@@ -192,6 +192,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/threads/{id}/permission-grants", s.threadPermissionGrants)
 	mux.HandleFunc("POST /api/v1/permission-grants/{id}/revoke", s.revokePermissionGrant)
 	mux.HandleFunc("GET /api/v1/runs/{id}", s.run)
+	mux.HandleFunc("GET /api/v1/runs/{id}/learning", s.runTrajectory)
 	mux.HandleFunc("POST /api/v1/runs/{id}/cancel", s.cancel)
 	mux.HandleFunc("POST /api/v1/runs/{id}/resume", s.resume)
 	mux.HandleFunc("POST /api/v1/runs/{id}/retry", s.retry)

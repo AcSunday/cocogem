@@ -214,6 +214,10 @@ func enabledSkillsFrom(snap *skill.Snapshot, run domexec.Run) []string {
 }
 
 func (e *Engine) readSkill(ctx context.Context, run domexec.Run, step domexec.Step, input json.RawMessage) (string, error) {
+	return e.readSkillForAttempt(ctx, run, step, input, "", "")
+}
+
+func (e *Engine) readSkillForAttempt(ctx context.Context, run domexec.Run, step domexec.Step, input json.RawMessage, attemptID, callID string) (string, error) {
 	var in struct {
 		SkillID  string `json:"skill_id"`
 		Resource string `json:"resource"`
@@ -242,11 +246,12 @@ func (e *Engine) readSkill(ctx context.Context, run domexec.Run, step domexec.St
 			version = info.Version
 		}
 	}
-	data := map[string]any{"skill_id": in.SkillID, "version": version, "resource": in.Resource}
-	if err := e.Store.Write(ctx, func(tx *store.Tx) error { return tx.AppendEvent(run.ID, step.ID, step.AgentID, "skill_read", data) }); err != nil {
+	receipt := map[string]any{"skill_id": in.SkillID, "version": version, "resource": in.Resource,
+		"content_digest": domid.ContentDigestString(body), "attempt_id": attemptID, "call_id": callID}
+	if err := e.Store.Write(ctx, func(tx *store.Tx) error { return tx.AppendEvent(run.ID, step.ID, step.AgentID, "skill_read", receipt) }); err != nil {
 		return "", err
 	}
-	data["content"] = body
+	data := map[string]any{"skill_id": in.SkillID, "version": version, "resource": in.Resource, "content": body}
 	encoded, err := json.Marshal(data)
 	return string(encoded), err
 }

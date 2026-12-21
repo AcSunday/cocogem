@@ -229,6 +229,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 			if err := tx.SaveAttempt(attempt); err != nil {
 				return err
 			}
+			e.prepareObservation(tx, run, step, attempt)
 			if err := tx.SaveStep(step); err != nil {
 				return err
 			}
@@ -279,6 +280,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 			if err := tx.SaveAttempt(attempt); err != nil {
 				return err
 			}
+			e.prepareObservation(tx, run, step, attempt)
 			if err := tx.SaveStep(step); err != nil {
 				return err
 			}
@@ -318,6 +320,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		if err := tx.SaveAttempt(attempt); err != nil {
 			return err
 		}
+		e.prepareObservation(tx, run, step, attempt)
 		if err := tx.AppendEvent(run.ID, step.ID, a.ID, "step_started", step); err != nil {
 			return err
 		}

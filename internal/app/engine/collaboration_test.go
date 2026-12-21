@@ -181,7 +181,7 @@ func TestReadSkillUsesSnapshotAndRecordsReceipt(t *testing.T) {
 	run.SkillVersions = map[string]string{"task-handoff": version}
 	run.Workspace.SkillIDs = []string{"independent-review"}
 	for _, resource := range []string{"", "references/contract.md"} {
-		response, err := e.readSkill(t.Context(), run, sender, collaborationJSON(t, map[string]any{"skill_id": "task-handoff", "resource": resource}))
+		response, err := e.readSkillForAttempt(t.Context(), run, sender, collaborationJSON(t, map[string]any{"skill_id": "task-handoff", "resource": resource}), "attempt", "call")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -199,6 +199,9 @@ func TestReadSkillUsesSnapshotAndRecordsReceipt(t *testing.T) {
 			wantResource = "SKILL.md"
 		}
 		wantContent, _ := e.SkillRegistry().Read("task-handoff", wantResource)
+		if strings.Contains(response, "content_digest") || strings.Contains(response, "attempt_id") {
+			t.Fatal("observation leaked into tool response")
+		}
 		if receipt.ID != "task-handoff" || receipt.Version != version || receipt.Resource != wantResource || receipt.Content != wantContent {
 			t.Fatalf("incorrect versioned skill receipt: %+v", receipt)
 		}
@@ -211,6 +214,10 @@ func TestReadSkillUsesSnapshotAndRecordsReceipt(t *testing.T) {
 		var receipt map[string]any
 		if err := json.Unmarshal(event.Data, &receipt); err != nil {
 			t.Fatal(err)
+		}
+		body, err := e.SkillRegistry().Read("task-handoff", receipt["resource"].(string))
+		if err != nil || receipt["attempt_id"] != "attempt" || receipt["call_id"] != "call" || receipt["content_digest"] != domid.ContentDigestString(body) {
+			t.Fatalf("missing exact receipt: %v", receipt)
 		}
 		if event.Type != "skill_read" || event.StepID != sender.ID || event.AgentID != sender.AgentID || receipt["version"] != version || receipt["content"] != nil {
 			t.Fatalf("incorrect persisted skill receipt: %+v, %v", event, receipt)

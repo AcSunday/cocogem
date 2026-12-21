@@ -748,7 +748,13 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "active_tool": {
+                    "type": "string"
+                  },
                   "last_event_type": {
+                    "type": "string"
+                  },
+                  "last_progress_at": {
                     "type": "string"
                   },
                   "observed_at": {
@@ -878,6 +884,205 @@
           "number",
           "status",
           "started_at"
+        ],
+        "type": "object"
+      },
+      "AttemptInput": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_id": {
+            "type": "string"
+          },
+          "build_ref": {
+            "type": "string"
+          },
+          "completeness": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "dispatches": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "budget": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "auto_continuations": {
+                      "type": "integer"
+                    },
+                    "fix_rounds": {
+                      "type": "integer"
+                    },
+                    "max_handoffs": {
+                      "type": "integer"
+                    },
+                    "no_progress_failures": {
+                      "type": "integer"
+                    },
+                    "parallel_branches": {
+                      "type": "integer"
+                    },
+                    "policy_version": {
+                      "type": "integer"
+                    },
+                    "rework_rounds": {
+                      "type": "integer"
+                    },
+                    "writer_branches": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "rework_rounds",
+                    "max_handoffs",
+                    "auto_continuations",
+                    "parallel_branches",
+                    "writer_branches",
+                    "fix_rounds",
+                    "no_progress_failures"
+                  ],
+                  "type": "object"
+                },
+                "cache_creation_tokens": {
+                  "type": "integer"
+                },
+                "cache_read_tokens": {
+                  "type": "integer"
+                },
+                "cost_completeness": {
+                  "type": "string"
+                },
+                "failure_kind": {
+                  "type": "string"
+                },
+                "finished_at": {
+                  "type": "string"
+                },
+                "input_tokens": {
+                  "type": "integer"
+                },
+                "native_tools": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "observed_at": {
+                  "type": "string"
+                },
+                "output_tokens": {
+                  "type": "integer"
+                },
+                "policy_digest": {
+                  "type": "string"
+                },
+                "reported_cost_usd": {
+                  "type": "number"
+                },
+                "request_digest": {
+                  "type": "string"
+                },
+                "required_tools": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "result": {
+                  "type": "string"
+                },
+                "session_mode": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "system_digest": {
+                  "type": "string"
+                },
+                "tools": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "usage_completeness": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "state",
+                "request_digest",
+                "session_mode",
+                "tools",
+                "budget",
+                "policy_digest",
+                "system_digest",
+                "observed_at"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "evaluation_generation": {
+            "type": "integer"
+          },
+          "member_id": {
+            "type": "string"
+          },
+          "memory_set_digest": {
+            "type": "string"
+          },
+          "plan_digest": {
+            "type": "string"
+          },
+          "policy_digest": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "skill_snapshot": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "task_revision": {
+            "type": "integer"
+          },
+          "template_ref": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "version",
+          "created_at",
+          "build_ref",
+          "member_id",
+          "role",
+          "template_ref",
+          "policy_digest",
+          "memory_set_digest",
+          "completeness"
         ],
         "type": "object"
       },
@@ -2277,6 +2482,136 @@
         ],
         "type": "object"
       },
+      "DispatchReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "budget": {
+            "additionalProperties": false,
+            "properties": {
+              "auto_continuations": {
+                "type": "integer"
+              },
+              "fix_rounds": {
+                "type": "integer"
+              },
+              "max_handoffs": {
+                "type": "integer"
+              },
+              "no_progress_failures": {
+                "type": "integer"
+              },
+              "parallel_branches": {
+                "type": "integer"
+              },
+              "policy_version": {
+                "type": "integer"
+              },
+              "rework_rounds": {
+                "type": "integer"
+              },
+              "writer_branches": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rework_rounds",
+              "max_handoffs",
+              "auto_continuations",
+              "parallel_branches",
+              "writer_branches",
+              "fix_rounds",
+              "no_progress_failures"
+            ],
+            "type": "object"
+          },
+          "cache_creation_tokens": {
+            "type": "integer"
+          },
+          "cache_read_tokens": {
+            "type": "integer"
+          },
+          "cost_completeness": {
+            "type": "string"
+          },
+          "failure_kind": {
+            "type": "string"
+          },
+          "finished_at": {
+            "type": "string"
+          },
+          "input_tokens": {
+            "type": "integer"
+          },
+          "native_tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "observed_at": {
+            "type": "string"
+          },
+          "output_tokens": {
+            "type": "integer"
+          },
+          "policy_digest": {
+            "type": "string"
+          },
+          "reported_cost_usd": {
+            "type": "number"
+          },
+          "request_digest": {
+            "type": "string"
+          },
+          "required_tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "result": {
+            "type": "string"
+          },
+          "session_mode": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "system_digest": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "usage_completeness": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "request_digest",
+          "session_mode",
+          "tools",
+          "budget",
+          "policy_digest",
+          "system_digest",
+          "observed_at"
+        ],
+        "type": "object"
+      },
       "EmptyInput": {
         "additionalProperties": false,
         "type": "object"
@@ -2398,6 +2733,43 @@
         "required": [
           "items",
           "next_cursor"
+        ],
+        "type": "object"
+      },
+      "EvidenceRef": {
+        "additionalProperties": false,
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "visibility_ref": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "workspace_id",
+          "id",
+          "visibility_ref",
+          "created_at"
         ],
         "type": "object"
       },
@@ -2756,6 +3128,106 @@
         "required": [
           "resolved_model",
           "thinking_levels"
+        ],
+        "type": "object"
+      },
+      "Outcome": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_id": {
+            "type": "string"
+          },
+          "author_id": {
+            "type": "string"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "type": "string"
+                  },
+                  "created_at": {
+                    "type": "string"
+                  },
+                  "digest": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "type": "integer"
+                  },
+                  "visibility_ref": {
+                    "type": "string"
+                  },
+                  "workspace_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "workspace_id",
+                  "id",
+                  "visibility_ref",
+                  "created_at"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "independence": {
+            "type": "string"
+          },
+          "judge_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "link": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "reported_verdict": {
+            "type": "string"
+          },
+          "requirement": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string"
+          },
+          "subject_digest": {
+            "type": "string"
+          },
+          "subject_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "state",
+          "link"
         ],
         "type": "object"
       },
@@ -4468,6 +4940,9 @@
           "error": {
             "type": "string"
           },
+          "evaluation_generation": {
+            "type": "integer"
+          },
           "execution_policy": {
             "anyOf": [
               {
@@ -5355,7 +5830,13 @@
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "active_tool": {
+                          "type": "string"
+                        },
                         "last_event_type": {
+                          "type": "string"
+                        },
+                        "last_progress_at": {
                           "type": "string"
                         },
                         "observed_at": {
@@ -5709,6 +6190,9 @@
               },
               "error": {
                 "type": "string"
+              },
+              "evaluation_generation": {
+                "type": "integer"
               },
               "execution_policy": {
                 "anyOf": [
@@ -9899,6 +10383,9 @@
                 "error": {
                   "type": "string"
                 },
+                "evaluation_generation": {
+                  "type": "integer"
+                },
                 "execution_policy": {
                   "anyOf": [
                     {
@@ -13009,6 +13496,9 @@
                 "error": {
                   "type": "string"
                 },
+                "evaluation_generation": {
+                  "type": "integer"
+                },
                 "execution_policy": {
                   "anyOf": [
                     {
@@ -13857,6 +14347,1242 @@
           "request_id",
           "revision",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "TraceAttempt": {
+        "additionalProperties": false,
+        "properties": {
+          "adapter": {
+            "type": "string"
+          },
+          "attempt_id": {
+            "type": "string"
+          },
+          "cache_creation_tokens": {
+            "type": "integer"
+          },
+          "cache_read_tokens": {
+            "type": "integer"
+          },
+          "cli_version": {
+            "type": "string"
+          },
+          "cost_completeness": {
+            "type": "string"
+          },
+          "cost_known": {
+            "type": "boolean"
+          },
+          "executor": {
+            "type": "string"
+          },
+          "failure_kind": {
+            "type": "string"
+          },
+          "finished_at": {
+            "type": "string"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "attempt_id": {
+                    "type": "string"
+                  },
+                  "build_ref": {
+                    "type": "string"
+                  },
+                  "completeness": {
+                    "type": "string"
+                  },
+                  "created_at": {
+                    "type": "string"
+                  },
+                  "dispatches": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "budget": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "auto_continuations": {
+                              "type": "integer"
+                            },
+                            "fix_rounds": {
+                              "type": "integer"
+                            },
+                            "max_handoffs": {
+                              "type": "integer"
+                            },
+                            "no_progress_failures": {
+                              "type": "integer"
+                            },
+                            "parallel_branches": {
+                              "type": "integer"
+                            },
+                            "policy_version": {
+                              "type": "integer"
+                            },
+                            "rework_rounds": {
+                              "type": "integer"
+                            },
+                            "writer_branches": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "rework_rounds",
+                            "max_handoffs",
+                            "auto_continuations",
+                            "parallel_branches",
+                            "writer_branches",
+                            "fix_rounds",
+                            "no_progress_failures"
+                          ],
+                          "type": "object"
+                        },
+                        "cache_creation_tokens": {
+                          "type": "integer"
+                        },
+                        "cache_read_tokens": {
+                          "type": "integer"
+                        },
+                        "cost_completeness": {
+                          "type": "string"
+                        },
+                        "failure_kind": {
+                          "type": "string"
+                        },
+                        "finished_at": {
+                          "type": "string"
+                        },
+                        "input_tokens": {
+                          "type": "integer"
+                        },
+                        "native_tools": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": [
+                            "array",
+                            "null"
+                          ]
+                        },
+                        "observed_at": {
+                          "type": "string"
+                        },
+                        "output_tokens": {
+                          "type": "integer"
+                        },
+                        "policy_digest": {
+                          "type": "string"
+                        },
+                        "reported_cost_usd": {
+                          "type": "number"
+                        },
+                        "request_digest": {
+                          "type": "string"
+                        },
+                        "required_tools": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": [
+                            "array",
+                            "null"
+                          ]
+                        },
+                        "result": {
+                          "type": "string"
+                        },
+                        "session_mode": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "system_digest": {
+                          "type": "string"
+                        },
+                        "tools": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": [
+                            "array",
+                            "null"
+                          ]
+                        },
+                        "usage_completeness": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "request_digest",
+                        "session_mode",
+                        "tools",
+                        "budget",
+                        "policy_digest",
+                        "system_digest",
+                        "observed_at"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "evaluation_generation": {
+                    "type": "integer"
+                  },
+                  "member_id": {
+                    "type": "string"
+                  },
+                  "memory_set_digest": {
+                    "type": "string"
+                  },
+                  "plan_digest": {
+                    "type": "string"
+                  },
+                  "policy_digest": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string"
+                  },
+                  "skill_snapshot": {
+                    "type": "string"
+                  },
+                  "task_id": {
+                    "type": "string"
+                  },
+                  "task_revision": {
+                    "type": "integer"
+                  },
+                  "template_ref": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "attempt_id",
+                  "version",
+                  "created_at",
+                  "build_ref",
+                  "member_id",
+                  "role",
+                  "template_ref",
+                  "policy_digest",
+                  "memory_set_digest",
+                  "completeness"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "input_tokens": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "output_tokens": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "reported_cost_usd": {
+            "type": "number"
+          },
+          "resolved_model": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "usage_completeness": {
+            "type": "string"
+          },
+          "usage_known": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "number",
+          "status",
+          "usage_known",
+          "cost_known"
+        ],
+        "type": "object"
+      },
+      "TraceStep": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "adapter": {
+                  "type": "string"
+                },
+                "attempt_id": {
+                  "type": "string"
+                },
+                "cache_creation_tokens": {
+                  "type": "integer"
+                },
+                "cache_read_tokens": {
+                  "type": "integer"
+                },
+                "cli_version": {
+                  "type": "string"
+                },
+                "cost_completeness": {
+                  "type": "string"
+                },
+                "cost_known": {
+                  "type": "boolean"
+                },
+                "executor": {
+                  "type": "string"
+                },
+                "failure_kind": {
+                  "type": "string"
+                },
+                "finished_at": {
+                  "type": "string"
+                },
+                "input": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "attempt_id": {
+                          "type": "string"
+                        },
+                        "build_ref": {
+                          "type": "string"
+                        },
+                        "completeness": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "dispatches": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "budget": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "auto_continuations": {
+                                    "type": "integer"
+                                  },
+                                  "fix_rounds": {
+                                    "type": "integer"
+                                  },
+                                  "max_handoffs": {
+                                    "type": "integer"
+                                  },
+                                  "no_progress_failures": {
+                                    "type": "integer"
+                                  },
+                                  "parallel_branches": {
+                                    "type": "integer"
+                                  },
+                                  "policy_version": {
+                                    "type": "integer"
+                                  },
+                                  "rework_rounds": {
+                                    "type": "integer"
+                                  },
+                                  "writer_branches": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "rework_rounds",
+                                  "max_handoffs",
+                                  "auto_continuations",
+                                  "parallel_branches",
+                                  "writer_branches",
+                                  "fix_rounds",
+                                  "no_progress_failures"
+                                ],
+                                "type": "object"
+                              },
+                              "cache_creation_tokens": {
+                                "type": "integer"
+                              },
+                              "cache_read_tokens": {
+                                "type": "integer"
+                              },
+                              "cost_completeness": {
+                                "type": "string"
+                              },
+                              "failure_kind": {
+                                "type": "string"
+                              },
+                              "finished_at": {
+                                "type": "string"
+                              },
+                              "input_tokens": {
+                                "type": "integer"
+                              },
+                              "native_tools": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": [
+                                  "array",
+                                  "null"
+                                ]
+                              },
+                              "observed_at": {
+                                "type": "string"
+                              },
+                              "output_tokens": {
+                                "type": "integer"
+                              },
+                              "policy_digest": {
+                                "type": "string"
+                              },
+                              "reported_cost_usd": {
+                                "type": "number"
+                              },
+                              "request_digest": {
+                                "type": "string"
+                              },
+                              "required_tools": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": [
+                                  "array",
+                                  "null"
+                                ]
+                              },
+                              "result": {
+                                "type": "string"
+                              },
+                              "session_mode": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "type": "string"
+                              },
+                              "system_digest": {
+                                "type": "string"
+                              },
+                              "tools": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": [
+                                  "array",
+                                  "null"
+                                ]
+                              },
+                              "usage_completeness": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "state",
+                              "request_digest",
+                              "session_mode",
+                              "tools",
+                              "budget",
+                              "policy_digest",
+                              "system_digest",
+                              "observed_at"
+                            ],
+                            "type": "object"
+                          },
+                          "type": [
+                            "array",
+                            "null"
+                          ]
+                        },
+                        "evaluation_generation": {
+                          "type": "integer"
+                        },
+                        "member_id": {
+                          "type": "string"
+                        },
+                        "memory_set_digest": {
+                          "type": "string"
+                        },
+                        "plan_digest": {
+                          "type": "string"
+                        },
+                        "policy_digest": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": "string"
+                        },
+                        "skill_snapshot": {
+                          "type": "string"
+                        },
+                        "task_id": {
+                          "type": "string"
+                        },
+                        "task_revision": {
+                          "type": "integer"
+                        },
+                        "template_ref": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "attempt_id",
+                        "version",
+                        "created_at",
+                        "build_ref",
+                        "member_id",
+                        "role",
+                        "template_ref",
+                        "policy_digest",
+                        "memory_set_digest",
+                        "completeness"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "input_tokens": {
+                  "type": "integer"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "number": {
+                  "type": "integer"
+                },
+                "output_tokens": {
+                  "type": "integer"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "reported_cost_usd": {
+                  "type": "number"
+                },
+                "resolved_model": {
+                  "type": "string"
+                },
+                "started_at": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "usage_completeness": {
+                  "type": "string"
+                },
+                "usage_known": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "attempt_id",
+                "number",
+                "status",
+                "usage_known",
+                "cost_known"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "from_attempt_id": {
+            "type": "string"
+          },
+          "from_step_id": {
+            "type": "string"
+          },
+          "member_id": {
+            "type": "string"
+          },
+          "member_name": {
+            "type": "string"
+          },
+          "retry_of_step_id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "step_id",
+          "member_id",
+          "member_name",
+          "role",
+          "status",
+          "attempts"
+        ],
+        "type": "object"
+      },
+      "TraceUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "cost_known": {
+            "type": "integer"
+          },
+          "cost_reported": {
+            "type": "integer"
+          },
+          "dispatch_cost_known": {
+            "type": "integer"
+          },
+          "dispatch_usage_known": {
+            "type": "integer"
+          },
+          "dispatches": {
+            "type": "integer"
+          },
+          "reported_cost_usd": {
+            "type": "number"
+          },
+          "usage_known": {
+            "type": "integer"
+          },
+          "wall_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "attempts",
+          "usage_known",
+          "cost_known",
+          "reported_cost_usd"
+        ],
+        "type": "object"
+      },
+      "Trajectory": {
+        "additionalProperties": false,
+        "properties": {
+          "continued_from_run_id": {
+            "type": "string"
+          },
+          "evaluation_generation": {
+            "type": "integer"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "instruction_id": {
+            "type": "string"
+          },
+          "outcomes": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "attempt_id": {
+                  "type": "string"
+                },
+                "author_id": {
+                  "type": "string"
+                },
+                "evidence": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "call_id": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "digest": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer"
+                        },
+                        "visibility_ref": {
+                          "type": "string"
+                        },
+                        "workspace_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "workspace_id",
+                        "id",
+                        "visibility_ref",
+                        "created_at"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "independence": {
+                  "type": "string"
+                },
+                "judge_id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "link": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "reported_verdict": {
+                  "type": "string"
+                },
+                "requirement": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "step_id": {
+                  "type": "string"
+                },
+                "subject_digest": {
+                  "type": "string"
+                },
+                "subject_refs": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "state",
+                "link"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "retry_of_step_id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "skill_snapshot": {
+            "type": "string"
+          },
+          "skill_versions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "attempts": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "adapter": {
+                        "type": "string"
+                      },
+                      "attempt_id": {
+                        "type": "string"
+                      },
+                      "cache_creation_tokens": {
+                        "type": "integer"
+                      },
+                      "cache_read_tokens": {
+                        "type": "integer"
+                      },
+                      "cli_version": {
+                        "type": "string"
+                      },
+                      "cost_completeness": {
+                        "type": "string"
+                      },
+                      "cost_known": {
+                        "type": "boolean"
+                      },
+                      "executor": {
+                        "type": "string"
+                      },
+                      "failure_kind": {
+                        "type": "string"
+                      },
+                      "finished_at": {
+                        "type": "string"
+                      },
+                      "input": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "attempt_id": {
+                                "type": "string"
+                              },
+                              "build_ref": {
+                                "type": "string"
+                              },
+                              "completeness": {
+                                "type": "string"
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "dispatches": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "budget": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "auto_continuations": {
+                                          "type": "integer"
+                                        },
+                                        "fix_rounds": {
+                                          "type": "integer"
+                                        },
+                                        "max_handoffs": {
+                                          "type": "integer"
+                                        },
+                                        "no_progress_failures": {
+                                          "type": "integer"
+                                        },
+                                        "parallel_branches": {
+                                          "type": "integer"
+                                        },
+                                        "policy_version": {
+                                          "type": "integer"
+                                        },
+                                        "rework_rounds": {
+                                          "type": "integer"
+                                        },
+                                        "writer_branches": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "rework_rounds",
+                                        "max_handoffs",
+                                        "auto_continuations",
+                                        "parallel_branches",
+                                        "writer_branches",
+                                        "fix_rounds",
+                                        "no_progress_failures"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "cache_creation_tokens": {
+                                      "type": "integer"
+                                    },
+                                    "cache_read_tokens": {
+                                      "type": "integer"
+                                    },
+                                    "cost_completeness": {
+                                      "type": "string"
+                                    },
+                                    "failure_kind": {
+                                      "type": "string"
+                                    },
+                                    "finished_at": {
+                                      "type": "string"
+                                    },
+                                    "input_tokens": {
+                                      "type": "integer"
+                                    },
+                                    "native_tools": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": [
+                                        "array",
+                                        "null"
+                                      ]
+                                    },
+                                    "observed_at": {
+                                      "type": "string"
+                                    },
+                                    "output_tokens": {
+                                      "type": "integer"
+                                    },
+                                    "policy_digest": {
+                                      "type": "string"
+                                    },
+                                    "reported_cost_usd": {
+                                      "type": "number"
+                                    },
+                                    "request_digest": {
+                                      "type": "string"
+                                    },
+                                    "required_tools": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": [
+                                        "array",
+                                        "null"
+                                      ]
+                                    },
+                                    "result": {
+                                      "type": "string"
+                                    },
+                                    "session_mode": {
+                                      "type": "string"
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    },
+                                    "system_digest": {
+                                      "type": "string"
+                                    },
+                                    "tools": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": [
+                                        "array",
+                                        "null"
+                                      ]
+                                    },
+                                    "usage_completeness": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "request_digest",
+                                    "session_mode",
+                                    "tools",
+                                    "budget",
+                                    "policy_digest",
+                                    "system_digest",
+                                    "observed_at"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": [
+                                  "array",
+                                  "null"
+                                ]
+                              },
+                              "evaluation_generation": {
+                                "type": "integer"
+                              },
+                              "member_id": {
+                                "type": "string"
+                              },
+                              "memory_set_digest": {
+                                "type": "string"
+                              },
+                              "plan_digest": {
+                                "type": "string"
+                              },
+                              "policy_digest": {
+                                "type": "string"
+                              },
+                              "role": {
+                                "type": "string"
+                              },
+                              "skill_snapshot": {
+                                "type": "string"
+                              },
+                              "task_id": {
+                                "type": "string"
+                              },
+                              "task_revision": {
+                                "type": "integer"
+                              },
+                              "template_ref": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "attempt_id",
+                              "version",
+                              "created_at",
+                              "build_ref",
+                              "member_id",
+                              "role",
+                              "template_ref",
+                              "policy_digest",
+                              "memory_set_digest",
+                              "completeness"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "input_tokens": {
+                        "type": "integer"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "number": {
+                        "type": "integer"
+                      },
+                      "output_tokens": {
+                        "type": "integer"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "reported_cost_usd": {
+                        "type": "number"
+                      },
+                      "resolved_model": {
+                        "type": "string"
+                      },
+                      "started_at": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "usage_completeness": {
+                        "type": "string"
+                      },
+                      "usage_known": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "attempt_id",
+                      "number",
+                      "status",
+                      "usage_known",
+                      "cost_known"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "depends_on": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "from_attempt_id": {
+                  "type": "string"
+                },
+                "from_step_id": {
+                  "type": "string"
+                },
+                "member_id": {
+                  "type": "string"
+                },
+                "member_name": {
+                  "type": "string"
+                },
+                "retry_of_step_id": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "step_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "step_id",
+                "member_id",
+                "member_name",
+                "role",
+                "status",
+                "attempts"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "task_revision": {
+            "type": "integer"
+          },
+          "thread_id": {
+            "type": "string"
+          },
+          "usage": {
+            "additionalProperties": false,
+            "properties": {
+              "attempt_ms": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "attempts": {
+                "type": "integer"
+              },
+              "cost_known": {
+                "type": "integer"
+              },
+              "cost_reported": {
+                "type": "integer"
+              },
+              "dispatch_cost_known": {
+                "type": "integer"
+              },
+              "dispatch_usage_known": {
+                "type": "integer"
+              },
+              "dispatches": {
+                "type": "integer"
+              },
+              "reported_cost_usd": {
+                "type": "number"
+              },
+              "usage_known": {
+                "type": "integer"
+              },
+              "wall_ms": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "attempts",
+              "usage_known",
+              "cost_known",
+              "reported_cost_usd"
+            ],
+            "type": "object"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "workspace_id",
+          "thread_id",
+          "status",
+          "steps",
+          "outcomes",
+          "usage"
         ],
         "type": "object"
       },
@@ -16325,6 +18051,43 @@
               }
             },
             "description": "SSE: each data field is an Event JSON object; id is seq. Heartbeats carry no business sequence."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{id}/learning": {
+      "get": {
+        "operationId": "runTrajectory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trajectory"
+                }
+              }
+            },
+            "description": "Success"
           },
           "default": {
             "content": {

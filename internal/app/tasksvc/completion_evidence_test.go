@@ -18,6 +18,11 @@ import (
 
 func completionFixture(t *testing.T) (*store.Store, *Service, TaskView, TaskView) {
 	t.Helper()
+	return completionFixtureAt(t, 0, 0)
+}
+
+func completionFixtureAt(t *testing.T, revision, generation int) (*store.Store, *Service, TaskView, TaskView) {
+	t.Helper()
 	db, service, th := setup(t)
 	created := create(t, service, th)
 	otherThread := domconv.Thread{ID: "other-thread", WorkspaceID: th.WorkspaceID, Title: "另一任务", Revision: 1, UpdatedAt: domid.Now()}
@@ -32,6 +37,7 @@ func completionFixture(t *testing.T) (*store.Store, *Service, TaskView, TaskView
 		// The task's successful delivery.
 		if err := tx.InsertRun(domexec.Run{
 			ID: "run", ThreadID: th.ID, WorkspaceID: th.WorkspaceID, TaskID: created.Task.ID,
+			TaskRevision: revision, EvaluationGeneration: generation,
 			Status: "succeeded", CreatedAt: domid.Now(),
 			Delivery: &domconv.Delivery{MessageIDs: []string{"reply"}, ArtifactRefs: []domconv.ArtifactRef{{ID: "report", Version: 2}}},
 		}, "completion-test-key", "completion-test-hash"); err != nil {

@@ -262,6 +262,12 @@ func reviewConvergenceContext(tx *store.Tx, run domexec.Run, step domexec.Step) 
 }
 
 func (e *Engine) submitReviewVerdict(ctx context.Context, run domexec.Run, sender domexec.Step, raw json.RawMessage) (string, error) {
+	return (&stepRuntime{engine: e, run: run, step: sender}).submitReviewVerdict(ctx, "", raw)
+}
+
+func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, raw json.RawMessage) (string, error) {
+	e, run, sender := x.engine, x.run, x.step
+	attempt := x.attemptSnapshot()
 	var in verdictInput
 	if err := registry.Decode(raw, &in); err != nil {
 		return "", err
@@ -331,6 +337,12 @@ func (e *Engine) submitReviewVerdict(ctx context.Context, run domexec.Run, sende
 		steps[idx] = step
 		if err := tx.SaveStep(step); err != nil {
 			return err
+		}
+		if attempt.ID != "" {
+			fact := x.review.observation(run, step, attempt.ID, callID, in)
+			if err := tx.InsertOutcome(run.ID, fact); err != nil {
+				e.report(err)
+			}
 		}
 		return tx.AppendEvent(run.ID, step.ID, step.AgentID, "review_verdict_submitted", reviewVerdictRecord{
 			Verdict:           in.Verdict,

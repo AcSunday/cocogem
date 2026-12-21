@@ -42,6 +42,7 @@ type stepRuntime struct {
 	allowed  []string
 	required string
 	scope    *readScope
+	review   reviewSubject
 
 	mu               sync.Mutex
 	writer           *messageWriter
@@ -83,6 +84,14 @@ type stepRuntime struct {
 }
 
 func (x *stepRuntime) capture(source domconv.Source) (domconv.Source, error) {
+	return x.captureForCall(source, "")
+}
+
+func (x *stepRuntime) captureForCall(source domconv.Source, callID string) (domconv.Source, error) {
+	var attemptID string
+	if source.Kind == "test" {
+		attemptID = x.attemptSnapshot().ID
+	}
 	source.ID = domid.NewID()
 	source.WorkspaceID = x.run.WorkspaceID
 	source.ThreadID = x.run.ThreadID
@@ -109,6 +118,11 @@ func (x *stepRuntime) capture(source domconv.Source) (domconv.Source, error) {
 		}
 		if err := tooldoc.SaveDatasetForSource(tx, x.run, source); err != nil {
 			return err
+		}
+		if source.Kind == "test" {
+			if err := tx.InsertOutcome(x.run.ID, testObservation(source, attemptID, callID, x.agent.ID)); err != nil {
+				x.engine.report(err)
+			}
 		}
 		return tx.AppendEvent(x.run.ID, x.step.ID, x.agent.ID, "source_captured", metadata)
 	})
@@ -288,7 +302,7 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 	case "external_publish":
 		return x.externalPublish(callCtx, input)
 	case "read_skill":
-		return x.engine.readSkill(callCtx, x.run, x.step, input)
+		return x.engine.readSkillForAttempt(callCtx, x.run, x.step, input, x.attemptSnapshot().ID, callID)
 	case "read_context":
 		return x.engine.readContextForAttempt(callCtx, x.run, x.step, x.scope, input, x.attemptSnapshot().ID)
 	case "list_history":
@@ -306,7 +320,7 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 		return x.engine.getTask(callCtx, x.run, x.step, input)
 	case "submit_review_verdict":
 		x.mutated.Store(true)
-		return x.engine.submitReviewVerdict(callCtx, x.run, x.step, input)
+		return x.submitReviewVerdict(callCtx, callID, input)
 	case "submit_delivery":
 		x.mutated.Store(true)
 		return x.engine.submitDelivery(callCtx, x.run, x.step, input)
@@ -365,6 +379,11 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 			// The exchange area is explicit and separate from the code root.
 			IOInputs: joinNonEmpty(x.run.TaskDirectory, "inputs"), IOOutputs: joinNonEmpty(x.run.TaskDirectory, "outputs"),
 			ResolveAuthorizedImage: x.resolveAuthorizedImage,
+		}
+		if name == "run_test" {
+			scope.Capture = func(source domconv.Source) (domconv.Source, error) {
+				return x.captureForCall(source, callID)
+			}
 		}
 		if authorization.approved {
 			// A human decision authorized this exact call. A command runs under the
@@ -458,6 +477,10 @@ func (x *stepRuntime) acceptArtifact(callCtx context.Context, input json.RawMess
 }
 
 func (x *stepRuntime) observeEvent(kind string, data map[string]any) error {
+	return x.observeDispatchEvent(0, kind, data)
+}
+
+func (x *stepRuntime) observeDispatchEvent(dispatch int, kind string, data map[string]any) error {
 	if kind == "native_action" {
 		x.mutated.Store(true)
 	} else if kind == "tool_started" && stringValue(data["origin"]) == "native" {
@@ -677,6 +700,13 @@ func (x *stepRuntime) observeEvent(kind string, data map[string]any) error {
 				return err
 			}
 			x.attempt = current
+			if dispatch > 0 {
+				if err := tx.UpdateDispatch(current.ID, dispatch, func(d *domexec.DispatchReceipt) {
+					recordDispatchUsage(d, data)
+				}); err != nil {
+					x.engine.report(err)
+				}
+			}
 			return tx.AppendEvent(x.run.ID, x.step.ID, x.agent.ID, "usage_updated", data)
 		})
 	case "native_adapter", "native_session", "native_process", "tool_started", "tool_finished":

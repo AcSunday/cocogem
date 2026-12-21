@@ -66,6 +66,9 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 	if got := call("GET", "/api/v1/system", nil, nil).Code; got != 401 {
 		t.Fatal(got)
 	}
+	if got := call("GET", "/api/v1/runs/not-visible/learning", nil, nil).Code; got != 401 {
+		t.Fatal("unauthenticated trace", got)
+	}
 	rw := call("POST", "/auth/setup", PasswordInput{Password: "local-test-password"}, nil)
 	if rw.Code != 200 {
 		t.Fatal(rw.Body.String())
@@ -168,6 +171,19 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 	}
 	if rw.Code != 200 || runView.Run.Status != "succeeded" {
 		t.Fatalf("HTTP run result = %d %+v", rw.Code, runView.Run)
+	}
+	tracePath := "/api/v1/runs/" + run.ID + "/learning"
+	rw = call("GET", tracePath, nil, nil)
+	if rw.Code != 200 || rw.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("trace status", rw.Code, rw.Body.String())
+	}
+	validateResponse(t, "/api/v1/runs/{id}/learning", "get", 200, rw.Body.Bytes())
+	var trace domexec.Trajectory
+	if err := json.Unmarshal(rw.Body.Bytes(), &trace); err != nil {
+		t.Fatal(err)
+	}
+	if trace.RunID != run.ID || trace.EvaluationGeneration != 1 || trace.Goal == "" || trace.Usage.Attempts != len(runView.Attempts) || len(trace.Steps) == 0 || trace.Steps[0].Attempts[0].Input == nil {
+		t.Fatalf("incomplete trace: %+v", trace)
 	}
 	rw = call("GET", "/api/v1/tasks/"+run.TaskID, nil, nil)
 	var taskView struct {
@@ -282,6 +298,9 @@ func TestAuthenticatedWorkspaceToResearch(t *testing.T) {
 	}
 	if got := call("GET", "/api/v1/runs/"+run.ID, nil, nil).Code; got != 404 {
 		t.Fatal("deleted thread kept its run", got)
+	}
+	if got := call("GET", tracePath, nil, nil).Code; got != 404 {
+		t.Fatal("deleted thread trace", got)
 	}
 	if got := call("DELETE", "/api/v1/threads/"+th.ID, nil, nil).Code; got != 404 {
 		t.Fatal("repeated delete", got)

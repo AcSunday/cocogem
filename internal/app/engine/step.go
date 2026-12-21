@@ -61,6 +61,7 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 		allowed:        allowed,
 		required:       required,
 		scope:          scope,
+		review:         reviewedSubject(prep),
 		attempt:        attempt,
 		sources:        slices.Clone(prep.sources),
 		nativeCaptured: map[string]bool{},
@@ -115,7 +116,7 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 			if a.Executor != "" {
 				trusted = request.TrustedExecution
 			}
-			err = runner.Run(stepCtx, request, rt.executeTool, rt.observeEvent)
+			err = rt.dispatch(stepCtx, runner, request, 1)
 			// Continuity Handshake transparent self-healing: if a resumed native
 			// session fails before mutating (e.g. context overflow or corrupted
 			// thinking signature after Stop), seal the broken session and retry
@@ -130,7 +131,7 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 						rt.bindNativeAuthorizer(&freshReq)
 						request = freshReq
 						trusted = request.TrustedExecution
-						err = runner.Run(stepCtx, request, rt.executeTool, rt.observeEvent)
+						err = rt.dispatch(stepCtx, runner, request, 2)
 					}
 				}
 			}
