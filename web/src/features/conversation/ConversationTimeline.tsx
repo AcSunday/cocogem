@@ -64,6 +64,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   onOpenSource,
   onRetry,
   onResume,
+  onStop,
 }: {
   view?: ThreadView;
   runs: Run[];
@@ -97,6 +98,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   onOpenSource: (source: Source | string) => void;
   onRetry: (runID: string, stepID: string) => void;
   onResume: (runID: string) => void;
+  onStop?: (runID: string) => void | Promise<void>;
 }) {
   useLanguage();
   const syncQuestions = useCallback(
@@ -230,6 +232,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
             pendingStepIDs={pendingStepIDs}
             onRetry={onRetry}
             onResume={onResume}
+            onStop={onStop}
             onRefresh={syncQuestions}
             onSource={onOpenSource}
             onArtifact={onOpenArtifact}

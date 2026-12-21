@@ -6,6 +6,7 @@ import {
   errorText,
   executionPolicyRows,
   failureKindLabel,
+  formatLivenessSummary,
   formatMessageTime,
   formatRelativeTime,
   latestSources,
@@ -497,6 +498,77 @@ it("restores persistent warnings from running attempt snapshots", () => {
   expect(merged[0].data).toMatchObject({ state: "stalled" });
   // An empty list is a legacy/no-snapshot response, so the fallback stays.
   expect(mergeAttemptLiveness([legacy], [], "run")).toEqual([legacy]);
+});
+
+it("formats live liveness silence and blocks stale snapshots from reviving cleared warnings", () => {
+  const observedAt = "2026-12-21T03:00:00Z";
+  const nowMs = Date.parse("2026-12-21T03:00:45Z");
+  expect(
+    formatLivenessSummary(
+      {
+        state: "stalled",
+        silence_seconds: 900,
+        observed_at: observedAt,
+        tool_active: true,
+        active_tool: "run_command",
+      },
+      nowMs,
+    ),
+  ).toBe("长时间无进展 · 工具 run_command · 已 945 秒");
+
+  const warningEvent: Event = {
+    schema_version: 1,
+    run_id: "run",
+    seq: 10,
+    type: "liveness_warning",
+    step_id: "step-a",
+    occurred_at: observedAt,
+    data: { state: "stalled", silence_seconds: 900, observed_at: observedAt },
+  };
+  expect(
+    nextLiveness([warningEvent], {
+      schema_version: 1,
+      run_id: "run",
+      seq: 11,
+      type: "step_finished",
+      step_id: "step-a",
+      occurred_at: "2026-12-21T03:00:10Z",
+      data: {},
+    }),
+  ).toEqual([]);
+
+  const staleAttempt = {
+    id: "att-1",
+    run_id: "run",
+    step_id: "step-a",
+    number: 1,
+    status: "running",
+    started_at: "",
+    liveness_warning: {
+      state: "stalled",
+      silence_seconds: 900,
+      last_event_type: "tool",
+      process_alive: true,
+      tool_active: true,
+      observed_at: observedAt,
+    },
+  } as Attempt;
+  const clearedAfter = new Map([["step-a", Date.parse("2026-12-21T03:00:10Z")]]);
+  expect(mergeAttemptLiveness([], [staleAttempt], "run", clearedAfter)).toEqual(
+    [],
+  );
+
+  // A newer warning emitted after the clear timestamp still applies.
+  const newerAttempt = {
+    ...staleAttempt,
+    liveness_warning: {
+      ...staleAttempt.liveness_warning!,
+      observed_at: "2026-12-21T03:05:00Z",
+    },
+  } as Attempt;
+  expect(
+    mergeAttemptLiveness([], [newerAttempt], "run", clearedAfter),
+  ).toHaveLength(1);
 });
 
 it("reports known, partial and unknown usage without turning gaps into zero", () => {

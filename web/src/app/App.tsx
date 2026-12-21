@@ -392,6 +392,7 @@ function WorkspaceApp({
   const snapshotSeq = useRef<Record<string, number>>({});
   // Sequence of the last message event actually merged, per message id.
   const messageWatermark = useRef<Record<string, number>>({});
+  const livenessClearedAt = useRef<Record<string, Map<string, number>>>({});
   // Steps of finished runs never change, so they are fetched once per run.
   const settledSteps = useRef(new Set<string>());
   const pendingSubmission = useRef(
@@ -612,6 +613,7 @@ function WorkspaceApp({
       appliedDelta.current = {};
       snapshotSeq.current = {};
       messageWatermark.current = {};
+      livenessClearedAt.current = {};
       if (push) {
         const query =
           !task &&
@@ -727,6 +729,7 @@ function WorkspaceApp({
                 current[item.run.id] ?? [],
                 attempts,
                 item.run.id,
+                livenessClearedAt.current[item.run.id],
               ),
             ),
           );
@@ -877,6 +880,7 @@ function WorkspaceApp({
     appliedDelta,
     snapshotSeq,
     messageWatermark,
+    livenessClearedAt,
     settledSteps,
   });
   useEffect(() => {
@@ -1159,14 +1163,20 @@ function WorkspaceApp({
     void loadThreads(workspaceID).catch(() => {});
     return submission.threadID;
   }
+  const stopRun = useCallback(
+    async (runID: string) => {
+      try {
+        await cancelRun(runID);
+        await refreshThread(threadID);
+      } catch (error) {
+        setError(errorText(error));
+      }
+    },
+    [threadID, refreshThread],
+  );
   async function stop() {
     if (!currentRun) return;
-    try {
-      await cancelRun(currentRun.id);
-      await refreshThread(threadID);
-    } catch (error) {
-      setError(errorText(error));
-    }
+    await stopRun(currentRun.id);
   }
   const resume = useCallback(async (runID: string) => {
     if (busy || active) return;
@@ -1656,6 +1666,7 @@ function WorkspaceApp({
                   onOpenSource={openSource}
                   onRetry={retry}
                   onResume={resume}
+                  onStop={stopRun}
                 />
               </div>
               {newMessages && (

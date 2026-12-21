@@ -394,6 +394,7 @@ export function RunSegment({
   onRetry,
   retryableSteps = [],
   onResume,
+  onStop,
   onRefresh,
   onSource,
   onArtifact,
@@ -422,6 +423,7 @@ export function RunSegment({
   onRetry: (runID: string, stepID: string) => void;
   retryableSteps?: RetryRef[];
   onResume: (runID: string) => void;
+  onStop?: (runID: string) => void | Promise<void>;
   onRefresh?: () => void;
   onSource?: (id: string) => void;
   onArtifact?: (artifact: Artifact) => void;
@@ -860,6 +862,7 @@ export function RunSegment({
         processCount={processCount}
         onSnapshot={onSnapshot}
         onResume={() => onResume(displayRun.id)}
+        onStop={onStop ? () => onStop(latestRun.id) : undefined}
         onSource={onSource}
         onArtifact={onArtifact}
       >

@@ -1,4 +1,10 @@
-import { Fragment, useState, type ReactNode, type SyntheticEvent } from "react";
+import {
+  Fragment,
+  useEffect,
+  useState,
+  type ReactNode,
+  type SyntheticEvent,
+} from "react";
 import type {
   Artifact,
   Attempt,
@@ -17,7 +23,8 @@ import controls from "../../styles/controls.module.css";
 import layout from "../../styles/layout.module.css";
 import conversation from "../../styles/conversation.module.css";
 import {
-  livenessLabel,
+  formatLivenessSummary,
+  hasLivenessAnchor,
   roleLabel,
   runDuration,
   runErrorText,
@@ -87,6 +94,7 @@ export function RunDivider({
   children,
   onSnapshot,
   onResume,
+  onStop,
   onSource,
   onArtifact,
 }: {
@@ -107,6 +115,7 @@ export function RunDivider({
   children?: ReactNode;
   onSnapshot: () => void;
   onResume: () => void;
+  onStop?: () => void | Promise<void>;
   onSource?: (id: string) => void;
   onArtifact?: (artifact: Artifact) => void;
 }) {
@@ -115,6 +124,21 @@ export function RunDivider({
   const [decision, setDecision] = useState<boolean | undefined>(() =>
     readProcessDecision(run),
   );
+  const [stopping, setStopping] = useState(false);
+  const runDone = terminal(run.status);
+  const hasTickingWarning =
+    !runDone &&
+    (liveness ?? []).some((warning) => hasLivenessAnchor(warning.data));
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!hasTickingWarning) return;
+    setNowMs(Date.now());
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [hasTickingWarning]);
+  useEffect(() => {
+    if (runDone) setStopping(false);
+  }, [runDone, run.id]);
   const foldable = deliveredRun(run);
   const open = decision ?? !foldable;
   const toggleProcess = (event: SyntheticEvent<HTMLDetailsElement>) => {
@@ -187,7 +211,7 @@ export function RunDivider({
           </span>
         )}
         {!!liveness?.length &&
-          !terminal(run.status) &&
+          !runDone &&
           liveness.map((warning) => {
             const data =
               warning.data && typeof warning.data === "object"
@@ -199,14 +223,7 @@ export function RunDivider({
                 role="status"
                 key={`${warning.step_id ?? ""}:${String(data.observed_at ?? warning.seq)}`}
               >
-                {livenessLabel(String(data.state ?? "")) ||
-                  t("等待执行", "Waiting")}
-                {typeof data.silence_seconds === "number"
-                  ? t(
-                      ` · 已 ${data.silence_seconds} 秒`,
-                      ` · ${data.silence_seconds}s elapsed`,
-                    )
-                  : ""}
+                {formatLivenessSummary(warning.data, nowMs)}
               </span>
             );
           })}
@@ -247,6 +264,24 @@ export function RunDivider({
             >
               {t(`协作过程 · ${processCount} 条`, `Process · ${processCount}`)}
               <Icon name="down" size={12} />
+            </button>
+          )}
+          {!runDone && onStop && (
+            <button
+              type="button"
+              className={cx(liveness?.length ? "danger small" : "ghost small")}
+              disabled={stopping || run.status === "canceling"}
+              onClick={() => {
+                if (stopping || run.status === "canceling") return;
+                setStopping(true);
+                void Promise.resolve(onStop()).finally(() =>
+                  setStopping(false),
+                );
+              }}
+            >
+              {stopping || run.status === "canceling"
+                ? t("正在停止…", "Stopping…")
+                : t("停止执行", "Stop run")}
             </button>
           )}
           {run.status === "interrupted" && (

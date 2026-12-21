@@ -1,5 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { RunDivider } from "./RunDivider";
 import type { Attempt, Event, Run, Step } from "../../api/client";
@@ -353,4 +353,74 @@ it("shows only real handoffs and keeps later blocked members in the summary", ()
   );
   expect(summary).toHaveTextContent(/成员5.*等待授权.*接力至.*成员6/);
   expect(summary).toHaveTextContent("另有 5 步");
+});
+
+it("ticks live silence duration, shows active tool, and wires Stop button", async () => {
+  vi.useFakeTimers();
+  try {
+    const baseTime = new Date("2026-12-21T03:00:00Z");
+    vi.setSystemTime(baseTime);
+
+    let resolveStop: (() => void) | undefined;
+    const onStop = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStop = resolve;
+        }),
+    );
+
+    const warning: Event = {
+      schema_version: 1,
+      run_id: "run",
+      seq: 7,
+      type: "liveness_warning",
+      step_id: "step-1",
+      occurred_at: baseTime.toISOString(),
+      data: {
+        state: "stalled",
+        silence_seconds: 900,
+        observed_at: baseTime.toISOString(),
+        tool_active: true,
+        active_tool: "run_command",
+      },
+    };
+
+    render(
+      <RunDivider
+        run={{ ...run, status: "running" }}
+        index={1}
+        liveness={[warning]}
+        latest
+        busy={false}
+        onSnapshot={() => {}}
+        onResume={() => {}}
+        onStop={onStop}
+      />,
+    );
+
+    expect(
+      screen.getByText("长时间无进展 · 工具 run_command · 已 900 秒"),
+    ).toBeVisible();
+
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(
+      screen.getByText("长时间无进展 · 工具 run_command · 已 903 秒"),
+    ).toBeVisible();
+
+    const stopButton = screen.getByRole("button", { name: "停止执行" });
+    act(() => {
+      stopButton.click();
+    });
+    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "正在停止…" })).toBeDisabled();
+
+    await act(async () => {
+      resolveStop?.();
+    });
+    expect(screen.getByRole("button", { name: "停止执行" })).toBeEnabled();
+  } finally {
+    vi.useRealTimers();
+  }
 });

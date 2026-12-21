@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type {
   Artifact,
   Attempt,
@@ -15,7 +15,8 @@ import {
   attemptUsageLabel,
   failureKindLabel,
   formatDateTime,
-  livenessLabel,
+  formatLivenessSummary,
+  hasLivenessAnchor,
   roleLabel,
   runErrorText,
   sessionModeLabel,
@@ -73,6 +74,19 @@ export function CollaborationTasks({
   onArtifact?: (artifact: Artifact) => void;
 }) {
   useLanguage();
+  const hasTickingWarning = attempts.some(
+    (attempt) =>
+      attempt.status === "running" &&
+      attempt.liveness_warning &&
+      hasLivenessAnchor(attempt.liveness_warning),
+  );
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!hasTickingWarning) return;
+    setNowMs(Date.now());
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [hasTickingWarning]);
   const members = run.agents ?? [];
   const member = (id: string) =>
     members.find((agent) => agent.id === id)?.display_name ??
@@ -253,13 +267,9 @@ export function CollaborationTasks({
                               <span className={cx("muted")}>
                                 {" "}
                                 · {t("告警：", "Alert: ")}
-                                {livenessLabel(
-                                  attempt.liveness_warning.state,
-                                ) || attempt.liveness_warning.state}
-                                {" · "}
-                                {t(
-                                  `已 ${attempt.liveness_warning.silence_seconds} 秒`,
-                                  `${attempt.liveness_warning.silence_seconds}s elapsed`,
+                                {formatLivenessSummary(
+                                  attempt.liveness_warning,
+                                  nowMs,
                                 )}
                               </span>
                             )}
