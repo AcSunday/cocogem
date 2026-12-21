@@ -195,7 +195,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await expect(workspaceSwitch).toBeFocused();
   await expect(workspaceSwitch).toHaveCSS("background-color", raised);
   await expect(workspaceSwitch).toHaveCSS("border-top-color", transparent);
-  for (const name of ["项目首页", "任务清单", "Tokens 用量", "猫猫研发室"]) {
+  for (const name of ["项目首页", "任务清单", "Tokens 用量", "学习与回归", "猫猫研发室"]) {
     await page.keyboard.press("Tab");
     await expect(
       sidebar.getByRole("button", { name, exact: true }),

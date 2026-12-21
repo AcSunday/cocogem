@@ -73,12 +73,17 @@ test("reflection review queue, regression suite, batch comparison, and persisten
     })
     .toBe(1);
 
-  // Open Learning -> Pending Review and approve the draft.
+  // Open Learning -> Pending Review and verify/approve the inferred draft.
   await page.goto(`${base}/w/${ws.id}?view=learning`);
   await expect(page.getByText("避免 Excel 打开中文乱码")).toBeVisible();
   await expectNoOverflow(page);
-  await page.getByRole("button", { name: "批准生效" }).click();
+  await page.getByRole("button", { name: "核实并批准" }).click();
+  await page.getByRole("button", { name: "确认写入并批准" }).click();
   await expect(page.getByText(/暂无待审核的反思草稿/)).toBeVisible();
+  const activeRes = await (
+    await page.request.get(`${base}/api/v1/workspaces/${ws.id}/memories?status=active`)
+  ).json();
+  expect(activeRes.items?.length).toBe(1);
 
   // Switch to Regressions tab, create a suite with 2 cases, run 2 batches, and compare.
   await page.getByRole("tab", { name: "回归测试" }).click();
@@ -100,6 +105,7 @@ test("reflection review queue, regression suite, batch comparison, and persisten
   // Batch 1 (baseline)
   await page.getByLabel("批次标签").fill("baseline");
   await page.getByRole("button", { name: "运行回归批次" }).click();
+  await expect(page.getByLabel("批次标签")).toHaveValue("");
   await expect
     .poll(async () => {
       const data = await (
@@ -112,6 +118,7 @@ test("reflection review queue, regression suite, batch comparison, and persisten
   // Batch 2 (candidate)
   await page.getByLabel("批次标签").fill("candidate");
   await page.getByRole("button", { name: "运行回归批次" }).click();
+  await expect(page.getByLabel("批次标签")).toHaveValue("");
   await expect
     .poll(async () => {
       const data = await (
@@ -125,7 +132,7 @@ test("reflection review queue, regression suite, batch comparison, and persisten
   await page.getByRole("button", { name: "对比两批结果" }).click();
   const cmp = page.getByRole("region", { name: "批次对比" });
   await expect(cmp).toBeVisible();
-  await expect(cmp.getByText("改进")).toBeVisible();
+  await expect(cmp.getByText("改进", { exact: true })).toBeVisible();
   await expectNoOverflow(page);
 
   // Mobile 390x844 check + reload persistence
@@ -133,6 +140,6 @@ test("reflection review queue, regression suite, batch comparison, and persisten
   await page.reload();
   await expect(page.getByRole("heading", { name: "学习与回归" })).toBeVisible();
   await page.getByRole("tab", { name: "回归测试" }).click();
-  await expect(page.getByText("candidate")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "candidate", exact: true })).toBeVisible();
   await expectNoOverflow(page);
 });
