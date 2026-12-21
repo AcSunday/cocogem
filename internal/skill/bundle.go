@@ -229,6 +229,9 @@ func NewBoundView(resolved domskill.ResolvedBundle) (*BoundView, error) {
 		view.bootstrap = boot
 	}
 	if len(b.SharedRefs) > 0 {
+		if b.SharedDigest == "" {
+			return nil, fmt.Errorf("%w: shared references missing shared_digest", ErrBundleCorrupted)
+		}
 		for _, k := range sortedKeys(b.SharedRefs) {
 			content, err := fetchBlob(b.SharedRefs[k])
 			if err != nil {
@@ -236,7 +239,7 @@ func NewBoundView(resolved domskill.ResolvedBundle) (*BoundView, error) {
 			}
 			view.shared[k] = content
 		}
-		if got := computeSharedDigest(view.shared); b.SharedDigest != "" && got != b.SharedDigest {
+		if got := computeSharedDigest(view.shared); got != b.SharedDigest {
 			return nil, fmt.Errorf("%w: shared reference digest mismatch", ErrBundleCorrupted)
 		}
 	} else if b.SharedDigest != "" {
@@ -251,8 +254,17 @@ func NewBoundView(resolved domskill.ResolvedBundle) (*BoundView, error) {
 		}
 		seen[s.SkillID] = true
 		ver, ok := resolved.Versions[s.SkillID]
-		if !ok || ver.Version != s.Version || ver.Source != s.Source {
+		if !ok || ver.SkillID != s.SkillID || ver.Version != s.Version || ver.Source != s.Source ||
+			ver.Name != s.Name || ver.Description != s.Description || ver.Category != s.Category ||
+			ver.OfficialDigest != s.OfficialDigest {
 			return nil, fmt.Errorf("%w: missing or mismatched version for %q", ErrBundleCorrupted, s.SkillID)
+		}
+		if s.Source != "builtin" {
+			if len(ver.Resources) != 1 || ver.Resources["SKILL.md"] != s.Version {
+				return nil, fmt.Errorf("%w: unexpected resource binding for %q", ErrBundleCorrupted, s.SkillID)
+			}
+		} else if s.OfficialDigest == "" {
+			return nil, fmt.Errorf("%w: builtin skill %q missing official_digest", ErrBundleCorrupted, s.SkillID)
 		}
 		resMap := make(map[string]string, len(ver.Resources))
 		for _, k := range sortedKeys(ver.Resources) {
@@ -262,7 +274,7 @@ func NewBoundView(resolved domskill.ResolvedBundle) (*BoundView, error) {
 			}
 			resMap[k] = content
 		}
-		if s.Source == "builtin" && s.OfficialDigest != "" {
+		if s.Source == "builtin" {
 			if got := computeOfficialDigest(view.bootstrap, view.shared, resMap); got != s.OfficialDigest {
 				return nil, fmt.Errorf("%w: official digest mismatch for %q", ErrBundleCorrupted, s.SkillID)
 			}

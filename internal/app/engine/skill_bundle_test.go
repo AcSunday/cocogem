@@ -338,3 +338,110 @@ func TestSkillBundleCorruptedAndDeletedBlobFailClosed(t *testing.T) {
 		})
 	}
 }
+
+func TestSkillBundleMissingParentBindingFailsClosedAcrossInheritance(t *testing.T) {
+	t.Parallel()
+	dbPath := filepath.Join(t.TempDir(), "state.sqlite")
+	db, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	reg, err := skill.New(builtinassets.BuiltinFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	perms := permissionsvc.New(db)
+	perms.Skills = reg
+	tasks := tasksvc.New(db, perms)
+	admit := admission.New(db, perms, tasks, reg)
+	ws := domws.Workspace{ID: domid.NewID(), Name: "missing-bind", Revision: 1, CreatedAt: domid.Now()}
+	agent := domws.Agent{ID: domid.NewID(), DisplayName: "Dev", Handle: "dev", Aliases: []string{}, Model: "default", Revision: 1}
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.SaveWorkspace(ws); err != nil {
+			return err
+		}
+		if err := tx.SaveAgent(agent); err != nil {
+			return err
+		}
+		return tx.SaveMember(domws.WorkspaceMember{WorkspaceID: ws.ID, AgentID: agent.ID, Enabled: true, Revision: 1})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	parentTask, err := tasks.CreateUserTask(t.Context(), tasksvc.CreateTaskInput{
+		WorkspaceID: ws.ID, OwnerMemberID: agent.ID, Goal: "parent",
+		SourceMessageID: "msg-parent", AcceptedBy: "user", AllowedActions: []string{"read", "delegate"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parentRun, err := admit.StartTaskRun(t.Context(), parentTask.Task.ID, admission.SubmitOptions{
+		ModelAvailable: true, AllowedModels: []string{"default"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stepID string
+	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		steps, err := tx.Steps(parentRun.ID)
+		if err != nil {
+			return err
+		}
+		stepID = steps[0].ID
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	childTask, err := tasks.CreateUserTask(t.Context(), tasksvc.CreateTaskInput{
+		WorkspaceID: ws.ID, ParentID: parentTask.Task.ID, OwnerMemberID: agent.ID, Goal: "child",
+		SourceMessageID: "msg-child", AcceptedBy: "user", AllowedActions: []string{"read"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Delete the parent's run_skill_bindings row while runs.body retains bundle_digest.
+	rawDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rawDB.ExecContext(t.Context(), `DELETE FROM run_skill_bindings WHERE run_id=?`, parentRun.ID); err != nil {
+		rawDB.Close()
+		t.Fatal(err)
+	}
+	rawDB.Close()
+
+	eng := &Engine{
+		Store: db, Skills: reg, Permissions: perms, Tasks: tasks,
+		AllowedModels: []string{"default"},
+		Runners:       map[string]contract.Runner{"": testutil.Loop{Model: testutil.Model{}}},
+		Web:           testutil.Web{},
+	}
+	if _, err := admit.StartTaskRun(t.Context(), childTask.Task.ID, admission.SubmitOptions{
+		ModelAvailable: true, AllowedModels: []string{"default"},
+	}); err == nil {
+		t.Fatal("admission silently fell back when parent run_skill_bindings row was missing")
+	}
+	if _, err := tasks.DelegateTaskFromUser(t.Context(), tasksvc.DelegateTaskInput{
+		ParentTaskID: parentTask.Task.ID, OwnerMemberID: agent.ID, Goal: "d", RequestID: "del-miss-1",
+	}); err == nil {
+		t.Fatal("delegation silently fell back when parent run_skill_bindings row was missing")
+	}
+	rawDB, err = sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rawDB.ExecContext(t.Context(), `UPDATE runs SET status='failed', body=json_set(body,'$.status','failed') WHERE id=?`, parentRun.ID); err != nil {
+		rawDB.Close()
+		t.Fatal(err)
+	}
+	if _, err := rawDB.ExecContext(t.Context(), `UPDATE steps SET status='failed', body=json_set(body,'$.status','failed') WHERE id=?`, stepID); err != nil {
+		rawDB.Close()
+		t.Fatal(err)
+	}
+	rawDB.Close()
+	if _, err := eng.RetryStep(t.Context(), parentRun.ID, stepID, "retry-miss-123456"); err == nil {
+		t.Fatal("RetryStep silently fell back when run_skill_bindings row was missing")
+	}
+}

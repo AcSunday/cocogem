@@ -64,10 +64,12 @@ func (e *Engine) RetryStepAs(ctx context.Context, id, stepID, requestKey, replac
 	// retrying never expands their selection to unselected project skills.
 	var preStamp admission.SkillStamp
 	var preStampErr error
-	if source.SkillIDs == nil {
-		preStamp = admission.SnapshotLegacySkills(e.SkillRegistry(), source.Workspace.Root, source.Workspace.SkillIDs)
-	} else {
-		preStamp, preStampErr = admission.SnapshotSkills(e.SkillRegistry(), source.Workspace.Root, source.SkillIDs)
+	if source.SkillBundleDigest == "" {
+		if source.SkillIDs == nil {
+			preStamp = admission.SnapshotLegacySkills(e.SkillRegistry(), source.Workspace.Root, source.Workspace.SkillIDs)
+		} else {
+			preStamp, preStampErr = admission.SnapshotSkills(e.SkillRegistry(), source.Workspace.Root, source.SkillIDs)
+		}
 	}
 	requestHash := contentDigest(id + ":" + stepID)
 	if replacementID != "" {
@@ -267,7 +269,13 @@ func (e *Engine) RetryStepAs(ctx context.Context, id, stepID, requestKey, replac
 		if bindErr != nil && !errors.Is(bindErr, store.ErrNotFound) {
 			return bindErr
 		}
+		if errors.Is(bindErr, store.ErrNotFound) && current.SkillBundleDigest != "" {
+			return fmt.Errorf("%w: missing run_skill_bindings row for %s", skill.ErrBundleCorrupted, current.ID)
+		}
 		if hasParentBinding {
+			if current.SkillBundleDigest != "" && current.SkillBundleDigest != parentBinding.BundleDigest {
+				return fmt.Errorf("%w: source run bundle digest mismatch for %s", skill.ErrBundleCorrupted, current.ID)
+			}
 			resolved, loadErr := tx.LoadSkillBundle(parentBinding.BundleDigest)
 			if loadErr != nil {
 				return loadErr

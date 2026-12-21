@@ -251,11 +251,13 @@ func (s *Service) StartTaskRun(ctx context.Context, taskID string, opts SubmitOp
 	var preWS domws.Workspace
 	var preSettings domws.Settings
 	var havePreWS bool
+	var hasParentTask bool
 	_ = s.store.Read(ctx, func(tx *store.Tx) error {
 		task, err := tx.Task(taskID)
 		if err != nil {
 			return err
 		}
+		hasParentTask = task.ParentID != ""
 		ws, err := tx.Workspace(task.WorkspaceID)
 		if err != nil {
 			return err
@@ -269,7 +271,7 @@ func (s *Service) StartTaskRun(ctx context.Context, taskID string, opts SubmitOp
 	})
 	var preStamp SkillStamp
 	var preStampOK bool
-	if havePreWS && s.skills != nil {
+	if havePreWS && !hasParentTask && s.skills != nil {
 		if stamp, err := SnapshotSkills(s.skills, preWS.Root, preSettings.SkillIDs); err == nil {
 			preStamp, preStampOK = stamp, true
 		}
@@ -447,6 +449,9 @@ func (s *Service) queueRunInTx(tx *store.Tx, th domconv.Thread, in domexec.RunIn
 		if tk, err := tx.Task(th.TaskID); err == nil && tk.ParentID != "" {
 			if parentRun, err := tx.LatestTaskRun(tk.ParentID); err == nil {
 				if pb, err := tx.RunSkillBinding(parentRun.ID); err == nil {
+					if parentRun.SkillBundleDigest != "" && parentRun.SkillBundleDigest != pb.BundleDigest {
+						return run, fmt.Errorf("%w: parent run bundle digest mismatch for %s", skill.ErrBundleCorrupted, parentRun.ID)
+					}
 					inheritedParentBinding = pb
 					hasInheritedParent = true
 					run.SkillIDs = slices.Clone(parentRun.SkillIDs)
@@ -459,6 +464,8 @@ func (s *Service) queueRunInTx(tx *store.Tx, th domconv.Thread, in domexec.RunIn
 					run.SkillSnapshot = parentRun.SkillSnapshot
 					run.ChainRootRunID = pb.ChainRootRunID
 					run.SkillBundleDigest = pb.BundleDigest
+				} else if errors.Is(err, store.ErrNotFound) && parentRun.SkillBundleDigest != "" {
+					return run, fmt.Errorf("%w: missing parent run_skill_bindings row for %s", skill.ErrBundleCorrupted, parentRun.ID)
 				} else if !errors.Is(err, store.ErrNotFound) {
 					return run, err
 				}

@@ -148,8 +148,9 @@ func (e *Engine) Resume(ctx context.Context, id string) (domexec.Run, error) {
 			return run, domid.ErrConflict
 		}
 	}
-	if err := e.validateRunSkills(ctx, run); err != nil {
-		return run, err
+	resumeSkillView := e.loadStepSkillView(ctx, run)
+	if resumeSkillView.err != nil {
+		return run, resumeSkillView.err
 	}
 	// Resume is a human action: the user is unlocking the interrupted state on
 	// the candidate that already exists.
@@ -291,7 +292,7 @@ func (e *Engine) Resume(ctx context.Context, id string) (domexec.Run, error) {
 				continue
 			}
 			value := identities[step.ID]
-			digest, digestErr := e.planDigestFor(tx, current, step, value.adapter, value.connection, latest.SourceIDs)
+			digest, digestErr := e.planDigestWithView(resumeSkillView, tx, current, step, value.adapter, value.connection, latest.SourceIDs)
 			if digestErr != nil {
 				return fmt.Errorf("context_overflow_replay_unverified: %w", digestErr)
 			}

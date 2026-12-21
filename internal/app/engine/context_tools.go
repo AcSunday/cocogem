@@ -348,6 +348,10 @@ func inputPlanDigestWithView(view *stepSkillView, tx *store.Tx, step domexec.Ste
 }
 
 func (e *Engine) planDigestFor(tx *store.Tx, run domexec.Run, step domexec.Step, adapter contract.AdapterInfo, connection contract.ConnectionInfo, sourceIDs []string) (string, error) {
+	return e.planDigestWithView(nil, tx, run, step, adapter, connection, sourceIDs)
+}
+
+func (e *Engine) planDigestWithView(view *stepSkillView, tx *store.Tx, run domexec.Run, step domexec.Step, adapter contract.AdapterInfo, connection contract.ConnectionInfo, sourceIDs []string) (string, error) {
 	member := domws.Agent{ID: step.AgentID}
 	if index := slices.IndexFunc(run.Agents, func(a domws.Agent) bool { return a.ID == step.AgentID }); index >= 0 {
 		member = run.Agents[index]
@@ -375,7 +379,10 @@ func (e *Engine) planDigestFor(tx *store.Tx, run domexec.Run, step domexec.Step,
 	if err != nil {
 		return "", err
 	}
-	return inputPlanDigestWithSkills(e.SkillRegistry(), tx, step, run, member.Model, connection, adapter, scope, e.allowedTools(run, member, step), sources)
+	if view == nil {
+		view = newStepSkillView(e.SkillRegistry(), run)
+	}
+	return inputPlanDigestWithView(view, tx, step, run, member.Model, connection, adapter, scope, e.allowedTools(run, member, step), sources)
 }
 
 func checkpointDigest(tx *store.Tx, runID, threadID, stepID string, sourceIDs []string, draft *domconv.Artifact) (string, error) {

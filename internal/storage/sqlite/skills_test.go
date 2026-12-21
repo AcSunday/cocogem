@@ -88,4 +88,17 @@ func TestSkillBundleDedupInheritanceAndReadEvents(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
+	// Primary key mismatch in skill_bundles.body must fail closed.
+	if err := db.Write(t.Context(), func(tx *Tx) error {
+		return tx.exec(`UPDATE skill_bundles SET body = json_set(body, '$.bundle_digest', 'wrong-digest') WHERE bundle_digest=?`, resolved.Bundle.BundleDigest)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Read(t.Context(), func(tx *Tx) error {
+		_, err := tx.LoadSkillBundle(resolved.Bundle.BundleDigest)
+		return err
+	}); err == nil {
+		t.Fatal("LoadSkillBundle accepted mismatched bundle_digest PK")
+	}
 }

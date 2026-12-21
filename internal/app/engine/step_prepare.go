@@ -16,6 +16,7 @@ import (
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	"github.com/AcSunday/cocogem/internal/skill"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
@@ -220,7 +221,10 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		message.AttemptID, message.Model, message.ResolvedModel = attempt.ID, attempt.Model, attempt.ResolvedModel
 		if skillView.err != nil {
 			attempt.Status = "blocked"
-			attempt.FailureKind = "skill_bundle_corrupted"
+			attempt.FailureKind = failureUnknown
+			if errors.Is(skillView.err, skill.ErrBundleCorrupted) {
+				attempt.FailureKind = "skill_bundle_corrupted"
+			}
 			attempt.Error = skillView.err.Error()
 			attempt.FinishedAt = domid.Now()
 			step.Status = "interrupted"

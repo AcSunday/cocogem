@@ -78,9 +78,13 @@ func (e *Engine) loadStepSkillView(ctx context.Context, run domexec.Run) *stepSk
 		var bindingFound bool
 		var bundleDigest string
 		var resolvedDigestErr error
+		var view *skill.BoundView
 		readErr := e.Store.Read(ctx, func(tx *store.Tx) error {
 			binding, err := tx.RunSkillBinding(run.ID)
 			if errors.Is(err, store.ErrNotFound) {
+				if run.SkillBundleDigest != "" {
+					resolvedDigestErr = fmt.Errorf("%w: missing run_skill_bindings row for %s", skill.ErrBundleCorrupted, run.ID)
+				}
 				return nil
 			}
 			if err != nil {
@@ -92,6 +96,17 @@ func (e *Engine) loadStepSkillView(ctx context.Context, run domexec.Run) *stepSk
 				return nil
 			}
 			bundleDigest = binding.BundleDigest
+			resolved, err := tx.LoadSkillBundle(bundleDigest)
+			if err != nil {
+				resolvedDigestErr = fmt.Errorf("%w: %v", skill.ErrBundleCorrupted, err)
+				return nil
+			}
+			v, err := skill.NewBoundView(resolved)
+			if err != nil {
+				resolvedDigestErr = err
+				return nil
+			}
+			view = v
 			return nil
 		})
 		if readErr != nil {
@@ -101,24 +116,8 @@ func (e *Engine) loadStepSkillView(ctx context.Context, run domexec.Run) *stepSk
 			return &stepSkillView{err: resolvedDigestErr}
 		}
 		if bindingFound || run.SkillBundleDigest != "" {
-			if bundleDigest == "" {
-				return &stepSkillView{err: fmt.Errorf("%w: missing run_skill_bindings row for %s", skill.ErrBundleCorrupted, run.ID)}
-			}
-			var view *skill.BoundView
-			loadErr := e.Store.Read(ctx, func(tx *store.Tx) error {
-				resolved, err := tx.LoadSkillBundle(bundleDigest)
-				if err != nil {
-					return fmt.Errorf("%w: %v", skill.ErrBundleCorrupted, err)
-				}
-				v, err := skill.NewBoundView(resolved)
-				if err != nil {
-					return err
-				}
-				view = v
-				return nil
-			})
-			if loadErr != nil {
-				return &stepSkillView{err: loadErr}
+			if view == nil {
+				return &stepSkillView{err: fmt.Errorf("%w: missing bound bundle %s for %s", skill.ErrBundleCorrupted, bundleDigest, run.ID)}
 			}
 			return &stepSkillView{
 				bound:   view,

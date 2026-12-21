@@ -3,9 +3,11 @@ package tasksvc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/AcSunday/cocogem/internal/app/memorysvc"
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	"github.com/AcSunday/cocogem/internal/skill"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 
@@ -167,6 +169,16 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 		hasParentBinding := false
 		if hasParentRun {
 			if b, err := tx.RunSkillBinding(parentRunID); err == nil {
+				if parentRun.SkillBundleDigest != "" && parentRun.SkillBundleDigest != b.BundleDigest {
+					return fmt.Errorf("%w: parent run bundle digest mismatch for %s", skill.ErrBundleCorrupted, parentRunID)
+				}
+				resolved, loadErr := tx.LoadSkillBundle(b.BundleDigest)
+				if loadErr != nil {
+					return fmt.Errorf("%w: %v", skill.ErrBundleCorrupted, loadErr)
+				}
+				if _, verifyErr := skill.NewBoundView(resolved); verifyErr != nil {
+					return verifyErr
+				}
 				parentBinding = b
 				hasParentBinding = true
 				run.SkillIDs = slices.Clone(parentRun.SkillIDs)
@@ -179,6 +191,8 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 				run.SkillSnapshot = parentRun.SkillSnapshot
 				run.ChainRootRunID = b.ChainRootRunID
 				run.SkillBundleDigest = b.BundleDigest
+			} else if errors.Is(err, store.ErrNotFound) && parentRun.SkillBundleDigest != "" {
+				return fmt.Errorf("%w: missing parent run_skill_bindings row for %s", skill.ErrBundleCorrupted, parentRunID)
 			} else if !errors.Is(err, store.ErrNotFound) {
 				return err
 			}

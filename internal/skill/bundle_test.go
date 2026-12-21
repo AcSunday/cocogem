@@ -151,4 +151,30 @@ func TestNewBoundViewFailsClosedOnCorruption(t *testing.T) {
 	if _, _, _, err := ev.Read(SharedSkillID, "references/evidence.md"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("empty bundle allowed _shared read: %v", err)
 	}
+
+	// Swapped resource inside a project skill_versions record must fail closed.
+	projRoot, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	projFile := filepath.Join(projRoot, ".agents", "skills", "swap-me", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(projFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(projFile, []byte("---\nname: swap-me\ndescription: Swap test.\n---\nLegit.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	projBundle, err := reg.Snapshot(projRoot).BuildBundle([]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	altBody := "---\nname: swap-me\ndescription: Swap test.\n---\nSWAPPED.\n"
+	altDigest := domid.ContentDigestString(altBody)
+	projBundle.Blobs[altDigest] = altBody
+	ver := projBundle.Versions["swap-me"]
+	ver.Resources = map[string]string{"SKILL.md": altDigest}
+	projBundle.Versions["swap-me"] = ver
+	if _, err := NewBoundView(projBundle); !errors.Is(err, ErrBundleCorrupted) {
+		t.Fatalf("swapped project resource err = %v, want ErrBundleCorrupted", err)
+	}
 }

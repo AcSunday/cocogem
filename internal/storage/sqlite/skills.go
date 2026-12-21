@@ -140,6 +140,9 @@ func (t *Tx) LoadSkillBundle(bundleDigest string) (domskill.ResolvedBundle, erro
 	if err != nil {
 		return domskill.ResolvedBundle{}, err
 	}
+	if b.BundleDigest != bundleDigest {
+		return domskill.ResolvedBundle{}, errors.New("skill bundle primary key digest mismatch")
+	}
 	out := domskill.ResolvedBundle{
 		Bundle:   b,
 		Versions: make(map[string]domskill.SkillVersion, len(b.Skills)),
