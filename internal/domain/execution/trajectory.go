@@ -15,9 +15,12 @@ type Trajectory struct {
 	Goal                 string            `json:"goal,omitempty"`
 	ContinuedFromRun     string            `json:"continued_from_run_id,omitempty"`
 	RetryOfStepID        string            `json:"retry_of_step_id,omitempty"`
-	SkillSnapshot        string            `json:"skill_snapshot,omitempty"`
-	SkillVersions        map[string]string `json:"skill_versions,omitempty"`
-	Steps                []TraceStep       `json:"steps"`
+	SkillSnapshot        string             `json:"skill_snapshot,omitempty"`
+	SkillVersions        map[string]string  `json:"skill_versions,omitempty"`
+	ChainRootRunID       string             `json:"chain_root_run_id,omitempty"`
+	BundleDigest         string             `json:"bundle_digest,omitempty"`
+	SkillReads           []SkillReadReceipt `json:"skill_reads,omitempty"`
+	Steps                []TraceStep        `json:"steps"`
 	Outcomes             []Outcome         `json:"outcomes"`
 	Usage                TraceUsage        `json:"usage"`
 }
@@ -87,6 +90,8 @@ type AttemptInput struct {
 	TemplateRef          string            `json:"template_ref"`
 	PolicyDigest         string            `json:"policy_digest"`
 	SkillSnapshot        string            `json:"skill_snapshot,omitempty"`
+	ChainRootRunID       string            `json:"chain_root_run_id,omitempty"`
+	BundleDigest         string            `json:"bundle_digest,omitempty"`
 	MemorySetDigest      string            `json:"memory_set_digest"`
 	Completeness         string            `json:"completeness"`
 	Dispatches           []DispatchReceipt `json:"dispatches,omitempty"`
@@ -135,6 +140,19 @@ func combinedCoverage(current, next string) string {
 		return next
 	}
 	return "partial"
+}
+
+// SkillReadReceipt records one served read_skill invocation with exact byte digest.
+type SkillReadReceipt struct {
+	SkillID       string `json:"skill_id"`
+	Resource      string `json:"resource"`
+	Version       string `json:"version"`
+	ContentDigest string `json:"content_digest"`
+	BundleDigest  string `json:"bundle_digest,omitempty"`
+	StepID        string `json:"step_id,omitempty"`
+	AttemptID     string `json:"attempt_id,omitempty"`
+	CallID        string `json:"call_id,omitempty"`
+	ObservedAt    string `json:"observed_at,omitempty"`
 }
 
 type Outcome struct {
