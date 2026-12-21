@@ -18,6 +18,7 @@ import (
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domskill "github.com/AcSunday/cocogem/internal/domain/skill"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"github.com/AcSunday/cocogem/internal/skill"
@@ -46,6 +47,8 @@ type SkillStamp struct {
 	Selection []string
 	Versions  map[string]string
 	Hash      string
+	Bundle    domskill.ResolvedBundle
+	HasBundle bool
 }
 
 // SnapshotSkills reads built-in/user/project skills from disk once outside any
@@ -75,6 +78,12 @@ func SnapshotSkills(reg *skill.Registry, root string, selection []string) (Skill
 		return stamp, err
 	}
 	stamp.Hash = hash
+	bundle, err := snap.BuildBundle(resolved)
+	if err != nil {
+		return stamp, err
+	}
+	stamp.Bundle = bundle
+	stamp.HasBundle = true
 	return stamp, nil
 }
 
@@ -432,20 +441,56 @@ func (s *Service) queueRunInTx(tx *store.Tx, th domconv.Thread, in domexec.RunIn
 	if err != nil {
 		return run, err
 	}
-	selection := settings.SkillIDs
-	if s.skills != nil {
-		selection = s.skills.ResolveTolerant(settings.SkillIDs)
-	}
-	stamp := preStamp
-	if !preStampOK || !preStamp.Matches(ws.Root, selection) {
-		stamp, err = SnapshotSkills(s.skills, ws.Root, selection)
-		if err != nil {
+	var inheritedParentBinding domskill.RunBinding
+	hasInheritedParent := false
+	if th.TaskID != "" {
+		if tk, err := tx.Task(th.TaskID); err == nil && tk.ParentID != "" {
+			if parentRun, err := tx.LatestTaskRun(tk.ParentID); err == nil {
+				if pb, err := tx.RunSkillBinding(parentRun.ID); err == nil {
+					inheritedParentBinding = pb
+					hasInheritedParent = true
+					run.SkillIDs = slices.Clone(parentRun.SkillIDs)
+					if parentRun.SkillVersions != nil {
+						run.SkillVersions = make(map[string]string, len(parentRun.SkillVersions))
+						for k, v := range parentRun.SkillVersions {
+							run.SkillVersions[k] = v
+						}
+					}
+					run.SkillSnapshot = parentRun.SkillSnapshot
+					run.ChainRootRunID = pb.ChainRootRunID
+					run.SkillBundleDigest = pb.BundleDigest
+				} else if !errors.Is(err, store.ErrNotFound) {
+					return run, err
+				}
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return run, err
+			}
+		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return run, err
 		}
 	}
-	run.SkillIDs = stamp.Selection
-	run.SkillVersions = stamp.Versions
-	run.SkillSnapshot = stamp.Hash
+	var rootStamp SkillStamp
+	if !hasInheritedParent {
+		selection := settings.SkillIDs
+		if s.skills != nil {
+			selection = s.skills.ResolveTolerant(settings.SkillIDs)
+		}
+		stamp := preStamp
+		if !preStampOK || !preStamp.Matches(ws.Root, selection) {
+			stamp, err = SnapshotSkills(s.skills, ws.Root, selection)
+			if err != nil {
+				return run, err
+			}
+		}
+		rootStamp = stamp
+		run.SkillIDs = stamp.Selection
+		run.SkillVersions = stamp.Versions
+		run.SkillSnapshot = stamp.Hash
+		if stamp.HasBundle {
+			run.ChainRootRunID = run.ID
+			run.SkillBundleDigest = stamp.Bundle.Bundle.BundleDigest
+		}
+	}
 
 	steps, err := Plan(run.ID, in, agents)
 	if err != nil {
@@ -507,6 +552,22 @@ func (s *Service) queueRunInTx(tx *store.Tx, th domconv.Thread, in domexec.RunIn
 	}
 	if err := tx.InsertRun(run, key, hash); err != nil {
 		return run, err
+	}
+	if hasInheritedParent {
+		if _, _, err := tx.InheritRunSkillBundle(inheritedParentBinding.RunID, run.ID); err != nil {
+			return run, err
+		}
+	} else if rootStamp.HasBundle {
+		if err := tx.SaveSkillBundle(rootStamp.Bundle); err != nil {
+			return run, err
+		}
+		if err := tx.BindRunSkillBundle(domskill.RunBinding{
+			RunID:          run.ID,
+			ChainRootRunID: run.ID,
+			BundleDigest:   rootStamp.Bundle.Bundle.BundleDigest,
+		}); err != nil {
+			return run, err
+		}
 	}
 	if err := tx.PublishSourceImports(run, in.SourceIDs); err != nil {
 		return run, err

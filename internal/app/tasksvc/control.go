@@ -574,6 +574,14 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *domtask.Wakeup, satisfiedB
 		continuation.Agents = []domws.Agent{member}
 	}
 	continuation.CoordinatorID = member.ID
+	var parentBindingFound bool
+	if b, err := tx.RunSkillBinding(previous.ID); err == nil {
+		parentBindingFound = true
+		continuation.ChainRootRunID = b.ChainRootRunID
+		continuation.SkillBundleDigest = b.BundleDigest
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return continuation, err
+	}
 	if err := s.perms.EnsureRunAuthorization(tx, &continuation, "wakeup:"+wakeup.ID); err != nil {
 		return continuation, err
 	}
@@ -597,6 +605,11 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *domtask.Wakeup, satisfiedB
 	}
 	if err := tx.InsertRun(continuation, "wakeup:"+wakeup.ID, Digest(*wakeup)); err != nil {
 		return continuation, err
+	}
+	if parentBindingFound {
+		if _, _, err := tx.InheritRunSkillBundle(previous.ID, continuation.ID); err != nil {
+			return continuation, err
+		}
 	}
 	if err := tx.SaveStep(domexec.Step{
 		ID: domid.NewID(), RunID: continuation.ID, AgentID: member.ID, AgentName: member.DisplayName,
