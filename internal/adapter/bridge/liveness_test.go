@@ -165,3 +165,87 @@ func TestRunTestHasBoundedLongHostDeadline(t *testing.T) {
 		t.Fatalf("run_test deadline = %s", toolDeadline("run_test"))
 	}
 }
+
+func TestLivenessNativeToolReportsActiveToolAndDoesNotExtendStall(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var warnings []map[string]any
+	live := newLiveness(ctx, cancel, func(kind string, data map[string]any) error {
+		if kind == "liveness_warning" {
+			warnings = append(warnings, data)
+		}
+		return nil
+	}, time.Minute, 60*time.Second, "warn")
+
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	live.now = func() time.Time { return now }
+	live.dispatched()
+	live.firstResponse()
+	live.nativeToolStarted("agy:call-1", "run_command")
+	live.nativeToolStarted("agy:call-2", "read_file")
+	live.nativeToolFinished("agy:call-2") // call-1 must stay active
+
+	now = now.Add(35 * time.Second)
+	live.check()
+	if len(warnings) != 1 || warnings[0]["state"] != "waiting_tool" || warnings[0]["tool_active"] != true || warnings[0]["active_tool"] != "run_command" {
+		t.Fatalf("waiting_tool warning = %+v", warnings)
+	}
+
+	// Native tools must not stretch stall beyond 60s, and stalled must preserve tool_active.
+	now = now.Add(30 * time.Second)
+	live.check()
+	if len(warnings) != 2 {
+		t.Fatalf("expected stalled warning at 65s, got %+v", warnings)
+	}
+	stalled := warnings[1]
+	if stalled["state"] != "stalled" || stalled["tool_active"] != true || stalled["active_tool"] != "run_command" {
+		t.Fatalf("stalled warning = %+v", stalled)
+	}
+	if stalled["last_progress_at"] == "" {
+		t.Fatalf("expected last_progress_at on stalled warning: %+v", stalled)
+	}
+
+	// Completing the remaining active tool clears native active tool state.
+	live.nativeToolFinished("agy:call-1")
+	now = now.Add(65 * time.Second)
+	live.check()
+	if len(warnings) != 3 || warnings[2]["tool_active"] != false {
+		t.Fatalf("expected tool_active=false after native tool finished, got %+v", warnings)
+	}
+}
+
+func TestLivenessPermissionWaitPausesStallCheck(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var warnings []map[string]any
+	live := newLiveness(ctx, cancel, func(kind string, data map[string]any) error {
+		if kind == "liveness_warning" {
+			warnings = append(warnings, data)
+		}
+		return nil
+	}, time.Minute, 30*time.Second, "stop")
+
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	live.now = func() time.Time { return now }
+	live.dispatched()
+	live.firstResponse()
+	live.permissionWaitStarted()
+
+	now = now.Add(5 * time.Minute)
+	if !live.check() || live.failure() != nil || len(warnings) != 0 {
+		t.Fatalf("stall fired while waiting on human permission: err=%v warnings=%+v", live.failure(), warnings)
+	}
+
+	live.permissionWaitEnded()
+	now = now.Add(10 * time.Second)
+	if !live.check() || live.failure() != nil {
+		t.Fatalf("stall fired immediately after permission wait ended: err=%v", live.failure())
+	}
+
+	now = now.Add(25 * time.Second)
+	if live.check() || live.failure() == nil {
+		t.Fatal("expected stall timeout after permission wait ended and full stall elapsed")
+	}
+}

@@ -365,6 +365,8 @@ type LivenessWarning struct {
 	LastEventType  string `json:"last_event_type"`
 	ProcessAlive   bool   `json:"process_alive"`
 	ToolActive     bool   `json:"tool_active"`
+	ActiveTool     string `json:"active_tool,omitempty"`
+	LastProgressAt string `json:"last_progress_at,omitempty"`
 	ObservedAt     string `json:"observed_at"`
 }
 

@@ -83,6 +83,82 @@ func TestLivenessWarningSnapshotAndActivityClear(t *testing.T) {
 	}
 }
 
+func TestNativeToolMutationTrackingAndAwaitingPermissionPreservesAdmission(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	run := seedCustomRun(t, s, []customStepSpec{{Agent: 0, Role: "responder", Instruction: "native-tool-check"}})
+
+	var step domexec.Step
+	if err := s.Read(t.Context(), func(tx *store.Tx) error {
+		steps, err := tx.Steps(run.ID)
+		if err != nil {
+			return err
+		}
+		step = steps[0]
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	att := domexec.Attempt{ID: "att-test", RunID: run.ID, StepID: step.ID, Number: 1, Status: "running", StartedAt: time.Now().UTC().Format(time.RFC3339)}
+	if err := s.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveAttempt(att) }); err != nil {
+		t.Fatal(err)
+	}
+
+	e := &Engine{Store: s}
+	rt := &stepRuntime{
+		ctx:              t.Context(),
+		engine:           e,
+		run:              run,
+		step:             step,
+		attempt:          att,
+		nativeCaptured:   map[string]bool{},
+		nativeAdmissions: map[string]string{"agy:call-1": "adm-1"},
+	}
+
+	// Agy's run_command must mark the step as mutated via ActionForNativeTool.
+	if err := rt.observeEvent("tool_started", map[string]any{
+		"tool_call_id": "agy:call-1", "name": "run_command", "origin": "native",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !rt.mutated.Load() {
+		t.Fatal("run_command native tool_started did not mark step as mutated")
+	}
+
+	// Intermediate awaiting_permission tool_finished must neither settle admission nor mark captured.
+	if err := rt.observeEvent("tool_finished", map[string]any{
+		"tool_call_id": "agy:call-1", "name": "run_command", "origin": "native", "status": "awaiting_permission",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rt.mu.Lock()
+	_, stillPending := rt.nativeAdmissions["agy:call-1"]
+	captured := rt.nativeCaptured["agy:call-1"]
+	rt.mu.Unlock()
+	if !stillPending {
+		t.Fatal("awaiting_permission prematurely settled native admission")
+	}
+	if captured {
+		t.Fatal("awaiting_permission prematurely marked native call as captured")
+	}
+
+	// LivenessWarning persists active_tool and last_progress_at.
+	if err := rt.observeEvent("liveness_warning", map[string]any{
+		"state": "stalled", "silence_seconds": 900, "last_event_type": "tool",
+		"process_alive": true, "tool_active": true, "active_tool": "run_command",
+		"last_progress_at": "2026-12-21T02:00:00Z",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := readAttempt(t, t.Context(), s, run.ID)
+	if got.LivenessWarning == nil || !got.LivenessWarning.ToolActive || got.LivenessWarning.ActiveTool != "run_command" || got.LivenessWarning.LastProgressAt != "2026-12-21T02:00:00Z" {
+		t.Fatalf("persisted LivenessWarning = %+v", got.LivenessWarning)
+	}
+}
+
 func TestUsageTurnAccumulatesAndNativeAssigns(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

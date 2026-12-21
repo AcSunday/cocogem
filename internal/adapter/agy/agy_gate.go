@@ -7,11 +7,39 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
+
+type agyStepCalls struct {
+	mu     sync.Mutex
+	byStep map[int]string
+}
+
+func newAgyStepCalls() *agyStepCalls {
+	return &agyStepCalls{byStep: map[int]string{}}
+}
+
+func (c *agyStepCalls) bind(stepIdx int, callID string) {
+	if c == nil || stepIdx < 0 || strings.TrimSpace(callID) == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.byStep[stepIdx] = callID
+}
+
+func (c *agyStepCalls) lookup(stepIdx int) string {
+	if c == nil {
+		return ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.byStep[stepIdx]
+}
 
 type agyGatePolicy struct {
 	allowedNative map[string]bool
@@ -19,6 +47,7 @@ type agyGatePolicy struct {
 	mcpSchemaDir  string
 	readOnly      bool
 	fullAccess    bool
+	stepCalls     *agyStepCalls
 }
 
 func newAgyGatePolicy(files, web, roots []string, mcpSchemaDir string, readOnly, fullAccess bool) *agyGatePolicy {
@@ -240,6 +269,7 @@ func serveAgyAuthorize(b *bridge.GateBroker, policy *agyGatePolicy, w http.Respo
 	}
 	if b.Approver() != nil {
 		canonicalID := payload.canonicalCallID()
+		policy.stepCalls.bind(payload.StepIdx, canonicalID)
 		decision := b.Authorize(r.Context(), bridge.GateRequest{CallID: canonicalID, Name: toolName, Input: args})
 		if !decision.Allow {
 			writeAgyHookDeny(w, decision.Reason)

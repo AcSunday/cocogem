@@ -112,6 +112,10 @@ func (a *nativeApprover) authorize(ctx context.Context, callID, name string, inp
 			Reason: reason, Origin: domperm.OriginNative, Adapter: a.adapter, Action: action,
 		}
 		_ = a.pendingEvent(request, targets)
+		if a.live != nil {
+			a.live.permissionWaitStarted()
+			defer a.live.permissionWaitEnded()
+		}
 		decision, err := a.callback(ctx, request)
 		if err != nil {
 			_ = a.resolvedEvent(request, false, err.Error())
@@ -248,6 +252,10 @@ func (a *nativeApprover) authorizeExternal(ctx context.Context, method, target, 
 		Reason: method + " " + target, Origin: domperm.OriginNative, Adapter: a.adapter, Action: "execute",
 	}
 	_ = a.pendingEvent(request, nil)
+	if a.live != nil {
+		a.live.permissionWaitStarted()
+		defer a.live.permissionWaitEnded()
+	}
 	decision, err := a.callback(ctx, request)
 	if err != nil {
 		_ = a.resolvedEvent(request, false, err.Error())
@@ -283,6 +291,10 @@ func externalResourceScope(target string) string {
 }
 
 func (a *nativeApprover) wait(ctx context.Context, request contract.NativePermissionRequest) (contract.NativePermissionDecision, error) {
+	if a.live != nil {
+		a.live.permissionWaitStarted()
+		defer a.live.permissionWaitEnded()
+	}
 	type result struct {
 		decision contract.NativePermissionDecision
 		err      error

@@ -199,7 +199,9 @@ func (Driver) Run(ctx context.Context, request contract.Request, execute contrac
 			allowedRoots = append(allowedRoots, root)
 		}
 	}
+	stepCalls := newAgyStepCalls()
 	policy := newAgyGatePolicy(files, web, allowedRoots, mcpSchemaDir, request.ReadOnly, fullAccess)
+	policy.stepCalls = stepCalls
 	mountAgyGateHandlers(agyBroker, policy)
 
 	rulesDir, rulesErr := ensureAgyRulesDir(request.System)
@@ -244,7 +246,7 @@ func (Driver) Run(ctx context.Context, request contract.Request, execute contrac
 	var agyOutput bridge.ByteCounter
 	processErr := bridge.RunProcess(sess.Ctx, cmd, sess.Gate, sess.Live, bridge.ProcessHooks{
 		ParseStdout: func(stdout io.Reader) error {
-			return parseAgy(io.TeeReader(stdout, &agyOutput), sess.Gate, sess.Live)
+			return parseAgyWithCalls(io.TeeReader(stdout, &agyOutput), sess.Gate, sess.Live, stepCalls)
 		},
 		WrapError: func(streamErr error, stderr string) error {
 			return agyStartupFailure(streamErr, stderr, int64(agyOutput))

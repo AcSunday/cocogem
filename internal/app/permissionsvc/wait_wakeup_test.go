@@ -142,3 +142,53 @@ func TestWaitForDecisionWakesImmediatelyOnEpochChange(t *testing.T) {
 		t.Fatalf("epoch-change wakeup took %v, expected immediate wakeup (<200ms)", latency)
 	}
 }
+
+func TestCancelPermissionRequestCancelsPendingAndWakesWaiter(t *testing.T) {
+	db, svc, req := seedPendingPermissionFixture(t)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+
+	type result struct {
+		req domperm.ToolPermissionRequest
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		got, err := svc.WaitForDecision(ctx, req.ID, 10*time.Second)
+		done <- result{req: got, err: err}
+	}()
+
+	time.Sleep(15 * time.Millisecond)
+	cancelStart := time.Now()
+	if err := svc.CancelPermissionRequest(t.Context(), req.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	res := <-done
+	if res.err != nil {
+		t.Fatalf("WaitForDecision returned error: %v", res.err)
+	}
+	if res.req.Status != domperm.PermissionCanceled {
+		t.Fatalf("status = %q, want %q", res.req.Status, domperm.PermissionCanceled)
+	}
+	if latency := time.Since(cancelStart); latency > 200*time.Millisecond {
+		t.Fatalf("cancel wakeup took %v, expected immediate wakeup (<200ms)", latency)
+	}
+
+	// Re-canceling an already-canceled request must be an idempotent no-op.
+	if err := svc.CancelPermissionRequest(t.Context(), req.ID); err != nil {
+		t.Fatalf("idempotent cancel failed: %v", err)
+	}
+	var persisted domperm.ToolPermissionRequest
+	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		var err error
+		persisted, err = tx.PermissionRequest(req.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if persisted.Status != domperm.PermissionCanceled || persisted.Revision != req.Revision+1 {
+		t.Fatalf("persisted request = %+v, want canceled rev=%d", persisted, req.Revision+1)
+	}
+}

@@ -205,6 +205,10 @@ func isAgyHostMCPCall(name string, params json.RawMessage) bool {
 }
 
 func parseAgy(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) error {
+	return parseAgyWithCalls(reader, gate, live, nil)
+}
+
+func parseAgyWithCalls(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness, stepCalls *agyStepCalls) error {
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 4096), bridge.MaxCLIFrameBytes)
 	activity := bridge.NewActivityTracker()
@@ -259,7 +263,8 @@ func parseAgy(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) erro
 					return err
 				}
 			}
-			switch su.StepType {
+			stepKey := fmt.Sprintf("step-%d", su.StepIndex)
+			switch strings.ToLower(strings.TrimSpace(su.StepType)) {
 			case "agent_response":
 				if thought := firstNonEmpty(su.ThinkingDelta, su.Thought); thought != "" {
 					if strings.TrimSpace(thought) != "" {
@@ -279,14 +284,17 @@ func parseAgy(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) erro
 					if err := gate.Emit("text", map[string]any{"text": su.TextDelta, "activity": strings.TrimSpace(su.TextDelta) != ""}); err != nil {
 						return err
 					}
-				} else if su.State == "ACTIVE" {
+				} else if su.State == "ACTIVE" && !activity.Duplicate(stepKey, line) {
 					live.Valid("step_update")
 				}
 
 			case "planner_response", "thinking":
-				live.Valid("thinking")
-				_ = gate.Activity(bridge.ActivityReasoning)
-				if thought := firstNonEmpty(su.ThinkingDelta, su.Thought, su.TextDelta); thought != "" {
+				thought := firstNonEmpty(su.ThinkingDelta, su.Thought, su.TextDelta)
+				if strings.TrimSpace(thought) != "" || !activity.Duplicate(stepKey, line) {
+					live.Valid("thinking")
+					_ = gate.Activity(bridge.ActivityReasoning)
+				}
+				if thought != "" {
 					if err := gate.Emit("thinking", map[string]any{"block_id": fmt.Sprintf("agy:%d", su.StepIndex), "text": thought}); err != nil {
 						return err
 					}
@@ -294,7 +302,9 @@ func parseAgy(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) erro
 
 			case "tool":
 				gate.NoteTool()
-				live.Valid("tool")
+				if !activity.Duplicate(stepKey, line) {
+					live.Valid("tool")
+				}
 				name := strings.TrimSpace(su.ToolName)
 				var params json.RawMessage
 				output := ""
@@ -311,13 +321,24 @@ func parseAgy(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) erro
 				}
 				tracked := toolsByStep[su.StepIndex]
 				if tracked == nil {
+					callID := stepCalls.lookup(su.StepIndex)
+					if callID == "" {
+						callID = bridge.NativeToolID("agy", fmt.Sprintf("step-%d", su.StepIndex))
+					}
 					tracked = &agyTrackedTool{
-						id:   bridge.NativeToolID("agy", fmt.Sprintf("step-%d", su.StepIndex)),
+						id:   callID,
 						name: name,
 					}
 					toolsByStep[su.StepIndex] = tracked
-				} else if tracked.name == "" && name != "" {
-					tracked.name = name
+				} else {
+					if !tracked.started {
+						if mapped := stepCalls.lookup(su.StepIndex); mapped != "" {
+							tracked.id = mapped
+						}
+					}
+					if tracked.name == "" && name != "" {
+						tracked.name = name
+					}
 				}
 				if len(params) > 0 {
 					tracked.input = append(json.RawMessage{}, params...)
@@ -383,7 +404,7 @@ func parseAgy(reader io.Reader, gate *bridge.Bridge, live *bridge.Liveness) erro
 				live.Notice("error_message")
 
 			default:
-				if su.State == "ACTIVE" || su.State == "DONE" {
+				if (su.State == "ACTIVE" || su.State == "DONE") && !activity.Duplicate(stepKey, line) {
 					live.Valid("step_update")
 				}
 			}
