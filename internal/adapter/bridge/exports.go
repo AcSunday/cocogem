@@ -170,19 +170,23 @@ func NewLiveness(ctx context.Context, cancel context.CancelFunc, observe contrac
 	return newLiveness(ctx, cancel, observe, first, stall, action)
 }
 
-func (l *liveness) Start()                             { l.start() }
-func (l *liveness) Stop()                              { l.stop() }
-func (l *liveness) Dispatched()                        { l.dispatched() }
-func (l *liveness) Valid(kind string)                  { l.valid(kind) }
-func (l *liveness) FirstResponse()                     { l.firstResponse() }
-func (l *liveness) Notice(eventType string)            { l.notice(eventType) }
-func (l *liveness) ToolStarted(limit ...time.Duration) { l.toolStarted(limit...) }
-func (l *liveness) ToolFinished()                      { l.toolFinished() }
-func (l *liveness) Failure() error                     { return l.failure() }
-func (l *liveness) SetClock(fn func() time.Time)       { l.now = fn }
-func (l *liveness) Check() bool                        { return l.check() }
-func (l *liveness) SetStarted(t time.Time)             { l.mu.Lock(); l.started = t; l.mu.Unlock() }
-func (l *liveness) SetLastProgress(t time.Time)        { l.mu.Lock(); l.lastProgress = t; l.mu.Unlock() }
+func (l *liveness) Start()                                { l.start() }
+func (l *liveness) Stop()                                 { l.stop() }
+func (l *liveness) Dispatched()                           { l.dispatched() }
+func (l *liveness) Valid(kind string)                     { l.valid(kind) }
+func (l *liveness) FirstResponse()                        { l.firstResponse() }
+func (l *liveness) Notice(eventType string)               { l.notice(eventType) }
+func (l *liveness) ToolStarted(limit ...time.Duration)    { l.toolStarted(limit...) }
+func (l *liveness) ToolFinished()                         { l.toolFinished() }
+func (l *liveness) NativeToolStarted(callID, name string) { l.nativeToolStarted(callID, name) }
+func (l *liveness) NativeToolFinished(callID string)      { l.nativeToolFinished(callID) }
+func (l *liveness) PermissionWaitStarted()                { l.permissionWaitStarted() }
+func (l *liveness) PermissionWaitEnded()                  { l.permissionWaitEnded() }
+func (l *liveness) Failure() error                        { return l.failure() }
+func (l *liveness) SetClock(fn func() time.Time)          { l.now = fn }
+func (l *liveness) Check() bool                           { return l.check() }
+func (l *liveness) SetStarted(t time.Time)                { l.mu.Lock(); l.started = t; l.mu.Unlock() }
+func (l *liveness) SetLastProgress(t time.Time)           { l.mu.Lock(); l.lastProgress = t; l.mu.Unlock() }
 func (l *liveness) State() (firstSeen bool, lastProgress time.Time, lastType string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

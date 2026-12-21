@@ -294,6 +294,20 @@ func (b *bridge) emitLocked(kind string, data map[string]any) error {
 		}
 		return err
 	}
+	if b.live != nil {
+		if origin, _ := data["origin"].(string); origin == "native" {
+			callID, _ := data["tool_call_id"].(string)
+			switch kind {
+			case "tool_started":
+				name, _ := data["name"].(string)
+				b.live.nativeToolStarted(callID, name)
+			case "tool_finished":
+				if status, _ := data["status"].(string); status != "awaiting_permission" {
+					b.live.nativeToolFinished(callID)
+				}
+			}
+		}
+	}
 	return nil
 }
 

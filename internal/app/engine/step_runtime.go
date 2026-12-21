@@ -458,8 +458,12 @@ func (x *stepRuntime) acceptArtifact(callCtx context.Context, input json.RawMess
 }
 
 func (x *stepRuntime) observeEvent(kind string, data map[string]any) error {
-	if kind == "native_action" || kind == "tool_started" && stringValue(data["origin"]) == "native" && slices.Contains([]string{"Bash", "Write", "Edit", "bash", "write", "edit", "run_shell_command", "write_file", "replace"}, stringValue(data["name"])) {
+	if kind == "native_action" {
 		x.mutated.Store(true)
+	} else if kind == "tool_started" && stringValue(data["origin"]) == "native" {
+		if action := domperm.ActionForNativeTool(stringValue(data["name"])); action == "write" || action == "execute" {
+			x.mutated.Store(true)
+		}
 	}
 	if stringValue(data["origin"]) == "native" && x.stepCtx != nil && x.stepCtx.Err() != nil {
 		// Revocation, user cancel or a frozen deadline already stopped this
@@ -470,29 +474,32 @@ func (x *stepRuntime) observeEvent(kind string, data map[string]any) error {
 		slog.Info(kind, "run_id", x.run.ID, "step_id", x.step.ID, "agent_id", x.agent.ID, "tool_call_id", data["tool_call_id"], "tool", data["name"], "status", data["status"])
 	}
 	if kind == "tool_finished" && stringValue(data["origin"]) == "native" {
-		callID := stringValue(data["tool_call_id"])
-		x.settleNativeAdmission(callID, stringValue(data["status"]))
-		x.mu.Lock()
-		duplicate := callID != "" && x.nativeCaptured[callID]
-		if callID != "" {
-			x.nativeCaptured[callID] = true
-		}
-		x.mu.Unlock()
-		if !duplicate {
-			if source, ok := nativeSource(x.run, data); ok {
-				saved, err := x.capture(source)
-				if err != nil {
-					return err
-				}
-				data["source_id"] = saved.ID
-			} else if diffSources := nativeDiffSources(x.run, data); len(diffSources) > 0 {
-				for _, source := range diffSources {
+		status := stringValue(data["status"])
+		if status != "awaiting_permission" {
+			callID := stringValue(data["tool_call_id"])
+			x.settleNativeAdmission(callID, status)
+			x.mu.Lock()
+			duplicate := callID != "" && x.nativeCaptured[callID]
+			if callID != "" {
+				x.nativeCaptured[callID] = true
+			}
+			x.mu.Unlock()
+			if !duplicate {
+				if source, ok := nativeSource(x.run, data); ok {
 					saved, err := x.capture(source)
 					if err != nil {
 						return err
 					}
-					if _, hasID := data["source_id"]; !hasID {
-						data["source_id"] = saved.ID
+					data["source_id"] = saved.ID
+				} else if diffSources := nativeDiffSources(x.run, data); len(diffSources) > 0 {
+					for _, source := range diffSources {
+						saved, err := x.capture(source)
+						if err != nil {
+							return err
+						}
+						if _, hasID := data["source_id"]; !hasID {
+							data["source_id"] = saved.ID
+						}
 					}
 				}
 			}
@@ -583,6 +590,8 @@ func (x *stepRuntime) observeEvent(kind string, data map[string]any) error {
 			LastEventType:  stringValue(data["last_event_type"]),
 			ProcessAlive:   boolValue(data["process_alive"]),
 			ToolActive:     boolValue(data["tool_active"]),
+			ActiveTool:     stringValue(data["active_tool"]),
+			LastProgressAt: stringValue(data["last_progress_at"]),
 			ObservedAt:     domid.Now(),
 		}
 		return x.engine.Store.Write(x.ctx, func(tx *store.Tx) error {

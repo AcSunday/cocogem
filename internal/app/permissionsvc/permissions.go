@@ -935,6 +935,38 @@ func (s *Service) WaitForDecision(ctx context.Context, id string, interval time.
 	}
 }
 
+// CancelPermissionRequest atomically transitions a still-pending permission
+// request to canceled and wakes any waiters. Already-decided requests are
+// untouched.
+func (s *Service) CancelPermissionRequest(ctx context.Context, id string) error {
+	if strings.TrimSpace(id) == "" {
+		return nil
+	}
+	changed := false
+	err := s.store.Write(ctx, func(tx *store.Tx) error {
+		request, err := tx.PermissionRequest(id)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil
+			}
+			return err
+		}
+		if request.Status != domperm.PermissionPending {
+			return nil
+		}
+		request.Status, request.ResolvedAt, request.Revision = domperm.PermissionCanceled, s.now(), request.Revision+1
+		if err := tx.SavePermissionRequest(request); err != nil {
+			return err
+		}
+		changed = true
+		return nil
+	})
+	if err == nil && changed {
+		s.Notify()
+	}
+	return err
+}
+
 // CancelRunPermissionRequestsInTx settles a run's pending requests inside the
 // caller's write transaction so run settlement and permission cancellation
 // commit atomically.

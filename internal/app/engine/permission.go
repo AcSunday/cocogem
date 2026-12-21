@@ -125,6 +125,11 @@ func (x *stepRuntime) requestAccess(ctx context.Context, callID string, raw json
 	defer resume()
 	decided, err := service.WaitForDecision(ctx, request.ID, permissionWaitInterval)
 	if err != nil {
+		if ctx.Err() != nil {
+			cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_ = service.CancelPermissionRequest(cancelCtx, request.ID)
+			cancel()
+		}
 		return "", err
 	}
 	switch decided.Status {
@@ -226,6 +231,11 @@ func (x *stepRuntime) awaitDecision(ctx context.Context, service *permissionsvc.
 	defer resume()
 	decided, err := service.WaitForDecision(ctx, request.ID, permissionWaitInterval)
 	if err != nil {
+		if ctx.Err() != nil {
+			cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_ = service.CancelPermissionRequest(cancelCtx, request.ID)
+			cancel()
+		}
 		return nil, "", err
 	}
 	switch decided.Status {

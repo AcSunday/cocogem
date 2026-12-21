@@ -293,6 +293,77 @@ func TestParseAgyErrorMessageStepDoesNotResetLiveness(t *testing.T) {
 	}
 }
 
+func TestParseAgyAlignsStepCallIDAndDeduplicatesActiveFrames(t *testing.T) {
+	var startedID, finishedID string
+	var thinkingCount int
+	gate, err := bridge.New(t.Context(), nil, func(context.Context, string, json.RawMessage) (string, error) {
+		return "{}", nil
+	}, func(kind string, data map[string]any) error {
+		switch kind {
+		case "tool_started":
+			startedID, _ = data["tool_call_id"].(string)
+		case "tool_finished":
+			finishedID, _ = data["tool_call_id"].(string)
+		case "thinking":
+			thinkingCount++
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Close()
+
+	t0 := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	now := t0
+	live := bridge.NewLiveness(t.Context(), func() {}, func(string, map[string]any) error { return nil }, 0, 0, "")
+	live.SetClock(func() time.Time { return now })
+	gate.SetLiveness(live)
+
+	stepCalls := newAgyStepCalls()
+	stepCalls.bind(3, bridge.NativeToolID("agy", "call-abc"))
+
+	pr := &clockSteppingReader{
+		lines: []string{
+			`{"event":"init","conversation_id":"11111111-1111-4111-8111-111111111111","init":{}}` + "\n",
+			`{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"PLANNER_RESPONSE","thought":"checking"}}` + "\n",
+			`{"event":"step_update","step_update":{"step_index":3,"state":"ACTIVE","step_type":"TOOL","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"sleep 60"}}}}` + "\n",
+			// Exact duplicate ACTIVE frame 30s later must not advance lastProgress.
+			`{"event":"step_update","step_update":{"step_index":3,"state":"ACTIVE","step_type":"TOOL","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"sleep 60"}}}}` + "\n",
+		},
+		onLine: func(idx int) {
+			if idx == 3 {
+				now = t0.Add(30 * time.Second)
+			}
+		},
+	}
+
+	_ = parseAgyWithCalls(pr, gate, live, stepCalls)
+	if startedID != "agy:call-abc" {
+		t.Fatalf("tool_started call_id = %q, want %q", startedID, "agy:call-abc")
+	}
+	if thinkingCount != 1 {
+		t.Fatalf("uppercase PLANNER_RESPONSE thinkingCount = %d, want 1", thinkingCount)
+	}
+	_, lastProgress, _ := live.State()
+	if !lastProgress.Equal(t0) {
+		t.Fatalf("duplicate ACTIVE tool frame advanced lastProgress: got %v, want %v", lastProgress, t0)
+	}
+
+	// Terminal tool frame uses the exact same aligned call ID.
+	streamDone := strings.Join([]string{
+		`{"event":"init","conversation_id":"11111111-1111-4111-8111-111111111111","init":{}}`,
+		`{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"echo ok"},"output":"ok"}}}`,
+		`{"event":"result","result":{"conversation_id":"11111111-1111-4111-8111-111111111111","status":"SUCCESS","response":"done"}}`,
+	}, "\n") + "\n"
+	if err := parseAgyWithCalls(strings.NewReader(streamDone), gate, live, stepCalls); err != nil {
+		t.Fatalf("parseAgyWithCalls error: %v", err)
+	}
+	if finishedID != "agy:call-abc" {
+		t.Fatalf("tool_finished call_id = %q, want %q", finishedID, "agy:call-abc")
+	}
+}
+
 type clockSteppingReader struct {
 	lines  []string
 	idx    int

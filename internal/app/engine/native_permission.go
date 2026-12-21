@@ -134,6 +134,11 @@ func (x *stepRuntime) awaitNativeDecision(ctx context.Context, service *permissi
 	defer resume()
 	decided, err := service.WaitForDecision(ctx, request.ID, permissionWaitInterval)
 	if err != nil {
+		if ctx.Err() != nil {
+			cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_ = service.CancelPermissionRequest(cancelCtx, request.ID)
+			cancel()
+		}
 		if errors.Is(err, permissionsvc.ErrPermissionExpired) {
 			return contract.NativePermissionDecision{Allow: false, Scope: contract.NativeScopeDeny, Reason: "permission mode changed; the request must be re-evaluated"}, nil
 		}

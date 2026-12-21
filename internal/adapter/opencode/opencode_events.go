@@ -458,7 +458,11 @@ func parseOpenCodeEvents(ctx context.Context, reader *openCodeEvents, session st
 				}
 				call.called = true
 				calls[data.ID] = call
-				live.Valid("tool_call")
+				if !strings.HasPrefix(data.Name, "cocogem_") {
+					live.NativeToolStarted("opencode:"+data.ID, data.Name)
+				} else {
+					live.Valid("tool_call")
+				}
 			case "session.tool.durable", "session.tool.progress":
 				live.Valid("tool_progress")
 			case "session.tool.success":
@@ -466,10 +470,18 @@ func parseOpenCodeEvents(ctx context.Context, reader *openCodeEvents, session st
 					return contract.NewFailure(contract.FailureProtocol, "OpenCode returned a tool result before its call")
 				}
 				delete(calls, data.ID)
-				live.Valid("tool_result")
+				if !strings.HasPrefix(data.Name, "cocogem_") {
+					live.NativeToolFinished("opencode:" + data.ID)
+				} else {
+					live.Valid("tool_result")
+				}
 			case "session.tool.failed":
 				delete(calls, data.ID)
-				live.Valid("tool_result")
+				if !strings.HasPrefix(data.Name, "cocogem_") {
+					live.NativeToolFinished("opencode:" + data.ID)
+				} else {
+					live.Valid("tool_result")
+				}
 			}
 		case "session.step.ended":
 			if !stepOpen || data.MessageID != message || len(calls) > 0 {

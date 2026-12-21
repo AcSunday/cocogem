@@ -20,8 +20,14 @@ func toolDeadline(name string) time.Duration {
 	return hostToolDeadline
 }
 
-// liveness separates first-response waiting, tool activity and true silence.
-// A parsed zero disables that individual check; defaults belong to config.
+type activeNativeTool struct {
+	name      string
+	startedAt time.Time
+}
+
+// liveness separates first-response waiting, host tool budgets, active native
+// tools, permission waits, and true silence. A parsed zero disables that
+// individual check; defaults belong to config.
 type liveness struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -32,21 +38,22 @@ type liveness struct {
 	started time.Time
 	now     func() time.Time
 
-	mu           sync.Mutex
-	processLive  bool
-	firstSeen    bool
-	lastProgress time.Time
-	lastType     string
-	toolSince    time.Time
-	toolLimit    time.Duration
-	tools        int
-	warned       map[string]bool
-	err          error
-	watchStarted bool
-	stopped      bool
-	done         chan struct{}
-	stopCh       chan struct{}
-	stopOnce     sync.Once
+	mu              sync.Mutex
+	processLive     bool
+	firstSeen       bool
+	lastProgress    time.Time
+	lastType        string
+	hostToolUntil   time.Time
+	tools           int
+	nativeTools     map[string]activeNativeTool
+	permissionWaits int
+	warned          map[string]bool
+	err             error
+	watchStarted    bool
+	stopped         bool
+	done            chan struct{}
+	stopCh          chan struct{}
+	stopOnce        sync.Once
 }
 
 func newLiveness(ctx context.Context, cancel context.CancelFunc, observe contract.Observe, first, stall time.Duration, action string) *liveness {
@@ -54,7 +61,11 @@ func newLiveness(ctx context.Context, cancel context.CancelFunc, observe contrac
 		action = "warn"
 	}
 	now := time.Now()
-	return &liveness{ctx: ctx, cancel: cancel, observe: observe, first: first, stall: stall, action: action, started: now, lastProgress: now, warned: map[string]bool{}, done: make(chan struct{}), stopCh: make(chan struct{})}
+	return &liveness{
+		ctx: ctx, cancel: cancel, observe: observe, first: first, stall: stall, action: action,
+		started: now, lastProgress: now, nativeTools: map[string]activeNativeTool{},
+		warned: map[string]bool{}, done: make(chan struct{}), stopCh: make(chan struct{}),
+	}
 }
 
 func (l *liveness) clock() time.Time {
@@ -162,12 +173,13 @@ func (l *liveness) toolStarted(limit ...time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.clock()
-	if l.tools == 0 {
-		l.toolSince = now
-		l.toolLimit = hostToolDeadline
-		if len(limit) > 0 && limit[0] > 0 {
-			l.toolLimit = limit[0]
-		}
+	lim := hostToolDeadline
+	if len(limit) > 0 && limit[0] > 0 {
+		lim = limit[0]
+	}
+	until := now.Add(lim)
+	if l.tools == 0 || until.After(l.hostToolUntil) {
+		l.hostToolUntil = until
 	}
 	l.tools++
 	l.progressLocked("tool")
@@ -180,10 +192,81 @@ func (l *liveness) toolFinished() {
 		l.tools--
 	}
 	if l.tools == 0 {
-		l.toolSince = time.Time{}
-		l.toolLimit = 0
+		l.hostToolUntil = time.Time{}
 	}
 	l.progressLocked("tool")
+}
+
+// nativeToolStarted tracks an in-flight CLI-owned tool by call ID so stall
+// warnings report accurate tool_active/active_tool metadata without extending
+// the step's stall threshold.
+func (l *liveness) nativeToolStarted(callID, name string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	safeName := contract.SafeToken(name)
+	if callID == "" {
+		callID = safeName
+	}
+	if l.nativeTools == nil {
+		l.nativeTools = map[string]activeNativeTool{}
+	}
+	l.nativeTools[callID] = activeNativeTool{name: safeName, startedAt: l.clock()}
+	l.progressLocked("tool")
+}
+
+func (l *liveness) nativeToolFinished(callID string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if callID != "" {
+		delete(l.nativeTools, callID)
+	}
+	l.progressLocked("tool")
+}
+
+// permissionWaitStarted pauses stall evaluation while waiting for a human
+// permission decision.
+func (l *liveness) permissionWaitStarted() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.permissionWaits++
+}
+
+func (l *liveness) permissionWaitEnded() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.permissionWaits > 0 {
+		l.permissionWaits--
+	}
+	if l.permissionWaits == 0 {
+		l.progressLocked("permission_wait")
+	}
+}
+
+func (l *liveness) activeToolNameLocked() string {
+	var bestID string
+	var best activeNativeTool
+	for id, tool := range l.nativeTools {
+		if bestID == "" || tool.startedAt.Before(best.startedAt) || (tool.startedAt.Equal(best.startedAt) && id < bestID) {
+			bestID = id
+			best = tool
+		}
+	}
+	return best.name
+}
+
+func (l *liveness) warningPayloadLocked(state string, silence time.Duration, toolActive bool) map[string]any {
+	payload := map[string]any{
+		"state":            state,
+		"silence_seconds":  int(silence.Seconds()),
+		"last_event_type":  contract.SafeToken(l.lastType),
+		"process_alive":    true,
+		"tool_active":      toolActive,
+		"last_progress_at": l.lastProgress.UTC().Format(time.RFC3339),
+	}
+	if activeTool := l.activeToolNameLocked(); activeTool != "" {
+		payload["active_tool"] = activeTool
+	}
+	return payload
 }
 
 func (l *liveness) failure() error {
@@ -217,28 +300,33 @@ func (l *liveness) check() bool {
 		l.mu.Unlock()
 		return true
 	}
-	if l.stall <= 0 {
+	if l.stall <= 0 || l.permissionWaits > 0 {
 		l.mu.Unlock()
 		return true
 	}
-	// An in-flight tool gets its own bounded window; after that the watchdog
-	// is allowed to judge the silence normally.
-	limit := l.toolLimit
-	if limit <= 0 {
-		limit = hostToolDeadline
-	}
-	if l.tools > 0 && now.Sub(l.toolSince) < limit {
+	// An in-flight host MCP tool gets its own bounded window; after that the
+	// watchdog judges silence normally.
+	if l.tools > 0 && now.Before(l.hostToolUntil) {
 		if now.Sub(l.lastProgress) >= l.stall/2 && !l.warned["waiting_tool"] {
 			l.warned["waiting_tool"] = true
-			silence, last := now.Sub(l.lastProgress), contract.SafeToken(l.lastType)
+			payload := l.warningPayloadLocked("waiting_tool", now.Sub(l.lastProgress), true)
 			l.mu.Unlock()
-			_ = l.observe("liveness_warning", map[string]any{"state": "waiting_tool", "silence_seconds": int(silence.Seconds()), "last_event_type": last, "process_alive": true, "tool_active": true})
+			_ = l.observe("liveness_warning", payload)
 			return true
 		}
 		l.mu.Unlock()
 		return true
 	}
-	if now.Sub(l.lastProgress) < l.stall {
+	silence := now.Sub(l.lastProgress)
+	if silence < l.stall {
+		// Native tools surface waiting_tool at stall/2 without extending stall.
+		if len(l.nativeTools) > 0 && silence >= l.stall/2 && !l.warned["waiting_tool"] {
+			l.warned["waiting_tool"] = true
+			payload := l.warningPayloadLocked("waiting_tool", silence, true)
+			l.mu.Unlock()
+			_ = l.observe("liveness_warning", payload)
+			return true
+		}
 		l.mu.Unlock()
 		return true
 	}
@@ -250,9 +338,10 @@ func (l *liveness) check() bool {
 	}
 	if !l.warned["stalled"] {
 		l.warned["stalled"] = true
-		state, silence, last := "stalled", now.Sub(l.lastProgress), contract.SafeToken(l.lastType)
+		toolActive := len(l.nativeTools) > 0 || l.tools > 0
+		payload := l.warningPayloadLocked("stalled", silence, toolActive)
 		l.mu.Unlock()
-		_ = l.observe("liveness_warning", map[string]any{"state": state, "silence_seconds": int(silence.Seconds()), "last_event_type": last, "process_alive": true, "tool_active": false})
+		_ = l.observe("liveness_warning", payload)
 		return true
 	}
 	l.mu.Unlock()
