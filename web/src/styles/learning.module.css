@@ -273,6 +273,26 @@
   color: var(--text-3);
 }
 
+.verifyNote {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.verifyForm {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  min-width: 0;
+}
+
 .error {
   margin: 0;
   padding: 10px 12px;

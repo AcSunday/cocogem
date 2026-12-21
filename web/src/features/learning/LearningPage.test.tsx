@@ -8,12 +8,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("lists pending reflection drafts, approves them, and shows reflection jobs", async () => {
-  let approved = false;
+it("lists pending reflection drafts, verifies and promotes inferred drafts, and shows reflection jobs", async () => {
+  let promoted = false;
+  let draftRejected = false;
+  let createdBody = "";
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.includes("/memories?") && (!init?.method || init.method === "GET")) {
       return Response.json({
-        items: approved
+        items: draftRejected
           ? []
           : [
               {
@@ -39,9 +41,29 @@ it("lists pending reflection drafts, approves them, and shows reflection jobs", 
         partial: false,
       });
     }
+    if (url.endsWith("/workspaces/ws-1/memories") && init?.method === "POST") {
+      const payload = JSON.parse(String(init.body));
+      createdBody = payload.body;
+      return Response.json({
+        id: "mem-2",
+        status: "proposed",
+        generation: 1,
+        revision: 1,
+        evidence_grade: "observation",
+        digest: "sha256:d2",
+      });
+    }
+    if (url.includes("/memories/mem-2/decisions") && init?.method === "POST") {
+      const payload = JSON.parse(String(init.body));
+      expect(payload.action).toBe("approve");
+      promoted = true;
+      return Response.json({ id: "mem-2", status: "active", generation: 2, revision: 1 });
+    }
     if (url.includes("/memories/mem-1/decisions") && init?.method === "POST") {
-      approved = true;
-      return Response.json({ id: "mem-1", status: "active", generation: 2, revision: 1 });
+      const payload = JSON.parse(String(init.body));
+      expect(payload.action).toBe("reject");
+      draftRejected = true;
+      return Response.json({ id: "mem-1", status: "rejected", generation: 2, revision: 1 });
     }
     if (url.includes("/reflections")) {
       return Response.json({
@@ -74,9 +96,13 @@ it("lists pending reflection drafts, approves them, and shows reflection jobs", 
   );
   expect(await screen.findByText("避免 Excel 中文乱码")).toBeVisible();
   expect(screen.getByText("用户纠正")).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "批准生效" }));
+  expect(screen.getByText(/推断草稿需人工核实/)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "核实并批准" }));
+  await userEvent.click(screen.getByRole("button", { name: "确认写入并批准" }));
   expect(await screen.findByText(/暂无待审核的反思草稿/)).toBeVisible();
-  expect(approved).toBe(true);
+  expect(createdBody).toBe("避免 Excel 中文乱码");
+  expect(promoted).toBe(true);
+  expect(draftRejected).toBe(true);
 });
 
 it("creates suites, displays regression batches, and compares two batches", async () => {

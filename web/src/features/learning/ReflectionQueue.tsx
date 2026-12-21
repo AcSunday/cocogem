@@ -3,8 +3,10 @@ import { listReflections, type ReflectionJob } from "../../api/learning";
 import {
   decideMemory,
   listMemories,
+  proposeMemory,
   type MemoryEntry,
 } from "../../api/memories";
+import { Select } from "../../components/ui/Select";
 import { t } from "../../lib/i18n";
 import { errorText, formatDateTime } from "../../lib/presentation";
 import { scoped } from "../../styles/classes";
@@ -63,6 +65,14 @@ function statusLabel(status: string) {
   }
 }
 
+function needsVerification(entry: MemoryEntry) {
+  return (
+    entry.kind === "procedure" ||
+    entry.evidence_grade === "inference" ||
+    entry.evidence_grade === "hypothesis"
+  );
+}
+
 export function ReflectionQueue({
   workspaceID,
   onOpenSettings,
@@ -75,6 +85,57 @@ export function ReflectionQueue({
   const [loading, setLoading] = useState(true);
   const [busyID, setBusyID] = useState("");
   const [error, setError] = useState("");
+  const [verifyingID, setVerifyingID] = useState("");
+  const [draftKind, setDraftKind] = useState("experience");
+  const [draftTopic, setDraftTopic] = useState("");
+  const [draftBody, setDraftBody] = useState("");
+  const [draftAppliesWhen, setDraftAppliesWhen] = useState("");
+
+  function openVerify(entry: MemoryEntry) {
+    setError("");
+    setVerifyingID(entry.id);
+    setDraftKind(entry.kind === "procedure" ? "experience" : entry.kind);
+    setDraftTopic(entry.topic);
+    setDraftBody(entry.body);
+    setDraftAppliesWhen(entry.applies_when ?? "");
+  }
+
+  async function verifyAndApprove(entry: MemoryEntry) {
+    if (busyID || !draftTopic.trim() || !draftBody.trim()) return;
+    setBusyID(entry.id);
+    setError("");
+    try {
+      const created = await proposeMemory(workspaceID, {
+        request_id: crypto.randomUUID(),
+        scope: "workspace",
+        kind: draftKind,
+        topic: draftTopic.trim(),
+        body: draftBody.trim(),
+        applies_when: draftAppliesWhen.trim() || undefined,
+        hints: entry.hints?.length ? entry.hints : undefined,
+        source_thread_id: entry.source_thread_id || undefined,
+        source_message_id: entry.source_message_id || undefined,
+      });
+      if (created.status === "proposed" || created.status === "deferred") {
+        await decideMemory(created, {
+          action: "approve",
+          request_id: crypto.randomUUID(),
+          reason: t("人工核实反思草稿", "Human verified reflection draft"),
+        });
+      }
+      await decideMemory(entry, {
+        action: "reject",
+        request_id: crypto.randomUUID(),
+        reason: t("已核实并转为正式记忆", "Verified and promoted to active memory"),
+      });
+      setVerifyingID("");
+      await load();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusyID("");
+    }
+  }
 
   const load = useCallback(async () => {
     setError("");
@@ -93,6 +154,7 @@ export function ReflectionQueue({
   }, [workspaceID]);
 
   useEffect(() => {
+    setVerifyingID("");
     setLoading(true);
     void load();
   }, [load]);
@@ -174,30 +236,130 @@ export function ReflectionQueue({
                 ))}
               </div>
             )}
-            <div className={cx("row")}>
-              <button
-                type="button"
-                className={cx("primary")}
-                disabled={!!busyID}
-                onClick={() => void decide(entry, "approve")}
+            {needsVerification(entry) && (
+              <p className={cx("verifyNote")}>
+                {entry.kind === "procedure"
+                  ? t(
+                      "流程类草稿需人工核实并改存为偏好、知识或经验后才能生效。",
+                      "Procedure drafts must be reviewed and saved as a confirmed preference, knowledge, or experience entry.",
+                    )
+                  : t(
+                      "推断草稿需人工核实后才能生效。",
+                      "Inferred drafts require human verification before activation.",
+                    )}
+              </p>
+            )}
+            {verifyingID === entry.id ? (
+              <form
+                className={cx("verifyForm")}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void verifyAndApprove(entry);
+                }}
               >
-                {t("批准生效", "Approve")}
-              </button>
-              <button
-                type="button"
-                disabled={!!busyID}
-                onClick={() => void decide(entry, "defer")}
-              >
-                {t("暂缓", "Defer")}
-              </button>
-              <button
-                type="button"
-                disabled={!!busyID}
-                onClick={() => void decide(entry, "reject")}
-              >
-                {t("拒绝", "Reject")}
-              </button>
-            </div>
+                <div className={cx("gridTwo")}>
+                  <div className={cx("field")}>
+                    <label htmlFor={`verify-kind-${entry.id}`}>
+                      {t("记忆类型", "Memory kind")}
+                    </label>
+                    <Select
+                      id={`verify-kind-${entry.id}`}
+                      value={draftKind}
+                      onChange={setDraftKind}
+                    >
+                      <option value="preference">{t("偏好", "Preference")}</option>
+                      <option value="knowledge">{t("知识", "Knowledge")}</option>
+                      <option value="experience">{t("经验", "Experience")}</option>
+                    </Select>
+                  </div>
+                  <div className={cx("field")}>
+                    <label htmlFor={`verify-topic-${entry.id}`}>
+                      {t("主题", "Topic")}
+                    </label>
+                    <input
+                      id={`verify-topic-${entry.id}`}
+                      value={draftTopic}
+                      onChange={(event) => setDraftTopic(event.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+                <div className={cx("field")}>
+                  <label htmlFor={`verify-body-${entry.id}`}>
+                    {t("核实内容", "Verified content")}
+                  </label>
+                  <textarea
+                    id={`verify-body-${entry.id}`}
+                    rows={3}
+                    value={draftBody}
+                    onChange={(event) => setDraftBody(event.target.value)}
+                    required
+                  />
+                </div>
+                <div className={cx("field")}>
+                  <label htmlFor={`verify-when-${entry.id}`}>
+                    {t("适用时机", "Applies when")}
+                  </label>
+                  <input
+                    id={`verify-when-${entry.id}`}
+                    value={draftAppliesWhen}
+                    onChange={(event) => setDraftAppliesWhen(event.target.value)}
+                  />
+                </div>
+                <div className={cx("row")}>
+                  <button
+                    type="submit"
+                    className={cx("primary")}
+                    disabled={!!busyID || !draftTopic.trim() || !draftBody.trim()}
+                  >
+                    {t("确认写入并批准", "Confirm and approve")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!!busyID}
+                    onClick={() => setVerifyingID("")}
+                  >
+                    {t("取消", "Cancel")}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className={cx("row")}>
+                {needsVerification(entry) ? (
+                  <button
+                    type="button"
+                    className={cx("primary")}
+                    disabled={!!busyID}
+                    onClick={() => openVerify(entry)}
+                  >
+                    {t("核实并批准", "Verify and approve")}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={cx("primary")}
+                    disabled={!!busyID}
+                    onClick={() => void decide(entry, "approve")}
+                  >
+                    {t("批准生效", "Approve")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={!!busyID}
+                  onClick={() => void decide(entry, "defer")}
+                >
+                  {t("暂缓", "Defer")}
+                </button>
+                <button
+                  type="button"
+                  disabled={!!busyID}
+                  onClick={() => void decide(entry, "reject")}
+                >
+                  {t("拒绝", "Reject")}
+                </button>
+              </div>
+            )}
           </article>
         ))
       )}

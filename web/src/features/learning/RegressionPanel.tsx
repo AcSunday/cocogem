@@ -149,6 +149,7 @@ export function RegressionPanel({
 
   async function handleStartBatch() {
     if (!selectedSuiteID || busy) return;
+    const submittedLabel = batchLabel.trim();
     setBusy(true);
     setError("");
     try {
@@ -156,9 +157,9 @@ export function RegressionPanel({
         request_id: crypto.randomUUID(),
         suite_id: selectedSuiteID,
         profile_id: selectedMemberID || undefined,
-        label: batchLabel.trim() || undefined,
+        label: submittedLabel || undefined,
       });
-      setBatchLabel("");
+      setBatchLabel((prev) => (prev.trim() === submittedLabel ? "" : prev));
       await load();
     } catch (err) {
       setError(errorText(err));
