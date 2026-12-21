@@ -362,6 +362,8 @@ func TestNormalizeModelKeyAgyDisplayNamesAndSlugs(t *testing.T) {
 		{"agy", "Gemini 4 Carbon (Medium)", "agy:gemini-4-carbon"},
 		{"agy", "Gemini 4 Argon (Low)", "agy:gemini-4-argon"},
 		{"agy", "Gemini 4 Hydrogen (XHigh)", "agy:gemini-4-hydrogen"},
+		{"agy", "Gemini Helium (Medium)", "agy:gemini-helium"},
+		{"agy", "Gemini Helium (High)", "agy:gemini-helium"},
 		{"agy", "Gemini 3.8 Flash (High)", "agy:gemini-3.8-flash"},
 		{"agy", "Gemini 3.8 Flash (Minimal)", "agy:gemini-3.8-flash"},
 		{"agy", "Claude Opus 5.5 (High)", "agy:claude-opus-5.5"},
@@ -376,6 +378,7 @@ func TestNormalizeModelKeyAgyDisplayNamesAndSlugs(t *testing.T) {
 		{"agy", "gemini-pro-orchestrator-argon", "agy:gemini-4-argon"},
 		{"agy", "GPT-OSS 120B (Medium)", "agy:gpt-oss-120b"},
 		{"agy", "gemini-4-neon-high", "agy:gemini-4-neon-high"},
+		{"agy", "gemini-helium-medium", "agy:gemini-helium-medium"},
 		{"agy", "claude-opus-5-5-high", "agy:claude-opus-5-5-high"},
 		{"agy", "gpt-oss-120b-medium", "agy:gpt-oss-120b-medium"},
 	}
@@ -396,9 +399,10 @@ func TestLookupPriceAgyDisplayNamesAndSlugs(t *testing.T) {
 	}{
 		// Real agy display names with spaces and effort parentheticals.
 		{"agy", "Gemini 4 Neon (High)", 3, 15, 0.15, 3.75},
-		{"agy", "Gemini 4 Carbon (Medium)", 2, 10, 0.10, 2.50},
-		{"agy", "Gemini 4 Argon (Low)", 2, 10, 0.10, 2.50},
+		{"agy", "Gemini 4 Carbon (Medium)", 4, 20, 0.20, 5},
+		{"agy", "Gemini 4 Argon (Low)", 4, 20, 0.20, 5},
 		{"agy", "Gemini 4 Hydrogen (XHigh)", 1.50, 7.50, 0.075, 1.875},
+		{"agy", "Gemini Helium (Medium)", 1.50, 7.50, 0.075, 1.875},
 		{"agy", "Gemini 3.8 Flash (High)", 0.75, 3.75, 0.075, 0.9375},
 		{"agy", "Gemini 3.8 Flash (Minimal)", 0.75, 3.75, 0.075, 0.9375},
 		// Claude models hosted via agy (dot version 5.5 -> dash key 5-5, exact hit not opus-5).
@@ -408,23 +412,35 @@ func TestLookupPriceAgyDisplayNamesAndSlugs(t *testing.T) {
 		{"agy", "Claude Sonnet 4.6 (Thinking)", 3, 15, 0.30, 3.75},
 		// Orchestrator named variants -> planner Gemini 4 rates.
 		{"agy", "Orchestrator (Neon)", 3, 15, 0.15, 3.75},
-		{"agy", "Orchestrator (Carbon)", 2, 10, 0.10, 2.50},
-		{"agy", "Orchestrator (Argon)", 2, 10, 0.10, 2.50},
+		{"agy", "Orchestrator (Carbon)", 4, 20, 0.20, 5},
+		{"agy", "Orchestrator (Argon)", 4, 20, 0.20, 5},
 		{"agy", "gemini-pro-orchestrator-neon", 3, 15, 0.15, 3.75},
-		{"agy", "gemini-pro-orchestrator-carbon", 2, 10, 0.10, 2.50},
-		{"agy", "gemini-pro-orchestrator-argon", 2, 10, 0.10, 2.50},
+		{"agy", "gemini-pro-orchestrator-carbon", 4, 20, 0.20, 5},
+		{"agy", "gemini-pro-orchestrator-argon", 4, 20, 0.20, 5},
 		{"agy", "gemini-pro-orchestrator-neon-high", 3, 15, 0.15, 3.75},
 		// GPT-OSS 120B (Vertex AI MaaS published pricing).
 		{"agy", "GPT-OSS 120B (Medium)", 0.09, 0.36, 0, 0},
 		{"agy", "gpt-oss-120b-medium", 0.09, 0.36, 0, 0},
 		// Slugs with effort suffixes and dot/dash version variants.
 		{"agy", "gemini-4-neon-high", 3, 15, 0.15, 3.75},
-		{"agy", "gemini-4-carbon-medium", 2, 10, 0.10, 2.50},
+		{"agy", "gemini-4-carbon-medium", 4, 20, 0.20, 5},
+		{"agy", "gemini-helium", 1.50, 7.50, 0.075, 1.875},
+		{"agy", "gemini-helium-low", 1.50, 7.50, 0.075, 1.875},
+		{"agy", "gemini-helium-medium", 1.50, 7.50, 0.075, 1.875},
+		{"agy", "gemini-helium-high", 1.50, 7.50, 0.075, 1.875},
+		{"agy", "gemini-helium-xhigh", 1.50, 7.50, 0.075, 1.875},
 		{"agy", "gemini-3-8-flash-high", 0.75, 3.75, 0.075, 0.9375},
 		{"agy", "claude-opus-5-5-high", 4, 20, 0.20, 5},
 		{"agy", "claude-opus-5.5-high", 4, 20, 0.20, 5},
 		{"claude", "claude-opus-5.5", 4, 20, 0.20, 5},
 		{"codex", "gpt-5-4", 2.50, 15, 0.25, 3.125},
+		{"codex", "gpt-6.3-astra", 8, 40, 0.40, 10},
+		{"codex", "gpt-6.2-astra", 8, 40, 0.40, 10},
+		{"codex", "gpt-6.2-sol", 2, 10, 0.10, 2.50},
+		{"codex", "gpt-6-sol", 2, 10, 0.20, 2.50},
+		{"codex", "gpt-5.6-terra", 2, 12, 0.20, 2.50},
+		{"codex", "gpt-5.6-luna", 0.20, 1.20, 0.02, 0.25},
+		{"opencode", "opencode-go/gpt-5.6-luna", 0.20, 1.20, 0.02, 0.25},
 	}
 	for _, tc := range cases {
 		price, ok := LookupPrice(tc.exec, tc.model)

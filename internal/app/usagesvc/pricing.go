@@ -45,13 +45,19 @@ var pricingTable = map[string]ModelPrice{
 	"claude:claude-mythos-5":   {10, 50, 1.00, 12.50},
 
 	// ── OpenAI / codex ───────────────────────────────────────────────────────
-	// Sources: platform.openai.com/pricing, apievangelist.com (2026-11),
+	// Sources: platform.openai.com/pricing (2026-12, short-context ≤272k tier),
 	//          models.litellm.ai (o4-mini, codex-mini, gpt-5.1-codex-mini)
+	"codex:gpt-6.3-astra":      {8, 40, 0.40, 10},
+	"codex:gpt-6.2-astra":      {8, 40, 0.40, 10},
+	"codex:gpt-6.2-sol":        {2, 10, 0.10, 2.50},
 	"codex:gpt-6-astra":        {10, 50, 1.00, 12.50},
+	"codex:gpt-6-sol":          {2, 10, 0.20, 2.50},
 	"codex:gpt-6.1-sol":        {2, 10, 0.10, 2.50},
 	"codex:gpt-6.1-terra":      {1, 5, 0.05, 1.25},
 	"codex:gpt-6-luna":         {0.10, 0.50, 0.01, 0.125},
 	"codex:gpt-5.6-sol":        {4, 20, 0.40, 5},
+	"codex:gpt-5.6-terra":      {2, 12, 0.20, 2.50},
+	"codex:gpt-5.6-luna":       {0.20, 1.20, 0.02, 0.25},
 	"codex:gpt-5.5":            {5, 30, 0.50, 6.25},
 	"codex:gpt-5.5-pro":        {30, 180, 0, 0},
 	"codex:gpt-5.4":            {2.50, 15, 0.25, 3.125},
@@ -70,11 +76,13 @@ var pricingTable = map[string]ModelPrice{
 	"codex:o3-mini":            {1.10, 4.40, 0.275, 1.375},
 
 	// ── Google Gemini / agy ──────────────────────────────────────────────────
-	// Source: aistudio.google.com/docs/pricing (2026-11)
-	"agy:gemini-4-carbon":        {2, 10, 0.10, 2.50},
-	"agy:gemini-4-argon":         {2, 10, 0.10, 2.50},
+	// Source: aistudio.google.com/docs/pricing (2026-12 standard rates;
+	//         Carbon/Argon intro $2/$10 pricing ended 2026-11-30)
+	"agy:gemini-4-carbon":        {4, 20, 0.20, 5},
+	"agy:gemini-4-argon":         {4, 20, 0.20, 5},
 	"agy:gemini-4-neon":          {3, 15, 0.15, 3.75},
 	"agy:gemini-4-hydrogen":      {1.50, 7.50, 0.075, 1.875},
+	"agy:gemini-helium":          {1.50, 7.50, 0.075, 1.875},
 	"agy:gemini-3.8-flash":       {0.75, 3.75, 0.075, 0.9375},
 	"agy:gemini-3.6-flash":       {0.75, 3.75, 0.075, 0.9375},
 	"agy:gemini-3.5-flash-lite":  {0.30, 2.50, 0.03, 0.375},
