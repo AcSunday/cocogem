@@ -164,7 +164,9 @@ for (const width of [1366, 390]) {
         );
         await page.goto(`${base}/w/${workspace.id}/tasks/${task.id}`);
         await expect(
-          page.getByText("上次调用可能已产生效果，需先核对，不能重复执行"),
+          page
+            .getByRole("region", { name: "等待恢复" })
+            .getByText("上次调用可能已产生效果，需先核对，不能重复执行"),
         ).toBeVisible();
         await expect(
           page.getByRole("button", { name: "恢复后重试原步骤" }),
