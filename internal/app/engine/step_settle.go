@@ -35,6 +35,8 @@ type stepSettlement struct {
 	stepDeadline    time.Time
 	checkpoint      *checkpointState
 	internalFailure bool
+	replaySafe      bool
+	retryLimit      int
 	cause           error
 }
 
@@ -99,6 +101,30 @@ func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (domexec.Step
 		attempt.Recovery = outcome.recovery
 	}
 	attempt.FinishedAt = domid.Now()
+	step.ResourceWait = nil
+	if (step.Status == "failed" || attempt.Status == "blocked") && !s.internalFailure && ctx.Err() == nil {
+		retryPending := s.replaySafe && attempt.Number <= s.retryLimit && transientRetryable(s.cause)
+		if !retryPending {
+			step.ResourceWait = e.resourceWait(s.run, step, attempt, s.replaySafe)
+			if step.ResourceWait != nil {
+				for _, failure := range nativeFailureEvidence(s.cause) {
+					if info := failure.Quota; info != nil && string(failure.Kind) == step.FailureKind {
+						if info.SubscriptionID != "" {
+							step.ResourceWait.SubscriptionRef = contentDigest(info.SubscriptionID)
+						}
+						if info.Remaining != nil && *info.Remaining >= 0 {
+							step.ResourceWait.Remaining = info.Remaining
+						}
+						if reset, err := time.Parse(time.RFC3339, info.ResetAt); err == nil {
+							step.ResourceWait.ResetAt = reset.UTC().Format(time.RFC3339)
+						}
+						break
+					}
+				}
+				step.Status = "failed"
+			}
+		}
+	}
 	if step.Status != "succeeded" && published != nil {
 		draft := *published
 		attempt.DraftArtifact = &draft
@@ -276,6 +302,9 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 			if _, err := memorysvc.LinkResult(tx, attempt.ID, message.ID, attempt.Status); err != nil {
 				return err
 			}
+		}
+		if err := e.saveResourceWait(tx, c.run, step, attempt); err != nil {
+			return err
 		}
 		if err := tx.SaveStep(step); err != nil {
 			return err

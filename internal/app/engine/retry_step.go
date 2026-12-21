@@ -165,6 +165,7 @@ func retryStepPlan(tx *store.Tx, runID string, source domexec.Run, stepID string
 		step := old
 		step.ID, step.RunID, step.Status = selected[old.ID], runID, "pending"
 		step.RetryOfStepID = old.ID
+		step.ResourceWait, step.Reassignment = nil, nil
 		step.Error, step.FailureKind, step.StartedAt, step.DeadlineAt, step.AttemptCount = "", "", "", "", 0
 		step.ContextRefs, step.DependsOn = slices.Clone(old.ContextRefs), nil
 		step.VisibleTo = slices.Clone(old.VisibleTo)

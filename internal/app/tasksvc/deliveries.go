@@ -48,13 +48,14 @@ func (s *Service) deliveriesInTx(tx *store.Tx, task domtask.Task) (TaskDeliverie
 		if run.Status != "succeeded" || run.Delivery == nil {
 			continue
 		}
+		peerRuns := peerDeliveryRunIDs(tx, task, run)
 		for _, ref := range run.Delivery.ArtifactRefs {
 			key := ref.ID + "@v" + strconv.Itoa(ref.Version)
 			if seenArtifact[key] {
 				continue
 			}
 			artifact, err := tx.Artifact(ref.ID, ref.Version)
-			if err != nil || artifact.RunID != run.ID || artifact.ThreadID != task.ThreadID {
+			if err != nil || artifact.ThreadID != task.ThreadID || (artifact.RunID != run.ID && !peerRuns[artifact.RunID]) {
 				continue
 			}
 			seenArtifact[key] = true
@@ -65,7 +66,7 @@ func (s *Service) deliveriesInTx(tx *store.Tx, task domtask.Task) (TaskDeliverie
 				continue
 			}
 			message, err := tx.Message(id)
-			if err != nil || message.ThreadID != task.ThreadID || message.RunID != run.ID {
+			if err != nil || message.ThreadID != task.ThreadID || (message.RunID != run.ID && !peerRuns[message.RunID]) {
 				continue
 			}
 			seenMessage[id] = true

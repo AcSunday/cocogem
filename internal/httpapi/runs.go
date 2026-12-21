@@ -125,7 +125,8 @@ func (s *Server) resume(rw http.ResponseWriter, r *http.Request) {
 
 // RetryInput selects the exact failed, canceled, or unstarted root member step.
 type RetryInput struct {
-	StepID string `json:"step_id"`
+	StepID             string `json:"step_id"`
+	ReplacementAgentID string `json:"replacement_agent_id,omitempty"`
 }
 
 // retry queues a linked execution; a member retry replaces that step's
@@ -139,7 +140,7 @@ func (s *Server) retry(rw http.ResponseWriter, r *http.Request) {
 	if !decode(rw, r, &in) {
 		return
 	}
-	result, err := s.engine.RetryStep(r.Context(), r.PathValue("id"), in.StepID, r.Header.Get("Idempotency-Key"))
+	result, err := s.engine.RetryStepAs(r.Context(), r.PathValue("id"), in.StepID, r.Header.Get("Idempotency-Key"), in.ReplacementAgentID)
 	if err != nil {
 		respond(rw, r, nil, err)
 		return

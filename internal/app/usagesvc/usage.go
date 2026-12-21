@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"github.com/AcSunday/cocogem/internal/domain/task"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 	"strings"
@@ -128,6 +129,8 @@ type UsageEntry struct {
 
 // UsageReport is the single-endpoint projection backing the Tokens usage view.
 type UsageReport struct {
+	ResourceQuotas []task.QuotaSummary `json:"resource_quotas,omitempty"`
+
 	Range       string            `json:"range"`
 	Granularity string            `json:"granularity"`
 	Totals      UsageTotals       `json:"totals"`
@@ -210,6 +213,11 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 		report.Workspaces = catalog.Workspaces
 		report.Members = catalog.Members
 		report.Executors = catalog.Executors
+		waits, err := tx.QuotaWaits(query.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		report.ResourceQuotas = summarizeQuotas(waits, query)
 		rows, err = tx.UsageAttempts(filter)
 		return err
 	}); err != nil {

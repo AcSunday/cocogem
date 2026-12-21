@@ -1,5 +1,7 @@
 package dto
 
+import "github.com/AcSunday/cocogem/internal/domain/task"
+
 // CandidateSummary is the task-board view of an unapplied candidate.
 type CandidateSummary struct {
 	ExecutionID string `json:"execution_id"`
@@ -264,6 +266,8 @@ type UsageEntry struct {
 
 // UsageReport is the single-endpoint projection backing the Tokens usage view.
 type UsageReport struct {
+	ResourceQuotas []task.QuotaSummary `json:"resource_quotas,omitempty"`
+
 	Range       string            `json:"range"`
 	Granularity string            `json:"granularity"`
 	Totals      UsageTotals       `json:"totals"`

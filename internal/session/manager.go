@@ -236,7 +236,7 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 	}
 
 	for _, sess := range existing {
-		if in.Attempt.Recovery == "memory_context_reset" || !managed || !ReuseEligible(sess, fingerprint, visibilityEpoch) ||
+		if in.Attempt.Recovery == "memory_context_reset" || in.Step.Reassignment != nil || !managed || !ReuseEligible(sess, fingerprint, visibilityEpoch) ||
 			sess.MemberID != in.Member.ID || sess.Role != in.Step.Role ||
 			sess.ExecutionBranch != in.Run.ExecutionRef || sess.NativeSessionID == "" ||
 			sess.WorkRoot != workRoot {

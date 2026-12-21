@@ -241,29 +241,29 @@ type TaskPRState struct {
 type Task struct {
 	ResourceWait         *ResourceWait `json:"resource_wait,omitempty"`
 	ID                   string        `json:"id"`
-	WorkspaceID          string       `json:"workspace_id"`
-	ParentID             string       `json:"parent_id,omitempty"`
-	ThreadID             string       `json:"thread_id"`
-	ContinuityScopeID    string       `json:"continuity_scope_id,omitempty"`
-	Title                string       `json:"title,omitempty"`
-	CurrentRevision      int          `json:"current_revision"`
-	OwnerMemberID        string       `json:"owner_member_id"`
-	OwnerRevision        int          `json:"owner_revision"`
-	RootTaskID           string       `json:"root_task_id"`
-	RootControlEpoch     int          `json:"root_control_epoch"`
-	BudgetAccountID      string       `json:"budget_account_id"`
-	CollaborationScopeID string       `json:"collaboration_scope_id"`
-	Status               string       `json:"status"`
-	Kind                 string       `json:"kind,omitempty"`
-	WaitGeneration       int          `json:"wait_generation,omitempty"`
-	Priority             int          `json:"priority"`
-	WaitingReason        string       `json:"waiting_reason,omitempty"`
-	CurrentRunID         string       `json:"current_run_id,omitempty"`
-	EvaluationGeneration int          `json:"evaluation_generation"`
-	EvaluationStatus     string       `json:"evaluation_status"`
-	PR                   *TaskPRState `json:"pr,omitempty"`
-	CreatedAt            string       `json:"created_at"`
-	UpdatedAt            string       `json:"updated_at"`
+	WorkspaceID          string        `json:"workspace_id"`
+	ParentID             string        `json:"parent_id,omitempty"`
+	ThreadID             string        `json:"thread_id"`
+	ContinuityScopeID    string        `json:"continuity_scope_id,omitempty"`
+	Title                string        `json:"title,omitempty"`
+	CurrentRevision      int           `json:"current_revision"`
+	OwnerMemberID        string        `json:"owner_member_id"`
+	OwnerRevision        int           `json:"owner_revision"`
+	RootTaskID           string        `json:"root_task_id"`
+	RootControlEpoch     int           `json:"root_control_epoch"`
+	BudgetAccountID      string        `json:"budget_account_id"`
+	CollaborationScopeID string        `json:"collaboration_scope_id"`
+	Status               string        `json:"status"`
+	Kind                 string        `json:"kind,omitempty"`
+	WaitGeneration       int           `json:"wait_generation,omitempty"`
+	Priority             int           `json:"priority"`
+	WaitingReason        string        `json:"waiting_reason,omitempty"`
+	CurrentRunID         string        `json:"current_run_id,omitempty"`
+	EvaluationGeneration int           `json:"evaluation_generation"`
+	EvaluationStatus     string        `json:"evaluation_status"`
+	PR                   *TaskPRState  `json:"pr,omitempty"`
+	CreatedAt            string        `json:"created_at"`
+	UpdatedAt            string        `json:"updated_at"`
 }
 
 // CanTransitionTask is the control-plane state machine.

@@ -2,6 +2,7 @@ package tasksvc
 
 import (
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 	"strconv"
@@ -67,6 +68,42 @@ func externalSubjectDigest(tx *store.Tx, view TaskView, in RecordCompletionInput
 	return Digest(candidates), nil
 }
 
+// peerDeliveryRunIDs returns earlier run IDs whose succeeded read-only fan-out
+// peer steps were carried into run's combined delivery via explicit quota retry.
+func peerDeliveryRunIDs(tx *store.Tx, task domtask.Task, run domexec.Run) map[string]bool {
+	if run.TaskID != task.ID || run.Status != "succeeded" || run.Delivery == nil ||
+		run.RetryOfStepID == "" || run.Input.RetryOfRunID == "" || len(run.Input.Targets) <= 1 {
+		return nil
+	}
+	peers, err := tx.RetryPeers(run)
+	if err != nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, peer := range peers {
+		if peer.Status == "succeeded" && peer.RunID != run.ID && peer.ReadOnly {
+			out[peer.RunID] = true
+		}
+	}
+	return out
+}
+
+func peerDeliveryContains(tx *store.Tx, task domtask.Task, originRunID string, match func(*domconv.Delivery) bool) bool {
+	runs, err := tx.TaskRuns(task.ID)
+	if err != nil {
+		return false
+	}
+	for _, run := range runs {
+		if run.TaskRevision != task.CurrentRevision {
+			continue
+		}
+		if peerDeliveryRunIDs(tx, task, run)[originRunID] && match(run.Delivery) {
+			return true
+		}
+	}
+	return false
+}
+
 // Only an exact final delivery from this task is an acceptance candidate.
 // Discussion before promotion and partial/failed attempts remain history.
 func completionMessage(tx *store.Tx, task domtask.Task, ref string) (any, error) {
@@ -76,7 +113,11 @@ func completionMessage(tx *store.Tx, task domtask.Task, ref string) (any, error)
 		return nil, errorf("invalid_request", "candidate is not a completed task reply")
 	}
 	run, err := tx.Run(message.RunID)
-	if err != nil || run.TaskID != task.ID || run.Status != "succeeded" || run.Delivery == nil || !slices.Contains(run.Delivery.MessageIDs, id) {
+	if err != nil || run.TaskID != task.ID {
+		return nil, errorf("invalid_request", "candidate is not an exact final delivery of this task")
+	}
+	direct := run.Status == "succeeded" && run.Delivery != nil && slices.Contains(run.Delivery.MessageIDs, id)
+	if !direct && !peerDeliveryContains(tx, task, run.ID, func(d *domconv.Delivery) bool { return slices.Contains(d.MessageIDs, id) }) {
 		return nil, errorf("invalid_request", "candidate is not an exact final delivery of this task")
 	}
 	digest, _, _, err := tx.MessageDigest(id)
@@ -111,10 +152,9 @@ func completionArtifact(tx *store.Tx, task domtask.Task, ref string) (domconv.Ar
 	if err != nil || run.TaskID != task.ID {
 		return domconv.Artifact{}, errorf("invalid_request", "candidate artifact was not produced by this task")
 	}
-	if run.Status != "succeeded" || run.Delivery == nil {
-		return domconv.Artifact{}, errorf("invalid_request", "candidate artifact was not produced by a successful run of this task")
-	}
-	if !slices.Contains(run.Delivery.ArtifactRefs, domconv.ArtifactRef{ID: artifact.ID, Version: artifact.Version}) {
+	target := domconv.ArtifactRef{ID: artifact.ID, Version: artifact.Version}
+	direct := run.Status == "succeeded" && run.Delivery != nil && slices.Contains(run.Delivery.ArtifactRefs, target)
+	if !direct && !peerDeliveryContains(tx, task, run.ID, func(d *domconv.Delivery) bool { return slices.Contains(d.ArtifactRefs, target) }) {
 		return domconv.Artifact{}, errorf("invalid_request", "candidate artifact version was not delivered by this task")
 	}
 	return artifact, nil

@@ -264,34 +264,34 @@ type Step struct {
 	Reassignment      *task.Reassignment `json:"reassignment,omitempty"`
 	RetryConnectionID string             `json:"retry_connection_id,omitempty"`
 	ID                string             `json:"id"`
-	RunID          string   `json:"run_id"`
-	AgentID        string   `json:"agent_id"`
-	AgentName      string   `json:"agent_name"`
-	Role           string   `json:"role"`
-	Instruction    string   `json:"instruction"`
-	DependsOn      []string `json:"depends_on"`
-	Status         string   `json:"status"`
-	FailureKind    string   `json:"failure_kind,omitempty"`
-	Error          string   `json:"error"`
-	Kind           string   `json:"kind,omitempty"`
-	FromStepID     string   `json:"from_step_id,omitempty"`
-	FromAgentID    string   `json:"from_agent_id,omitempty"`
-	FromAttemptID  string   `json:"from_attempt_id,omitempty"`
-	RetryOfStepID  string   `json:"retry_of_step_id,omitempty"`
-	RequestID      string   `json:"request_id,omitempty"`
-	ContextRefs    []string `json:"context_refs,omitempty"`
-	ContinuationID string   `json:"continuation_id,omitempty"`
-	Converged      bool     `json:"converged,omitempty"`
-	ReadOnly       bool     `json:"read_only,omitempty"`
-	ReviewVerdict  string   `json:"review_verdict,omitempty"`
-	Depth          int      `json:"depth,omitempty"`
-	AttemptCount   int      `json:"attempt_count,omitempty"`
-	StartedAt      string   `json:"started_at,omitempty"`
-	DeadlineAt     string   `json:"deadline_at,omitempty"`
-	Audience       string   `json:"audience,omitempty"`
-	VisibleTo      []string `json:"visible_to,omitempty"`
-	BlindBatchID   string   `json:"blind_batch_id,omitempty"`
-	UnsealedAt     string   `json:"unsealed_at,omitempty"`
+	RunID             string             `json:"run_id"`
+	AgentID           string             `json:"agent_id"`
+	AgentName         string             `json:"agent_name"`
+	Role              string             `json:"role"`
+	Instruction       string             `json:"instruction"`
+	DependsOn         []string           `json:"depends_on"`
+	Status            string             `json:"status"`
+	FailureKind       string             `json:"failure_kind,omitempty"`
+	Error             string             `json:"error"`
+	Kind              string             `json:"kind,omitempty"`
+	FromStepID        string             `json:"from_step_id,omitempty"`
+	FromAgentID       string             `json:"from_agent_id,omitempty"`
+	FromAttemptID     string             `json:"from_attempt_id,omitempty"`
+	RetryOfStepID     string             `json:"retry_of_step_id,omitempty"`
+	RequestID         string             `json:"request_id,omitempty"`
+	ContextRefs       []string           `json:"context_refs,omitempty"`
+	ContinuationID    string             `json:"continuation_id,omitempty"`
+	Converged         bool               `json:"converged,omitempty"`
+	ReadOnly          bool               `json:"read_only,omitempty"`
+	ReviewVerdict     string             `json:"review_verdict,omitempty"`
+	Depth             int                `json:"depth,omitempty"`
+	AttemptCount      int                `json:"attempt_count,omitempty"`
+	StartedAt         string             `json:"started_at,omitempty"`
+	DeadlineAt        string             `json:"deadline_at,omitempty"`
+	Audience          string             `json:"audience,omitempty"`
+	VisibleTo         []string           `json:"visible_to,omitempty"`
+	BlindBatchID      string             `json:"blind_batch_id,omitempty"`
+	UnsealedAt        string             `json:"unsealed_at,omitempty"`
 }
 
 // AudienceMeta returns the step's visibility boundary.

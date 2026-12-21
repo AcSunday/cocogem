@@ -5021,6 +5021,103 @@
                     "priority": {
                       "type": "integer"
                     },
+                    "resource_wait": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "agent_id": {
+                              "type": "string"
+                            },
+                            "budget_ref": {
+                              "type": "string"
+                            },
+                            "evidence_refs": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "extra_paid_limit_usd": {
+                              "type": "integer"
+                            },
+                            "input_digest": {
+                              "type": "string"
+                            },
+                            "observed_at": {
+                              "type": "string"
+                            },
+                            "pending_step_ref": {
+                              "type": "string"
+                            },
+                            "prior_attempt_ref": {
+                              "type": "string"
+                            },
+                            "provider": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "remaining": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "replacement_agent_ids": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "reset_at": {
+                              "type": "string"
+                            },
+                            "resume_condition": {
+                              "type": "string"
+                            },
+                            "retry_allowed": {
+                              "type": "boolean"
+                            },
+                            "run_id": {
+                              "type": "string"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "subscription_ref": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "run_id",
+                            "agent_id",
+                            "reason",
+                            "observed_at",
+                            "resume_condition",
+                            "pending_step_ref",
+                            "retry_allowed",
+                            "source",
+                            "extra_paid_limit_usd"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "root_control_epoch": {
                       "type": "integer"
                     },
@@ -5840,6 +5937,9 @@
       "RetryInput": {
         "additionalProperties": false,
         "properties": {
+          "replacement_agent_id": {
+            "type": "string"
+          },
           "step_id": {
             "type": "string"
           }
@@ -7890,7 +7990,134 @@
                 "read_only": {
                   "type": "boolean"
                 },
+                "reassignment": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "authorization": {
+                          "type": "string"
+                        },
+                        "from_agent_id": {
+                          "type": "string"
+                        },
+                        "to_agent_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "from_agent_id",
+                        "to_agent_id",
+                        "authorization"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "request_id": {
+                  "type": "string"
+                },
+                "resource_wait": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "agent_id": {
+                          "type": "string"
+                        },
+                        "budget_ref": {
+                          "type": "string"
+                        },
+                        "evidence_refs": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": [
+                            "array",
+                            "null"
+                          ]
+                        },
+                        "extra_paid_limit_usd": {
+                          "type": "integer"
+                        },
+                        "input_digest": {
+                          "type": "string"
+                        },
+                        "observed_at": {
+                          "type": "string"
+                        },
+                        "pending_step_ref": {
+                          "type": "string"
+                        },
+                        "prior_attempt_ref": {
+                          "type": "string"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "remaining": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "replacement_agent_ids": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": [
+                            "array",
+                            "null"
+                          ]
+                        },
+                        "reset_at": {
+                          "type": "string"
+                        },
+                        "resume_condition": {
+                          "type": "string"
+                        },
+                        "retry_allowed": {
+                          "type": "boolean"
+                        },
+                        "run_id": {
+                          "type": "string"
+                        },
+                        "source": {
+                          "type": "string"
+                        },
+                        "subscription_ref": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "run_id",
+                        "agent_id",
+                        "reason",
+                        "observed_at",
+                        "resume_condition",
+                        "pending_step_ref",
+                        "retry_allowed",
+                        "source",
+                        "extra_paid_limit_usd"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "retry_connection_id": {
                   "type": "string"
                 },
                 "retry_of_step_id": {
@@ -8894,7 +9121,134 @@
           "read_only": {
             "type": "boolean"
           },
+          "reassignment": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "authorization": {
+                    "type": "string"
+                  },
+                  "from_agent_id": {
+                    "type": "string"
+                  },
+                  "to_agent_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "from_agent_id",
+                  "to_agent_id",
+                  "authorization"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "request_id": {
+            "type": "string"
+          },
+          "resource_wait": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "agent_id": {
+                    "type": "string"
+                  },
+                  "budget_ref": {
+                    "type": "string"
+                  },
+                  "evidence_refs": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "extra_paid_limit_usd": {
+                    "type": "integer"
+                  },
+                  "input_digest": {
+                    "type": "string"
+                  },
+                  "observed_at": {
+                    "type": "string"
+                  },
+                  "pending_step_ref": {
+                    "type": "string"
+                  },
+                  "prior_attempt_ref": {
+                    "type": "string"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "remaining": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "replacement_agent_ids": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "reset_at": {
+                    "type": "string"
+                  },
+                  "resume_condition": {
+                    "type": "string"
+                  },
+                  "retry_allowed": {
+                    "type": "boolean"
+                  },
+                  "run_id": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "subscription_ref": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "run_id",
+                  "agent_id",
+                  "reason",
+                  "observed_at",
+                  "resume_condition",
+                  "pending_step_ref",
+                  "retry_allowed",
+                  "source",
+                  "extra_paid_limit_usd"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retry_connection_id": {
             "type": "string"
           },
           "retry_of_step_id": {
@@ -9976,6 +10330,103 @@
           "priority": {
             "type": "integer"
           },
+          "resource_wait": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "agent_id": {
+                    "type": "string"
+                  },
+                  "budget_ref": {
+                    "type": "string"
+                  },
+                  "evidence_refs": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "extra_paid_limit_usd": {
+                    "type": "integer"
+                  },
+                  "input_digest": {
+                    "type": "string"
+                  },
+                  "observed_at": {
+                    "type": "string"
+                  },
+                  "pending_step_ref": {
+                    "type": "string"
+                  },
+                  "prior_attempt_ref": {
+                    "type": "string"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "remaining": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "replacement_agent_ids": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "reset_at": {
+                    "type": "string"
+                  },
+                  "resume_condition": {
+                    "type": "string"
+                  },
+                  "retry_allowed": {
+                    "type": "boolean"
+                  },
+                  "run_id": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "subscription_ref": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "run_id",
+                  "agent_id",
+                  "reason",
+                  "observed_at",
+                  "resume_condition",
+                  "pending_step_ref",
+                  "retry_allowed",
+                  "source",
+                  "extra_paid_limit_usd"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "root_control_epoch": {
             "type": "integer"
           },
@@ -10863,6 +11314,103 @@
                     },
                     "priority": {
                       "type": "integer"
+                    },
+                    "resource_wait": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "agent_id": {
+                              "type": "string"
+                            },
+                            "budget_ref": {
+                              "type": "string"
+                            },
+                            "evidence_refs": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "extra_paid_limit_usd": {
+                              "type": "integer"
+                            },
+                            "input_digest": {
+                              "type": "string"
+                            },
+                            "observed_at": {
+                              "type": "string"
+                            },
+                            "pending_step_ref": {
+                              "type": "string"
+                            },
+                            "prior_attempt_ref": {
+                              "type": "string"
+                            },
+                            "provider": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "remaining": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "replacement_agent_ids": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "reset_at": {
+                              "type": "string"
+                            },
+                            "resume_condition": {
+                              "type": "string"
+                            },
+                            "retry_allowed": {
+                              "type": "boolean"
+                            },
+                            "run_id": {
+                              "type": "string"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "subscription_ref": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "run_id",
+                            "agent_id",
+                            "reason",
+                            "observed_at",
+                            "resume_condition",
+                            "pending_step_ref",
+                            "retry_allowed",
+                            "source",
+                            "extra_paid_limit_usd"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "root_control_epoch": {
                       "type": "integer"
@@ -12750,6 +13298,103 @@
                     "priority": {
                       "type": "integer"
                     },
+                    "resource_wait": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "agent_id": {
+                              "type": "string"
+                            },
+                            "budget_ref": {
+                              "type": "string"
+                            },
+                            "evidence_refs": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "extra_paid_limit_usd": {
+                              "type": "integer"
+                            },
+                            "input_digest": {
+                              "type": "string"
+                            },
+                            "observed_at": {
+                              "type": "string"
+                            },
+                            "pending_step_ref": {
+                              "type": "string"
+                            },
+                            "prior_attempt_ref": {
+                              "type": "string"
+                            },
+                            "provider": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "remaining": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "replacement_agent_ids": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "reset_at": {
+                              "type": "string"
+                            },
+                            "resume_condition": {
+                              "type": "string"
+                            },
+                            "retry_allowed": {
+                              "type": "boolean"
+                            },
+                            "run_id": {
+                              "type": "string"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "subscription_ref": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "run_id",
+                            "agent_id",
+                            "reason",
+                            "observed_at",
+                            "resume_condition",
+                            "pending_step_ref",
+                            "retry_allowed",
+                            "source",
+                            "extra_paid_limit_usd"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "root_control_epoch": {
                       "type": "integer"
                     },
@@ -13916,6 +14561,103 @@
               },
               "priority": {
                 "type": "integer"
+              },
+              "resource_wait": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "agent_id": {
+                        "type": "string"
+                      },
+                      "budget_ref": {
+                        "type": "string"
+                      },
+                      "evidence_refs": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "extra_paid_limit_usd": {
+                        "type": "integer"
+                      },
+                      "input_digest": {
+                        "type": "string"
+                      },
+                      "observed_at": {
+                        "type": "string"
+                      },
+                      "pending_step_ref": {
+                        "type": "string"
+                      },
+                      "prior_attempt_ref": {
+                        "type": "string"
+                      },
+                      "provider": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "remaining": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "replacement_agent_ids": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "reset_at": {
+                        "type": "string"
+                      },
+                      "resume_condition": {
+                        "type": "string"
+                      },
+                      "retry_allowed": {
+                        "type": "boolean"
+                      },
+                      "run_id": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string"
+                      },
+                      "subscription_ref": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "run_id",
+                      "agent_id",
+                      "reason",
+                      "observed_at",
+                      "resume_condition",
+                      "pending_step_ref",
+                      "retry_allowed",
+                      "source",
+                      "extra_paid_limit_usd"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "root_control_epoch": {
                 "type": "integer"
@@ -17552,6 +18294,56 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "resource_quotas": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "extra_paid_limit_usd": {
+                  "type": "integer"
+                },
+                "observed_at": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "remaining": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reset_at": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "subscription_known": {
+                  "type": "boolean"
+                },
+                "waiting_tasks": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "source",
+                "observed_at",
+                "waiting_tasks",
+                "subscription_known",
+                "extra_paid_limit_usd"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "series": {
             "items": {

@@ -196,6 +196,9 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 			return visErr
 		}
 		connectionChange := ""
+		if step.RetryConnectionID != "" && (!connectionKnown || step.RetryConnectionID != connection.Identity) {
+			connectionChange = connectionChangedPrefix + " 恢复后才能继续原步骤"
+		}
 		for i := len(existing) - 1; i >= 0; i-- {
 			if existing[i].Status == "blocked" {
 				continue
@@ -213,7 +216,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		// The message belongs to this exact attempt, so a retry cannot make the
 		// UI attribute it to a newer attempt's model.
 		message.AttemptID, message.Model, message.ResolvedModel = attempt.ID, attempt.Model, attempt.ResolvedModel
-		if a.Executor != "" && e.Adapters != nil && (!adapter.Supported || connectionChange != "") {
+		if connectionChange != "" || a.Executor != "" && e.Adapters != nil && !adapter.Supported {
 			reason := adapter.Reason
 			if reason == "" {
 				reason = "adapter compatibility could not be confirmed"
@@ -241,10 +244,19 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 			step.Error = attempt.Error
 			step.FailureKind = attempt.FailureKind
 			step.AttemptCount = number
+			if attempt.Status == "blocked" {
+				step.ResourceWait = e.resourceWait(run, step, attempt, true)
+				if step.ResourceWait != nil {
+					step.Status = "failed"
+				}
+			}
 			if err := tx.SaveAttempt(attempt); err != nil {
 				return err
 			}
 			e.prepareObservation(tx, run, step, attempt)
+			if err := e.saveResourceWait(tx, run, step, attempt); err != nil {
+				return err
+			}
 			if err := tx.SaveStep(step); err != nil {
 				return err
 			}
@@ -301,10 +313,19 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 			step.FailureKind = failureStepTimeout
 			step.Error = attempt.Error
 			step.AttemptCount = number
+			if attempt.Status == "blocked" {
+				step.ResourceWait = e.resourceWait(run, step, attempt, true)
+				if step.ResourceWait != nil {
+					step.Status = "failed"
+				}
+			}
 			if err := tx.SaveAttempt(attempt); err != nil {
 				return err
 			}
 			e.prepareObservation(tx, run, step, attempt)
+			if err := e.saveResourceWait(tx, run, step, attempt); err != nil {
+				return err
+			}
 			if err := tx.SaveStep(step); err != nil {
 				return err
 			}

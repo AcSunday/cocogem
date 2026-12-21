@@ -31,6 +31,11 @@ var ErrQueueFull = admission.ErrQueueFull
 // reply in the conversation. A stable request key deduplicates responses lost
 // after execution settled.
 func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (domexec.Run, error) {
+	return e.RetryStepAs(ctx, id, stepID, requestKey, "")
+}
+
+// RetryStepAs authorizes one named replacement for a pending resource wait.
+func (e *Engine) RetryStepAs(ctx context.Context, id, stepID, requestKey, replacementID string) (domexec.Run, error) {
 	if stepID == "" || len(requestKey) < 16 || len(requestKey) > 100 {
 		return domexec.Run{}, errors.New("a failed step and a stable retry request key are required")
 	}
@@ -64,6 +69,9 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 		preStamp, preStampErr = admission.SnapshotSkills(e.SkillRegistry(), source.Workspace.Root, source.SkillIDs)
 	}
 	requestHash := contentDigest(id + ":" + stepID)
+	if replacementID != "" {
+		requestHash = contentDigest(requestHash + ":" + replacementID)
+	}
 
 	var retried domexec.Run
 	err := e.Store.Write(ctx, func(tx *store.Tx) error {
@@ -98,6 +106,9 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 		}
 		for _, previous := range history {
 			if previous.Input.RetryOfRunID == current.ID && previous.RetryOfStepID == stepID {
+				if err := matchRetryRecipient(tx, previous, replacementID); err != nil {
+					return err
+				}
 				retried = previous
 				return nil
 			}
@@ -172,6 +183,10 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 			return err
 		}
 		steps, err := retryStepPlan(tx, runID, current, stepID)
+		if err != nil {
+			return err
+		}
+		wait, err := e.authorizeResourceRetry(tx, current, steps, stepID, replacementID)
 		if err == nil {
 			// The retried member's unfinished reply is replaced by the new
 			// attempt's message; completed peers keep their exact records.
@@ -289,6 +304,9 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 		// A run reaches teammates through handoffs, so its retry needs the whole
 		// conversation roster a new submission would get.
 		for _, member := range agents {
+			if wait != nil && !eligibleMember(current, member) {
+				continue
+			}
 			if !member.Disabled && slices.Contains(thread.AgentIDs, member.ID) && !slices.ContainsFunc(run.Agents, func(agent domws.Agent) bool { return agent.ID == member.ID }) {
 				run.Agents = append(run.Agents, member)
 			}
@@ -304,6 +322,12 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 		if err := e.prepareRetryContext(tx, &run); err != nil {
 			return err
 		}
+		if wait != nil && (run.BudgetAccountID != current.BudgetAccountID ||
+			run.PermissionEpoch != current.PermissionEpoch || run.EffectiveExecutionMode != current.EffectiveExecutionMode ||
+			!slices.Equal(run.GrantActions, current.GrantActions) ||
+			current.SkillSnapshot != "" && run.SkillSnapshot != current.SkillSnapshot) {
+			return domid.ErrConflict
+		}
 		key := "member-retry-" + requestKey
 		if err := tx.InsertRun(run, key, requestHash); err != nil {
 			return err
@@ -311,6 +335,11 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 		for _, step := range steps {
 			if err := tx.SaveStep(step); err != nil {
 				return err
+			}
+			if step.Reassignment != nil {
+				if err := tx.AppendEvent(run.ID, step.ID, step.AgentID, "step_reassigned", step.Reassignment); err != nil {
+					return err
+				}
 			}
 		}
 		retried = run

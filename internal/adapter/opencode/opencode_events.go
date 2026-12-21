@@ -313,7 +313,9 @@ func openCodeExecutionFailure(raw json.RawMessage) error {
 	switch payload.Type {
 	case "provider.auth":
 		category = "authentication_error"
-	case "provider.rate-limit", "provider.quota", "provider.free-limit", "provider.go-limit", "provider.budget-limit", "provider.model-budget-limit":
+	case "provider.rate-limit":
+		category = "rate_limited"
+	case "provider.quota", "provider.free-limit", "provider.go-limit", "provider.budget-limit", "provider.model-budget-limit":
 		category = "quota_exceeded"
 	case "provider.internal":
 		category = "server_error"

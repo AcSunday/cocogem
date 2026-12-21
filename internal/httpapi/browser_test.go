@@ -178,6 +178,13 @@ type browserRunner struct{ model contract.Model }
 var browserMemberRetryOnce sync.Map
 
 func (r browserRunner) Run(ctx context.Context, request contract.Request, execute contract.Execute, observe contract.Observe) error {
+	if len(request.Messages) > 0 && len(request.Messages[0].Content) > 0 && strings.Contains(request.Messages[0].Content[0].Text, "Original user task:\n额度恢复浏览器验收：") {
+		line, _, _ := strings.Cut(strings.SplitN(request.Messages[0].Content[0].Text, "Original user task:\n", 2)[1], "\n")
+		if _, retried := browserMemberRetryOnce.LoadOrStore(line, true); !retried {
+			return contract.NativeFailure("insufficient_quota", "")
+		}
+		return observe("text", map[string]any{"text": "额度恢复后完成的交付。"})
+	}
 	if len(request.Messages) > 0 && len(request.Messages[0].Content) > 0 && strings.Contains(request.Messages[0].Content[0].Text, "成员重试浏览器验收：") {
 		if strings.Contains(request.System, "@orange") {
 			if _, retried := browserMemberRetryOnce.LoadOrStore("orange", true); !retried {
