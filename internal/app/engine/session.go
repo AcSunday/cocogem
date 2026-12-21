@@ -12,14 +12,14 @@ import (
 )
 
 type sessionInput struct {
-	run        domexec.Run
-	step       domexec.Step
-	member     domws.Agent
-	adapter    contract.AdapterInfo
-	connection contract.ConnectionInfo
-	attempt    domexec.Attempt
-	scope      *readScope
-	sources    []domconv.Source
+	run                    domexec.Run
+	step                   domexec.Step
+	member                 domws.Agent
+	adapter                contract.AdapterInfo
+	connection             contract.ConnectionInfo
+	attempt                domexec.Attempt
+	scope                  *readScope
+	sources                []domconv.Source
 	skills                 *skill.Registry
 	skillView              *stepSkillView
 	memoryContinuityDigest string
@@ -45,10 +45,10 @@ func prepareExecutionSession(tx *store.Tx, in sessionInput) (domexec.ExecutionSe
 			ResolvedModel: in.connection.ResolvedModel,
 			Identity:      in.connection.Identity,
 		},
-		Attempt:       in.attempt,
-		Scope:         in.scope,
-		Sources:       in.sources,
-		EnabledSkills: view.enabledIDs(),
+		Attempt:                in.attempt,
+		Scope:                  in.scope,
+		Sources:                in.sources,
+		EnabledSkills:          view.enabledIDs(),
 		SkillSnapshot:          modernSkillSnapshot(in.run),
 		MemoryContinuityDigest: in.memoryContinuityDigest,
 	})
