@@ -3,6 +3,7 @@ package tasksvc
 import (
 	"context"
 	"errors"
+	"github.com/AcSunday/cocogem/internal/app/memorysvc"
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
@@ -90,6 +91,11 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 		}
 		if _, _, err := permissionsvc.DerivedMessageDisclosure(tx, parent, in.ParentAttemptID, in.ContextRefs); err != nil {
 			return err
+		}
+		if !userSubmitted {
+			if err := memorysvc.New(s.store).CheckThread(tx, parent.WorkspaceID, parent.ThreadID, in.OwnerMemberID); err != nil {
+				return errorf("disclosure_denied", "delegated context is unavailable to this recipient")
+			}
 		}
 		member, err := tx.WorkspaceAgent(parent.WorkspaceID, in.OwnerMemberID)
 		if err != nil || member.Disabled {

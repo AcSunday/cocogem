@@ -45,7 +45,8 @@ func TestWorkspaceContractExcludesConfirmation(t *testing.T) {
 	}
 }
 
-func TestOpenAPIDeclaresBoundedHistoryReads(t *testing.T) {
+func readContract(t *testing.T) map[string]any {
+	t.Helper()
 	raw, err := os.ReadFile("../../api/openapi.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +55,47 @@ func TestOpenAPIDeclaresBoundedHistoryReads(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
+	return doc
+}
+
+func TestMemoryDecisionContract(t *testing.T) {
+	doc := readContract(t)
+	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	decision := schemas["MemoryDecision"].(map[string]any)
+	fields := decision["properties"].(map[string]any)
+	actions := fields["action"].(map[string]any)["enum"]
+	if !reflect.DeepEqual(actions, []any{"approve", "defer", "reject", "revoke", "suspend", "resume", "correct", "forget"}) {
+		t.Fatalf("decision actions = %v", actions)
+	}
+	if fields["confirm_forget"] == nil || fields["correction"] == nil || schemas["MemoryLearningSettings"] == nil {
+		t.Fatal("missing memory governance or learning settings schema")
+	}
+	if schemas["MemoryProtection"] != nil {
+		t.Fatal("removed MemoryProtection schema should not exist")
+	}
+	paths := doc["paths"].(map[string]any)
+	if paths["/api/v1/memories/protection"] != nil {
+		t.Fatal("removed /api/v1/memories/protection route should not exist")
+	}
+	settingsPath, ok := paths["/api/v1/workspaces/{id}/learning-settings"].(map[string]any)
+	if !ok || settingsPath["get"] == nil || settingsPath["patch"] == nil {
+		t.Fatalf("missing GET/PATCH /api/v1/workspaces/{id}/learning-settings: %v", settingsPath)
+	}
+	post := paths["/api/v1/memories/{id}/decisions"].(map[string]any)["post"].(map[string]any)
+	headers := map[string]bool{}
+	for _, raw := range post["parameters"].([]any) {
+		param := raw.(map[string]any)
+		if param["in"] == "header" && param["required"] == true {
+			headers[param["name"].(string)] = true
+		}
+	}
+	if !headers["If-Match"] || !headers["X-CSRF-Token"] {
+		t.Fatalf("missing required memory decision header: %v", headers)
+	}
+}
+
+func TestOpenAPIDeclaresBoundedHistoryReads(t *testing.T) {
+	doc := readContract(t)
 	paths := doc["paths"].(map[string]any)
 	operation := func(path string) map[string]any {
 		t.Helper()
@@ -78,6 +120,17 @@ func TestOpenAPIDeclaresBoundedHistoryReads(t *testing.T) {
 			}
 		}
 		return out
+	}
+	for _, path := range []string{"/api/v1/workspaces/{id}/memories", "/api/v1/me/memories"} {
+		q := queries(operation(path))
+		for _, key := range []string{"q", "kind", "status", "member_id", "source_message_id", "cursor"} {
+			if q[key]["type"] != "string" {
+				t.Fatalf("%s has no %s query", path, key)
+			}
+		}
+		if q["limit"]["maximum"] != float64(100) || q["limit"]["default"] != float64(30) {
+			t.Fatalf("memory query bounds = %+v", q)
+		}
 	}
 	content := operation("/api/v1/runs/{id}/messages/{messageID}/content")
 	contentQuery := queries(content)

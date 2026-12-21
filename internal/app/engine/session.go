@@ -20,8 +20,9 @@ type sessionInput struct {
 	attempt    domexec.Attempt
 	scope      *readScope
 	sources    []domconv.Source
-	skills     *skill.Registry
-	skillView  *stepSkillView
+	skills                 *skill.Registry
+	skillView              *stepSkillView
+	memoryContinuityDigest string
 }
 
 func prepareExecutionSession(tx *store.Tx, in sessionInput) (domexec.ExecutionSession, error) {
@@ -48,7 +49,8 @@ func prepareExecutionSession(tx *store.Tx, in sessionInput) (domexec.ExecutionSe
 		Scope:         in.scope,
 		Sources:       in.sources,
 		EnabledSkills: view.enabledIDs(),
-		SkillSnapshot: modernSkillSnapshot(in.run),
+		SkillSnapshot:          modernSkillSnapshot(in.run),
+		MemoryContinuityDigest: in.memoryContinuityDigest,
 	})
 }
 

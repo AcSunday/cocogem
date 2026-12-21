@@ -24,6 +24,7 @@ import (
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 
 	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/memorysvc"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
 
@@ -101,6 +102,7 @@ func TestBrowserServer(t *testing.T) {
 	provider := browserModel{}
 	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{"claude": browserRunner{model: provider}}, Web: testutil.Web{}, AllowedModels: []string{"default"}, AllowedRoots: []string{root}}
 	engine.Executions = worktree.New(db, filepath.Join(data, "executions"), "browser-fixture")
+	engine.Memory = memorysvc.New(db)
 	listener, err := net.Listen("tcp", os.Getenv("COCOGEM_E2E_LISTEN"))
 	if err != nil {
 		t.Fatal(err)

@@ -46,6 +46,9 @@ func (e *Engine) prepareObservation(tx *store.Tx, run domexec.Run, step domexec.
 		SkillSnapshot: run.SkillSnapshot, MemorySetDigest: domid.ContentDigestString("[]"), Completeness: "partial",
 		PolicyDigest: domid.ContentDigestJSON([]any{1, build, run.Routing, run.ExecutionPolicy, run.EffectiveExecutionMode, run.PermissionEpoch, run.GrantSnapshot, e.effectiveCollaborationPolicy(tx, run), step.ReadOnly}),
 	}
+	if attempt.MemorySetDigest != "" {
+		in.MemorySetDigest = attempt.MemorySetDigest
+	}
 	if attempt.InputPlanDigest == "" {
 		in.Completeness = "unavailable"
 	}
@@ -68,6 +71,16 @@ func requestDigest(r contract.Request) (string, error) {
 }
 
 func (x *stepRuntime) dispatch(ctx context.Context, runner contract.Runner, request contract.Request, number int) error {
+	plan := x.memory
+	if plan != nil && number > 1 {
+		fresh := *plan
+		fresh.Block.Optional = ""
+		plan = &fresh
+	}
+	optional, err := includeMemory(&request, plan)
+	if err != nil {
+		return err
+	}
 	attempt := x.attemptSnapshot()
 	digest, err := requestDigest(request)
 	if err == nil {
@@ -76,6 +89,38 @@ func (x *stepRuntime) dispatch(ctx context.Context, runner contract.Runner, requ
 			tools = append(tools, tool.Name)
 		}
 		err = x.engine.Store.Write(ctx, func(tx *store.Tx) error {
+			if x.memory != nil {
+				action := ""
+				if optional {
+					action = "search_memory"
+				}
+				if err := x.validateMemory(tx, action); err != nil {
+					return err
+				}
+				if err := x.engine.Memory.Validate(tx, x.memory, optional); err != nil {
+					return err
+				}
+				if x.stopForMemory != nil {
+					if number == 1 {
+						tx.WatchMemoryDispatch(attempt.ID, x.stopForMemory)
+					}
+					refs, err := tx.ThreadMemoryRefs(x.run.ThreadID)
+					if err != nil {
+						return err
+					}
+					for _, ref := range refs {
+						tx.NoteMemoryRevision(attempt.ID, ref.MemoryID, ref.Revision)
+					}
+					for _, ref := range x.memory.Constraints {
+						tx.NoteMemoryRevision(attempt.ID, ref.ID, ref.Revision)
+					}
+					if optional {
+						for _, ref := range x.memory.Block.Items {
+							tx.NoteMemoryRevision(attempt.ID, ref.ID, ref.Revision)
+						}
+					}
+				}
+			}
 			budget := x.engine.effectiveCollaborationPolicy(tx, x.run)
 			return tx.RecordDispatch(attempt.ID, number, domexec.DispatchReceipt{
 				State: "unknown", ObservedAt: domid.Now(), RequestDigest: digest, SessionMode: request.SessionMode,
@@ -88,11 +133,25 @@ func (x *stepRuntime) dispatch(ctx context.Context, runner contract.Runner, requ
 	if err != nil {
 		x.engine.report(err)
 	}
+	if x.memory != nil && err != nil {
+		return err
+	}
 	observe := x.observeEvent
 	if err == nil {
 		observe = func(kind string, data map[string]any) error {
 			return x.observeDispatchEvent(number, kind, data)
 		}
+	}
+	if x.memory != nil && err == nil {
+		if saveErr := x.engine.Store.Write(ctx, func(tx *store.Tx) error {
+			return plan.RecordDelivery(tx, "presented", optional, number)
+		}); saveErr != nil {
+			x.engine.report(saveErr)
+			return saveErr
+		}
+	}
+	if x.memory != nil && ctx.Err() != nil {
+		return ctx.Err()
 	}
 	runErr := runner.Run(ctx, request, x.executeTool, observe)
 	if err != nil {

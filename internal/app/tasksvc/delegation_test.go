@@ -4,6 +4,7 @@ import (
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	"github.com/AcSunday/cocogem/internal/domain/memory"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"testing"
@@ -53,7 +54,23 @@ func TestDelegateTaskBindsAttemptBudgetAndRetry(t *testing.T) {
 	if _, err := service.DelegateTask(t.Context(), input); !IsCode(err, "conflict") {
 		t.Fatalf("delegation request collision = %v", err)
 	}
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.SaveAgent(domws.Agent{ID: "other", WorkspaceID: th.WorkspaceID, DisplayName: "other", Handle: "other", Revision: 1}); err != nil {
+			return err
+		}
+		return tx.SaveMemoryUse(memory.Use{RunID: run.ID, StepID: attempt.StepID, AttemptID: attempt.ID, MemberID: member.ID, MemoryID: "member-only", Revision: 1, Event: "read"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	input.RequestID, input.OwnerMemberID = "unreferenced", "other"
+	if _, err := service.DelegateTask(t.Context(), input); !IsCode(err, "disclosure_denied") {
+		t.Fatalf("unreferenced restricted delegation: %v", err)
+	}
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		refs, err := tx.ThreadMemoryRefs(first.Task.Task.ThreadID)
+		if err != nil || len(refs) != 1 {
+			t.Fatalf("child lost root restrictions: %v %v", refs, err)
+		}
 		runs, err := tx.Runs(first.Task.Task.ThreadID)
 		if err != nil || len(runs) != 1 {
 			t.Fatalf("delegated runs = %+v, %v", runs, err)

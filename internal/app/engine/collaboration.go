@@ -549,6 +549,9 @@ func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender dome
 				return nil
 			}
 		}
+		if err := e.Memory.CheckThread(tx, current.WorkspaceID, current.ThreadID, target.ID); err != nil {
+			return err
+		}
 		attempts, err := tx.StepAttempts(sender.ID)
 		if err != nil {
 			return err

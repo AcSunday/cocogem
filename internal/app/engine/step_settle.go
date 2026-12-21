@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"github.com/AcSunday/cocogem/internal/app/memorysvc"
 	"slices"
 	"strings"
 	"time"
@@ -268,6 +269,11 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 		}
 		if err := tx.SaveMessage(message); err != nil {
 			return err
+		}
+		if attempt.MemorySetDigest != "" {
+			if _, err := memorysvc.LinkResult(tx, attempt.ID, message.ID, attempt.Status); err != nil {
+				return err
+			}
 		}
 		if err := tx.SaveStep(step); err != nil {
 			return err

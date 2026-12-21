@@ -501,6 +501,11 @@ func (s *Service) Task(ctx context.Context, id string) (TaskView, error) {
 	return view, err
 }
 
+// TaskInTx keeps a read authorized and projected against the same snapshot.
+func (s *Service) TaskInTx(tx *store.Tx, id string) (TaskView, error) {
+	return s.taskInTx(tx, id)
+}
+
 func (s *Service) taskInTx(tx *store.Tx, id string) (TaskView, error) {
 	task, err := tx.Task(id)
 	if err != nil {

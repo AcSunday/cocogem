@@ -61,6 +61,7 @@ func main() {
 		dto.ArtifactRef{}, dto.ArtifactFile{}, dto.Info{}, dto.SystemInfo{}, dto.ThreadView{},
 		dto.RunView{}, dto.RetryInput{}, dto.WorkspaceInput{}, dto.SettingsInput{},
 		dto.Trajectory{}, dto.TraceStep{}, dto.TraceAttempt{}, dto.TraceUsage{}, dto.AttemptInput{}, dto.DispatchReceipt{}, dto.Outcome{}, dto.EvidenceRef{},
+		dto.MemoryEntry{}, dto.MemoryProposal{}, dto.MemoryDecision{}, dto.MemoryCorrection{}, dto.MemoryLearningSettings{}, dto.MemoryPage{}, dto.MemoryUse{}, dto.MemoryUses{},
 		dto.TaskPRPushInput{}, dto.ThreadUpdate{}, dto.AuthStatus{}, dto.PasswordInput{},
 		dto.SessionReply{}, dto.FeedbackInput{}, dto.VerifyReply{}, dto.VerifyInput{},
 		dto.ExecutorInfo{}, dto.DeleteReply{}, dto.TrashItem{}, dto.TrashList{},
@@ -90,6 +91,19 @@ func main() {
 	schemas["Event"].(map[string]any)["description"] = "Persisted per-run event. seq is strictly increasing; clients deduplicate (run_id,seq)."
 	props := func(name string) map[string]any { return schemas[name].(map[string]any)["properties"].(map[string]any) }
 	props("MessageContentPage")["message"] = ref("Message")
+	props("MemoryPage")["items"] = map[string]any{"type": "array", "items": ref("MemoryEntry")}
+	props("MemoryUses")["items"] = map[string]any{"type": "array", "items": ref("MemoryUse")}
+	props("MemoryDecision")["action"].(map[string]any)["enum"] = []string{"approve", "defer", "reject", "revoke", "suspend", "resume", "correct", "forget"}
+	props("MemoryDecision")["correction"] = ref("MemoryCorrection")
+	props("MemoryDecision")["confirm_forget"].(map[string]any)["description"] = "Required and true only for permanent erasure of all revisions."
+	props("MemoryCorrection")["topic"].(map[string]any)["maxLength"] = 120
+	props("MemoryCorrection")["body"].(map[string]any)["maxLength"] = 4000
+	props("MemoryCorrection")["applies_when"].(map[string]any)["maxLength"] = 500
+	props("MemoryDecision")["revision"].(map[string]any)["minimum"] = 1
+	props("MemoryDecision")["reason"].(map[string]any)["maxLength"] = 500
+	for _, input := range []string{"MemoryProposal", "MemoryDecision"} {
+		props(input)["request_id"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 200}
+	}
 	for name, description := range map[string]string{
 		"id":           "Accepted for compatibility; ignored. The path id is authoritative.",
 		"workspace_id": "Accepted for compatibility; ignored. A thread never changes workspace.",
@@ -190,6 +204,15 @@ func main() {
 	schemas["ThreadInput"].(map[string]any)["required"] = []string{"title"}
 	for _, endpoint := range [][5]string{
 		{"/api/v1/runs/{id}/learning", "get", "runTrajectory", "Trajectory", ""},
+		{"/api/v1/workspaces/{id}/learning-settings", "get", "getWorkspaceLearningSettings", "MemoryLearningSettings", ""},
+		{"/api/v1/workspaces/{id}/learning-settings", "patch", "patchWorkspaceLearningSettings", "MemoryLearningSettings", "MemoryLearningSettings"},
+		{"/api/v1/workspaces/{id}/memories", "get", "listWorkspaceMemories", "MemoryPage", ""},
+		{"/api/v1/workspaces/{id}/memories", "post", "proposeWorkspaceMemory", "MemoryEntry", "MemoryProposal"},
+		{"/api/v1/me/memories", "get", "listPersonalMemories", "MemoryPage", ""},
+		{"/api/v1/me/memories", "post", "proposePersonalMemory", "MemoryEntry", "MemoryProposal"},
+		{"/api/v1/memories/{id}/revisions", "get", "memoryHistory", "MemoryPage", ""},
+		{"/api/v1/memories/{id}/decisions", "post", "decideMemory", "MemoryEntry", "MemoryDecision"},
+		{"/api/v1/runs/{id}/memories", "get", "runMemories", "MemoryUses", ""},
 		{"/api/v1/system/model-options", "get", "modelOptions", "ModelOptions", ""},
 		{"/api/v1/directories", "get", "directories", "DirectoryListing", ""}, {"/api/v1/directories/git-info", "get", "directoryGitInfo", "GitRepoInfo", ""}, {"/api/v1/bootstrap", "post", "bootstrap", "BootstrapReply", "BootstrapInput"},
 		{"/auth/status", "get", "authStatus", "AuthStatus", ""}, {"/auth/setup", "post", "setupPassword", "SessionReply", "PasswordInput"}, {"/auth/login", "post", "login", "SessionReply", "PasswordInput"}, {"/api/v1/auth/logout", "post", "logout", "AuthStatus", "EmptyInput"}, {"/api/v1/system", "get", "system", "SystemInfo", ""}, {"/api/v1/system/verify", "post", "verify", "VerifyReply", "VerifyInput"},
@@ -236,7 +259,18 @@ func main() {
 			if method != "get" && !strings.HasPrefix(path, "/auth/") {
 				params = append(params, map[string]any{"in": "header", "name": "X-CSRF-Token", "required": true, "schema": map[string]any{"type": "string"}})
 			}
-			if method == "patch" || method == "delete" && (strings.Contains(path, "/members/") || strings.HasSuffix(path, "/permanent") || strings.HasPrefix(path, "/api/v1/agents/")) || path == "/api/v1/threads/{id}/restore" || strings.HasSuffix(path, "/answers") && method == "post" {
+			if (method == "patch" && path != "/api/v1/workspaces/{id}/learning-settings") || method == "delete" && (strings.Contains(path, "/members/") || strings.HasSuffix(path, "/permanent") || strings.HasPrefix(path, "/api/v1/agents/")) || path == "/api/v1/threads/{id}/restore" || strings.HasSuffix(path, "/answers") && method == "post" {
+				params = append(params, map[string]any{"in": "header", "name": "If-Match", "required": true, "schema": map[string]any{"type": "string"}})
+			}
+			if path == "/api/v1/workspaces/{id}/memories" || path == "/api/v1/me/memories" {
+				if method == "get" {
+					for _, name := range []string{"q", "kind", "status", "member_id", "source_message_id", "cursor"} {
+						params = append(params, map[string]any{"in": "query", "name": name, "schema": map[string]any{"type": "string"}})
+					}
+					params = append(params, map[string]any{"in": "query", "name": "limit", "schema": map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 30}})
+				}
+			}
+			if path == "/api/v1/memories/{id}/decisions" && method == "post" {
 				params = append(params, map[string]any{"in": "header", "name": "If-Match", "required": true, "schema": map[string]any{"type": "string"}})
 			}
 			if path == "/api/v1/bootstrap" {

@@ -48,6 +48,10 @@ type PrepareInput struct {
 	// Empty for legacy Runs (Run.SkillIDs == nil) to preserve historical
 	// session fingerprints.
 	SkillSnapshot string
+	// MemoryContinuityDigest covers only stable workspace memory enablement and
+	// required hard constraints, keeping volatile per-turn optional recall hits
+	// out of the continuity fingerprint so prompt caches stay warm.
+	MemoryContinuityDigest string
 }
 
 // Prepare computes the compact continuity fingerprint for one attempt and
@@ -85,7 +89,7 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 	if err != nil {
 		return domexec.ExecutionSession{}, err
 	}
-	if msgs, err := tx.Messages(in.Run.ThreadID); err == nil {
+	if msgs, err := tx.Messages(in.Run.ThreadID); err == nil && in.Attempt.Recovery != "memory_context_reset" {
 		for _, msg := range msgs {
 			if msg.Status != "completed" || strings.TrimSpace(msg.Content) == "" || msg.StepID == in.Step.ID {
 				continue
@@ -157,7 +161,8 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 		MemberID              string   `json:"member_id"`
 		Role                  string   `json:"role"`
 		Skills                []string `json:"skills"`
-		SkillSnapshot         string   `json:"skill_snapshot,omitempty"`
+		SkillSnapshot          string   `json:"skill_snapshot,omitempty"`
+		MemoryContinuityDigest string   `json:"memory_continuity_digest,omitempty"`
 		TaskID                string   `json:"task_id"`
 		RequestedMode         string   `json:"requested_execution_mode"`
 		EffectiveMode         string   `json:"effective_execution_mode"`
@@ -180,7 +185,8 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 		MemberID:              in.Member.ID,
 		Role:                  in.Step.Role,
 		Skills:                skills,
-		SkillSnapshot:         skillSnapshot,
+		SkillSnapshot:          skillSnapshot,
+		MemoryContinuityDigest: in.MemoryContinuityDigest,
 		TaskID:                in.Run.TaskID,
 		RequestedMode:         in.Run.RequestedExecutionMode,
 		EffectiveMode:         in.Run.EffectiveExecutionMode,
@@ -230,7 +236,7 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 	}
 
 	for _, sess := range existing {
-		if !managed || !ReuseEligible(sess, fingerprint, visibilityEpoch) ||
+		if in.Attempt.Recovery == "memory_context_reset" || !managed || !ReuseEligible(sess, fingerprint, visibilityEpoch) ||
 			sess.MemberID != in.Member.ID || sess.Role != in.Step.Role ||
 			sess.ExecutionBranch != in.Run.ExecutionRef || sess.NativeSessionID == "" ||
 			sess.WorkRoot != workRoot {

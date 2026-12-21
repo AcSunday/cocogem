@@ -79,6 +79,7 @@ func (x *stepRuntime) executeProjectTool(ctx context.Context, name string, input
 		if err := registry.Decode(input, &in); err != nil {
 			return "", true, err
 		}
+		var view tasksvc.TaskView
 		err := x.engine.Store.Read(ctx, func(tx *store.Tx) error {
 			current, err := tx.Task(x.run.TaskID)
 			if err != nil {
@@ -91,12 +92,15 @@ func (x *stepRuntime) executeProjectTool(ctx context.Context, name string, input
 			if current.WorkspaceID != target.WorkspaceID || current.CollaborationScopeID != target.CollaborationScopeID {
 				return errors.New("task is outside this attempt's collaboration scope")
 			}
-			return nil
+			if err := x.engine.Memory.CheckThread(tx, target.WorkspaceID, target.ThreadID, x.step.AgentID); err != nil {
+				return err
+			}
+			view, err = service.TaskInTx(tx, in.TaskID)
+			return err
 		})
 		if err != nil {
 			return "", true, err
 		}
-		view, err := service.Task(ctx, in.TaskID)
 		return respond(view, err)
 	case "delegate_task":
 		if x.step.AudienceMeta().IsRestricted() {

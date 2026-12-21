@@ -149,6 +149,17 @@ func (e *Engine) RetryStep(ctx context.Context, id, stepID, requestKey string) (
 			}
 		}
 		runID := domid.NewID()
+		if original, err := tx.Steps(current.ID); err != nil {
+			return err
+		} else {
+			for _, st := range original {
+				if st.ID == stepID {
+					if err := e.Memory.CheckThread(tx, current.WorkspaceID, current.ThreadID, st.AgentID); err != nil {
+						return err
+					}
+				}
+			}
+		}
 		planningRetry, err := retriesPlanningStep(tx, current, stepID)
 		if err != nil {
 			return err

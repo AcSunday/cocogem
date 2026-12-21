@@ -193,6 +193,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/permission-grants/{id}/revoke", s.revokePermissionGrant)
 	mux.HandleFunc("GET /api/v1/runs/{id}", s.run)
 	mux.HandleFunc("GET /api/v1/runs/{id}/learning", s.runTrajectory)
+	if s.memoryEnabled() {
+		mux.HandleFunc("GET /api/v1/workspaces/{id}/learning-settings", s.getWorkspaceLearningSettings)
+		mux.HandleFunc("PATCH /api/v1/workspaces/{id}/learning-settings", s.patchWorkspaceLearningSettings)
+		mux.HandleFunc("GET /api/v1/workspaces/{id}/memories", s.listMemories)
+		mux.HandleFunc("POST /api/v1/workspaces/{id}/memories", s.proposeMemory)
+		mux.HandleFunc("GET /api/v1/me/memories", s.listMemories)
+		mux.HandleFunc("POST /api/v1/me/memories", s.proposeMemory)
+		mux.HandleFunc("GET /api/v1/memories/{id}/revisions", s.memoryHistory)
+		mux.HandleFunc("POST /api/v1/memories/{id}/decisions", s.decideMemory)
+		mux.HandleFunc("GET /api/v1/runs/{id}/memories", s.runMemories)
+	}
 	mux.HandleFunc("POST /api/v1/runs/{id}/cancel", s.cancel)
 	mux.HandleFunc("POST /api/v1/runs/{id}/resume", s.resume)
 	mux.HandleFunc("POST /api/v1/runs/{id}/retry", s.retry)
