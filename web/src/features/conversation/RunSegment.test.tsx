@@ -19,6 +19,13 @@ import type {
 } from "../../api/client";
 import { RunSegment } from "./RunSegment";
 
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close = function () {
+  this.open = false;
+};
+
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -104,6 +111,120 @@ const props = {
   onRetry: () => {},
   onResume: () => {},
 };
+
+it("limits the run trace to the unfiltered view and opens the latest retry on demand", async () => {
+  const fetch = vi.fn().mockResolvedValue(
+    Response.json({
+      workspace_id: "ws",
+      run_id: "retry",
+      thread_id: "thread",
+      status: "succeeded",
+      steps: [],
+      outcomes: [],
+      usage: {
+        attempts: 0,
+        usage_known: 0,
+        cost_known: 0,
+        reported_cost_usd: 0,
+      },
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const turn = {
+    ...props,
+    run: { ...baseRun, status: "failed" },
+    retries: [{ run: { ...baseRun, id: "retry", status: "succeeded" } }],
+    messages: [],
+  };
+  const { rerender } = render(
+    <RunSegment {...turn} perspective={{ kind: "public" }} />,
+  );
+  expect(screen.queryByRole("button", { name: "运行轨迹" })).toBeNull();
+  rerender(<RunSegment {...turn} />);
+  const trigger = screen.getByRole("button", { name: "运行轨迹" });
+  expect(fetch).not.toHaveBeenCalled();
+  await userEvent.click(trigger);
+  const dialog = await screen.findByRole("dialog", { name: "运行轨迹" });
+  expect(await within(dialog).findByText("普通问答")).toBeVisible();
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(
+    "/api/v1/runs/retry/learning",
+    expect.objectContaining({ method: "GET" }),
+  );
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "关闭窗口" }),
+  );
+  expect(trigger).toHaveFocus();
+});
+
+it("ignores late retry data and keeps missing QA and partial costs visible", async () => {
+  let respond!: (response: Response) => void;
+  const stale = new Promise<Response>((resolve) => {
+    respond = resolve;
+  });
+  const trace = {
+    run_id: "run",
+    workspace_id: "ws",
+    thread_id: "thread",
+    task_id: "task",
+    task_revision: 2,
+    evaluation_generation: 4,
+    goal: "生成原始摘要",
+    status: "failed",
+    steps: null,
+    outcomes: [
+      { kind: "review", state: "approved", link: "exact" },
+      { kind: "qa", state: "unknown", link: "unlinked", reason: "no_evidence" },
+      { kind: "acceptance", state: "pending", link: "task_only" },
+    ],
+    usage: {
+      attempts: 2,
+      usage_known: 1,
+      cost_known: 0,
+      cost_reported: 1,
+      dispatches: 3,
+      dispatch_cost_known: 1,
+      reported_cost_usd: 0.75,
+    },
+  };
+  const fetch = vi
+    .fn()
+    .mockReturnValueOnce(stale)
+    .mockResolvedValueOnce(Response.json(trace))
+    .mockResolvedValueOnce(
+      Response.json({ ...trace, workspace_id: "other", goal: "别的项目" }),
+    );
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <RunSegment
+      {...props}
+      run={{ ...baseRun, status: "failed" }}
+      retries={[{ run: { ...baseRun, id: "retry", status: "succeeded" } }]}
+      messages={[]}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "运行轨迹" }));
+  await userEvent.click(screen.getByRole("combobox", { name: "选择运行" }));
+  await userEvent.click(screen.getByRole("option", { name: /首次运行/ }));
+  expect(await screen.findByText("生成原始摘要")).toBeVisible();
+  await act(async () => {
+    respond(Response.json({ ...trace, run_id: "retry", goal: "旧请求" }));
+  });
+  expect(screen.queryByText("旧请求")).toBeNull();
+  expect(screen.getByText("费用已知 0/2")).toBeVisible();
+  expect(screen.getByText("派发费用已知 1/3")).toBeVisible();
+  expect(screen.getByText("已报费用 $0.75")).toBeVisible();
+  expect(screen.getByText("独立 QA").parentElement).toHaveTextContent(
+    "未知未关联",
+  );
+  await userEvent.click(screen.getByText("独立 QA"));
+  expect(screen.getByText("暂无相关证据")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "刷新轨迹" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "轨迹与所选运行不符",
+  );
+  expect(screen.queryByText("别的项目")).toBeNull();
+  expect(screen.queryByText("生成原始摘要")).toBeNull();
+});
 
 const contentPage = (
   messageID: string,
@@ -201,7 +322,9 @@ it("mounts the process on demand and keeps every delivered reply visible", async
   await userEvent.click(process.querySelector("summary")!);
   expect(await within(process).findByText("中间过程")).toBeVisible();
   expect(within(process).getByRole("list", { name: "协作任务" })).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "协作过程 · 1 条" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "协作过程 · 1 条" }),
+  );
   expect(process.querySelector("article, ol")).toBeNull();
   expect(articles("最终甲")[0]).toBeVisible();
 });
@@ -949,14 +1072,20 @@ it("does not pair a retried native-1 finish with the original attempt in the bod
   const reply = articles("重试后的回复")[0];
   const block = within(reply).getByTestId("tool-activity");
   expect(block).toHaveTextContent("读取 2 个文件 · 1 个结果未知");
-  await user.click(within(block).getByRole("button", { name: /读取 2 个文件/ }));
+  await user.click(
+    within(block).getByRole("button", { name: /读取 2 个文件/ }),
+  );
   const items = within(block).getAllByRole("listitem");
   expect(items[0]).toHaveTextContent("first.txt");
   expect(items[0]).toHaveTextContent("结果未知");
-  await user.click(within(items[0]).getByRole("button", { name: /first\.txt/ }));
+  await user.click(
+    within(items[0]).getByRole("button", { name: /first\.txt/ }),
+  );
   expect(items[0]).not.toHaveTextContent("second attempt output");
   expect(items[1]).toHaveTextContent("second.txt");
-  await user.click(within(items[1]).getByRole("button", { name: /second\.txt/ }));
+  await user.click(
+    within(items[1]).getByRole("button", { name: /second\.txt/ }),
+  );
   expect(items[1]).toHaveTextContent("second attempt output");
 });
 
@@ -1070,9 +1199,7 @@ it("shows one host invocation from pending through success", async () => {
     ]),
   );
   expect(screen.queryByLabelText("等待授权的操作")).not.toBeInTheDocument();
-  const block = within(articles("执行的回复")[0]).getByTestId(
-    "tool-activity",
-  );
+  const block = within(articles("执行的回复")[0]).getByTestId("tool-activity");
   expect(block).toHaveTextContent("执行 1 条命令");
   await user.click(
     within(block).getByRole("button", { name: /执行 1 条命令/ }),
@@ -1182,7 +1309,9 @@ it("loads the exact run history from a tool activity link", async () => {
   expect(within(reply).getByTestId("tool-activity")).toHaveTextContent(
     "结果未知",
   );
-  await userEvent.click(within(reply).getByRole("button", { name: "查看历史" }));
+  await userEvent.click(
+    within(reply).getByRole("button", { name: "查看历史" }),
+  );
   expect(await screen.findByText("读取文件")).toBeVisible();
   expect(screen.getByRole("region", { name: "历史事件" })).toBeVisible();
   expect(fetcher).toHaveBeenCalledWith(
@@ -1240,7 +1369,10 @@ it("keeps intake and completed upstream steps inside the process drawer while an
       }}
       steps={[intakeStep, relayExec, relayRev, skippedRework]}
       messages={[
-        { ...message("m-intake", "任务已建立，正在继续执行。"), step_id: "step-intake" },
+        {
+          ...message("m-intake", "任务已建立，正在继续执行。"),
+          step_id: "step-intake",
+        },
         { ...message("m-exec", "执行者已完成修复"), step_id: "step-exec" },
         {
           ...message("m-rev", "质疑者正在独立复核"),
@@ -1251,9 +1383,15 @@ it("keeps intake and completed upstream steps inside the process drawer while an
     />,
   );
   const processDrawer = screen.getByTestId("run-process");
-  expect(within(processDrawer).getAllByText("任务已建立，正在继续执行。").length).toBeGreaterThan(0);
-  expect(articles("任务已建立，正在继续执行。")[0].closest("details")).toBe(processDrawer);
-  expect(articles("执行者已完成修复")[0].closest("details")).toBe(processDrawer);
+  expect(
+    within(processDrawer).getAllByText("任务已建立，正在继续执行。").length,
+  ).toBeGreaterThan(0);
+  expect(articles("任务已建立，正在继续执行。")[0].closest("details")).toBe(
+    processDrawer,
+  );
+  expect(articles("执行者已完成修复")[0].closest("details")).toBe(
+    processDrawer,
+  );
   expect(articles("质疑者正在独立复核")[0].closest("details")).toBeNull();
   expect(within(processDrawer).getByText("复核通过")).toBeVisible();
   expect(within(processDrawer).getByText("已收敛跳过")).toBeVisible();
@@ -1311,8 +1449,12 @@ it("shows chronological thinking and collapsed tool calls while replying, then c
   ).toHaveAttribute("aria-expanded", "true");
   expect(within(liveBlock).getByText("先查看故障日志")).toBeVisible();
   expect(within(liveBlock).getByText("我先检查一下日志。")).toBeVisible();
-  expect(within(liveBlock).getByText("定位到原因，输出最终修复结论")).toBeVisible();
-  expect(within(liveBlock).queryByText("error details")).not.toBeInTheDocument();
+  expect(
+    within(liveBlock).getByText("定位到原因，输出最终修复结论"),
+  ).toBeVisible();
+  expect(
+    within(liveBlock).queryByText("error details"),
+  ).not.toBeInTheDocument();
 
   // Once completed with a final result, the execution process collapses and only the final result stays visible.
   rerender(
@@ -1326,10 +1468,7 @@ it("shows chronological thinking and collapsed tool calls while replying, then c
       steps={[{ ...step, status: "succeeded" }]}
       messages={[
         {
-          ...message(
-            "reply",
-            "我先检查一下日志。\n\n最终结论：问题已修复。",
-          ),
+          ...message("reply", "我先检查一下日志。\n\n最终结论：问题已修复。"),
           status: "completed",
         },
       ]}
@@ -1339,11 +1478,15 @@ it("shows chronological thinking and collapsed tool calls while replying, then c
   const reply = articles("最终结论：问题已修复。")[0];
   const doneBlock = within(reply).getByTestId("tool-activity");
   expect(
-    within(doneBlock).getByRole("button", { name: /已完成思考 · 读取 1 个文件/ }),
+    within(doneBlock).getByRole("button", {
+      name: /已完成思考 · 读取 1 个文件/,
+    }),
   ).toHaveAttribute("aria-expanded", "false");
   expect(within(reply).getByText("最终结论：问题已修复。")).toBeVisible();
   expect(within(reply).queryByText("先查看故障日志")).not.toBeInTheDocument();
-  expect(within(reply).queryByText("我先检查一下日志。")).not.toBeInTheDocument();
+  expect(
+    within(reply).queryByText("我先检查一下日志。"),
+  ).not.toBeInTheDocument();
 });
 
 it("renders orange-cat synthesis inside a chat bubble while streaming and collapses run-process on delivery", () => {
@@ -1719,10 +1862,14 @@ it("hydrates internal refs in assistant replies and missing final results while 
 
   const userCard = screen.getByRole("article", { name: "你的消息" });
   expect(userCard).toHaveTextContent(`用户原话 ${srcID}`);
-  expect(within(userCard).queryByRole("button", { name: "app.tsx" })).toBeNull();
+  expect(
+    within(userCard).queryByRole("button", { name: "app.tsx" }),
+  ).toBeNull();
 
   const assistantCard = articles("已核对")[0];
-  await user.click(within(assistantCard).getByRole("button", { name: "app.tsx" }));
+  await user.click(
+    within(assistantCard).getByRole("button", { name: "app.tsx" }),
+  );
   expect(onSource).toHaveBeenCalledWith(srcID);
   await user.click(
     within(assistantCard).getByRole("button", { name: "联调总结 · v2" }),
@@ -1731,7 +1878,9 @@ it("hydrates internal refs in assistant replies and missing final results while 
 
   await user.click(screen.getByRole("button", { name: "查看最终结果" }));
   const finalSection = await screen.findByRole("region", { name: "最终结果" });
-  await user.click(within(finalSection).getByRole("button", { name: "app.tsx" }));
+  await user.click(
+    within(finalSection).getByRole("button", { name: "app.tsx" }),
+  );
   expect(onSource).toHaveBeenCalledTimes(2);
   expect(
     within(finalSection).getByRole("button", { name: "联调总结 · v2" }),
@@ -1803,7 +1952,9 @@ it("keeps delivered artifact media files inside the artifact instead of showing 
       sources={[imgSource, vidSource]}
       artifacts={[mediaArtifact]}
       onArtifact={onArtifact}
-      messages={[message("reply", "已完成验收，请打开产物报告查看截图与录屏。")]}
+      messages={[
+        message("reply", "已完成验收，请打开产物报告查看截图与录屏。"),
+      ]}
     />,
   );
 
@@ -1814,4 +1965,3 @@ it("keeps delivered artifact media files inside the artifact instead of showing 
   await user.click(screen.getByRole("button", { name: /UI 验收报告/ }));
   expect(onArtifact).toHaveBeenCalledWith(mediaArtifact);
 });
-

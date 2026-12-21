@@ -164,6 +164,7 @@ type Run struct {
 	TaskPromotionStepID      string                 `json:"task_promotion_step_id,omitempty"`
 	TaskPromotionDigest      string                 `json:"task_promotion_digest,omitempty"`
 	TaskRevision             int                    `json:"task_revision,omitempty"`
+	EvaluationGeneration     int                    `json:"evaluation_generation,omitempty"`
 	PolicyVersion            int                    `json:"policy_version,omitempty"`
 	BudgetAccountID          string                 `json:"budget_account_id,omitempty"`
 	GrantSnapshot            string                 `json:"grant_snapshot_digest,omitempty"`

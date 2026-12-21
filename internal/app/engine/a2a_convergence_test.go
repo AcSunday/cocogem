@@ -507,6 +507,18 @@ func TestReviewerApprovalConvergesWithoutAnotherRound(t *testing.T) {
 	if executorRounds.Load() != 1 || reviewerRounds.Load() != 1 {
 		t.Fatalf("an approval must end the chain immediately: executor=%d reviewer=%d", executorRounds.Load(), reviewerRounds.Load())
 	}
+	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		facts, err := tx.Outcomes(run.ID)
+		if err != nil {
+			return err
+		}
+		if len(facts) != 1 || facts[0].Kind != "review" || facts[0].State != "approved" || facts[0].Link != "exact" || facts[0].AuthorID != members[1].ID || facts[0].JudgeID != members[2].ID || facts[0].AttemptID == "" || facts[0].SubjectDigest == "" {
+			t.Fatalf("independent review evidence: %+v", facts)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if got.Delivery == nil || len(got.Delivery.MessageIDs) != 1 {
 		t.Fatalf("expected exactly one delivered reply: %+v", got.Delivery)
 	}

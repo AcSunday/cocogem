@@ -307,7 +307,16 @@ func run() error {
 			configured = true
 		}
 	}
-	db, err := store.Open(filepath.Join(dataDir, "state.sqlite"))
+	databasePath := filepath.Join(dataDir, "state.sqlite")
+	if _, authErr := os.Lstat(filepath.Join(dataDir, "auth.json")); authErr == nil {
+		info, statErr := os.Lstat(databasePath)
+		if statErr != nil || info.Size() == 0 {
+			return fmt.Errorf("existing account has no usable state.sqlite, restore a complete data directory")
+		}
+	} else if !os.IsNotExist(authErr) {
+		return authErr
+	}
+	db, err := store.Open(databasePath)
 	if err != nil {
 		return err
 	}

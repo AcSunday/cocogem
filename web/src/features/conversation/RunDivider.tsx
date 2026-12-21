@@ -91,6 +91,7 @@ export function RunDivider({
   busy,
   pendingStepIDs,
   processCount = steps?.length ?? 0,
+  traceAction,
   children,
   onSnapshot,
   onResume,
@@ -112,6 +113,7 @@ export function RunDivider({
   busy: boolean;
   pendingStepIDs?: Set<string>;
   processCount?: number;
+  traceAction?: ReactNode;
   children?: ReactNode;
   onSnapshot: () => void;
   onResume: () => void;
@@ -242,6 +244,7 @@ export function RunDivider({
           </span>
         )}
         <span className={cx("run-actions")}>
+          {traceAction}
           <button
             type="button"
             className={cx("icon-button small run-snapshot")}

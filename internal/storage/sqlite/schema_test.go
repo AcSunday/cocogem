@@ -1,95 +1,275 @@
 package sqlite
 
 import (
+	"bytes"
 	"database/sql"
-	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	"net/url"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
-
-	// TestOpenDiscardsAnEarlierSchemaBaseline is the A01 Fresh Start regression: a
-	// database written by an earlier baseline is dropped and recreated instead of
-	// being migrated field by field. No preset workflow, assignments column or
-	// partially converted state can survive into the new kernel.
-	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
-func TestOpenDiscardsAnEarlierSchemaBaseline(t *testing.T) {
+const priorHistory = `
+INSERT INTO schema_meta VALUES ('schema_baseline', 'clean-architecture-v2');
+INSERT INTO workspaces(id,revision,body) VALUES ('w',1,'{"id":"w","legacy":true}');
+INSERT INTO threads(id,workspace_id,updated_at,revision,body) VALUES ('th','w','2026-01-01',1,'{"id":"th"}');
+INSERT INTO runs(id,workspace_id,thread_id,status,idempotency_key,request_hash,created_at,body)
+VALUES ('r','w','th','succeeded','key','hash','2026-01-01','{"id":"r"}');
+INSERT INTO messages VALUES ('m','th','r',1,'{"id":"m","content":"prior answer"}');
+INSERT INTO tasks(id,workspace_id,thread_id,current_revision,root_task_id,budget_account_id,status,updated_at,body)
+VALUES ('t','w','th',1,'t','b','completed','2026-01-01','{"id":"t"}');
+INSERT INTO budget_accounts VALUES ('b','t',3,'{"id":"b","used_continuations":7}');
+`
+
+func TestOpenPreservesOrphanedDatabaseFiles(t *testing.T) {
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		for _, empty := range []bool{false, true} {
+			path := filepath.Join(t.TempDir(), "state.sqlite")
+			if empty {
+				if err := os.WriteFile(path, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(path+suffix, []byte("retained"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if db, err := Open(path); err == nil {
+				db.Close()
+				t.Errorf("opened incomplete %s, empty %v", suffix, empty)
+			}
+			data, err := os.ReadFile(path + suffix)
+			if err != nil || string(data) != "retained" {
+				t.Errorf("sidecar modified %s: %v", suffix, err)
+			}
+			st, err := os.Stat(path)
+			if empty && (err != nil || st.Size() != 0) || !empty && !os.IsNotExist(err) {
+				t.Errorf("main file changed")
+			}
+		}
+	}
+}
+
+func priorDatabase(t *testing.T, change string) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "state.sqlite")
-	legacy, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A minimal pre-cutover database: an old settings body carrying the retired
-	// fields, plus a conversation that must not be reused.
-	for _, statement := range []string{
-		"CREATE TABLE schema_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)",
-		"CREATE TABLE settings(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL)",
-		"CREATE TABLE threads(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL)",
-		`INSERT INTO schema_meta(key,value) VALUES('schema_baseline','unified-collaboration-kernel-v1')`,
-		`INSERT INTO settings(id,revision,body) VALUES('global',4,'{"revision":4,"assignments":{"research":{"critic":"old"}},"execution_mode":"workspace_autonomous"}')`,
-		`INSERT INTO threads(id,workspace_id,updated_at,revision,body) VALUES('old-thread','old-ws','2026-10-01T00:00:00Z',1,'{"id":"old-thread","workspace_id":"old-ws"}')`,
+	if _, err = db.ExecContext(t.Context(), schema+priorHistory+change); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestOpenRejectsIncompatibleDatabaseWithoutChangingIt(t *testing.T) {
+	for _, tc := range []struct{ name, change string }{
+		{"old baseline", "UPDATE schema_meta SET value='unified-collaboration-kernel-v1'"},
+		{"future baseline", "UPDATE schema_meta SET value='clean-architecture-v3'"},
+		{"missing metadata", "DROP TABLE schema_meta"},
+		{"missing baseline", "DELETE FROM schema_meta"},
+		{"future version", "INSERT INTO schema_meta VALUES ('learning_version','2')"},
+		{"closed WAL database", "PRAGMA journal_mode=WAL; INSERT INTO schema_meta VALUES ('learning_version','2')"},
+		{"invalid version", "INSERT INTO schema_meta VALUES ('learning_version','1x')"},
+		{"incomplete migration", "INSERT INTO schema_meta VALUES ('learning_version','1')"},
+		{"missing table", "DROP TABLE attempts"},
+		{"invalid foreign key", "PRAGMA foreign_keys=OFF; UPDATE messages SET run_id='missing'"},
+		{"invalid body", "PRAGMA ignore_check_constraints=ON; UPDATE messages SET body='{'"},
 	} {
-		if _, err := legacy.Exec(statement); err != nil {
+		t.Run(tc.name, func(t *testing.T) {
+			path := priorDatabase(t, tc.change)
+			if err := os.Chmod(path, 0640); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if db, err := Open(path); err == nil {
+				db.Close()
+				t.Error("opened incompatible database")
+			}
+			after, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(before, after) || info.Mode().Perm() != 0640 {
+				t.Fatal("rejected database contents or permissions changed")
+			}
+			entries, err := os.ReadDir(filepath.Dir(path))
+			if err != nil || len(entries) != 1 {
+				t.Fatalf("unexpected files beside rejected database: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestOpenReadsVersionOnlyInWAL(t *testing.T) {
+	path := priorDatabase(t, "")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.ExecContext(t.Context(), `PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+	INSERT INTO schema_meta VALUES ('learning_version','2')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0640); err != nil {
+		t.Fatal(err)
+	}
+	wal, err := os.ReadFile(path + "-wal")
+	if err != nil || len(wal) == 0 {
+		t.Fatalf("missing WAL fixture: %v", err)
+	}
+	if s, err := Open(path); err == nil {
+		s.Close()
+		t.Fatal("opened a future version committed in WAL")
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0640 {
+		t.Fatalf("compatibility check ran after chmod: %v, %v", info, err)
+	}
+	after, err := os.ReadFile(path + "-wal")
+	if err != nil || !bytes.Equal(wal, after) {
+		t.Fatalf("rejected WAL changed: %v", err)
+	}
+}
+
+func TestOpenUpgradesHistoryOnce(t *testing.T) {
+	path := priorDatabase(t, "")
+	for range 2 {
+		db, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Read(t.Context(), func(tx *Tx) error {
+			msg, err := tx.Message("m")
+			if err != nil {
+				return err
+			}
+			account, err := tx.BudgetAccount("b")
+			if err != nil {
+				return err
+			}
+			if msg.Content != "prior answer" || account.UsedContinuations != 7 {
+				t.Fatalf("changed history or root budget: %+v %+v", msg, account)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var baseline, version, body string
+		if err := db.readerDB.QueryRowContext(t.Context(), `SELECT
+		(SELECT value FROM schema_meta WHERE key='schema_baseline'),
+		(SELECT value FROM schema_meta WHERE key='learning_version'),
+		(SELECT body FROM workspaces WHERE id='w')`).Scan(&baseline, &version, &body); err != nil {
+			t.Fatal(err)
+		}
+		if baseline != "clean-architecture-v2" || version != "1" || body != `{"id":"w","legacy":true}` {
+			t.Fatalf("unexpected migration result: %q %q %q", baseline, version, body)
+		}
+		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := legacy.Close(); err != nil {
-		t.Fatal(err)
-	}
+}
 
-	s, err := Open(path)
+func TestMigrationFailureRollsBackBeforeRetry(t *testing.T) {
+	path := priorDatabase(t, "")
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
-	if err := s.Read(t.Context(), func(tx *Tx) error {
-		// The old conversation is gone.
-		if _, err := tx.ThreadAny("old-thread"); err == nil {
-			t.Fatal("legacy conversation survived the Fresh Start reset")
-		}
-		// Settings start at the new-kernel defaults with no assignments field.
-		settings, err := tx.Settings()
-		if err != nil {
-			return err
-		}
-		if settings.Revision <= 0 && settings.ExecutionMode == "" {
-			t.Fatalf("settings were not reinitialized: %+v", settings)
-		}
-		if settings.ExecutionMode != domperm.DefaultExecutionMode {
-			t.Fatalf("reset settings mode = %q", settings.ExecutionMode)
-		}
-		return nil
-	}); err != nil {
+	db.SetMaxOpenConns(1)
+	defer db.Close()
+	if _, err := db.ExecContext(t.Context(), `CREATE TEMP TRIGGER interrupt_migration
+	BEFORE INSERT ON main.schema_meta WHEN NEW.key='learning_version'
+	BEGIN SELECT RAISE(ABORT,'simulated interruption'); END`); err != nil {
 		t.Fatal(err)
 	}
-	// Reopening the same file keeps the current baseline instead of wiping again.
-	if err := s.Close(); err != nil {
+	if err := initializeSchema(db); err == nil || !strings.Contains(err.Error(), "simulated interruption") {
+		t.Fatalf("did not interrupt migration at version write: %v", err)
+	}
+	var metadata, triggers int
+	if err := db.QueryRowContext(t.Context(), `SELECT
+		(SELECT count(*) FROM schema_meta), (SELECT count(*) FROM sqlite_schema WHERE type='trigger')`).Scan(&metadata, &triggers); err != nil {
 		t.Fatal(err)
 	}
-	again, err := Open(path)
+	if metadata != 1 || triggers != 0 {
+		t.Fatalf("partially committed metadata or triggers: %d, %d", metadata, triggers)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer again.Close()
-	if err := again.Write(t.Context(), func(tx *Tx) error {
-		return tx.SaveWorkspace(domws.Workspace{ID: "kept", Name: "保留", Revision: 1})
-	}); err != nil {
+	defer reopened.Close()
+	var count int
+	if err := reopened.readerDB.QueryRowContext(t.Context(), `SELECT count(*) FROM schema_meta, messages
+	WHERE key='learning_version' AND value='1' AND messages.id='m'`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("retry lost history or version: %d, %v", count, err)
+	}
+}
+
+func TestMigrationRechecksVersionAfterPreflight(t *testing.T) {
+	path := priorDatabase(t, "")
+	if err := preflightSchema(url.URL{Scheme: "file", Path: path}); err != nil {
 		t.Fatal(err)
 	}
-	if err := again.Close(); err != nil {
-		t.Fatal(err)
-	}
-	third, err := Open(path)
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer third.Close()
-	if err := third.Read(t.Context(), func(tx *Tx) error {
-		if _, err := tx.Workspace("kept"); err != nil {
-			t.Fatalf("a current-baseline database was wiped again: %v", err)
-		}
-		return nil
-	}); err != nil {
+	defer db.Close()
+	if _, err := db.ExecContext(t.Context(), "INSERT INTO schema_meta VALUES ('learning_version','2')"); err != nil {
 		t.Fatal(err)
+	}
+	if err := initializeSchema(db); err == nil {
+		t.Fatal("migration ignored a concurrent version change")
+	}
+	var got string
+	if err := db.QueryRowContext(t.Context(), "SELECT value FROM schema_meta WHERE key='learning_version'").Scan(&got); err != nil || got != "2" {
+		t.Fatalf("newer version was overwritten: %q, %v", got, err)
+	}
+}
+
+func TestPreviousStartupCannotWriteMigratedDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.sqlite")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	tx, err := old.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(t.Context(), schema); err != nil {
+		t.Fatal(err)
+	}
+	_, err = tx.ExecContext(t.Context(), "INSERT INTO schema_meta(key,value) VALUES('schema_baseline',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", "clean-architecture-v2")
+	if err == nil || !strings.Contains(err.Error(), "incompatible") {
+		t.Fatalf("previous startup was not rejected: %v", err)
 	}
 }

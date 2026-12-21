@@ -32,6 +32,14 @@ type (
 	Event        = domconv.Event
 
 	RunInput           = domexec.RunInput
+	Trajectory         = domexec.Trajectory
+	TraceStep          = domexec.TraceStep
+	TraceAttempt       = domexec.TraceAttempt
+	TraceUsage         = domexec.TraceUsage
+	AttemptInput       = domexec.AttemptInput
+	DispatchReceipt    = domexec.DispatchReceipt
+	Outcome            = domexec.Outcome
+	EvidenceRef        = domexec.EvidenceRef
 	Run                = domexec.Run
 	Routing            = domexec.Routing
 	Step               = domexec.Step

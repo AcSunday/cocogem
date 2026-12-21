@@ -50,6 +50,40 @@ test("token usage is reachable from navigation and opens a usage target", async 
     timeout: 30000,
   });
 
+  const trace = page.getByRole("button", { name: "运行轨迹" });
+  const dialog = page.getByRole("dialog", { name: "运行轨迹" });
+  await trace.focus();
+  await trace.press("Enter");
+  await expect(dialog.getByText("成员与执行尝试")).toBeVisible();
+  await dialog
+    .getByText(/^尝试 1 ·/)
+    .first()
+    .click();
+  await expect(dialog.getByText(/^请求摘要/).first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(trace).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await trace.click();
+  await dialog
+    .getByText(/^尝试 1 ·/)
+    .first()
+    .click();
+  await expect(dialog.getByText(/^请求摘要/).first()).toBeVisible();
+  expect(
+    await dialog.evaluate((node) => {
+      const bounds = node.getBoundingClientRect();
+      return (
+        bounds.left >= 0 &&
+        bounds.right <= innerWidth &&
+        Array.from(node.querySelectorAll("section")).every(
+          (section) => section.scrollWidth <= section.clientWidth,
+        )
+      );
+    }),
+  ).toBe(true);
+  await dialog.getByRole("button", { name: "关闭窗口" }).click();
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   // Switch to Token Usage view via far-left rail button.
   const rail = page.getByRole("navigation", { name: "项目视图" });
   const usageBtn = rail.getByRole("button", { name: "Tokens 用量" });

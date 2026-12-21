@@ -3,88 +3,180 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"strings"
+	_ "embed"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"sync"
 )
 
-// schemaBaseline is the single authoritative schema generation. This product
-// ships a Fresh Start (Clean Cutover) policy: a database written by an earlier
-// baseline is wiped and recreated with the current schema.
 const schemaBaseline = "clean-architecture-v2"
+const learningVersion = "1"
 
-func resetStaleSchema(db *sql.DB) error {
-	var tables int
-	if err := db.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").Scan(&tables); err != nil {
-		return err
+//go:embed learning_v1.sql
+var learningV1 string
+
+const downgradeGuard = `
+CREATE TRIGGER reject_baseline_update BEFORE UPDATE ON schema_meta
+WHEN OLD.key='schema_baseline'
+BEGIN
+	SELECT RAISE(ABORT, 'incompatible Cocogem server: use a learning-aware build');
+END;`
+
+type schemaState uint8
+
+const (
+	emptySchema schemaState = iota
+	baselineSchema
+	currentSchema
+)
+
+const catalogQuery = `SELECT coalesce(group_concat(sql, char(10) ORDER BY type, name), '')
+	FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'`
+
+var supportedCatalogs = sync.OnceValues(func() (map[schemaState]string, error) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		return nil, err
 	}
-	if tables > 0 {
-		var baseline string
-		err := db.QueryRowContext(context.Background(), "SELECT value FROM schema_meta WHERE key='schema_baseline'").Scan(&baseline)
-		switch {
-		case err == nil && baseline == schemaBaseline:
-			// Current baseline is already installed.
-		case err == nil && baseline != schemaBaseline,
-			err == sql.ErrNoRows,
-			err != nil && strings.Contains(err.Error(), "no such table"):
-			if _, err := db.ExecContext(context.Background(), "PRAGMA foreign_keys=OFF"); err != nil {
-				return err
-			}
-			if err := dropAllTables(db); err != nil {
-				return err
-			}
-			if _, err := db.ExecContext(context.Background(), "PRAGMA foreign_keys=ON"); err != nil {
-				return err
-			}
-		default:
-			// Never wipe a live database on transient or I/O errors such as SQLITE_BUSY.
-			return err
+	defer db.Close()
+	ctx := context.Background()
+	catalogs := make(map[schemaState]string)
+	for _, version := range []struct {
+		state schemaState
+		ddl   string
+	}{{baselineSchema, schema}, {currentSchema, learningV1 + "\n" + downgradeGuard}} {
+		if _, err := db.ExecContext(ctx, version.ddl); err != nil {
+			return nil, err
+		}
+		var catalog string
+		if err := db.QueryRowContext(ctx, catalogQuery).Scan(&catalog); err != nil {
+			return nil, err
+		}
+		catalogs[version.state] = catalog
+	}
+	return catalogs, nil
+})
+
+func inspectSchema(ctx context.Context, tx *sql.Tx) (schemaState, error) {
+	var catalog string
+	if err := tx.QueryRowContext(ctx, catalogQuery).Scan(&catalog); err != nil {
+		return 0, err
+	}
+	if catalog == "" {
+		return emptySchema, nil
+	}
+	var baseline string
+	if err := tx.QueryRowContext(ctx, "SELECT value FROM schema_meta WHERE key='schema_baseline'").Scan(&baseline); err != nil {
+		return 0, fmt.Errorf("read schema baseline: %w", err)
+	}
+	if baseline != schemaBaseline {
+		return 0, errors.New("unsupported schema baseline")
+	}
+	var version string
+	state := currentSchema
+	err := tx.QueryRowContext(ctx, "SELECT value FROM schema_meta WHERE key='learning_version'").Scan(&version)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		state = baselineSchema
+	case err != nil:
+		return 0, fmt.Errorf("read learning version: %w", err)
+	case version != learningVersion:
+		return 0, errors.New("unsupported learning version")
+	}
+	catalogs, err := supportedCatalogs()
+	if err != nil {
+		return 0, err
+	}
+	if catalog != catalogs[state] {
+		return 0, errors.New("database schema does not match its declared version")
+	}
+	return state, nil
+}
+
+func preflightSchema(uri url.URL) error {
+	// mode=ro still creates WAL sidecars on a clean shutdown. immutable
+	// avoids creating them but would miss commits in an existing WAL.
+	uri.RawQuery = "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)"
+	if _, err := os.Lstat(uri.Path + "-wal"); errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Lstat(uri.Path + "-journal"); errors.Is(err, os.ErrNotExist) {
+			uri.RawQuery += "&immutable=1"
 		}
 	}
-	tx, err := db.BeginTx(context.Background(), nil)
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	ctx := context.Background()
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(context.Background(), schema); err != nil {
+	if _, err := inspectSchema(ctx, tx); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(context.Background(), "INSERT INTO schema_meta(key,value) VALUES('schema_baseline',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", schemaBaseline); err != nil {
+	var integrity string
+	if err := tx.QueryRowContext(ctx, "PRAGMA integrity_check(1)").Scan(&integrity); err != nil {
 		return err
 	}
-	return tx.Commit()
-}
-
-func dropAllTables(db *sql.DB) error {
-	rows, err := db.QueryContext(context.Background(), "SELECT name,type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%'")
-	if err != nil {
+	if integrity != "ok" {
+		return errors.New("database failed integrity check")
+	}
+	var brokenReference bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)").Scan(&brokenReference); err != nil {
 		return err
 	}
-	names := []string{}
-	for rows.Next() {
-		var name, kind string
-		if err := rows.Scan(&name, &kind); err != nil {
-			rows.Close()
+	if brokenReference {
+		return errors.New("database failed foreign key check")
+	}
+	var bodyChecks string
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(group_concat(
+		printf('SELECT 1 FROM "%w" WHERE NOT json_valid(body)',name), ' UNION ALL '), '')
+		FROM sqlite_schema WHERE type='table' AND instr(sql,'json_valid(body)')>0`).Scan(&bodyChecks); err != nil {
+		return err
+	}
+	if bodyChecks != "" {
+		var invalidBody bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS("+bodyChecks+")").Scan(&invalidBody); err != nil {
 			return err
 		}
-		names = append(names, kind+"|"+name)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	rows.Close()
-	for _, entry := range names {
-		kind, name, _ := strings.Cut(entry, "|")
-		statement := "DROP TABLE IF EXISTS "
-		if kind == "view" {
-			statement = "DROP VIEW IF EXISTS "
-		}
-		if _, err := db.ExecContext(context.Background(), statement+quoteIdent(name)); err != nil {
-			return err
+		if invalidBody {
+			return errors.New("database contains invalid JSON")
 		}
 	}
 	return nil
 }
 
-func quoteIdent(name string) string {
-	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+func initializeSchema(db *sql.DB) error {
+	ctx := context.Background()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	state, err := inspectSchema(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if state == currentSchema {
+		return nil
+	}
+	if state == emptySchema {
+		if _, err := tx.ExecContext(ctx, schema); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO schema_meta(key,value) VALUES('schema_baseline',?)", schemaBaseline); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, learningV1+"\n"+downgradeGuard); err != nil {
+		return fmt.Errorf("install learning schema: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO schema_meta(key,value) VALUES('learning_version',?)", learningVersion); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

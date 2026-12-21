@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
+	"github.com/AcSunday/cocogem/internal/app/usagesvc"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
@@ -139,10 +140,18 @@ func TestResumedFailureAutoSealsAndOpensFreshSession(t *testing.T) {
 			if err := observe("native_session", map[string]any{"session_id": brokenSessionID, "mode": request.SessionMode}); err != nil {
 				return err
 			}
+			if err := observe("usage", map[string]any{"known": true, "input_tokens": 7, "output_tokens": 2, "cost_known": true, "reported_cost_usd": 0.25}); err != nil {
+				return err
+			}
 			return &adapter.Failure{Kind: adapter.FailureProtocol, Reason: "simulated protocol failure on resumed session"}
 		}
 		if err := observe("native_session", map[string]any{"session_id": freshSessionID, "mode": request.SessionMode}); err != nil {
 			return err
+		}
+		for range 2 {
+			if err := observe("usage", map[string]any{"known": true, "input_tokens": 11, "output_tokens": 4, "cost_known": true, "reported_cost_usd": 0.5}); err != nil {
+				return err
+			}
 		}
 		return observe("text", map[string]any{"text": "recovered in fresh session"})
 	})
@@ -187,7 +196,39 @@ func TestResumedFailureAutoSealsAndOpensFreshSession(t *testing.T) {
 	if len(modes) != 3 || modes[0] != "fresh" || modes[1] != "resume" || modes[2] != "fresh" {
 		t.Fatalf("observed session modes = %v, want [fresh resume fresh]", modes)
 	}
+	trace, err := usagesvc.New(db).Trajectory(t.Context(), run2.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if trace.Usage.Attempts != 1 || trace.Usage.CostKnown != 1 || trace.Usage.ReportedCostUSD != 0.75 {
+		t.Errorf("expected both dispatch costs once: %+v", trace.Usage)
+	}
+	if a := trace.Steps[0].Attempts[0]; a.InputTokens != 18 || a.OutputTokens != 6 || a.ReportedCostUSD != 0.75 {
+		t.Errorf("dispatch totals: %+v", a)
+	}
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		inputs, err := tx.AttemptInputs(run2.ID)
+		if err != nil {
+			return err
+		}
+		if len(inputs) != 1 || len(inputs[0].Dispatches) != 2 {
+			t.Fatalf("resume dispatch evidence: %+v", inputs)
+		}
+		first, second := inputs[0].Dispatches[0], inputs[0].Dispatches[1]
+		if first.SessionMode != "resume" || first.State != "unknown" || second.SessionMode != "fresh" || second.State != "submitted" || first.RequestDigest == second.RequestDigest {
+			t.Fatalf("dispatches: %+v", inputs[0].Dispatches)
+		}
+		if first.Result != "failed" || first.FailureKind != string(adapter.FailureProtocol) || first.ReportedCostUSD != 0.25 || first.FinishedAt == "" ||
+			second.Result != "succeeded" || second.FailureKind != "" || second.ReportedCostUSD != 0.5 || second.FinishedAt == "" {
+			t.Fatalf("dispatch results: %+v", inputs[0].Dispatches)
+		}
+		attempts, err := tx.Attempts(run2.ID)
+		if err != nil {
+			return err
+		}
+		if len(attempts) != 1 || attempts[0].InputTokens != 11 || attempts[0].ReportedCostUSD != 0.5 {
+			t.Fatalf("observation changed original accounting: %+v", attempts)
+		}
 		sessions, err := tx.Sessions(tx.ResolveContinuityScope(run2.ThreadID, run2.TaskID))
 		if err != nil {
 			return err

@@ -60,6 +60,7 @@ func main() {
 		dto.Source{}, dto.SourceImport{}, dto.Artifact{}, dto.Event{}, dto.Finding{},
 		dto.ArtifactRef{}, dto.ArtifactFile{}, dto.Info{}, dto.SystemInfo{}, dto.ThreadView{},
 		dto.RunView{}, dto.RetryInput{}, dto.WorkspaceInput{}, dto.SettingsInput{},
+		dto.Trajectory{}, dto.TraceStep{}, dto.TraceAttempt{}, dto.TraceUsage{}, dto.AttemptInput{}, dto.DispatchReceipt{}, dto.Outcome{}, dto.EvidenceRef{},
 		dto.TaskPRPushInput{}, dto.ThreadUpdate{}, dto.AuthStatus{}, dto.PasswordInput{},
 		dto.SessionReply{}, dto.FeedbackInput{}, dto.VerifyReply{}, dto.VerifyInput{},
 		dto.ExecutorInfo{}, dto.DeleteReply{}, dto.TrashItem{}, dto.TrashList{},
@@ -188,6 +189,7 @@ func main() {
 	schemas["ThreadInput"] = schema(reflect.TypeFor[dto.Thread]())
 	schemas["ThreadInput"].(map[string]any)["required"] = []string{"title"}
 	for _, endpoint := range [][5]string{
+		{"/api/v1/runs/{id}/learning", "get", "runTrajectory", "Trajectory", ""},
 		{"/api/v1/system/model-options", "get", "modelOptions", "ModelOptions", ""},
 		{"/api/v1/directories", "get", "directories", "DirectoryListing", ""}, {"/api/v1/directories/git-info", "get", "directoryGitInfo", "GitRepoInfo", ""}, {"/api/v1/bootstrap", "post", "bootstrap", "BootstrapReply", "BootstrapInput"},
 		{"/auth/status", "get", "authStatus", "AuthStatus", ""}, {"/auth/setup", "post", "setupPassword", "SessionReply", "PasswordInput"}, {"/auth/login", "post", "login", "SessionReply", "PasswordInput"}, {"/api/v1/auth/logout", "post", "logout", "AuthStatus", "EmptyInput"}, {"/api/v1/system", "get", "system", "SystemInfo", ""}, {"/api/v1/system/verify", "post", "verify", "VerifyReply", "VerifyInput"},

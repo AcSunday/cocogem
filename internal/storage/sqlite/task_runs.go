@@ -94,6 +94,7 @@ func (t *Tx) TaskRunStarted(run *execution.Run) error {
 		return err
 	}
 	run.BudgetStarted = true
+	run.EvaluationGeneration = tk.EvaluationGeneration
 	tk.Status = "active"
 	tk.CurrentRunID = run.ID
 	tk.WaitingReason = ""

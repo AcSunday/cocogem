@@ -810,7 +810,9 @@ export const severityLabel = labels(
 );
 
 /** An attempt reports numbers only for the part its provider actually supplied. */
-function attemptUsage(attempt: Attempt) {
+type AttemptUsage = Pick<Attempt, "input_tokens" | "output_tokens" | "usage_known" | "usage_completeness">;
+
+function attemptUsage(attempt: AttemptUsage) {
   const number = (value: number | undefined) =>
     typeof value === "number" && Number.isFinite(value) && value >= 0
       ? value
@@ -826,7 +828,7 @@ function attemptUsage(attempt: Attempt) {
 }
 
 /** A partial attempt keeps its known numbers while the total stays unknown. */
-export function attemptUsageLabel(attempt: Attempt) {
+export function attemptUsageLabel(attempt: AttemptUsage) {
   const usage = attemptUsage(attempt);
   if (usage.completeness === "known")
     return `${usage.input} / ${usage.output} tokens`;

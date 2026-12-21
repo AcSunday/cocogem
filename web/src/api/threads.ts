@@ -1,5 +1,6 @@
 import type { components } from "./schema";
 import { api } from "./http";
+import { t } from "../lib/i18n";
 
 type Thread = components["schemas"]["Thread"];
 type Artifact = components["schemas"]["Artifact"];
@@ -7,6 +8,7 @@ type Source = components["schemas"]["Source"];
 type Run = components["schemas"]["Run"];
 type RunInput = components["schemas"]["RunInput"];
 type RunView = components["schemas"]["RunView"];
+export type Trajectory = components["schemas"]["Trajectory"];
 
 export function listWorkspaceThreads(
   workspaceID: string,
@@ -68,6 +70,24 @@ export function deleteSourceImport(sourceID: string): Promise<unknown> {
 
 export function getRun(runID: string): Promise<RunView> {
   return api<RunView>(`/api/v1/runs/${runID}`);
+}
+
+export async function getRunTrajectory(
+  run: Pick<Run, "id" | "workspace_id" | "thread_id">,
+): Promise<Trajectory> {
+  const trace = await api<Trajectory>(
+    `/api/v1/runs/${encodeURIComponent(run.id)}/learning`,
+  );
+  if (
+    trace.run_id !== run.id ||
+    trace.thread_id !== run.thread_id ||
+    trace.workspace_id !== run.workspace_id
+  ) {
+    throw new Error(
+      t("轨迹与所选运行不符", "Trace does not match the selected run"),
+    );
+  }
+  return trace;
 }
 
 export function submitThreadRun(

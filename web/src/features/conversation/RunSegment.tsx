@@ -54,6 +54,7 @@ import { Icon } from "../../components/ui/Icon";
 import { MemberToolActivity, ToolActivityBlock } from "./MemberToolActivity";
 import { MessageCard, rememberCursor, type CursorStack } from "./MessageCard";
 import { RunDivider } from "./RunDivider";
+import { RunTrace } from "./RunTrace";
 import { Markdown } from "../../components/ui/Markdown";
 
 const cx = scoped(base, controls, layout, conversation);
@@ -860,6 +861,11 @@ export function RunSegment({
         busy={busy}
         pendingStepIDs={pendingStepIDs}
         processCount={processCount}
+        traceAction={
+          perspective.kind === "god" && (
+            <RunTrace key={run.id} runs={groupRuns} />
+          )
+        }
         onSnapshot={onSnapshot}
         onResume={() => onResume(displayRun.id)}
         onStop={onStop ? () => onStop(latestRun.id) : undefined}
