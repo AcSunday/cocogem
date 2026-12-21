@@ -148,11 +148,8 @@ func (e *Engine) Resume(ctx context.Context, id string) (domexec.Run, error) {
 			return run, domid.ErrConflict
 		}
 	}
-	if run.SkillSnapshot != "" {
-		hash, err := e.runSkillSnapshotHash(run)
-		if err != nil || hash != run.SkillSnapshot {
-			return run, errors.New("shared skill version changed; start a new run")
-		}
+	if err := e.validateRunSkills(ctx, run); err != nil {
+		return run, err
 	}
 	// Resume is a human action: the user is unlocking the interrupted state on
 	// the candidate that already exists.

@@ -4,25 +4,25 @@ import "github.com/AcSunday/cocogem/internal/domain/task"
 
 // Trajectory is a projection of a single run. Its evidence is not an execution grant.
 type Trajectory struct {
-	RunID                string            `json:"run_id"`
-	WorkspaceID          string            `json:"workspace_id"`
-	ThreadID             string            `json:"thread_id"`
-	Status               string            `json:"status"`
-	InstructionID        string            `json:"instruction_id,omitempty"`
-	TaskID               string            `json:"task_id,omitempty"`
-	TaskRevision         int               `json:"task_revision,omitempty"`
-	EvaluationGeneration int               `json:"evaluation_generation,omitempty"`
-	Goal                 string            `json:"goal,omitempty"`
-	ContinuedFromRun     string            `json:"continued_from_run_id,omitempty"`
-	RetryOfStepID        string            `json:"retry_of_step_id,omitempty"`
+	RunID                string             `json:"run_id"`
+	WorkspaceID          string             `json:"workspace_id"`
+	ThreadID             string             `json:"thread_id"`
+	Status               string             `json:"status"`
+	InstructionID        string             `json:"instruction_id,omitempty"`
+	TaskID               string             `json:"task_id,omitempty"`
+	TaskRevision         int                `json:"task_revision,omitempty"`
+	EvaluationGeneration int                `json:"evaluation_generation,omitempty"`
+	Goal                 string             `json:"goal,omitempty"`
+	ContinuedFromRun     string             `json:"continued_from_run_id,omitempty"`
+	RetryOfStepID        string             `json:"retry_of_step_id,omitempty"`
 	SkillSnapshot        string             `json:"skill_snapshot,omitempty"`
 	SkillVersions        map[string]string  `json:"skill_versions,omitempty"`
 	ChainRootRunID       string             `json:"chain_root_run_id,omitempty"`
 	BundleDigest         string             `json:"bundle_digest,omitempty"`
 	SkillReads           []SkillReadReceipt `json:"skill_reads,omitempty"`
 	Steps                []TraceStep        `json:"steps"`
-	Outcomes             []Outcome         `json:"outcomes"`
-	Usage                TraceUsage        `json:"usage"`
+	Outcomes             []Outcome          `json:"outcomes"`
+	Usage                TraceUsage         `json:"usage"`
 }
 
 type TraceStep struct {

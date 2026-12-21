@@ -4,10 +4,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domskill "github.com/AcSunday/cocogem/internal/domain/skill"
-	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 

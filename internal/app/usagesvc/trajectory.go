@@ -28,8 +28,21 @@ func (s *Service) Trajectory(ctx context.Context, runID string) (execution.Traje
 		}
 		result = execution.Trajectory{RunID: run.ID, WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, Status: run.Status,
 			TaskID: run.TaskID, TaskRevision: run.TaskRevision, EvaluationGeneration: run.EvaluationGeneration,
-			ContinuedFromRun: run.ContinuedFromRun, RetryOfStepID: run.RetryOfStepID, SkillSnapshot: run.SkillSnapshot, SkillVersions: run.SkillVersions,
+			ContinuedFromRun: run.ContinuedFromRun, RetryOfStepID: run.RetryOfStepID,
+			SkillSnapshot: run.SkillSnapshot, SkillVersions: run.SkillVersions,
+			ChainRootRunID: run.ChainRootRunID, BundleDigest: run.SkillBundleDigest,
 			Steps: []execution.TraceStep{}}
+		if binding, bindErr := tx.RunSkillBinding(run.ID); bindErr == nil {
+			result.ChainRootRunID = binding.ChainRootRunID
+			result.BundleDigest = binding.BundleDigest
+		} else if !errors.Is(bindErr, store.ErrNotFound) {
+			return bindErr
+		}
+		reads, err := tx.SkillReadEvents(runID)
+		if err != nil {
+			return err
+		}
+		result.SkillReads = reads
 		result.InstructionID, err = instructionID(tx, run)
 		if err != nil {
 			return err

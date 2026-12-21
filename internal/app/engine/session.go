@@ -50,6 +50,7 @@ func prepareExecutionSession(tx *store.Tx, in sessionInput) (domexec.ExecutionSe
 		Sources:                in.sources,
 		EnabledSkills:          view.enabledIDs(),
 		SkillSnapshot:          modernSkillSnapshot(in.run),
+		BundleDigest:           in.run.SkillBundleDigest,
 		MemoryContinuityDigest: in.memoryContinuityDigest,
 	})
 }

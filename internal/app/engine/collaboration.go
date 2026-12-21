@@ -51,13 +51,15 @@ type handoffInput struct {
 	ContextRefs   []string `json:"context_refs,omitempty"`
 }
 
-// stepSkillView captures one disk snapshot and the verified enabled skill list
-// for a single execution attempt, ensuring plan digest, session fingerprint,
-// prompt catalogue, and read_skill tool mounting share the exact same view even
-// if project files change mid-attempt.
+// stepSkillView captures one frozen skill view (either a verified SQLite
+// bound bundle for modern Runs, or a legacy disk snapshot for pre-migration
+// Runs) so plan digest, session fingerprint, prompt catalogue, and read_skill
+// tool mounting share the exact same view.
 type stepSkillView struct {
+	bound   *skill.BoundView
 	snap    *skill.Snapshot
 	enabled []skill.Info
+	err     error
 }
 
 func newStepSkillView(reg *skill.Registry, run domexec.Run) *stepSkillView {
@@ -71,13 +73,75 @@ func newStepSkillView(reg *skill.Registry, run domexec.Run) *stepSkillView {
 	}
 }
 
-func (e *Engine) stepSkillView(run domexec.Run) *stepSkillView {
+func (e *Engine) loadStepSkillView(ctx context.Context, run domexec.Run) *stepSkillView {
+	if e != nil && e.Store != nil && run.ID != "" {
+		var bindingFound bool
+		var bundleDigest string
+		var resolvedDigestErr error
+		readErr := e.Store.Read(ctx, func(tx *store.Tx) error {
+			binding, err := tx.RunSkillBinding(run.ID)
+			if errors.Is(err, store.ErrNotFound) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			bindingFound = true
+			if run.SkillBundleDigest != "" && run.SkillBundleDigest != binding.BundleDigest {
+				resolvedDigestErr = fmt.Errorf("%w: run bundle digest mismatch", skill.ErrBundleCorrupted)
+				return nil
+			}
+			bundleDigest = binding.BundleDigest
+			return nil
+		})
+		if readErr != nil {
+			return &stepSkillView{err: readErr}
+		}
+		if resolvedDigestErr != nil {
+			return &stepSkillView{err: resolvedDigestErr}
+		}
+		if bindingFound || run.SkillBundleDigest != "" {
+			if bundleDigest == "" {
+				return &stepSkillView{err: fmt.Errorf("%w: missing run_skill_bindings row for %s", skill.ErrBundleCorrupted, run.ID)}
+			}
+			var view *skill.BoundView
+			loadErr := e.Store.Read(ctx, func(tx *store.Tx) error {
+				resolved, err := tx.LoadSkillBundle(bundleDigest)
+				if err != nil {
+					return fmt.Errorf("%w: %v", skill.ErrBundleCorrupted, err)
+				}
+				v, err := skill.NewBoundView(resolved)
+				if err != nil {
+					return err
+				}
+				view = v
+				return nil
+			})
+			if loadErr != nil {
+				return &stepSkillView{err: loadErr}
+			}
+			return &stepSkillView{
+				bound:   view,
+				enabled: view.EnabledInfos(),
+			}
+		}
+	}
+	if run.SkillBundleDigest != "" {
+		return &stepSkillView{err: fmt.Errorf("%w: missing store for bound run %s", skill.ErrBundleCorrupted, run.ID)}
+	}
 	return newStepSkillView(e.SkillRegistry(), run)
 }
 
+func (e *Engine) stepSkillView(run domexec.Run) *stepSkillView {
+	return e.loadStepSkillView(context.Background(), run)
+}
+
 func (v *stepSkillView) enabledIDs() []string {
-	if v == nil {
+	if v == nil || v.err != nil {
 		return nil
+	}
+	if v.bound != nil {
+		return v.bound.EnabledIDs()
 	}
 	ids := make([]string, 0, len(v.enabled))
 	for _, info := range v.enabled {
@@ -87,7 +151,13 @@ func (v *stepSkillView) enabledIDs() []string {
 }
 
 func (v *stepSkillView) cataloguePrompt() string {
-	if v == nil || v.snap == nil {
+	if v == nil || v.err != nil {
+		return ""
+	}
+	if v.bound != nil {
+		return v.bound.CataloguePrompt()
+	}
+	if v.snap == nil {
 		return ""
 	}
 	catalogue := v.snap.CatalogueInfos(v.enabled)
@@ -144,7 +214,7 @@ func collaborationToolsForView(view *stepSkillView, run domexec.Run) []contract.
 		"query":  text(200),
 	})})
 	out = append(out, contract.Tool{Name: "list_sources", Description: "List bounded metadata and server-assigned IDs for sources visible to this step, including native CLI observations captured during this attempt. Bodies are not returned; page an exact capture with read_source. Native web output is an observation, not a raw page; native search/Grep/Glob results are leads.", Schema: object(map[string]any{"cursor": text(512)})})
-	if len(view.enabled) > 0 {
+	if view.err == nil && len(view.enabled) > 0 {
 		out = append(out, contract.Tool{Name: "read_skill", Description: "Read an enabled shared skill or its reference file. Read the relevant skill before collaboration; use only runtime roster IDs.", Schema: object(map[string]any{"skill_id": text(64), "resource": text(200)}, "skill_id")})
 	}
 	if len(run.Agents) > 1 {
@@ -169,7 +239,31 @@ func enabledSkillsFor(reg *skill.Registry, run domexec.Run) []string {
 }
 
 func (e *Engine) enabledSkills(run domexec.Run) []string {
+	view := e.stepSkillView(run)
+	if view.bound != nil {
+		return view.bound.EnabledIDs()
+	}
+	if view.err != nil {
+		return nil
+	}
 	return enabledSkillsFor(e.SkillRegistry(), run)
+}
+
+func (e *Engine) validateRunSkills(ctx context.Context, run domexec.Run) error {
+	view := e.loadStepSkillView(ctx, run)
+	if view.err != nil {
+		return view.err
+	}
+	if view.bound != nil {
+		return nil
+	}
+	if run.SkillSnapshot != "" {
+		hash, err := e.runSkillSnapshotHash(run)
+		if err != nil || hash != run.SkillSnapshot {
+			return errors.New("shared skill version changed; start a new run")
+		}
+	}
+	return nil
 }
 
 func (e *Engine) runSkillSnapshotHash(run domexec.Run) (string, error) {
@@ -225,33 +319,57 @@ func (e *Engine) readSkillForAttempt(ctx context.Context, run domexec.Run, step 
 	if err := registry.Decode(input, &in); err != nil {
 		return "", err
 	}
-	snap := e.SkillRegistry().Snapshot(run.Workspace.Root)
-	enabled := enabledSkillsFrom(snap, run)
-	// The shared reference layer is readable whenever this run enabled at
-	// least one skill; it is never an enableable skill of its own.
-	shared := in.SkillID == skill.SharedSkillID && len(enabled) > 0
-	if !shared && !slices.Contains(enabled, in.SkillID) {
-		return "", errors.New("skill is not enabled in this run snapshot")
-	}
-	body, err := snap.Read(in.SkillID, in.Resource)
-	if err != nil {
-		return "", err
+	view := e.loadStepSkillView(ctx, run)
+	if view.err != nil {
+		return "", view.err
 	}
 	if in.Resource == "" {
 		in.Resource = "SKILL.md"
 	}
-	version := ""
-	for _, info := range snap.List() {
-		if info.ID == in.SkillID {
-			version = info.Version
+	var body, version, digest, bundleDigest string
+	if view.bound != nil {
+		var err error
+		body, version, digest, err = view.bound.Read(in.SkillID, in.Resource)
+		if err != nil {
+			return "", err
+		}
+		bundleDigest = view.bound.BundleDigest()
+	} else {
+		snap := view.snap
+		if snap == nil {
+			snap = e.SkillRegistry().Snapshot(run.Workspace.Root)
+		}
+		enabled := enabledSkillsFrom(snap, run)
+		// The shared reference layer is readable whenever this run enabled at
+		// least one skill; it is never an enableable skill of its own.
+		shared := in.SkillID == skill.SharedSkillID && len(enabled) > 0
+		if !shared && !slices.Contains(enabled, in.SkillID) {
+			return "", errors.New("skill is not enabled in this run snapshot")
+		}
+		var err error
+		body, err = snap.Read(in.SkillID, in.Resource)
+		if err != nil {
+			return "", err
+		}
+		digest = domid.ContentDigestString(body)
+		for _, info := range snap.List() {
+			if info.ID == in.SkillID {
+				version = info.Version
+			}
 		}
 	}
 	receipt := map[string]any{"skill_id": in.SkillID, "version": version, "resource": in.Resource,
-		"content_digest": domid.ContentDigestString(body), "attempt_id": attemptID, "call_id": callID}
+		"content_digest": digest, "attempt_id": attemptID, "call_id": callID}
+	if bundleDigest != "" {
+		receipt["bundle_digest"] = bundleDigest
+	}
 	if err := e.Store.Write(ctx, func(tx *store.Tx) error { return tx.AppendEvent(run.ID, step.ID, step.AgentID, "skill_read", receipt) }); err != nil {
 		return "", err
 	}
 	data := map[string]any{"skill_id": in.SkillID, "version": version, "resource": in.Resource, "content": body}
+	if bundleDigest != "" {
+		data["bundle_digest"] = bundleDigest
+	}
 	encoded, err := json.Marshal(data)
 	return string(encoded), err
 }
@@ -443,7 +561,11 @@ func (e *Engine) collaborationContext(ctx context.Context, run domexec.Run, step
 }
 
 func (e *Engine) skillCataloguePrompt(run domexec.Run) (string, error) {
-	return e.stepSkillView(run).cataloguePrompt(), nil
+	view := e.stepSkillView(run)
+	if view.err != nil {
+		return "", view.err
+	}
+	return view.cataloguePrompt(), nil
 }
 
 func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender domexec.Step, raw json.RawMessage) (string, error) {

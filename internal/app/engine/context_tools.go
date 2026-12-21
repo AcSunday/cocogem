@@ -259,6 +259,7 @@ func inputPlanDigestWithView(view *stepSkillView, tx *store.Tx, step domexec.Ste
 		NativeTools   []string `json:"native_tools"`
 		Skills        []string `json:"skills"`
 		SkillSnapshot string   `json:"skill_snapshot,omitempty"`
+		BundleDigest  string   `json:"bundle_digest,omitempty"`
 		Roster        []string `json:"roster"`
 		System        string   `json:"system_identity"`
 		Audience      string   `json:"audience,omitempty"`
@@ -301,6 +302,9 @@ func inputPlanDigestWithView(view *stepSkillView, tx *store.Tx, step domexec.Ste
 		value.Skills = append(value.Skills, id+"@"+run.SkillVersions[id])
 	}
 	value.SkillSnapshot = modernSkillSnapshot(run)
+	if run.SkillIDs != nil {
+		value.BundleDigest = run.SkillBundleDigest
+	}
 	roster := slices.Clone(run.Agents)
 	slices.SortFunc(roster, func(a, b domws.Agent) int { return strings.Compare(a.ID, b.ID) })
 	for _, a := range roster {

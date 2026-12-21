@@ -56,7 +56,7 @@ type RunBinding struct {
 // ResolvedBundle contains a Bundle plus all SkillVersions and Blobs needed to
 // verify and serve skill bytes without touching disk or a live Registry.
 type ResolvedBundle struct {
-	Bundle   Bundle                    `json:"bundle"`
-	Versions map[string]SkillVersion   `json:"versions"` // skill_id -> version record
-	Blobs    map[string]string         `json:"blobs"`    // blob digest -> UTF-8 content
+	Bundle   Bundle                  `json:"bundle"`
+	Versions map[string]SkillVersion `json:"versions"` // skill_id -> version record
+	Blobs    map[string]string       `json:"blobs"`    // blob digest -> UTF-8 content
 }

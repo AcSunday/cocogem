@@ -556,9 +556,9 @@ func TestRuntimeFrozenSnapshotConsistencyAfterSQLiteReloadAndDiskMutation(t *tes
 	})
 
 	// Subcase (b): admitted with debugging + proj-local; after SQLite reload,
-	// proj-local is modified on disk -> prompt catalogue and read_skill must
-	// BOTH exclude modified proj-local while keeping debugging.
-	t.Run("modified-project-skill-excluded-from-both-catalogue-and-read", func(t *testing.T) {
+	// proj-local is modified on disk -> bound bundle MUST keep serving V1 frozen
+	// bytes in both catalogue and read_skill without leaking V2 mutated content.
+	t.Run("modified-project-skill-serves-frozen-v1-bundle", func(t *testing.T) {
 		t.Parallel()
 		projRoot := t.TempDir()
 		if resolved, err := filepath.EvalSymlinks(projRoot); err == nil {
@@ -598,22 +598,71 @@ func TestRuntimeFrozenSnapshotConsistencyAfterSQLiteReloadAndDiskMutation(t *tes
 			t.Fatal(err)
 		}
 
-		if got := eng.enabledSkills(reloaded); !slices.Equal(got, []string{"debugging"}) {
-			t.Fatalf("enabledSkills = %v, want [debugging]", got)
+		if got := eng.enabledSkills(reloaded); !slices.Equal(got, []string{"debugging", "proj-local"}) {
+			t.Fatalf("enabledSkills = %v, want [debugging proj-local]", got)
 		}
 		cat, err := eng.skillCataloguePrompt(reloaded)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(cat, "`debugging`") || strings.Contains(cat, "`proj-local`") {
-			t.Fatalf("skillCataloguePrompt diverged from frozen version check:\n%s", cat)
+		if !strings.Contains(cat, "Original local skill.") || strings.Contains(cat, "Mutated local skill.") {
+			t.Fatalf("skillCataloguePrompt leaked mutated disk skill:\n%s", cat)
 		}
 		step := domexec.Step{ID: domid.NewID(), RunID: reloaded.ID, AgentID: agent.ID}
-		if _, err := eng.readSkill(t.Context(), reloaded, step, json.RawMessage(`{"skill_id":"proj-local"}`)); err == nil {
-			t.Fatal("readSkill allowed modified proj-local")
+		served, err := eng.readSkill(t.Context(), reloaded, step, json.RawMessage(`{"skill_id":"proj-local"}`))
+		if err != nil {
+			t.Fatalf("readSkill failed to serve frozen V1 bundle: %v", err)
+		}
+		if !strings.Contains(served, "V1 body.") || strings.Contains(served, "V2 mutated body.") {
+			t.Fatalf("readSkill leaked mutated body: %s", served)
 		}
 		if _, err := eng.readSkill(t.Context(), reloaded, step, json.RawMessage(`{"skill_id":"debugging"}`)); err != nil {
 			t.Fatalf("readSkill rejected unchanged debugging: %v", err)
+		}
+	})
+
+	// Subcase (c): legacy unbound pre-migration Run still excludes a modified disk skill.
+	t.Run("legacy-unbound-modified-project-skill-excluded", func(t *testing.T) {
+		t.Parallel()
+		projRoot, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		skillFile := filepath.Join(projRoot, ".agents", "skills", "proj-local", "SKILL.md")
+		if err := os.MkdirAll(filepath.Dir(skillFile), 0700); err != nil {
+			t.Fatal(err)
+		}
+		v1 := "---\nname: proj-local\ndescription: Original local skill.\n---\nV1 body.\n"
+		if err := os.WriteFile(skillFile, []byte(v1), 0600); err != nil {
+			t.Fatal(err)
+		}
+		db, reg, _, _, eng, ws, th, agent := newGlobalSkillsFixture(t, projRoot)
+		snap := reg.Snapshot(projRoot)
+		versions := map[string]string{}
+		for _, info := range snap.List() {
+			if info.ID == "debugging" || info.ID == "proj-local" {
+				versions[info.ID] = info.Version
+			}
+		}
+		legacy := domexec.Run{
+			ID: domid.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID,
+			Agents: []domws.Agent{agent}, CoordinatorID: agent.ID, Status: "running",
+			SkillIDs: []string{"debugging"}, SkillVersions: versions, CreatedAt: domid.Now(),
+		}
+		if err := db.Write(t.Context(), func(tx *store.Tx) error {
+			return tx.InsertRun(legacy, "legacy-unbound-proj-12345", "h-legacy")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(skillFile, []byte("---\nname: proj-local\ndescription: Mutated.\n---\nV2 body.\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := eng.enabledSkills(legacy); !slices.Equal(got, []string{"debugging"}) {
+			t.Fatalf("legacy enabledSkills = %v, want [debugging]", got)
+		}
+		step := domexec.Step{ID: domid.NewID(), RunID: legacy.ID, AgentID: agent.ID}
+		if _, err := eng.readSkill(t.Context(), legacy, step, json.RawMessage(`{"skill_id":"proj-local"}`)); err == nil {
+			t.Fatal("legacy unbound readSkill allowed modified proj-local")
 		}
 	})
 }
@@ -806,24 +855,28 @@ func TestSingleAttemptSharesFrozenSkillViewAcrossPlanSessionCatalogueAndTools(t 
 		t.Fatal("buildRequestWithSkills prompt missing proj-local catalogue from prep.skillView")
 	}
 
-	// Actual runtime read_skill execution STILL verifies live disk content against
-	// run.SkillVersions and refuses the tampered file.
+	// Actual runtime read_skill execution serves strictly from the bound V1
+	// bundle and never leaks the tampered V2 disk file.
 	rawIn, _ := json.Marshal(map[string]string{"skill_id": "proj-local"})
-	if _, err := eng.readSkill(t.Context(), run, prep.step, rawIn); err == nil {
-		t.Fatal("readSkill succeeded on a project skill tampered on disk; want version-mismatch rejection")
+	served, err := eng.readSkill(t.Context(), run, prep.step, rawIn)
+	if err != nil {
+		t.Fatalf("readSkill failed to serve frozen V1 bundle: %v", err)
+	}
+	if !strings.Contains(served, "Body v1.") || strings.Contains(served, "Tampered body.") {
+		t.Fatalf("readSkill leaked tampered disk bytes: %s", served)
 	}
 
-	// A fresh view created after the disk tamper observes empty skills across both
-	// catalogue and tool mounting (no divergence).
+	// A fresh view created after the disk tamper continues to serve V1 from the
+	// bound bundle across catalogue and tool mounting.
 	nextView := eng.stepSkillView(run)
-	if len(nextView.enabledIDs()) != 0 {
-		t.Fatalf("fresh post-tamper stepSkillView enabledIDs = %v, want []", nextView.enabledIDs())
+	if !slices.Equal(nextView.enabledIDs(), []string{"proj-local"}) {
+		t.Fatalf("fresh post-tamper stepSkillView enabledIDs = %v, want [proj-local]", nextView.enabledIDs())
 	}
-	if strings.Contains(nextView.cataloguePrompt(), "proj-local") {
-		t.Fatalf("fresh post-tamper cataloguePrompt still mentions proj-local: %q", nextView.cataloguePrompt())
+	if !strings.Contains(nextView.cataloguePrompt(), "Project skill v1.") || strings.Contains(nextView.cataloguePrompt(), "tampered mid-attempt") {
+		t.Fatalf("fresh post-tamper cataloguePrompt leaked tampered skill: %q", nextView.cataloguePrompt())
 	}
-	if slices.ContainsFunc(collaborationToolsForView(nextView, run), func(tool contract.Tool) bool { return tool.Name == "read_skill" }) {
-		t.Fatal("fresh post-tamper collaborationToolsForView unexpectedly mounted read_skill")
+	if !slices.ContainsFunc(collaborationToolsForView(nextView, run), func(tool contract.Tool) bool { return tool.Name == "read_skill" }) {
+		t.Fatal("fresh post-tamper collaborationToolsForView omitted read_skill for bound V1 bundle")
 	}
 }
 
