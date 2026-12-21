@@ -19,6 +19,7 @@ import (
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"github.com/AcSunday/cocogem/internal/app/admission"
 	"github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/evalsvc"
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	"github.com/AcSunday/cocogem/internal/app/usagesvc"
@@ -50,6 +51,7 @@ type Config struct {
 	Tasks                *tasksvc.Service
 	Usage                *usagesvc.Service
 	Admission            *admission.Service
+	Eval                 *evalsvc.Service
 }
 
 // Server owns routing previews and local authentication, never provider credentials.
@@ -203,6 +205,18 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET /api/v1/memories/{id}/revisions", s.memoryHistory)
 		mux.HandleFunc("POST /api/v1/memories/{id}/decisions", s.decideMemory)
 		mux.HandleFunc("GET /api/v1/runs/{id}/memories", s.runMemories)
+		mux.HandleFunc("GET /api/v1/workspaces/{id}/reflections", s.listReflections)
+		mux.HandleFunc("POST /api/v1/workspaces/{id}/reflections", s.enqueueReflection)
+	}
+	if s.config.Eval != nil {
+		mux.HandleFunc("GET /api/v1/workspaces/{id}/eval/suites", s.listEvalSuites)
+		mux.HandleFunc("POST /api/v1/workspaces/{id}/eval/suites", s.createEvalSuite)
+		mux.HandleFunc("POST /api/v1/eval/suites/{id}/cases", s.addEvalCase)
+		mux.HandleFunc("GET /api/v1/workspaces/{id}/eval/batches", s.listEvalBatches)
+		mux.HandleFunc("POST /api/v1/workspaces/{id}/eval/batches", s.startEvalBatch)
+		mux.HandleFunc("GET /api/v1/eval/batches/{id}", s.getEvalBatch)
+		mux.HandleFunc("POST /api/v1/eval/batches/{id}/cancel", s.cancelEvalBatch)
+		mux.HandleFunc("GET /api/v1/eval/compare", s.compareEvalBatches)
 	}
 	mux.HandleFunc("POST /api/v1/runs/{id}/cancel", s.cancel)
 	mux.HandleFunc("POST /api/v1/runs/{id}/resume", s.resume)
@@ -310,7 +324,7 @@ func respond(rw http.ResponseWriter, r *http.Request, value any, err error) {
 	if errors.Is(err, store.ErrNotFound) {
 		status, code = 404, "not_found"
 	}
-	if errors.Is(err, domid.ErrConflict) {
+	if errors.Is(err, domid.ErrConflict) || errors.Is(err, store.ErrEvalConflict) {
 		status, code = 409, "conflict"
 	}
 	if errors.Is(err, engine.ErrRecoveryUncertain) {

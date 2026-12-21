@@ -94,3 +94,10 @@ func (t *Tx) SealSessionsForMemory(memoryID string, throughRev int) error {
 		body=json_remove(json_set(body,'$.status','sealed','$.acknowledgement','sealed'),'$.native_session_id')
 		WHERE thread_id IN (SELECT r.thread_id FROM attempts a JOIN runs r ON r.id=a.run_id WHERE a.id IN (`+affected+`))`, memoryID, throughRev)
 }
+
+// SealExecutionSessionsForWorkspace seals all managed execution sessions in an isolated evaluation workspace.
+func (t *Tx) SealExecutionSessionsForWorkspace(workspaceID string) error {
+	return t.exec(`UPDATE execution_sessions SET status='sealed',
+		body=json_remove(json_set(body,'$.status','sealed','$.acknowledgement','sealed'),'$.native_session_id')
+		WHERE thread_id IN (SELECT id FROM threads WHERE workspace_id=?)`, workspaceID)
+}

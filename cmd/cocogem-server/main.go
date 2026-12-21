@@ -20,6 +20,7 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/app/admission"
 	"github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/evalsvc"
 	"github.com/AcSunday/cocogem/internal/app/memorysvc"
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
@@ -347,6 +348,10 @@ func run() error {
 	} else {
 		eng.ApplyRuntimePolicy(startupRuntime)
 	}
+	evalSvc := evalsvc.New(db, eng, dataDir)
+	if _, err := evalSvc.Recover(ctx); err != nil {
+		return fmt.Errorf("recover interrupted evaluation batches: %w", err)
+	}
 	server, err := httpapi.New(httpapi.Config{
 		Host: *listen, AuthFile: filepath.Join(dataDir, "auth.json"), WebDir: *webDir,
 		Models: models, Roots: roots, ModelConfigured: configured,
@@ -354,6 +359,7 @@ func run() error {
 		Model: native, Executors: executors, Discover: discover,
 		DefaultRuntimePolicy: startupRuntime, Skills: skillRegistry,
 		Permissions: permSvc, Tasks: taskSvc, Usage: usageSvc, Admission: admitSvc,
+		Eval: evalSvc,
 	}, db, eng)
 	if err != nil {
 		return err
@@ -367,9 +373,26 @@ func run() error {
 		defer close(cleanupDone)
 		_ = memSvc.RunCleanup(ctx)
 	}()
-	// Cancel first, then wait for the scheduler, maintenance and cleanup
-	// goroutines so the deferred db.Close below cannot race a write.
-	defer func() { stop(); eng.Wait(); maintenanceDone(); <-cleanupDone }()
+	reflectionDone := make(chan struct{})
+	go func() {
+		defer close(reflectionDone)
+		memSvc.Reflection().Start(ctx)
+	}()
+	evalDone := make(chan struct{})
+	go func() {
+		defer close(evalDone)
+		evalSvc.Start(ctx)
+	}()
+	// Cancel first, then wait for the scheduler, maintenance, cleanup, reflection,
+	// and eval goroutines so the deferred db.Close below cannot race a write.
+	defer func() {
+		stop()
+		eng.Wait()
+		maintenanceDone()
+		<-cleanupDone
+		<-reflectionDone
+		<-evalDone
+	}()
 	httpServer := &http.Server{Addr: *listen, Handler: server.Handler(), BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	fmt.Printf("Cocogem: http://%s/\n", *listen)
 	fmt.Printf("Data: %s\n", dataDir)

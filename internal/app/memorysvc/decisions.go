@@ -75,6 +75,9 @@ func (s *Service) Decide(ctx context.Context, memoryID string, generation int, d
 	if err != nil {
 		return memory.Entry{}, err
 	}
+	if d.Action == "correct" {
+		s.NotifyReflection()
+	}
 	return out, nil
 }
 

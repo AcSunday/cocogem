@@ -62,6 +62,9 @@ func main() {
 		dto.RunView{}, dto.RetryInput{}, dto.WorkspaceInput{}, dto.SettingsInput{},
 		dto.Trajectory{}, dto.TraceStep{}, dto.TraceAttempt{}, dto.TraceUsage{}, dto.AttemptInput{}, dto.DispatchReceipt{}, dto.Outcome{}, dto.EvidenceRef{},
 		dto.MemoryEntry{}, dto.MemoryProposal{}, dto.MemoryDecision{}, dto.MemoryCorrection{}, dto.MemoryLearningSettings{}, dto.MemoryPage{}, dto.MemoryUse{}, dto.MemoryUses{},
+		dto.ReflectionPayload{}, dto.ReflectionJob{}, dto.ManualReflectionInput{}, dto.ReflectionJobList{}, dto.ReflectionEnqueueReply{},
+		dto.EvalGraderSpec{}, dto.EvalCase{}, dto.EvalSuite{}, dto.EvalCheck{}, dto.EvalAssignment{}, dto.EvalBatch{}, dto.EvalCaseComparison{}, dto.EvalBatchComparison{},
+		dto.EvalCreateSuiteInput{}, dto.EvalAddCaseInput{}, dto.EvalStartBatchInput{}, dto.EvalSuiteList{}, dto.EvalBatchList{},
 		dto.TaskPRPushInput{}, dto.ThreadUpdate{}, dto.AuthStatus{}, dto.PasswordInput{},
 		dto.SessionReply{}, dto.FeedbackInput{}, dto.VerifyReply{}, dto.VerifyInput{},
 		dto.ExecutorInfo{}, dto.DeleteReply{}, dto.TrashItem{}, dto.TrashList{},
@@ -93,6 +96,17 @@ func main() {
 	props("MessageContentPage")["message"] = ref("Message")
 	props("MemoryPage")["items"] = map[string]any{"type": "array", "items": ref("MemoryEntry")}
 	props("MemoryUses")["items"] = map[string]any{"type": "array", "items": ref("MemoryUse")}
+	props("ReflectionJobList")["items"] = map[string]any{"type": "array", "items": ref("ReflectionJob")}
+	props("ReflectionEnqueueReply")["job"] = ref("ReflectionJob")
+	props("ReflectionJob")["payload"] = ref("ReflectionPayload")
+	props("EvalSuiteList")["items"] = map[string]any{"type": "array", "items": ref("EvalSuite")}
+	props("EvalSuite")["cases"] = map[string]any{"type": "array", "items": ref("EvalCase")}
+	props("EvalCase")["grader"] = ref("EvalGraderSpec")
+	props("EvalAddCaseInput")["grader"] = ref("EvalGraderSpec")
+	props("EvalBatchList")["items"] = map[string]any{"type": "array", "items": ref("EvalBatch")}
+	props("EvalBatch")["assignments"] = map[string]any{"type": "array", "items": ref("EvalAssignment")}
+	props("EvalAssignment")["checks"] = map[string]any{"type": "array", "items": ref("EvalCheck")}
+	props("EvalBatchComparison")["per_case"] = map[string]any{"type": "array", "items": ref("EvalCaseComparison")}
 	props("MemoryDecision")["action"].(map[string]any)["enum"] = []string{"approve", "defer", "reject", "revoke", "suspend", "resume", "correct", "forget"}
 	props("MemoryDecision")["correction"] = ref("MemoryCorrection")
 	props("MemoryDecision")["confirm_forget"].(map[string]any)["description"] = "Required and true only for permanent erasure of all revisions."
@@ -213,6 +227,16 @@ func main() {
 		{"/api/v1/memories/{id}/revisions", "get", "memoryHistory", "MemoryPage", ""},
 		{"/api/v1/memories/{id}/decisions", "post", "decideMemory", "MemoryEntry", "MemoryDecision"},
 		{"/api/v1/runs/{id}/memories", "get", "runMemories", "MemoryUses", ""},
+		{"/api/v1/workspaces/{id}/reflections", "get", "listWorkspaceReflections", "ReflectionJobList", ""},
+		{"/api/v1/workspaces/{id}/reflections", "post", "enqueueWorkspaceReflection", "ReflectionEnqueueReply", "ManualReflectionInput"},
+		{"/api/v1/workspaces/{id}/eval/suites", "get", "listEvalSuites", "EvalSuiteList", ""},
+		{"/api/v1/workspaces/{id}/eval/suites", "post", "createEvalSuite", "EvalSuite", "EvalCreateSuiteInput"},
+		{"/api/v1/eval/suites/{id}/cases", "post", "addEvalCase", "EvalSuite", "EvalAddCaseInput"},
+		{"/api/v1/workspaces/{id}/eval/batches", "get", "listEvalBatches", "EvalBatchList", ""},
+		{"/api/v1/workspaces/{id}/eval/batches", "post", "startEvalBatch", "EvalBatch", "EvalStartBatchInput"},
+		{"/api/v1/eval/batches/{id}", "get", "getEvalBatch", "EvalBatch", ""},
+		{"/api/v1/eval/batches/{id}/cancel", "post", "cancelEvalBatch", "EvalBatch", ""},
+		{"/api/v1/eval/compare", "get", "compareEvalBatches", "EvalBatchComparison", ""},
 		{"/api/v1/system/model-options", "get", "modelOptions", "ModelOptions", ""},
 		{"/api/v1/directories", "get", "directories", "DirectoryListing", ""}, {"/api/v1/directories/git-info", "get", "directoryGitInfo", "GitRepoInfo", ""}, {"/api/v1/bootstrap", "post", "bootstrap", "BootstrapReply", "BootstrapInput"},
 		{"/auth/status", "get", "authStatus", "AuthStatus", ""}, {"/auth/setup", "post", "setupPassword", "SessionReply", "PasswordInput"}, {"/auth/login", "post", "login", "SessionReply", "PasswordInput"}, {"/api/v1/auth/logout", "post", "logout", "AuthStatus", "EmptyInput"}, {"/api/v1/system", "get", "system", "SystemInfo", ""}, {"/api/v1/system/verify", "post", "verify", "VerifyReply", "VerifyInput"},
@@ -268,6 +292,14 @@ func main() {
 						params = append(params, map[string]any{"in": "query", "name": name, "schema": map[string]any{"type": "string"}})
 					}
 					params = append(params, map[string]any{"in": "query", "name": "limit", "schema": map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 30}})
+				}
+			}
+			if path == "/api/v1/workspaces/{id}/reflections" && method == "get" {
+				params = append(params, map[string]any{"in": "query", "name": "limit", "schema": map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 30}})
+			}
+			if path == "/api/v1/eval/compare" && method == "get" {
+				for _, name := range []string{"baseline", "candidate"} {
+					params = append(params, map[string]any{"in": "query", "name": name, "required": true, "schema": map[string]any{"type": "string"}})
 				}
 			}
 			if path == "/api/v1/memories/{id}/decisions" && method == "post" {
