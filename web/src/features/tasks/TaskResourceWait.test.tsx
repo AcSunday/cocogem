@@ -81,10 +81,8 @@ it("calls retry with the selected replacement member id", async () => {
   );
   const confirm = screen.getByRole("button", { name: "确认改派此步骤" });
   expect(confirm).toBeDisabled();
-  await userEvent.selectOptions(
-    screen.getByRole("combobox", { name: "改派给" }),
-    "agent-b",
-  );
+  await userEvent.click(screen.getByRole("combobox", { name: "改派给" }));
+  await userEvent.click(screen.getByRole("option", { name: "橘猫" }));
   expect(confirm).toBeEnabled();
   await userEvent.click(confirm);
   expect(retry).toHaveBeenCalledTimes(1);

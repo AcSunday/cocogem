@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ProjectTaskView } from "../../api/client";
+import { Select } from "../../components/ui/Select";
 import { t } from "../../lib/i18n";
 import { formatDateTime } from "../../lib/presentation";
 import { scoped } from "../../styles/classes";
@@ -26,35 +27,55 @@ export function TaskResourceWait({
   const options = wait.replacement_agent_ids ?? [];
   const replacement = options.includes(selected) ? selected : "";
   const reset = wait.reset_at ? formatDateTime(wait.reset_at) : "";
+  const quotaText =
+    wait.remaining != null
+      ? t(`剩余额度 ${wait.remaining}`, `Quota remaining ${wait.remaining}`)
+      : wait.reason === "quota_exhausted"
+        ? t("额度已用完", "Quota exhausted")
+        : t("剩余额度未知", "Remaining quota unknown");
+  const resetText = reset
+    ? t(`预计恢复 ${reset}`, `Expected reset ${reset}`)
+    : t("恢复时间暂时未知", "Recovery time unknown");
+
   return (
     <section
       aria-label={t("等待恢复", "Awaiting recovery")}
       className={cx("task-resource-wait", "task-checks")}
     >
-      <strong className={cx("task-resource-wait-title")}>
-        {member(wait.agent_id)}
-        {wait.provider && ` · ${wait.provider}`}
-      </strong>
-      <p className={cx("task-brief-ask-note")}>
-        {wait.remaining != null
-          ? t(`剩余额度 ${wait.remaining}`, `Quota remaining ${wait.remaining}`)
-          : wait.reason === "quota_exhausted"
-            ? t("额度已用完", "Quota exhausted")
-            : t("剩余额度未知", "Remaining quota unknown")}
-        {" · "}
-        {reset
-          ? t(`预计恢复 ${reset}`, `Expected reset ${reset}`)
-          : t("恢复时间暂时未知", "Recovery time unknown")}
-      </p>
-      <p className={cx("task-brief-ask-note")}>{wait.resume_condition}</p>
-      <p className={cx("task-resource-wait-hint")}>
-        {wait.source} · {formatDateTime(wait.observed_at)} ·{" "}
-        {t("额外付费上限", "Extra spending limit")} ${wait.extra_paid_limit_usd}
-      </p>
+      <div className={cx("task-resource-wait-head")}>
+        <div className={cx("task-resource-wait-who")}>
+          <span
+            className={cx("task-focus-dot", "task-focus-dot-attention")}
+            aria-hidden="true"
+          />
+          <strong className={cx("task-resource-wait-title")}>
+            {member(wait.agent_id)}
+          </strong>
+          {wait.provider && (
+            <span className={cx("task-resource-wait-provider")}>
+              {wait.provider}
+            </span>
+          )}
+        </div>
+        <p className={cx("task-resource-wait-status")}>
+          {quotaText} · {resetText}
+        </p>
+      </div>
+      <div className={cx("task-resource-wait-body")}>
+        <p className={cx("task-resource-wait-condition")}>
+          {wait.resume_condition}
+        </p>
+        <p className={cx("task-resource-wait-hint")}>
+          {wait.source} · {formatDateTime(wait.observed_at)} ·{" "}
+          {t("额外付费上限", "Extra spending limit")} $
+          {wait.extra_paid_limit_usd}
+        </p>
+      </div>
       {wait.retry_allowed && (
         <div className={cx("task-resource-wait-actions")}>
           <button
             type="button"
+            className={cx("task-resource-wait-retry")}
             disabled={busy}
             onClick={() => retry()}
           >
@@ -62,11 +83,16 @@ export function TaskResourceWait({
           </button>
           {options.length > 0 && (
             <div className={cx("task-resource-wait-reassign")}>
-              <select
+              <span className={cx("task-resource-wait-reassign-label")}>
+                {t("或改派给", "Or reassign to")}
+              </span>
+              <Select
                 aria-label={t("改派给", "Reassign to")}
                 value={replacement}
                 disabled={busy}
-                onChange={(event) => setSelected(event.target.value)}
+                onChange={setSelected}
+                containerClassName={cx("task-resource-wait-select")}
+                className={cx("task-resource-wait-select-trigger")}
               >
                 <option value="">
                   {t("选择接手成员", "Select a replacement")}
@@ -76,10 +102,10 @@ export function TaskResourceWait({
                     {member(id)}
                   </option>
                 ))}
-              </select>
+              </Select>
               <button
                 type="button"
-                className={cx("primary")}
+                className={cx("primary", "task-resource-wait-confirm")}
                 disabled={busy || !replacement}
                 onClick={() => retry(replacement)}
               >

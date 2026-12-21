@@ -112,9 +112,10 @@ for (const width of [1366, 390]) {
         await expect(reassign).toHaveCount(0);
       } else {
         expect(wait.replacement_agent_ids?.length).toBeGreaterThan(0);
-        await panel
-          .getByRole("combobox", { name: "改派给" })
-          .selectOption(wait.replacement_agent_ids[0]);
+        await panel.getByRole("combobox", { name: "改派给" }).click();
+        await page
+          .locator(`[role="option"][data-value="${wait.replacement_agent_ids[0]}"]`)
+          .click();
         await expect(reassign).toBeEnabled();
       }
 
