@@ -143,3 +143,37 @@ func TestNativeApproverExternalEffectUsesExactURL(t *testing.T) {
 		t.Fatalf("external request scope lost the destination path: %q", seen.Resource)
 	}
 }
+
+func TestNativeApproverAndGateRefuseInteractiveCLISubstitution(t *testing.T) {
+	var calls atomic.Int32
+	approver := newNativeApprover(nil, nil, contract.Request{
+		ExecutionMode: "full_access", WorkspaceRoot: t.TempDir(),
+		AuthorizeNative: func(context.Context, contract.NativePermissionRequest) (contract.NativePermissionDecision, error) {
+			calls.Add(1)
+			return contract.NativePermissionDecision{Allow: true, Scope: contract.NativeScopeOnce}, nil
+		},
+	}, "agy", nil)
+
+	blockedCmd := `gh pr edit 43 --body "Support Antigravity (` + "`agy`" + `) CLI"`
+	blockedInput, _ := json.Marshal(map[string]any{"CommandLine": blockedCmd})
+	auth, err := approver.authorize(context.Background(), "call-1", "run_command", blockedInput, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if auth.Allow || calls.Load() != 0 || !strings.Contains(auth.Reason, "--body-file - <<'EOF'") {
+		t.Fatalf("approver admitted dangerous backtick substitution: allow=%v calls=%d reason=%q", auth.Allow, calls.Load(), auth.Reason)
+	}
+	if _, gateErr := classifyNativeCallForGate("agy", "run_command", blockedInput, t.TempDir()); gateErr == nil || !strings.Contains(gateErr.Error(), "--body-file - <<'EOF'") {
+		t.Fatalf("gate classifier error = %v, want actionable backtick refusal", gateErr)
+	}
+
+	safeCmd := "gh pr edit 43 --body-file - <<'EOF'\nSupport Antigravity (`agy`) CLI\nEOF"
+	safeInput, _ := json.Marshal(map[string]any{"CommandLine": safeCmd})
+	auth, err = approver.authorize(context.Background(), "call-2", "run_command", safeInput, "")
+	if err != nil || !auth.Allow {
+		t.Fatalf("single-quoted heredoc was rejected: allow=%v err=%v reason=%q", auth.Allow, err, auth.Reason)
+	}
+	if _, gateErr := classifyNativeCallForGate("agy", "run_command", safeInput, t.TempDir()); gateErr != nil {
+		t.Fatalf("gate classifier rejected safe heredoc: %v", gateErr)
+	}
+}

@@ -842,3 +842,48 @@ func TestRequestGuidanceSeparatesToolIDsFromUserProse(t *testing.T) {
 		})
 	}
 }
+
+func TestStepTailShellMarkdownGuidanceScopedToShellSteps(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	e := &Engine{Store: s}
+	root := t.TempDir()
+	member := domws.Agent{ID: "a1", DisplayName: "Dev", Handle: "dev", Executor: "agy"}
+	run := domexec.Run{
+		ID: "run-1", ThreadID: "th-1", WorkspaceID: "ws-1",
+		EffectiveExecutionMode: domperm.ExecutionFullAccess,
+		Workspace:              domws.Workspace{ID: "ws-1", Root: root},
+		Input:                  domexec.RunInput{Message: "update PR", ResearchScope: "none"},
+	}
+
+	writableStep := domexec.Step{ID: "s1", RunID: run.ID, AgentID: member.ID, Role: "responder", Instruction: "update PR"}
+	req, err := e.buildRequest(
+		t.Context(), run, writableStep, member, []string{"read_file", "run_command"}, "",
+		contract.ConnectionInfo{}, contract.AdapterInfo{ID: "agy"},
+		domconv.Message{ID: "m1", RunID: run.ID, StepID: writableStep.ID},
+		Handoff{}, &readScope{}, nil, nil, nil, nil, domexec.Attempt{},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(req.StepTail, "--body-file - <<'EOF'") {
+		t.Fatalf("shell-enabled step missing heredoc guidance in StepTail:\n%s", req.StepTail)
+	}
+
+	readOnlyStep := domexec.Step{ID: "s2", RunID: run.ID, AgentID: member.ID, Role: "reviewer", ReadOnly: true, Instruction: "inspect only"}
+	roReq, err := e.buildRequest(
+		t.Context(), run, readOnlyStep, member, []string{"read_file"}, "",
+		contract.ConnectionInfo{}, contract.AdapterInfo{ID: "agy"},
+		domconv.Message{ID: "m2", RunID: run.ID, StepID: readOnlyStep.ID},
+		Handoff{}, &readScope{}, nil, nil, nil, nil, domexec.Attempt{},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(roReq.StepTail, "--body-file - <<'EOF'") {
+		t.Fatalf("read-only step should not receive shell heredoc guidance:\n%s", roReq.StepTail)
+	}
+}
