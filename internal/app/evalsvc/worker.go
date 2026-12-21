@@ -15,28 +15,36 @@ import (
 )
 
 type batchControl struct {
-	mu      sync.Mutex
-	cancels map[string]context.CancelFunc
+	mu       sync.Mutex
+	cancels  map[string]context.CancelFunc
+	canceled map[string]bool
 }
 
 func newBatchControl() *batchControl {
-	return &batchControl{cancels: map[string]context.CancelFunc{}}
+	return &batchControl{cancels: map[string]context.CancelFunc{}, canceled: map[string]bool{}}
 }
 
-func (c *batchControl) track(batchID string, cancel context.CancelFunc) {
+func (c *batchControl) track(batchID string, cancel context.CancelFunc) bool {
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.canceled[batchID] {
+		cancel()
+		return true
+	}
 	c.cancels[batchID] = cancel
-	c.mu.Unlock()
+	return false
 }
 
 func (c *batchControl) done(batchID string) {
 	c.mu.Lock()
 	delete(c.cancels, batchID)
+	delete(c.canceled, batchID)
 	c.mu.Unlock()
 }
 
 func (c *batchControl) cancel(batchID string) {
 	c.mu.Lock()
+	c.canceled[batchID] = true
 	fn := c.cancels[batchID]
 	c.mu.Unlock()
 	if fn != nil {
@@ -131,11 +139,27 @@ func (s *Service) ProcessOne(ctx context.Context) (bool, error) {
 	}
 
 	batchCtx, cancel := context.WithCancel(ctx)
-	s.ctrl.track(batch.ID, cancel)
+	var canceled bool
+	if s.ctrl.track(batch.ID, cancel) {
+		canceled = true
+	}
 	defer func() {
 		cancel()
 		s.ctrl.done(batch.ID)
 	}()
+
+	if member.ID == "" {
+		now := id.Now()
+		batch.State = "failed"
+		batch.Error = "no_enabled_member"
+		batch.UpdatedAt = now
+		batch.FinishedAt = now
+		for i := range batch.Assignments {
+			batch.Assignments[i].Status = "environment_error"
+			batch.Assignments[i].Reason = "no_enabled_member"
+		}
+		return true, s.saveBatch(context.WithoutCancel(ctx), &batch)
+	}
 
 	caseByID := make(map[string]eval.Case, len(suite.Cases))
 	for _, c := range suite.Cases {
@@ -144,10 +168,9 @@ func (s *Service) ProcessOne(ctx context.Context) (bool, error) {
 
 	var passed, failed, totalRework int
 	var totalTokens, totalWall int64
-	canceled := false
 
 	for i := range batch.Assignments {
-		if batchCtx.Err() != nil {
+		if canceled || batchCtx.Err() != nil {
 			canceled = true
 			batch.Assignments[i].Status = "canceled"
 			batch.Assignments[i].Reason = "batch_canceled"
@@ -163,7 +186,9 @@ func (s *Service) ProcessOne(ctx context.Context) (bool, error) {
 		}
 		a.Status = "running"
 		batch.UpdatedAt = id.Now()
-		_ = s.saveBatch(context.WithoutCancel(ctx), &batch)
+		if err := s.saveBatch(context.WithoutCancel(ctx), &batch); err != nil {
+			return true, err
+		}
 
 		snapDir := caseSnapshotDir(s.dataDir, batch.SuiteID, batch.SuiteDigest, c.ID)
 		runDir := filepath.Join(s.dataDir, "eval", "runs", batch.ID, c.ID)
@@ -210,12 +235,22 @@ func (s *Service) ProcessOne(ctx context.Context) (bool, error) {
 				projectDir = snapDir
 			}
 			grade := GradeCase(batchCtx, projectDir, execOut.OutputText, c.Grader)
+			if batchCtx.Err() != nil {
+				canceled = true
+				a.Status = "canceled"
+				a.Reason = "batch_canceled"
+				continue
+			}
 			a.GradingMS = time.Since(gradeStart).Milliseconds()
 			a.Checks = grade.Checks
 			a.Status = grade.State
 			a.Reason = grade.Reason
 			if a.Status != "passed" && execOut.FailureReason != "" {
-				a.Reason = execOut.FailureReason
+				if a.Reason == "" {
+					a.Reason = execOut.FailureReason
+				} else {
+					a.Reason = a.Reason + " (" + execOut.FailureReason + ")"
+				}
 			}
 			if a.Status == "passed" {
 				passed++
@@ -230,7 +265,9 @@ func (s *Service) ProcessOne(ctx context.Context) (bool, error) {
 		batch.TotalWallMS = totalWall
 		batch.TotalRework = totalRework
 		batch.UpdatedAt = id.Now()
-		_ = s.saveBatch(context.WithoutCancel(ctx), &batch)
+		if err := s.saveBatch(context.WithoutCancel(ctx), &batch); err != nil {
+			return true, err
+		}
 	}
 
 	now := id.Now()

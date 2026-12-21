@@ -12,6 +12,7 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/domain/eval"
 	"github.com/AcSunday/cocogem/internal/domain/id"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 )
 
 const (
@@ -247,10 +248,14 @@ func readWorkspaceFiles(root string, relPaths []string) (map[string][]byte, map[
 		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 			return nil, nil, fmt.Errorf("fixture path must be a regular non-symlink file: %s", clean)
 		}
+		realPath, err := filepath.EvalSymlinks(full)
+		if err != nil || !pathscope.ScopeContains(resolvedRoot, realPath) {
+			return nil, nil, fmt.Errorf("fixture path escapes workspace root: %s", clean)
+		}
 		if info.Size() > maxCaseFileBytes {
 			return nil, nil, fmt.Errorf("file %s exceeds %d byte limit", clean, maxCaseFileBytes)
 		}
-		b, err := os.ReadFile(full)
+		b, err := os.ReadFile(realPath)
 		if err != nil {
 			return nil, nil, err
 		}

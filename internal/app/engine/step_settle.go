@@ -290,7 +290,7 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 			if enabled, err := tx.WorkspaceReflectionEnabled(c.run.WorkspaceID); err == nil && enabled {
 				since := time.Now().UTC().Add(-7 * 24 * time.Hour).Format(time.RFC3339Nano)
 				if roots, err := tx.RepeatedRootFailureTasks(c.run.WorkspaceID, step.FailureKind, since); err == nil && len(roots) >= 2 {
-					dedupe := domid.ContentDigestJSON([]any{"repeated_failure", c.run.WorkspaceID, step.FailureKind, roots[0], roots[1]})
+					dedupe := domid.ContentDigestJSON([]any{"repeated_failure", c.run.WorkspaceID, step.FailureKind})
 					_, inserted, err := tx.EnqueueReflectionJob(c.run.WorkspaceID, dommem.TriggerRepeatedFailure, dedupe, dommem.ReflectionPayload{
 						WorkspaceID:  c.run.WorkspaceID,
 						ThreadID:     c.run.ThreadID,

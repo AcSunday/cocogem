@@ -1,4 +1,4 @@
-import { useCallback, useContext, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import {
   listMemories,
   type MemoryEntry,
@@ -25,6 +25,11 @@ export function Learning() {
   const project = useContext(MemoryContext);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const budget = project?.reflectionDailyBudget ?? 6;
+  const [budgetDraft, setBudgetDraft] = useState(String(budget));
+  useEffect(() => {
+    setBudgetDraft(String(budget));
+  }, [budget]);
   if (!project) {
     return (
       <p>
@@ -36,7 +41,6 @@ export function Learning() {
     );
   }
   const reflectionEnabled = !!project.reflectionEnabled;
-  const budget = project.reflectionDailyBudget ?? 6;
   async function toggle(next: boolean) {
     if (!project || busy) return;
     setBusy(true);
@@ -128,15 +132,22 @@ export function Learning() {
                 min={0}
                 max={100}
                 aria-label={t("每日反思上限", "Daily reflection cap")}
-                value={budget}
+                value={budgetDraft}
                 disabled={busy}
                 style={{ width: 72 }}
-                onChange={(event) =>
-                  void updateReflection(
-                    reflectionEnabled,
-                    Number(event.target.value),
-                  )
-                }
+                onChange={(event) => setBudgetDraft(event.target.value)}
+                onBlur={() => {
+                  if (budgetDraft.trim() === "" || Number(budgetDraft) === budget) {
+                    setBudgetDraft(String(budget));
+                    return;
+                  }
+                  void updateReflection(reflectionEnabled, Number(budgetDraft));
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.currentTarget.blur();
+                  }
+                }}
               />
             </label>
           </div>

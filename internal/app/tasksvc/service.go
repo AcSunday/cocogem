@@ -844,7 +844,7 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 			}
 			if hasFailed {
 				if enabled, err := tx.WorkspaceReflectionEnabled(task.WorkspaceID); err == nil && enabled {
-					dedupe := "user_correction:task:" + task.ID + ":" + strconv.Itoa(view.Task.CurrentRevision)
+					dedupe := Digest([]any{"user_correction", "task", task.ID, view.Task.CurrentRevision})
 					_, _, _ = tx.EnqueueReflectionJob(task.WorkspaceID, dommem.TriggerUserCorrection, dedupe, dommem.ReflectionPayload{
 						WorkspaceID:    task.WorkspaceID,
 						ThreadID:       task.ThreadID,

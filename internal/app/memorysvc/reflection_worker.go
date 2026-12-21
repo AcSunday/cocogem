@@ -151,39 +151,46 @@ func (w *ReflectionWorker) ProcessOne(ctx context.Context) (bool, error) {
 	}
 
 	now := time.Now().UTC()
-	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Format(time.RFC3339Nano)
+	// Pad fractional zeros so ASCII comparison with id.Now() (RFC3339Nano) includes the first second of the UTC day.
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Format("2006-01-02T15:04:05.000000000Z")
 	skipReason := ""
 	abortReason := ""
 
-	if err := w.db.Read(ctx, func(tx *sqlite.Tx) error {
+	checkEligibility := func(tx *sqlite.Tx) (abort, skip string, err error) {
+		if _, err := tx.Workspace(job.WorkspaceID); err != nil {
+			if errors.Is(err, sqlite.ErrNotFound) {
+				return "workspace_deleted", "", nil
+			}
+			return "", "", err
+		}
 		settings, err := tx.WorkspaceLearningSettings(job.WorkspaceID)
 		if err != nil {
-			if errors.Is(err, sqlite.ErrNotFound) {
-				abortReason = "workspace_deleted"
-				return nil
-			}
-			return err
+			return "", "", err
 		}
 		if !settings.ReflectionEnabled {
-			skipReason = "reflection_disabled"
-			return nil
+			return "", "reflection_disabled", nil
 		}
 		used, err := tx.CountWorkspaceReflectionsSince(job.WorkspaceID, dayStart)
 		if err != nil {
-			return err
+			return "", "", err
 		}
 		if settings.ReflectionDailyBudget == 0 || used >= settings.ReflectionDailyBudget {
-			skipReason = "daily_budget_exhausted"
-			return nil
+			return "", "daily_budget_exhausted", nil
 		}
 		active, err := tx.ReflectionSourceActive(job.Payload)
 		if err != nil {
-			return err
+			return "", "", err
 		}
 		if !active {
-			abortReason = "source_deleted_or_forgotten"
+			return "source_deleted_or_forgotten", "", nil
 		}
-		return nil
+		return "", "", nil
+	}
+
+	if err := w.db.Read(ctx, func(tx *sqlite.Tx) error {
+		var err error
+		abortReason, skipReason, err = checkEligibility(tx)
+		return err
 	}); err != nil {
 		_ = w.finishStatus(ctx, job, "failed", "", err.Error())
 		return true, err
@@ -204,16 +211,20 @@ func (w *ReflectionWorker) ProcessOne(ctx context.Context) (bool, error) {
 		return true, w.finishStatus(ctx, job, "skipped", "", "no_extractable_lesson")
 	}
 
-	// Atomically propose the memory (always status='proposed', never auto-active)
-	// and finish the leased job in one transaction so an expired lease rolls back both.
+	// Atomically re-check eligibility, propose the memory (always status='proposed',
+	// never auto-active), and finish the leased job in one transaction so an expired
+	// lease rolls back both. Never strip provenance on propose errors.
 	finishedAt := id.Now()
 	err = w.db.Write(ctx, func(tx *sqlite.Tx) error {
-		active, err := tx.ReflectionSourceActive(job.Payload)
+		abort, skip, err := checkEligibility(tx)
 		if err != nil {
 			return err
 		}
-		if !active {
-			return tx.FinishReflectionJob(job.ID, w.owner, job.LeaseEpoch, "aborted", "", "source_deleted_or_forgotten", finishedAt)
+		if abort != "" {
+			return tx.FinishReflectionJob(job.ID, w.owner, job.LeaseEpoch, "aborted", "", abort, finishedAt)
+		}
+		if skip != "" {
+			return tx.FinishReflectionJob(job.ID, w.owner, job.LeaseEpoch, "skipped", "", skip, finishedAt)
 		}
 		sourceThreadID := job.Payload.ThreadID
 		sourceMessageID := job.Payload.MessageID
@@ -233,12 +244,8 @@ func (w *ReflectionWorker) ProcessOne(ctx context.Context) (bool, error) {
 			SourceMessageID: sourceMessageID,
 		}
 		entry, propErr := propose(tx, job.WorkspaceID, "reflection:"+job.ID, proposal)
-		if propErr != nil && (sourceMessageID != "" || sourceThreadID != "") {
-			// If the referenced message is non-public/restricted, fall back to a
-			// task-level inference proposal without copying restricted message bytes.
-			proposal.SourceThreadID = ""
-			proposal.SourceMessageID = ""
-			entry, propErr = propose(tx, job.WorkspaceID, "reflection:"+job.ID, proposal)
+		if errors.Is(propErr, errRestrictedReply) {
+			return tx.FinishReflectionJob(job.ID, w.owner, job.LeaseEpoch, "aborted", "", "restricted_source_reply", finishedAt)
 		}
 		if propErr != nil {
 			return propErr

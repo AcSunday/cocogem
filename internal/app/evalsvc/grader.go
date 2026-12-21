@@ -10,6 +10,7 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/domain/eval"
 	"github.com/AcSunday/cocogem/internal/domain/id"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	testexec "github.com/AcSunday/cocogem/internal/tool/exec"
 )
 
@@ -40,13 +41,22 @@ func gradeGoTest(ctx context.Context, projectDir string, spec eval.GraderSpec) e
 	if ctx.Err() != nil {
 		return eval.Grade{State: "grader_error", Reason: "grading_interrupted"}
 	}
-	target := projectDir
+	resolvedRoot, err := filepath.EvalSymlinks(projectDir)
+	if err != nil {
+		return eval.Grade{State: "environment_error", Reason: "invalid_project_dir"}
+	}
+	target := resolvedRoot
 	if spec.TargetPath != "" {
 		clean, err := safeRelPath(spec.TargetPath)
 		if err != nil {
 			return eval.Grade{State: "grader_error", Reason: "invalid_target_path"}
 		}
-		target = filepath.Join(projectDir, filepath.FromSlash(clean))
+		candidate := filepath.Join(resolvedRoot, filepath.FromSlash(clean))
+		resolvedTarget, err := filepath.EvalSymlinks(candidate)
+		if err != nil || !pathscope.ScopeContains(resolvedRoot, resolvedTarget) {
+			return eval.Grade{State: "grader_error", Reason: "target_path_escapes_project"}
+		}
+		target = resolvedTarget
 	}
 	res, err := testexec.RunGoGrading(ctx, target, spec.TestPattern)
 	if err != nil {
@@ -93,8 +103,16 @@ func ParseGoTestOutput(raw string, commandPassed, timedOut bool) eval.Grade {
 			checks = append(checks, eval.Check{ID: ev.Test, State: "failed", Reason: "test_failed", EvidenceDigest: digest})
 		}
 	}
-	// Never treat zero executed tests (e.g. mistyped -run filter or empty package) as pass.
+	// Distinguish compile/command failures from zero-matched-test filters.
 	if passed == 0 && failed == 0 {
+		if !commandPassed || strings.Contains(raw, `"Action":"build-fail"`) {
+			return eval.Grade{
+				State:         "failed",
+				Reason:        "command_failed",
+				SubjectDigest: digest,
+				Checks:        []eval.Check{{ID: "go_test", State: "failed", Reason: "command_failed", EvidenceDigest: digest}},
+			}
+		}
 		return eval.Grade{
 			State:         "failed",
 			Reason:        "zero_tests_matched",
@@ -119,7 +137,11 @@ func gradeArtifactMatch(projectDir, outputText string, spec eval.GraderSpec) eva
 		if err != nil {
 			return eval.Grade{State: "grader_error", Reason: "invalid_deliverable_path"}
 		}
-		full := filepath.Join(projectDir, filepath.FromSlash(clean))
+		resolvedRoot, err := filepath.EvalSymlinks(projectDir)
+		if err != nil {
+			return eval.Grade{State: "environment_error", Reason: "invalid_project_dir"}
+		}
+		full := filepath.Join(resolvedRoot, filepath.FromSlash(clean))
 		info, err := os.Lstat(full)
 		if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 			return eval.Grade{
@@ -128,7 +150,15 @@ func gradeArtifactMatch(projectDir, outputText string, spec eval.GraderSpec) eva
 				Checks: []eval.Check{{ID: "deliverable:" + clean, State: "failed", Reason: "missing_deliverable"}},
 			}
 		}
-		b, err := os.ReadFile(full)
+		realPath, err := filepath.EvalSymlinks(full)
+		if err != nil || !pathscope.ScopeContains(resolvedRoot, realPath) {
+			return eval.Grade{
+				State:  "grader_error",
+				Reason: "deliverable_escapes_project",
+				Checks: []eval.Check{{ID: "deliverable:" + clean, State: "grader_error", Reason: "deliverable_escapes_project"}},
+			}
+		}
+		b, err := os.ReadFile(realPath)
 		if err != nil {
 			return eval.Grade{State: "environment_error", Reason: "unreadable_deliverable"}
 		}

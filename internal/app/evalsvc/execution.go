@@ -133,6 +133,11 @@ func ExecuteIsolatedCase(ctx context.Context, in ExecutionInput) (ExecutionOutpu
 	}); err != nil {
 		return ExecutionOutput{}, err
 	}
+	defer func() {
+		_ = db.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
+			return tx.SealExecutionSessionsForWorkspace(wsID)
+		})
+	}()
 
 	isolated := &engine.Engine{
 		Store:           db,
@@ -262,8 +267,5 @@ func ExecuteIsolatedCase(ctx context.Context, in ExecutionInput) (ExecutionOutpu
 	}); err != nil {
 		return ExecutionOutput{}, err
 	}
-	_ = db.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
-		return tx.SealExecutionSessionsForWorkspace(wsID)
-	})
 	return out, nil
 }

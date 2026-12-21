@@ -266,7 +266,10 @@ func (s *Service) StartBatch(ctx context.Context, workspaceID string, in StartBa
 	if reqID == "" {
 		reqID = id.NewID()
 	}
-	reqDigest := id.ContentDigestJSON([]any{workspaceID, in.SuiteID, in.ProfileID, strings.TrimSpace(in.Label), in.CompareTo})
+	profileID := strings.TrimSpace(in.ProfileID)
+	label := strings.TrimSpace(in.Label)
+	compareTo := strings.TrimSpace(in.CompareTo)
+	reqDigest := id.ContentDigestJSON([]any{workspaceID, in.SuiteID, profileID, label, compareTo})
 	var batch eval.Batch
 	err := s.db.Write(ctx, func(tx *store.Tx) error {
 		if existingID, err := tx.EvalRequest(workspaceID, reqID, reqDigest); err != nil {
@@ -286,8 +289,8 @@ func (s *Service) StartBatch(ctx context.Context, workspaceID string, in StartBa
 			return errors.New("套件至少需要一个用例才能运行")
 		}
 		var member domws.Agent
-		if in.ProfileID != "" {
-			member, err = tx.WorkspaceAgent(workspaceID, in.ProfileID)
+		if profileID != "" {
+			member, err = tx.WorkspaceAgent(workspaceID, profileID)
 			if err != nil || member.Disabled {
 				return errors.New("请选择当前项目内的可用成员")
 			}
@@ -325,14 +328,20 @@ func (s *Service) StartBatch(ctx context.Context, workspaceID string, in StartBa
 			ProfileID:   member.ID,
 			Executor:    member.Executor,
 			Model:       member.Model,
-			Label:       strings.TrimSpace(in.Label),
-			CompareTo:   strings.TrimSpace(in.CompareTo),
+			Label:       label,
+			CompareTo:   compareTo,
 			Total:       len(assignments),
 			Assignments: assignments,
 			CreatedAt:   now,
 			UpdatedAt:   now,
 		}
-		return tx.InsertEvalBatch(batch, reqID, reqDigest)
+		if err := tx.InsertEvalBatch(batch, reqID, reqDigest); err != nil {
+			if strings.Contains(err.Error(), "UNIQUE constraint failed: eval_batches") {
+				return store.ErrEvalConflict
+			}
+			return err
+		}
+		return nil
 	})
 	if err == nil {
 		s.notify()

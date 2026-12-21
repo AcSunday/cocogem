@@ -124,7 +124,7 @@ func (t *Tx) FinishReflectionJob(jobID, owner string, epoch int, status, memoryI
 	return nil
 }
 
-// CountWorkspaceReflectionsSince counts succeeded reflection jobs created at or after sinceRFC3339.
+// CountWorkspaceReflectionsSince counts succeeded reflection jobs finished at or after sinceRFC3339.
 func (t *Tx) CountWorkspaceReflectionsSince(workspaceID, sinceRFC3339 string) (int, error) {
 	var count int
 	err := t.tx.QueryRowContext(t.ctx, `SELECT count(*) FROM learning_jobs
@@ -238,21 +238,27 @@ func (t *Tx) ReflectionSourceActive(payload memory.ReflectionPayload) (bool, err
 	}
 	if payload.MessageID != "" {
 		var threadID string
-		err := t.tx.QueryRowContext(t.ctx, `SELECT thread_id FROM messages WHERE id=?`, payload.MessageID).Scan(&threadID)
+		var deleted int
+		err := t.tx.QueryRowContext(t.ctx, `SELECT m.thread_id,
+			CASE WHEN json_extract(th.body,'$.deleted_at') IS NOT NULL AND json_extract(th.body,'$.deleted_at') != '' THEN 1 ELSE 0 END
+			FROM messages m
+			JOIN threads th ON th.id=m.thread_id
+			WHERE m.id=? AND th.workspace_id=?`, payload.MessageID, payload.WorkspaceID).Scan(&threadID, &deleted)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
 		if err != nil {
 			return false, err
 		}
-		if payload.ThreadID != "" {
-			forgotten, err := t.ForgottenMemorySource(payload.ThreadID, payload.MessageID)
-			if err != nil {
-				return false, err
-			}
-			if forgotten {
-				return false, nil
-			}
+		if deleted == 1 || (payload.ThreadID != "" && threadID != payload.ThreadID) {
+			return false, nil
+		}
+		forgotten, err := t.ForgottenMemorySource(threadID, payload.MessageID)
+		if err != nil {
+			return false, err
+		}
+		if forgotten {
+			return false, nil
 		}
 	}
 	return true, nil

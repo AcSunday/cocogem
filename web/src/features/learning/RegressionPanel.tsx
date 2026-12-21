@@ -398,7 +398,21 @@ export function RegressionPanel({
                     <tr key={a.case_id}>
                       <td>{a.case_title}</td>
                       <td>
-                        <span className={cx("badge", a.status === "passed" ? "badgeOk" : a.status === "failed" ? "badgeBad" : "badgeInfo")}>
+                        <span
+                          className={cx(
+                            "badge",
+                            a.status === "passed"
+                              ? "badgeOk"
+                              : a.status === "failed" ||
+                                  a.status === "grader_error" ||
+                                  a.status === "environment_error"
+                                ? "badgeBad"
+                                : a.status === "interrupted" ||
+                                    a.status === "canceled"
+                                  ? "badgeWarn"
+                                  : "badgeInfo",
+                          )}
+                        >
                           {a.status}
                         </span>
                       </td>

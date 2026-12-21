@@ -65,7 +65,10 @@ export function BatchComparison({ batches }: { batches: EvalBatch[] }) {
           <Select
             aria-label={t("基线批次", "Baseline batch")}
             value={baselineID}
-            onChange={setBaselineID}
+            onChange={(value) => {
+              setBaselineID(value);
+              setResult(undefined);
+            }}
           >
             <option value="">{t("选择基线批次", "Select baseline")}</option>
             {completed.map((b) => (
@@ -80,7 +83,10 @@ export function BatchComparison({ batches }: { batches: EvalBatch[] }) {
           <Select
             aria-label={t("候选批次", "Candidate batch")}
             value={candidateID}
-            onChange={setCandidateID}
+            onChange={(value) => {
+              setCandidateID(value);
+              setResult(undefined);
+            }}
           >
             <option value="">{t("选择候选批次", "Select candidate")}</option>
             {completed.map((b) => (
