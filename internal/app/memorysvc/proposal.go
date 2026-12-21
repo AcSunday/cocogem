@@ -128,12 +128,14 @@ func propose(tx *sqlite.Tx, w, actor string, p memory.Proposal) (memory.Entry, e
 		e.EvidenceGrade = "inference"
 		// The host can establish that the user said these exact words.
 		// A member's paraphrase still needs independent verification.
-		source, err := tx.Message(e.SourceMessageID)
-		if err != nil {
-			return memory.Entry{}, err
-		}
-		if source.Role == "user" && source.Format() == id.ContentFormatInline && source.Content == e.Body {
-			e.EvidenceGrade = "observation"
+		if e.SourceMessageID != "" {
+			source, err := tx.Message(e.SourceMessageID)
+			if err != nil {
+				return memory.Entry{}, err
+			}
+			if source.Role == "user" && source.Format() == id.ContentFormatInline && source.Content == e.Body {
+				e.EvidenceGrade = "observation"
+			}
 		}
 	}
 	m := sqlite.MemoryRecord{Entry: e, ScopeKey: scope, Bindings: bindings, SourceDigest: digest, UpdatedNS: now.UnixNano(), ExpiresNS: expires}

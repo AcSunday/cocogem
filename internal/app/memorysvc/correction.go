@@ -2,6 +2,7 @@ package memorysvc
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,7 +48,33 @@ func correction(tx *sqlite.Tx, m sqlite.MemoryRecord, c memory.Correction, d sql
 	if err := annotateConflict(tx, &m, now.UnixNano()); err != nil {
 		return memory.Entry{}, err
 	}
-	return record(tx, d, m)
+	entry, err := record(tx, d, m)
+	if err != nil {
+		return memory.Entry{}, err
+	}
+	if m.WorkspaceID != "" {
+		enabled, err := tx.WorkspaceReflectionEnabled(m.WorkspaceID)
+		if err != nil {
+			return memory.Entry{}, err
+		}
+		if enabled {
+			dedupe := id.ContentDigestJSON([]any{"user_correction", "memory", m.ID, m.Revision})
+			if _, _, err := tx.EnqueueReflectionJob(m.WorkspaceID, memory.TriggerUserCorrection, dedupe, memory.ReflectionPayload{
+				WorkspaceID:    m.WorkspaceID,
+				ThreadID:       m.SourceThreadID,
+				MessageID:      m.SourceMessageID,
+				MemoryID:       m.ID,
+				Summary:        "用户纠正了记忆：" + p.Topic,
+				CorrectionNote: p.Body,
+				Hints:          p.Hints,
+				ExpectedKind:   m.Kind,
+				EvidenceRefs:   []string{"memory:" + m.ID + "@r" + strconv.Itoa(m.Revision)},
+			}); err != nil {
+				return memory.Entry{}, err
+			}
+		}
+	}
+	return entry, nil
 }
 
 // Revision data stays immutable. Only the approved projection replaces the

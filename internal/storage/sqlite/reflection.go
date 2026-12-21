@@ -245,24 +245,14 @@ func (t *Tx) ReflectionSourceActive(payload memory.ReflectionPayload) (bool, err
 		if err != nil {
 			return false, err
 		}
-		digest, _, _, err := t.MessageDigest(payload.MessageID)
-		if err != nil {
-			if errors.Is(err, ErrNotFound) {
+		if payload.ThreadID != "" {
+			forgotten, err := t.ForgottenMemorySource(payload.ThreadID, payload.MessageID)
+			if err != nil {
+				return false, err
+			}
+			if forgotten {
 				return false, nil
 			}
-			return false, err
-		}
-		mac, err := t.MemorySourceMAC(id.ContentDigestJSON([]any{payload.MessageID, digest}))
-		if err != nil {
-			return false, err
-		}
-		var forgotten int
-		err = t.tx.QueryRowContext(t.ctx, `SELECT 1 FROM forgotten_memory_sources WHERE source_mac=?`, mac).Scan(&forgotten)
-		if err == nil {
-			return false, nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return false, err
 		}
 	}
 	return true, nil

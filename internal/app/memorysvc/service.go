@@ -9,10 +9,25 @@ import (
 )
 
 type Service struct {
-	db *sqlite.Store
+	db     *sqlite.Store
+	worker *ReflectionWorker
 }
 
-func New(db *sqlite.Store) *Service { return &Service{db: db} }
+func New(db *sqlite.Store) *Service {
+	s := &Service{db: db}
+	s.worker = NewReflectionWorker(db, nil)
+	return s
+}
+
+// Reflection returns the workspace reflection worker attached to this service.
+func (s *Service) Reflection() *ReflectionWorker { return s.worker }
+
+// NotifyReflection wakes the async reflection worker without blocking callers.
+func (s *Service) NotifyReflection() {
+	if s != nil && s.worker != nil {
+		s.worker.Notify()
+	}
+}
 
 // NormalizeQuery preserves punctuation in identifiers while folding width and case.
 func NormalizeQuery(q string) string {

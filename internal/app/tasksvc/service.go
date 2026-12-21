@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	dommem "github.com/AcSunday/cocogem/internal/domain/memory"
 	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
@@ -825,6 +827,35 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 		if task.Status == "completed" && task.ParentID != "" {
 			if _, err := s.onChildTaskSettledInTx(tx, task.ID, "completed:"+record.ID); err != nil {
 				return err
+			}
+		}
+		if in.EvidenceProducer == "human_confirmed" && !record.Accepted(task, view.Revision) {
+			hasFailed := false
+			var failedNotes []string
+			for _, res := range in.Results {
+				if res.Result == "failed" {
+					hasFailed = true
+					for _, note := range res.Limitations {
+						if trimmed := strings.TrimSpace(note); trimmed != "" {
+							failedNotes = append(failedNotes, trimmed)
+						}
+					}
+				}
+			}
+			if hasFailed {
+				if enabled, err := tx.WorkspaceReflectionEnabled(task.WorkspaceID); err == nil && enabled {
+					dedupe := "user_correction:task:" + task.ID + ":" + strconv.Itoa(view.Task.CurrentRevision)
+					_, _, _ = tx.EnqueueReflectionJob(task.WorkspaceID, dommem.TriggerUserCorrection, dedupe, dommem.ReflectionPayload{
+						WorkspaceID:    task.WorkspaceID,
+						ThreadID:       task.ThreadID,
+						TaskID:         task.ID,
+						TaskRevision:   view.Task.CurrentRevision,
+						Summary:        "任务验收未通过：" + task.Title,
+						CorrectionNote: strings.Join(failedNotes, "; "),
+						EvidenceRefs:   []string{"task:" + task.ID + "@r" + strconv.Itoa(view.Task.CurrentRevision)},
+						ExpectedKind:   "preference",
+					})
+				}
 			}
 		}
 		return nil
