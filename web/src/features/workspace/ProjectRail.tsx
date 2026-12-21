@@ -7,7 +7,7 @@ import { Icon, type IconName } from "../../components/ui/Icon";
 
 const cx = scoped(base, layout);
 
-export type ProjectView = "home" | "tasks" | "usage" | "studio";
+export type ProjectView = "home" | "tasks" | "usage" | "learning" | "studio";
 
 export function ProjectRail({
   active,
@@ -18,6 +18,7 @@ export function ProjectRail({
   onHome,
   onTasks,
   onUsage,
+  onLearning,
   onStudio,
   onSettings,
 }: {
@@ -29,6 +30,7 @@ export function ProjectRail({
   onHome: () => void;
   onTasks: () => void;
   onUsage: () => void;
+  onLearning?: () => void;
   onStudio: () => void;
   onSettings: () => void;
 }) {
@@ -68,6 +70,17 @@ export function ProjectRail({
       short: t("用量", "Usage"),
       onClick: onUsage,
     },
+    ...(variant === "sidebar" && onLearning
+      ? [
+          {
+            view: "learning" as ProjectView,
+            icon: "layers" as IconName,
+            label: t("学习与回归", "Learning"),
+            short: t("学习", "Learning"),
+            onClick: onLearning,
+          },
+        ]
+      : []),
     {
       view: "studio",
       icon: "studio",

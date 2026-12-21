@@ -42,13 +42,21 @@ it("updates workspace learning settings via PATCH with CSRF header", async () =>
   const fetcher = vi.fn(async () => Response.json({ memory_enabled: true }));
   vi.stubGlobal("fetch", fetcher);
   setCSRF("csrf");
-  await updateWorkspaceLearningSettings("abc/def", { memory_enabled: true });
+  await updateWorkspaceLearningSettings("abc/def", {
+    memory_enabled: true,
+    reflection_enabled: false,
+    reflection_daily_budget: 6,
+  });
   expect(fetcher).toHaveBeenCalledWith(
     "/api/v1/workspaces/abc%2Fdef/learning-settings",
     expect.objectContaining({
       method: "PATCH",
       headers: expect.objectContaining({ "X-CSRF-Token": "csrf" }),
-      body: JSON.stringify({ memory_enabled: true }),
+      body: JSON.stringify({
+        memory_enabled: true,
+        reflection_enabled: false,
+        reflection_daily_budget: 6,
+      }),
     }),
   );
 });

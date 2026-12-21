@@ -20,6 +20,14 @@ export type MemoryProject = {
   members: Pick<Agent, "id" | "display_name">[];
   memoryEnabled: boolean;
   setMemoryEnabled: (enabled: boolean) => Promise<void>;
+  reflectionEnabled?: boolean;
+  reflectionDailyBudget?: number;
+  setLearningSettings?: (next: {
+    memory_enabled: boolean;
+    reflection_enabled: boolean;
+    reflection_daily_budget: number;
+  }) => Promise<void>;
+  onOpenLearning?: () => void;
 };
 export const MemoryContext = createContext<MemoryProject | undefined>(
   undefined,

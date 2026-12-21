@@ -148,6 +148,70 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/eval/batches/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["getEvalBatch"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/eval/batches/{id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["cancelEvalBatch"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/eval/compare": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["compareEvalBatches"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/eval/suites/{id}/cases": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["addEvalCase"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/me/memories": {
     parameters: {
       query?: never;
@@ -980,6 +1044,38 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{id}/eval/batches": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listEvalBatches"];
+    put?: never;
+    post: operations["startEvalBatch"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{id}/eval/suites": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listEvalSuites"];
+    put?: never;
+    post: operations["createEvalSuite"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{id}/learning-settings": {
     parameters: {
       query?: never;
@@ -1038,6 +1134,22 @@ export interface paths {
     get: operations["projectOverview"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{id}/reflections": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listWorkspaceReflections"];
+    put?: never;
+    post: operations["enqueueWorkspaceReflection"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1768,6 +1880,135 @@ export interface components {
         request_id: string;
       };
     };
+    EvalAddCaseInput: {
+      files?: {
+        [key: string]: string;
+      } | null;
+      fixture_paths?: string[] | null;
+      goal: string;
+      grader: components["schemas"]["EvalGraderSpec"];
+      origin_task_id?: string;
+      title: string;
+    };
+    EvalAssignment: {
+      attempts: number;
+      case_id: string;
+      case_title: string;
+      checks?: components["schemas"]["EvalCheck"][];
+      delivery_digest?: string;
+      grading_ms: number;
+      input_tokens: number;
+      output_preview?: string;
+      output_tokens: number;
+      reason?: string;
+      rework_count: number;
+      run_id?: string;
+      status: string;
+      task_id?: string;
+      total_tokens: number;
+      wall_ms: number;
+    };
+    EvalBatch: {
+      assignments: components["schemas"]["EvalAssignment"][];
+      compare_to?: string;
+      created_at: string;
+      error?: string;
+      executor: string;
+      failed: number;
+      finished_at?: string;
+      generation: number;
+      id: string;
+      label?: string;
+      model: string;
+      passed: number;
+      profile_id: string;
+      state: string;
+      suite_digest: string;
+      suite_id: string;
+      total: number;
+      total_rework: number;
+      total_tokens: number;
+      total_wall_ms: number;
+      updated_at: string;
+      workspace_id: string;
+    };
+    EvalBatchComparison: {
+      baseline_id: string;
+      candidate_id: string;
+      delta_failed: number;
+      delta_passed: number;
+      delta_rework: number;
+      delta_tokens: number;
+      delta_wall_ms: number;
+      improvements: number;
+      per_case: components["schemas"]["EvalCaseComparison"][];
+      regressions: number;
+      suite_digest: string;
+      suite_id: string;
+      workspace_id: string;
+    };
+    EvalBatchList: {
+      items: components["schemas"]["EvalBatch"][];
+    };
+    EvalCase: {
+      files?: {
+        [key: string]: string;
+      } | null;
+      goal: string;
+      grader: components["schemas"]["EvalGraderSpec"];
+      id: string;
+      origin_run_id?: string;
+      origin_task_id?: string;
+      title: string;
+    };
+    EvalCaseComparison: {
+      baseline_status: string;
+      candidate_status: string;
+      case_id: string;
+      case_title: string;
+      delta_rework: number;
+      delta_tokens: number;
+      delta_wall_ms: number;
+      verdict: string;
+    };
+    EvalCheck: {
+      evidence_digest?: string;
+      id: string;
+      reason?: string;
+      state: string;
+    };
+    EvalCreateSuiteInput: {
+      name: string;
+    };
+    EvalGraderSpec: {
+      deliverable_path?: string;
+      forbidden_substrings?: string[] | null;
+      kind: string;
+      required_substrings?: string[] | null;
+      target_path?: string;
+      test_pattern?: string;
+    };
+    EvalStartBatchInput: {
+      compare_to?: string;
+      label?: string;
+      profile_id?: string;
+      request_id: string;
+      suite_id: string;
+    };
+    EvalSuite: {
+      cases: components["schemas"]["EvalCase"][];
+      created_at: string;
+      digest: string;
+      id: string;
+      name: string;
+      source_dir?: string;
+      updated_at: string;
+      version: number;
+      workspace_id: string;
+    };
+    EvalSuiteList: {
+      items: components["schemas"]["EvalSuite"][];
+    };
     /** @description Persisted per-run event. seq is strictly increasing; clients deduplicate (run_id,seq). */
     Event: {
       agent_id?: string;
@@ -1856,6 +2097,18 @@ export interface components {
       project?: boolean;
       version: string;
     };
+    ManualReflectionInput: {
+      correction_note?: string;
+      evidence_refs?: string[] | null;
+      expected_kind?: string;
+      hints?: string[] | null;
+      message_id?: string;
+      request_id: string;
+      summary: string;
+      task_id?: string;
+      thread_id?: string;
+      trigger_type: string;
+    };
     MemoryCorrection: {
       applies_when?: string;
       body: string;
@@ -1911,6 +2164,8 @@ export interface components {
     };
     MemoryLearningSettings: {
       memory_enabled: boolean;
+      reflection_daily_budget: number;
+      reflection_enabled: boolean;
     };
     MemoryPage: {
       affected_runs: number;
@@ -2354,6 +2609,43 @@ export interface components {
         | null;
       subject_digest: string;
       unresolved: string[] | null;
+    };
+    ReflectionEnqueueReply: {
+      inserted: boolean;
+      job: components["schemas"]["ReflectionJob"];
+    };
+    ReflectionJob: {
+      attempts: number;
+      created_at: string;
+      dedupe_key: string;
+      finished_at?: string;
+      id: string;
+      last_error?: string;
+      memory_id?: string;
+      payload: components["schemas"]["ReflectionPayload"];
+      status: string;
+      trigger_type: string;
+      updated_at: string;
+      workspace_id: string;
+    };
+    ReflectionJobList: {
+      items: components["schemas"]["ReflectionJob"][];
+    };
+    ReflectionPayload: {
+      correction_note?: string;
+      evidence_refs?: string[] | null;
+      expected_kind?: string;
+      failure_kind?: string;
+      hints?: string[] | null;
+      memory_id?: string;
+      message_id?: string;
+      root_task_ids?: string[] | null;
+      run_id?: string;
+      summary: string;
+      task_id?: string;
+      task_revision?: number;
+      thread_id?: string;
+      workspace_id: string;
     };
     RetryInput: {
       step_id: string;
@@ -5707,6 +5999,139 @@ export interface operations {
       };
     };
   };
+  getEvalBatch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalBatch"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  cancelEvalBatch: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalBatch"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  compareEvalBatches: {
+    parameters: {
+      query: {
+        baseline: string;
+        candidate: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalBatchComparison"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  addEvalCase: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EvalAddCaseInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalSuite"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
   listPersonalMemories: {
     parameters: {
       query?: {
@@ -7730,6 +8155,142 @@ export interface operations {
       };
     };
   };
+  listEvalBatches: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalBatchList"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  startEvalBatch: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EvalStartBatchInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalBatch"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  listEvalSuites: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalSuiteList"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  createEvalSuite: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EvalCreateSuiteInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalSuite"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
   getWorkspaceLearningSettings: {
     parameters: {
       query?: never;
@@ -8004,6 +8565,76 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Overview"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  listWorkspaceReflections: {
+    parameters: {
+      query?: {
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReflectionJobList"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  enqueueWorkspaceReflection: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ManualReflectionInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReflectionEnqueueReply"];
         };
       };
       /** @description Structured error */

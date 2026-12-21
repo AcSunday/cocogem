@@ -35,12 +35,39 @@ export function Learning() {
       </p>
     );
   }
+  const reflectionEnabled = !!project.reflectionEnabled;
+  const budget = project.reflectionDailyBudget ?? 6;
   async function toggle(next: boolean) {
     if (!project || busy) return;
     setBusy(true);
     setError("");
     try {
-      await project.setMemoryEnabled(next);
+      if (project.setLearningSettings) {
+        await project.setLearningSettings({
+          memory_enabled: next,
+          reflection_enabled: reflectionEnabled,
+          reflection_daily_budget: budget,
+        });
+      } else {
+        await project.setMemoryEnabled(next);
+      }
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function updateReflection(enabled: boolean, dailyBudget: number) {
+    if (!project || !project.setLearningSettings || busy) return;
+    const clamped = Math.max(0, Math.min(100, Number.isFinite(dailyBudget) ? Math.floor(dailyBudget) : 6));
+    setBusy(true);
+    setError("");
+    try {
+      await project.setLearningSettings({
+        memory_enabled: project.memoryEnabled,
+        reflection_enabled: enabled,
+        reflection_daily_budget: clamped,
+      });
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -79,6 +106,48 @@ export function Learning() {
             "When disabled, automatic recall and memory tools stay off. Existing entries remain manageable here.",
           )}
         </p>
+        {project.setLearningSettings && (
+          <div className={styles.toggleRow}>
+            <label className={styles.switchLabel}>
+              <input
+                type="checkbox"
+                role="switch"
+                aria-checked={reflectionEnabled}
+                checked={reflectionEnabled}
+                disabled={busy}
+                onChange={(event) =>
+                  void updateReflection(event.target.checked, budget)
+                }
+              />
+              <strong>{t("启用异步反思抽取", "Enable async reflection")}</strong>
+            </label>
+            <label className={styles.row}>
+              <span>{t("每日上限", "Daily cap")}</span>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                aria-label={t("每日反思上限", "Daily reflection cap")}
+                value={budget}
+                disabled={busy}
+                style={{ width: 72 }}
+                onChange={(event) =>
+                  void updateReflection(
+                    reflectionEnabled,
+                    Number(event.target.value),
+                  )
+                }
+              />
+            </label>
+          </div>
+        )}
+        {project.onOpenLearning && (
+          <div className={styles.row}>
+            <button type="button" onClick={project.onOpenLearning}>
+              {t("打开学习与回归", "Open Learning & Regressions")}
+            </button>
+          </div>
+        )}
         {error && <p role="alert">{error}</p>}
       </section>
       <MemoryList key={project.workspace.id} />

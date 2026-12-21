@@ -57,6 +57,7 @@ import {
   updateWorkspaceLearningSettings,
 } from "../api/memories";
 import { MemoryContext } from "../features/memory/MemoryContext";
+import { LearningPage } from "../features/learning/LearningPage";
 import type { Appearance } from "../components/ui/AppearanceSelect";
 import { BrandLogo } from "../components/ui/BrandLogo";
 import {
@@ -147,9 +148,11 @@ const pathSelection = () => {
       ? "tasks"
       : viewParam === "usage"
         ? "usage"
-        : viewParam === "studio"
-          ? "studio"
-          : "home";
+        : viewParam === "learning"
+          ? "learning"
+          : viewParam === "studio"
+            ? "studio"
+            : "home";
   return {
     workspace: match?.[1] ?? "",
     thread: match?.[2] === "t" ? (match?.[3] ?? "") : "",
@@ -408,9 +411,17 @@ function WorkspaceApp({
     new Map<string, { message: string; key: string; threadID?: string }>(),
   );
   const workspace = workspaces.find((item) => item.id === workspaceID);
-  const [memoryEnabledByWorkspace, setMemoryEnabledByWorkspace] = useState<
-    Record<string, boolean>
-  >({});
+  const [learningSettingsByWorkspace, setLearningSettingsByWorkspace] =
+    useState<
+      Record<
+        string,
+        {
+          memory_enabled: boolean;
+          reflection_enabled: boolean;
+          reflection_daily_budget: number;
+        }
+      >
+    >({});
   useEffect(() => {
     const id = workspace?.id;
     if (!id) return;
@@ -418,38 +429,78 @@ function WorkspaceApp({
     getWorkspaceLearningSettings(id)
       .then((result) => {
         if (!live) return;
-        setMemoryEnabledByWorkspace((current) => ({
+        setLearningSettingsByWorkspace((current) => ({
           ...current,
-          [id]: !!result.memory_enabled,
+          [id]: {
+            memory_enabled: !!result.memory_enabled,
+            reflection_enabled: !!result.reflection_enabled,
+            reflection_daily_budget: result.reflection_daily_budget ?? 6,
+          },
         }));
       })
       .catch(() => {
         if (!live) return;
-        setMemoryEnabledByWorkspace((current) =>
-          id in current ? current : { ...current, [id]: false },
+        setLearningSettingsByWorkspace((current) =>
+          id in current
+            ? current
+            : {
+                ...current,
+                [id]: {
+                  memory_enabled: false,
+                  reflection_enabled: false,
+                  reflection_daily_budget: 6,
+                },
+              },
         );
       });
     return () => {
       live = false;
     };
   }, [workspace?.id]);
-  const memoryEnabled = workspace
-    ? !!memoryEnabledByWorkspace[workspace.id]
-    : false;
-  const setMemoryEnabled = useCallback(
-    async (enabled: boolean) => {
+  const activeLearningSettings = workspace
+    ? (learningSettingsByWorkspace[workspace.id] ?? {
+        memory_enabled: false,
+        reflection_enabled: false,
+        reflection_daily_budget: 6,
+      })
+    : {
+        memory_enabled: false,
+        reflection_enabled: false,
+        reflection_daily_budget: 6,
+      };
+  const memoryEnabled = activeLearningSettings.memory_enabled;
+  const setLearningSettings = useCallback(
+    async (next: {
+      memory_enabled: boolean;
+      reflection_enabled: boolean;
+      reflection_daily_budget: number;
+    }) => {
       const id = workspace?.id;
       if (!id) return;
-      const result = await updateWorkspaceLearningSettings(id, {
-        memory_enabled: enabled,
-      });
-      setMemoryEnabledByWorkspace((current) => ({
+      const result = await updateWorkspaceLearningSettings(id, next);
+      setLearningSettingsByWorkspace((current) => ({
         ...current,
-        [id]: !!result.memory_enabled,
+        [id]: {
+          memory_enabled: !!result.memory_enabled,
+          reflection_enabled: !!result.reflection_enabled,
+          reflection_daily_budget: result.reflection_daily_budget ?? 6,
+        },
       }));
     },
     [workspace?.id],
   );
+  const setMemoryEnabled = useCallback(
+    async (enabled: boolean) => {
+      await setLearningSettings({
+        ...activeLearningSettings,
+        memory_enabled: enabled,
+      });
+    },
+    [activeLearningSettings, setLearningSettings],
+  );
+  const navigateRef = useRef<
+    (ws: string, th?: string, push?: boolean, task?: string, view?: ProjectView) => void
+  >(() => {});
   const memoryProject = useMemo(
     () =>
       workspace
@@ -465,9 +516,25 @@ function WorkspaceApp({
             ),
             memoryEnabled,
             setMemoryEnabled,
+            reflectionEnabled: activeLearningSettings.reflection_enabled,
+            reflectionDailyBudget:
+              activeLearningSettings.reflection_daily_budget,
+            setLearningSettings,
+            onOpenLearning: () => {
+              setModal(null);
+              navigateRef.current(workspace.id, "", true, "", "learning");
+            },
           }
         : undefined,
-    [workspace, workspaces, agents, memoryEnabled, setMemoryEnabled],
+    [
+      workspace,
+      workspaces,
+      agents,
+      memoryEnabled,
+      setMemoryEnabled,
+      activeLearningSettings,
+      setLearningSettings,
+    ],
   );
   const runs = view?.runs ?? [];
   const currentRun = runs.at(-1);
@@ -686,6 +753,7 @@ function WorkspaceApp({
           !th &&
           (nextView === "tasks" ||
             nextView === "usage" ||
+            nextView === "learning" ||
             nextView === "studio")
             ? `?view=${nextView}`
             : "";
@@ -700,6 +768,7 @@ function WorkspaceApp({
     },
     [],
   );
+  navigateRef.current = navigate;
   const loadSpaces = useCallback(async () => {
     const result = await listWorkspaces();
     setWorkspaces(result.items ?? []);
@@ -1490,6 +1559,7 @@ function WorkspaceApp({
       onHome={() => navigate(workspaceID, "", true, "", "home")}
       onTasks={() => navigate(workspaceID, "", true, "", "tasks")}
       onUsage={() => navigate(workspaceID, "", true, "", "usage")}
+      onLearning={() => navigate(workspaceID, "", true, "", "learning")}
       onStudio={() => navigate(workspaceID, "", true, "", "studio")}
       onSettings={() => setModal({ kind: "settings" })}
     />
@@ -1667,6 +1737,14 @@ function WorkspaceApp({
                       globalAgents={globalAgents}
                       onOpenThread={(ws, id) => navigate(ws, id)}
                       onOpenTask={(ws, id) => navigate(ws, "", true, id)}
+                    />
+                  ) : projectView === "learning" ? (
+                    <LearningPage
+                      workspaceID={workspaceID}
+                      members={available}
+                      onOpenSettings={() =>
+                        setModal({ kind: "settings", tab: "learning" })
+                      }
                     />
                   ) : projectView === "studio" ? (
                     <StudioPage
