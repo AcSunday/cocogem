@@ -244,6 +244,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/runs/{id}/learning": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["runTrajectory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/runs/{id}/messages/{messageID}/content": {
     parameters: {
       query?: never;
@@ -1207,7 +1223,9 @@ export interface components {
       input_tokens?: number;
       last_progress_at?: string;
       liveness_warning?: {
+        active_tool?: string;
         last_event_type: string;
+        last_progress_at?: string;
         observed_at: string;
         process_alive: boolean;
         silence_seconds: number;
@@ -1238,6 +1256,56 @@ export interface components {
       step_id: string;
       usage_completeness?: string;
       usage_known?: boolean;
+    };
+    AttemptInput: {
+      attempt_id: string;
+      build_ref: string;
+      completeness: string;
+      created_at: string;
+      dispatches?:
+        | {
+            budget: {
+              auto_continuations: number;
+              fix_rounds: number;
+              max_handoffs: number;
+              no_progress_failures: number;
+              parallel_branches: number;
+              policy_version?: number;
+              rework_rounds: number;
+              writer_branches: number;
+            };
+            cache_creation_tokens?: number;
+            cache_read_tokens?: number;
+            cost_completeness?: string;
+            failure_kind?: string;
+            finished_at?: string;
+            input_tokens?: number;
+            native_tools?: string[] | null;
+            observed_at: string;
+            output_tokens?: number;
+            policy_digest: string;
+            reported_cost_usd?: number;
+            request_digest: string;
+            required_tools?: string[] | null;
+            result?: string;
+            session_mode: string;
+            state: string;
+            system_digest: string;
+            tools: string[] | null;
+            usage_completeness?: string;
+          }[]
+        | null;
+      evaluation_generation?: number;
+      member_id: string;
+      memory_set_digest: string;
+      plan_digest?: string;
+      policy_digest: string;
+      role: string;
+      skill_snapshot?: string;
+      task_id?: string;
+      task_revision?: number;
+      template_ref: string;
+      version: number;
     };
     AuthStatus: {
       initialized: boolean;
@@ -1563,6 +1631,37 @@ export interface components {
       path: string;
       truncated: boolean;
     };
+    DispatchReceipt: {
+      budget: {
+        auto_continuations: number;
+        fix_rounds: number;
+        max_handoffs: number;
+        no_progress_failures: number;
+        parallel_branches: number;
+        policy_version?: number;
+        rework_rounds: number;
+        writer_branches: number;
+      };
+      cache_creation_tokens?: number;
+      cache_read_tokens?: number;
+      cost_completeness?: string;
+      failure_kind?: string;
+      finished_at?: string;
+      input_tokens?: number;
+      native_tools?: string[] | null;
+      observed_at: string;
+      output_tokens?: number;
+      policy_digest: string;
+      reported_cost_usd?: number;
+      request_digest: string;
+      required_tools?: string[] | null;
+      result?: string;
+      session_mode: string;
+      state: string;
+      system_digest: string;
+      tools: string[] | null;
+      usage_completeness?: string;
+    };
     EmptyInput: Record<string, never>;
     Error: {
       error: {
@@ -1595,6 +1694,16 @@ export interface components {
         type: string;
       }[];
       next_cursor: string;
+    };
+    EvidenceRef: {
+      call_id?: string;
+      created_at: string;
+      digest?: string;
+      id: string;
+      kind: string;
+      revision?: number;
+      visibility_ref: string;
+      workspace_id: string;
     };
     ExecutorInfo: {
       adapter: string;
@@ -1685,6 +1794,31 @@ export interface components {
     ModelOptions: {
       resolved_model: string;
       thinking_levels: string[];
+    };
+    Outcome: {
+      attempt_id?: string;
+      author_id?: string;
+      evidence?: {
+        call_id?: string;
+        created_at: string;
+        digest?: string;
+        id: string;
+        kind: string;
+        revision?: number;
+        visibility_ref: string;
+        workspace_id: string;
+      } | null;
+      independence?: string;
+      judge_id?: string;
+      kind: string;
+      link: string;
+      reason?: string;
+      reported_verdict?: string;
+      requirement?: string;
+      state: string;
+      step_id?: string;
+      subject_digest?: string;
+      subject_refs?: string[] | null;
     };
     Overview: {
       needs_attention:
@@ -2077,6 +2211,7 @@ export interface components {
       effective_execution_mode?: string;
       enforced_capabilities?: string[] | null;
       error: string;
+      evaluation_generation?: number;
       execution_policy?: {
         first_response_ns: number;
         run_timeout_ns: number;
@@ -2275,7 +2410,9 @@ export interface components {
             input_tokens?: number;
             last_progress_at?: string;
             liveness_warning?: {
+              active_tool?: string;
               last_event_type: string;
+              last_progress_at?: string;
               observed_at: string;
               process_alive: boolean;
               silence_seconds: number;
@@ -2360,6 +2497,7 @@ export interface components {
         effective_execution_mode?: string;
         enforced_capabilities?: string[] | null;
         error: string;
+        evaluation_generation?: number;
         execution_policy?: {
           first_response_ns: number;
           run_timeout_ns: number;
@@ -3341,6 +3479,7 @@ export interface components {
             effective_execution_mode?: string;
             enforced_capabilities?: string[] | null;
             error: string;
+            evaluation_generation?: number;
             execution_policy?: {
               first_response_ns: number;
               run_timeout_ns: number;
@@ -4060,6 +4199,7 @@ export interface components {
         effective_execution_mode?: string;
         enforced_capabilities?: string[] | null;
         error: string;
+        evaluation_generation?: number;
         execution_policy?: {
           first_response_ns: number;
           run_timeout_ns: number;
@@ -4258,6 +4398,321 @@ export interface components {
       thread_id: string;
       tool_call_id: string;
       tool_name: string;
+      workspace_id: string;
+    };
+    TraceAttempt: {
+      adapter?: string;
+      attempt_id: string;
+      cache_creation_tokens?: number;
+      cache_read_tokens?: number;
+      cli_version?: string;
+      cost_completeness?: string;
+      cost_known: boolean;
+      executor?: string;
+      failure_kind?: string;
+      finished_at?: string;
+      input?: {
+        attempt_id: string;
+        build_ref: string;
+        completeness: string;
+        created_at: string;
+        dispatches?:
+          | {
+              budget: {
+                auto_continuations: number;
+                fix_rounds: number;
+                max_handoffs: number;
+                no_progress_failures: number;
+                parallel_branches: number;
+                policy_version?: number;
+                rework_rounds: number;
+                writer_branches: number;
+              };
+              cache_creation_tokens?: number;
+              cache_read_tokens?: number;
+              cost_completeness?: string;
+              failure_kind?: string;
+              finished_at?: string;
+              input_tokens?: number;
+              native_tools?: string[] | null;
+              observed_at: string;
+              output_tokens?: number;
+              policy_digest: string;
+              reported_cost_usd?: number;
+              request_digest: string;
+              required_tools?: string[] | null;
+              result?: string;
+              session_mode: string;
+              state: string;
+              system_digest: string;
+              tools: string[] | null;
+              usage_completeness?: string;
+            }[]
+          | null;
+        evaluation_generation?: number;
+        member_id: string;
+        memory_set_digest: string;
+        plan_digest?: string;
+        policy_digest: string;
+        role: string;
+        skill_snapshot?: string;
+        task_id?: string;
+        task_revision?: number;
+        template_ref: string;
+        version: number;
+      } | null;
+      input_tokens?: number;
+      model?: string;
+      number: number;
+      output_tokens?: number;
+      reason?: string;
+      reported_cost_usd?: number;
+      resolved_model?: string;
+      started_at?: string;
+      status: string;
+      usage_completeness?: string;
+      usage_known: boolean;
+    };
+    TraceStep: {
+      attempts:
+        | {
+            adapter?: string;
+            attempt_id: string;
+            cache_creation_tokens?: number;
+            cache_read_tokens?: number;
+            cli_version?: string;
+            cost_completeness?: string;
+            cost_known: boolean;
+            executor?: string;
+            failure_kind?: string;
+            finished_at?: string;
+            input?: {
+              attempt_id: string;
+              build_ref: string;
+              completeness: string;
+              created_at: string;
+              dispatches?:
+                | {
+                    budget: {
+                      auto_continuations: number;
+                      fix_rounds: number;
+                      max_handoffs: number;
+                      no_progress_failures: number;
+                      parallel_branches: number;
+                      policy_version?: number;
+                      rework_rounds: number;
+                      writer_branches: number;
+                    };
+                    cache_creation_tokens?: number;
+                    cache_read_tokens?: number;
+                    cost_completeness?: string;
+                    failure_kind?: string;
+                    finished_at?: string;
+                    input_tokens?: number;
+                    native_tools?: string[] | null;
+                    observed_at: string;
+                    output_tokens?: number;
+                    policy_digest: string;
+                    reported_cost_usd?: number;
+                    request_digest: string;
+                    required_tools?: string[] | null;
+                    result?: string;
+                    session_mode: string;
+                    state: string;
+                    system_digest: string;
+                    tools: string[] | null;
+                    usage_completeness?: string;
+                  }[]
+                | null;
+              evaluation_generation?: number;
+              member_id: string;
+              memory_set_digest: string;
+              plan_digest?: string;
+              policy_digest: string;
+              role: string;
+              skill_snapshot?: string;
+              task_id?: string;
+              task_revision?: number;
+              template_ref: string;
+              version: number;
+            } | null;
+            input_tokens?: number;
+            model?: string;
+            number: number;
+            output_tokens?: number;
+            reason?: string;
+            reported_cost_usd?: number;
+            resolved_model?: string;
+            started_at?: string;
+            status: string;
+            usage_completeness?: string;
+            usage_known: boolean;
+          }[]
+        | null;
+      depends_on?: string[] | null;
+      from_attempt_id?: string;
+      from_step_id?: string;
+      member_id: string;
+      member_name: string;
+      retry_of_step_id?: string;
+      role: string;
+      status: string;
+      step_id: string;
+    };
+    TraceUsage: {
+      attempt_ms?: number | null;
+      attempts: number;
+      cost_known: number;
+      cost_reported?: number;
+      dispatch_cost_known?: number;
+      dispatch_usage_known?: number;
+      dispatches?: number;
+      reported_cost_usd: number;
+      usage_known: number;
+      wall_ms?: number | null;
+    };
+    Trajectory: {
+      continued_from_run_id?: string;
+      evaluation_generation?: number;
+      goal?: string;
+      instruction_id?: string;
+      outcomes:
+        | {
+            attempt_id?: string;
+            author_id?: string;
+            evidence?: {
+              call_id?: string;
+              created_at: string;
+              digest?: string;
+              id: string;
+              kind: string;
+              revision?: number;
+              visibility_ref: string;
+              workspace_id: string;
+            } | null;
+            independence?: string;
+            judge_id?: string;
+            kind: string;
+            link: string;
+            reason?: string;
+            reported_verdict?: string;
+            requirement?: string;
+            state: string;
+            step_id?: string;
+            subject_digest?: string;
+            subject_refs?: string[] | null;
+          }[]
+        | null;
+      retry_of_step_id?: string;
+      run_id: string;
+      skill_snapshot?: string;
+      skill_versions?: {
+        [key: string]: string;
+      } | null;
+      status: string;
+      steps:
+        | {
+            attempts:
+              | {
+                  adapter?: string;
+                  attempt_id: string;
+                  cache_creation_tokens?: number;
+                  cache_read_tokens?: number;
+                  cli_version?: string;
+                  cost_completeness?: string;
+                  cost_known: boolean;
+                  executor?: string;
+                  failure_kind?: string;
+                  finished_at?: string;
+                  input?: {
+                    attempt_id: string;
+                    build_ref: string;
+                    completeness: string;
+                    created_at: string;
+                    dispatches?:
+                      | {
+                          budget: {
+                            auto_continuations: number;
+                            fix_rounds: number;
+                            max_handoffs: number;
+                            no_progress_failures: number;
+                            parallel_branches: number;
+                            policy_version?: number;
+                            rework_rounds: number;
+                            writer_branches: number;
+                          };
+                          cache_creation_tokens?: number;
+                          cache_read_tokens?: number;
+                          cost_completeness?: string;
+                          failure_kind?: string;
+                          finished_at?: string;
+                          input_tokens?: number;
+                          native_tools?: string[] | null;
+                          observed_at: string;
+                          output_tokens?: number;
+                          policy_digest: string;
+                          reported_cost_usd?: number;
+                          request_digest: string;
+                          required_tools?: string[] | null;
+                          result?: string;
+                          session_mode: string;
+                          state: string;
+                          system_digest: string;
+                          tools: string[] | null;
+                          usage_completeness?: string;
+                        }[]
+                      | null;
+                    evaluation_generation?: number;
+                    member_id: string;
+                    memory_set_digest: string;
+                    plan_digest?: string;
+                    policy_digest: string;
+                    role: string;
+                    skill_snapshot?: string;
+                    task_id?: string;
+                    task_revision?: number;
+                    template_ref: string;
+                    version: number;
+                  } | null;
+                  input_tokens?: number;
+                  model?: string;
+                  number: number;
+                  output_tokens?: number;
+                  reason?: string;
+                  reported_cost_usd?: number;
+                  resolved_model?: string;
+                  started_at?: string;
+                  status: string;
+                  usage_completeness?: string;
+                  usage_known: boolean;
+                }[]
+              | null;
+            depends_on?: string[] | null;
+            from_attempt_id?: string;
+            from_step_id?: string;
+            member_id: string;
+            member_name: string;
+            retry_of_step_id?: string;
+            role: string;
+            status: string;
+            step_id: string;
+          }[]
+        | null;
+      task_id?: string;
+      task_revision?: number;
+      thread_id: string;
+      usage: {
+        attempt_ms?: number | null;
+        attempts: number;
+        cost_known: number;
+        cost_reported?: number;
+        dispatch_cost_known?: number;
+        dispatch_usage_known?: number;
+        dispatches?: number;
+        reported_cost_usd: number;
+        usage_known: number;
+        wall_ms?: number | null;
+      };
       workspace_id: string;
     };
     TrashItem: {
@@ -5245,6 +5700,37 @@ export interface operations {
         };
         content: {
           "text/event-stream": components["schemas"]["Event"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  runTrajectory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Trajectory"];
         };
       };
       /** @description Structured error */
