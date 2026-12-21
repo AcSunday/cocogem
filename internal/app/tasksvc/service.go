@@ -845,12 +845,20 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 			if hasFailed {
 				if enabled, err := tx.WorkspaceReflectionEnabled(task.WorkspaceID); err == nil && enabled {
 					dedupe := Digest([]any{"user_correction", "task", task.ID, view.Task.CurrentRevision})
+					label := strings.TrimSpace(task.Title)
+					if label == "" {
+						label = strings.TrimSpace(view.Revision.Goal)
+					}
+					summary := "任务验收未通过"
+					if label != "" {
+						summary += "：" + label
+					}
 					_, _, _ = tx.EnqueueReflectionJob(task.WorkspaceID, dommem.TriggerUserCorrection, dedupe, dommem.ReflectionPayload{
 						WorkspaceID:    task.WorkspaceID,
 						ThreadID:       task.ThreadID,
 						TaskID:         task.ID,
 						TaskRevision:   view.Task.CurrentRevision,
-						Summary:        "任务验收未通过：" + task.Title,
+						Summary:        summary,
 						CorrectionNote: strings.Join(failedNotes, "; "),
 						EvidenceRefs:   []string{"task:" + task.ID + "@r" + strconv.Itoa(view.Task.CurrentRevision)},
 						ExpectedKind:   "preference",

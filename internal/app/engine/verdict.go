@@ -351,13 +351,17 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 			if enabled, err := tx.WorkspaceReflectionEnabled(run.WorkspaceID); err == nil && enabled {
 				if reworked, err := tx.TaskHasPriorChangesRequested(current.TaskID, current.TaskRevision); err == nil && reworked {
 					dedupe := domid.ContentDigestJSON([]any{"rework_to_pass", current.TaskID, current.TaskRevision})
+					summary := "返工后复核通过"
+					if trimmed := strings.TrimSpace(in.Summary); trimmed != "" {
+						summary += "：" + trimmed
+					}
 					_, inserted, err := tx.EnqueueReflectionJob(run.WorkspaceID, dommem.TriggerReworkToPass, dedupe, dommem.ReflectionPayload{
 						WorkspaceID:    run.WorkspaceID,
 						ThreadID:       run.ThreadID,
 						TaskID:         current.TaskID,
 						TaskRevision:   current.TaskRevision,
 						RunID:          run.ID,
-						Summary:        "返工后复核通过：" + in.Summary,
+						Summary:        summary,
 						CorrectionNote: strings.Join(in.NonBlockingNotes, "; "),
 						EvidenceRefs:   []string{"run:" + run.ID, "task:" + current.TaskID},
 						ExpectedKind:   "procedure",
