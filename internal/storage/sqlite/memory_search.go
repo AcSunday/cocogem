@@ -105,7 +105,7 @@ func (t *Tx) MemoryWindow(q *MemorySelection) (int64, int64, int, error) {
                 SELECT c.id FROM memories o INDEXED BY memory_status
                 JOIN memory_revisions v ON v.memory_id=o.id AND v.rev=o.latest_rev
                 JOIN memory_recipients x ON x.memory_id=o.id AND x.rev=o.latest_rev
-                JOIN memories c ON c.scope_key=o.scope_key AND c.topic_key=o.topic_key AND c.kind=o.kind
+                JOIN memories c ON (c.scope_key=o.scope_key OR o.hard=1 OR c.hard=1) AND c.topic_key=o.topic_key AND c.kind=o.kind
                 WHERE o.status IN ('proposed','deferred') AND o.condition_key=c.condition_key
                 AND o.claim_key<>c.claim_key AND (o.expires_ns=0 OR o.expires_ns>?)
                 AND v.evidence_grade IN ('observation','verified') AND v.author_ref='user'

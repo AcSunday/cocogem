@@ -958,6 +958,7 @@ function WorkspaceApp({
       const source = document.getElementById(target);
       if (source && element.contains(source)) {
         openedSource.current = target;
+        follows.current = false;
         source.scrollIntoView({ block: "center" });
         return;
       }

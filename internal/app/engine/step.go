@@ -54,6 +54,7 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 	rt := &stepRuntime{
 		stopForMemory:  stopStep,
 		memory:         prep.memory,
+		cleanStart:     prep.cleanStart,
 		ctx:            ctx,
 		stepCtx:        stepCtx,
 		engine:         e,

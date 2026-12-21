@@ -64,9 +64,11 @@ func (s *Service) RunCleanup(ctx context.Context) error {
 				continue
 			}
 		}
+		worked := false
 		if err == nil {
 			err = s.db.Write(ctx, func(tx *sqlite.Tx) error {
-				_, err := tx.ProcessMemoryCleanup()
+				var err error
+				worked, err = tx.ProcessMemoryCleanup()
 				return err
 			})
 		}
@@ -74,6 +76,13 @@ func (s *Service) RunCleanup(ctx context.Context) error {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
+			case <-time.After(time.Second):
+			}
+		} else if !worked {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-changed:
 			case <-time.After(time.Second):
 			}
 		}

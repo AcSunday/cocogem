@@ -148,8 +148,29 @@ func (t *Tx) eraseMemory(memoryID string, throughRev int) error {
 	if m.Revision > throughRev {
 		return id.ErrConflict
 	}
-	if m.SourceMessageID != "" {
-		key, err := t.sourceKey(m.SourceThreadID, m.SourceMessageID)
+	sourceRows, err := t.tx.QueryContext(t.ctx, `SELECT DISTINCT coalesce(json_extract(payload,'$.source_thread_id'),''), coalesce(json_extract(payload,'$.source_message_id'),'')
+		FROM memory_revisions WHERE memory_id=? AND coalesce(json_extract(payload,'$.source_message_id'),'')<>''`, memoryID)
+	if err != nil {
+		return err
+	}
+	type sourcePair struct{ threadID, messageID string }
+	var sources []sourcePair
+	for sourceRows.Next() {
+		var p sourcePair
+		if err := sourceRows.Scan(&p.threadID, &p.messageID); err != nil {
+			sourceRows.Close()
+			return err
+		}
+		sources = append(sources, p)
+	}
+	if err := sourceRows.Close(); err != nil {
+		return err
+	}
+	if err := sourceRows.Err(); err != nil {
+		return err
+	}
+	for _, s := range sources {
+		key, err := t.sourceKey(s.threadID, s.messageID)
 		if err != nil {
 			return err
 		}
@@ -211,8 +232,12 @@ func (t *Tx) ProcessMemoryCleanup() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := t.ClearMemoryDerivatives(memoryID, rev); err != nil {
+	stillActive, err := t.ClearMemoryDerivatives(memoryID, rev)
+	if err != nil {
 		return false, err
+	}
+	if stillActive {
+		return false, nil
 	}
 	return true, t.exec("DELETE FROM memory_cleanup WHERE memory_id=? AND through_rev=?", memoryID, rev)
 }

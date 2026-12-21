@@ -253,14 +253,15 @@ func excludeUnauthorized(tx *sqlite.Tx, sel *sqlite.MemorySelection) error {
 	}
 	valid := map[string]bool{}
 	for _, m := range refs {
-		authorized, ok := valid[m.SourceDigest]
+		cacheKey := m.SourceThreadID + "\x00" + m.SourceMessageID + "\x00" + m.SourceDigest
+		authorized, ok := valid[cacheKey]
 		if !ok {
 			err := validSource(tx, m)
 			if err != nil && !errors.Is(err, sqlite.ErrNotFound) {
 				return err
 			}
 			authorized = err == nil
-			valid[m.SourceDigest] = authorized
+			valid[cacheKey] = authorized
 		}
 		if !authorized {
 			sel.Excluded = append(sel.Excluded, m.ID)

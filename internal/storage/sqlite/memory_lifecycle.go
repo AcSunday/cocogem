@@ -64,12 +64,19 @@ func (t *Tx) checkMemoryBinding(next workspace.Workspace) error {
 // ClearMemoryDerivatives removes host continuation copies. Conversation
 // originals and accepted deliverables are retained as user records. Their
 // exposure links remain tombstones and prevent subsequent model replay.
-func (t *Tx) ClearMemoryDerivatives(mid string, throughRev int) error {
+// It returns true when affected attempts are still queued or running so callers
+// keep the cleanup job pending until settlement completes.
+func (t *Tx) ClearMemoryDerivatives(mid string, throughRev int) (bool, error) {
 	const affected = `SELECT a.id FROM attempts a JOIN memory_uses u ON u.attempt_id=a.id
  WHERE u.memory_id=? AND u.rev<=? AND u.event IN ('presented','selected','read','unknown')`
 	if err := t.SealSessionsForMemory(mid, throughRev); err != nil {
-		return err
+		return false, err
 	}
-	return t.exec(`UPDATE attempts SET body=json_remove(body,'$.draft_artifact','$.session_id')
- WHERE id IN (`+affected+`) AND status NOT IN ('queued','running')`, mid, throughRev)
+	if err := t.exec(`UPDATE attempts SET body=json_remove(body,'$.draft_artifact','$.session_id')
+ WHERE id IN (`+affected+`) AND status NOT IN ('queued','running')`, mid, throughRev); err != nil {
+		return false, err
+	}
+	var stillActive bool
+	err := t.tx.QueryRowContext(t.ctx, `SELECT EXISTS(SELECT 1 FROM attempts WHERE id IN (`+affected+`) AND status IN ('queued','running'))`, mid, throughRev).Scan(&stillActive)
+	return stillActive, err
 }

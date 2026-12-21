@@ -21,6 +21,7 @@ import (
 
 type stepPreparation struct {
 	memory         *memorysvc.Plan
+	cleanStart     bool
 	step           domexec.Step
 	agent          domws.Agent
 	allowed        []string
@@ -244,11 +245,6 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 				return err
 			}
 			e.prepareObservation(tx, run, step, attempt)
-		if memoryPlan != nil {
-			if err := memoryPlan.Record(tx); err != nil {
-				return err
-			}
-		}
 			if err := tx.SaveStep(step); err != nil {
 				return err
 			}
@@ -309,11 +305,6 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 				return err
 			}
 			e.prepareObservation(tx, run, step, attempt)
-		if memoryPlan != nil {
-			if err := memoryPlan.Record(tx); err != nil {
-				return err
-			}
-		}
 			if err := tx.SaveStep(step); err != nil {
 				return err
 			}
@@ -402,6 +393,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 	qaSnapshotContext := e.prepareReviewSnapshotContext(ctx, run, step)
 	return stepPreparation{
 		memory:            memoryPlan,
+		cleanStart:        cleanStart,
 		step:              step,
 		agent:             a,
 		allowed:           allowed,
