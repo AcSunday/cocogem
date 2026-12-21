@@ -39,6 +39,7 @@ import {
 } from "../../lib/presentation";
 import { audienceBadge } from "../../lib/visibility";
 import { Avatar } from "../../components/ui/Avatar";
+import { MemoryActions } from "../memory/MemoryActions";
 import { Icon } from "../../components/ui/Icon";
 import { MediaEvidenceStrip } from "../../components/ui/InlineMedia";
 import { Markdown, type MentionMember } from "../../components/ui/Markdown";
@@ -110,6 +111,7 @@ export function MessageCard({
   onOpenArtifact,
   final = false,
   activity,
+  memoryActions = false,
   retryLabel,
   retryDisabled = false,
   onRetry,
@@ -133,6 +135,7 @@ export function MessageCard({
   final?: boolean;
   /** This member step's tool activity, shown above its reply. */
   activity?: ReactNode;
+  memoryActions?: boolean;
   /** A precise member retry stays beside the reply it replaces. */
   retryLabel?: string;
   retryDisabled?: boolean;
@@ -254,6 +257,13 @@ export function MessageCard({
   const badge = audienceBadge(message, members);
   return (
     <article
+      id={"message-" + message.id}
+      data-source-message={
+        memoryActions &&
+        location.hash === "#message-" + encodeURIComponent(message.id)
+          ? "true"
+          : undefined
+      }
       className={cx(
         `message ${user ? "user-message" : "member-message"} ${final ? "final-message" : ""} ${badge ? `audience-card-${badge.kind}` : ""}`,
       )}
@@ -353,6 +363,9 @@ export function MessageCard({
               {t(`重试 ${retryTarget}`, `Retry ${retryTarget}`)}
             </button>
           </div>
+        )}
+        {memoryActions && (
+          <MemoryActions message={{ ...message, content: shown }} />
         )}
         {message.content_truncated && (
           <div className={cx("message-content-paging")}>

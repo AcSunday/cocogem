@@ -339,6 +339,7 @@ type Attempt struct {
 	RecoveredFrom       string                 `json:"recovered_from,omitempty"`
 	FailureKind         string                 `json:"failure_kind,omitempty"`
 	InputPlanDigest     string                 `json:"input_plan_digest,omitempty"`
+	MemorySetDigest     string                 `json:"memory_set_digest,omitempty"`
 	CheckpointStart     string                 `json:"checkpoint_start_digest,omitempty"`
 	CheckpointDigest    string                 `json:"checkpoint_digest,omitempty"`
 	DraftArtifact       *conversation.Artifact `json:"draft_artifact,omitempty"`

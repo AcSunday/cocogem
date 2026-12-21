@@ -805,6 +805,11 @@
   gap: 12px;
   padding: 16px 0;
 }
+.message[data-source-message="true"] {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 3px;
+  border-radius: var(--radius);
+}
 .message-content {
   flex: 1;
   min-width: 0;

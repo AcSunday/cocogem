@@ -35,12 +35,13 @@ var ErrNotFound = errors.New("store: not found")
 // reads (readerDB). Any read inside a Write/WriteTx closure executes on the
 // exact uncommitted write transaction, never across connections on readerDB.
 type Store struct {
-	writerDB *sql.DB
-	readerDB *sql.DB
-	writeMu  sync.Mutex
-	notifyMu sync.Mutex
-	changed  chan struct{}
-	queries  atomic.Int64
+	memoryDispatches map[string]*memoryDispatch
+	writerDB         *sql.DB
+	readerDB         *sql.DB
+	writeMu          sync.Mutex
+	notifyMu         sync.Mutex
+	changed          chan struct{}
+	queries          atomic.Int64
 }
 
 // QueryCount returns the total number of SQL queries executed through Store
@@ -49,9 +50,11 @@ func (s *Store) QueryCount() int64 { return s.queries.Load() }
 
 // Tx exposes operations bound to one SQLite transaction.
 type Tx struct {
-	ctx     context.Context
-	tx      *sql.Tx
-	queries *atomic.Int64
+	writer        *Store
+	memoryEffects []func()
+	ctx           context.Context
+	tx            *sql.Tx
+	queries       *atomic.Int64
 }
 
 // Open initializes a private SQLite database in WAL mode with separated
@@ -159,11 +162,15 @@ func (s *Store) Write(ctx context.Context, fn func(*Tx) error) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err = fn(&Tx{ctx: ctx, tx: tx, queries: &s.queries}); err != nil {
+	unit := &Tx{ctx: ctx, tx: tx, queries: &s.queries, writer: s}
+	if err = fn(unit); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
 		return err
+	}
+	for _, effect := range unit.memoryEffects {
+		effect()
 	}
 	s.notifyMu.Lock()
 	close(s.changed)
@@ -250,6 +257,9 @@ func (t *Tx) Workspace(id string) (workspace.Workspace, error) {
 
 // SaveWorkspace creates or replaces a workspace in the current transaction.
 func (t *Tx) SaveWorkspace(v workspace.Workspace) error {
+	if err := t.checkMemoryBinding(v); err != nil {
+		return err
+	}
 	return t.exec("INSERT INTO workspaces(id,name,revision,body) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,revision=excluded.revision,body=excluded.body", v.ID, v.Name, v.Revision, body(v))
 }
 
@@ -339,6 +349,11 @@ func (t *Tx) ExpiredThreads(now string) ([]conversation.Thread, error) {
 // SaveThread persists configuration and activity order, preserving or
 // generating an immutable ContinuityScopeID.
 func (t *Tx) SaveThread(v conversation.Thread) error {
+	if v.DeletedAt != "" {
+		if err := t.withdrawMemorySource(v.ID); err != nil {
+			return err
+		}
+	}
 	v.LastRunID, v.LastRunStatus, v.ActiveRunID, v.ActiveRunStatus = "", "", "", ""
 	v.PendingPermissions, v.OpenQuestions, v.TaskStatus, v.TaskWaitingReason = 0, 0, "", ""
 	if v.ContinuityScopeID == "" {
@@ -647,6 +662,9 @@ func (t *Tx) SaveArtifact(v conversation.Artifact) error {
 
 // DeleteThread removes a conversation and everything recorded under it, children first.
 func (t *Tx) DeleteThread(threadID string) error {
+	if err := t.withdrawMemorySource(threadID); err != nil {
+		return err
+	}
 	var active int
 	if err := t.tx.QueryRowContext(t.ctx, "SELECT COUNT(*) FROM tasks WHERE thread_id=? AND status='active'", threadID).Scan(&active); err != nil {
 		return err
@@ -708,6 +726,9 @@ func (t *Tx) DeleteThread(threadID string) error {
 
 // DeleteWorkspace removes its links and conversations, preserving global members.
 func (t *Tx) DeleteWorkspace(workspaceID string) error {
+	if err := t.invalidateMemories("revoke", `m.workspace_id=? OR m.id IN (SELECT memory_id FROM memory_recipients WHERE workspace_id=?)`, workspaceID, workspaceID); err != nil {
+		return err
+	}
 	threads, err := t.ThreadsAny(workspaceID)
 	if err != nil {
 		return err

@@ -20,6 +20,7 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/app/admission"
 	"github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/memorysvc"
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	"github.com/AcSunday/cocogem/internal/app/usagesvc"
@@ -329,12 +330,13 @@ func run() error {
 	}
 	permSvc := permissionsvc.NewWithDefaults(db, startupRuntime)
 	permSvc.Skills = skillRegistry
+	memSvc := memorysvc.New(db)
 	taskSvc := tasksvc.New(db, permSvc)
 	usageSvc := usagesvc.New(db)
 	admitSvc := admission.New(db, permSvc, taskSvc, skillRegistry)
 	toolRegistry := tool.Default()
 	eng := &engine.Engine{
-		Store: db, Executions: worktree.New(db, filepath.Join(dataDir, "executions"), ""),
+		Store: db, Memory: memSvc, Executions: worktree.New(db, filepath.Join(dataDir, "executions"), ""),
 		Skills: skillRegistry, Tools: toolRegistry, Permissions: permSvc, Tasks: taskSvc,
 		AllowedRoots: roots, AllowedModels: models, Runners: runners, Fallback: native, Adapters: native,
 		Limits: limits, History: historyLimits, MaxParallelRuns: startupRuntime.MaxParallelRuns,
@@ -360,9 +362,14 @@ func run() error {
 		return err
 	}
 	maintenanceDone := server.StartMaintenance(ctx)
-	// Cancel first, then wait for the scheduler and maintenance goroutine so
-	// the deferred db.Close below cannot race a cleanup write.
-	defer func() { stop(); eng.Wait(); maintenanceDone() }()
+	cleanupDone := make(chan struct{})
+	go func() {
+		defer close(cleanupDone)
+		_ = memSvc.RunCleanup(ctx)
+	}()
+	// Cancel first, then wait for the scheduler, maintenance and cleanup
+	// goroutines so the deferred db.Close below cannot race a write.
+	defer func() { stop(); eng.Wait(); maintenanceDone(); <-cleanupDone }()
 	httpServer := &http.Server{Addr: *listen, Handler: server.Handler(), BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	fmt.Printf("Cocogem: http://%s/\n", *listen)
 	fmt.Printf("Data: %s\n", dataDir)

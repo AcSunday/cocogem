@@ -51,11 +51,11 @@ func PageText(ref TextRef, text, cursor string, maxBytes int) (TextPage, error) 
 	if ref.ID == "" {
 		return TextPage{}, errors.New("text reference is required")
 	}
-	if ref.Kind != "source" && ref.Kind != "artifact" {
-		return TextPage{}, errors.New("text reference kind must be source or artifact")
+	if ref.Kind != "source" && ref.Kind != "artifact" && ref.Kind != "memory" {
+		return TextPage{}, errors.New("unsupported text reference kind")
 	}
-	if ref.Kind == "artifact" && ref.Version <= 0 {
-		return TextPage{}, errors.New("artifact version is required")
+	if ref.Kind != "source" && ref.Version <= 0 {
+		return TextPage{}, errors.New("text revision is required")
 	}
 	if !utf8.ValidString(text) {
 		return TextPage{}, errors.New("text must be valid UTF-8")

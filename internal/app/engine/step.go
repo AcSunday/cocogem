@@ -52,6 +52,9 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 	}
 	defer stopStep()
 	rt := &stepRuntime{
+		stopForMemory:  stopStep,
+		memory:         prep.memory,
+		cleanStart:     prep.cleanStart,
 		ctx:            ctx,
 		stepCtx:        stepCtx,
 		engine:         e,
@@ -66,6 +69,9 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 		sources:        slices.Clone(prep.sources),
 		nativeCaptured: map[string]bool{},
 		retiredSession: retiredSession,
+	}
+	if prep.memory != nil {
+		defer e.Store.EndMemoryDispatch(attempt.ID)
 	}
 	rt.writer = newMessageWriter(e.Store, stepCtx, 100*time.Millisecond, run.ID, step.ID, a.ID, attempt.ID, message, messageSeq, func(err error) {
 		rt.internalFailed.Store(true)

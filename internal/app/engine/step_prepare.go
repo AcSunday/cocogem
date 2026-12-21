@@ -5,6 +5,7 @@ import (
 	"errors"
 	cliadapter "github.com/AcSunday/cocogem/internal/adapter"
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"github.com/AcSunday/cocogem/internal/app/memorysvc"
 	appctx "github.com/AcSunday/cocogem/internal/context"
 	"log/slog"
 	"slices"
@@ -19,6 +20,8 @@ import (
 )
 
 type stepPreparation struct {
+	memory         *memorysvc.Plan
+	cleanStart     bool
 	step           domexec.Step
 	agent          domws.Agent
 	allowed        []string
@@ -107,6 +110,8 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 	var stepSources []domconv.Source
 	var handoff Handoff
 	var attempt domexec.Attempt
+	var memoryPlan *memorysvc.Plan
+	cleanStart := false
 	var scope *readScope
 	var stepDeadline time.Time
 	var previousDraft *domconv.Artifact
@@ -122,6 +127,16 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		}
 		if err := e.validateMember(tx, run, step.AgentID); err != nil {
 			return err
+		}
+		if err := e.Memory.CheckThread(tx, run.WorkspaceID, run.ThreadID, step.AgentID); err != nil {
+			if e.Memory == nil || !errors.Is(err, memorysvc.ErrRestrictedHistory) || !canRestartWithoutHistory(run, step) {
+				return err
+			}
+			stepHistory, stepAll, sourceSnapshot = nil, nil, nil
+			if err := tx.SealThreadSessions(run.ThreadID); err != nil {
+				return err
+			}
+			cleanStart = true
 		}
 		allowed, err = e.filterAuthorizedTools(tx, run, step.AgentID, allowed)
 		if err != nil {
@@ -256,9 +271,18 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		for _, message := range selected {
 			historyIDs = append(historyIDs, message.ID)
 		}
-		scope, err = buildReadScope(tx, run, step, historyIDs, stepSources)
-		if err != nil {
-			return err
+		if cleanStart {
+			if len(existing) != 0 {
+				return memorysvc.ErrRestrictedHistory
+			}
+			attempt.Recovery = memoryReset
+			scope = &readScope{MemberID: step.AgentID}
+			allowed = nil
+		} else {
+			scope, err = buildReadScope(tx, run, step, historyIDs, stepSources)
+			if err != nil {
+				return err
+			}
 		}
 		attempt.InputPlanDigest, err = inputPlanDigestWithView(skillView, tx, step, run, a.Model, connection, adapter, scope, allowed, stepSources)
 		if err != nil {
@@ -292,9 +316,19 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 			}
 			return tx.AppendEvent(run.ID, step.ID, a.ID, "step_finished", step)
 		}
+		memoryPlan, err = e.planMemory(tx, run, step, attempt, skillView)
+		if err != nil {
+			return err
+		}
+		if memoryPlan != nil {
+			memoryPlan.CleanStart = cleanStart
+			attempt.MemorySetDigest = memoryPlan.Digest()
+			attempt.InputPlanDigest = domid.ContentDigestJSON([]string{attempt.InputPlanDigest, attempt.MemorySetDigest})
+		}
 		session, err := prepareExecutionSession(tx, sessionInput{
 			run: run, step: step, member: a, adapter: adapter, connection: connection,
 			attempt: attempt, scope: scope, sources: stepSources, skills: e.SkillRegistry(), skillView: skillView,
+			memoryContinuityDigest: memoryPlan.ContinuityDigest(),
 		})
 		if err != nil {
 			return err
@@ -321,6 +355,11 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 			return err
 		}
 		e.prepareObservation(tx, run, step, attempt)
+		if memoryPlan != nil {
+			if err := memoryPlan.Record(tx); err != nil {
+				return err
+			}
+		}
 		if err := tx.AppendEvent(run.ID, step.ID, a.ID, "step_started", step); err != nil {
 			return err
 		}
@@ -353,6 +392,8 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 
 	qaSnapshotContext := e.prepareReviewSnapshotContext(ctx, run, step)
 	return stepPreparation{
+		memory:            memoryPlan,
+		cleanStart:        cleanStart,
 		step:              step,
 		agent:             a,
 		allowed:           allowed,

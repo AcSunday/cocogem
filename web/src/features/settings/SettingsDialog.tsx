@@ -1,4 +1,5 @@
 import {
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -20,6 +21,7 @@ import settings from "../../styles/settings.module.css";
 const cx = scoped(base, controls, layout, conversation, panels, settings);
 import { type Language, t, useLanguage } from "../../lib/i18n";
 import { MembersSettings } from "../members/MembersSettings";
+import { Learning } from "../memory/MemoryList";
 import { PermissionSettings } from "../permissions/PermissionSettings";
 import type {
   ExecutionMode,
@@ -41,6 +43,7 @@ export type SettingsTab =
   | "members"
   | "collaboration"
   | "skills"
+  | "learning"
   | "permission"
   | "service"
   | "trash";
@@ -100,6 +103,7 @@ export function SettingsDialog({
   if (settings && saveSettings) {
     tabs.push(["collaboration", t("协作", "Collaboration"), "layers"]);
     tabs.push(["skills", t("技能", "Skills"), "zap"]);
+    tabs.push(["learning", t("学习与进化", "Learning"), "usage"]);
   }
   if (appearance && onAppearance)
     tabs.push(["appearance", t("外观", "Appearance"), "appearance"]);
@@ -112,6 +116,15 @@ export function SettingsDialog({
   const [tab, setTab] = useState<SettingsTab>(resolvedInitialTab);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const bodyRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const reveal = () =>
+      tabRefs.current
+        .find((node) => node?.getAttribute("aria-selected") === "true")
+        ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    reveal();
+    window.addEventListener("resize", reveal);
+    return () => window.removeEventListener("resize", reveal);
+  }, [tab]);
   const selectTab = (next: SettingsTab) => {
     setTab(next);
     bodyRef.current?.scrollTo?.({ top: 0 });
@@ -237,6 +250,7 @@ export function SettingsDialog({
                   refresh={refreshSettings}
                 />
               )}
+              {tab === key && key === "learning" && <Learning />}
               {tab === key && key === "service" && (
                 <ServiceSettings
                   system={system}

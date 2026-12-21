@@ -58,6 +58,11 @@ func effectiveAgent(agent workspace.Agent, member workspace.WorkspaceMember) wor
 
 // SaveAgent saves a profile and, for old callers, creates its initial workspace link.
 func (t *Tx) SaveAgent(agent workspace.Agent) error {
+	if agent.Disabled {
+		if err := t.withdrawMemoryRecipient("", agent.ID); err != nil {
+			return err
+		}
+	}
 	workspaceID := agent.WorkspaceID
 	agent.WorkspaceID, agent.Membership = "", nil
 	members, err := t.Memberships(agent.ID)
@@ -115,6 +120,11 @@ func (t *Tx) validateMemberNames(workspaceID string, agent workspace.Agent) erro
 
 // SaveMember stores a workspace link.
 func (t *Tx) SaveMember(member workspace.WorkspaceMember) error {
+	if !member.Enabled {
+		if err := t.withdrawMemoryRecipient(member.WorkspaceID, member.AgentID); err != nil {
+			return err
+		}
+	}
 	if _, err := t.Workspace(member.WorkspaceID); err != nil {
 		return err
 	}
@@ -130,6 +140,9 @@ func (t *Tx) SaveMember(member workspace.WorkspaceMember) error {
 
 // DeleteMember revokes workspace access without deleting global or historical data.
 func (t *Tx) DeleteMember(workspaceID, agentID string) error {
+	if err := t.withdrawMemoryRecipient(workspaceID, agentID); err != nil {
+		return err
+	}
 	if _, err := t.Member(workspaceID, agentID); err != nil {
 		return err
 	}
@@ -138,6 +151,9 @@ func (t *Tx) DeleteMember(workspaceID, agentID string) error {
 
 // DeleteAgentProfile removes a reusable member and every workspace link.
 func (t *Tx) DeleteAgentProfile(agentID string) error {
+	if err := t.withdrawMemoryRecipient("", agentID); err != nil {
+		return err
+	}
 	if _, err := t.Agent(agentID); err != nil {
 		return err
 	}

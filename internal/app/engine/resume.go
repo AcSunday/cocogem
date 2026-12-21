@@ -202,6 +202,13 @@ func (e *Engine) Resume(ctx context.Context, id string) (domexec.Run, error) {
 		if err != nil {
 			return err
 		}
+		for _, step := range stored {
+			if step.Status != "succeeded" && step.Status != "skipped" {
+				if err := e.Memory.CheckThread(tx, current.WorkspaceID, current.ThreadID, step.AgentID); err != nil {
+					return err
+				}
+			}
+		}
 		storedAttempts, err := tx.Attempts(id)
 		if err != nil {
 			return err
