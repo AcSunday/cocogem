@@ -51,6 +51,9 @@ func (t *Tx) InsertTask(v task.Task) error {
 
 // SaveTask advances mutable projections with CAS on the task revision.
 func (t *Tx) SaveTask(v task.Task, expectedRevision int) error {
+	if v.ResourceWait != nil && (v.Status != "waiting" || v.WaitingReason != v.ResourceWait.Reason) {
+		v.ResourceWait = nil
+	}
 	if v.ContinuityScopeID == "" {
 		var existing string
 		if err := t.tx.QueryRowContext(t.ctx, "SELECT continuity_scope_id FROM tasks WHERE id=?", v.ID).Scan(&existing); err == nil && existing != "" {

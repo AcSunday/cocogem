@@ -2,9 +2,11 @@ package sqlite
 
 import (
 	"errors"
+	"slices"
 
 	"github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/domain/id"
+	"github.com/AcSunday/cocogem/internal/domain/task"
 )
 
 // ReserveTaskRun binds a queued Run to its current task and reserves one shared
@@ -98,6 +100,7 @@ func (t *Tx) TaskRunStarted(run *execution.Run) error {
 	tk.Status = "active"
 	tk.CurrentRunID = run.ID
 	tk.WaitingReason = ""
+	tk.ResourceWait = nil
 	tk.UpdatedAt = id.Now()
 	return t.SaveTask(tk, tk.CurrentRevision)
 }
@@ -141,7 +144,106 @@ func (t *Tx) TaskRunFinished(run execution.Run) error {
 	tk.CurrentRunID = ""
 	if tk.Status == "active" {
 		tk.Status = "ready"
+		if wait, err := t.pendingResourceWait(run); err != nil {
+			return err
+		} else if wait != nil {
+			tk.Status = "waiting"
+			tk.ResourceWait = wait
+			tk.WaitingReason = wait.Reason
+		}
 	}
 	tk.UpdatedAt = id.Now()
 	return t.SaveTask(tk, tk.CurrentRevision)
+}
+
+// RetryPeers follows only this task's explicit retries. Replacing the source
+// step in place keeps the original order without replaying completed siblings.
+func (t *Tx) RetryPeers(run execution.Run) ([]execution.Step, error) {
+	if run.TaskID == "" || run.RetryOfStepID == "" || run.Input.RetryOfRunID == "" {
+		return nil, nil
+	}
+	all, err := t.TaskRuns(run.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	parent := map[string]string{}
+	matching := map[string]bool{}
+	for _, r := range all {
+		parent[r.ID] = r.Input.RetryOfRunID
+		matching[r.ID] = r.WorkspaceID == run.WorkspaceID && r.ThreadID == run.ThreadID && r.TaskRevision == run.TaskRevision &&
+			r.BudgetAccountID == run.BudgetAccountID
+	}
+	root := run.ID
+	for depth := 0; ; depth++ {
+		prev, ok := parent[root]
+		if !ok || depth >= len(parent) {
+			return nil, id.ErrConflict
+		}
+		if prev == "" {
+			break
+		}
+		root = prev
+	}
+	peers, err := t.Steps(root)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(peers, func(s execution.Step) bool { return s.ResourceWait != nil }) {
+		return nil, nil
+	}
+	if !matching[root] {
+		return nil, id.ErrConflict
+	}
+	// A later failure may itself be retried. Follow the exact predecessor
+	// links, independent of completion order or timestamp ties.
+	retries, err := list[execution.Step](t, `SELECT s.body FROM steps s
+		JOIN runs r ON s.run_id=r.id WHERE r.task_id=? AND r.thread_id=?
+		AND json_extract(s.body,'$.retry_of_step_id') IS NOT NULL`, run.TaskID, run.ThreadID)
+	if err != nil {
+		return nil, err
+	}
+	next := make(map[string]execution.Step, len(retries))
+	for _, s := range retries {
+		if parent[s.RunID] != "" {
+			next[s.RetryOfStepID] = s
+		}
+	}
+	for i, s := range peers {
+		for depth := 0; ; depth++ {
+			child, ok := next[s.ID]
+			if !ok {
+				break
+			}
+			if !matching[child.RunID] || parent[child.RunID] != s.RunID || depth >= len(retries) {
+				return nil, id.ErrConflict
+			}
+			s = child
+		}
+		peers[i] = s
+	}
+	return peers, nil
+}
+
+func (t *Tx) pendingResourceWait(run execution.Run) (*task.ResourceWait, error) {
+	if run.Status == "failed" {
+		steps, err := t.Steps(run.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, step := range steps {
+			if step.Status == "failed" && step.ResourceWait != nil {
+				return step.ResourceWait, nil
+			}
+		}
+	}
+	peers, err := t.RetryPeers(run)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range peers {
+		if s.Status == "failed" && s.ResourceWait != nil {
+			return s.ResourceWait, nil
+		}
+	}
+	return nil, nil
 }

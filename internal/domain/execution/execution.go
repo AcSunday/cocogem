@@ -260,7 +260,10 @@ func FinalArtifacts(run Run, artifacts []conversation.Artifact) []conversation.A
 
 // Step describes one member's work and the exact upstream results it can consume.
 type Step struct {
-	ID             string   `json:"id"`
+	ResourceWait      *task.ResourceWait `json:"resource_wait,omitempty"`
+	Reassignment      *task.Reassignment `json:"reassignment,omitempty"`
+	RetryConnectionID string             `json:"retry_connection_id,omitempty"`
+	ID                string             `json:"id"`
 	RunID          string   `json:"run_id"`
 	AgentID        string   `json:"agent_id"`
 	AgentName      string   `json:"agent_name"`

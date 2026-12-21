@@ -239,7 +239,8 @@ type TaskPRState struct {
 // Task is a durable identity whose current revision and evaluation projection
 // may advance without rewriting historical work or completion records.
 type Task struct {
-	ID                   string       `json:"id"`
+	ResourceWait         *ResourceWait `json:"resource_wait,omitempty"`
+	ID                   string        `json:"id"`
 	WorkspaceID          string       `json:"workspace_id"`
 	ParentID             string       `json:"parent_id,omitempty"`
 	ThreadID             string       `json:"thread_id"`

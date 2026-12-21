@@ -15,6 +15,7 @@ const (
 	FailureContextOverflow      FailureKind = "context_overflow"
 	FailureAuthentication       FailureKind = "authentication"
 	FailureQuota                FailureKind = "quota"
+	FailureQuotaExhausted       FailureKind = "quota_exhausted"
 	FailureProtocol             FailureKind = "protocol"
 	FailureNetwork              FailureKind = "network"
 	FailureHostInputLimit       FailureKind = "host_input_limit"
@@ -34,6 +35,7 @@ const (
 type Failure struct {
 	Kind   FailureKind
 	Reason string
+	Quota  *QuotaObservation
 	// ToolFree is set only by an adapter whose protocol shows every tool request
 	// before it runs, for a failure the CLI reported itself after a turn in
 	// which it requested none. Replaying that invocation cannot repeat an effect.
@@ -41,6 +43,14 @@ type Failure struct {
 	// confirmed marks a failure read from explicit protocol error fields rather
 	// than inferred from stdio that a cancellation may have truncated.
 	confirmed bool
+}
+
+// QuotaObservation carries provider facts only. A model, connection fingerprint
+// or token count does not identify a subscription or its remaining balance.
+type QuotaObservation struct {
+	SubscriptionID string
+	Remaining      *int
+	ResetAt        string
 }
 
 func (f *Failure) Error() string { return string(f.Kind) + ": " + f.Reason }
@@ -134,7 +144,9 @@ func structuredFailureKind(code string) (kind FailureKind, broad bool) {
 			return FailureContextOverflow, false
 		case "authentication_error", "authentication_failed", "unauthenticated", "unauthorized", "invalid_api_key", "login_required", "401", "403":
 			return FailureAuthentication, false
-		case "rate_limited", "rate_limit", "rate_limit_exceeded", "quota_exceeded", "insufficient_quota", "usage_limit", "billing_error", "429":
+		case "insufficient_quota", "quota_exhausted", "quota_exceeded", "credits_exhausted":
+			return FailureQuotaExhausted, false
+		case "rate_limited", "rate_limit", "rate_limit_exceeded", "usage_limit", "billing_error", "429":
 			return FailureQuota, false
 		case "network_error", "connection_error":
 			return FailureNetwork, false
@@ -214,6 +226,9 @@ func ClassifiedEndpointFailure(terminalReason, subtype string, status int, error
 }
 
 func endpointFailure(terminalReason, subtype string, status int, errorCategory, detail string) (FailureKind, string, string) {
+	if kind, _ := structuredFailureKind(errorCategory); status == 429 && kind == FailureQuotaExhausted {
+		return kind, categoryFor(kind), guidanceFor(kind)
+	}
 	if kind := statusFailureKind(status); kind != "" {
 		return kind, categoryFor(kind), guidanceFor(kind)
 	}
@@ -318,6 +333,8 @@ func guidanceFor(kind FailureKind) string {
 		return "the native session's context window is exhausted; retry only with a smaller referenced input"
 	case FailureQuota:
 		return "the CLI account reported a quota or rate limit; check its existing plan locally"
+	case FailureQuotaExhausted:
+		return "the CLI account reported exhausted quota; wait for the existing plan to recover"
 	case FailureNetwork:
 		return "the CLI could not reach its configured endpoint; check local network and connection settings"
 	case FailureProviderTransient:
