@@ -47,6 +47,17 @@ func (t *Tx) EnqueueReflectionJob(workspaceID string, trigger memory.ReflectionT
 	return job, true, nil
 }
 
+// HasReflectionJob reports whether a reflection job already exists for (workspaceID, dedupeKey).
+func (t *Tx) HasReflectionJob(workspaceID, dedupeKey string) (bool, error) {
+	var exists int
+	err := t.tx.QueryRowContext(t.ctx, `SELECT 1 FROM learning_jobs WHERE workspace_id=? AND dedupe_key=? LIMIT 1`,
+		workspaceID, dedupeKey).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return exists == 1, err
+}
+
 func (t *Tx) reflectionJobByDedupe(workspaceID, dedupeKey string) (memory.ReflectionJob, error) {
 	row := t.tx.QueryRowContext(t.ctx, `SELECT id,workspace_id,trigger_type,dedupe_key,status,attempts,
 		lease_owner,lease_epoch,lease_expires_at,memory_id,last_error,created_at,updated_at,finished_at,payload

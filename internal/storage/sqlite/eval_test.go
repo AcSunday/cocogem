@@ -26,9 +26,17 @@ func TestReflectionJobDedupeAndLeaseFencing(t *testing.T) {
 	}
 	var jobID string
 	if err := db.Write(t.Context(), func(tx *Tx) error {
+		hasBefore, err := tx.HasReflectionJob("ws-1", "dedupe-1")
+		if err != nil || hasBefore {
+			t.Fatalf("expected no job before enqueue: has=%v err=%v", hasBefore, err)
+		}
 		j1, inserted, err := tx.EnqueueReflectionJob("ws-1", memory.TriggerUserCorrection, "dedupe-1", memory.ReflectionPayload{Summary: "fix export"})
 		if err != nil || !inserted {
 			t.Fatalf("first enqueue: inserted=%v err=%v", inserted, err)
+		}
+		hasAfter, err := tx.HasReflectionJob("ws-1", "dedupe-1")
+		if err != nil || !hasAfter {
+			t.Fatalf("expected job after enqueue: has=%v err=%v", hasAfter, err)
 		}
 		jobID = j1.ID
 		j2, inserted2, err := tx.EnqueueReflectionJob("ws-1", memory.TriggerUserCorrection, "dedupe-1", memory.ReflectionPayload{Summary: "dup"})

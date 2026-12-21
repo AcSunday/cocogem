@@ -184,7 +184,7 @@ func TestReflectionSettlementOverhead(t *testing.T) {
 	deltaP95 := onP95 - baseP95
 	t.Logf("reflection settlement (60 interleaved rounds): off -> p50=%v p95=%v (jobs=%d) | on -> p50=%v p95=%v (jobs=%d) | delta_p50=%v delta_p95=%v",
 		baseP50, baseP95, offJobs, onP50, onP95, onJobs, deltaP50, deltaP95)
-	if deltaP50 > 10*time.Millisecond {
+	if !raceDetectorEnabled && deltaP50 > 10*time.Millisecond {
 		t.Fatalf("reflection settlement p50 delta %v > 10ms budget", deltaP50)
 	}
 }

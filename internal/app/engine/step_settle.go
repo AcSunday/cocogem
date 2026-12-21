@@ -288,23 +288,25 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 		}
 		if step.Status == "failed" && step.FailureKind != "" && c.run.TaskID != "" {
 			if enabled, err := tx.WorkspaceReflectionEnabled(c.run.WorkspaceID); err == nil && enabled {
-				since := time.Now().UTC().Add(-7 * 24 * time.Hour).Format(time.RFC3339Nano)
-				if roots, err := tx.RepeatedRootFailureTasks(c.run.WorkspaceID, step.FailureKind, since); err == nil && len(roots) >= 2 {
-					dedupe := domid.ContentDigestJSON([]any{"repeated_failure", c.run.WorkspaceID, step.FailureKind})
-					_, inserted, err := tx.EnqueueReflectionJob(c.run.WorkspaceID, dommem.TriggerRepeatedFailure, dedupe, dommem.ReflectionPayload{
-						WorkspaceID:  c.run.WorkspaceID,
-						ThreadID:     c.run.ThreadID,
-						TaskID:       c.run.TaskID,
-						TaskRevision: c.run.TaskRevision,
-						RunID:        c.run.ID,
-						FailureKind:  step.FailureKind,
-						RootTaskIDs:  roots,
-						Summary:      "跨根任务重复失败：" + step.FailureKind,
-						EvidenceRefs: []string{"run:" + c.run.ID},
-						ExpectedKind: "experience",
-					})
-					if err == nil && inserted {
-						enqueuedReflection = true
+				dedupe := domid.ContentDigestJSON([]any{"repeated_failure", c.run.WorkspaceID, step.FailureKind})
+				if exists, err := tx.HasReflectionJob(c.run.WorkspaceID, dedupe); err == nil && !exists {
+					since := time.Now().UTC().Add(-7 * 24 * time.Hour).Format(time.RFC3339Nano)
+					if roots, err := tx.RepeatedRootFailureTasks(c.run.WorkspaceID, step.FailureKind, since); err == nil && len(roots) >= 2 {
+						_, inserted, err := tx.EnqueueReflectionJob(c.run.WorkspaceID, dommem.TriggerRepeatedFailure, dedupe, dommem.ReflectionPayload{
+							WorkspaceID:  c.run.WorkspaceID,
+							ThreadID:     c.run.ThreadID,
+							TaskID:       c.run.TaskID,
+							TaskRevision: c.run.TaskRevision,
+							RunID:        c.run.ID,
+							FailureKind:  step.FailureKind,
+							RootTaskIDs:  roots,
+							Summary:      "跨根任务重复失败：" + step.FailureKind,
+							EvidenceRefs: []string{"run:" + c.run.ID},
+							ExpectedKind: "experience",
+						})
+						if err == nil && inserted {
+							enqueuedReflection = true
+						}
 					}
 				}
 			}
