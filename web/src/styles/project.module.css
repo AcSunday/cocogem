@@ -972,6 +972,19 @@ button.task-brief-back:hover {
 .task-checks { overflow-wrap: anywhere; }
 .task-checks select { min-width: 0; max-width: 100%; }
 .task-checks code { color: var(--text-3); font-size: 12px; }
+.task-resource-wait {
+  display: grid;
+  gap: 8px;
+  padding: 16px 18px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  overflow-wrap: anywhere;
+}
+.task-resource-wait-title { font-size: 14px; font-weight: 600; line-height: 1.4; color: var(--ink); }
+.task-resource-wait-hint { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--text-3); }
+.task-resource-wait-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 4px; }
+.task-resource-wait-reassign { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .task-brief-ask {
   padding: 18px 20px 19px;
   border: 1px solid color-mix(in srgb, var(--warn-text) 27%, var(--border));
@@ -1224,6 +1237,7 @@ button.task-brief-subtask:hover strong { color: var(--accent-text); }
   .task-brief-sep { display: none; }
   .task-brief-grid { margin-top: 16px; gap: 16px; }
   .task-brief-ask { padding: 16px 15px 17px; border-radius: 9px; }
+  .task-resource-wait { padding: 14px 15px; border-radius: 10px; }
   .task-brief-ask h2 { font-size: 17px; }
   .task-brief-options { display: grid; grid-template-columns: 1fr; }
   button.task-brief-option { width: 100%; }

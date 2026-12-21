@@ -3,10 +3,11 @@ import type { ProjectTaskView } from "../../api/client";
 import { t } from "../../lib/i18n";
 import { formatDateTime } from "../../lib/presentation";
 import { scoped } from "../../styles/classes";
+import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import styles from "../../styles/project.module.css";
 
-const cx = scoped(controls, styles);
+const cx = scoped(base, controls, styles);
 type Task = ProjectTaskView["task"];
 type Member = (id: string) => string;
 
@@ -28,9 +29,9 @@ export function TaskResourceWait({
   return (
     <section
       aria-label={t("等待恢复", "Awaiting recovery")}
-      className={cx("task-brief-ask", "task-checks")}
+      className={cx("task-resource-wait", "task-checks")}
     >
-      <strong>
+      <strong className={cx("task-resource-wait-title")}>
         {member(wait.agent_id)}
         {wait.provider && ` · ${wait.provider}`}
       </strong>
@@ -46,45 +47,46 @@ export function TaskResourceWait({
           : t("恢复时间暂时未知", "Recovery time unknown")}
       </p>
       <p className={cx("task-brief-ask-note")}>{wait.resume_condition}</p>
-      <p className={cx("task-brief-ask-hint")}>
+      <p className={cx("task-resource-wait-hint")}>
         {wait.source} · {formatDateTime(wait.observed_at)} ·{" "}
         {t("额外付费上限", "Extra spending limit")} ${wait.extra_paid_limit_usd}
       </p>
       {wait.retry_allowed && (
-        <button
-          type="button"
-          className={cx("small")}
-          disabled={busy}
-          onClick={() => retry()}
-        >
-          {t("恢复后重试原步骤", "Retry original step after recovery")}
-        </button>
-      )}
-      {wait.retry_allowed && options.length > 0 && (
-        <div className={cx("task-brief-ask-actions")}>
-          <select
-            aria-label={t("改派给", "Reassign to")}
-            value={replacement}
-            disabled={busy}
-            onChange={(event) => setSelected(event.target.value)}
-          >
-            <option value="">
-              {t("选择接手成员", "Select a replacement")}
-            </option>
-            {options.map((id) => (
-              <option key={id} value={id}>
-                {member(id)}
-              </option>
-            ))}
-          </select>
+        <div className={cx("task-resource-wait-actions")}>
           <button
             type="button"
-            className={cx("primary", "small")}
-            disabled={busy || !replacement}
-            onClick={() => retry(replacement)}
+            disabled={busy}
+            onClick={() => retry()}
           >
-            {t("确认改派此步骤", "Confirm reassignment")}
+            {t("恢复后重试原步骤", "Retry original step after recovery")}
           </button>
+          {options.length > 0 && (
+            <div className={cx("task-resource-wait-reassign")}>
+              <select
+                aria-label={t("改派给", "Reassign to")}
+                value={replacement}
+                disabled={busy}
+                onChange={(event) => setSelected(event.target.value)}
+              >
+                <option value="">
+                  {t("选择接手成员", "Select a replacement")}
+                </option>
+                {options.map((id) => (
+                  <option key={id} value={id}>
+                    {member(id)}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className={cx("primary")}
+                disabled={busy || !replacement}
+                onClick={() => retry(replacement)}
+              >
+                {t("确认改派此步骤", "Confirm reassignment")}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>
