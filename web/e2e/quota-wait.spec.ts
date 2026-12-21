@@ -169,6 +169,9 @@ for (const width of [1366, 390]) {
         await expect(
           page.getByRole("button", { name: "恢复后重试原步骤" }),
         ).toHaveCount(0);
+        await expect(
+          page.getByRole("button", { name: "确认改派此步骤" }),
+        ).toHaveCount(0);
         await expectNoHorizontalOverflow(page);
         await page.unroute(`**/api/v1/tasks/${task.id}`);
       }

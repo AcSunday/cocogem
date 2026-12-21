@@ -199,12 +199,14 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		if step.RetryConnectionID != "" && (!connectionKnown || step.RetryConnectionID != connection.Identity) {
 			connectionChange = connectionChangedPrefix + " 恢复后才能继续原步骤"
 		}
-		for i := len(existing) - 1; i >= 0; i-- {
-			if existing[i].Status == "blocked" {
-				continue
+		if connectionChange == "" {
+			for i := len(existing) - 1; i >= 0; i-- {
+				if existing[i].Status == "blocked" {
+					continue
+				}
+				connectionChange = connectionChanged(existing[i], connection, connectionKnown)
+				break
 			}
-			connectionChange = connectionChanged(existing[i], connection, connectionKnown)
-			break
 		}
 		policy := domexec.ExecutionPolicy{}
 		if run.ExecutionPolicy != nil {
@@ -313,19 +315,10 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 			step.FailureKind = failureStepTimeout
 			step.Error = attempt.Error
 			step.AttemptCount = number
-			if attempt.Status == "blocked" {
-				step.ResourceWait = e.resourceWait(run, step, attempt, true)
-				if step.ResourceWait != nil {
-					step.Status = "failed"
-				}
-			}
 			if err := tx.SaveAttempt(attempt); err != nil {
 				return err
 			}
 			e.prepareObservation(tx, run, step, attempt)
-			if err := e.saveResourceWait(tx, run, step, attempt); err != nil {
-				return err
-			}
 			if err := tx.SaveStep(step); err != nil {
 				return err
 			}

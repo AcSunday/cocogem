@@ -103,7 +103,8 @@ func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (domexec.Step
 	attempt.FinishedAt = domid.Now()
 	step.ResourceWait = nil
 	if (step.Status == "failed" || attempt.Status == "blocked") && !s.internalFailure && ctx.Err() == nil {
-		retryPending := s.replaySafe && attempt.Number <= s.retryLimit && transientRetryable(s.cause)
+		retryPending := s.replaySafe && attempt.Number <= s.retryLimit &&
+			(s.checkpoint == nil || !s.checkpoint.triggered()) && transientRetryable(s.cause)
 		if !retryPending {
 			step.ResourceWait = e.resourceWait(s.run, step, attempt, s.replaySafe)
 			if step.ResourceWait != nil {

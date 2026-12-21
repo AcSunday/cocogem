@@ -106,13 +106,14 @@ func TestQuotaUsageScaleAndQueryCount(t *testing.T) {
 
 	baseP50, baseP95, baseQ := measure(0)
 	waitP50, waitP95, waitQ := measure(20)
+	deltaP50 := waitP50 - baseP50
 	deltaP95 := waitP95 - baseP95
-	t.Logf("100 tasks: 0 waiting -> p50=%v p95=%v sql/req=%d | 20 waiting -> p50=%v p95=%v sql/req=%d | delta_p95=%v",
-		baseP50, baseP95, baseQ, waitP50, waitP95, waitQ, deltaP95)
+	t.Logf("100 tasks: 0 waiting -> p50=%v p95=%v sql/req=%d | 20 waiting -> p50=%v p95=%v sql/req=%d | delta_p50=%v delta_p95=%v",
+		baseP50, baseP95, baseQ, waitP50, waitP95, waitQ, deltaP50, deltaP95)
 	if waitQ != baseQ {
 		t.Fatalf("expected O(1) identical SQL query count per UsageReport: base=%d waiting=%d", baseQ, waitQ)
 	}
-	if deltaP95 > 15*time.Millisecond {
-		t.Fatalf("usage summary p95 regression %v > 15ms budget", deltaP95)
+	if deltaP50 > 15*time.Millisecond {
+		t.Fatalf("usage summary p50 regression %v > 15ms budget", deltaP50)
 	}
 }

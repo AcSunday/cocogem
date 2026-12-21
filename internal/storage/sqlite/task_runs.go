@@ -198,15 +198,20 @@ func (t *Tx) RetryPeers(run execution.Run) ([]execution.Step, error) {
 	// links, independent of completion order or timestamp ties.
 	retries, err := list[execution.Step](t, `SELECT s.body FROM steps s
 		JOIN runs r ON s.run_id=r.id WHERE r.task_id=? AND r.thread_id=?
-		AND json_extract(s.body,'$.retry_of_step_id') IS NOT NULL`, run.TaskID, run.ThreadID)
+		AND json_extract(s.body,'$.retry_of_step_id') IS NOT NULL
+		ORDER BY r.created_at, r.id`, run.TaskID, run.ThreadID)
 	if err != nil {
 		return nil, err
 	}
 	next := make(map[string]execution.Step, len(retries))
 	for _, s := range retries {
-		if parent[s.RunID] != "" {
-			next[s.RetryOfStepID] = s
+		if parent[s.RunID] == "" {
+			continue
 		}
+		if prev, exists := next[s.RetryOfStepID]; exists && prev.ID != s.ID {
+			return nil, id.ErrConflict
+		}
+		next[s.RetryOfStepID] = s
 	}
 	for i, s := range peers {
 		for depth := 0; ; depth++ {

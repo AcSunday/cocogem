@@ -24,6 +24,7 @@ export function TaskResourceWait({
   const [selected, setSelected] = useState("");
   const options = wait.replacement_agent_ids ?? [];
   const replacement = options.includes(selected) ? selected : "";
+  const reset = wait.reset_at ? formatDateTime(wait.reset_at) : "";
   return (
     <section
       aria-label={t("等待恢复", "Awaiting recovery")}
@@ -40,11 +41,8 @@ export function TaskResourceWait({
             ? t("额度已用完", "Quota exhausted")
             : t("剩余额度未知", "Remaining quota unknown")}
         {" · "}
-        {wait.reset_at
-          ? t(
-              `预计恢复 ${formatDateTime(wait.reset_at)}`,
-              `Expected reset ${formatDateTime(wait.reset_at)}`,
-            )
+        {reset
+          ? t(`预计恢复 ${reset}`, `Expected reset ${reset}`)
           : t("恢复时间暂时未知", "Recovery time unknown")}
       </p>
       <p className={cx("task-brief-ask-note")}>{wait.resume_condition}</p>
@@ -62,7 +60,7 @@ export function TaskResourceWait({
           {t("恢复后重试原步骤", "Retry original step after recovery")}
         </button>
       )}
-      {options.length > 0 && (
+      {wait.retry_allowed && options.length > 0 && (
         <div className={cx("task-brief-ask-actions")}>
           <select
             aria-label={t("改派给", "Reassign to")}
