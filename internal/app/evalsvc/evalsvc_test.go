@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -66,6 +67,9 @@ func TestParseGoTestOutputRejectsZeroTestsMatched(t *testing.T) {
 }
 
 func TestGradeGoTestFixtureRealSandbox(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the verified sandbox is macOS-only")
+	}
 	dir := t.TempDir()
 	files := map[string]string{
 		"go.mod": "module example.com/evalfix\n\ngo 1.24\n",
