@@ -43,7 +43,7 @@ type BudgetPolicy struct {
 func DefaultBudgetPolicy() BudgetPolicy {
 	return BudgetPolicy{
 		PolicyVersion:      BudgetPolicyVersion,
-		ReworkRounds:       5,
+		ReworkRounds:       2,
 		MaxHandoffs:        80,
 		AutoContinuations:  150,
 		ParallelBranches:   8,

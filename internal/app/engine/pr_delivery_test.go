@@ -751,3 +751,82 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		t.Fatalf("expected clean recovery on retry, got: %+v", retried)
 	}
 }
+
+func TestPRDraftExcludesNonBlockingNotesAndReworkNoise(t *testing.T) {
+	ctx := t.Context()
+	db := openDeliveryStore(t)
+	run := seedRun(t, db)
+	if err := db.Write(ctx, func(tx *store.Tx) error {
+		for i := 0; i < 520; i++ {
+			if err := tx.AppendEvent(run.ID, "step-stream", "agent", "message_delta", map[string]any{"i": i}); err != nil {
+				return err
+			}
+		}
+		if err := tx.SaveStep(domexec.Step{
+			ID: "step-qa-1", RunID: run.ID, AgentID: "qa", Role: "qa",
+			Status: "succeeded", ReviewVerdict: "changes_requested",
+		}); err != nil {
+			return err
+		}
+		if err := tx.AppendEvent(run.ID, "step-qa-1", "qa", "review_verdict_submitted", reviewVerdictRecord{
+			Verdict: "changes_requested",
+			Summary: "ROUND_1_REWORK_NOISE",
+			BlockingIssues: []blockingIssue{
+				{Category: "bug", Location: "svc.go:10", Evidence: "BLOCKER_NOISE_1"},
+			},
+		}); err != nil {
+			return err
+		}
+		if err := tx.SaveStep(domexec.Step{
+			ID: "step-qa-2", RunID: run.ID, AgentID: "qa", Role: "qa",
+			Status: "succeeded", ReviewVerdict: "approved",
+		}); err != nil {
+			return err
+		}
+		return tx.AppendEvent(run.ID, "step-qa-2", "qa", "review_verdict_submitted", reviewVerdictRecord{
+			Verdict:          "approved",
+			Summary:          "All checks passed cleanly.",
+			NonBlockingNotes: []string{"NON_BLOCKING_STYLE_NOTE"},
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var (
+		qaApprovedSummary string
+		qaRejected        bool
+	)
+	if err := db.Read(ctx, func(tx *store.Tx) error {
+		var err error
+		_, qaApprovedSummary, qaRejected, err = collectRunPRFacts(tx, run)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if qaRejected {
+		t.Fatal("expected qaRejected=false after final approved review")
+	}
+	draft := AssemblePRDraft(
+		domtask.Task{ID: "task-pr-clean", Title: "Clean change"},
+		domtask.TaskRevision{Goal: "Clean change"},
+		&domexec.StructuredDelivery{CommitSubject: "feat(app): clean change", SummaryBullets: []string{"Add clean change"}},
+		[]string{"go test ./..."},
+		qaApprovedSummary,
+		"1 file changed",
+		[]string{"svc.go"},
+		nil,
+		true,
+		nil,
+	)
+	if draft.QAVerdict != "All checks passed cleanly." {
+		t.Fatalf("unexpected QAVerdict: %q", draft.QAVerdict)
+	}
+	for _, leak := range []string{"ROUND_1_REWORK_NOISE", "BLOCKER_NOISE_1", "NON_BLOCKING_STYLE_NOTE"} {
+		if strings.Contains(draft.Body, leak) || strings.Contains(draft.QAVerdict, leak) {
+			t.Fatalf("PR draft leaked %q:\n%s", leak, draft.Body)
+		}
+	}
+	if !strings.Contains(draft.Body, "All checks passed cleanly.") {
+		t.Fatalf("PR draft missing final approved summary:\n%s", draft.Body)
+	}
+}

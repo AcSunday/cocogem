@@ -196,6 +196,11 @@ func TestPRModeEndToEndReviewSnapshotIncrementalDiffAndRetryIdempotency(t *testi
 			if _, err := execute(ctx, "submit_review_verdict", reviewTestJSON(t, map[string]any{
 				"verdict": "changes_requested",
 				"summary": "Name() returns v2-buggy instead of v2-fixed.",
+				"blocking_issues": []map[string]any{{
+					"category": "bug",
+					"location": "service.go:Name",
+					"evidence": "TestName fails because Name() returns v2-buggy instead of v2-fixed.",
+				}},
 			})); err != nil {
 				return err
 			}

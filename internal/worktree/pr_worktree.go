@@ -388,6 +388,32 @@ func (m *Manager) CandidateDiffStat(ctx context.Context, executionID string) (st
 	return strings.TrimSpace(string(raw)), nil
 }
 
+// CandidateDiffNumstat returns the raw `git diff --numstat --no-renames` output
+// between a candidate's baseline and its current working tree snapshot.
+func (m *Manager) CandidateDiffNumstat(ctx context.Context, executionID string) (string, error) {
+	var candidate domexec.WorkspaceExecution
+	if err := m.store.Read(ctx, func(tx *store.Tx) error {
+		var err error
+		candidate, err = tx.Execution(executionID)
+		return err
+	}); err != nil {
+		return "", err
+	}
+	if candidate.Kind != "git_worktree" || candidate.Path == "" {
+		return "", nil
+	}
+	baseRef := candidateBaseRef(candidate)
+	treeOID, err := m.snapshotWorktreeTree(ctx, candidate.Path)
+	if err != nil {
+		return "", err
+	}
+	raw, err := m.gitBinary(ctx, candidate.Path, "-c", "core.quotepath=false", "diff", "--numstat", "--no-renames", "--no-ext-diff", baseRef, treeOID)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(raw)), nil
+}
+
 // CommitPRCandidate lazily creates cocogem/task-<shortID> (if not yet created)
 // and writes either 1 clean commit from base_branch to the final tree (first
 // formal commit before push) or appends a new independent commit on top of the

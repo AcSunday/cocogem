@@ -560,6 +560,11 @@ func (t *Tx) Events(runID string, after int64) ([]conversation.Event, error) {
 	return list[conversation.Event](t, "SELECT body FROM events WHERE run_id=? AND seq>? ORDER BY seq LIMIT 500", runID, after)
 }
 
+// EventsByType lists all events of one type for a run in sequence order.
+func (t *Tx) EventsByType(runID, kind string) ([]conversation.Event, error) {
+	return list[conversation.Event](t, "SELECT body FROM events WHERE run_id=? AND type=? ORDER BY seq", runID, kind)
+}
+
 // Cursor reads the latest committed event sequence.
 func (t *Tx) Cursor(runID string) (int64, error) {
 	var v int64
