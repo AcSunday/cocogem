@@ -581,6 +581,97 @@ function withWarning(current: Event[], warning: Event) {
   return next;
 }
 
+export type LivenessWarningInfo = {
+  state: string;
+  silenceSeconds?: number;
+  observedAtMs?: number;
+  lastProgressAtMs?: number;
+  toolActive: boolean;
+  activeTool: string;
+};
+
+function parseTimestampMs(raw: unknown): number | undefined {
+  if (typeof raw !== "string" || raw.trim() === "") return undefined;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+export function parseLivenessWarning(raw: unknown): LivenessWarningInfo {
+  if (!raw || typeof raw !== "object") {
+    return { state: "", toolActive: false, activeTool: "" };
+  }
+  const state =
+    "state" in raw && typeof raw.state === "string" ? raw.state : "";
+  const silenceSeconds =
+    "silence_seconds" in raw &&
+    typeof raw.silence_seconds === "number" &&
+    Number.isFinite(raw.silence_seconds)
+      ? Math.max(0, Math.floor(raw.silence_seconds))
+      : undefined;
+  const observedAtMs =
+    "observed_at" in raw ? parseTimestampMs(raw.observed_at) : undefined;
+  const lastProgressAtMs =
+    "last_progress_at" in raw
+      ? parseTimestampMs(raw.last_progress_at)
+      : undefined;
+  const toolActive = "tool_active" in raw && raw.tool_active === true;
+  const activeTool =
+    "active_tool" in raw && typeof raw.active_tool === "string"
+      ? raw.active_tool.trim()
+      : "";
+  return {
+    state,
+    silenceSeconds,
+    observedAtMs,
+    lastProgressAtMs,
+    toolActive,
+    activeTool,
+  };
+}
+
+export function hasLivenessAnchor(raw: unknown): boolean {
+  const info = parseLivenessWarning(raw);
+  return info.observedAtMs !== undefined || info.lastProgressAtMs !== undefined;
+}
+
+export function liveSilenceSeconds(
+  info: LivenessWarningInfo,
+  nowMs: number,
+): number | undefined {
+  if (info.observedAtMs !== undefined && info.silenceSeconds !== undefined) {
+    return (
+      info.silenceSeconds +
+      Math.max(0, Math.floor((nowMs - info.observedAtMs) / 1000))
+    );
+  }
+  if (info.lastProgressAtMs !== undefined) {
+    return Math.max(
+      info.silenceSeconds ?? 0,
+      Math.floor((nowMs - info.lastProgressAtMs) / 1000),
+    );
+  }
+  return info.silenceSeconds;
+}
+
+export function formatLivenessSummary(raw: unknown, nowMs: number): string {
+  const info = parseLivenessWarning(raw);
+  const parts: string[] = [
+    livenessLabel(info.state) || t("等待执行", "Waiting"),
+  ];
+  if (info.toolActive) {
+    if (info.activeTool) {
+      parts.push(t(`工具 ${info.activeTool}`, `Tool ${info.activeTool}`));
+    } else if (info.state === "stalled") {
+      parts.push(t("工具执行中", "Tool active"));
+    }
+  }
+  const seconds = liveSilenceSeconds(info, nowMs);
+  if (typeof seconds === "number") {
+    parts.push(t(`已 ${seconds} 秒`, `${seconds}s elapsed`));
+  }
+  return parts.join(" · ");
+}
+
 /**
  * Liveness is reducer state, not a scan over the bounded event window. Warnings
  * are kept per step: activity in one parallel attempt must not clear another,
@@ -589,7 +680,11 @@ function withWarning(current: Event[], warning: Event) {
 export function nextLiveness(current: Event[], event: Event): Event[] {
   if (event.type === "liveness_warning") return withWarning(current, event);
   if (event.type === "run_finished") return current.length ? [] : current;
-  if (!activityEvent(event)) return current;
+  const clearsStep =
+    event.type === "step_finished" ||
+    event.type === "attempt_finished" ||
+    activityEvent(event);
+  if (!clearsStep) return current;
   const step = event.step_id ?? "";
   const next = current.filter((warning) => {
     const warned = warningKey(warning);
@@ -630,19 +725,53 @@ export function livenessFromAttempts(attempts: Attempt[], runID: string) {
  * Attempt snapshots are authoritative when present: how a step's running
  * attempt currently reports itself replaces the older event state, including a
  * null warning after real progress. An empty list is a legacy/no-snapshot
- * response and keeps the event fallback.
+ * response and keeps the event fallback. Optional clearedAfter timestamps guard
+ * against a stale HTTP snapshot reviving a warning already cleared by live SSE.
  */
 export function mergeAttemptLiveness(
   current: Event[],
   attempts: Attempt[],
   runID: string,
+  clearedAfter?: ReadonlyMap<string, number>,
 ) {
   if (!attempts.length) return current;
+  const currentByStep = new Map(
+    current
+      .filter((warning) => !!warning.step_id)
+      .map((warning) => [warning.step_id ?? "", warning] as const),
+  );
   const steps = new Set(attempts.map((attempt) => attempt.step_id));
   const kept = current.filter(
     (warning) => !!warning.step_id && !steps.has(warning.step_id),
   );
-  return [...kept, ...livenessFromAttempts(attempts, runID)];
+  const restored: Event[] = [];
+  for (const incoming of livenessFromAttempts(attempts, runID)) {
+    const stepID = incoming.step_id ?? "";
+    const incomingMs = parseLivenessWarning(incoming.data).observedAtMs;
+    const clearedMs = clearedAfter?.get(stepID) ?? clearedAfter?.get("");
+    if (
+      clearedMs !== undefined &&
+      incomingMs !== undefined &&
+      incomingMs <= clearedMs
+    ) {
+      continue;
+    }
+    const existing = currentByStep.get(stepID);
+    const existingMs = existing
+      ? parseLivenessWarning(existing.data).observedAtMs
+      : undefined;
+    if (
+      existing &&
+      existingMs !== undefined &&
+      incomingMs !== undefined &&
+      existingMs > incomingMs
+    ) {
+      restored.push(existing);
+      continue;
+    }
+    restored.push(incoming);
+  }
+  return [...kept, ...restored];
 }
 
 /** Usage totals only add attempts the provider actually reported. */

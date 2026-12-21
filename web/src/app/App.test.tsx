@@ -1682,7 +1682,7 @@ it("restores a warning outside the 500-event window from the attempt snapshot an
     last_event_type: "usage",
     process_alive: true,
     tool_active: false,
-    observed_at: "2026-10-26T00:15:00Z",
+    observed_at: new Date().toISOString(),
   };
   const attempts = () => [
     {

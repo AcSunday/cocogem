@@ -172,7 +172,7 @@ it("labels the partial usage and liveness warning of the running attempt", async
       last_event_type: "usage",
       process_alive: true,
       tool_active: false,
-      observed_at: "2026-10-27T00:00:00Z",
+      observed_at: new Date().toISOString(),
     },
   };
   render(

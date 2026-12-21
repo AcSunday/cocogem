@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useRef,
   type Dispatch,
   type MutableRefObject,
   type SetStateAction,
@@ -42,7 +43,6 @@ import { collectRunWindow } from "../../app/stream";
 import { t } from "../../lib/i18n";
 import {
   errorText,
-  livenessFromAttempts,
   mergeAttemptLiveness,
   nextLiveness,
   seedLiveness,
@@ -71,6 +71,7 @@ export type UseRunStreamParams = {
   appliedDelta: MutableRefObject<Record<string, number>>;
   snapshotSeq: MutableRefObject<Record<string, number>>;
   messageWatermark: MutableRefObject<Record<string, number>>;
+  livenessClearedAt?: MutableRefObject<Record<string, Map<string, number>>>;
   settledSteps: MutableRefObject<Set<string>>;
 };
 
@@ -101,8 +102,15 @@ export function useRunStream({
   appliedDelta,
   snapshotSeq,
   messageWatermark,
+  livenessClearedAt: sharedLivenessClearedAt,
   settledSteps,
 }: UseRunStreamParams) {
+  // Tracks per-step clear timestamps so an older HTTP snapshot cannot revive
+  // a liveness warning that live SSE progress already cleared.
+  const localLivenessClearedAt = useRef<Record<string, Map<string, number>>>(
+    {},
+  );
+  const livenessClearedAt = sharedLivenessClearedAt ?? localLivenessClearedAt;
   const applyBlindUnseal = useCallback(
     (thread: string, unsealed: BlindBatchUnsealedEvent) => {
       const { blindBatchID, unsealedAt, messageIDs } = unsealed;
@@ -192,14 +200,29 @@ export function useRunStream({
             [id]: mergeByID(current[id], detailAttempts, mergeAttempt),
           }));
           // Snapshots restore warnings older than the recent event window and
-          // a missing warning is the backend's clear signal.
-          if (detailAttempts.length) {
-            snapshotWarnings = livenessFromAttempts(detailAttempts, id);
+          // a missing warning is the backend's clear signal, unless live SSE
+          // has already moved past this snapshot's cursor.
+          const snapshotStale =
+            typeof detail.cursor === "number" &&
+            detail.cursor < (confirmedSeq.current[id] ?? 0);
+          if (detailAttempts.length && !snapshotStale) {
+            const cleared = livenessClearedAt.current[id];
+            snapshotWarnings = mergeAttemptLiveness(
+              [],
+              detailAttempts,
+              id,
+              cleared,
+            );
             setLivenessByRun((current) =>
               withRunWarnings(
                 current,
                 id,
-                mergeAttemptLiveness(current[id] ?? [], detailAttempts, id),
+                mergeAttemptLiveness(
+                  current[id] ?? [],
+                  detailAttempts,
+                  id,
+                  cleared,
+                ),
               ),
             );
           }
@@ -433,8 +456,17 @@ export function useRunStream({
       confirmedSeq.current[id] = event.seq;
       setEvents((current) => mergeEvents(current, event, EVENT_WINDOW * 5));
       setLivenessByRun((current) => {
-        const previous = current[event.run_id];
-        const next = nextLiveness(previous ?? [], event);
+        const previous = current[event.run_id] ?? [];
+        const next = nextLiveness(previous, event);
+        if (next.length < previous.length) {
+          const clearedMs = Math.max(
+            Date.parse(event.occurred_at) || 0,
+            Date.now(),
+          );
+          const map = (livenessClearedAt.current[event.run_id] ??= new Map());
+          const key = event.type === "run_finished" ? "" : (event.step_id ?? "");
+          map.set(key, Math.max(map.get(key) ?? 0, clearedMs));
+        }
         return withRunWarnings(current, event.run_id, next);
       });
       // Run, permission, question and task lifecycle frames change sidebar &
