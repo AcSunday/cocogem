@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"time"
+
+	"github.com/AcSunday/cocogem/internal/domain/memory"
 )
 
 func (t *Tx) MemorySourceMAC(digest string) (string, error) {
@@ -24,29 +26,63 @@ func (t *Tx) MemorySourceMAC(digest string) (string, error) {
 	return hex.EncodeToString(mac.Sum(nil)), nil
 }
 
-func (t *Tx) WorkspaceMemoryEnabled(workspaceID string) (bool, error) {
+func (t *Tx) WorkspaceLearningSettings(workspaceID string) (memory.LearningSettings, error) {
+	out := memory.LearningSettings{ReflectionDailyBudget: memory.DefaultReflectionDailyBudget}
 	if workspaceID == "" {
-		return false, nil
+		return out, nil
 	}
-	var enabled int
-	err := t.tx.QueryRowContext(t.ctx, `SELECT memory_enabled FROM workspace_learning_settings WHERE workspace_id=?`, workspaceID).Scan(&enabled)
+	var memEnabled, refEnabled, budget int
+	err := t.tx.QueryRowContext(t.ctx, `SELECT memory_enabled, reflection_enabled, reflection_daily_budget FROM workspace_learning_settings WHERE workspace_id=?`, workspaceID).
+		Scan(&memEnabled, &refEnabled, &budget)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return out, nil
 	}
-	return enabled == 1, err
+	if err != nil {
+		return out, err
+	}
+	out.MemoryEnabled = memEnabled == 1
+	out.ReflectionEnabled = refEnabled == 1
+	out.ReflectionDailyBudget = budget
+	return out, nil
 }
 
-func (t *Tx) SetWorkspaceMemoryEnabled(workspaceID string, enabled bool) error {
+func (t *Tx) SetWorkspaceLearningSettings(workspaceID string, settings memory.LearningSettings) error {
 	if _, err := t.Workspace(workspaceID); err != nil {
 		return err
 	}
-	flag := 0
-	if enabled {
-		flag = 1
+	memFlag, refFlag := 0, 0
+	if settings.MemoryEnabled {
+		memFlag = 1
 	}
-	return t.exec(`INSERT INTO workspace_learning_settings(workspace_id,memory_enabled,updated_at) VALUES(?,?,?)
-		ON CONFLICT(workspace_id) DO UPDATE SET memory_enabled=excluded.memory_enabled,updated_at=excluded.updated_at`,
-		workspaceID, flag, time.Now().UTC().Format(time.RFC3339Nano))
+	if settings.ReflectionEnabled {
+		refFlag = 1
+	}
+	budget := settings.ReflectionDailyBudget
+	if budget < 0 || budget > memory.MaxReflectionDailyBudget {
+		return errors.New("reflection daily budget out of range")
+	}
+	return t.exec(`INSERT INTO workspace_learning_settings(workspace_id,memory_enabled,reflection_enabled,reflection_daily_budget,updated_at) VALUES(?,?,?,?,?)
+		ON CONFLICT(workspace_id) DO UPDATE SET memory_enabled=excluded.memory_enabled,reflection_enabled=excluded.reflection_enabled,reflection_daily_budget=excluded.reflection_daily_budget,updated_at=excluded.updated_at`,
+		workspaceID, memFlag, refFlag, budget, time.Now().UTC().Format(time.RFC3339Nano))
+}
+
+func (t *Tx) WorkspaceMemoryEnabled(workspaceID string) (bool, error) {
+	s, err := t.WorkspaceLearningSettings(workspaceID)
+	return s.MemoryEnabled, err
+}
+
+func (t *Tx) WorkspaceReflectionEnabled(workspaceID string) (bool, error) {
+	s, err := t.WorkspaceLearningSettings(workspaceID)
+	return s.ReflectionEnabled, err
+}
+
+func (t *Tx) SetWorkspaceMemoryEnabled(workspaceID string, enabled bool) error {
+	current, err := t.WorkspaceLearningSettings(workspaceID)
+	if err != nil {
+		return err
+	}
+	current.MemoryEnabled = enabled
+	return t.SetWorkspaceLearningSettings(workspaceID, current)
 }
 
 // SealSessionsForMemory seals only managed execution sessions that consumed

@@ -12,13 +12,16 @@ import (
 )
 
 const schemaBaseline = "clean-architecture-v2"
-const learningVersion = "2"
+const learningVersion = "3"
 
 //go:embed learning_v1.sql
 var learningV1 string
 
 //go:embed learning_v2.sql
 var learningV2 string
+
+//go:embed learning_v3.sql
+var learningV3 string
 
 const memorySaltInsert = `INSERT OR IGNORE INTO schema_meta(key,value) VALUES('memory_tombstone_salt', lower(hex(randomblob(32))))`
 
@@ -35,6 +38,7 @@ const (
 	emptySchema schemaState = iota
 	baselineSchema
 	v1Schema
+	v2Schema
 	currentSchema
 )
 
@@ -55,7 +59,8 @@ var supportedCatalogs = sync.OnceValues(func() (map[schemaState]string, error) {
 	}{
 		{baselineSchema, schema},
 		{v1Schema, learningV1 + "\n" + downgradeGuard},
-		{currentSchema, learningV2},
+		{v2Schema, learningV2},
+		{currentSchema, learningV3},
 	} {
 		if _, err := db.ExecContext(ctx, version.ddl); err != nil {
 			return nil, err
@@ -94,6 +99,8 @@ func inspectSchema(ctx context.Context, tx *sql.Tx) (schemaState, error) {
 		return 0, fmt.Errorf("read learning version: %w", err)
 	case version == "1":
 		state = v1Schema
+	case version == "2":
+		state = v2Schema
 	case version != learningVersion:
 		return 0, errors.New("unsupported learning version")
 	}
@@ -189,11 +196,16 @@ func initializeSchema(db *sql.DB) error {
 			return fmt.Errorf("install learning schema v1: %w", err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, learningV2); err != nil {
-		return fmt.Errorf("install learning schema v2: %w", err)
+	if state == emptySchema || state == baselineSchema || state == v1Schema {
+		if _, err := tx.ExecContext(ctx, learningV2); err != nil {
+			return fmt.Errorf("install learning schema v2: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, memorySaltInsert); err != nil {
+			return fmt.Errorf("install memory tombstone salt: %w", err)
+		}
 	}
-	if _, err := tx.ExecContext(ctx, memorySaltInsert); err != nil {
-		return fmt.Errorf("install memory tombstone salt: %w", err)
+	if _, err := tx.ExecContext(ctx, learningV3); err != nil {
+		return fmt.Errorf("install learning schema v3: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO schema_meta(key,value) VALUES('learning_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", learningVersion); err != nil {
 		return err

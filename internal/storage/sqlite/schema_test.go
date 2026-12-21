@@ -73,8 +73,8 @@ func TestOpenRejectsIncompatibleDatabaseWithoutChangingIt(t *testing.T) {
 		{"future baseline", "UPDATE schema_meta SET value='clean-architecture-v3'"},
 		{"missing metadata", "DROP TABLE schema_meta"},
 		{"missing baseline", "DELETE FROM schema_meta"},
-		{"future version", "INSERT INTO schema_meta VALUES ('learning_version','2')"},
-		{"closed WAL database", "PRAGMA journal_mode=WAL; INSERT INTO schema_meta VALUES ('learning_version','2')"},
+		{"future version", "INSERT INTO schema_meta VALUES ('learning_version','4')"},
+		{"closed WAL database", "PRAGMA journal_mode=WAL; INSERT INTO schema_meta VALUES ('learning_version','4')"},
 		{"invalid version", "INSERT INTO schema_meta VALUES ('learning_version','1x')"},
 		{"incomplete migration", "INSERT INTO schema_meta VALUES ('learning_version','1')"},
 		{"missing table", "DROP TABLE attempts"},
@@ -121,7 +121,7 @@ func TestOpenReadsVersionOnlyInWAL(t *testing.T) {
 	}
 	defer db.Close()
 	_, err = db.ExecContext(t.Context(), `PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
-	INSERT INTO schema_meta VALUES ('learning_version','2')`)
+	INSERT INTO schema_meta VALUES ('learning_version','4')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestOpenUpgradesHistoryOnce(t *testing.T) {
 		(SELECT body FROM workspaces WHERE id='w')`).Scan(&baseline, &version, &body); err != nil {
 			t.Fatal(err)
 		}
-		if baseline != "clean-architecture-v2" || version != "2" || body != `{"id":"w","legacy":true}` {
+		if baseline != "clean-architecture-v2" || version != "3" || body != `{"id":"w","legacy":true}` {
 			t.Fatalf("unexpected migration result: %q %q %q", baseline, version, body)
 		}
 		if err := db.Close(); err != nil {
@@ -219,7 +219,7 @@ func TestMigrationFailureRollsBackBeforeRetry(t *testing.T) {
 	defer reopened.Close()
 	var count int
 	if err := reopened.readerDB.QueryRowContext(t.Context(), `SELECT count(*) FROM schema_meta, messages
-	WHERE key='learning_version' AND value='2' AND messages.id='m'`).Scan(&count); err != nil || count != 1 {
+	WHERE key='learning_version' AND value='3' AND messages.id='m'`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("retry lost history or version: %d, %v", count, err)
 	}
 }
@@ -298,8 +298,8 @@ func TestOpenUpgradesV1ToV2(t *testing.T) {
 		(SELECT value FROM schema_meta WHERE key='memory_tombstone_salt')`).Scan(&version, &salt); err != nil {
 		t.Fatal(err)
 	}
-	if version != "2" || len(salt) != 64 {
-		t.Fatalf("unexpected v2 upgrade: version=%q salt_len=%d", version, len(salt))
+	if version != "3" || len(salt) != 64 {
+		t.Fatalf("unexpected v3 upgrade: version=%q salt_len=%d", version, len(salt))
 	}
 	if err := db.Write(t.Context(), func(tx *Tx) error {
 		on, err := tx.WorkspaceMemoryEnabled("w")
@@ -312,6 +312,39 @@ func TestOpenUpgradesV1ToV2(t *testing.T) {
 		on, err = tx.WorkspaceMemoryEnabled("w")
 		if err != nil || !on {
 			t.Fatalf("expected enabled after toggle: %v %v", on, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenUpgradesV2ToV3(t *testing.T) {
+	path := priorDatabase(t, "")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ddl := learningV1 + "\n" + downgradeGuard + "\n" + learningV2 + "\n" + memorySaltInsert + ";\nINSERT INTO schema_meta VALUES('learning_version','2')"
+	if _, err := raw.ExecContext(t.Context(), ddl); err != nil {
+		raw.Close()
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Read(t.Context(), func(tx *Tx) error {
+		settings, err := tx.WorkspaceLearningSettings("w")
+		if err != nil {
+			return err
+		}
+		if settings.MemoryEnabled || settings.ReflectionEnabled || settings.ReflectionDailyBudget != 6 {
+			t.Fatalf("unexpected default v3 settings: %+v", settings)
 		}
 		return nil
 	}); err != nil {

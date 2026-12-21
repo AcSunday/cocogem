@@ -69,7 +69,9 @@ type Correction struct {
 }
 
 type LearningSettings struct {
-	MemoryEnabled bool `json:"memory_enabled"`
+	MemoryEnabled         bool `json:"memory_enabled"`
+	ReflectionEnabled     bool `json:"reflection_enabled"`
+	ReflectionDailyBudget int  `json:"reflection_daily_budget"`
 }
 
 type Query struct {
