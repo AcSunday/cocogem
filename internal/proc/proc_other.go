@@ -30,6 +30,12 @@ func GroupMembers(int) ([]int, error) {
 func GroupAlive(int) (bool, error) {
 	return false, errors.New("process ownership checks support macOS and Linux only")
 }
+func Descendants(Identity) ([]Identity, error) {
+	return nil, errors.New("process ownership checks support macOS and Linux only")
+}
 func Terminate(Identity, time.Duration) error {
+	return errors.New("process ownership checks support macOS and Linux only")
+}
+func TerminateWithDescendants(Identity, []Identity, time.Duration) error {
 	return errors.New("process ownership checks support macOS and Linux only")
 }
