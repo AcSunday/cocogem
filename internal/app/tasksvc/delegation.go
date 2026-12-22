@@ -3,9 +3,11 @@ package tasksvc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/AcSunday/cocogem/internal/app/memorysvc"
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	"github.com/AcSunday/cocogem/internal/skill"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 
@@ -14,6 +16,7 @@ import (
 	// current authorized attempt.
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domskill "github.com/AcSunday/cocogem/internal/domain/skill"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
@@ -107,17 +110,28 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 		}
 		actions := revision.AllowedActions
 		acceptedBy := "user"
+		var parentRunID string
+		var parentRun domexec.Run
+		hasParentRun := false
 		if !userSubmitted {
 			attempt, err := tx.Attempt(in.ParentAttemptID)
 			if err != nil {
 				return err
 			}
-			parentRun, err := tx.Run(attempt.RunID)
+			parentRun, err = tx.Run(attempt.RunID)
 			if err != nil {
 				return err
 			}
+			parentRunID = parentRun.ID
+			hasParentRun = true
 			actions = intersection(revision.AllowedActions, parentRun.GrantActions)
 			acceptedBy = "task:" + parent.ID
+		} else if latest, err := tx.LatestTaskRun(parent.ID); err == nil {
+			parentRun = latest
+			parentRunID = latest.ID
+			hasParentRun = true
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
 		}
 		if len(actions) == 0 {
 			return errorf("authority_revoked", "delegation has no remaining authorized actions")
@@ -151,6 +165,38 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 			Delivery:              &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}},
 			AutomaticContinuation: true,
 		}
+		var parentBinding domskill.RunBinding
+		hasParentBinding := false
+		if hasParentRun {
+			if b, err := tx.RunSkillBinding(parentRunID); err == nil {
+				if parentRun.SkillBundleDigest != "" && parentRun.SkillBundleDigest != b.BundleDigest {
+					return fmt.Errorf("%w: parent run bundle digest mismatch for %s", skill.ErrBundleCorrupted, parentRunID)
+				}
+				resolved, loadErr := tx.LoadSkillBundle(b.BundleDigest)
+				if loadErr != nil {
+					return fmt.Errorf("%w: %v", skill.ErrBundleCorrupted, loadErr)
+				}
+				if _, verifyErr := skill.NewBoundView(resolved); verifyErr != nil {
+					return verifyErr
+				}
+				parentBinding = b
+				hasParentBinding = true
+				run.SkillIDs = slices.Clone(parentRun.SkillIDs)
+				if parentRun.SkillVersions != nil {
+					run.SkillVersions = make(map[string]string, len(parentRun.SkillVersions))
+					for k, v := range parentRun.SkillVersions {
+						run.SkillVersions[k] = v
+					}
+				}
+				run.SkillSnapshot = parentRun.SkillSnapshot
+				run.ChainRootRunID = b.ChainRootRunID
+				run.SkillBundleDigest = b.BundleDigest
+			} else if errors.Is(err, store.ErrNotFound) && parentRun.SkillBundleDigest != "" {
+				return fmt.Errorf("%w: missing parent run_skill_bindings row for %s", skill.ErrBundleCorrupted, parentRunID)
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+		}
 		if err := s.perms.EnsureRunAuthorization(tx, &run, "delegation:"+in.RequestID); err != nil {
 			return err
 		}
@@ -165,6 +211,11 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 		}
 		if err := tx.InsertRun(run, "delegation:"+in.RequestID, requestDigest); err != nil {
 			return err
+		}
+		if hasParentBinding {
+			if _, _, err := tx.InheritRunSkillBundle(parentBinding.RunID, run.ID); err != nil {
+				return err
+			}
 		}
 		if err := tx.SaveDependency(domtask.TaskDependency{
 			ID: domid.NewID(), ProducerTaskID: child.Task.ID, ConsumerTaskID: parent.ID,

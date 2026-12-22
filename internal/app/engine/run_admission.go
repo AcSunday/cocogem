@@ -28,13 +28,9 @@ func (e *Engine) admitRun(ctx context.Context, run domexec.Run) (runAdmission, e
 	var steps []domexec.Step
 	var adopted bool
 	var admissionErr error
-	// Snapshot shared skills outside the SQLite write lock to avoid disk I/O
-	// while holding the database writer transaction.
-	preSkillHash := ""
-	var preSkillErr error
-	if run.SkillSnapshot != "" {
-		preSkillHash, preSkillErr = e.runSkillSnapshotHash(run)
-	}
+	// Validate bound skill bundle (or legacy disk snapshot) outside the SQLite
+	// write lock so disk/blob reads never run under the writer transaction.
+	preSkillErr := e.validateRunSkills(ctx, run)
 	// The policy, start and absolute deadline are adopted and persisted in the
 	// same preflight transaction, before any deadline-bound context exists.
 	err := e.Store.Write(ctx, func(tx *store.Tx) error {
@@ -74,14 +70,8 @@ func (e *Engine) admitRun(ctx context.Context, run domexec.Run) (runAdmission, e
 			// runs already succeeded stay nil and are settled by recovery.
 			run.Delivery = &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}}
 		}
-		if run.SkillSnapshot != "" {
-			hash, skillErr := preSkillHash, preSkillErr
-			if hash == "" && skillErr == nil {
-				hash, skillErr = e.runSkillSnapshotHash(run)
-			}
-			if skillErr != nil || hash != run.SkillSnapshot {
-				return errors.New("shared skill version changed before dispatch; start a new run")
-			}
+		if preSkillErr != nil {
+			return preSkillErr
 		}
 		if len(e.Runners) == 0 && e.Fallback == nil {
 			return errors.New("model is unavailable at dispatch")

@@ -33,6 +33,7 @@ type (
 
 	RunInput           = domexec.RunInput
 	Trajectory         = domexec.Trajectory
+	SkillReadReceipt   = domexec.SkillReadReceipt
 	TraceStep          = domexec.TraceStep
 	TraceAttempt       = domexec.TraceAttempt
 	TraceUsage         = domexec.TraceUsage

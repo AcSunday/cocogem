@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/AcSunday/cocogem/internal/app/admission"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	"github.com/AcSunday/cocogem/internal/skill"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	toolweb "github.com/AcSunday/cocogem/internal/tool/web"
 	"slices"
@@ -63,10 +64,12 @@ func (e *Engine) RetryStepAs(ctx context.Context, id, stepID, requestKey, replac
 	// retrying never expands their selection to unselected project skills.
 	var preStamp admission.SkillStamp
 	var preStampErr error
-	if source.SkillIDs == nil {
-		preStamp = admission.SnapshotLegacySkills(e.SkillRegistry(), source.Workspace.Root, source.Workspace.SkillIDs)
-	} else {
-		preStamp, preStampErr = admission.SnapshotSkills(e.SkillRegistry(), source.Workspace.Root, source.SkillIDs)
+	if source.SkillBundleDigest == "" {
+		if source.SkillIDs == nil {
+			preStamp = admission.SnapshotLegacySkills(e.SkillRegistry(), source.Workspace.Root, source.Workspace.SkillIDs)
+		} else {
+			preStamp, preStampErr = admission.SnapshotSkills(e.SkillRegistry(), source.Workspace.Root, source.SkillIDs)
+		}
 	}
 	requestHash := contentDigest(id + ":" + stepID)
 	if replacementID != "" {
@@ -261,7 +264,36 @@ func (e *Engine) RetryStepAs(ctx context.Context, id, stepID, requestKey, replac
 		if err := tx.ReserveTaskRun(&run); err != nil {
 			return err
 		}
-		if current.SkillIDs == nil {
+		parentBinding, bindErr := tx.RunSkillBinding(current.ID)
+		hasParentBinding := bindErr == nil
+		if bindErr != nil && !errors.Is(bindErr, store.ErrNotFound) {
+			return bindErr
+		}
+		if errors.Is(bindErr, store.ErrNotFound) && current.SkillBundleDigest != "" {
+			return fmt.Errorf("%w: missing run_skill_bindings row for %s", skill.ErrBundleCorrupted, current.ID)
+		}
+		if hasParentBinding {
+			if current.SkillBundleDigest != "" && current.SkillBundleDigest != parentBinding.BundleDigest {
+				return fmt.Errorf("%w: source run bundle digest mismatch for %s", skill.ErrBundleCorrupted, current.ID)
+			}
+			resolved, loadErr := tx.LoadSkillBundle(parentBinding.BundleDigest)
+			if loadErr != nil {
+				return loadErr
+			}
+			if _, verifyErr := skill.NewBoundView(resolved); verifyErr != nil {
+				return verifyErr
+			}
+			run.SkillIDs = slices.Clone(current.SkillIDs)
+			if current.SkillVersions != nil {
+				run.SkillVersions = make(map[string]string, len(current.SkillVersions))
+				for k, v := range current.SkillVersions {
+					run.SkillVersions[k] = v
+				}
+			}
+			run.SkillSnapshot = current.SkillSnapshot
+			run.ChainRootRunID = parentBinding.ChainRootRunID
+			run.SkillBundleDigest = parentBinding.BundleDigest
+		} else if current.SkillIDs == nil {
 			// Legacy Run: preserve the source Run's legacy Workspace.SkillIDs
 			// snapshot and allowlist hash without expanding to unselected extras.
 			run.Workspace.SkillIDs = slices.Clone(current.Workspace.SkillIDs)
@@ -331,6 +363,11 @@ func (e *Engine) RetryStepAs(ctx context.Context, id, stepID, requestKey, replac
 		key := "member-retry-" + requestKey
 		if err := tx.InsertRun(run, key, requestHash); err != nil {
 			return err
+		}
+		if hasParentBinding {
+			if _, _, err := tx.InheritRunSkillBundle(parentBinding.RunID, run.ID); err != nil {
+				return err
+			}
 		}
 		for _, step := range steps {
 			if err := tx.SaveStep(step); err != nil {

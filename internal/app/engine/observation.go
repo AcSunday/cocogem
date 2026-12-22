@@ -43,7 +43,8 @@ func (e *Engine) prepareObservation(tx *store.Tx, run domexec.Run, step domexec.
 		Version: 1, AttemptID: attempt.ID, CreatedAt: attempt.StartedAt, MemberID: step.AgentID, Role: step.Role,
 		TaskID: run.TaskID, TaskRevision: run.TaskRevision, EvaluationGeneration: run.EvaluationGeneration,
 		BuildRef: build, TemplateRef: build + "/engine/request.go", PlanDigest: attempt.InputPlanDigest,
-		SkillSnapshot: run.SkillSnapshot, MemorySetDigest: domid.ContentDigestString("[]"), Completeness: "partial",
+		SkillSnapshot: run.SkillSnapshot, ChainRootRunID: run.ChainRootRunID, BundleDigest: run.SkillBundleDigest,
+		MemorySetDigest: domid.ContentDigestString("[]"), Completeness: "partial",
 		PolicyDigest: domid.ContentDigestJSON([]any{1, build, run.Routing, run.ExecutionPolicy, run.EffectiveExecutionMode, run.PermissionEpoch, run.GrantSnapshot, e.effectiveCollaborationPolicy(tx, run), step.ReadOnly}),
 	}
 	if attempt.MemorySetDigest != "" {

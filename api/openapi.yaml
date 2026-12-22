@@ -899,6 +899,12 @@
           "build_ref": {
             "type": "string"
           },
+          "bundle_digest": {
+            "type": "string"
+          },
+          "chain_root_run_id": {
+            "type": "string"
+          },
           "completeness": {
             "type": "string"
           },
@@ -6106,6 +6112,12 @@
           "budget_started": {
             "type": "boolean"
           },
+          "bundle_digest": {
+            "type": "string"
+          },
+          "chain_root_run_id": {
+            "type": "string"
+          },
           "collaboration_policy": {
             "anyOf": [
               {
@@ -7359,6 +7371,12 @@
               },
               "budget_started": {
                 "type": "boolean"
+              },
+              "bundle_digest": {
+                "type": "string"
+              },
+              "chain_root_run_id": {
+                "type": "string"
               },
               "collaboration_policy": {
                 "anyOf": [
@@ -8825,6 +8843,45 @@
           }
         },
         "required": [],
+        "type": "object"
+      },
+      "SkillReadReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_id": {
+            "type": "string"
+          },
+          "bundle_digest": {
+            "type": "string"
+          },
+          "call_id": {
+            "type": "string"
+          },
+          "content_digest": {
+            "type": "string"
+          },
+          "observed_at": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "skill_id": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill_id",
+          "resource",
+          "version",
+          "content_digest"
+        ],
         "type": "object"
       },
       "Source": {
@@ -11999,6 +12056,12 @@
                 },
                 "budget_started": {
                   "type": "boolean"
+                },
+                "bundle_digest": {
+                  "type": "string"
+                },
+                "chain_root_run_id": {
+                  "type": "string"
                 },
                 "collaboration_policy": {
                   "anyOf": [
@@ -15307,6 +15370,12 @@
                 "budget_started": {
                   "type": "boolean"
                 },
+                "bundle_digest": {
+                  "type": "string"
+                },
+                "chain_root_run_id": {
+                  "type": "string"
+                },
                 "collaboration_policy": {
                   "anyOf": [
                     {
@@ -16292,6 +16361,12 @@
                   "build_ref": {
                     "type": "string"
                   },
+                  "bundle_digest": {
+                    "type": "string"
+                  },
+                  "chain_root_run_id": {
+                    "type": "string"
+                  },
                   "completeness": {
                     "type": "string"
                   },
@@ -16576,6 +16651,12 @@
                           "type": "string"
                         },
                         "build_ref": {
+                          "type": "string"
+                        },
+                        "bundle_digest": {
+                          "type": "string"
+                        },
+                        "chain_root_run_id": {
                           "type": "string"
                         },
                         "completeness": {
@@ -16924,6 +17005,12 @@
       "Trajectory": {
         "additionalProperties": false,
         "properties": {
+          "bundle_digest": {
+            "type": "string"
+          },
+          "chain_root_run_id": {
+            "type": "string"
+          },
           "continued_from_run_id": {
             "type": "string"
           },
@@ -17048,6 +17135,51 @@
           "run_id": {
             "type": "string"
           },
+          "skill_reads": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "attempt_id": {
+                  "type": "string"
+                },
+                "bundle_digest": {
+                  "type": "string"
+                },
+                "call_id": {
+                  "type": "string"
+                },
+                "content_digest": {
+                  "type": "string"
+                },
+                "observed_at": {
+                  "type": "string"
+                },
+                "resource": {
+                  "type": "string"
+                },
+                "skill_id": {
+                  "type": "string"
+                },
+                "step_id": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "skill_id",
+                "resource",
+                "version",
+                "content_digest"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "skill_snapshot": {
             "type": "string"
           },
@@ -17110,6 +17242,12 @@
                                 "type": "string"
                               },
                               "build_ref": {
+                                "type": "string"
+                              },
+                              "bundle_digest": {
+                                "type": "string"
+                              },
+                              "chain_root_run_id": {
                                 "type": "string"
                               },
                               "completeness": {

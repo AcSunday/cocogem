@@ -1469,6 +1469,8 @@ export interface components {
     AttemptInput: {
       attempt_id: string;
       build_ref: string;
+      bundle_digest?: string;
+      chain_root_run_id?: string;
       completeness: string;
       created_at: string;
       dispatches?:
@@ -2708,6 +2710,8 @@ export interface components {
       budget_issue_id?: string;
       budget_reserved?: boolean;
       budget_started?: boolean;
+      bundle_digest?: string;
+      chain_root_run_id?: string;
       collaboration_policy?: {
         auto_continuations: number;
         fix_rounds: number;
@@ -2995,6 +2999,8 @@ export interface components {
         budget_issue_id?: string;
         budget_reserved?: boolean;
         budget_started?: boolean;
+        bundle_digest?: string;
+        chain_root_run_id?: string;
         collaboration_policy?: {
           auto_continuations: number;
           fix_rounds: number;
@@ -3299,6 +3305,17 @@ export interface components {
         transient_retry_limit: number;
       } | null;
       skill_ids?: (string[] | null) | null;
+    };
+    SkillReadReceipt: {
+      attempt_id?: string;
+      bundle_digest?: string;
+      call_id?: string;
+      content_digest: string;
+      observed_at?: string;
+      resource: string;
+      skill_id: string;
+      step_id?: string;
+      version: string;
     };
     Source: {
       audience?: string;
@@ -4069,6 +4086,8 @@ export interface components {
             budget_issue_id?: string;
             budget_reserved?: boolean;
             budget_started?: boolean;
+            bundle_digest?: string;
+            chain_root_run_id?: string;
             collaboration_policy?: {
               auto_continuations: number;
               fix_rounds: number;
@@ -4829,6 +4848,8 @@ export interface components {
         budget_issue_id?: string;
         budget_reserved?: boolean;
         budget_started?: boolean;
+        bundle_digest?: string;
+        chain_root_run_id?: string;
         collaboration_policy?: {
           auto_continuations: number;
           fix_rounds: number;
@@ -5064,6 +5085,8 @@ export interface components {
       input?: {
         attempt_id: string;
         build_ref: string;
+        bundle_digest?: string;
+        chain_root_run_id?: string;
         completeness: string;
         created_at: string;
         dispatches?:
@@ -5139,6 +5162,8 @@ export interface components {
             input?: {
               attempt_id: string;
               build_ref: string;
+              bundle_digest?: string;
+              chain_root_run_id?: string;
               completeness: string;
               created_at: string;
               dispatches?:
@@ -5222,6 +5247,8 @@ export interface components {
       wall_ms?: number | null;
     };
     Trajectory: {
+      bundle_digest?: string;
+      chain_root_run_id?: string;
       continued_from_run_id?: string;
       evaluation_generation?: number;
       goal?: string;
@@ -5255,6 +5282,19 @@ export interface components {
         | null;
       retry_of_step_id?: string;
       run_id: string;
+      skill_reads?:
+        | {
+            attempt_id?: string;
+            bundle_digest?: string;
+            call_id?: string;
+            content_digest: string;
+            observed_at?: string;
+            resource: string;
+            skill_id: string;
+            step_id?: string;
+            version: string;
+          }[]
+        | null;
       skill_snapshot?: string;
       skill_versions?: {
         [key: string]: string;
@@ -5277,6 +5317,8 @@ export interface components {
                   input?: {
                     attempt_id: string;
                     build_ref: string;
+                    bundle_digest?: string;
+                    chain_root_run_id?: string;
                     completeness: string;
                     created_at: string;
                     dispatches?:

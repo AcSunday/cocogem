@@ -60,7 +60,7 @@ func main() {
 		dto.Source{}, dto.SourceImport{}, dto.Artifact{}, dto.Event{}, dto.Finding{},
 		dto.ArtifactRef{}, dto.ArtifactFile{}, dto.Info{}, dto.SystemInfo{}, dto.ThreadView{},
 		dto.RunView{}, dto.RetryInput{}, dto.WorkspaceInput{}, dto.SettingsInput{},
-		dto.Trajectory{}, dto.TraceStep{}, dto.TraceAttempt{}, dto.TraceUsage{}, dto.AttemptInput{}, dto.DispatchReceipt{}, dto.Outcome{}, dto.EvidenceRef{},
+		dto.Trajectory{}, dto.TraceStep{}, dto.TraceAttempt{}, dto.TraceUsage{}, dto.AttemptInput{}, dto.DispatchReceipt{}, dto.SkillReadReceipt{}, dto.Outcome{}, dto.EvidenceRef{},
 		dto.MemoryEntry{}, dto.MemoryProposal{}, dto.MemoryDecision{}, dto.MemoryCorrection{}, dto.MemoryLearningSettings{}, dto.MemoryPage{}, dto.MemoryUse{}, dto.MemoryUses{},
 		dto.ReflectionPayload{}, dto.ReflectionJob{}, dto.ManualReflectionInput{}, dto.ReflectionJobList{}, dto.ReflectionEnqueueReply{},
 		dto.EvalGraderSpec{}, dto.EvalCase{}, dto.EvalSuite{}, dto.EvalCheck{}, dto.EvalAssignment{}, dto.EvalBatch{}, dto.EvalCaseComparison{}, dto.EvalBatchComparison{},

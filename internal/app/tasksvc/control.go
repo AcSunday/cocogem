@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	"github.com/AcSunday/cocogem/internal/skill"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"slices"
 	"strings"
@@ -574,6 +576,26 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *domtask.Wakeup, satisfiedB
 		continuation.Agents = []domws.Agent{member}
 	}
 	continuation.CoordinatorID = member.ID
+	var parentBindingFound bool
+	if b, err := tx.RunSkillBinding(previous.ID); err == nil {
+		if previous.SkillBundleDigest != "" && previous.SkillBundleDigest != b.BundleDigest {
+			return continuation, fmt.Errorf("%w: yielded run bundle digest mismatch for %s", skill.ErrBundleCorrupted, previous.ID)
+		}
+		resolved, loadErr := tx.LoadSkillBundle(b.BundleDigest)
+		if loadErr != nil {
+			return continuation, fmt.Errorf("%w: %v", skill.ErrBundleCorrupted, loadErr)
+		}
+		if _, verifyErr := skill.NewBoundView(resolved); verifyErr != nil {
+			return continuation, verifyErr
+		}
+		parentBindingFound = true
+		continuation.ChainRootRunID = b.ChainRootRunID
+		continuation.SkillBundleDigest = b.BundleDigest
+	} else if errors.Is(err, store.ErrNotFound) && previous.SkillBundleDigest != "" {
+		return continuation, fmt.Errorf("%w: missing run_skill_bindings row for %s", skill.ErrBundleCorrupted, previous.ID)
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return continuation, err
+	}
 	if err := s.perms.EnsureRunAuthorization(tx, &continuation, "wakeup:"+wakeup.ID); err != nil {
 		return continuation, err
 	}
@@ -597,6 +619,11 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *domtask.Wakeup, satisfiedB
 	}
 	if err := tx.InsertRun(continuation, "wakeup:"+wakeup.ID, Digest(*wakeup)); err != nil {
 		return continuation, err
+	}
+	if parentBindingFound {
+		if _, _, err := tx.InheritRunSkillBundle(previous.ID, continuation.ID); err != nil {
+			return continuation, err
+		}
 	}
 	if err := tx.SaveStep(domexec.Step{
 		ID: domid.NewID(), RunID: continuation.ID, AgentID: member.ID, AgentName: member.DisplayName,

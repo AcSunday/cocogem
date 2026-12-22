@@ -193,10 +193,9 @@ func (e *Engine) recoverRun(ctx context.Context, id string) error {
 		blockedReason = "recovery_uncertain_process: no execution attempt ownership was recorded; manual confirmation is required"
 	} else if run.Status != "canceling" {
 		blockedReason, changes = e.checkAdapters(ctx, run, steps, attempts)
-		if blockedReason == "" && run.SkillSnapshot != "" {
-			hash, err := e.runSkillSnapshotHash(run)
-			if err != nil || hash != run.SkillSnapshot {
-				blockedReason = "checkpoint_blocked: shared skill version changed before recovery; start a new run"
+		if blockedReason == "" {
+			if err := e.validateRunSkills(ctx, run); err != nil {
+				blockedReason = "checkpoint_blocked: " + err.Error()
 			}
 		}
 	}

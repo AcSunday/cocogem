@@ -73,9 +73,10 @@ type Registry struct {
 // execution so repeated List/Catalogue/SnapshotHash/Read calls avoid redundant
 // filesystem walks.
 type Snapshot struct {
-	reg       *Registry
-	extra     []Info
-	extraBody map[string]string
+	reg         *Registry
+	extra       []Info
+	extraBody   map[string]string
+	extraOrigin map[string]string
 }
 
 // New validates and loads a built-in skill library from builtinFS. Unlike the
@@ -272,12 +273,17 @@ func (r *Registry) SnapshotHash(enabledIDs []string) (string, error) {
 	return r.snapshotHashInfos(r.selectInfos(enabledIDs), nil, true), nil
 }
 
+// Bootstrap returns the raw BOOTSTRAP.md markdown content loaded into this Registry.
+func (r *Registry) Bootstrap() string {
+	return r.bootstrap
+}
+
 // Snapshot discovers and freezes the merged Built-in < User < Project skills
 // for root once so a run admission or step can reuse the result without
 // repeated disk scans.
 func (r *Registry) Snapshot(root string) *Snapshot {
-	extra, bodies := r.discoverMerged(root)
-	return &Snapshot{reg: r, extra: extra, extraBody: bodies}
+	extra, bodies, origins := r.discoverMergedWithOrigin(root)
+	return &Snapshot{reg: r, extra: extra, extraBody: bodies, extraOrigin: origins}
 }
 
 // ListFor returns the built-in index plus any merged user and project skills.
@@ -461,13 +467,20 @@ func (r *Registry) snapshotHashInfos(infos, extra []Info, includeSharedWhenExtra
 }
 
 func (r *Registry) discoverMerged(root string) ([]Info, map[string]string) {
+	infos, bodies, _ := r.discoverMergedWithOrigin(root)
+	return infos, bodies
+}
+
+func (r *Registry) discoverMergedWithOrigin(root string) ([]Info, map[string]string, map[string]string) {
 	merged := map[string]Info{}
 	bodies := map[string]string{}
+	origins := map[string]string{}
 	if r.userDir != "" {
 		if userInfos, userBodies, err := r.discoverDir(r.userDir, r.userDir, maxUserSkills); err == nil {
 			for _, info := range userInfos {
 				merged[info.ID] = info
 				bodies[info.ID] = userBodies[info.ID]
+				origins[info.ID] = "user"
 			}
 		}
 	}
@@ -475,6 +488,7 @@ func (r *Registry) discoverMerged(root string) ([]Info, map[string]string) {
 		for _, info := range projInfos {
 			merged[info.ID] = info
 			bodies[info.ID] = projBodies[info.ID]
+			origins[info.ID] = "project"
 		}
 	}
 	ids := make([]string, 0, len(merged))
@@ -486,7 +500,7 @@ func (r *Registry) discoverMerged(root string) ([]Info, map[string]string) {
 	for _, id := range ids {
 		out = append(out, merged[id])
 	}
-	return out, bodies
+	return out, bodies, origins
 }
 
 // projectSkills discovers read-only project skills from

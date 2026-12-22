@@ -151,6 +151,8 @@ type Run struct {
 	// SQLite and JSON round-trips instead of decoding back as nil.
 	SkillVersions            map[string]string      `json:"skill_versions"`
 	SkillSnapshot            string                 `json:"skill_snapshot,omitempty"`
+	ChainRootRunID           string                 `json:"chain_root_run_id,omitempty"`
+	SkillBundleDigest        string                 `json:"bundle_digest,omitempty"`
 	Workspace                workspace.Workspace    `json:"workspace"`
 	ExecutionPolicy          *ExecutionPolicy       `json:"execution_policy,omitempty"`
 	CollaborationPolicy      *task.BudgetPolicy     `json:"collaboration_policy,omitempty"`

@@ -157,6 +157,9 @@ func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, st
 	if skillView == nil {
 		skillView = e.stepSkillView(run)
 	}
+	if skillView.err != nil {
+		return contract.Request{}, skillView.err
+	}
 	in := run.Input
 	request := contract.Request{}
 	resuming := attempt.SessionMode == "resume"

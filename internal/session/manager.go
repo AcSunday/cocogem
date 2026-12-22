@@ -48,6 +48,7 @@ type PrepareInput struct {
 	// Empty for legacy Runs (Run.SkillIDs == nil) to preserve historical
 	// session fingerprints.
 	SkillSnapshot string
+	BundleDigest  string
 	// MemoryContinuityDigest covers only stable workspace memory enablement and
 	// required hard constraints, keeping volatile per-turn optional recall hits
 	// out of the continuity fingerprint so prompt caches stay warm.
@@ -137,6 +138,10 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 	if skillSnapshot == "" && in.Run.SkillIDs != nil {
 		skillSnapshot = in.Run.SkillSnapshot
 	}
+	bundleDigest := in.BundleDigest
+	if bundleDigest == "" && in.Run.SkillIDs != nil {
+		bundleDigest = in.Run.SkillBundleDigest
+	}
 
 	grantActions := slices.Clone(in.Run.GrantActions)
 	slices.Sort(grantActions)
@@ -162,6 +167,7 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 		Role                   string   `json:"role"`
 		Skills                 []string `json:"skills"`
 		SkillSnapshot          string   `json:"skill_snapshot,omitempty"`
+		BundleDigest           string   `json:"bundle_digest,omitempty"`
 		MemoryContinuityDigest string   `json:"memory_continuity_digest,omitempty"`
 		TaskID                 string   `json:"task_id"`
 		RequestedMode          string   `json:"requested_execution_mode"`
@@ -186,6 +192,7 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 		Role:                   in.Step.Role,
 		Skills:                 skills,
 		SkillSnapshot:          skillSnapshot,
+		BundleDigest:           bundleDigest,
 		MemoryContinuityDigest: in.MemoryContinuityDigest,
 		TaskID:                 in.Run.TaskID,
 		RequestedMode:          in.Run.RequestedExecutionMode,

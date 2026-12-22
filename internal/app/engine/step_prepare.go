@@ -16,6 +16,7 @@ import (
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	"github.com/AcSunday/cocogem/internal/skill"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
@@ -116,7 +117,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 	var stepDeadline time.Time
 	var previousDraft *domconv.Artifact
 	var retiredSession string
-	skillView := e.stepSkillView(run)
+	skillView := e.loadStepSkillView(ctx, run)
 	err := e.Store.Write(ctx, func(tx *store.Tx) error {
 		current, err := tx.Run(run.ID)
 		if err != nil {
@@ -218,6 +219,30 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		// The message belongs to this exact attempt, so a retry cannot make the
 		// UI attribute it to a newer attempt's model.
 		message.AttemptID, message.Model, message.ResolvedModel = attempt.ID, attempt.Model, attempt.ResolvedModel
+		if skillView.err != nil {
+			attempt.Status = "blocked"
+			attempt.FailureKind = failureUnknown
+			if errors.Is(skillView.err, skill.ErrBundleCorrupted) {
+				attempt.FailureKind = "skill_bundle_corrupted"
+			}
+			attempt.Error = skillView.err.Error()
+			attempt.FinishedAt = domid.Now()
+			step.Status = "interrupted"
+			step.FailureKind = attempt.FailureKind
+			step.Error = attempt.Error
+			step.AttemptCount = number
+			if err := tx.SaveAttempt(attempt); err != nil {
+				return err
+			}
+			e.prepareObservation(tx, run, step, attempt)
+			if err := tx.SaveStep(step); err != nil {
+				return err
+			}
+			if err := tx.AppendEvent(run.ID, step.ID, a.ID, "attempt_started", attempt); err != nil {
+				return err
+			}
+			return tx.AppendEvent(run.ID, step.ID, a.ID, "attempt_finished", attempt)
+		}
 		if connectionChange != "" || a.Executor != "" && e.Adapters != nil && !adapter.Supported {
 			reason := adapter.Reason
 			if reason == "" {
