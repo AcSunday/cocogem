@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"github.com/AcSunday/cocogem/internal/app/memorysvc"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	// place that classifies, validates and persists the final step outcome.
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	dommem "github.com/AcSunday/cocogem/internal/domain/memory"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
@@ -33,6 +35,8 @@ type stepSettlement struct {
 	stepDeadline    time.Time
 	checkpoint      *checkpointState
 	internalFailure bool
+	replaySafe      bool
+	retryLimit      int
 	cause           error
 }
 
@@ -97,6 +101,31 @@ func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (domexec.Step
 		attempt.Recovery = outcome.recovery
 	}
 	attempt.FinishedAt = domid.Now()
+	step.ResourceWait = nil
+	if (step.Status == "failed" || attempt.Status == "blocked") && !s.internalFailure && ctx.Err() == nil {
+		retryPending := s.replaySafe && attempt.Number <= s.retryLimit &&
+			(s.checkpoint == nil || !s.checkpoint.triggered()) && transientRetryable(s.cause)
+		if !retryPending {
+			step.ResourceWait = e.resourceWait(s.run, step, attempt, s.replaySafe)
+			if step.ResourceWait != nil {
+				for _, failure := range nativeFailureEvidence(s.cause) {
+					if info := failure.Quota; info != nil && string(failure.Kind) == step.FailureKind {
+						if info.SubscriptionID != "" {
+							step.ResourceWait.SubscriptionRef = contentDigest(info.SubscriptionID)
+						}
+						if info.Remaining != nil && *info.Remaining >= 0 {
+							step.ResourceWait.Remaining = info.Remaining
+						}
+						if reset, err := time.Parse(time.RFC3339, info.ResetAt); err == nil {
+							step.ResourceWait.ResetAt = reset.UTC().Format(time.RFC3339)
+						}
+						break
+					}
+				}
+				step.Status = "failed"
+			}
+		}
+	}
 	if step.Status != "succeeded" && published != nil {
 		draft := *published
 		attempt.DraftArtifact = &draft
@@ -175,6 +204,7 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 	message := c.message
 	step := c.step
 	published := c.published
+	var enqueuedReflection bool
 	err := e.Store.Write(ctx, func(tx *store.Tx) error {
 		steps, err := tx.Steps(c.run.ID)
 		if err != nil {
@@ -269,6 +299,14 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 		if err := tx.SaveMessage(message); err != nil {
 			return err
 		}
+		if attempt.MemorySetDigest != "" {
+			if _, err := memorysvc.LinkResult(tx, attempt.ID, message.ID, attempt.Status); err != nil {
+				return err
+			}
+		}
+		if err := e.saveResourceWait(tx, c.run, step, attempt); err != nil {
+			return err
+		}
 		if err := tx.SaveStep(step); err != nil {
 			return err
 		}
@@ -278,7 +316,35 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 		if err := tx.AppendEvent(c.run.ID, step.ID, c.agentID, "attempt_finished", attempt); err != nil {
 			return err
 		}
+		if step.Status == "failed" && step.FailureKind != "" && c.run.TaskID != "" {
+			if enabled, err := tx.WorkspaceReflectionEnabled(c.run.WorkspaceID); err == nil && enabled {
+				dedupe := domid.ContentDigestJSON([]any{"repeated_failure", c.run.WorkspaceID, step.FailureKind})
+				if exists, err := tx.HasReflectionJob(c.run.WorkspaceID, dedupe); err == nil && !exists {
+					since := time.Now().UTC().Add(-7 * 24 * time.Hour).Format(time.RFC3339Nano)
+					if roots, err := tx.RepeatedRootFailureTasks(c.run.WorkspaceID, step.FailureKind, since); err == nil && len(roots) >= 2 {
+						_, inserted, err := tx.EnqueueReflectionJob(c.run.WorkspaceID, dommem.TriggerRepeatedFailure, dedupe, dommem.ReflectionPayload{
+							WorkspaceID:  c.run.WorkspaceID,
+							ThreadID:     c.run.ThreadID,
+							TaskID:       c.run.TaskID,
+							TaskRevision: c.run.TaskRevision,
+							RunID:        c.run.ID,
+							FailureKind:  step.FailureKind,
+							RootTaskIDs:  roots,
+							Summary:      "跨根任务重复失败：" + step.FailureKind,
+							EvidenceRefs: []string{"run:" + c.run.ID},
+							ExpectedKind: "experience",
+						})
+						if err == nil && inserted {
+							enqueuedReflection = true
+						}
+					}
+				}
+			}
+		}
 		return tx.AppendEvent(c.run.ID, step.ID, c.agentID, "step_finished", step)
 	})
+	if err == nil && enqueuedReflection && e.Memory != nil {
+		e.Memory.NotifyReflection()
+	}
 	return attempt, err
 }

@@ -12,6 +12,7 @@ import (
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 
+	"github.com/AcSunday/cocogem/internal/app/memorysvc"
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	"github.com/AcSunday/cocogem/internal/proc"
@@ -39,6 +40,7 @@ const maxParallelRunsCap = 32
 // Engine owns a bounded durable dispatcher and each run's cancellation context.
 type Engine struct {
 	Store       *store.Store
+	Memory      *memorysvc.Service
 	Executions  *worktree.Manager
 	Skills      *skill.Registry
 	Tools       *registry.Registry

@@ -4,6 +4,7 @@ import (
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	dommem "github.com/AcSunday/cocogem/internal/domain/memory"
 	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
@@ -530,5 +531,64 @@ func TestTaskBoardMemberProfilesCarryThreeFields(t *testing.T) {
 	}
 	if prof.Executor != agent.Executor {
 		t.Errorf("MemberProfiles[%q].Executor = %q, want %q", agent.ID, prof.Executor, agent.Executor)
+	}
+}
+
+func TestHumanRejectionReflectionSummaryFallsBackToGoal(t *testing.T) {
+	db, service, th := setup(t)
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		return tx.SetWorkspaceLearningSettings(th.WorkspaceID, dommem.LearningSettings{
+			MemoryEnabled: true, ReflectionEnabled: true, ReflectionDailyBudget: 5,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	view := create(t, service, th)
+	if view.Task.Title != "" {
+		t.Fatalf("expected empty task title, got %q", view.Task.Title)
+	}
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.InsertRun(domexec.Run{
+			ID: "run-refl", ThreadID: th.ID, WorkspaceID: th.WorkspaceID, TaskID: view.Task.ID,
+			TaskRevision: view.Task.CurrentRevision, EvaluationGeneration: view.Task.EvaluationGeneration,
+			Status: "succeeded", CreatedAt: domid.Now(),
+			Delivery: &domconv.Delivery{MessageIDs: []string{"msg-1"}},
+		}, "refl-test-key", "refl-test-hash"); err != nil {
+			return err
+		}
+		return tx.SaveMessage(domconv.Message{
+			ID: "msg-1", ThreadID: th.ID, RunID: "run-refl", AgentID: "owner",
+			Role: "assistant", Content: "done", Status: "completed", CreatedAt: domid.Now(),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	critID := view.Revision.Acceptance[0].CriterionID
+	if _, err := service.RecordCompletion(t.Context(), view.Task.ID, RecordCompletionInput{
+		EvaluationGeneration: view.Task.EvaluationGeneration,
+		InputSnapshotDigest:  view.Revision.Digest,
+		CandidateRefs:        []string{"message:msg-1"},
+		JudgeMemberID:        "user",
+		EvidenceProducer:     "human_confirmed",
+		Results: []domtask.CriterionResult{
+			{CriterionID: critID, Result: "failed", Evidence: []string{"message:msg-1"}, Limitations: []string{"缺少边界检查"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var jobs []dommem.ReflectionJob
+	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		var err error
+		jobs, err = tx.ListReflectionJobs(th.WorkspaceID, 10)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 1 {
+		t.Fatalf("got %d reflection jobs, want 1", len(jobs))
+	}
+	want := "任务验收未通过：" + view.Revision.Goal
+	if jobs[0].Payload.Summary != want {
+		t.Fatalf("summary = %q, want %q", jobs[0].Payload.Summary, want)
 	}
 }

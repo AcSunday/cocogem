@@ -24,6 +24,8 @@ import (
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 
 	appengine "github.com/AcSunday/cocogem/internal/app/engine"
+	"github.com/AcSunday/cocogem/internal/app/evalsvc"
+	"github.com/AcSunday/cocogem/internal/app/memorysvc"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
 
@@ -101,12 +103,43 @@ func TestBrowserServer(t *testing.T) {
 	provider := browserModel{}
 	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{"claude": browserRunner{model: provider}}, Web: testutil.Web{}, AllowedModels: []string{"default"}, AllowedRoots: []string{root}}
 	engine.Executions = worktree.New(db, filepath.Join(data, "executions"), "browser-fixture")
+	engine.Memory = memorysvc.New(db)
+	evalSvc := evalsvc.New(db, engine, data)
+	evalRunCount := 0
+	var evalMu sync.Mutex
+	evalSvc.SetExecutor(func(_ context.Context, in evalsvc.ExecutionInput) (evalsvc.ExecutionOutput, error) {
+		evalMu.Lock()
+		evalRunCount++
+		n := evalRunCount
+		evalMu.Unlock()
+		outText := "EVAL_PASS_UTF8_BOM"
+		tokens := int64(180)
+		rework := 0
+		if strings.Contains(in.Goal, "FAIL_FIRST") && n <= 2 {
+			outText = "EVAL_MISS"
+			tokens = 320
+			rework = 1
+		}
+		return evalsvc.ExecutionOutput{
+			RunID:        domid.NewID(),
+			TaskID:       domid.NewID(),
+			ProjectDir:   in.ProjectDir,
+			OutputText:   outText,
+			Attempts:     1 + rework,
+			ReworkCount:  rework,
+			InputTokens:  tokens - 60,
+			OutputTokens: 60,
+			TotalTokens:  tokens,
+			WallMS:       45,
+			DeliveryHash: domid.ContentDigestString(outText),
+		}, nil
+	})
 	listener, err := net.Listen("tcp", os.Getenv("COCOGEM_E2E_LISTEN"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	app, err := New(Config{Host: listener.Addr().String(), AuthFile: filepath.Join(data, "auth.json"), WebDir: os.Getenv("COCOGEM_E2E_WEB_DIR"), Models: []string{"default"}, Roots: []string{root}, ModelConfigured: true, Model: provider, Executors: []ExecutorInfo{{ID: "claude", Installed: true, Supported: true, Version: "test-fixture"}}}, db, engine)
+	app, err := New(Config{Host: listener.Addr().String(), AuthFile: filepath.Join(data, "auth.json"), WebDir: os.Getenv("COCOGEM_E2E_WEB_DIR"), Models: []string{"default"}, Roots: []string{root}, ModelConfigured: true, Model: provider, Executors: []ExecutorInfo{{ID: "claude", Installed: true, Supported: true, Version: "test-fixture"}}, Eval: evalSvc}, db, engine)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +147,11 @@ func TestBrowserServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	maintenanceDone := app.StartMaintenance(ctx)
-	defer func() { cancel(); engine.Wait(); maintenanceDone() }()
+	reflectionDone := make(chan struct{})
+	go func() { defer close(reflectionDone); engine.Memory.Reflection().Start(ctx) }()
+	evalDone := make(chan struct{})
+	go func() { defer close(evalDone); evalSvc.Start(ctx) }()
+	defer func() { cancel(); engine.Wait(); maintenanceDone(); <-reflectionDone; <-evalDone }()
 	server := &http.Server{Handler: app.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
@@ -141,6 +178,13 @@ type browserRunner struct{ model contract.Model }
 var browserMemberRetryOnce sync.Map
 
 func (r browserRunner) Run(ctx context.Context, request contract.Request, execute contract.Execute, observe contract.Observe) error {
+	if len(request.Messages) > 0 && len(request.Messages[0].Content) > 0 && strings.Contains(request.Messages[0].Content[0].Text, "Original user task:\n额度恢复浏览器验收：") {
+		line, _, _ := strings.Cut(strings.SplitN(request.Messages[0].Content[0].Text, "Original user task:\n", 2)[1], "\n")
+		if _, retried := browserMemberRetryOnce.LoadOrStore(line, true); !retried {
+			return contract.NativeFailure("insufficient_quota", "")
+		}
+		return observe("text", map[string]any{"text": "额度恢复后完成的交付。"})
+	}
 	if len(request.Messages) > 0 && len(request.Messages[0].Content) > 0 && strings.Contains(request.Messages[0].Content[0].Text, "成员重试浏览器验收：") {
 		if strings.Contains(request.System, "@orange") {
 			if _, retried := browserMemberRetryOnce.LoadOrStore("orange", true); !retried {

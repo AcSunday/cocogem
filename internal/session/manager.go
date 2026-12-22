@@ -48,6 +48,10 @@ type PrepareInput struct {
 	// Empty for legacy Runs (Run.SkillIDs == nil) to preserve historical
 	// session fingerprints.
 	SkillSnapshot string
+	// MemoryContinuityDigest covers only stable workspace memory enablement and
+	// required hard constraints, keeping volatile per-turn optional recall hits
+	// out of the continuity fingerprint so prompt caches stay warm.
+	MemoryContinuityDigest string
 }
 
 // Prepare computes the compact continuity fingerprint for one attempt and
@@ -85,7 +89,7 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 	if err != nil {
 		return domexec.ExecutionSession{}, err
 	}
-	if msgs, err := tx.Messages(in.Run.ThreadID); err == nil {
+	if msgs, err := tx.Messages(in.Run.ThreadID); err == nil && in.Attempt.Recovery != "memory_context_reset" {
 		for _, msg := range msgs {
 			if msg.Status != "completed" || strings.TrimSpace(msg.Content) == "" || msg.StepID == in.Step.ID {
 				continue
@@ -146,51 +150,53 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 
 	workRoot := in.Run.ProjectRoot()
 	fingerprint := domid.ContentDigestJSON(struct {
-		CLI                   string   `json:"cli"`
-		Adapter               string   `json:"adapter"`
-		CLIProgram            string   `json:"cli_program"`
-		CLIIdentity           string   `json:"cli_identity"`
-		CLIVersion            string   `json:"cli_version"`
-		AdapterCapabilities   []string `json:"adapter_capabilities"`
-		ResolvedModel         string   `json:"resolved_model"`
-		ConnectionIdentity    string   `json:"connection_identity"`
-		MemberID              string   `json:"member_id"`
-		Role                  string   `json:"role"`
-		Skills                []string `json:"skills"`
-		SkillSnapshot         string   `json:"skill_snapshot,omitempty"`
-		TaskID                string   `json:"task_id"`
-		RequestedMode         string   `json:"requested_execution_mode"`
-		EffectiveMode         string   `json:"effective_execution_mode"`
-		UnenforcedConstraints []string `json:"unenforced_constraints"`
-		ExecutionRef          string   `json:"execution_ref"`
-		WorkRoot              string   `json:"work_root"`
-		PermissionEpoch       int      `json:"permission_epoch"`
-		GrantSnapshot         string   `json:"grant_snapshot"`
-		GrantActions          []string `json:"grant_actions"`
-		ContextProtocol       string   `json:"context_protocol"`
+		CLI                    string   `json:"cli"`
+		Adapter                string   `json:"adapter"`
+		CLIProgram             string   `json:"cli_program"`
+		CLIIdentity            string   `json:"cli_identity"`
+		CLIVersion             string   `json:"cli_version"`
+		AdapterCapabilities    []string `json:"adapter_capabilities"`
+		ResolvedModel          string   `json:"resolved_model"`
+		ConnectionIdentity     string   `json:"connection_identity"`
+		MemberID               string   `json:"member_id"`
+		Role                   string   `json:"role"`
+		Skills                 []string `json:"skills"`
+		SkillSnapshot          string   `json:"skill_snapshot,omitempty"`
+		MemoryContinuityDigest string   `json:"memory_continuity_digest,omitempty"`
+		TaskID                 string   `json:"task_id"`
+		RequestedMode          string   `json:"requested_execution_mode"`
+		EffectiveMode          string   `json:"effective_execution_mode"`
+		UnenforcedConstraints  []string `json:"unenforced_constraints"`
+		ExecutionRef           string   `json:"execution_ref"`
+		WorkRoot               string   `json:"work_root"`
+		PermissionEpoch        int      `json:"permission_epoch"`
+		GrantSnapshot          string   `json:"grant_snapshot"`
+		GrantActions           []string `json:"grant_actions"`
+		ContextProtocol        string   `json:"context_protocol"`
 	}{
-		CLI:                   in.Member.Executor,
-		Adapter:               in.Adapter.Adapter,
-		CLIProgram:            in.Adapter.Program,
-		CLIIdentity:           in.Adapter.Identity,
-		CLIVersion:            in.Adapter.Version,
-		AdapterCapabilities:   adapterCapabilities,
-		ResolvedModel:         in.Connection.ResolvedModel,
-		ConnectionIdentity:    in.Connection.Identity,
-		MemberID:              in.Member.ID,
-		Role:                  in.Step.Role,
-		Skills:                skills,
-		SkillSnapshot:         skillSnapshot,
-		TaskID:                in.Run.TaskID,
-		RequestedMode:         in.Run.RequestedExecutionMode,
-		EffectiveMode:         in.Run.EffectiveExecutionMode,
-		UnenforcedConstraints: in.Run.UnenforcedConstraints,
-		ExecutionRef:          in.Run.ExecutionRef,
-		WorkRoot:              workRoot,
-		PermissionEpoch:       in.Run.PermissionEpoch,
-		GrantSnapshot:         in.Run.GrantSnapshot,
-		GrantActions:          grantActions,
-		ContextProtocol:       contextProtocol,
+		CLI:                    in.Member.Executor,
+		Adapter:                in.Adapter.Adapter,
+		CLIProgram:             in.Adapter.Program,
+		CLIIdentity:            in.Adapter.Identity,
+		CLIVersion:             in.Adapter.Version,
+		AdapterCapabilities:    adapterCapabilities,
+		ResolvedModel:          in.Connection.ResolvedModel,
+		ConnectionIdentity:     in.Connection.Identity,
+		MemberID:               in.Member.ID,
+		Role:                   in.Step.Role,
+		Skills:                 skills,
+		SkillSnapshot:          skillSnapshot,
+		MemoryContinuityDigest: in.MemoryContinuityDigest,
+		TaskID:                 in.Run.TaskID,
+		RequestedMode:          in.Run.RequestedExecutionMode,
+		EffectiveMode:          in.Run.EffectiveExecutionMode,
+		UnenforcedConstraints:  in.Run.UnenforcedConstraints,
+		ExecutionRef:           in.Run.ExecutionRef,
+		WorkRoot:               workRoot,
+		PermissionEpoch:        in.Run.PermissionEpoch,
+		GrantSnapshot:          in.Run.GrantSnapshot,
+		GrantActions:           grantActions,
+		ContextProtocol:        contextProtocol,
 	})
 
 	contextEpoch := 1
@@ -230,7 +236,7 @@ func Prepare(tx *store.Tx, in PrepareInput) (domexec.ExecutionSession, error) {
 	}
 
 	for _, sess := range existing {
-		if !managed || !ReuseEligible(sess, fingerprint, visibilityEpoch) ||
+		if in.Attempt.Recovery == "memory_context_reset" || in.Step.Reassignment != nil || !managed || !ReuseEligible(sess, fingerprint, visibilityEpoch) ||
 			sess.MemberID != in.Member.ID || sess.Role != in.Step.Role ||
 			sess.ExecutionBranch != in.Run.ExecutionRef || sess.NativeSessionID == "" ||
 			sess.WorkRoot != workRoot {

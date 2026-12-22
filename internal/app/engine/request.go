@@ -255,11 +255,15 @@ func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, st
 			}
 		}
 
-		collaboration, err := e.collaborationContext(ctx, run, step)
-		if err != nil {
-			return request, err
+		if attempt.Recovery == memoryReset {
+			freshUserBody.WriteString("\n此前的资料已受限。仅根据本次提问和当前授权材料回答，无法核实时明确说明。\n")
+		} else {
+			collaboration, err := e.collaborationContext(ctx, run, step)
+			if err != nil {
+				return request, err
+			}
+			freshUserBody.WriteString(collaboration)
 		}
-		freshUserBody.WriteString(collaboration)
 
 		if step.Kind != "" {
 			remaining := 20000
@@ -374,6 +378,9 @@ func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, st
 	}
 
 	tools := append(definitions, collaborationToolsForView(skillView, run)...)
+	if e.Memory != nil && attempt.MemorySetDigest != "" {
+		tools = append(tools, memoryTools(run, step, memoryMethod(skillView) != "")...)
+	}
 	tools = append(tools, projectTools(run)...)
 	verdictDefs, collabPolicy := e.verdictTools(ctx, run, step)
 	tools = append(tools, verdictDefs...)

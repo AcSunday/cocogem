@@ -173,7 +173,8 @@ type RunView struct {
 
 // RetryInput identifies the single step to retry.
 type RetryInput struct {
-	StepID string `json:"step_id"`
+	StepID             string `json:"step_id"`
+	ReplacementAgentID string `json:"replacement_agent_id,omitempty"`
 }
 
 // WorkspaceInput contains only user-editable fields.

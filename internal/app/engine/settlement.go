@@ -229,12 +229,30 @@ func transitionMessages(tx *store.Tx, runID, threadID string, from map[string]bo
 	return nil
 }
 
+func repairedPeers(run domexec.Run, peers []domexec.Step) []domexec.Step {
+	var extra []domexec.Step
+	for _, peer := range finalSteps(run.Input, peers) {
+		if peer.Status == "succeeded" && peer.RunID != run.ID && peer.ReadOnly && len(run.Input.Targets) > 1 {
+			extra = append(extra, peer)
+		}
+	}
+	return extra
+}
+
 // buildDelivery reconstructs the terminal delivery from the persisted plan and
 // message lifecycle, never from timestamps or model self-descriptions. It is
 // called only inside the transaction that commits a successful run. Every
 // designated final target must be complete and contribute at least one actual
 // committed reference; an incomplete delivery is an error, never a nil success.
 func buildDelivery(tx *store.Tx, run domexec.Run) (*domconv.Delivery, error) {
+	peers, err := tx.RetryPeers(run)
+	if err != nil {
+		return nil, err
+	}
+	return buildDeliveryWithPeers(tx, run, peers)
+}
+
+func buildDeliveryWithPeers(tx *store.Tx, run domexec.Run, peers []domexec.Step) (*domconv.Delivery, error) {
 	steps, err := tx.Steps(run.ID)
 	if err != nil {
 		return nil, err
@@ -243,6 +261,7 @@ func buildDelivery(tx *store.Tx, run domexec.Run) (*domconv.Delivery, error) {
 	if len(finals) == 0 {
 		return nil, errors.New("no final delivery target")
 	}
+	finals = append(finals, repairedPeers(run, peers)...)
 	messages, err := tx.MessagesMetadata(run.ThreadID)
 	if err != nil {
 		return nil, err
@@ -260,7 +279,7 @@ func buildDelivery(tx *store.Tx, run domexec.Run) (*domconv.Delivery, error) {
 		for _, message := range messages {
 			// A retry leaves earlier failed attempts in history; only a completed
 			// message from the designated final step is a delivery reference.
-			if message.RunID != run.ID || message.StepID != step.ID || message.Status != "completed" {
+			if message.RunID != step.RunID || message.StepID != step.ID || message.Status != "completed" {
 				continue
 			}
 			visible, err := messageHasVisibleText(tx, message)
@@ -277,7 +296,7 @@ func buildDelivery(tx *store.Tx, run domexec.Run) (*domconv.Delivery, error) {
 			committed++
 		}
 		for _, artifact := range artifacts {
-			if artifact.RunID == run.ID && artifact.StepID == step.ID {
+			if artifact.RunID == step.RunID && artifact.StepID == step.ID {
 				delivery.ArtifactRefs = append(delivery.ArtifactRefs, domconv.ArtifactRef{ID: artifact.ID, Version: artifact.Version})
 				committed++
 			}

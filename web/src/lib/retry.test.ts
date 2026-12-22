@@ -22,6 +22,22 @@ const run = (extra: RunExtra = {}): Run => {
   return { id: "run", status: "failed", ...rest, input } as Run;
 };
 
+it("withholds retry notices while recovery of a blocked step is disallowed", () => {
+  const blocked = {
+    id: "review",
+    status: "failed",
+    resource_wait: { reason: "quota", retry_allowed: false },
+  } as Step;
+  expect(failedMemberRetries([run()], { run: [blocked] })).toEqual([]);
+  const recovered = {
+    ...blocked,
+    resource_wait: { ...blocked.resource_wait!, retry_allowed: true },
+  };
+  expect(failedMemberRetries([run()], { run: [recovered] })).toEqual([
+    { runID: "run", step: recovered },
+  ]);
+});
+
 it("keeps another failed member available after one member retry succeeds", () => {
   const source = run({ id: "source" });
   const repaired = run({

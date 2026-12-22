@@ -226,6 +226,33 @@ it("ignores late retry data and keeps missing QA and partial costs visible", asy
   expect(screen.queryByText("生成原始摘要")).toBeNull();
 });
 
+it("shows reassignment history only in the full conversation view", () => {
+  const turn = {
+    ...props,
+    messages: [],
+    run: {
+      ...baseRun,
+      agents: [agent, { ...agent, id: "original", display_name: "原成员" }],
+    },
+    steps: [
+      {
+        ...step,
+        reassignment: {
+          from_agent_id: "original",
+          to_agent_id: "one",
+          authorization: "user_step_retry",
+        },
+      },
+    ],
+  };
+  const { rerender } = render(<RunSegment {...turn} />);
+  expect(
+    screen.getByText("已将 原成员 的未完成步骤改派给 布偶猫"),
+  ).toBeVisible();
+  rerender(<RunSegment {...turn} perspective={{ kind: "public" }} />);
+  expect(screen.queryByText(/已将 原成员/)).toBeNull();
+});
+
 const contentPage = (
   messageID: string,
   content: string,

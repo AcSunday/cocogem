@@ -11,6 +11,8 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	dommem "github.com/AcSunday/cocogem/internal/domain/memory"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
@@ -281,6 +283,7 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 	reachedLimit := false
 	redBrakeActive := false
 	reworkLimit := 0
+	var enqueuedReflection bool
 	err = e.Store.Write(ctx, func(tx *store.Tx) error {
 		current, err := tx.Run(run.ID)
 		if err != nil {
@@ -344,6 +347,31 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 				e.report(err)
 			}
 		}
+		if in.Verdict == "approved" && current.TaskID != "" {
+			if enabled, err := tx.WorkspaceReflectionEnabled(run.WorkspaceID); err == nil && enabled {
+				if reworked, err := tx.TaskHasPriorChangesRequested(current.TaskID, current.TaskRevision); err == nil && reworked {
+					dedupe := domid.ContentDigestJSON([]any{"rework_to_pass", current.TaskID, current.TaskRevision})
+					summary := "返工后复核通过"
+					if trimmed := strings.TrimSpace(in.Summary); trimmed != "" {
+						summary += "：" + trimmed
+					}
+					_, inserted, err := tx.EnqueueReflectionJob(run.WorkspaceID, dommem.TriggerReworkToPass, dedupe, dommem.ReflectionPayload{
+						WorkspaceID:    run.WorkspaceID,
+						ThreadID:       run.ThreadID,
+						TaskID:         current.TaskID,
+						TaskRevision:   current.TaskRevision,
+						RunID:          run.ID,
+						Summary:        summary,
+						CorrectionNote: strings.Join(in.NonBlockingNotes, "; "),
+						EvidenceRefs:   []string{"run:" + run.ID, "task:" + current.TaskID},
+						ExpectedKind:   "procedure",
+					})
+					if err == nil && inserted {
+						enqueuedReflection = true
+					}
+				}
+			}
+		}
 		return tx.AppendEvent(run.ID, step.ID, step.AgentID, "review_verdict_submitted", reviewVerdictRecord{
 			Verdict:           in.Verdict,
 			Summary:           in.Summary,
@@ -356,6 +384,9 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 	})
 	if err != nil {
 		return "", err
+	}
+	if enqueuedReflection && e.Memory != nil {
+		e.Memory.NotifyReflection()
 	}
 	instruction := "Verdict recorded. Complete your clear user-facing review summary for this step now."
 	if redBrakeActive {

@@ -788,6 +788,9 @@
               }
             ]
           },
+          "memory_set_digest": {
+            "type": "string"
+          },
           "model": {
             "type": "string"
           },
@@ -2647,6 +2650,527 @@
         ],
         "type": "object"
       },
+      "EvalAddCaseInput": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "fixture_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "goal": {
+            "type": "string"
+          },
+          "grader": {
+            "$ref": "#/components/schemas/EvalGraderSpec"
+          },
+          "origin_task_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "goal",
+          "grader"
+        ],
+        "type": "object"
+      },
+      "EvalAssignment": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "type": "integer"
+          },
+          "case_id": {
+            "type": "string"
+          },
+          "case_title": {
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/EvalCheck"
+            },
+            "type": "array"
+          },
+          "delivery_digest": {
+            "type": "string"
+          },
+          "grading_ms": {
+            "type": "integer"
+          },
+          "input_tokens": {
+            "type": "integer"
+          },
+          "output_preview": {
+            "type": "string"
+          },
+          "output_tokens": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "rework_count": {
+            "type": "integer"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "total_tokens": {
+            "type": "integer"
+          },
+          "wall_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "case_id",
+          "case_title",
+          "status",
+          "attempts",
+          "rework_count",
+          "input_tokens",
+          "output_tokens",
+          "total_tokens",
+          "wall_ms",
+          "grading_ms"
+        ],
+        "type": "object"
+      },
+      "EvalBatch": {
+        "additionalProperties": false,
+        "properties": {
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/EvalAssignment"
+            },
+            "type": "array"
+          },
+          "compare_to": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "executor": {
+            "type": "string"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "passed": {
+            "type": "integer"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "suite_digest": {
+            "type": "string"
+          },
+          "suite_id": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "total_rework": {
+            "type": "integer"
+          },
+          "total_tokens": {
+            "type": "integer"
+          },
+          "total_wall_ms": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "suite_id",
+          "suite_digest",
+          "generation",
+          "state",
+          "profile_id",
+          "executor",
+          "model",
+          "passed",
+          "failed",
+          "total",
+          "total_tokens",
+          "total_wall_ms",
+          "total_rework",
+          "assignments",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "EvalBatchComparison": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline_id": {
+            "type": "string"
+          },
+          "candidate_id": {
+            "type": "string"
+          },
+          "delta_failed": {
+            "type": "integer"
+          },
+          "delta_passed": {
+            "type": "integer"
+          },
+          "delta_rework": {
+            "type": "integer"
+          },
+          "delta_tokens": {
+            "type": "integer"
+          },
+          "delta_wall_ms": {
+            "type": "integer"
+          },
+          "improvements": {
+            "type": "integer"
+          },
+          "per_case": {
+            "items": {
+              "$ref": "#/components/schemas/EvalCaseComparison"
+            },
+            "type": "array"
+          },
+          "regressions": {
+            "type": "integer"
+          },
+          "suite_digest": {
+            "type": "string"
+          },
+          "suite_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "suite_id",
+          "suite_digest",
+          "baseline_id",
+          "candidate_id",
+          "delta_passed",
+          "delta_failed",
+          "delta_tokens",
+          "delta_wall_ms",
+          "delta_rework",
+          "improvements",
+          "regressions",
+          "per_case"
+        ],
+        "type": "object"
+      },
+      "EvalBatchList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvalBatch"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "EvalCase": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "goal": {
+            "type": "string"
+          },
+          "grader": {
+            "$ref": "#/components/schemas/EvalGraderSpec"
+          },
+          "id": {
+            "type": "string"
+          },
+          "origin_run_id": {
+            "type": "string"
+          },
+          "origin_task_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "goal",
+          "grader"
+        ],
+        "type": "object"
+      },
+      "EvalCaseComparison": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline_status": {
+            "type": "string"
+          },
+          "candidate_status": {
+            "type": "string"
+          },
+          "case_id": {
+            "type": "string"
+          },
+          "case_title": {
+            "type": "string"
+          },
+          "delta_rework": {
+            "type": "integer"
+          },
+          "delta_tokens": {
+            "type": "integer"
+          },
+          "delta_wall_ms": {
+            "type": "integer"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "case_title",
+          "baseline_status",
+          "candidate_status",
+          "verdict",
+          "delta_tokens",
+          "delta_wall_ms",
+          "delta_rework"
+        ],
+        "type": "object"
+      },
+      "EvalCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_digest": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state"
+        ],
+        "type": "object"
+      },
+      "EvalCreateSuiteInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "EvalGraderSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "deliverable_path": {
+            "type": "string"
+          },
+          "forbidden_substrings": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "required_substrings": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "target_path": {
+            "type": "string"
+          },
+          "test_pattern": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "EvalStartBatchInput": {
+        "additionalProperties": false,
+        "properties": {
+          "compare_to": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "suite_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "suite_id"
+        ],
+        "type": "object"
+      },
+      "EvalSuite": {
+        "additionalProperties": false,
+        "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/EvalCase"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "source_dir": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "name",
+          "version",
+          "digest",
+          "cases",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "EvalSuiteList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvalSuite"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "Event": {
         "additionalProperties": false,
         "description": "Persisted per-run event. seq is strictly increasing; clients deduplicate (run_id,seq).",
@@ -2987,6 +3511,481 @@
           "name",
           "description",
           "version"
+        ],
+        "type": "object"
+      },
+      "ManualReflectionInput": {
+        "additionalProperties": false,
+        "properties": {
+          "correction_note": {
+            "type": "string"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "expected_kind": {
+            "type": "string"
+          },
+          "hints": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "thread_id": {
+            "type": "string"
+          },
+          "trigger_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "trigger_type",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "MemoryCorrection": {
+        "additionalProperties": false,
+        "properties": {
+          "applies_when": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "body": {
+            "maxLength": 4000,
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "hints": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "topic": {
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "body"
+        ],
+        "type": "object"
+      },
+      "MemoryDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "approve",
+              "defer",
+              "reject",
+              "revoke",
+              "suspend",
+              "resume",
+              "correct",
+              "forget"
+            ],
+            "type": "string"
+          },
+          "confirm_forget": {
+            "description": "Required and true only for permanent erasure of all revisions.",
+            "type": "boolean"
+          },
+          "correction": {
+            "$ref": "#/components/schemas/MemoryCorrection"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "request_id",
+          "digest",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "MemoryEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "applies_when": {
+            "type": "string"
+          },
+          "author_id": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "cleanup_pending": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "current_revision": {
+            "type": "integer"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "evidence_grade": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "integer"
+          },
+          "hard": {
+            "type": "boolean"
+          },
+          "hints": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "match_reason": {
+            "type": "string"
+          },
+          "member_id": {
+            "type": "string"
+          },
+          "recipient_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "source_message_id": {
+            "type": "string"
+          },
+          "source_thread_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "workspace_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "generation",
+          "workspace_id",
+          "scope",
+          "kind",
+          "topic",
+          "body",
+          "status",
+          "evidence_grade",
+          "digest",
+          "created_at",
+          "author_id"
+        ],
+        "type": "object"
+      },
+      "MemoryLearningSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "memory_enabled": {
+            "type": "boolean"
+          },
+          "reflection_daily_budget": {
+            "type": "integer"
+          },
+          "reflection_enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "memory_enabled",
+          "reflection_enabled",
+          "reflection_daily_budget"
+        ],
+        "type": "object"
+      },
+      "MemoryPage": {
+        "additionalProperties": false,
+        "properties": {
+          "affected_runs": {
+            "type": "integer"
+          },
+          "affected_threads": {
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryEntry"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "partial": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "affected_threads",
+          "affected_runs",
+          "items",
+          "partial"
+        ],
+        "type": "object"
+      },
+      "MemoryProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "applies_when": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "hard": {
+            "type": "boolean"
+          },
+          "hints": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "member_id": {
+            "type": "string"
+          },
+          "recipient_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "request_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "source_message_id": {
+            "type": "string"
+          },
+          "source_thread_id": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string"
+          },
+          "workspace_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "request_id",
+          "scope",
+          "kind",
+          "topic",
+          "body"
+        ],
+        "type": "object"
+      },
+      "MemoryUse": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_id": {
+            "type": "string"
+          },
+          "call_key": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "dispatch": {
+            "type": "integer"
+          },
+          "event": {
+            "type": "string"
+          },
+          "evidence_grade": {
+            "type": "string"
+          },
+          "excerpt": {
+            "type": "string"
+          },
+          "length": {
+            "type": "integer"
+          },
+          "match_reason": {
+            "type": "string"
+          },
+          "member_id": {
+            "type": "string"
+          },
+          "memory_id": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "output_ref": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "source_message_id": {
+            "type": "string"
+          },
+          "source_thread_id": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "step_id",
+          "attempt_id",
+          "member_id",
+          "memory_id",
+          "revision",
+          "event",
+          "channel",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "MemoryUses": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryUse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -4022,6 +5021,103 @@
                     "priority": {
                       "type": "integer"
                     },
+                    "resource_wait": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "agent_id": {
+                              "type": "string"
+                            },
+                            "budget_ref": {
+                              "type": "string"
+                            },
+                            "evidence_refs": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "extra_paid_limit_usd": {
+                              "type": "integer"
+                            },
+                            "input_digest": {
+                              "type": "string"
+                            },
+                            "observed_at": {
+                              "type": "string"
+                            },
+                            "pending_step_ref": {
+                              "type": "string"
+                            },
+                            "prior_attempt_ref": {
+                              "type": "string"
+                            },
+                            "provider": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "remaining": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "replacement_agent_ids": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "reset_at": {
+                              "type": "string"
+                            },
+                            "resume_condition": {
+                              "type": "string"
+                            },
+                            "retry_allowed": {
+                              "type": "boolean"
+                            },
+                            "run_id": {
+                              "type": "string"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "subscription_ref": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "run_id",
+                            "agent_id",
+                            "reason",
+                            "observed_at",
+                            "resume_condition",
+                            "pending_step_ref",
+                            "retry_allowed",
+                            "source",
+                            "extra_paid_limit_usd"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "root_control_epoch": {
                       "type": "integer"
                     },
@@ -4684,9 +5780,166 @@
         ],
         "type": "object"
       },
+      "ReflectionEnqueueReply": {
+        "additionalProperties": false,
+        "properties": {
+          "inserted": {
+            "type": "boolean"
+          },
+          "job": {
+            "$ref": "#/components/schemas/ReflectionJob"
+          }
+        },
+        "required": [
+          "job",
+          "inserted"
+        ],
+        "type": "object"
+      },
+      "ReflectionJob": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "dedupe_key": {
+            "type": "string"
+          },
+          "finished_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "memory_id": {
+            "type": "string"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ReflectionPayload"
+          },
+          "status": {
+            "type": "string"
+          },
+          "trigger_type": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "trigger_type",
+          "dedupe_key",
+          "status",
+          "attempts",
+          "created_at",
+          "updated_at",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "ReflectionJobList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReflectionJob"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ReflectionPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "correction_note": {
+            "type": "string"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "expected_kind": {
+            "type": "string"
+          },
+          "failure_kind": {
+            "type": "string"
+          },
+          "hints": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "memory_id": {
+            "type": "string"
+          },
+          "message_id": {
+            "type": "string"
+          },
+          "root_task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "task_revision": {
+            "type": "integer"
+          },
+          "thread_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "summary"
+        ],
+        "type": "object"
+      },
       "RetryInput": {
         "additionalProperties": false,
         "properties": {
+          "replacement_agent_id": {
+            "type": "string"
+          },
           "step_id": {
             "type": "string"
           }
@@ -5870,6 +7123,9 @@
                     }
                   ]
                 },
+                "memory_set_digest": {
+                  "type": "string"
+                },
                 "model": {
                   "type": "string"
                 },
@@ -6734,7 +7990,134 @@
                 "read_only": {
                   "type": "boolean"
                 },
+                "reassignment": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "authorization": {
+                          "type": "string"
+                        },
+                        "from_agent_id": {
+                          "type": "string"
+                        },
+                        "to_agent_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "from_agent_id",
+                        "to_agent_id",
+                        "authorization"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "request_id": {
+                  "type": "string"
+                },
+                "resource_wait": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "agent_id": {
+                          "type": "string"
+                        },
+                        "budget_ref": {
+                          "type": "string"
+                        },
+                        "evidence_refs": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": [
+                            "array",
+                            "null"
+                          ]
+                        },
+                        "extra_paid_limit_usd": {
+                          "type": "integer"
+                        },
+                        "input_digest": {
+                          "type": "string"
+                        },
+                        "observed_at": {
+                          "type": "string"
+                        },
+                        "pending_step_ref": {
+                          "type": "string"
+                        },
+                        "prior_attempt_ref": {
+                          "type": "string"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "remaining": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "replacement_agent_ids": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": [
+                            "array",
+                            "null"
+                          ]
+                        },
+                        "reset_at": {
+                          "type": "string"
+                        },
+                        "resume_condition": {
+                          "type": "string"
+                        },
+                        "retry_allowed": {
+                          "type": "boolean"
+                        },
+                        "run_id": {
+                          "type": "string"
+                        },
+                        "source": {
+                          "type": "string"
+                        },
+                        "subscription_ref": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "run_id",
+                        "agent_id",
+                        "reason",
+                        "observed_at",
+                        "resume_condition",
+                        "pending_step_ref",
+                        "retry_allowed",
+                        "source",
+                        "extra_paid_limit_usd"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "retry_connection_id": {
                   "type": "string"
                 },
                 "retry_of_step_id": {
@@ -7738,7 +9121,134 @@
           "read_only": {
             "type": "boolean"
           },
+          "reassignment": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "authorization": {
+                    "type": "string"
+                  },
+                  "from_agent_id": {
+                    "type": "string"
+                  },
+                  "to_agent_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "from_agent_id",
+                  "to_agent_id",
+                  "authorization"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "request_id": {
+            "type": "string"
+          },
+          "resource_wait": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "agent_id": {
+                    "type": "string"
+                  },
+                  "budget_ref": {
+                    "type": "string"
+                  },
+                  "evidence_refs": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "extra_paid_limit_usd": {
+                    "type": "integer"
+                  },
+                  "input_digest": {
+                    "type": "string"
+                  },
+                  "observed_at": {
+                    "type": "string"
+                  },
+                  "pending_step_ref": {
+                    "type": "string"
+                  },
+                  "prior_attempt_ref": {
+                    "type": "string"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "remaining": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "replacement_agent_ids": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "reset_at": {
+                    "type": "string"
+                  },
+                  "resume_condition": {
+                    "type": "string"
+                  },
+                  "retry_allowed": {
+                    "type": "boolean"
+                  },
+                  "run_id": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "subscription_ref": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "run_id",
+                  "agent_id",
+                  "reason",
+                  "observed_at",
+                  "resume_condition",
+                  "pending_step_ref",
+                  "retry_allowed",
+                  "source",
+                  "extra_paid_limit_usd"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retry_connection_id": {
             "type": "string"
           },
           "retry_of_step_id": {
@@ -8820,6 +10330,103 @@
           "priority": {
             "type": "integer"
           },
+          "resource_wait": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "agent_id": {
+                    "type": "string"
+                  },
+                  "budget_ref": {
+                    "type": "string"
+                  },
+                  "evidence_refs": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "extra_paid_limit_usd": {
+                    "type": "integer"
+                  },
+                  "input_digest": {
+                    "type": "string"
+                  },
+                  "observed_at": {
+                    "type": "string"
+                  },
+                  "pending_step_ref": {
+                    "type": "string"
+                  },
+                  "prior_attempt_ref": {
+                    "type": "string"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "remaining": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "replacement_agent_ids": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "reset_at": {
+                    "type": "string"
+                  },
+                  "resume_condition": {
+                    "type": "string"
+                  },
+                  "retry_allowed": {
+                    "type": "boolean"
+                  },
+                  "run_id": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "subscription_ref": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "run_id",
+                  "agent_id",
+                  "reason",
+                  "observed_at",
+                  "resume_condition",
+                  "pending_step_ref",
+                  "retry_allowed",
+                  "source",
+                  "extra_paid_limit_usd"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "root_control_epoch": {
             "type": "integer"
           },
@@ -9707,6 +11314,103 @@
                     },
                     "priority": {
                       "type": "integer"
+                    },
+                    "resource_wait": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "agent_id": {
+                              "type": "string"
+                            },
+                            "budget_ref": {
+                              "type": "string"
+                            },
+                            "evidence_refs": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "extra_paid_limit_usd": {
+                              "type": "integer"
+                            },
+                            "input_digest": {
+                              "type": "string"
+                            },
+                            "observed_at": {
+                              "type": "string"
+                            },
+                            "pending_step_ref": {
+                              "type": "string"
+                            },
+                            "prior_attempt_ref": {
+                              "type": "string"
+                            },
+                            "provider": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "remaining": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "replacement_agent_ids": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "reset_at": {
+                              "type": "string"
+                            },
+                            "resume_condition": {
+                              "type": "string"
+                            },
+                            "retry_allowed": {
+                              "type": "boolean"
+                            },
+                            "run_id": {
+                              "type": "string"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "subscription_ref": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "run_id",
+                            "agent_id",
+                            "reason",
+                            "observed_at",
+                            "resume_condition",
+                            "pending_step_ref",
+                            "retry_allowed",
+                            "source",
+                            "extra_paid_limit_usd"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "root_control_epoch": {
                       "type": "integer"
@@ -11594,6 +13298,103 @@
                     "priority": {
                       "type": "integer"
                     },
+                    "resource_wait": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "agent_id": {
+                              "type": "string"
+                            },
+                            "budget_ref": {
+                              "type": "string"
+                            },
+                            "evidence_refs": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "extra_paid_limit_usd": {
+                              "type": "integer"
+                            },
+                            "input_digest": {
+                              "type": "string"
+                            },
+                            "observed_at": {
+                              "type": "string"
+                            },
+                            "pending_step_ref": {
+                              "type": "string"
+                            },
+                            "prior_attempt_ref": {
+                              "type": "string"
+                            },
+                            "provider": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "remaining": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "replacement_agent_ids": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "reset_at": {
+                              "type": "string"
+                            },
+                            "resume_condition": {
+                              "type": "string"
+                            },
+                            "retry_allowed": {
+                              "type": "boolean"
+                            },
+                            "run_id": {
+                              "type": "string"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "subscription_ref": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "run_id",
+                            "agent_id",
+                            "reason",
+                            "observed_at",
+                            "resume_condition",
+                            "pending_step_ref",
+                            "retry_allowed",
+                            "source",
+                            "extra_paid_limit_usd"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "root_control_epoch": {
                       "type": "integer"
                     },
@@ -12760,6 +14561,103 @@
               },
               "priority": {
                 "type": "integer"
+              },
+              "resource_wait": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "agent_id": {
+                        "type": "string"
+                      },
+                      "budget_ref": {
+                        "type": "string"
+                      },
+                      "evidence_refs": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "extra_paid_limit_usd": {
+                        "type": "integer"
+                      },
+                      "input_digest": {
+                        "type": "string"
+                      },
+                      "observed_at": {
+                        "type": "string"
+                      },
+                      "pending_step_ref": {
+                        "type": "string"
+                      },
+                      "prior_attempt_ref": {
+                        "type": "string"
+                      },
+                      "provider": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "remaining": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "replacement_agent_ids": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "reset_at": {
+                        "type": "string"
+                      },
+                      "resume_condition": {
+                        "type": "string"
+                      },
+                      "retry_allowed": {
+                        "type": "boolean"
+                      },
+                      "run_id": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string"
+                      },
+                      "subscription_ref": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "run_id",
+                      "agent_id",
+                      "reason",
+                      "observed_at",
+                      "resume_condition",
+                      "pending_step_ref",
+                      "retry_allowed",
+                      "source",
+                      "extra_paid_limit_usd"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "root_control_epoch": {
                 "type": "integer"
@@ -16397,6 +18295,56 @@
             },
             "type": "array"
           },
+          "resource_quotas": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "extra_paid_limit_usd": {
+                  "type": "integer"
+                },
+                "observed_at": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "remaining": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reset_at": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "subscription_known": {
+                  "type": "boolean"
+                },
+                "waiting_tasks": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "source",
+                "observed_at",
+                "waiting_tasks",
+                "subscription_known",
+                "extra_paid_limit_usd"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "series": {
             "items": {
               "additionalProperties": false,
@@ -17755,6 +19703,414 @@
         }
       }
     },
+    "/api/v1/eval/batches/{id}": {
+      "get": {
+        "operationId": "getEvalBatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalBatch"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/eval/batches/{id}/cancel": {
+      "post": {
+        "operationId": "cancelEvalBatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalBatch"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/eval/compare": {
+      "get": {
+        "operationId": "compareEvalBatches",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "baseline",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "candidate",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalBatchComparison"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/eval/suites/{id}/cases": {
+      "post": {
+        "operationId": "addEvalCase",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalAddCaseInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalSuite"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/me/memories": {
+      "get": {
+        "operationId": "listPersonalMemories",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "member_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_message_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryPage"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "proposePersonalMemory",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryProposal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryEntry"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/memories/{id}/decisions": {
+      "post": {
+        "operationId": "decideMemory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryEntry"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/memories/{id}/revisions": {
+      "get": {
+        "operationId": "memoryHistory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryPage"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
     "/api/v1/permission-grants/{id}/revoke": {
       "post": {
         "operationId": "revokePermissionGrant",
@@ -18084,6 +20440,43 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Trajectory"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{id}/memories": {
+      "get": {
+        "operationId": "runMemories",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryUses"
                 }
               }
             },
@@ -20391,6 +22784,276 @@
         }
       }
     },
+    "/api/v1/workspaces/{id}/eval/batches": {
+      "get": {
+        "operationId": "listEvalBatches",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalBatchList"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "startEvalBatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalStartBatchInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalBatch"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/workspaces/{id}/eval/suites": {
+      "get": {
+        "operationId": "listEvalSuites",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalSuiteList"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createEvalSuite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalCreateSuiteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalSuite"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/workspaces/{id}/learning-settings": {
+      "get": {
+        "operationId": "getWorkspaceLearningSettings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryLearningSettings"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchWorkspaceLearningSettings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryLearningSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryLearningSettings"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
     "/api/v1/workspaces/{id}/members/{agentID}": {
       "delete": {
         "operationId": "unlinkMember",
@@ -20582,6 +23245,148 @@
         }
       }
     },
+    "/api/v1/workspaces/{id}/memories": {
+      "get": {
+        "operationId": "listWorkspaceMemories",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "member_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_message_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryPage"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "proposeWorkspaceMemory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryProposal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryEntry"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
     "/api/v1/workspaces/{id}/overview": {
       "get": {
         "operationId": "projectOverview",
@@ -20601,6 +23406,106 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Overview"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/workspaces/{id}/reflections": {
+      "get": {
+        "operationId": "listWorkspaceReflections",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReflectionJobList"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "enqueueWorkspaceReflection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualReflectionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReflectionEnqueueReply"
                 }
               }
             },

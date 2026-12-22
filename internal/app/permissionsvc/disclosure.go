@@ -94,6 +94,11 @@ func derivedMessageDisclosure(tx *store.Tx, sender domtask.Task, senderAttemptID
 		return "", "", errorf("disclosure_denied", "sender session exposure proof is inconsistent")
 	}
 	materials = append(materials, exposureMaterials(tx, sender, attempt, run, session)...)
+	if refs, err := tx.ThreadMemoryRefsThrough(run.ThreadID, senderAttemptID); err != nil {
+		return "", "", err
+	} else if len(refs) > 0 {
+		materials = append(materials, unknownExposure("restricted-memory"))
+	}
 	visibility, exposure := domconv.DisclosureForSources(materials)
 	return visibility, exposure, nil
 }
@@ -371,6 +376,13 @@ func producerExposure(tx *store.Tx, workspaceID, taskID, attemptID string) (domc
 // cannot launder private manifest, memory or later paged-read exposure.
 func InheritAttemptDisclosure(tx *store.Tx, run domexec.Run, attemptID string, sources []domconv.Source) (string, string, error) {
 	materials := slices.Clone(sources)
+	if run.TaskID == "" && attemptID != "" {
+		if refs, err := tx.ThreadMemoryRefsThrough(run.ThreadID, attemptID); err != nil {
+			return "", "", err
+		} else if len(refs) > 0 {
+			materials = append(materials, unknownExposure("restricted-memory"))
+		}
+	}
 	if run.TaskID != "" && attemptID != "" {
 		producer, ok, err := producerExposure(tx, run.WorkspaceID, run.TaskID, attemptID)
 		if err != nil {

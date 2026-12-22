@@ -148,6 +148,118 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/eval/batches/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["getEvalBatch"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/eval/batches/{id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["cancelEvalBatch"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/eval/compare": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["compareEvalBatches"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/eval/suites/{id}/cases": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["addEvalCase"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/me/memories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listPersonalMemories"];
+    put?: never;
+    post: operations["proposePersonalMemory"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/memories/{id}/decisions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["decideMemory"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/memories/{id}/revisions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["memoryHistory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/permission-grants/{id}/revoke": {
     parameters: {
       query?: never;
@@ -252,6 +364,22 @@ export interface paths {
       cookie?: never;
     };
     get: operations["runTrajectory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/runs/{id}/memories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["runMemories"];
     put?: never;
     post?: never;
     delete?: never;
@@ -916,6 +1044,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{id}/eval/batches": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listEvalBatches"];
+    put?: never;
+    post: operations["startEvalBatch"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{id}/eval/suites": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listEvalSuites"];
+    put?: never;
+    post: operations["createEvalSuite"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{id}/learning-settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["getWorkspaceLearningSettings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: operations["patchWorkspaceLearningSettings"];
+    trace?: never;
+  };
   "/api/v1/workspaces/{id}/members/{agentID}": {
     parameters: {
       query?: never;
@@ -932,6 +1108,22 @@ export interface paths {
     patch: operations["updateMember"];
     trace?: never;
   };
+  "/api/v1/workspaces/{id}/memories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listWorkspaceMemories"];
+    put?: never;
+    post: operations["proposeWorkspaceMemory"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{id}/overview": {
     parameters: {
       query?: never;
@@ -942,6 +1134,22 @@ export interface paths {
     get: operations["projectOverview"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{id}/reflections": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listWorkspaceReflections"];
+    put?: never;
+    post: operations["enqueueWorkspaceReflection"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1232,6 +1440,7 @@ export interface components {
         state: string;
         tool_active: boolean;
       } | null;
+      memory_set_digest?: string;
       model?: string;
       number: number;
       output_tokens?: number;
@@ -1671,6 +1880,135 @@ export interface components {
         request_id: string;
       };
     };
+    EvalAddCaseInput: {
+      files?: {
+        [key: string]: string;
+      } | null;
+      fixture_paths?: string[] | null;
+      goal: string;
+      grader: components["schemas"]["EvalGraderSpec"];
+      origin_task_id?: string;
+      title: string;
+    };
+    EvalAssignment: {
+      attempts: number;
+      case_id: string;
+      case_title: string;
+      checks?: components["schemas"]["EvalCheck"][];
+      delivery_digest?: string;
+      grading_ms: number;
+      input_tokens: number;
+      output_preview?: string;
+      output_tokens: number;
+      reason?: string;
+      rework_count: number;
+      run_id?: string;
+      status: string;
+      task_id?: string;
+      total_tokens: number;
+      wall_ms: number;
+    };
+    EvalBatch: {
+      assignments: components["schemas"]["EvalAssignment"][];
+      compare_to?: string;
+      created_at: string;
+      error?: string;
+      executor: string;
+      failed: number;
+      finished_at?: string;
+      generation: number;
+      id: string;
+      label?: string;
+      model: string;
+      passed: number;
+      profile_id: string;
+      state: string;
+      suite_digest: string;
+      suite_id: string;
+      total: number;
+      total_rework: number;
+      total_tokens: number;
+      total_wall_ms: number;
+      updated_at: string;
+      workspace_id: string;
+    };
+    EvalBatchComparison: {
+      baseline_id: string;
+      candidate_id: string;
+      delta_failed: number;
+      delta_passed: number;
+      delta_rework: number;
+      delta_tokens: number;
+      delta_wall_ms: number;
+      improvements: number;
+      per_case: components["schemas"]["EvalCaseComparison"][];
+      regressions: number;
+      suite_digest: string;
+      suite_id: string;
+      workspace_id: string;
+    };
+    EvalBatchList: {
+      items: components["schemas"]["EvalBatch"][];
+    };
+    EvalCase: {
+      files?: {
+        [key: string]: string;
+      } | null;
+      goal: string;
+      grader: components["schemas"]["EvalGraderSpec"];
+      id: string;
+      origin_run_id?: string;
+      origin_task_id?: string;
+      title: string;
+    };
+    EvalCaseComparison: {
+      baseline_status: string;
+      candidate_status: string;
+      case_id: string;
+      case_title: string;
+      delta_rework: number;
+      delta_tokens: number;
+      delta_wall_ms: number;
+      verdict: string;
+    };
+    EvalCheck: {
+      evidence_digest?: string;
+      id: string;
+      reason?: string;
+      state: string;
+    };
+    EvalCreateSuiteInput: {
+      name: string;
+    };
+    EvalGraderSpec: {
+      deliverable_path?: string;
+      forbidden_substrings?: string[] | null;
+      kind: string;
+      required_substrings?: string[] | null;
+      target_path?: string;
+      test_pattern?: string;
+    };
+    EvalStartBatchInput: {
+      compare_to?: string;
+      label?: string;
+      profile_id?: string;
+      request_id: string;
+      suite_id: string;
+    };
+    EvalSuite: {
+      cases: components["schemas"]["EvalCase"][];
+      created_at: string;
+      digest: string;
+      id: string;
+      name: string;
+      source_dir?: string;
+      updated_at: string;
+      version: number;
+      workspace_id: string;
+    };
+    EvalSuiteList: {
+      items: components["schemas"]["EvalSuite"][];
+    };
     /** @description Persisted per-run event. seq is strictly increasing; clients deduplicate (run_id,seq). */
     Event: {
       agent_id?: string;
@@ -1758,6 +2096,127 @@ export interface components {
       name: string;
       project?: boolean;
       version: string;
+    };
+    ManualReflectionInput: {
+      correction_note?: string;
+      evidence_refs?: string[] | null;
+      expected_kind?: string;
+      hints?: string[] | null;
+      message_id?: string;
+      request_id: string;
+      summary: string;
+      task_id?: string;
+      thread_id?: string;
+      trigger_type: string;
+    };
+    MemoryCorrection: {
+      applies_when?: string;
+      body: string;
+      expires_at?: string;
+      hints?: string[] | null;
+      topic: string;
+    };
+    MemoryDecision: {
+      /** @enum {string} */
+      action:
+        | "approve"
+        | "defer"
+        | "reject"
+        | "revoke"
+        | "suspend"
+        | "resume"
+        | "correct"
+        | "forget";
+      /** @description Required and true only for permanent erasure of all revisions. */
+      confirm_forget?: boolean;
+      correction?: components["schemas"]["MemoryCorrection"];
+      digest: string;
+      reason?: string;
+      request_id: string;
+      revision: number;
+    };
+    MemoryEntry: {
+      applies_when?: string;
+      author_id: string;
+      body: string;
+      cleanup_pending?: boolean;
+      created_at: string;
+      current_revision?: number;
+      digest: string;
+      evidence_grade: string;
+      expires_at?: string;
+      generation: number;
+      hard?: boolean;
+      hints?: string[] | null;
+      id: string;
+      kind: string;
+      match_reason?: string;
+      member_id?: string;
+      recipient_ids?: string[] | null;
+      revision: number;
+      scope: string;
+      source_message_id?: string;
+      source_thread_id?: string;
+      status: string;
+      topic: string;
+      workspace_id: string;
+      workspace_ids?: string[] | null;
+    };
+    MemoryLearningSettings: {
+      memory_enabled: boolean;
+      reflection_daily_budget: number;
+      reflection_enabled: boolean;
+    };
+    MemoryPage: {
+      affected_runs: number;
+      affected_threads: number;
+      items: components["schemas"]["MemoryEntry"][];
+      next_cursor?: string;
+      partial: boolean;
+    };
+    MemoryProposal: {
+      applies_when?: string;
+      body: string;
+      expires_at?: string;
+      hard?: boolean;
+      hints?: string[] | null;
+      kind: string;
+      member_id?: string;
+      recipient_ids?: string[] | null;
+      request_id: string;
+      scope: string;
+      source_message_id?: string;
+      source_thread_id?: string;
+      topic: string;
+      workspace_ids?: string[] | null;
+    };
+    MemoryUse: {
+      attempt_id: string;
+      call_key?: string;
+      channel: string;
+      created_at: string;
+      digest?: string;
+      dispatch?: number;
+      event: string;
+      evidence_grade?: string;
+      excerpt?: string;
+      length?: number;
+      match_reason?: string;
+      member_id: string;
+      memory_id: string;
+      offset?: number;
+      output_ref?: string;
+      reason?: string;
+      revision: number;
+      run_id: string;
+      scope?: string;
+      source_message_id?: string;
+      source_thread_id?: string;
+      step_id: string;
+      topic?: string;
+    };
+    MemoryUses: {
+      items: components["schemas"]["MemoryUse"][];
     };
     Message: {
       agent_id: string;
@@ -2008,6 +2467,26 @@ export interface components {
                 worktree_cleaned?: boolean;
               } | null;
               priority: number;
+              resource_wait?: {
+                agent_id: string;
+                budget_ref?: string;
+                evidence_refs?: string[] | null;
+                extra_paid_limit_usd: number;
+                input_digest?: string;
+                observed_at: string;
+                pending_step_ref: string;
+                prior_attempt_ref?: string;
+                provider?: string;
+                reason: string;
+                remaining?: number | null;
+                replacement_agent_ids?: string[] | null;
+                reset_at?: string;
+                resume_condition: string;
+                retry_allowed: boolean;
+                run_id: string;
+                source: string;
+                subscription_ref?: string;
+              } | null;
               root_control_epoch: number;
               root_task_id: string;
               status: string;
@@ -2151,7 +2630,45 @@ export interface components {
       subject_digest: string;
       unresolved: string[] | null;
     };
+    ReflectionEnqueueReply: {
+      inserted: boolean;
+      job: components["schemas"]["ReflectionJob"];
+    };
+    ReflectionJob: {
+      attempts: number;
+      created_at: string;
+      dedupe_key: string;
+      finished_at?: string;
+      id: string;
+      last_error?: string;
+      memory_id?: string;
+      payload: components["schemas"]["ReflectionPayload"];
+      status: string;
+      trigger_type: string;
+      updated_at: string;
+      workspace_id: string;
+    };
+    ReflectionJobList: {
+      items: components["schemas"]["ReflectionJob"][];
+    };
+    ReflectionPayload: {
+      correction_note?: string;
+      evidence_refs?: string[] | null;
+      expected_kind?: string;
+      failure_kind?: string;
+      hints?: string[] | null;
+      memory_id?: string;
+      message_id?: string;
+      root_task_ids?: string[] | null;
+      run_id?: string;
+      summary: string;
+      task_id?: string;
+      task_revision?: number;
+      thread_id?: string;
+      workspace_id: string;
+    };
     RetryInput: {
+      replacement_agent_id?: string;
       step_id: string;
     };
     Routing: {
@@ -2419,6 +2936,7 @@ export interface components {
               state: string;
               tool_active: boolean;
             } | null;
+            memory_set_digest?: string;
             model?: string;
             number: number;
             output_tokens?: number;
@@ -2618,7 +3136,33 @@ export interface components {
             instruction: string;
             kind?: string;
             read_only?: boolean;
+            reassignment?: {
+              authorization: string;
+              from_agent_id: string;
+              to_agent_id: string;
+            } | null;
             request_id?: string;
+            resource_wait?: {
+              agent_id: string;
+              budget_ref?: string;
+              evidence_refs?: string[] | null;
+              extra_paid_limit_usd: number;
+              input_digest?: string;
+              observed_at: string;
+              pending_step_ref: string;
+              prior_attempt_ref?: string;
+              provider?: string;
+              reason: string;
+              remaining?: number | null;
+              replacement_agent_ids?: string[] | null;
+              reset_at?: string;
+              resume_condition: string;
+              retry_allowed: boolean;
+              run_id: string;
+              source: string;
+              subscription_ref?: string;
+            } | null;
+            retry_connection_id?: string;
             retry_of_step_id?: string;
             review_verdict?: string;
             role: string;
@@ -2837,7 +3381,33 @@ export interface components {
       instruction: string;
       kind?: string;
       read_only?: boolean;
+      reassignment?: {
+        authorization: string;
+        from_agent_id: string;
+        to_agent_id: string;
+      } | null;
       request_id?: string;
+      resource_wait?: {
+        agent_id: string;
+        budget_ref?: string;
+        evidence_refs?: string[] | null;
+        extra_paid_limit_usd: number;
+        input_digest?: string;
+        observed_at: string;
+        pending_step_ref: string;
+        prior_attempt_ref?: string;
+        provider?: string;
+        reason: string;
+        remaining?: number | null;
+        replacement_agent_ids?: string[] | null;
+        reset_at?: string;
+        resume_condition: string;
+        retry_allowed: boolean;
+        run_id: string;
+        source: string;
+        subscription_ref?: string;
+      } | null;
+      retry_connection_id?: string;
       retry_of_step_id?: string;
       review_verdict?: string;
       role: string;
@@ -3108,6 +3678,26 @@ export interface components {
         worktree_cleaned?: boolean;
       } | null;
       priority: number;
+      resource_wait?: {
+        agent_id: string;
+        budget_ref?: string;
+        evidence_refs?: string[] | null;
+        extra_paid_limit_usd: number;
+        input_digest?: string;
+        observed_at: string;
+        pending_step_ref: string;
+        prior_attempt_ref?: string;
+        provider?: string;
+        reason: string;
+        remaining?: number | null;
+        replacement_agent_ids?: string[] | null;
+        reset_at?: string;
+        resume_condition: string;
+        retry_allowed: boolean;
+        run_id: string;
+        source: string;
+        subscription_ref?: string;
+      } | null;
       root_control_epoch: number;
       root_task_id: string;
       status: string;
@@ -3320,6 +3910,26 @@ export interface components {
                 worktree_cleaned?: boolean;
               } | null;
               priority: number;
+              resource_wait?: {
+                agent_id: string;
+                budget_ref?: string;
+                evidence_refs?: string[] | null;
+                extra_paid_limit_usd: number;
+                input_digest?: string;
+                observed_at: string;
+                pending_step_ref: string;
+                prior_attempt_ref?: string;
+                provider?: string;
+                reason: string;
+                remaining?: number | null;
+                replacement_agent_ids?: string[] | null;
+                reset_at?: string;
+                resume_condition: string;
+                retry_allowed: boolean;
+                run_id: string;
+                source: string;
+                subscription_ref?: string;
+              } | null;
               root_control_epoch: number;
               root_task_id: string;
               status: string;
@@ -3753,6 +4363,26 @@ export interface components {
                 worktree_cleaned?: boolean;
               } | null;
               priority: number;
+              resource_wait?: {
+                agent_id: string;
+                budget_ref?: string;
+                evidence_refs?: string[] | null;
+                extra_paid_limit_usd: number;
+                input_digest?: string;
+                observed_at: string;
+                pending_step_ref: string;
+                prior_attempt_ref?: string;
+                provider?: string;
+                reason: string;
+                remaining?: number | null;
+                replacement_agent_ids?: string[] | null;
+                reset_at?: string;
+                resume_condition: string;
+                retry_allowed: boolean;
+                run_id: string;
+                source: string;
+                subscription_ref?: string;
+              } | null;
               root_control_epoch: number;
               root_task_id: string;
               status: string;
@@ -4016,6 +4646,26 @@ export interface components {
           worktree_cleaned?: boolean;
         } | null;
         priority: number;
+        resource_wait?: {
+          agent_id: string;
+          budget_ref?: string;
+          evidence_refs?: string[] | null;
+          extra_paid_limit_usd: number;
+          input_digest?: string;
+          observed_at: string;
+          pending_step_ref: string;
+          prior_attempt_ref?: string;
+          provider?: string;
+          reason: string;
+          remaining?: number | null;
+          replacement_agent_ids?: string[] | null;
+          reset_at?: string;
+          resume_condition: string;
+          retry_allowed: boolean;
+          run_id: string;
+          source: string;
+          subscription_ref?: string;
+        } | null;
         root_control_epoch: number;
         root_task_id: string;
         status: string;
@@ -4927,6 +5577,18 @@ export interface components {
         workspace_id: string;
         workspace_name: string;
       }[];
+      resource_quotas?:
+        | {
+            extra_paid_limit_usd: number;
+            observed_at: string;
+            provider?: string;
+            remaining?: number | null;
+            reset_at?: string;
+            source: string;
+            subscription_known: boolean;
+            waiting_tasks: number;
+          }[]
+        | null;
       series: {
         attempts: number;
         cache_creation_tokens: number;
@@ -5502,6 +6164,280 @@ export interface operations {
       };
     };
   };
+  getEvalBatch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalBatch"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  cancelEvalBatch: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalBatch"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  compareEvalBatches: {
+    parameters: {
+      query: {
+        baseline: string;
+        candidate: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalBatchComparison"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  addEvalCase: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EvalAddCaseInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalSuite"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  listPersonalMemories: {
+    parameters: {
+      query?: {
+        q?: string;
+        kind?: string;
+        status?: string;
+        member_id?: string;
+        source_message_id?: string;
+        cursor?: string;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryPage"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  proposePersonalMemory: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemoryProposal"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryEntry"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  decideMemory: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+        "If-Match": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemoryDecision"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryEntry"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  memoryHistory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryPage"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
   revokePermissionGrant: {
     parameters: {
       query?: never;
@@ -5731,6 +6667,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Trajectory"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  runMemories: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryUses"];
         };
       };
       /** @description Structured error */
@@ -7353,6 +8320,210 @@ export interface operations {
       };
     };
   };
+  listEvalBatches: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalBatchList"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  startEvalBatch: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EvalStartBatchInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalBatch"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  listEvalSuites: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalSuiteList"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  createEvalSuite: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EvalCreateSuiteInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvalSuite"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  getWorkspaceLearningSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryLearningSettings"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  patchWorkspaceLearningSettings: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemoryLearningSettings"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryLearningSettings"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
   linkMember: {
     parameters: {
       query?: never;
@@ -7465,6 +8636,82 @@ export interface operations {
       };
     };
   };
+  listWorkspaceMemories: {
+    parameters: {
+      query?: {
+        q?: string;
+        kind?: string;
+        status?: string;
+        member_id?: string;
+        source_message_id?: string;
+        cursor?: string;
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryPage"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  proposeWorkspaceMemory: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemoryProposal"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryEntry"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
   projectOverview: {
     parameters: {
       query?: never;
@@ -7483,6 +8730,76 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Overview"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  listWorkspaceReflections: {
+    parameters: {
+      query?: {
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReflectionJobList"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  enqueueWorkspaceReflection: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ManualReflectionInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReflectionEnqueueReply"];
         };
       };
       /** @description Structured error */

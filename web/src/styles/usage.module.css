@@ -64,6 +64,22 @@
   box-shadow: var(--shadow-1);
 }
 
+.usage-waits {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.usage-waits summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 10px;
+}
+
+.usage-waits p {
+  margin: 0 0 10px;
+}
+
 .usage-filters {
   display: flex;
   flex-wrap: wrap;

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/AcSunday/cocogem/internal/adapter"
+	"github.com/AcSunday/cocogem/internal/app/memorysvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
@@ -31,9 +32,12 @@ import (
 )
 
 type stepRuntime struct {
-	ctx     context.Context
-	stepCtx context.Context
-	engine  *Engine
+	stopForMemory context.CancelFunc
+	memory        *memorysvc.Plan
+	cleanStart    bool
+	ctx           context.Context
+	stepCtx       context.Context
+	engine        *Engine
 
 	run   domexec.Run
 	step  domexec.Step
@@ -220,6 +224,9 @@ type callAuthorization struct {
 // authorizeCall runs the live permission boundary for one host tool call and
 // returns the consumed one-time admission, if any.
 func (x *stepRuntime) authorizeCall(callCtx context.Context, callID, name string, input json.RawMessage) (callAuthorization, error) {
+	if (x.cleanStart || (x.memory != nil && x.memory.CleanStart)) && !cleanTurnTool(name) {
+		return callAuthorization{}, memorysvc.ErrRestrictedHistory
+	}
 	if permissionErr := x.engine.Store.Read(callCtx, func(tx *store.Tx) error {
 		if err := x.engine.validateMember(tx, x.run, x.step.AgentID); err != nil {
 			return err
@@ -261,6 +268,8 @@ func (x *stepRuntime) authorizeCall(callCtx context.Context, callID, name string
 
 func isReadOnlyForbiddenTool(name string, input json.RawMessage) bool {
 	switch name {
+	case "propose_memory":
+		return true
 	case "write_file", "patch_file", "run_command", "run_test":
 		return true
 	case "preview_page":
@@ -303,8 +312,10 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 		return x.externalPublish(callCtx, input)
 	case "read_skill":
 		return x.engine.readSkillForAttempt(callCtx, x.run, x.step, input, x.attemptSnapshot().ID, callID)
+	case "search_memory", "read_memory", "propose_memory", "report_memory_use":
+		return x.memoryCall(callCtx, callID, name, input)
 	case "read_context":
-		return x.engine.readContextForAttempt(callCtx, x.run, x.step, x.scope, input, x.attemptSnapshot().ID)
+		return x.readContextPage(callCtx, callID, input)
 	case "list_history":
 		return x.engine.listHistory(callCtx, x.run, x.step, x.scope, input)
 	case "handoff_task":

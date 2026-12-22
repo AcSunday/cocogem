@@ -52,6 +52,9 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 	}
 	defer stopStep()
 	rt := &stepRuntime{
+		stopForMemory:  stopStep,
+		memory:         prep.memory,
+		cleanStart:     prep.cleanStart,
 		ctx:            ctx,
 		stepCtx:        stepCtx,
 		engine:         e,
@@ -66,6 +69,9 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 		sources:        slices.Clone(prep.sources),
 		nativeCaptured: map[string]bool{},
 		retiredSession: retiredSession,
+	}
+	if prep.memory != nil {
+		defer e.Store.EndMemoryDispatch(attempt.ID)
 	}
 	rt.writer = newMessageWriter(e.Store, stepCtx, 100*time.Millisecond, run.ID, step.ID, a.ID, attempt.ID, message, messageSeq, func(err error) {
 		rt.internalFailed.Store(true)
@@ -186,6 +192,16 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 		}
 		err = yieldErr
 	}
+	// Arbitrary native tools may have effects the runner cannot report before a
+	// disconnect, so a trusted invocation is never replayed to guess whether
+	// they happened. It is replayed only when its adapter proves the CLI
+	// reported the failure itself before requesting any tool.
+	replaySafe := !rt.mutated.Load() && !delegatedCopy && len(delegatedTaskIDs) == 0 && publishedCopy == nil && (!trusted || cliadapter.ToolFree(err))
+	// Automatic retries create a fresh Attempt and Message after the failed
+	// evidence is durable. Only a transient provider/connection failure with
+	// no committed side effect, live context and untriggered checkpoint is
+	// eligible; the persisted reason keeps the budget across restarts.
+	retryLimit := e.TransientRetryLimitValue()
 	step, attempt, saveErr := e.settleStep(ctx, stepSettlement{
 		run:             run,
 		step:            step,
@@ -200,18 +216,10 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 		stepDeadline:    stepDeadline,
 		checkpoint:      checkpoint,
 		internalFailure: rt.internalFailed.Load(),
+		replaySafe:      replaySafe,
+		retryLimit:      retryLimit,
 		cause:           err,
 	})
-	// Arbitrary native tools may have effects the runner cannot report before a
-	// disconnect, so a trusted invocation is never replayed to guess whether
-	// they happened. It is replayed only when its adapter proves the CLI
-	// reported the failure itself before requesting any tool.
-	replaySafe := !rt.mutated.Load() && (!trusted || cliadapter.ToolFree(err))
-	// Automatic retries create a fresh Attempt and Message after the failed
-	// evidence is durable. Only a transient provider/connection failure with
-	// no committed side effect, live context and untriggered checkpoint is
-	// eligible; the persisted reason keeps the budget across restarts.
-	retryLimit := e.TransientRetryLimitValue()
 	if saveErr == nil &&
 		step.Status == "failed" && attempt.Status == "failed" &&
 		ctx.Err() == nil && replaySafe &&

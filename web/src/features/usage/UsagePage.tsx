@@ -8,7 +8,7 @@ import {
   type UsageReport,
 } from "../../api/client";
 import { t, useLanguage } from "../../lib/i18n";
-import { errorText } from "../../lib/presentation";
+import { errorText, formatDateTime } from "../../lib/presentation";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
@@ -20,6 +20,47 @@ import { Select } from "../../components/ui/Select";
 const cx = scoped(base, controls, usageStyles);
 
 type BreakdownTab = "model" | "executor" | "agent" | "workspace";
+
+function QuotaWaits({ rows }: { rows: UsageReport["resource_quotas"] }) {
+  if (!rows?.length) return null;
+  const count = rows.reduce((sum, row) => sum + row.waiting_tasks, 0);
+  return (
+    <details className={cx("usage-waits")}>
+      <summary>
+        {t(
+          `当前有 ${count} 个任务等待额度恢复`,
+          `Tasks waiting for quota: ${count}`,
+        )}
+      </summary>
+      {rows.map((row, index) => {
+        const remaining = !row.subscription_known
+          ? t("订阅归属未知", "Subscription unknown")
+          : row.remaining == null
+            ? t("剩余额度未知", "Quota unknown")
+            : t(
+                `剩余额度 ${row.remaining}`,
+                `Remaining quota: ${row.remaining}`,
+              );
+        const reset = formatDateTime(row.reset_at);
+        return (
+          <p key={index}>
+            {row.provider || t("未知连接", "Unknown connection")} ·{" "}
+            {t(`${row.waiting_tasks} 个任务`, `Tasks: ${row.waiting_tasks}`)} ·{" "}
+            {remaining} ·{" "}
+            {reset
+              ? t(`预计 ${reset} 恢复`, `Resets at ${reset}`)
+              : t("恢复时间暂时未知", "Reset time unknown")}
+            <br />
+            {row.source === "adapter"
+              ? t("连接回报", "Adapter report")
+              : t("最近记录", "Last record")}{" "}
+            {formatDateTime(row.observed_at)}
+          </p>
+        );
+      })}
+    </details>
+  );
+}
 
 function formatTokens(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return "0";
@@ -575,6 +616,7 @@ export function UsagePage({
         </div>
       ) : report && totals ? (
         <>
+          <QuotaWaits rows={report.resource_quotas} />
           <div className={cx("usage-kpi-grid")}>
             <div className={cx("usage-kpi")}>
               <span className={cx("usage-kpi-label")}>

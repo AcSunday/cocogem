@@ -112,11 +112,12 @@ export function retryRunStep(
   runID: string,
   stepID: string,
   idempotencyKey: string,
+  replacementAgentID?: string,
 ): Promise<unknown> {
   return api(
     `/api/v1/runs/${runID}/retry`,
     "POST",
-    { step_id: stepID },
+    { step_id: stepID, replacement_agent_id: replacementAgentID },
     { "Idempotency-Key": idempotencyKey },
   );
 }

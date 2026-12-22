@@ -250,6 +250,39 @@ describe("UsagePage", () => {
     setLanguage("zh-CN");
   });
 
+  it("separates shared quota from unknown accounts, even with no recent attempts", async () => {
+    const observation = {
+      source: "adapter",
+      observed_at: "2026-12-16T05:00:00Z",
+      extra_paid_limit_usd: 0,
+      subscription_known: true,
+      waiting_tasks: 2,
+    };
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ...sampleReport,
+          totals: { ...sampleReport.totals, attempts_total: 0 },
+          resource_quotas: [
+            { ...observation, provider: "first", remaining: 4 },
+            {
+              ...observation,
+              provider: "second",
+              subscription_known: false,
+              waiting_tasks: 1,
+            },
+          ],
+        }),
+      ),
+    );
+    render(<UsagePage onOpenThread={vi.fn()} onOpenTask={vi.fn()} />);
+    const summary = await screen.findByText("当前有 3 个任务等待额度恢复");
+    fireEvent.click(summary);
+    expect(screen.getByText(/first · 2 个任务 · 剩余额度 4/)).toBeVisible();
+    expect(screen.getByText(/second · 1 个任务 · 订阅归属未知/)).toBeVisible();
+    expect(screen.getAllByText(/恢复时间暂时未知/)).toHaveLength(2);
+  });
+
   it("uses global member IDs for portraits and follows profile changes without fetching usage again", async () => {
     const image = "data:image/png;base64,AAAA";
     const page = (avatar?: string) => (

@@ -52,6 +52,12 @@ import {
   type Workspace,
 } from "../api/client";
 import { AuthScreen } from "../features/settings/AuthScreen";
+import {
+  getWorkspaceLearningSettings,
+  updateWorkspaceLearningSettings,
+} from "../api/memories";
+import { MemoryContext } from "../features/memory/MemoryContext";
+import { LearningPage } from "../features/learning/LearningPage";
 import type { Appearance } from "../components/ui/AppearanceSelect";
 import { BrandLogo } from "../components/ui/BrandLogo";
 import {
@@ -142,9 +148,11 @@ const pathSelection = () => {
       ? "tasks"
       : viewParam === "usage"
         ? "usage"
-        : viewParam === "studio"
-          ? "studio"
-          : "home";
+        : viewParam === "learning"
+          ? "learning"
+          : viewParam === "studio"
+            ? "studio"
+            : "home";
   return {
     workspace: match?.[1] ?? "",
     thread: match?.[2] === "t" ? (match?.[3] ?? "") : "",
@@ -403,6 +411,131 @@ function WorkspaceApp({
     new Map<string, { message: string; key: string; threadID?: string }>(),
   );
   const workspace = workspaces.find((item) => item.id === workspaceID);
+  const [learningSettingsByWorkspace, setLearningSettingsByWorkspace] =
+    useState<
+      Record<
+        string,
+        {
+          memory_enabled: boolean;
+          reflection_enabled: boolean;
+          reflection_daily_budget: number;
+        }
+      >
+    >({});
+  useEffect(() => {
+    const id = workspace?.id;
+    if (!id) return;
+    let live = true;
+    getWorkspaceLearningSettings(id)
+      .then((result) => {
+        if (!live) return;
+        setLearningSettingsByWorkspace((current) => ({
+          ...current,
+          [id]: {
+            memory_enabled: !!result.memory_enabled,
+            reflection_enabled: !!result.reflection_enabled,
+            reflection_daily_budget: result.reflection_daily_budget ?? 6,
+          },
+        }));
+      })
+      .catch(() => {
+        if (!live) return;
+        setLearningSettingsByWorkspace((current) =>
+          id in current
+            ? current
+            : {
+                ...current,
+                [id]: {
+                  memory_enabled: false,
+                  reflection_enabled: false,
+                  reflection_daily_budget: 6,
+                },
+              },
+        );
+      });
+    return () => {
+      live = false;
+    };
+  }, [workspace?.id]);
+  const activeLearningSettings = workspace
+    ? (learningSettingsByWorkspace[workspace.id] ?? {
+        memory_enabled: false,
+        reflection_enabled: false,
+        reflection_daily_budget: 6,
+      })
+    : {
+        memory_enabled: false,
+        reflection_enabled: false,
+        reflection_daily_budget: 6,
+      };
+  const memoryEnabled = activeLearningSettings.memory_enabled;
+  const setLearningSettings = useCallback(
+    async (next: {
+      memory_enabled: boolean;
+      reflection_enabled: boolean;
+      reflection_daily_budget: number;
+    }) => {
+      const id = workspace?.id;
+      if (!id) return;
+      const result = await updateWorkspaceLearningSettings(id, next);
+      setLearningSettingsByWorkspace((current) => ({
+        ...current,
+        [id]: {
+          memory_enabled: !!result.memory_enabled,
+          reflection_enabled: !!result.reflection_enabled,
+          reflection_daily_budget: result.reflection_daily_budget ?? 6,
+        },
+      }));
+    },
+    [workspace?.id],
+  );
+  const setMemoryEnabled = useCallback(
+    async (enabled: boolean) => {
+      await setLearningSettings({
+        ...activeLearningSettings,
+        memory_enabled: enabled,
+      });
+    },
+    [activeLearningSettings, setLearningSettings],
+  );
+  const navigateRef = useRef<
+    (ws: string, th?: string, push?: boolean, task?: string, view?: ProjectView) => void
+  >(() => {});
+  const memoryProject = useMemo(
+    () =>
+      workspace
+        ? {
+            workspace,
+            workspaces,
+            members: agents.filter(
+              (item) =>
+                !item.disabled &&
+                item.membership?.enabled !== false &&
+                (item.membership?.workspace_id || item.workspace_id) ===
+                  workspace.id,
+            ),
+            memoryEnabled,
+            setMemoryEnabled,
+            reflectionEnabled: activeLearningSettings.reflection_enabled,
+            reflectionDailyBudget:
+              activeLearningSettings.reflection_daily_budget,
+            setLearningSettings,
+            onOpenLearning: () => {
+              setModal(null);
+              navigateRef.current(workspace.id, "", true, "", "learning");
+            },
+          }
+        : undefined,
+    [
+      workspace,
+      workspaces,
+      agents,
+      memoryEnabled,
+      setMemoryEnabled,
+      activeLearningSettings,
+      setLearningSettings,
+    ],
+  );
   const runs = view?.runs ?? [];
   const currentRun = runs.at(-1);
   const turns = useMemo(() => runTurns(runs), [runs]);
@@ -620,6 +753,7 @@ function WorkspaceApp({
           !th &&
           (nextView === "tasks" ||
             nextView === "usage" ||
+            nextView === "learning" ||
             nextView === "studio")
             ? `?view=${nextView}`
             : "";
@@ -634,6 +768,7 @@ function WorkspaceApp({
     },
     [],
   );
+  navigateRef.current = navigate;
   const loadSpaces = useCallback(async () => {
     const result = await listWorkspaces();
     setWorkspaces(result.items ?? []);
@@ -883,9 +1018,20 @@ function WorkspaceApp({
     livenessClearedAt,
     settledSteps,
   });
+  const openedSource = useRef("");
   useEffect(() => {
     const element = timeline.current;
     if (!element || !view) return;
+    const target = location.hash.slice(1);
+    if (target.startsWith("message-") && openedSource.current !== target) {
+      const source = document.getElementById(target);
+      if (source && element.contains(source)) {
+        openedSource.current = target;
+        follows.current = false;
+        source.scrollIntoView({ block: "center" });
+        return;
+      }
+    }
     if (follows.current) {
       element.scrollTop = element.scrollHeight;
       setNewMessages(false);
@@ -1413,11 +1559,12 @@ function WorkspaceApp({
       onHome={() => navigate(workspaceID, "", true, "", "home")}
       onTasks={() => navigate(workspaceID, "", true, "", "tasks")}
       onUsage={() => navigate(workspaceID, "", true, "", "usage")}
+      onLearning={() => navigate(workspaceID, "", true, "", "learning")}
       onStudio={() => navigate(workspaceID, "", true, "", "studio")}
       onSettings={() => setModal({ kind: "settings" })}
     />
   );
-  return (
+  const shell = (
     <div
       className={`${cx("app-shell")} ${permissionStyles.sheetBackground}`}
       data-surface={
@@ -1590,6 +1737,14 @@ function WorkspaceApp({
                       globalAgents={globalAgents}
                       onOpenThread={(ws, id) => navigate(ws, id)}
                       onOpenTask={(ws, id) => navigate(ws, "", true, id)}
+                    />
+                  ) : projectView === "learning" ? (
+                    <LearningPage
+                      workspaceID={workspaceID}
+                      members={available}
+                      onOpenSettings={() =>
+                        setModal({ kind: "settings", tab: "learning" })
+                      }
                     />
                   ) : projectView === "studio" ? (
                     <StudioPage
@@ -1912,4 +2067,5 @@ function WorkspaceApp({
       />
     </div>
   );
+  return <MemoryContext value={memoryProject}>{shell}</MemoryContext>;
 }

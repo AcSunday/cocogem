@@ -64,6 +64,24 @@ type TestResult struct {
 // only a validated enum plus a bounded target and filter, never an argv, and
 // never invokes a shell.
 func RunTest(ctx context.Context, root string, in RunTestInput) (TestResult, error) {
+	return runTest(ctx, root, in, false, "")
+}
+
+// RunGoGrading runs a read-only Go test suite emitting JSON events for objective grading.
+func RunGoGrading(ctx context.Context, root, testPattern string) (TestResult, error) {
+	if len(testPattern) > 120 {
+		return TestResult{}, errors.New("test pattern is too long")
+	}
+	for _, r := range testPattern {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '_' || r == '|' || r == '^' || r == '$' || r == '.' || r == '(' || r == ')') {
+			return TestResult{}, errors.New("test pattern contains unsupported characters")
+		}
+	}
+	return runTest(ctx, root, RunTestInput{Toolchain: ToolchainGo, Kind: TestKindTest}, true, testPattern)
+}
+
+func runTest(ctx context.Context, root string, in RunTestInput, grading bool, testPattern string) (TestResult, error) {
 	if err := ctx.Err(); err != nil {
 		return TestResult{}, err
 	}
@@ -103,6 +121,13 @@ func RunTest(ctx context.Context, root string, in RunTestInput) (TestResult, err
 	if err != nil {
 		return TestResult{}, err
 	}
+	if grading {
+		command = []string{"test", "-count=1", "-json"}
+		if testPattern != "" {
+			command = append(command, "-run", testPattern)
+		}
+		command = append(command, ".")
+	}
 	temp, err := os.MkdirTemp("", "cocogem-test-*")
 	if err != nil {
 		return TestResult{}, errors.New("could not create a private test directory")
@@ -136,7 +161,8 @@ func RunTest(ctx context.Context, root string, in RunTestInput) (TestResult, err
 	sbSpec := sandboxSpec{
 		Root:      resolvedRoot,
 		Temp:      temp,
-		AllowTmp:  true,
+		AllowTmp:  !grading,
+		ReadOnly:  grading,
 		Toolchain: spec,
 	}
 	if worktreeGit, commonGit := WorktreeMeta(resolvedRoot); worktreeGit != "" {

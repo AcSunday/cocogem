@@ -70,6 +70,7 @@ import {
   TaskSubtasksSection,
 } from "./TaskDetailSections";
 import { TaskDetailSidebar } from "./TaskDetailSidebar";
+import { TaskResourceWait } from "./TaskResourceWait";
 
 const cx = scoped(base, controls, styles);
 
@@ -114,6 +115,7 @@ export function TaskDetail({
   // basis: applying or discarding them never rewrites the judged deliveries.
   const [codeCandidates, setCodeCandidates] = useState<CandidateView[]>([]);
   const [confirmingRetry, setConfirmingRetry] = useState(false);
+  const retryKeys = useRef<Record<string, string>>({});
   const enterTitle = useCallback(
     (heading: HTMLHeadingElement | null) => {
       if (
@@ -538,6 +540,7 @@ export function TaskDetail({
           label: t("调整预算并继续", "Adjust budget & continue"),
           run: () => setEditingBudget(true),
         };
+      case "waiting_resource":
       case "waiting_other":
         return task.thread_id
           ? {
@@ -647,6 +650,29 @@ export function TaskDetail({
 
       <div className={cx("task-brief-grid")}>
         <div className={cx("task-brief-main")}>
+          {focus.phase === "waiting_resource" && task.resource_wait && (
+            <TaskResourceWait
+              key={JSON.stringify([
+                task.resource_wait.pending_step_ref,
+                task.resource_wait.replacement_agent_ids,
+              ])}
+              wait={task.resource_wait}
+              member={member}
+              busy={!!busy}
+              retry={(replacement) => {
+                const { run_id, pending_step_ref } = task.resource_wait!;
+                const sig = `retry/${run_id}/${pending_step_ref}/${replacement ?? ""}`;
+                const key = (retryKeys.current[sig] ??= crypto.randomUUID());
+                void mutate(
+                  sig,
+                  () => retryRunStep(run_id, pending_step_ref, key, replacement),
+                  replacement
+                    ? t("已改派并重新开始该步骤。", "Reassigned and restarted step.")
+                    : t("已重新开始原步骤。", "Retried original step."),
+                );
+              }}
+            />
+          )}
           {openQuestions.length > 0 && (
             <section
               ref={askRef}

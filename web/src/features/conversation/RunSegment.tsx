@@ -683,6 +683,8 @@ export function RunSegment({
   const mentionMembers = displayRun.agents?.length
     ? displayRun.agents
     : members;
+  const memberName = (id: string) =>
+    mentionMembers?.find((member) => member.id === id)?.display_name ?? id;
   const badgeStatusIcon = statusIconName(displayRun.status);
   const duration = runDuration(displayRun);
   const usage = runUsageTokens(displayRun, allAttempts);
@@ -795,6 +797,7 @@ export function RunSegment({
       <MessageCard
         key={message.id}
         message={displayMessage}
+        memoryActions={perspective.kind === "god"}
         avatar={author?.avatar}
         executor={author?.executor}
         role={step?.role}
@@ -843,6 +846,7 @@ export function RunSegment({
           <MessageCard
             key={message.id}
             message={message}
+            memoryActions={perspective.kind === "god"}
             members={mentionMembers}
           />
         ))}
@@ -890,6 +894,18 @@ export function RunSegment({
           />
         )}
       </RunDivider>
+      {perspective.kind === "god" &&
+        allSteps.map(
+          ({ id, reassignment }) =>
+            reassignment && (
+              <p key={id} className={cx("muted")}>
+                {t(
+                  `已将 ${memberName(reassignment.from_agent_id)} 的未完成步骤改派给 ${memberName(reassignment.to_agent_id)}`,
+                  `Reassigned the unfinished step from ${memberName(reassignment.from_agent_id)} to ${memberName(reassignment.to_agent_id)}`,
+                )}
+              </p>
+            ),
+        )}
       {limitNotices.length > 0 && (
         <div className={cx("run-limit-notices")} role="status">
           {limitNotices.map((notice) => {

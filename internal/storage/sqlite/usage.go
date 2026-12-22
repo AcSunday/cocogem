@@ -1,6 +1,20 @@
 package sqlite
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/AcSunday/cocogem/internal/domain/task"
+)
+
+// QuotaWaits returns persisted ResourceWait payloads for active waiting tasks
+// in one query without per-task lookups.
+func (t *Tx) QuotaWaits(workspaceID string) ([]task.ResourceWait, error) {
+	return list[task.ResourceWait](t, `SELECT json_extract(t.body,'$.resource_wait')
+		FROM tasks t JOIN threads th ON th.id=t.thread_id
+		WHERE t.status='waiting' AND t.waiting_reason IN ('quota','quota_exhausted')
+		AND COALESCE(th.deleted_at,'')='' AND (?='' OR t.workspace_id=?)
+		AND json_type(t.body,'$.resource_wait')='object' ORDER BY t.updated_at DESC, t.id`, workspaceID, workspaceID)
+}
 
 // UsageAttemptRow is a lightweight projection of one attempt joined with its
 // run, step, thread and task metadata for usage reporting, read purely from

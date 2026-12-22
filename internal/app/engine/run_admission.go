@@ -137,18 +137,28 @@ func (e *Engine) admitRun(ctx context.Context, run domexec.Run) (runAdmission, e
 				return err
 			}
 		}
-		limited, err := e.tasks().PrepareRepairStart(tx, &run)
-		if err != nil {
-			return err
-		}
-		if limited {
-			admissionErr = domid.ErrRepairLimit
-			return nil
+		if run.RecoveryCount > 0 && run.BudgetStarted && run.TaskID != "" {
+			task, err := tx.Task(run.TaskID)
+			if err != nil {
+				return err
+			}
+			if task.CurrentRunID != run.ID || task.Status != "active" || task.CurrentRevision != run.TaskRevision || task.BudgetAccountID != run.BudgetAccountID {
+				return errors.New("recovered run no longer owns this task revision")
+			}
+		} else {
+			limited, err := e.tasks().PrepareRepairStart(tx, &run)
+			if err != nil {
+				return err
+			}
+			if limited {
+				admissionErr = domid.ErrRepairLimit
+				return nil
+			}
+			if err := tx.TaskRunStarted(&run); err != nil {
+				return err
+			}
 		}
 		run.Status = "running"
-		if err := tx.TaskRunStarted(&run); err != nil {
-			return err
-		}
 		if err := tx.SaveRun(run); err != nil {
 			return err
 		}
