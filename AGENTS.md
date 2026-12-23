@@ -8,6 +8,14 @@ Keep this file limited to durable iron laws, architectural invariants, and truth
 - Unified collaboration, worktree, permission, and skills contract: `docs/2026-11-13-unified-collaboration-and-engineering-skills.md` (supersedes archived redesign docs under `docs/archive/`).
 - Memory and recursive self-improvement roadmap (next iteration, proposal only): `docs/2026-12-16-memory-and-recursive-self-improvement.md`.
 
+## Product & UX Iron Laws
+
+- Cocogem handles complex work internally so the user gets a simple, low-cognitive-load product (`docs/product.md`, `README.md`). Never push system complexity onto the user.
+- **Ban over-engineered, ops-console designs**: do not build engineer-facing admin panels, manual multi-step forms for work the agent should automate, cluttered action bars, or primary views cluttered with internal jargon (generations, digests, batch tables, state-machine terms), raw hashes, unlocalized system prompts, or raw filesystem paths.
+- **Protect user attention**: user attention is scarce and precious. Prefer quiet background work and natural conversation entry points; ask the user to act only when real human judgment is required, using plain language that a non-engineer can understand and decide in seconds.
+- **Progressive disclosure over UI sprawl**: show only goals, plain-language outcomes, and essential actions by default. Keep diffs, execution traces, metrics, and diagnostics folded behind opt-in details, and do not add new top-level navigation tabs, dashboards, or generic approval queues when the workflow fits existing surfaces.
+- **Minimize ongoing maintenance burden**: defaults, habits, and self-improvement should adapt globally to the user's working style with minimal clicks, keeping per-project overrides as narrow exceptions rather than manual upkeep.
+
 ## Architecture Iron Laws
 
 - Follow the five-layer unidirectional dependency graph: `L1 httpapi/web -> L2 app/* -> L3 context/session/skill -> L4 adapter/tool/worktree/security -> L5 domain/storage`.
