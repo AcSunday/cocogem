@@ -1,10 +1,9 @@
 (function () {
   var root = document.documentElement;
   try {
-    var savedTheme = localStorage.getItem('cocogem-site-theme');
-    var theme = savedTheme === 'light' || savedTheme === 'dark'
-      ? savedTheme
-      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    localStorage.removeItem('cocogem-site-theme');
+    var savedTheme = localStorage.getItem('cocogem-site-theme-v2');
+    var theme = savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'dark';
     root.setAttribute('data-theme', theme);
   } catch (err) {
     root.setAttribute('data-theme', 'dark');

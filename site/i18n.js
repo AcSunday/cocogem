@@ -514,13 +514,15 @@ export function applyTranslations(lang) {
   }
 }
 
-export function setTheme(theme) {
+export function setTheme(theme, { persist = true } = {}) {
   const safeTheme = theme === 'light' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', safeTheme);
-  try {
-    localStorage.setItem('cocogem-site-theme', safeTheme);
-  } catch {
-    // Ignore storage failures.
+  if (persist) {
+    try {
+      localStorage.setItem('cocogem-site-theme-v2', safeTheme);
+    } catch {
+      // Ignore storage failures.
+    }
   }
   const icon = document.getElementById('theme-icon');
   if (icon) {

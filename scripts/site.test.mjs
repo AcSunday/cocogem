@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import vm from 'node:vm';
 import { buildSite } from './build-site.mjs';
 import { createSiteServer } from './serve-site.mjs';
 import { TRANSLATIONS } from '../site/i18n.js';
@@ -244,4 +245,43 @@ test('serve-site serves root and /cocogem/ subpath safely and blocks traversal',
     await new Promise((resolveClose) => server.close(resolveClose));
     rmSync(outDir, { recursive: true, force: true });
   }
+});
+
+test('theme-init defaults to dark mode, clears legacy auto-saved key, and honors explicit v2 choice', () => {
+  const scriptSource = readFileSync(join(ROOT_DIR, 'site', 'theme-init.js'), 'utf8');
+
+  function runThemeInit(initialStorage = {}, osPrefersLight = true) {
+    const store = new Map(Object.entries(initialStorage));
+    const attrs = new Map();
+    const context = {
+      document: {
+        documentElement: {
+          setAttribute: (k, v) => attrs.set(k, v),
+        },
+      },
+      localStorage: {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k),
+      },
+      window: {
+        location: { search: '' },
+        matchMedia: () => ({ matches: osPrefersLight }),
+      },
+      navigator: { language: 'zh-CN' },
+      URLSearchParams,
+    };
+    vm.runInNewContext(scriptSource, context);
+    return { theme: attrs.get('data-theme'), store };
+  }
+
+  const firstVisit = runThemeInit({}, true);
+  assert.equal(firstVisit.theme, 'dark');
+
+  const legacyVisit = runThemeInit({ 'cocogem-site-theme': 'light' }, true);
+  assert.equal(legacyVisit.theme, 'dark');
+  assert.equal(legacyVisit.store.has('cocogem-site-theme'), false);
+
+  const explicitLight = runThemeInit({ 'cocogem-site-theme-v2': 'light' }, false);
+  assert.equal(explicitLight.theme, 'light');
 });

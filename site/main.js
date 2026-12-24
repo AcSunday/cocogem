@@ -100,7 +100,7 @@ function initMobileMenu() {
 }
 
 function bootstrap() {
-  setTheme(getCurrentTheme());
+  setTheme(getCurrentTheme(), { persist: false });
   applyTranslations(getCurrentLang());
   renderShowcase();
 

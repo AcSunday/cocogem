@@ -233,7 +233,7 @@ function initMenus() {
 
 function bootstrap() {
   currentDoc = readInitialDoc();
-  setTheme(getCurrentTheme());
+  setTheme(getCurrentTheme(), { persist: false });
   applyTranslations(getCurrentLang());
 
   document.getElementById('theme-toggle')?.addEventListener('click', () => {
