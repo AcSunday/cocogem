@@ -391,3 +391,24 @@ func TestAutoProxyPrefersSystemThenEnvIncludingAllProxy(t *testing.T) {
 		t.Fatalf("off proxy leaked %q (err=%v)", web.ProxyURL(), err)
 	}
 }
+
+func TestEventsArchiveDaysConfiguration(t *testing.T) {
+	t.Setenv("COCOGEM_EVENTS_ARCHIVE_DAYS", "")
+	if days, err := loadEventsArchiveDays(); err != nil || days != 30 {
+		t.Fatalf("default archive days = %d, err = %v (want 30)", days, err)
+	}
+	t.Setenv("COCOGEM_EVENTS_ARCHIVE_DAYS", "0")
+	if days, err := loadEventsArchiveDays(); err != nil || days != 0 {
+		t.Fatalf("explicit zero archive days = %d, err = %v", days, err)
+	}
+	t.Setenv("COCOGEM_EVENTS_ARCHIVE_DAYS", "60")
+	if days, err := loadEventsArchiveDays(); err != nil || days != 60 {
+		t.Fatalf("configured archive days = %d, err = %v", days, err)
+	}
+	for _, bad := range []string{"-1", "abc", "4000"} {
+		t.Setenv("COCOGEM_EVENTS_ARCHIVE_DAYS", bad)
+		if _, err := loadEventsArchiveDays(); err == nil {
+			t.Fatalf("invalid archive days %q accepted", bad)
+		}
+	}
+}

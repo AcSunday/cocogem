@@ -94,6 +94,46 @@ func (s *Server) PurgeExpiredThreads(ctx context.Context) (int, error) {
 	return len(purged), nil
 }
 
+func (s *Server) eventsArchiveDays() int {
+	if s.config.EventsArchiveDays == nil {
+		return store.DefaultEventsArchiveDays
+	}
+	return *s.config.EventsArchiveDays
+}
+
+func (s *Server) archiveColdEvents(ctx context.Context) {
+	days := s.eventsArchiveDays()
+	if days <= 0 || s.store == nil {
+		return
+	}
+	totalRuns, totalEvents, totalReclaimed := 0, 0, 0
+	for range 20 {
+		if ctx.Err() != nil {
+			break
+		}
+		stats, err := s.store.ArchiveColdEvents(ctx, store.ArchiveOptions{
+			RetentionDays: days,
+			BatchRuns:     store.DefaultArchiveBatchRuns,
+			RequireIdle:   true,
+		})
+		if err != nil {
+			if ctx.Err() == nil {
+				slog.Warn("cold event archive pass failed", "error", err)
+			}
+			break
+		}
+		totalRuns += stats.ArchivedRuns
+		totalEvents += stats.ArchivedEvents
+		totalReclaimed += stats.ReclaimedPages
+		if stats.ArchivedRuns == 0 {
+			break
+		}
+	}
+	if totalEvents > 0 {
+		slog.Info("archived cold run events", "retention_days", days, "runs", totalRuns, "events", totalEvents, "reclaimed_pages", totalReclaimed)
+	}
+}
+
 // StartMaintenance runs startup cleanup and a low-frequency bounded ticker.
 // The returned wait function blocks until the maintenance goroutine has
 // exited, so the shared database is not closed underneath a cleanup write.
@@ -108,8 +148,11 @@ func (s *Server) StartMaintenance(ctx context.Context) (wait func()) {
 		if _, err := purge(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("trash cleanup failed", "error", err)
 		}
+		s.archiveColdEvents(ctx)
 		ticker := time.NewTicker(10 * time.Minute)
+		archiveTicker := time.NewTicker(6 * time.Hour)
 		defer ticker.Stop()
+		defer archiveTicker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
@@ -118,6 +161,8 @@ func (s *Server) StartMaintenance(ctx context.Context) (wait func()) {
 				if _, err := purge(ctx); err != nil && ctx.Err() == nil {
 					slog.Error("trash cleanup failed", "error", err)
 				}
+			case <-archiveTicker.C:
+				s.archiveColdEvents(ctx)
 			}
 		}
 	}()

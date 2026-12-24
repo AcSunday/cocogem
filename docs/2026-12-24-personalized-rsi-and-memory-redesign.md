@@ -3,7 +3,7 @@
 - **日期**：2026-12-24
 - **基线分支 / Commit**：`origin/main`（`92921ea`，已包含 PR #55 Product & UX Iron Laws）
 - **工作分支**：`feat/personalized-rsi-redesign`
-- **状态**：第 1 期 + 第 2 期（W1–W5）已完成实施与验收（分支 `feat/personalized-rsi-redesign`，PR #56），`docs/product.md` 已同步更新
+- **状态**：第 1+2 期（W1–W5）已合并至 `main`（PR #56），第 3 期（`state.sqlite` 30 天按月冷归档）已在分支 `feat/state-events-cold-archive` 完成实施与验收，`docs/product.md` 与 `.env.example` 已同步更新
 - **取代关系**：放弃旧分支 `feat/practical-multi-skill-rsi` 的运维后台 UI（学习与回归 3 个 tab）与模板拼接 `propose.go`；仅移植该分支中干净可复用的两块底层资产：
   1. 内置技能启动解压到 `$COCOGEM_DATA_DIR/skills/` 与官方升级三方不覆盖保护（收进「设置 → 技能 → 高级」）；
   2. 长期记忆 Pull-only 检索语义（低风险未确认条目仅供按需搜索，禁止自动注入 Prompt）。
@@ -53,7 +53,7 @@
 |---|---|---|---|
 | Q1 | 存储真相源 | **方案 B**：原生 Markdown 文件作真相源（`$COCOGEM_DATA_DIR/habits/`、`memories/`）+ 独立可重建 `learning.sqlite` 索引库 | 放弃纯双 SQLite（不便编辑器与 Git 维护）及继续堆单库 `state.sqlite`（写锁与爆库风险） |
 | Q2 | 检索与混合 RAG | **方案 B**：中文增强 FTS5（`trigram` + 渐进放宽 + 同义词 hints）+ 可选外部 HTTP `/v1/embeddings`（兼容 Ollama / OpenAI，中文向量 1.5x RRF），未配置自动降级纯 FTS5，纯 Go 零 CGO | 放弃主进程内嵌 ONNX（违背 `clowder-ai` `LL-034`，破坏纯 Go 单二进制打包与内存控制）；放弃首版不留向量能力（中文口语跨词召回偏弱） |
-| Q3 | 防膨胀与数据生命周期 | **方案 A**：学习层首期自带全套有界治理（状态落 frontmatter、`learning.sqlite` 开启 `auto_vacuum=INCREMENTAL` 与定期 repack、明细 90 天聚合裁剪）；`state.sqlite` 的 90 天前 `events` 按月冷归档单开独立后续 PR | 放弃把 `state.sqlite` 执行表大改造混入 RSI 首期（爆炸半径过大）；放弃立即按项目全量拆库（需重写 50+ 存储文件，阻塞 RSI 交付） |
+| Q3 | 防膨胀与数据生命周期 | **方案 A**：学习层首期自带全套有界治理（状态落 frontmatter、`learning.sqlite` 开启 `auto_vacuum=INCREMENTAL` 与定期 repack、明细 90 天聚合裁剪）；`state.sqlite` 的 **30 天**前严格终态 `events` 按月冷归档单开独立后续 PR（2026-12-24 评审由 90 天收紧至默认 30 天，支持 `COCOGEM_EVENTS_ARCHIVE_DAYS` 配置，`0` 关闭） | 放弃把 `state.sqlite` 执行表大改造混入 RSI 首期（爆炸半径过大）；放弃立即按项目全量拆库（需重写 50+ 存储文件，阻塞 RSI 交付） |
 | Q4 | 学习大脑与预算 | **方案 A（2026-12-24 评审修订）**：可指定学习成员 + 确定性预裁剪证据包（15k–30k 字符）+ 有界只读分析（硬步数、60s 超时、允许 0 产出）+ 严格空闲（无活跃 run 且冷却 ≥2 分钟）+ `QuotaWaits` 暂停 + **默认不设每日 Token 硬上限**（`daily_token_limit = 0`），并在「设置 → 学习」主界面直接提供「不限制（默认）/ 限制每日上限」明示开关与数字输入 | 放弃自由翻全仓；放弃隐藏在「省 / 标准 / 积极」文案背后的 10 万 / 30 万 / 80 万默认硬顶（真实 CLI 单次自带上下文就占 ~2.5 万 input tokens，低档位不够用，且隐藏硬顶误导用户）；放弃零后台 LLM（主任务忙时遗漏率高，重演 `F271` 49.3% 蒸发率） |
 | Q5 | 触发、防学歪与过时治理 | **方案 A**：明确跨次意愿（「以后 / 每次 / 默认 / 记住」）立刻生效并弹聊天轻提示 `[改为仅本项目] [撤销]`；推断习惯第 1 次静默观察、第 2 次自动生效；事实记忆默认开启且采用 2 次转正；撤销写精确 `dormant` 屏蔽；写时冲突替代旧版；生效后复发 2 次标 `可能没用`；常驻硬帽（通用 ≤10 条、单技能 ≤5 条），60 天未用且未置顶降权为 Pull-only 不自动删；砍掉 4.6 节依赖指纹分叉树 | 放弃每次推断都要人工点击采纳（增加审批税，易积压）；放弃 4.6 节完整依赖指纹与自动分叉（工程重、假降级噪声大） |
 | Q6 | 前端交互与设置清洗 | **方案 A**：删除侧栏「学习与回归」运维台；上线侧栏「越用越好」（最近学到的 / 我的习惯 / 记住的信息）+ 聊天 L1 极淡折叠引用标（0 条不显示，可回源可秒撤）；洗净「设置 → 技能」和「设置 → 学习」 | 放弃纯列表无 L1 标注（存在黑盒感）；放弃把全部入口藏进设置弹窗（发现成本高，功能易静默死亡） |
@@ -137,7 +137,8 @@ flowchart TB
 
 ```text
 $COCOGEM_DATA_DIR/
-├── state.sqlite                    # 运行库（对话 / 任务 / 用量 / 权限；第 3 期做冷归档）
+├── state.sqlite                    # 运行库（对话 / 任务 / 用量 / 权限；30 天前终态 events 归档至 archives/）
+├── archives/runs-YYYY-MM.sqlite    # 30 天前严格终态 run 过程事件按月只读冷库（第 3 期）
 ├── learning.sqlite                 # 可重建索引库（FTS5 / 向量 / 任务队列 / 90 天滚存明细）
 ├── skills/                         # 从二进制解压的内置技能全局层 + 用户自定义全局技能
 ├── habits/
@@ -310,11 +311,12 @@ flowchart LR
    - 桌面端与移动端全部新页面截图人工检视（无工程黑话、无哈希/英文/长路径泄漏到默认层）。
    - **合并后清理**：删除旧 worktree `cocogem-pr1..5` 与 `cocogem-pr6-rsi`。
 
-### 6.2 第 3 期（紧随其后的独立 PR：`state.sqlite` 防爆库专项）
+### 6.2 第 3 期（独立 PR：`state.sqlite` 防爆库专项，已在 `feat/state-events-cold-archive` 实现）
 
-- 将 90 天前已完成 run 的细粒度工具过程流 `events` 按月归档到只读冷库 `$COCOGEM_DATA_DIR/archives/runs-YYYY-MM.sqlite`。
-- 热库执行 `PRAGMA incremental_vacuum` 回收磁盘空间。
-- 严格遵守 `TTL=0` 不变量：绝不删除任何用户对话正文 `messages` 与用量汇总 `attempts`。
+- 将 **30 天**前严格终态（`succeeded` / `failed` / `canceled`）run 的细粒度工具过程流 `events` 按月归档到只读冷库 `$COCOGEM_DATA_DIR/archives/runs-YYYY-MM.sqlite`（`journal_mode=DELETE`、`synchronous=FULL`、`auto_vacuum=INCREMENTAL`），保留天数可通过 `COCOGEM_EVENTS_ARCHIVE_DAYS` 配置（默认 `30`，设为 `0` 关闭）；绝不归档 `interrupted` / `yielded` / `queued` / `running` / `canceling`。
+- 新建 `state.sqlite` 默认启用 `PRAGMA auto_vacuum = INCREMENTAL`；历史 `auto_vacuum=0` 老库在空闲无活跃 Run 维护窗口自动升级并执行 `VACUUM`；日常归档后执行 `PRAGMA incremental_vacuum` 回收磁盘空间。
+- 全部 5 条 `events` 读取路径（`EventPage`、`Events`、`EventsByType`、`Cursor`、`SkillReadEvents`）透明回落只读冷库，冷库缺失或损坏时 fail-open 不影响正文读取；永久删除会话/项目时级联清除对应冷库记录并移除空月库。
+- 严格遵守 `TTL=0` 不变量：绝不删除任何用户对话正文 `messages`、`message_chunks`、`artifacts`、`sources` 与用量汇总 `attempts`（不升级 `state.sqlite` `learning_version`，保持 `"4"`）。
 
 ### 6.3 第 4 期（远期观察 2–4 周后按需立项）
 

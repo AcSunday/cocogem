@@ -323,6 +323,7 @@ make build
 | COCOGEM_FIRST_RESPONSE_TIMEOUT | 10m；0 关闭首响应检测（可在「设置 → 服务」热调整） |
 | COCOGEM_STALL_TIMEOUT | 15m；0 关闭无进展检测（可在「设置 → 服务」热调整） |
 | COCOGEM_STALL_ACTION | warn；stop 才停止停滞执行（可在「设置 → 服务」热调整） |
+| COCOGEM_EVENTS_ARCHIVE_DAYS | 30；严格终态（`succeeded`/`failed`/`canceled`）Run 的 `events` 热库保留天数，范围 1–3650，`0` 为关闭按月冷归档 |
 
 auto 优先使用已配置的 Brave，否则回退公共搜索（Bing RSS，再到 DuckDuckGo HTML）；搜索失败明确报告。`make dev` 在未设置代理变量时选择 system，显式空值表示直连。系统代理只读取 host/port，不处理 PAC、订阅或代理凭据；启用原生联网的 CLI 子进程可接收已解析代理，loopback MCP 保持直连并保留原 NO_PROXY。
 
@@ -332,7 +333,15 @@ auto 优先使用已配置的 Brave，否则回退公共搜索（Bing RSS，再�
 
 网页使用首次初始化的密码，长度 12–128 字符。随机盐与 PBKDF2-HMAC-SHA256（600,000 次迭代）的派生值写入私有 auth.json，不保存明文。会话使用 HttpOnly、SameSite=Strict cookie，24 小时或服务重启后失效；变更请求检查 CSRF、Host 与 Origin，连续 5 次密码错误暂停 1 分钟。「锁定工作空间」撤销当前浏览器会话，后台协作继续。
 
-数据目录权限为 0700，auth.json 为 0600。停止服务后整体备份数据目录，恢复前也先停止服务；不要遗漏 SQLite WAL 或密码文件。忘记密码时，停止服务并将 auth.json 移到安全备份位置，再启动重新初始化；数据库保留，网页不提供免密码重置。
+数据目录权限为 0700，auth.json 为 0600。停止服务后整体备份数据目录，恢复前也先停止服务；不要遗漏 SQLite WAL、密码文件或 `archives/` 冷归档目录。忘记密码时，停止服务并将 auth.json 移到安全备份位置，再启动重新初始化；数据库保留，网页不提供免密码重置。
+
+#### 历史事件按月冷归档（30 天）
+
+服务在启动时及每 6 小时空闲维护窗口（无活跃 `queued`/`running`/`canceling` Run）自动将超过 30 天（`COCOGEM_EVENTS_ARCHIVE_DAYS`，设为 `0` 关闭）的严格终态（`succeeded`/`failed`/`canceled`）Run 的过程事件 `events` 按月迁移至 `$COCOGEM_DATA_DIR/archives/runs-YYYY-MM.sqlite`（`journal_mode=DELETE`、`synchronous=FULL`、`auto_vacuum=INCREMENTAL`，关闭后无 `-wal`/`-shm` 伴生文件）。归档前校验每个 Run 的写入条数，绝不归档 `interrupted`/`yielded`/`queued`/`running`/`canceling`。
+
+- **`TTL=0` 永久保留**：绝不删除或修改 `messages`、`message_chunks`、`artifacts`、`sources`、`attempts`、`steps`、`runs` 与 `tasks`。
+- **空间回收**：新建 `state.sqlite` 默认开启 `PRAGMA auto_vacuum = INCREMENTAL`；历史 `auto_vacuum=0` 老库在空闲维护窗口自动升级并 `VACUUM`；每次归档后执行 `PRAGMA incremental_vacuum` 回收空闲页。
+- **透明回读与删除级联**：所有事件历史、SSE 回放、游标与 `skill_read` 轨迹读取在热库为空时透明回落只读冷库（冷库缺失或损坏时 fail-open）；永久删除会话或项目时同步清除对应月库记录并在月库为空时删除文件。
 
 本地存储的消息、捕获来源和工程内容可能敏感。模型服务会收到执行所需问题与片段，搜索服务会收到查询；只处理允许分享的数据。完整威胁边界与漏洞报告方式见 [SECURITY.md](../SECURITY.md)。
 
@@ -348,7 +357,7 @@ cmd/
 skills/               唯一源内嵌共享技能资产（embed.go 精确通配 + BOOTSTRAP.md + _shared/ + 可演化的内置技能）
 internal/
   domain/             [L5] 零 IO 纯领域实体与不变式（id/workspace/conversation/task/execution/permission/learning/skill）
-  storage/sqlite/     [L5] Clean Cutover v2、writerDB 单写 + readerDB WAL 并发读池与按域仓储
+  storage/sqlite/     [L5] Clean Cutover v2、writerDB 单写 + readerDB WAL 并发读池与按域仓储、30 天按月冷归档
   storage/learningfs/ [L5] 个性化习惯与事实记忆 Markdown + YAML frontmatter 真相源（原子写、脱敏、损坏隔离）
   storage/learningdb/ [L5] 独立可重建 learning.sqlite（FTS5 trigram、可选向量、90 天聚合裁剪与增量回收）
   security/           [L4] 统一安全底座（pathscope 符号链接与敏感路径 / shellast / sandbox Seatbelt & bwrap）

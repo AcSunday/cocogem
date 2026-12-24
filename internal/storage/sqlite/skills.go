@@ -249,5 +249,13 @@ func (t *Tx) SkillReadEvents(runID string) ([]domexec.SkillReadReceipt, error) {
 		}
 		out = append(out, receipt)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		if archived, ok := t.archivedSkillReadEvents(runID); ok {
+			return archived, nil
+		}
+	}
+	return out, nil
 }

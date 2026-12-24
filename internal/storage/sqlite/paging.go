@@ -126,6 +126,11 @@ func (t *Tx) EventPage(runID string, after int64, limit int) (EventPage, error) 
 	if err != nil {
 		return EventPage{}, err
 	}
+	if len(events) == 0 {
+		if archived, ok := t.archivedEventPage(runID, after, limit); ok {
+			return archived, nil
+		}
+	}
 	page := EventPage{Items: events}
 	if len(events) > limit {
 		page.Items = events[:limit]
