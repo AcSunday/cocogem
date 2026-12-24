@@ -55,6 +55,10 @@ type Config struct {
 	Eval                 *evalsvc.Service
 	Learning             *learningsvc.Service
 	OpenDir              func(string) error
+	// EventsArchiveDays controls how many days strictly terminal run events stay
+	// in hot state.sqlite before moving into monthly cold archives. Nil defaults
+	// to store.DefaultEventsArchiveDays (30); 0 disables archiving.
+	EventsArchiveDays *int
 }
 
 // Server owns routing previews and local authentication, never provider credentials.

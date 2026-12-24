@@ -184,6 +184,18 @@ func loadTransientRetryLimit() (int, error) {
 
 // loadHistoryLimits resolves the fallback shared-history budget. Members with
 // an explicit context_size scale their own window instead.
+func loadEventsArchiveDays() (int, error) {
+	raw := strings.TrimSpace(os.Getenv("COCOGEM_EVENTS_ARCHIVE_DAYS"))
+	if raw == "" {
+		return store.DefaultEventsArchiveDays, nil
+	}
+	days, err := strconv.Atoi(raw)
+	if err != nil || days < 0 || days > 3650 {
+		return 0, errors.New("COCOGEM_EVENTS_ARCHIVE_DAYS must be an integer from 0 to 3650 (0 disables archiving)")
+	}
+	return days, nil
+}
+
 func loadHistoryLimits() (engine.HistoryLimits, error) {
 	limits := engine.DefaultHistoryLimits()
 	if value := strings.TrimSpace(os.Getenv("COCOGEM_HISTORY_MESSAGES")); value != "" {
@@ -282,6 +294,10 @@ func run() error {
 		return err
 	}
 	startupRuntime, limits, historyLimits, err := loadRuntimePolicy()
+	if err != nil {
+		return err
+	}
+	eventsArchiveDays, err := loadEventsArchiveDays()
 	if err != nil {
 		return err
 	}
@@ -387,7 +403,7 @@ func run() error {
 		Model: native, Executors: executors, Discover: discover,
 		DefaultRuntimePolicy: startupRuntime, Skills: skillRegistry,
 		Permissions: permSvc, Tasks: taskSvc, Usage: usageSvc, Admission: admitSvc,
-		Eval: evalSvc, Learning: learnSvc,
+		Eval: evalSvc, Learning: learnSvc, EventsArchiveDays: &eventsArchiveDays,
 	}, db, eng)
 	if err != nil {
 		return err
