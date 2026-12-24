@@ -7,6 +7,7 @@ Keep this file limited to durable iron laws, architectural invariants, and truth
 - Shipped behavior, UI layout, and acceptance criteria: `docs/product.md`. Update it only after verifying shipped behavior; never describe proposals or fixture-only runs as shipped.
 - Unified collaboration, worktree, permission, and skills contract: `docs/2026-11-13-unified-collaboration-and-engineering-skills.md` (supersedes archived redesign docs under `docs/archive/`).
 - Memory and recursive self-improvement roadmap (next iteration, proposal only): `docs/2026-12-16-memory-and-recursive-self-improvement.md`.
+- Project website (`site/`, built by `scripts/build-site.mjs` and deployed via `.github/workflows/deploy-pages.yml` to `https://acsunday.github.io/cocogem/`): whenever a change adds, removes, or materially alters user-facing capabilities, CLI integrations, default members/skills, architecture, setup steps, or UI screenshots, explicitly check whether the website (`site/index.html`, `site/i18n.js`, `site/docs.html`, `site/docs.js`, or staged files in `scripts/build-site.mjs`) needs updates and update it in the same change (keep `zh` and `en` in sync and pass `node --test scripts/site.test.mjs`).
 
 ## Product & UX Iron Laws
 

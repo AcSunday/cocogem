@@ -1,4 +1,4 @@
-.PHONY: setup dev test probe-cli probe-isolation build contract check-contract e2e verify-redesign security release notices
+.PHONY: setup dev test probe-cli probe-isolation build contract check-contract e2e verify-redesign security release notices site-build site-preview
 
 setup:
 	cd web && npm ci
@@ -53,3 +53,9 @@ notices:
 
 release: build notices
 	go run ./cmd/release
+
+site-build:
+	node scripts/build-site.mjs
+
+site-preview: site-build
+	node scripts/serve-site.mjs
