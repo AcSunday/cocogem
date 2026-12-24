@@ -14,7 +14,7 @@
 
 [English](README.md) | **简体中文**
 
-[快速开始](#快速开始) · [功能](#能做什么) · [产品文档](docs/product.md) · [参与贡献](CONTRIBUTING.md)
+[官网](https://acsunday.github.io/cocogem/) · [快速开始](#快速开始) · [功能](#能做什么) · [产品文档](docs/product.md) · [参与贡献](CONTRIBUTING.md)
 
 </div>
 

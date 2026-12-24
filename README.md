@@ -14,7 +14,7 @@ Let Claude Code, Codex, Antigravity, Pi, and OpenCode discuss, research, develop
 
 **English** | [简体中文](README.zh-CN.md)
 
-[Quick Start](#quick-start) · [Features](#what-it-does) · [Product Guide](docs/product.md) · [Contributing](CONTRIBUTING.md)
+[Website](https://acsunday.github.io/cocogem/) · [Quick Start](#quick-start) · [Features](#what-it-does) · [Product Guide](docs/product.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
