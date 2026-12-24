@@ -36,6 +36,9 @@ var ErrNotFound = errors.New("store: not found")
 // exact uncommitted write transaction, never across connections on readerDB.
 type Store struct {
 	memoryDispatches map[string]*memoryDispatch
+	path             string
+	archiveDir       string
+	archiveMu        sync.Mutex
 	writerDB         *sql.DB
 	readerDB         *sql.DB
 	writeMu          sync.Mutex
@@ -51,6 +54,7 @@ func (s *Store) QueryCount() int64 { return s.queries.Load() }
 // Tx exposes operations bound to one SQLite transaction.
 type Tx struct {
 	writer        *Store
+	archiveDir    string
 	memoryEffects []func()
 	ctx           context.Context
 	tx            *sql.Tx
@@ -105,15 +109,36 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	baseDSN := u.String() + "?mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	if info == nil || info.Size() == 0 {
+		// auto_vacuum must be set before SQLite initializes page 1 (e.g. via
+		// journal_mode=WAL), using a one-shot connection so readerDB/writerDB
+		// never run write-oriented pragmas on subsequent opens.
+		initDSN := u.String() + "?mode=rw&_pragma=auto_vacuum(INCREMENTAL)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+		initDB, err := sql.Open("sqlite", initDSN)
+		if err != nil {
+			return nil, err
+		}
+		initDB.SetMaxOpenConns(1)
+		initErr := initializeSchema(initDB)
+		closeErr := initDB.Close()
+		if initErr != nil {
+			return nil, fmt.Errorf("initialize schema: %w", initErr)
+		}
+		if closeErr != nil {
+			return nil, closeErr
+		}
+	}
 	writerDB, err := sql.Open("sqlite", baseDSN)
 	if err != nil {
 		return nil, err
 	}
 	writerDB.SetMaxOpenConns(1)
 	writerDB.SetMaxIdleConns(1)
-	if err = initializeSchema(writerDB); err != nil {
-		writerDB.Close()
-		return nil, fmt.Errorf("initialize schema: %w", err)
+	if info != nil && info.Size() > 0 {
+		if err = initializeSchema(writerDB); err != nil {
+			writerDB.Close()
+			return nil, fmt.Errorf("initialize schema: %w", err)
+		}
 	}
 	readerDB, err := sql.Open("sqlite", baseDSN+"&_pragma=query_only(1)")
 	if err != nil {
@@ -123,7 +148,7 @@ func Open(path string) (*Store, error) {
 	readConns := max(4, runtime.NumCPU())
 	readerDB.SetMaxOpenConns(readConns)
 	readerDB.SetMaxIdleConns(readConns)
-	return &Store{writerDB: writerDB, readerDB: readerDB, changed: make(chan struct{})}, nil
+	return &Store{path: path, archiveDir: filepath.Join(filepath.Dir(path), "archives"), writerDB: writerDB, readerDB: readerDB, changed: make(chan struct{})}, nil
 }
 
 // Close releases both SQLite connection pools after the scheduler has stopped.
@@ -145,7 +170,7 @@ func (s *Store) Read(ctx context.Context, fn func(*Tx) error) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err = fn(&Tx{ctx: ctx, tx: tx, queries: &s.queries}); err != nil {
+	if err = fn(&Tx{ctx: ctx, tx: tx, queries: &s.queries, archiveDir: s.archiveDir}); err != nil {
 		return err
 	}
 	return tx.Rollback()
@@ -162,7 +187,7 @@ func (s *Store) Write(ctx context.Context, fn func(*Tx) error) error {
 		return err
 	}
 	defer tx.Rollback()
-	unit := &Tx{ctx: ctx, tx: tx, queries: &s.queries, writer: s}
+	unit := &Tx{ctx: ctx, tx: tx, queries: &s.queries, writer: s, archiveDir: s.archiveDir}
 	if err = fn(unit); err != nil {
 		return err
 	}
@@ -598,19 +623,45 @@ func (t *Tx) AppendEvent(runID, stepID, agentID, kind string, data any) error {
 
 // Events returns bounded replay batches after an exclusive sequence cursor.
 func (t *Tx) Events(runID string, after int64) ([]conversation.Event, error) {
-	return list[conversation.Event](t, "SELECT body FROM events WHERE run_id=? AND seq>? ORDER BY seq LIMIT 500", runID, after)
+	events, err := list[conversation.Event](t, "SELECT body FROM events WHERE run_id=? AND seq>? ORDER BY seq LIMIT 500", runID, after)
+	if err != nil {
+		return nil, err
+	}
+	if len(events) == 0 {
+		if archived, ok := t.archivedEvents(runID, after, 500); ok {
+			return archived, nil
+		}
+	}
+	return events, nil
 }
 
 // EventsByType lists all events of one type for a run in sequence order.
 func (t *Tx) EventsByType(runID, kind string) ([]conversation.Event, error) {
-	return list[conversation.Event](t, "SELECT body FROM events WHERE run_id=? AND type=? ORDER BY seq", runID, kind)
+	events, err := list[conversation.Event](t, "SELECT body FROM events WHERE run_id=? AND type=? ORDER BY seq", runID, kind)
+	if err != nil {
+		return nil, err
+	}
+	if len(events) == 0 {
+		if archived, ok := t.archivedEventsByType(runID, kind); ok {
+			return archived, nil
+		}
+	}
+	return events, nil
 }
 
 // Cursor reads the latest committed event sequence.
 func (t *Tx) Cursor(runID string) (int64, error) {
 	var v int64
 	err := t.tx.QueryRowContext(t.ctx, "SELECT COALESCE(MAX(seq),0) FROM events WHERE run_id=?", runID).Scan(&v)
-	return v, err
+	if err != nil {
+		return 0, err
+	}
+	if v == 0 {
+		if archived, ok := t.archivedCursor(runID); ok {
+			return archived, nil
+		}
+	}
+	return v, nil
 }
 
 // SaveSource creates an immutable evidence capture.
@@ -679,6 +730,18 @@ func (t *Tx) DeleteThread(threadID string) error {
 	if pending != 0 {
 		return id.ErrConflict
 	}
+	monthToRuns := map[string][]string{}
+	if rows, err := t.tx.QueryContext(t.ctx, `SELECT id, created_at, COALESCE(json_extract(body,'$.finished_at'),'') FROM runs WHERE thread_id=?`, threadID); err == nil {
+		for rows.Next() {
+			var rid, createdAt, finishedAt string
+			if rows.Scan(&rid, &createdAt, &finishedAt) == nil {
+				if month, ok := archiveMonthKey(finishedAt, createdAt); ok {
+					monthToRuns[month] = append(monthToRuns[month], rid)
+				}
+			}
+		}
+		_ = rows.Close()
+	}
 	for _, q := range []string{
 		"DELETE FROM tool_invocation_admissions WHERE run_id IN (SELECT id FROM runs WHERE thread_id=?)",
 		"DELETE FROM tool_permission_requests WHERE thread_id=?",
@@ -720,6 +783,11 @@ func (t *Tx) DeleteThread(threadID string) error {
 		if err := t.exec(q, args...); err != nil {
 			return err
 		}
+	}
+	if len(monthToRuns) > 0 && t.writer != nil {
+		t.memoryEffects = append(t.memoryEffects, func() {
+			t.writer.purgeArchivedRuns(monthToRuns)
+		})
 	}
 	return nil
 }
