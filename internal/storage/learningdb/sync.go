@@ -177,6 +177,9 @@ type ListFilter struct {
 	Statuses    []domlearn.Status
 	// IncludeGlobalAndSkill allows project queries to also see global/skill entries.
 	IncludeGlobalAndSkill bool
+	// AllWorkspaces opts into cross-workspace scanning strictly for internal
+	// maintenance (60d decay, global dormant-key dedupe).
+	AllWorkspaces bool
 }
 
 func (s *Store) ListEntries(ctx context.Context, f ListFilter) ([]domlearn.Entry, error) {
@@ -331,17 +334,19 @@ func buildEntryQuery(f ListFilter) (string, []any) {
 		conds = append(conds, "skill_id=?")
 		args = append(args, f.SkillID)
 	}
-	if f.WorkspaceID != "" {
-		if f.IncludeGlobalAndSkill {
-			conds = append(conds, "(scope IN ('global','skill') OR (scope='project' AND workspace_id=?))")
-			args = append(args, f.WorkspaceID)
+	if !f.AllWorkspaces {
+		if f.WorkspaceID != "" {
+			if f.IncludeGlobalAndSkill {
+				conds = append(conds, "(scope IN ('global','skill') OR (scope='project' AND workspace_id=?))")
+				args = append(args, f.WorkspaceID)
+			} else {
+				conds = append(conds, "scope='project' AND workspace_id=?")
+				args = append(args, f.WorkspaceID)
+			}
 		} else {
-			conds = append(conds, "workspace_id=?")
-			args = append(args, f.WorkspaceID)
+			// When no workspace is specified, never leak project-scoped entries.
+			conds = append(conds, "scope IN ('global','skill')")
 		}
-	} else if !f.IncludeGlobalAndSkill && f.Scope == "" {
-		// When no workspace is specified, exclude other projects' private entries.
-		conds = append(conds, "scope IN ('global','skill')")
 	}
 	if len(f.Statuses) > 0 {
 		placeholders := make([]string, len(f.Statuses))

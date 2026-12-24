@@ -113,9 +113,10 @@ type Entry struct {
 	Status          Status        `json:"status"`
 	Activation      Activation    `json:"activation"`
 	Pinned          bool          `json:"pinned"`
-	Origin          Origin        `json:"origin"`
-	SourceThreadID  string        `json:"source_thread_id,omitempty"`
-	SourceMessageID string        `json:"source_message_id,omitempty"`
+	Origin            Origin        `json:"origin"`
+	SourceWorkspaceID string        `json:"source_workspace_id,omitempty"`
+	SourceThreadID    string        `json:"source_thread_id,omitempty"`
+	SourceMessageID   string        `json:"source_message_id,omitempty"`
 	CreatedAt       string        `json:"created_at"`
 	UpdatedAt       string        `json:"updated_at"`
 	LastVerifiedAt  string        `json:"last_verified_at,omitempty"`
@@ -253,9 +254,10 @@ type RecallAttribution struct {
 	SkillID         string    `json:"skill_id,omitempty"`
 	Title           string    `json:"title"`
 	State           string    `json:"state"` // presented | applied | unknown
-	Reason          string    `json:"reason,omitempty"`
-	SourceThreadID  string    `json:"source_thread_id,omitempty"`
-	SourceMessageID string    `json:"source_message_id,omitempty"`
+	Reason            string    `json:"reason,omitempty"`
+	SourceWorkspaceID string    `json:"source_workspace_id,omitempty"`
+	SourceThreadID    string    `json:"source_thread_id,omitempty"`
+	SourceMessageID   string    `json:"source_message_id,omitempty"`
 	MessageID       string    `json:"message_id,omitempty"`
 	RunID           string    `json:"run_id,omitempty"`
 	StepID          string    `json:"step_id,omitempty"`
@@ -268,9 +270,10 @@ type ChatReceipt struct {
 	Title           string `json:"title"`
 	Scope           Scope  `json:"scope"`
 	SkillID         string `json:"skill_id,omitempty"`
-	WorkspaceID     string `json:"workspace_id,omitempty"`
-	SourceThreadID  string `json:"source_thread_id,omitempty"`
-	SourceMessageID string `json:"source_message_id,omitempty"`
+	WorkspaceID       string `json:"workspace_id,omitempty"`
+	SourceWorkspaceID string `json:"source_workspace_id,omitempty"`
+	SourceThreadID    string `json:"source_thread_id,omitempty"`
+	SourceMessageID   string `json:"source_message_id,omitempty"`
 	Action          string `json:"action"` // created | superseded | updated
 	SupersededID    string `json:"superseded_id,omitempty"`
 	SupersededTitle string `json:"superseded_title,omitempty"`

@@ -365,7 +365,13 @@ func (e *Engine) readSkillForAttempt(ctx context.Context, run domexec.Run, step 
 	if err := e.Store.Write(ctx, func(tx *store.Tx) error { return tx.AppendEvent(run.ID, step.ID, step.AgentID, "skill_read", receipt) }); err != nil {
 		return "", err
 	}
-	data := map[string]any{"skill_id": in.SkillID, "version": version, "resource": in.Resource, "content": body}
+	servedBody := body
+	if in.Resource == "SKILL.md" && e.Learning != nil && e.learningEnabledFor(run, step) {
+		if overlaid, _, oErr := e.Learning.AttachSkillHabits(ctx, run.WorkspaceID, run.ID, step.ID, in.SkillID, body); oErr == nil {
+			servedBody = overlaid
+		}
+	}
+	data := map[string]any{"skill_id": in.SkillID, "version": version, "resource": in.Resource, "content": servedBody}
 	if bundleDigest != "" {
 		data["bundle_digest"] = bundleDigest
 	}

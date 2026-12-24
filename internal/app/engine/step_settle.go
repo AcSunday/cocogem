@@ -205,6 +205,7 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 	step := c.step
 	published := c.published
 	var enqueuedReflection bool
+	var repeatedRoots []string
 	err := e.Store.Write(ctx, func(tx *store.Tx) error {
 		steps, err := tx.Steps(c.run.ID)
 		if err != nil {
@@ -317,7 +318,12 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 			return err
 		}
 		if step.Status == "failed" && step.FailureKind != "" && c.run.TaskID != "" {
-			if enabled, err := tx.WorkspaceReflectionEnabled(c.run.WorkspaceID); err == nil && enabled {
+			if e.Learning != nil {
+				since := time.Now().UTC().Add(-7 * 24 * time.Hour).Format(time.RFC3339Nano)
+				if roots, rErr := tx.RepeatedRootFailureTasks(c.run.WorkspaceID, step.FailureKind, since); rErr == nil && len(roots) >= 2 {
+					repeatedRoots = roots
+				}
+			} else if enabled, err := tx.WorkspaceReflectionEnabled(c.run.WorkspaceID); err == nil && enabled {
 				dedupe := domid.ContentDigestJSON([]any{"repeated_failure", c.run.WorkspaceID, step.FailureKind})
 				if exists, err := tx.HasReflectionJob(c.run.WorkspaceID, dedupe); err == nil && !exists {
 					since := time.Now().UTC().Add(-7 * 24 * time.Hour).Format(time.RFC3339Nano)
@@ -343,6 +349,14 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 		}
 		return tx.AppendEvent(c.run.ID, step.ID, c.agentID, "step_finished", step)
 	})
+	if err == nil && e.Learning != nil {
+		if message.ID != "" {
+			e.Learning.LinkMessageAttribution(context.WithoutCancel(ctx), c.run.ID, step.ID, message.ID)
+		}
+		if len(repeatedRoots) >= 2 {
+			_ = e.Learning.CaptureRepeatedFailure(context.WithoutCancel(ctx), c.run.WorkspaceID, c.run.ThreadID, c.run.TaskID, c.run.ID, step.FailureKind, repeatedRoots)
+		}
+	}
 	if err == nil && enqueuedReflection && e.Memory != nil {
 		e.Memory.NotifyReflection()
 	}

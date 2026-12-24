@@ -284,6 +284,9 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 	redBrakeActive := false
 	reworkLimit := 0
 	var enqueuedReflection bool
+	var reworkSignal *struct {
+		wsID, threadID, taskID, runID, summary, note string
+	}
 	err = e.Store.Write(ctx, func(tx *store.Tx) error {
 		current, err := tx.Run(run.ID)
 		if err != nil {
@@ -348,7 +351,21 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 			}
 		}
 		if in.Verdict == "approved" && current.TaskID != "" {
-			if enabled, err := tx.WorkspaceReflectionEnabled(run.WorkspaceID); err == nil && enabled {
+			if e.Learning != nil {
+				if reworked, err := tx.TaskHasPriorChangesRequested(current.TaskID, current.TaskRevision); err == nil && reworked {
+					summary := "返工后复核通过"
+					if trimmed := strings.TrimSpace(in.Summary); trimmed != "" {
+						summary += "：" + trimmed
+					}
+					reworkSignal = &struct {
+						wsID, threadID, taskID, runID, summary, note string
+					}{
+						wsID: run.WorkspaceID, threadID: run.ThreadID,
+						taskID: current.TaskID, runID: run.ID,
+						summary: summary, note: strings.Join(in.NonBlockingNotes, "; "),
+					}
+				}
+			} else if enabled, err := tx.WorkspaceReflectionEnabled(run.WorkspaceID); err == nil && enabled {
 				if reworked, err := tx.TaskHasPriorChangesRequested(current.TaskID, current.TaskRevision); err == nil && reworked {
 					dedupe := domid.ContentDigestJSON([]any{"rework_to_pass", current.TaskID, current.TaskRevision})
 					summary := "返工后复核通过"
@@ -384,6 +401,9 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 	})
 	if err != nil {
 		return "", err
+	}
+	if reworkSignal != nil && e.Learning != nil {
+		_ = e.Learning.CaptureReworkToPass(context.WithoutCancel(ctx), reworkSignal.wsID, reworkSignal.threadID, reworkSignal.taskID, reworkSignal.runID, reworkSignal.summary, reworkSignal.note)
 	}
 	if enqueuedReflection && e.Memory != nil {
 		e.Memory.NotifyReflection()

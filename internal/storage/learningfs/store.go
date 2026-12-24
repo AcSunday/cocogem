@@ -103,10 +103,18 @@ func (s *Store) RelativePath(e domlearn.Entry) (string, error) {
 func (s *Store) SaveEntry(e domlearn.Entry) (ScannedFile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.saveEntryLocked(e)
+	return s.saveEntryLocked(e, true)
 }
 
-func (s *Store) saveEntryLocked(e domlearn.Entry) (ScannedFile, error) {
+// SaveEntryNoIndex persists an entry (e.g. counter-only updates) without
+// rewriting HABITS.md/MEMORY.md, avoiding repeated index fsyncs per turn.
+func (s *Store) SaveEntryNoIndex(e domlearn.Entry) (ScannedFile, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saveEntryLocked(e, false)
+}
+
+func (s *Store) saveEntryLocked(e domlearn.Entry, rebuildIndex bool) (ScannedFile, error) {
 	var sf ScannedFile
 	if e.ID == "" {
 		e.ID = domid.NewID()
@@ -166,7 +174,9 @@ func (s *Store) saveEntryLocked(e domlearn.Entry) (ScannedFile, error) {
 	for _, old := range oldPaths {
 		_ = os.Remove(old)
 	}
-	_ = s.rebuildIndexesLocked()
+	if rebuildIndex || len(oldPaths) > 0 {
+		_ = s.rebuildIndexesLocked()
+	}
 	info, err := os.Lstat(target)
 	if err != nil {
 		return sf, err

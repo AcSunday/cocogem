@@ -46,9 +46,11 @@ func TaskActions(mode string, in domexec.RunInput) []string {
 // Service coordinates task invariants; every multi-object write uses one
 // store transaction and performs no external call while that transaction is open.
 type Service struct {
-	store *store.Store
-	perms *permissionsvc.Service
-	now   func() string
+	store              *store.Store
+	perms              *permissionsvc.Service
+	now                func() string
+	OnWorkspaceDeleted func(ctx context.Context, workspaceID string)
+	OnAcceptanceFailed func(ctx context.Context, workspaceID, threadID, taskID, summary, note string)
 }
 
 // New constructs the task service with an injected permission service (or a
@@ -803,6 +805,9 @@ func (s *Service) validateCompletionInTx(tx *store.Tx, taskID string, in RecordC
 // task completion. Run success alone never calls this method.
 func (s *Service) recordCompletion(ctx context.Context, taskID string, in RecordCompletionInput, allowHost bool, delivery *domtask.CompletionDelivery) (domtask.CompletionRecord, error) {
 	var record domtask.CompletionRecord
+	var failSignal *struct {
+		wsID, threadID, taskID, summary, note string
+	}
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
 		view, validated, err := s.validateCompletionInTx(tx, taskID, in, allowHost, delivery)
 		if err != nil {
@@ -843,16 +848,23 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 				}
 			}
 			if hasFailed {
-				if enabled, err := tx.WorkspaceReflectionEnabled(task.WorkspaceID); err == nil && enabled {
+				label := strings.TrimSpace(task.Title)
+				if label == "" {
+					label = strings.TrimSpace(view.Revision.Goal)
+				}
+				summary := "任务验收未通过"
+				if label != "" {
+					summary += "：" + label
+				}
+				if s.OnAcceptanceFailed != nil {
+					failSignal = &struct {
+						wsID, threadID, taskID, summary, note string
+					}{
+						wsID: task.WorkspaceID, threadID: task.ThreadID, taskID: task.ID,
+						summary: summary, note: strings.Join(failedNotes, "; "),
+					}
+				} else if enabled, err := tx.WorkspaceReflectionEnabled(task.WorkspaceID); err == nil && enabled {
 					dedupe := Digest([]any{"user_correction", "task", task.ID, view.Task.CurrentRevision})
-					label := strings.TrimSpace(task.Title)
-					if label == "" {
-						label = strings.TrimSpace(view.Revision.Goal)
-					}
-					summary := "任务验收未通过"
-					if label != "" {
-						summary += "：" + label
-					}
 					_, _, _ = tx.EnqueueReflectionJob(task.WorkspaceID, dommem.TriggerUserCorrection, dedupe, dommem.ReflectionPayload{
 						WorkspaceID:    task.WorkspaceID,
 						ThreadID:       task.ThreadID,
@@ -868,6 +880,9 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 		}
 		return nil
 	})
+	if err == nil && failSignal != nil && s.OnAcceptanceFailed != nil {
+		s.OnAcceptanceFailed(context.WithoutCancel(ctx), failSignal.wsID, failSignal.threadID, failSignal.taskID, failSignal.summary, failSignal.note)
+	}
 	return record, err
 }
 

@@ -12,6 +12,7 @@ import (
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 
+	"github.com/AcSunday/cocogem/internal/app/learningsvc"
 	"github.com/AcSunday/cocogem/internal/app/memorysvc"
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
@@ -41,6 +42,7 @@ const maxParallelRunsCap = 32
 type Engine struct {
 	Store       *store.Store
 	Memory      *memorysvc.Service
+	Learning    *learningsvc.Service
 	Executions  *worktree.Manager
 	Skills      *skill.Registry
 	Tools       *registry.Registry

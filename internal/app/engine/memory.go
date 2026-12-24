@@ -60,7 +60,7 @@ func memoryTrigger(run execution.Run, step execution.Step) string {
 }
 
 func (e *Engine) planMemory(tx *sqlite.Tx, run execution.Run, step execution.Step, a execution.Attempt, view *stepSkillView) (*memorysvc.Plan, error) {
-	if e.Memory == nil {
+	if e.Memory == nil || e.Learning != nil {
 		return nil, nil
 	}
 	enabled, err := tx.WorkspaceMemoryEnabled(run.WorkspaceID)
