@@ -113,7 +113,7 @@ it("toggles individual skills, sends only skill_ids, and clears dirty state on s
   });
   expect(Object.keys(save.mock.calls[0][0])).toEqual(["skill_ids"]);
   await waitFor(() => expect(saveBtn).toBeDisabled());
-  expect(screen.getByRole("status")).toHaveTextContent("共享协作技能已保存");
+  expect(screen.getByRole("status")).toHaveTextContent("技能开关已保存");
 });
 
 it("supports disable-all ([]) and enable-all (full set normalized to null by server clears dirty)", async () => {
@@ -185,6 +185,74 @@ it("surfaces same-field conflict and refreshes without overwriting another windo
     expect(screen.getByRole("switch", { name: "测试驱动" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "任务交接" })).not.toBeChecked();
   });
+});
+
+it("hides hashes, English prompts, and file paths in default view and lazy-loads Advanced global skills", async () => {
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.startsWith("/api/v1/learning/overview")) {
+      return Response.json({
+        status: {
+          state: "idle",
+          label: "空闲",
+          skill_habit_counts: { debugging: 2 },
+          parse_errors: [],
+        },
+        recent: [],
+        habits: [],
+        facts: [],
+        superseded: [],
+      });
+    }
+    if (url === "/api/v1/skills/global") {
+      return Response.json({
+        skills: [
+          {
+            skill_id: "debugging",
+            name: "debugging",
+            description: "Use when root cause is unknown.",
+            modified_locally: true,
+            update_available: true,
+            has_backup: true,
+            official_diff: "@@ -1 +1 @@\n-old\n+new",
+            local_content: "---\nname: debugging\n---\nbody",
+          },
+        ],
+        custom_skills: [
+          {
+            skill_id: "my-custom",
+            name: "My Custom",
+            description: "Custom",
+            content: "---\nname: my-custom\n---\nbody",
+          },
+        ],
+      });
+    }
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch", fetcher);
+
+  const user = userEvent.setup();
+  render(
+    <SkillsSettings
+      system={skillsSystem()}
+      settings={makeSettings(null, 1)}
+      save={vi.fn()}
+    />,
+  );
+
+  // Default layer: plain Chinese summary + habit badge; zero hashes, English prompts, or paths.
+  expect(await screen.findByText("含 2 条个人习惯")).toBeVisible();
+  expect(screen.getByText("先定位根因再修问题，避免靠猜反复试错。")).toBeVisible();
+  expect(screen.queryByText(/aaaa1111/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Use when root cause/)).not.toBeInTheDocument();
+  expect(screen.getByText(/\.agents\/skills/)).not.toBeVisible();
+
+  await user.click(screen.getByText(/高级（本地文件、官方更新与自定义技能）/));
+  expect(await screen.findByRole("button", { name: "打开本地目录" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "应用官方新版" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "忽略此次更新" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "恢复备份" })).toBeVisible();
+  expect(screen.getByText("My Custom")).toBeVisible();
 });
 
 function createMockSettingsServer(initial: Settings) {
@@ -340,7 +408,7 @@ it("auto-merges skill_ids when another window updates only an unrelated field be
   expect(api.patches[0].ifMatch).toBe("2");
   expect(api.current.retention_days).toBe(60);
   expect(api.current.skill_ids).toEqual(["debugging", "task-handoff"]);
-  expect(await screen.findByRole("status")).toHaveTextContent("共享协作技能已保存");
+  expect(await screen.findByRole("status")).toHaveTextContent("技能开关已保存");
   expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
 });
 
@@ -385,4 +453,72 @@ it("awaits conflict refresh before re-enabling controls so a late refresh cannot
     expect(screen.getByRole("switch", { name: "测试驱动" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "任务交接" })).not.toBeChecked();
   });
+});
+
+it("hides hashes, English prompts, and file paths in default view and lazy-loads Advanced global skills", async () => {
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.startsWith("/api/v1/learning/overview")) {
+      return Response.json({
+        status: {
+          state: "idle",
+          label: "空闲",
+          skill_habit_counts: { debugging: 2 },
+          parse_errors: [],
+        },
+        recent: [],
+        habits: [],
+        facts: [],
+        superseded: [],
+      });
+    }
+    if (url === "/api/v1/skills/global") {
+      return Response.json({
+        skills: [
+          {
+            skill_id: "debugging",
+            name: "debugging",
+            description: "Use when root cause is unknown.",
+            modified_locally: true,
+            update_available: true,
+            has_backup: true,
+            official_diff: "@@ -1 +1 @@\n-old\n+new",
+            local_content: "---\nname: debugging\n---\nbody",
+          },
+        ],
+        custom_skills: [
+          {
+            skill_id: "my-custom",
+            name: "My Custom",
+            description: "Custom",
+            content: "---\nname: my-custom\n---\nbody",
+          },
+        ],
+      });
+    }
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch", fetcher);
+
+  const user = userEvent.setup();
+  render(
+    <SkillsSettings
+      system={skillsSystem()}
+      settings={makeSettings(null, 1)}
+      save={vi.fn()}
+    />,
+  );
+
+  // Default layer: plain Chinese summary + habit badge; zero hashes, English prompts, or paths.
+  expect(await screen.findByText("含 2 条个人习惯")).toBeVisible();
+  expect(screen.getByText("先定位根因再修问题，避免靠猜反复试错。")).toBeVisible();
+  expect(screen.queryByText(/aaaa1111/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Use when root cause/)).not.toBeInTheDocument();
+  expect(screen.getByText(/\.agents\/skills/)).not.toBeVisible();
+
+  await user.click(screen.getByText(/高级（本地文件、官方更新与自定义技能）/));
+  expect(await screen.findByRole("button", { name: "打开本地目录" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "应用官方新版" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "忽略此次更新" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "恢复备份" })).toBeVisible();
+  expect(screen.getByText("My Custom")).toBeVisible();
 });

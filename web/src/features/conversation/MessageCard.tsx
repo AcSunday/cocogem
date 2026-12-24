@@ -39,7 +39,11 @@ import {
 } from "../../lib/presentation";
 import { audienceBadge } from "../../lib/visibility";
 import { Avatar } from "../../components/ui/Avatar";
-import { MemoryActions } from "../memory/MemoryActions";
+import {
+  LearningCitation,
+  LearningReceipts,
+} from "./LearningCitation";
+import type { ChatReceipt, RecallAttribution } from "../../api/learning";
 import { Icon } from "../../components/ui/Icon";
 import { MediaEvidenceStrip } from "../../components/ui/InlineMedia";
 import { Markdown, type MentionMember } from "../../components/ui/Markdown";
@@ -111,7 +115,11 @@ export function MessageCard({
   onOpenArtifact,
   final = false,
   activity,
-  memoryActions = false,
+  workspaceID = "",
+  learningReceipts,
+  learningCitations,
+  onOpenThread,
+  onLearningChanged,
   retryLabel,
   retryDisabled = false,
   onRetry,
@@ -135,7 +143,11 @@ export function MessageCard({
   final?: boolean;
   /** This member step's tool activity, shown above its reply. */
   activity?: ReactNode;
-  memoryActions?: boolean;
+  workspaceID?: string;
+  learningReceipts?: ChatReceipt[];
+  learningCitations?: RecallAttribution[];
+  onOpenThread?: (wsID: string, threadID: string) => void;
+  onLearningChanged?: () => void;
   /** A precise member retry stays beside the reply it replaces. */
   retryLabel?: string;
   retryDisabled?: boolean;
@@ -259,7 +271,6 @@ export function MessageCard({
     <article
       id={"message-" + message.id}
       data-source-message={
-        memoryActions &&
         location.hash === "#message-" + encodeURIComponent(message.id)
           ? "true"
           : undefined
@@ -364,8 +375,20 @@ export function MessageCard({
             </button>
           </div>
         )}
-        {memoryActions && (
-          <MemoryActions message={{ ...message, content: shown }} />
+        {learningReceipts && learningReceipts.length > 0 && (
+          <LearningReceipts
+            receipts={learningReceipts}
+            workspaceID={workspaceID}
+            onChanged={onLearningChanged}
+          />
+        )}
+        {!user && learningCitations && learningCitations.length > 0 && (
+          <LearningCitation
+            citations={learningCitations}
+            fallbackWorkspaceID={workspaceID}
+            onOpenThread={onOpenThread}
+            onChanged={onLearningChanged}
+          />
         )}
         {message.content_truncated && (
           <div className={cx("message-content-paging")}>

@@ -75,8 +75,8 @@ export function ProjectRail({
           {
             view: "learning" as ProjectView,
             icon: "layers" as IconName,
-            label: t("学习与回归", "Learning"),
-            short: t("学习", "Learning"),
+            label: t("越用越好", "Better Over Time"),
+            short: t("更好", "Better"),
             onClick: onLearning,
           },
         ]

@@ -28,6 +28,7 @@ import conversation from "../../styles/conversation.module.css";
 import panels from "../../styles/panels.module.css";
 import { ConversationTask } from "./ConversationTaskBar";
 import { RunSegment } from "./RunSegment";
+import type { ThreadLearningView } from "../../api/learning";
 
 const cx = scoped(base, controls, layout, conversation, panels);
 
@@ -65,6 +66,9 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   onRetry,
   onResume,
   onStop,
+  threadLearning,
+  onOpenThread,
+  onRefreshThreadLearning,
 }: {
   view?: ThreadView;
   runs: Run[];
@@ -99,6 +103,9 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   onRetry: (runID: string, stepID: string) => void;
   onResume: (runID: string) => void;
   onStop?: (runID: string) => void | Promise<void>;
+  threadLearning?: ThreadLearningView;
+  onOpenThread?: (wsID: string, threadID: string) => void;
+  onRefreshThreadLearning?: () => void;
 }) {
   useLanguage();
   const syncQuestions = useCallback(
@@ -237,6 +244,10 @@ export const ConversationTimeline = memo(function ConversationTimeline({
             onSource={onOpenSource}
             onArtifact={onOpenArtifact}
             onOpenMedia={onOpenMedia}
+            workspaceID={workspaceID}
+            threadLearning={threadLearning}
+            onOpenThread={onOpenThread}
+            onLearningChanged={onRefreshThreadLearning}
           />
         );
       })}
