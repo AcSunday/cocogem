@@ -212,6 +212,134 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/learning/embedding/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["testLearningEmbedding"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/learning/entries": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["createLearningEntry"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/learning/entries/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: operations["updateLearningEntry"];
+    trace?: never;
+  };
+  "/api/v1/learning/entries/{id}/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["restoreLearningEntry"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/learning/entries/{id}/revoke": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["revokeLearningEntry"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/learning/overview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["learningOverview"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/learning/rebuild": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["rebuildLearningIndex"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/learning/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["getLearningSettings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: operations["patchLearningSettings"];
+    trace?: never;
+  };
   "/api/v1/me/memories": {
     parameters: {
       query?: never;
@@ -450,6 +578,102 @@ export interface paths {
     options?: never;
     head?: never;
     patch: operations["updateSettings"];
+    trace?: never;
+  };
+  "/api/v1/skills/global": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["getGlobalSkills"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/skills/global/open-dir": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["openGlobalSkillsDir"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/skills/global/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations["saveGlobalSkill"];
+    post?: never;
+    delete: operations["deleteCustomGlobalSkill"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/skills/global/{id}/apply-official": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["applyOfficialGlobalSkill"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/skills/global/{id}/ignore-update": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["ignoreOfficialGlobalSkillUpdate"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/skills/global/{id}/restore-backup": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["restoreGlobalSkillBackup"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/api/v1/sources/{id}": {
@@ -860,6 +1084,22 @@ export interface paths {
       cookie?: never;
     };
     get: operations["threadFile"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/threads/{id}/learning": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["threadLearning"];
     put?: never;
     post?: never;
     delete?: never;
@@ -1709,6 +1949,19 @@ export interface components {
       test_source_ids?: string[] | null;
       tree_digest?: string;
     };
+    ChatReceipt: {
+      action: string;
+      entry_id: string;
+      scope: string;
+      skill_id?: string;
+      source_message_id?: string;
+      source_thread_id?: string;
+      source_workspace_id?: string;
+      superseded_id?: string;
+      superseded_title?: string;
+      title: string;
+      workspace_id?: string;
+    };
     CompletionDelivery: {
       action?: string;
       applied_files?: number;
@@ -1787,6 +2040,16 @@ export interface components {
           }[]
         | null;
     };
+    CreateLearningEntryInput: {
+      body?: string;
+      hints?: string[] | null;
+      pinned?: boolean;
+      scope: string;
+      skill_id?: string;
+      title: string;
+      type: string;
+      workspace_id?: string;
+    };
     CreateTaskInput: {
       acceptance?:
         | {
@@ -1821,6 +2084,15 @@ export interface components {
       evidence: string[] | null;
       limitations: string[] | null;
       result: string;
+    };
+    CustomGlobalSkill: {
+      category?: string;
+      content?: string;
+      description: string;
+      local_error?: string;
+      name: string;
+      skill_id: string;
+      version?: string;
     };
     DeleteReply: {
       id: string;
@@ -1872,6 +2144,30 @@ export interface components {
       system_digest: string;
       tools: string[] | null;
       usage_completeness?: string;
+    };
+    EmbeddingConfig: {
+      enabled: boolean;
+      endpoint?: string;
+      has_api_key: boolean;
+      model?: string;
+    };
+    EmbeddingConfigPatch: {
+      api_key?: string | null;
+      clear_api_key?: boolean | null;
+      enabled?: boolean | null;
+      endpoint?: string | null;
+      model?: string | null;
+    };
+    EmbeddingTestInput: {
+      api_key?: string;
+      endpoint: string;
+      model: string;
+    };
+    EmbeddingTestReply: {
+      dim?: number;
+      error?: string;
+      latency_ms: number;
+      ok: boolean;
     };
     EmptyInput: Record<string, never>;
     Error: {
@@ -2074,6 +2370,28 @@ export interface components {
       provider?: string;
       repo_url?: string;
     };
+    GlobalSkillItem: {
+      backup_at?: string;
+      category?: string;
+      description: string;
+      has_backup: boolean;
+      ignored: boolean;
+      local_content?: string;
+      local_error?: string;
+      modified_locally: boolean;
+      name: string;
+      official_diff?: string;
+      skill_id: string;
+      sync_state: string;
+      update_available: boolean;
+      version: string;
+    };
+    GlobalSkillsOverview: {
+      custom_skills: components["schemas"]["CustomGlobalSkill"][];
+      data_dir: string;
+      pending_update_count: number;
+      skills: components["schemas"]["GlobalSkillItem"][];
+    };
     InboxItem: {
       application_policy: string;
       applied_revision?: number;
@@ -2098,6 +2416,75 @@ export interface components {
       name: string;
       project?: boolean;
       version: string;
+    };
+    LearningEntry: {
+      activation: string;
+      applied_count?: number | null;
+      body: string;
+      created_at: string;
+      dormant_key?: string;
+      dormant_reason?: string;
+      hints?: string[] | null;
+      id: string;
+      last_verified_at?: string;
+      origin: string;
+      pinned: boolean;
+      presented_count?: number | null;
+      recurrence_count: number;
+      scope: string;
+      skill_id?: string;
+      source_message_id?: string;
+      source_thread_id?: string;
+      source_workspace_id?: string;
+      stats_known: boolean;
+      status: string;
+      superseded_by?: string;
+      superseded_title?: string;
+      supersedes?: string;
+      title: string;
+      type: string;
+      updated_at: string;
+      workspace_id?: string;
+    };
+    LearningFileDiagnostic: {
+      error: string;
+      path: string;
+    };
+    LearningOverview: {
+      facts: components["schemas"]["LearningEntry"][];
+      habits: components["schemas"]["LearningEntry"][];
+      recent: components["schemas"]["LearningEntry"][];
+      status: components["schemas"]["LearningStatus"];
+      superseded: components["schemas"]["LearningEntry"][];
+    };
+    LearningRebuildReply: {
+      parse_errors: components["schemas"]["LearningFileDiagnostic"][];
+    };
+    LearningSettings: {
+      custom_daily_token_limit?: number;
+      embedding: components["schemas"]["EmbeddingConfig"];
+      intensity: string;
+      learner_agent_id?: string;
+    };
+    LearningSettingsPatch: {
+      custom_daily_token_limit?: number | null;
+      embedding?: components["schemas"]["EmbeddingConfigPatch"] | null;
+      intensity?: string | null;
+      learner_agent_id?: string | null;
+    };
+    LearningStatus: {
+      budget_paused: boolean;
+      daily_token_limit: number;
+      embedding_active: boolean;
+      label: string;
+      parse_errors?: components["schemas"]["LearningFileDiagnostic"][];
+      pending_jobs: number;
+      quota_paused: boolean;
+      skill_habit_counts?: {
+        [key: string]: number;
+      } | null;
+      state: string;
+      today_tokens_used: number;
     };
     ManualReflectionInput: {
       correction_note?: string;
@@ -2255,6 +2642,9 @@ export interface components {
     ModelOptions: {
       resolved_model: string;
       thinking_levels: string[];
+    };
+    OpenDirReply: {
+      opened: boolean;
     };
     Outcome: {
       attempt_id?: string;
@@ -2614,6 +3004,21 @@ export interface components {
           }[]
         | null;
     };
+    RecallAttribution: {
+      entry_id: string;
+      message_id?: string;
+      reason?: string;
+      run_id?: string;
+      scope: string;
+      skill_id?: string;
+      source_message_id?: string;
+      source_thread_id?: string;
+      source_workspace_id?: string;
+      state: string;
+      step_id?: string;
+      title: string;
+      type: string;
+    };
     RecordCompletionInput: {
       accept_action?: string;
       candidate_refs: string[] | null;
@@ -2672,6 +3077,9 @@ export interface components {
     RetryInput: {
       replacement_agent_id?: string;
       step_id: string;
+    };
+    RevokeLearningEntryInput: {
+      reason?: string;
     };
     Routing: {
       clarification: string;
@@ -3191,6 +3599,9 @@ export interface components {
       stall_timeout_seconds: number;
       step_timeout_seconds: number;
       transient_retry_limit: number;
+    };
+    SaveGlobalSkillInput: {
+      content: string;
     };
     SessionReply: {
       csrf_token: string;
@@ -4758,6 +5169,10 @@ export interface components {
       updated_at?: string;
       workspace_id?: string;
     };
+    ThreadLearningView: {
+      citations: components["schemas"]["RecallAttribution"][];
+      receipts: components["schemas"]["ChatReceipt"][];
+    };
     ThreadList: {
       items: components["schemas"]["Thread"][] | null;
       next_cursor?: string;
@@ -5460,6 +5875,16 @@ export interface components {
             workspace_name: string;
           }[]
         | null;
+    };
+    UpdateLearningEntryInput: {
+      body?: string | null;
+      clear_review?: boolean | null;
+      pinned?: boolean | null;
+      reactivate?: boolean | null;
+      scope?: string | null;
+      skill_id?: string | null;
+      title?: string | null;
+      workspace_id?: string | null;
     };
     UpdateTaskPRDraftInput: {
       body: string;
@@ -6339,6 +6764,318 @@ export interface operations {
       };
     };
   };
+  testLearningEmbedding: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EmbeddingTestInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EmbeddingTestReply"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  createLearningEntry: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateLearningEntryInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LearningEntry"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  updateLearningEntry: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateLearningEntryInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LearningEntry"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  restoreLearningEntry: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EmptyInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LearningEntry"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  revokeLearningEntry: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RevokeLearningEntryInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LearningEntry"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  learningOverview: {
+    parameters: {
+      query?: {
+        workspace_id?: string;
+        q?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LearningOverview"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  rebuildLearningIndex: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EmptyInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LearningRebuildReply"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  getLearningSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LearningSettings"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  patchLearningSettings: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LearningSettingsPatch"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LearningSettings"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
   listPersonalMemories: {
     parameters: {
       query?: {
@@ -6916,6 +7653,251 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Settings"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  getGlobalSkills: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GlobalSkillsOverview"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  openGlobalSkillsDir: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EmptyInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenDirReply"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  saveGlobalSkill: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SaveGlobalSkillInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GlobalSkillsOverview"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  deleteCustomGlobalSkill: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GlobalSkillsOverview"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  applyOfficialGlobalSkill: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EmptyInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GlobalSkillsOverview"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  ignoreOfficialGlobalSkillUpdate: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EmptyInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GlobalSkillsOverview"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  restoreGlobalSkillBackup: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EmptyInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GlobalSkillsOverview"];
         };
       };
       /** @description Structured error */
@@ -7907,6 +8889,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ThreadFileView"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  threadLearning: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ThreadLearningView"];
         };
       };
       /** @description Structured error */

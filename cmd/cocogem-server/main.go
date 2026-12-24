@@ -21,6 +21,7 @@ import (
 	"github.com/AcSunday/cocogem/internal/app/admission"
 	"github.com/AcSunday/cocogem/internal/app/engine"
 	"github.com/AcSunday/cocogem/internal/app/evalsvc"
+	"github.com/AcSunday/cocogem/internal/app/learningsvc"
 	"github.com/AcSunday/cocogem/internal/app/memorysvc"
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
@@ -325,19 +326,46 @@ func run() error {
 	defer db.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	skillRegistry, err := skill.New(builtinassets.BuiltinFS)
+	skillRegistry, err := skill.New(builtinassets.BuiltinFS, skill.WithDataDir(filepath.Join(dataDir, "skills")))
 	if err != nil {
 		return err
 	}
+	learnSvc, err := learningsvc.New(learningsvc.Config{
+		DataDir:  dataDir,
+		StateDB:  db,
+		Skills:   skillRegistry,
+		Model:    native,
+		Runners:  runners,
+		Fallback: native,
+	})
+	if err != nil {
+		return fmt.Errorf("initialize learning service: %w", err)
+	}
+	if err := learnSvc.Bootstrap(ctx); err != nil {
+		_ = learnSvc.Close()
+		return fmt.Errorf("bootstrap learning service: %w", err)
+	}
+	learnSvc.SetOnUpdated(func(cbCtx context.Context, runID, threadID string) {
+		if runID == "" {
+			return
+		}
+		_ = db.Write(context.WithoutCancel(cbCtx), func(tx *store.Tx) error {
+			return tx.AppendEvent(runID, "", "", "learning_updated", map[string]any{"thread_id": threadID, "state": "updated"})
+		})
+	})
 	permSvc := permissionsvc.NewWithDefaults(db, startupRuntime)
 	permSvc.Skills = skillRegistry
 	memSvc := memorysvc.New(db)
 	taskSvc := tasksvc.New(db, permSvc)
+	taskSvc.OnWorkspaceDeleted = learnSvc.OnWorkspaceDeleted
+	taskSvc.OnAcceptanceFailed = func(cbCtx context.Context, wsID, thID, tkID, summary, note string) {
+		_ = learnSvc.CaptureImplicitCorrection(cbCtx, wsID, thID, "", tkID, summary, note)
+	}
 	usageSvc := usagesvc.New(db)
 	admitSvc := admission.New(db, permSvc, taskSvc, skillRegistry)
 	toolRegistry := tool.Default()
 	eng := &engine.Engine{
-		Store: db, Memory: memSvc, Executions: worktree.New(db, filepath.Join(dataDir, "executions"), ""),
+		Store: db, Memory: memSvc, Learning: learnSvc, Executions: worktree.New(db, filepath.Join(dataDir, "executions"), ""),
 		Skills: skillRegistry, Tools: toolRegistry, Permissions: permSvc, Tasks: taskSvc,
 		AllowedRoots: roots, AllowedModels: models, Runners: runners, Fallback: native, Adapters: native,
 		Limits: limits, History: historyLimits, MaxParallelRuns: startupRuntime.MaxParallelRuns,
@@ -359,7 +387,7 @@ func run() error {
 		Model: native, Executors: executors, Discover: discover,
 		DefaultRuntimePolicy: startupRuntime, Skills: skillRegistry,
 		Permissions: permSvc, Tasks: taskSvc, Usage: usageSvc, Admission: admitSvc,
-		Eval: evalSvc,
+		Eval: evalSvc, Learning: learnSvc,
 	}, db, eng)
 	if err != nil {
 		return err
@@ -373,24 +401,21 @@ func run() error {
 		defer close(cleanupDone)
 		_ = memSvc.RunCleanup(ctx)
 	}()
-	reflectionDone := make(chan struct{})
-	go func() {
-		defer close(reflectionDone)
-		memSvc.Reflection().Start(ctx)
-	}()
+	go learnSvc.Start(ctx)
 	evalDone := make(chan struct{})
 	go func() {
 		defer close(evalDone)
 		evalSvc.Start(ctx)
 	}()
-	// Cancel first, then wait for the scheduler, maintenance, cleanup, reflection,
+	// Cancel first, then wait for the scheduler, maintenance, cleanup, learning,
 	// and eval goroutines so the deferred db.Close below cannot race a write.
 	defer func() {
 		stop()
 		eng.Wait()
 		maintenanceDone()
 		<-cleanupDone
-		<-reflectionDone
+		learnSvc.Wait()
+		_ = learnSvc.Close()
 		<-evalDone
 	}()
 	httpServer := &http.Server{Addr: *listen, Handler: server.Handler(), BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}

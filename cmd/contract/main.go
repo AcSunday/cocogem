@@ -62,6 +62,12 @@ func main() {
 		dto.RunView{}, dto.RetryInput{}, dto.WorkspaceInput{}, dto.SettingsInput{},
 		dto.Trajectory{}, dto.TraceStep{}, dto.TraceAttempt{}, dto.TraceUsage{}, dto.AttemptInput{}, dto.DispatchReceipt{}, dto.SkillReadReceipt{}, dto.Outcome{}, dto.EvidenceRef{},
 		dto.MemoryEntry{}, dto.MemoryProposal{}, dto.MemoryDecision{}, dto.MemoryCorrection{}, dto.MemoryLearningSettings{}, dto.MemoryPage{}, dto.MemoryUse{}, dto.MemoryUses{},
+		dto.LearningEntry{}, dto.LearningStatus{}, dto.LearningFileDiagnostic{}, dto.LearningOverview{},
+		dto.LearningSettings{}, dto.EmbeddingConfig{}, dto.LearningSettingsPatch{}, dto.EmbeddingConfigPatch{},
+		dto.CreateLearningEntryInput{}, dto.UpdateLearningEntryInput{}, dto.RevokeLearningEntryInput{},
+		dto.EmbeddingTestInput{}, dto.EmbeddingTestReply{}, dto.LearningRebuildReply{},
+		dto.ChatReceipt{}, dto.RecallAttribution{}, dto.ThreadLearningView{},
+		dto.GlobalSkillItem{}, dto.CustomGlobalSkill{}, dto.GlobalSkillsOverview{}, dto.SaveGlobalSkillInput{}, dto.OpenDirReply{},
 		dto.ReflectionPayload{}, dto.ReflectionJob{}, dto.ManualReflectionInput{}, dto.ReflectionJobList{}, dto.ReflectionEnqueueReply{},
 		dto.EvalGraderSpec{}, dto.EvalCase{}, dto.EvalSuite{}, dto.EvalCheck{}, dto.EvalAssignment{}, dto.EvalBatch{}, dto.EvalCaseComparison{}, dto.EvalBatchComparison{},
 		dto.EvalCreateSuiteInput{}, dto.EvalAddCaseInput{}, dto.EvalStartBatchInput{}, dto.EvalSuiteList{}, dto.EvalBatchList{},
@@ -94,6 +100,19 @@ func main() {
 	schemas["Event"].(map[string]any)["description"] = "Persisted per-run event. seq is strictly increasing; clients deduplicate (run_id,seq)."
 	props := func(name string) map[string]any { return schemas[name].(map[string]any)["properties"].(map[string]any) }
 	props("MessageContentPage")["message"] = ref("Message")
+	props("LearningOverview")["status"] = ref("LearningStatus")
+	props("LearningOverview")["recent"] = map[string]any{"type": "array", "items": ref("LearningEntry")}
+	props("LearningOverview")["habits"] = map[string]any{"type": "array", "items": ref("LearningEntry")}
+	props("LearningOverview")["facts"] = map[string]any{"type": "array", "items": ref("LearningEntry")}
+	props("LearningOverview")["superseded"] = map[string]any{"type": "array", "items": ref("LearningEntry")}
+	props("LearningStatus")["parse_errors"] = map[string]any{"type": "array", "items": ref("LearningFileDiagnostic")}
+	props("LearningRebuildReply")["parse_errors"] = map[string]any{"type": "array", "items": ref("LearningFileDiagnostic")}
+	props("LearningSettings")["embedding"] = ref("EmbeddingConfig")
+	props("LearningSettingsPatch")["embedding"] = map[string]any{"anyOf": []any{ref("EmbeddingConfigPatch"), map[string]any{"type": "null"}}}
+	props("ThreadLearningView")["receipts"] = map[string]any{"type": "array", "items": ref("ChatReceipt")}
+	props("ThreadLearningView")["citations"] = map[string]any{"type": "array", "items": ref("RecallAttribution")}
+	props("GlobalSkillsOverview")["skills"] = map[string]any{"type": "array", "items": ref("GlobalSkillItem")}
+	props("GlobalSkillsOverview")["custom_skills"] = map[string]any{"type": "array", "items": ref("CustomGlobalSkill")}
 	props("MemoryPage")["items"] = map[string]any{"type": "array", "items": ref("MemoryEntry")}
 	props("MemoryUses")["items"] = map[string]any{"type": "array", "items": ref("MemoryUse")}
 	props("ReflectionJobList")["items"] = map[string]any{"type": "array", "items": ref("ReflectionJob")}
@@ -217,6 +236,23 @@ func main() {
 	schemas["ThreadInput"] = schema(reflect.TypeFor[dto.Thread]())
 	schemas["ThreadInput"].(map[string]any)["required"] = []string{"title"}
 	for _, endpoint := range [][5]string{
+		{"/api/v1/learning/overview", "get", "learningOverview", "LearningOverview", ""},
+		{"/api/v1/learning/entries", "post", "createLearningEntry", "LearningEntry", "CreateLearningEntryInput"},
+		{"/api/v1/learning/entries/{id}", "patch", "updateLearningEntry", "LearningEntry", "UpdateLearningEntryInput"},
+		{"/api/v1/learning/entries/{id}/revoke", "post", "revokeLearningEntry", "LearningEntry", "RevokeLearningEntryInput"},
+		{"/api/v1/learning/entries/{id}/restore", "post", "restoreLearningEntry", "LearningEntry", "EmptyInput"},
+		{"/api/v1/learning/settings", "get", "getLearningSettings", "LearningSettings", ""},
+		{"/api/v1/learning/settings", "patch", "patchLearningSettings", "LearningSettings", "LearningSettingsPatch"},
+		{"/api/v1/learning/embedding/test", "post", "testLearningEmbedding", "EmbeddingTestReply", "EmbeddingTestInput"},
+		{"/api/v1/learning/rebuild", "post", "rebuildLearningIndex", "LearningRebuildReply", "EmptyInput"},
+		{"/api/v1/threads/{id}/learning", "get", "threadLearning", "ThreadLearningView", ""},
+		{"/api/v1/skills/global", "get", "getGlobalSkills", "GlobalSkillsOverview", ""},
+		{"/api/v1/skills/global/{id}", "put", "saveGlobalSkill", "GlobalSkillsOverview", "SaveGlobalSkillInput"},
+		{"/api/v1/skills/global/{id}", "delete", "deleteCustomGlobalSkill", "GlobalSkillsOverview", ""},
+		{"/api/v1/skills/global/{id}/apply-official", "post", "applyOfficialGlobalSkill", "GlobalSkillsOverview", "EmptyInput"},
+		{"/api/v1/skills/global/{id}/ignore-update", "post", "ignoreOfficialGlobalSkillUpdate", "GlobalSkillsOverview", "EmptyInput"},
+		{"/api/v1/skills/global/{id}/restore-backup", "post", "restoreGlobalSkillBackup", "GlobalSkillsOverview", "EmptyInput"},
+		{"/api/v1/skills/global/open-dir", "post", "openGlobalSkillsDir", "OpenDirReply", "EmptyInput"},
 		{"/api/v1/runs/{id}/learning", "get", "runTrajectory", "Trajectory", ""},
 		{"/api/v1/workspaces/{id}/learning-settings", "get", "getWorkspaceLearningSettings", "MemoryLearningSettings", ""},
 		{"/api/v1/workspaces/{id}/learning-settings", "patch", "patchWorkspaceLearningSettings", "MemoryLearningSettings", "MemoryLearningSettings"},
@@ -283,8 +319,14 @@ func main() {
 			if method != "get" && !strings.HasPrefix(path, "/auth/") {
 				params = append(params, map[string]any{"in": "header", "name": "X-CSRF-Token", "required": true, "schema": map[string]any{"type": "string"}})
 			}
-			if (method == "patch" && path != "/api/v1/workspaces/{id}/learning-settings") || method == "delete" && (strings.Contains(path, "/members/") || strings.HasSuffix(path, "/permanent") || strings.HasPrefix(path, "/api/v1/agents/")) || path == "/api/v1/threads/{id}/restore" || strings.HasSuffix(path, "/answers") && method == "post" {
+			if (method == "patch" && path != "/api/v1/workspaces/{id}/learning-settings" && path != "/api/v1/learning/settings" && path != "/api/v1/learning/entries/{id}") || method == "delete" && (strings.Contains(path, "/members/") || strings.HasSuffix(path, "/permanent") || strings.HasPrefix(path, "/api/v1/agents/")) || path == "/api/v1/threads/{id}/restore" || strings.HasSuffix(path, "/answers") && method == "post" {
 				params = append(params, map[string]any{"in": "header", "name": "If-Match", "required": true, "schema": map[string]any{"type": "string"}})
+			}
+			if path == "/api/v1/learning/overview" && method == "get" {
+				params = append(params,
+					map[string]any{"in": "query", "name": "workspace_id", "schema": map[string]any{"type": "string"}},
+					map[string]any{"in": "query", "name": "q", "schema": map[string]any{"type": "string"}},
+				)
 			}
 			if path == "/api/v1/workspaces/{id}/memories" || path == "/api/v1/me/memories" {
 				if method == "get" {
