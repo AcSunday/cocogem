@@ -103,33 +103,33 @@ func ValidIntensity(v Intensity) bool {
 // PresentedCount and AppliedCount are nil when StatsKnown is false so legacy
 // or migrated records honestly report "unknown" instead of fake zeroes.
 type Entry struct {
-	ID              string        `json:"id"`
-	Type            EntryType     `json:"type"`
-	Scope           Scope         `json:"scope"`
-	WorkspaceID     string        `json:"workspace_id,omitempty"`
-	SkillID         string        `json:"skill_id,omitempty"`
-	Title           string        `json:"title"`
-	Body            string        `json:"body"`
-	Status          Status        `json:"status"`
-	Activation      Activation    `json:"activation"`
-	Pinned          bool          `json:"pinned"`
+	ID                string        `json:"id"`
+	Type              EntryType     `json:"type"`
+	Scope             Scope         `json:"scope"`
+	WorkspaceID       string        `json:"workspace_id,omitempty"`
+	SkillID           string        `json:"skill_id,omitempty"`
+	Title             string        `json:"title"`
+	Body              string        `json:"body"`
+	Status            Status        `json:"status"`
+	Activation        Activation    `json:"activation"`
+	Pinned            bool          `json:"pinned"`
 	Origin            Origin        `json:"origin"`
 	SourceWorkspaceID string        `json:"source_workspace_id,omitempty"`
 	SourceThreadID    string        `json:"source_thread_id,omitempty"`
 	SourceMessageID   string        `json:"source_message_id,omitempty"`
-	CreatedAt       string        `json:"created_at"`
-	UpdatedAt       string        `json:"updated_at"`
-	LastVerifiedAt  string        `json:"last_verified_at,omitempty"`
-	StatsKnown      bool          `json:"stats_known"`
-	PresentedCount  *int          `json:"presented_count,omitempty"`
-	AppliedCount    *int          `json:"applied_count,omitempty"`
-	RecurrenceCount int           `json:"recurrence_count"`
-	SupersededBy    string        `json:"superseded_by,omitempty"`
-	Supersedes      string        `json:"supersedes,omitempty"`
-	SupersededTitle string        `json:"superseded_title,omitempty"`
-	DormantKey      string        `json:"dormant_key,omitempty"`
-	DormantReason   DormantReason `json:"dormant_reason,omitempty"`
-	Hints           []string      `json:"hints,omitempty"`
+	CreatedAt         string        `json:"created_at"`
+	UpdatedAt         string        `json:"updated_at"`
+	LastVerifiedAt    string        `json:"last_verified_at,omitempty"`
+	StatsKnown        bool          `json:"stats_known"`
+	PresentedCount    *int          `json:"presented_count,omitempty"`
+	AppliedCount      *int          `json:"applied_count,omitempty"`
+	RecurrenceCount   int           `json:"recurrence_count"`
+	SupersededBy      string        `json:"superseded_by,omitempty"`
+	Supersedes        string        `json:"supersedes,omitempty"`
+	SupersededTitle   string        `json:"superseded_title,omitempty"`
+	DormantKey        string        `json:"dormant_key,omitempty"`
+	DormantReason     DormantReason `json:"dormant_reason,omitempty"`
+	Hints             []string      `json:"hints,omitempty"`
 }
 
 // IntPtr returns a pointer to n for honest optional counts.
@@ -248,35 +248,35 @@ type Signal struct {
 // RecallAttribution represents one L1 citation attached to an assistant message.
 // State strictly distinguishes "presented", "applied", and "unknown".
 type RecallAttribution struct {
-	EntryID         string    `json:"entry_id"`
-	Type            EntryType `json:"type"`
-	Scope           Scope     `json:"scope"`
-	SkillID         string    `json:"skill_id,omitempty"`
-	Title           string    `json:"title"`
-	State           string    `json:"state"` // presented | applied | unknown
+	EntryID           string    `json:"entry_id"`
+	Type              EntryType `json:"type"`
+	Scope             Scope     `json:"scope"`
+	SkillID           string    `json:"skill_id,omitempty"`
+	Title             string    `json:"title"`
+	State             string    `json:"state"` // presented | applied | unknown
 	Reason            string    `json:"reason,omitempty"`
 	SourceWorkspaceID string    `json:"source_workspace_id,omitempty"`
 	SourceThreadID    string    `json:"source_thread_id,omitempty"`
 	SourceMessageID   string    `json:"source_message_id,omitempty"`
-	MessageID       string    `json:"message_id,omitempty"`
-	RunID           string    `json:"run_id,omitempty"`
-	StepID          string    `json:"step_id,omitempty"`
+	MessageID         string    `json:"message_id,omitempty"`
+	RunID             string    `json:"run_id,omitempty"`
+	StepID            string    `json:"step_id,omitempty"`
 }
 
 // ChatReceipt is the L1 immediate confirmation shown when an explicit chat
 // instruction is remembered as a habit.
 type ChatReceipt struct {
-	EntryID         string `json:"entry_id"`
-	Title           string `json:"title"`
-	Scope           Scope  `json:"scope"`
-	SkillID         string `json:"skill_id,omitempty"`
+	EntryID           string `json:"entry_id"`
+	Title             string `json:"title"`
+	Scope             Scope  `json:"scope"`
+	SkillID           string `json:"skill_id,omitempty"`
 	WorkspaceID       string `json:"workspace_id,omitempty"`
 	SourceWorkspaceID string `json:"source_workspace_id,omitempty"`
 	SourceThreadID    string `json:"source_thread_id,omitempty"`
 	SourceMessageID   string `json:"source_message_id,omitempty"`
-	Action          string `json:"action"` // created | superseded | updated
-	SupersededID    string `json:"superseded_id,omitempty"`
-	SupersededTitle string `json:"superseded_title,omitempty"`
+	Action            string `json:"action"` // created | superseded | updated
+	SupersededID      string `json:"superseded_id,omitempty"`
+	SupersededTitle   string `json:"superseded_title,omitempty"`
 }
 
 // SearchHit pairs one retrieved entry with its fusion rank score and match mode.

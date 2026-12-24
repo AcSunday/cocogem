@@ -50,9 +50,9 @@ test("better-over-time page, explicit chat receipt, L1 collapsible citation, one
     coordinator_id: members[0].id,
   });
 
-  // Teach an explicit habit in chat -> wait for background learner -> L1 receipt appears automatically.
+  // Teach an explicit global habit in chat -> wait for background learner -> L1 receipt appears automatically.
   await page.goto(`${base}/w/${ws.id}/t/${firstThread.id}`);
-  await page.getByLabel("输入问题").fill("以后交付 CSV 文件前先检查 UTF-8 BOM");
+  await page.getByLabel("输入问题").fill("以后每次汇报都先给 3 行结论再展开");
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await expect(page.getByText(/已记住习惯：/)).toBeVisible({ timeout: 20000 });
   await expect(page.getByRole("button", { name: "改为仅本项目" })).toBeVisible();
@@ -99,13 +99,13 @@ test("better-over-time page, explicit chat receipt, L1 collapsible citation, one
   // Desktop 「越用越好」 page: grouped habits, manual teach modal, pin, revoke, facts tab.
   await page.goto(`${base}/w/${ws.id}?view=learning`);
   await expect(page.getByRole("heading", { name: "越用越好" })).toBeVisible();
-  await expect(page.getByText(/交付 CSV/)).toBeVisible();
+  await expect(page.getByText(/先给 3 行结论/).first()).toBeVisible();
   await expectNoOverflow(page);
 
   await page.getByRole("button", { name: "告诉它一个习惯" }).click();
-  await page.getByLabel("一句话习惯").fill("先给 3 行结论再展开");
+  await page.getByLabel("一句话习惯").fill("交付 CSV 前检查 UTF-8 BOM");
   await page.getByRole("button", { name: "保存" }).click();
-  await expect(page.getByText("先给 3 行结论再展开")).toBeVisible();
+  await expect(page.getByText("交付 CSV 前检查 UTF-8 BOM").first()).toBeVisible();
 
   await page.getByRole("tab", { name: "记住的信息" }).click();
   await page.getByRole("button", { name: "手动记住一条" }).click();

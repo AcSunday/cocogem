@@ -22,8 +22,8 @@ const learnerTimeout = 60 * time.Second
 type AnalysisItem struct {
 	Action   string   `json:"action"` // create | supersede | reinforce | recurrence | skip
 	TargetID string   `json:"target_id,omitempty"`
-	Type     string   `json:"type"`   // habit | fact
-	Scope    string   `json:"scope"`  // global | skill | project
+	Type     string   `json:"type"`  // habit | fact
+	Scope    string   `json:"scope"` // global | skill | project
 	SkillID  string   `json:"skill_id,omitempty"`
 	Title    string   `json:"title"`
 	Body     string   `json:"body"`

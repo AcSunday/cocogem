@@ -190,7 +190,14 @@ func TestBrowserServer(t *testing.T) {
 	go learnSvc.Start(ctx)
 	evalDone := make(chan struct{})
 	go func() { defer close(evalDone); evalSvc.Start(ctx) }()
-	defer func() { cancel(); engine.Wait(); maintenanceDone(); learnSvc.Wait(); _ = learnSvc.Close(); <-evalDone }()
+	defer func() {
+		cancel()
+		engine.Wait()
+		maintenanceDone()
+		learnSvc.Wait()
+		_ = learnSvc.Close()
+		<-evalDone
+	}()
 	server := &http.Server{Handler: app.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
@@ -366,9 +373,16 @@ func browserLearningAnalysis(request contract.Request) (contract.Response, error
 	if len(request.Messages) > 0 && len(request.Messages[0].Content) > 0 {
 		evidence = request.Messages[0].Content[0].Text
 	}
+	triggerLine := evidence
+	for _, line := range strings.Split(evidence, "\n") {
+		if rest, ok := strings.CutPrefix(line, "触发内容:"); ok {
+			triggerLine = strings.TrimSpace(rest)
+			break
+		}
+	}
 	items := []map[string]any{}
 	switch {
-	case strings.Contains(evidence, "这次先") || strings.Contains(evidence, "只改这一个"):
+	case strings.Contains(triggerLine, "这次先") || strings.Contains(triggerLine, "只改这一个"):
 		items = append(items, map[string]any{
 			"action":     "skip",
 			"is_one_off": true,
@@ -377,7 +391,7 @@ func browserLearningAnalysis(request contract.Request) (contract.Response, error
 			"title":      "一次性要求",
 			"body":       "",
 		})
-	case (strings.Contains(evidence, "改用") || strings.Contains(evidence, "换成")) && browserEvidenceIDRe.MatchString(evidence):
+	case (strings.Contains(triggerLine, "改用") || strings.Contains(triggerLine, "换成")) && browserEvidenceIDRe.MatchString(evidence):
 		m := browserEvidenceIDRe.FindStringSubmatch(evidence)
 		items = append(items, map[string]any{
 			"action":    "supersede",
@@ -388,13 +402,13 @@ func browserLearningAnalysis(request contract.Request) (contract.Response, error
 			"body":      "先列出 3 行核心结论，再补充细节说明。",
 			"hints":     []string{"汇报", "3行结论", "总结"},
 		})
-	case strings.Contains(evidence, "以后") || strings.Contains(evidence, "每次") || strings.Contains(evidence, "记住") || strings.Contains(evidence, "默认"):
+	case strings.Contains(triggerLine, "以后") || strings.Contains(triggerLine, "每次") || strings.Contains(triggerLine, "记住") || strings.Contains(triggerLine, "默认"):
 		scope := "global"
 		skillID := ""
 		title := "先给 3 行结论再展开"
 		body := "回答和汇报先输出 3 行核心结论，再展开细节。"
 		hints := []string{"结论", "汇报", "总结"}
-		if strings.Contains(evidence, "CSV") || strings.Contains(evidence, "BOM") || strings.Contains(evidence, "文件交付") {
+		if strings.Contains(triggerLine, "CSV") || strings.Contains(triggerLine, "BOM") || strings.Contains(triggerLine, "文件交付") {
 			scope = "skill"
 			skillID = "file-delivery"
 			title = "交付 CSV 时检查 UTF-8 BOM"
