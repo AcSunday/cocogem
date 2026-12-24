@@ -122,7 +122,7 @@ func (s *Snapshot) BuildBundle(selection []string) (domskill.ResolvedBundle, err
 	}
 
 	for _, info := range builtin {
-		resMap := s.reg.resources[info.ID]
+		resMap := s.builtinRes[info.ID]
 		resDigests := make(map[string]string, len(resMap))
 		for _, k := range sortedKeys(resMap) {
 			resDigests[k] = addBlob(resMap[k])
