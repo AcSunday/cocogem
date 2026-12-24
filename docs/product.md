@@ -113,7 +113,18 @@ Cocogem 是面向本地单用户的多 Agent 协作项目空间。它调用本�
 
 ### 设置
 
-全局设置统一管理默认协调者、回收站保留周期、验收与变更交付策略（含纯本地项目 `auto_apply_on_accept` / `auto_commit_on_accept` 与远程仓库 PR 模式默认策略 `pr_delivery_policy`）、7 项协作预算默认值（`设置 → 协作`）以及 9 项热生效全局运行限制（`设置 → 服务 → 执行限制`，含跨会话并发数、瞬态自动重试次数、各类超时/卡死策略及默认历史窗口）；不再有预设流程的角色默认值或会话级分工编辑器。成员工具数组是历史审计数据，不再是新执行的权限来源。
+全局设置统一管理默认协调者、回收站保留周期、验收与变更交付策略（含纯本地项目 `auto_apply_on_accept` / `auto_commit_on_accept` 与远程仓库 PR 模式默认策略 `pr_delivery_policy`）、7 项协作预算默认值（`设置 → 协作`）、全局共享技能开关（`设置 → 技能`）、每日 Token 上限与学习成员（`设置 → 学习`），以及 9 项热生效全局运行限制（`设置 → 服务 → 执行限制`，含跨会话并发数、瞬态自动重试次数、各类超时/卡死策略及默认历史窗口）；不再有预设流程的角色默认值或会话级分工编辑器。成员工具数组是历史审计数据，不再是新执行的权限来源。
+
+### 个性化全局习惯与长期记忆（越用越好）
+
+系统在后台安静沉淀用户的个人习惯（`habit`）与客观事实记忆（`fact`），采用 Markdown 原生真相源 + 可重建独立索引库的架构：
+
+- **真相源与索引分离**：所有用户行为状态（作用域、置顶、替代链、`dormant_key` 撤销屏蔽、已聚合统计）全部落在 `$COCOGEM_DATA_DIR/habits/` 与 `$COCOGEM_DATA_DIR/memories/` 的 Markdown YAML frontmatter 中（含原子写入、落盘前密钥脱敏、单文件损坏隔离告警、`HABITS.md` / `MEMORY.md` ≤200 行短索引）；`$COCOGEM_DATA_DIR/learning.sqlite`（`WAL`、`auto_vacuum=INCREMENTAL`）只存放可重建派生物、任务队列与 90 天滚存明细，删库重启可 100% 无损还原。
+- **中文混合检索（纯 Go 零 CGO）**：`learning.sqlite` 启用 FTS5 `trigram` 与渐进放宽（精确短语 → AND → OR → 2 字中文 `LIKE` 回退）。可选在「设置 → 学习 → 高级」配置外部 HTTP `/v1/embeddings`（兼容 Ollama / OpenAI，3s 超时、批大小 64、中文非对称 RRF 向量权重 1.5x），未配置或不可达时自动 fail-open 降级为纯 FTS5。
+- **习惯外挂层与事实记忆分工**：习惯默认跨所有项目全局生效（单技能习惯在 `read_skill` 时附后注入，**绝不改写官方 `SKILL.md`**）；全局通用习惯常驻上限 10 条、单技能上限 5 条。事实记忆默认开启且按 Pull-only 语义存储（未转正条目仅供 `search_memory` 按需检索，采用 2 次自动转正；自动出示上限 3 条 / 600 Token），单次检索返回上限 5 条 / 2000 Token。60 天未使用且未置顶的活跃条目自动降权为按需检索而不静默删除。
+- **触发、预算与防学歪**：仅在无活跃 Run 且冷却 ≥2 分钟、无 `QuotaWaits` 额度等待、且未超过用户设置的每日 Token 上限时，由可指定的学习成员以有界只读方式分析 ≤30k 字符预裁剪证据包（60s 超时，允许 0 产出）。后台学习**默认不设每日 Token 硬上限**（`daily_token_limit: 0`）；可在「设置 → 学习」主界面直接切换为「限制每日上限」并填写输入 + 输出 Token 上限，满额后当日暂停、次日自动恢复。明确跨次指令立即生效并在聊天展示 L1 轻回执（`[改为仅本项目] [撤销]`）；推断习惯第 1 次观察、第 2 次生效；撤销写入 `dormant_key` 精确屏蔽防复学；写时冲突替代旧版并保留「恢复旧版」；生效后复发 2 次标记「可能没用」。
+- **界面与 L1 明厨亮灶**：侧栏「越用越好」页统一展示状态指示、最近学到的（含来源对话回链与诚实计数，未知历史不伪造为 0）、分组习惯管理与同页切换的「记住的信息」。聊天现场 0 条引用不显示，有引用时仅显示极淡可折叠标（区分 `已采用` / `已带上` / `历史未知`，可回源可秒撤）。「设置 → 技能」默认层仅保留中文名、一句话人话用途、开关与「含 N 条个人习惯」标记，本地文件维护、官方三方升级 diff/应用/忽略/恢复备份与自定义全局技能全部收进折叠的「高级」区。
+- **迁移与项目清理**：首次启动从 `state.sqlite` 幂等只读迁移旧有效/待审记忆到 `memories/`（保留原表便于回退）；删除项目时同步级联清理对应项目级 Markdown 与 `learning.sqlite` 索引。
 
 ### 成员交接与共享技能
 
@@ -336,24 +347,26 @@ cmd/
   release/            本地候选包与校验和
 skills/               唯一源内嵌共享技能资产（embed.go 精确通配 + BOOTSTRAP.md + _shared/ + 可演化的内置技能）
 internal/
-  domain/             [L5] 零 IO 纯领域实体与不变式（id/workspace/conversation/task/execution/permission）
+  domain/             [L5] 零 IO 纯领域实体与不变式（id/workspace/conversation/task/execution/permission/learning/skill）
   storage/sqlite/     [L5] Clean Cutover v2、writerDB 单写 + readerDB WAL 并发读池与按域仓储
+  storage/learningfs/ [L5] 个性化习惯与事实记忆 Markdown + YAML frontmatter 真相源（原子写、脱敏、损坏隔离）
+  storage/learningdb/ [L5] 独立可重建 learning.sqlite（FTS5 trigram、可选向量、90 天聚合裁剪与增量回收）
   security/           [L4] 统一安全底座（pathscope 符号链接与敏感路径 / shellast / sandbox Seatbelt & bwrap）
   worktree/           [L4] 候选目录、并发 Git worktree、惰性任务分支与快照 QA
   codehost/           [L4] 2+1 跨平台 PR/MR 提供者抽象（GitHub/GitLab/GenericGit/Custom Hook）
   proc/               [L4] 进程身份和归属核实
   tool/               [L4] 自包含 ToolSpec 宿主工具（registry/fs/exec/web/doc/preview）
-  adapter/            [L4] 原生 CLI 适配层（contract/bridge/probe/claude/codex/agy/pi/opencode）
+  adapter/            [L4] 原生 CLI 与可选外部 HTTP Embedding 适配层（contract/bridge/probe/embedding/claude/codex/agy/pi/opencode）
   context/            [L3] 单一上下文编译器、结构化 Manifest、历史滑窗、Handoff 与分页读取
   session/            [L3] 执行会话引擎（稳定 ContinuityScopeID、指纹、session_delta/v1、ContinuityCapsule）
-  skill/              [L3] 注入式三层技能注册表、项目技能校验与单次 Run 准入缓存
-  app/                [L2] 应用编排服务层（admission/engine/tasksvc/permissionsvc/usagesvc）
+  skill/              [L3] 注入式三层技能注册表、全局层解压与三方升级保护、习惯外挂渲染器
+  app/                [L2] 应用编排服务层（admission/engine/tasksvc/permissionsvc/usagesvc/learningsvc）
   httpapi/            [L1] 薄 REST/SSE/认证传输层与公开 wire 模型（dto/）
   testutil/           仅测试使用的合成 Runner 与假上游服务
 web/src/
   app/                应用壳层、路由、模态与流合并状态
   api/                统一类型化 API 客户端（http/system/workspaces/threads/tasks/permissions/client）及生成类型 schema.ts
-  features/           按领域拆分的页面与组件（workspace/conversation/tasks/permissions/members/settings/studio/usage）
+  features/           按领域拆分的页面与组件（workspace/conversation/tasks/permissions/members/settings/studio/usage/learning）
   components/ui/      通用纯展示原子组件
   lib/                展示、重试、任务状态与交付辅助函数
   styles/             CSS Modules
@@ -380,6 +393,7 @@ examples/             可公开的样例资料
 | 预算与授权 | settings（全局执行权限与未来根预算）、tasks/{id}/budget（内部账本）、threads/{id}/permission-requests、permission-requests/{id}/decisions、threads/{id}/permission-grants、permission-grants/{id}/revoke；旧空间授权/预算写接口退役 |
 | 运行与调度 | threads/{id}/runs、runs/{id}、cancel、resume、retry（必填 `step_id` + `Idempotency-Key`） |
 | 输出与历史 | runs/{id}/events（SSE）、event-history、messages/{messageID}/content |
+| 学习与全局技能 | learning/overview、learning/entries（POST/PATCH/revoke/restore）、learning/settings（GET/PATCH）、learning/embedding/test、learning/rebuild、threads/{id}/learning、skills/global（GET/PUT/DELETE/apply-official/ignore-update/restore-backup/open-dir） |
 | 来源与产物 | threads/{id}/sources（POST 导入）、sources/{id}、sources/{id}/original、DELETE sources/{id}、threads/{id}/artifacts、artifacts/{id}/versions/{version}（PATCH 反馈）、export、files/{sourceID} |
 
 配置修改使用 revision/If-Match 防止过期覆盖，提交与交接有稳定幂等标识。提交结果因断网而未确认时，页面保留原请求与重试入口；重试复用原幂等键，不新建重复 Run。SSE 使用持久事件序号重放，刷新、断线和较晚快照不得丢失较新消息或把终态回退为执行中。API、OpenAPI、生成类型、fixtures 和行为测试必须同步。

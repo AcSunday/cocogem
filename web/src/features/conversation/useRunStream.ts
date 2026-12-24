@@ -73,6 +73,7 @@ export type UseRunStreamParams = {
   messageWatermark: MutableRefObject<Record<string, number>>;
   livenessClearedAt?: MutableRefObject<Record<string, Map<string, number>>>;
   settledSteps: MutableRefObject<Set<string>>;
+  onLearningUpdated?: () => void;
 };
 
 /**
@@ -104,6 +105,7 @@ export function useRunStream({
   messageWatermark,
   livenessClearedAt: sharedLivenessClearedAt,
   settledSteps,
+  onLearningUpdated,
 }: UseRunStreamParams) {
   // Tracks per-step clear timestamps so an older HTTP snapshot cannot revive
   // a liveness warning that live SSE progress already cleared.
@@ -593,6 +595,9 @@ export function useRunStream({
           return current;
         });
       }
+      if (event.type === "learning_updated") {
+        onLearningUpdated?.();
+      }
       if (event.type === "run_finished") {
         stream.close();
         setConnection("");
@@ -602,6 +607,7 @@ export function useRunStream({
         }
         sseRefreshQueued = false;
         void refreshThread(thread);
+        onLearningUpdated?.();
       } else if (!contiguous || !isLocalProgress(event)) {
         // Reconcile gaps, incomplete frames and lifecycle/resource changes.
         scheduleSSERefresh();

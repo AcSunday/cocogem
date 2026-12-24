@@ -361,7 +361,7 @@ it("uses real tabs with roving focus and arrow-key navigation", async () => {
   );
   const user = userEvent.setup();
   expect(screen.getByRole("tablist", { name: "设置分类" })).toBeVisible();
-  const expectedOrder = ["成员", "权限", "协作", "技能", "学习与进化", "外观", "服务", "回收站"];
+  const expectedOrder = ["成员", "权限", "协作", "技能", "学习", "外观", "服务", "回收站"];
   expect(
     screen.getAllByRole("tab").map((tab) => tab.textContent?.trim()),
   ).toEqual(expectedOrder);

@@ -197,6 +197,33 @@ export const skillLabel = labels(
   },
 );
 
+export const skillSummary = labels(
+  {
+    "task-orchestration": "把复杂目标拆给合适成员协同完成，并跟踪推进。",
+    "task-handoff": "把上下文与目标清楚地交给下一位成员继续处理。",
+    "independent-review": "换个视角挑错与核验结论，不盲信上一位的结果。",
+    "synthesize-results": "把多位成员的产出和分歧整合成一份清晰的结论。",
+    "file-delivery": "整理附件与成品文件，确保格式正确且可直接下载。",
+    "writing-plans": "动手前先理清步骤、改动范围和验证标准。",
+    debugging: "先定位根因再修问题，避免靠猜反复试错。",
+    tdd: "先写失败用例再写实现，用测试守住关键行为。",
+    "quality-gate": "交付前逐项核对运行结果、边界条件和遗留风险。",
+    "receive-review": "理性核实复核意见，逐条采纳修改或给出依据。",
+  },
+  {
+    "task-orchestration": "Splits complex goals across members and coordinates progress.",
+    "task-handoff": "Hands off clear context and goals to the next member.",
+    "independent-review": "Reviews conclusions independently to catch blind spots.",
+    "synthesize-results": "Combines multiple outputs and disagreements into one summary.",
+    "file-delivery": "Prepares deliverable files with verified formats ready for download.",
+    "writing-plans": "Outlines steps, scope, and checks before making changes.",
+    debugging: "Finds the root cause with evidence before fixing.",
+    tdd: "Writes a failing test first, then implements to pass it.",
+    "quality-gate": "Checks results, edge cases, and risks before delivery.",
+    "receive-review": "Verifies review feedback and applies fixes or responds with evidence.",
+  },
+);
+
 export const findingStatusLabel = labels(
   {
     supported: "有依据",

@@ -313,6 +313,9 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 	case "read_skill":
 		return x.engine.readSkillForAttempt(callCtx, x.run, x.step, input, x.attemptSnapshot().ID, callID)
 	case "search_memory", "read_memory", "propose_memory", "report_memory_use":
+		if x.engine.Learning != nil && name != "propose_memory" {
+			return x.learningCall(callCtx, name, input)
+		}
 		return x.memoryCall(callCtx, callID, name, input)
 	case "read_context":
 		return x.readContextPage(callCtx, callID, input)

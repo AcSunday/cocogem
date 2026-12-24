@@ -53,10 +53,9 @@ import {
 } from "../api/client";
 import { AuthScreen } from "../features/settings/AuthScreen";
 import {
-  getWorkspaceLearningSettings,
-  updateWorkspaceLearningSettings,
-} from "../api/memories";
-import { MemoryContext } from "../features/memory/MemoryContext";
+  getThreadLearning,
+  type ThreadLearningView,
+} from "../api/learning";
 import { LearningPage } from "../features/learning/LearningPage";
 import type { Appearance } from "../components/ui/AppearanceSelect";
 import { BrandLogo } from "../components/ui/BrandLogo";
@@ -411,133 +410,59 @@ function WorkspaceApp({
     new Map<string, { message: string; key: string; threadID?: string }>(),
   );
   const workspace = workspaces.find((item) => item.id === workspaceID);
-  const [learningSettingsByWorkspace, setLearningSettingsByWorkspace] =
-    useState<
-      Record<
-        string,
-        {
-          memory_enabled: boolean;
-          reflection_enabled: boolean;
-          reflection_daily_budget: number;
-        }
-      >
-    >({});
-  useEffect(() => {
-    const id = workspace?.id;
-    if (!id) return;
-    let live = true;
-    getWorkspaceLearningSettings(id)
-      .then((result) => {
-        if (!live) return;
-        setLearningSettingsByWorkspace((current) => ({
-          ...current,
-          [id]: {
-            memory_enabled: !!result.memory_enabled,
-            reflection_enabled: !!result.reflection_enabled,
-            reflection_daily_budget: result.reflection_daily_budget ?? 6,
-          },
-        }));
-      })
-      .catch(() => {
-        if (!live) return;
-        setLearningSettingsByWorkspace((current) =>
-          id in current
-            ? current
-            : {
-                ...current,
-                [id]: {
-                  memory_enabled: false,
-                  reflection_enabled: false,
-                  reflection_daily_budget: 6,
-                },
-              },
-        );
-      });
-    return () => {
-      live = false;
-    };
-  }, [workspace?.id]);
-  const activeLearningSettings = workspace
-    ? (learningSettingsByWorkspace[workspace.id] ?? {
-        memory_enabled: false,
-        reflection_enabled: false,
-        reflection_daily_budget: 6,
-      })
-    : {
-        memory_enabled: false,
-        reflection_enabled: false,
-        reflection_daily_budget: 6,
-      };
-  const memoryEnabled = activeLearningSettings.memory_enabled;
-  const setLearningSettings = useCallback(
-    async (next: {
-      memory_enabled: boolean;
-      reflection_enabled: boolean;
-      reflection_daily_budget: number;
-    }) => {
-      const id = workspace?.id;
+  const [threadLearning, setThreadLearning] = useState<ThreadLearningView>();
+  const learningPollTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const clearLearningPolls = useCallback(() => {
+    for (const handle of learningPollTimers.current) clearTimeout(handle);
+    learningPollTimers.current = [];
+  }, []);
+  const refreshThreadLearning = useCallback(
+    async (id = currentThread.current) => {
+      if (!id) {
+        setThreadLearning(undefined);
+        return;
+      }
+      try {
+        const res = await getThreadLearning(id);
+        if (currentThread.current === id) setThreadLearning(res);
+      } catch {
+        // Keep chat usable if learning metadata is unavailable.
+      }
+    },
+    [],
+  );
+  const scheduleThreadLearningFollowUps = useCallback(
+    (id = currentThread.current) => {
+      clearLearningPolls();
       if (!id) return;
-      const result = await updateWorkspaceLearningSettings(id, next);
-      setLearningSettingsByWorkspace((current) => ({
-        ...current,
-        [id]: {
-          memory_enabled: !!result.memory_enabled,
-          reflection_enabled: !!result.reflection_enabled,
-          reflection_daily_budget: result.reflection_daily_budget ?? 6,
-        },
-      }));
+      void refreshThreadLearning(id);
+      for (const delay of [500, 1500, 3500, 7000, 14000]) {
+        learningPollTimers.current.push(
+          setTimeout(() => {
+            if (currentThread.current === id) void refreshThreadLearning(id);
+          }, delay),
+        );
+      }
     },
-    [workspace?.id],
+    [clearLearningPolls, refreshThreadLearning],
   );
-  const setMemoryEnabled = useCallback(
-    async (enabled: boolean) => {
-      await setLearningSettings({
-        ...activeLearningSettings,
-        memory_enabled: enabled,
-      });
-    },
-    [activeLearningSettings, setLearningSettings],
-  );
-  const navigateRef = useRef<
-    (ws: string, th?: string, push?: boolean, task?: string, view?: ProjectView) => void
-  >(() => {});
-  const memoryProject = useMemo(
-    () =>
-      workspace
-        ? {
-            workspace,
-            workspaces,
-            members: agents.filter(
-              (item) =>
-                !item.disabled &&
-                item.membership?.enabled !== false &&
-                (item.membership?.workspace_id || item.workspace_id) ===
-                  workspace.id,
-            ),
-            memoryEnabled,
-            setMemoryEnabled,
-            reflectionEnabled: activeLearningSettings.reflection_enabled,
-            reflectionDailyBudget:
-              activeLearningSettings.reflection_daily_budget,
-            setLearningSettings,
-            onOpenLearning: () => {
-              setModal(null);
-              navigateRef.current(workspace.id, "", true, "", "learning");
-            },
-          }
-        : undefined,
-    [
-      workspace,
-      workspaces,
-      agents,
-      memoryEnabled,
-      setMemoryEnabled,
-      activeLearningSettings,
-      setLearningSettings,
-    ],
-  );
+  useEffect(() => {
+    setThreadLearning(undefined);
+    clearLearningPolls();
+    if (!threadID) return;
+    void refreshThreadLearning(threadID);
+    return clearLearningPolls;
+  }, [threadID, refreshThreadLearning, clearLearningPolls]);
   const runs = view?.runs ?? [];
   const currentRun = runs.at(-1);
+  useEffect(() => {
+    if (!threadID || !currentRun) return;
+    if (currentRun.status === "succeeded") {
+      scheduleThreadLearningFollowUps(threadID);
+    } else if (currentRun.status === "queued" || currentRun.status === "running") {
+      clearLearningPolls();
+    }
+  }, [threadID, currentRun?.id, currentRun?.status, scheduleThreadLearningFollowUps, clearLearningPolls]);
   const turns = useMemo(() => runTurns(runs), [runs]);
   const memberFailures = useMemo(
     () => failedMemberRetries(runs, stepsByRun),
@@ -768,7 +693,6 @@ function WorkspaceApp({
     },
     [],
   );
-  navigateRef.current = navigate;
   const loadSpaces = useCallback(async () => {
     const result = await listWorkspaces();
     setWorkspaces(result.items ?? []);
@@ -1017,6 +941,7 @@ function WorkspaceApp({
     messageWatermark,
     livenessClearedAt,
     settledSteps,
+    onLearningUpdated: () => scheduleThreadLearningFollowUps(),
   });
   const openedSource = useRef("");
   useEffect(() => {
@@ -1741,7 +1666,8 @@ function WorkspaceApp({
                   ) : projectView === "learning" ? (
                     <LearningPage
                       workspaceID={workspaceID}
-                      members={available}
+                      skills={system.skills ?? []}
+                      onOpenThread={(ws, th) => navigate(ws || workspaceID, th)}
                       onOpenSettings={() =>
                         setModal({ kind: "settings", tab: "learning" })
                       }
@@ -1822,6 +1748,9 @@ function WorkspaceApp({
                   onRetry={retry}
                   onResume={resume}
                   onStop={stopRun}
+                  threadLearning={threadLearning}
+                  onOpenThread={(ws, th) => navigate(ws || workspaceID, th)}
+                  onRefreshThreadLearning={() => void refreshThreadLearning()}
                 />
               </div>
               {newMessages && (
@@ -2067,5 +1996,5 @@ function WorkspaceApp({
       />
     </div>
   );
-  return <MemoryContext value={memoryProject}>{shell}</MemoryContext>;
+  return shell;
 }

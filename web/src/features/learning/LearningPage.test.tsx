@@ -1,255 +1,199 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
+import { setLanguage } from "../../lib/i18n";
 import { LearningPage } from "./LearningPage";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  localStorage.clear();
+  setLanguage("zh-CN");
 });
 
-it("lists pending reflection drafts, verifies and promotes inferred drafts, and shows reflection jobs", async () => {
-  let promoted = false;
-  let draftRejected = false;
-  let createdBody = "";
-  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url.includes("/memories?") && (!init?.method || init.method === "GET")) {
-      return Response.json({
-        items: draftRejected
-          ? []
-          : [
-              {
-                id: "mem-1",
-                revision: 1,
-                generation: 1,
-                workspace_id: "ws-1",
-                scope: "workspace",
-                kind: "preference",
-                topic: "导出 CSV 使用 UTF-8 BOM",
-                body: "避免 Excel 中文乱码",
-                applies_when: "导出 CSV 文件前",
-                hints: ["csv", "bom"],
-                status: "proposed",
-                evidence_grade: "inference",
-                digest: "sha256:d1",
-                created_at: "2026-12-21T08:00:00Z",
-                author_id: "reflection:j1",
-              },
-            ],
-        affected_threads: 0,
-        affected_runs: 0,
-        partial: false,
-      });
+const overviewFixture = () => ({
+  status: {
+    state: "idle",
+    label: "空闲",
+    quota_paused: false,
+    budget_paused: false,
+    embedding_active: false,
+    pending_jobs: 0,
+    today_tokens_used: 1200,
+    daily_token_limit: 300000,
+    skill_habit_counts: { "file-delivery": 1 },
+    parse_errors: [],
+  },
+  recent: [
+    {
+      id: "h-recent",
+      type: "habit",
+      scope: "skill",
+      skill_id: "file-delivery",
+      status: "active",
+      title: "交付 CSV 前检查 UTF-8 BOM",
+      body: "避免 Excel 中文乱码",
+      created_at: "2026-12-20T08:00:00Z",
+      source_workspace_id: "ws-origin",
+      source_thread_id: "th-origin",
+      stats_known: true,
+      presented_count: 6,
+      applied_count: 4,
+      recurrence_count: 0,
+    },
+    {
+      id: "h-unknown",
+      type: "habit",
+      scope: "global",
+      status: "active",
+      title: "汇报先给 3 行结论",
+      body: "先列重点再展开",
+      created_at: "2026-12-19T08:00:00Z",
+      stats_known: false,
+      presented_count: null,
+      applied_count: null,
+      recurrence_count: 0,
+    },
+  ],
+  habits: [
+    {
+      id: "h-unknown",
+      type: "habit",
+      scope: "global",
+      status: "active",
+      pinned: false,
+      title: "汇报先给 3 行结论",
+      body: "先列重点再展开",
+      stats_known: false,
+      presented_count: null,
+      applied_count: null,
+      recurrence_count: 0,
+    },
+    {
+      id: "h-recent",
+      type: "habit",
+      scope: "skill",
+      skill_id: "file-delivery",
+      status: "needs_review",
+      pinned: false,
+      title: "交付 CSV 前检查 UTF-8 BOM",
+      body: "避免 Excel 中文乱码",
+      stats_known: true,
+      presented_count: 6,
+      applied_count: 4,
+      recurrence_count: 2,
+    },
+  ],
+  facts: [
+    {
+      id: "f-1",
+      type: "fact",
+      scope: "project",
+      workspace_id: "ws-1",
+      status: "pull_only",
+      title: "本仓库使用 pnpm 安装依赖",
+      body: "不要使用 npm install",
+      stats_known: true,
+      presented_count: 1,
+      applied_count: 1,
+    },
+  ],
+  superseded: [
+    {
+      id: "h-old",
+      type: "habit",
+      scope: "global",
+      status: "retired",
+      superseded_by: "h-unknown",
+      title: "先写长背景再给结论",
+    },
+  ],
+});
+
+it("renders recent habits with honest stats, source jump, replacement restore, and warning", async () => {
+  const onOpenThread = vi.fn();
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.includes("/api/v1/learning/overview")) {
+      return Response.json(overviewFixture());
     }
-    if (url.endsWith("/workspaces/ws-1/memories") && init?.method === "POST") {
-      const payload = JSON.parse(String(init.body));
-      createdBody = payload.body;
-      return Response.json({
-        id: "mem-2",
-        status: "proposed",
-        generation: 1,
-        revision: 1,
-        evidence_grade: "observation",
-        digest: "sha256:d2",
-      });
+    if (url.includes("/restore") && init?.method === "POST") {
+      return Response.json({ id: "h-old", status: "active", type: "habit", scope: "global", title: "先写长背景再给结论" });
     }
-    if (url.includes("/memories/mem-2/decisions") && init?.method === "POST") {
-      const payload = JSON.parse(String(init.body));
-      expect(payload.action).toBe("approve");
-      promoted = true;
-      return Response.json({ id: "mem-2", status: "active", generation: 2, revision: 1 });
-    }
-    if (url.includes("/memories/mem-1/decisions") && init?.method === "POST") {
-      const payload = JSON.parse(String(init.body));
-      expect(payload.action).toBe("reject");
-      draftRejected = true;
-      return Response.json({ id: "mem-1", status: "rejected", generation: 2, revision: 1 });
-    }
-    if (url.includes("/reflections")) {
-      return Response.json({
-        items: [
-          {
-            id: "job-1",
-            workspace_id: "ws-1",
-            trigger_type: "user_correction",
-            dedupe_key: "k1",
-            status: "succeeded",
-            attempts: 1,
-            memory_id: "mem-1",
-            created_at: "2026-12-21T08:00:00Z",
-            updated_at: "2026-12-21T08:00:01Z",
-            payload: { workspace_id: "ws-1", summary: "导出 CSV 使用 UTF-8 BOM" },
-          },
-        ],
-      });
+    if (url.includes("/revoke") && init?.method === "POST") {
+      return Response.json({ id: "h-recent", status: "dormant", type: "habit", scope: "skill", title: "交付 CSV 前检查 UTF-8 BOM" });
     }
     return Response.json({});
   });
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", fetcher);
 
+  const user = userEvent.setup();
   render(
     <LearningPage
       workspaceID="ws-1"
-      members={[{ id: "a1", display_name: "布偶猫" }]}
+      skills={[{ id: "file-delivery", name: "file-delivery", description: "", version: "v1" }]}
+      onOpenThread={onOpenThread}
       onOpenSettings={vi.fn()}
     />,
   );
-  expect(await screen.findByText("避免 Excel 中文乱码")).toBeVisible();
-  expect(screen.getByText("用户纠正")).toBeVisible();
-  expect(screen.getByText(/推断草稿需人工核实/)).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "核实并批准" }));
-  await userEvent.click(screen.getByRole("button", { name: "确认写入并批准" }));
-  expect(await screen.findByText(/暂无待审核的反思草稿/)).toBeVisible();
-  expect(createdBody).toBe("避免 Excel 中文乱码");
-  expect(promoted).toBe(true);
-  expect(draftRejected).toBe(true);
+
+  await expect(screen.findByRole("heading", { name: "越用越好" })).resolves.toBeVisible();
+  expect(screen.getByText("空闲")).toBeVisible();
+  expect(screen.getByText(/已带上 6 次，采用 4 次/)).toBeVisible();
+  // Honest unknown stats must NOT render "0 次".
+  expect(screen.getByText("历史记录暂无引用统计")).toBeVisible();
+  expect(screen.queryByText(/已带上 0 次/)).not.toBeInTheDocument();
+  expect(screen.getByText(/已替换旧习惯：汇报先给 3 行结论/)).toBeVisible();
+  expect(screen.getByText(/可能没用：之后又被纠正 2 次/)).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "来自 12/20 的对话" }));
+  expect(onOpenThread).toHaveBeenCalledWith("ws-origin", "th-origin");
+
+  await user.click(screen.getByRole("button", { name: "恢复旧版" }));
+  await waitFor(() =>
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/v1/learning/entries/h-old/restore",
+      expect.objectContaining({ method: "POST" }),
+    ),
+  );
 });
 
-it("creates suites, displays regression batches, and compares two batches", async () => {
-  const batches = [
-    {
-      id: "b2",
-      workspace_id: "ws-1",
-      suite_id: "s1",
-      suite_digest: "sha256:sd1",
-      generation: 3,
-      state: "succeeded",
-      profile_id: "a1",
-      executor: "claude",
-      model: "default",
-      label: "candidate",
-      passed: 1,
-      failed: 0,
-      total: 1,
-      total_tokens: 180,
-      total_wall_ms: 45,
-      total_rework: 0,
-      assignments: [
-        {
-          case_id: "c1",
-          case_title: "BOM Check",
-          status: "passed",
-          attempts: 1,
-          rework_count: 0,
-          input_tokens: 120,
-          output_tokens: 60,
-          total_tokens: 180,
-          wall_ms: 45,
-          grading_ms: 2,
-          output_preview: "EVAL_PASS_UTF8_BOM",
-        },
-      ],
-      created_at: "2026-12-21T08:05:00Z",
-      updated_at: "2026-12-21T08:05:01Z",
-    },
-    {
-      id: "b1",
-      workspace_id: "ws-1",
-      suite_id: "s1",
-      suite_digest: "sha256:sd1",
-      generation: 3,
-      state: "failed",
-      profile_id: "a1",
-      executor: "claude",
-      model: "default",
-      label: "baseline",
-      passed: 0,
-      failed: 1,
-      total: 1,
-      total_tokens: 320,
-      total_wall_ms: 60,
-      total_rework: 1,
-      assignments: [
-        {
-          case_id: "c1",
-          case_title: "BOM Check",
-          status: "failed",
-          reason: "missing_required_substring",
-          attempts: 2,
-          rework_count: 1,
-          input_tokens: 260,
-          output_tokens: 60,
-          total_tokens: 320,
-          wall_ms: 60,
-          grading_ms: 2,
-        },
-      ],
-      created_at: "2026-12-21T08:00:00Z",
-      updated_at: "2026-12-21T08:00:01Z",
-    },
-  ];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string) => {
-      if (url.includes("/eval/suites")) {
-        return Response.json({
-          items: [
-            {
-              id: "s1",
-              workspace_id: "ws-1",
-              name: "Export Suite",
-              version: 2,
-              digest: "sha256:sd1",
-              cases: [
-                {
-                  id: "c1",
-                  title: "BOM Check",
-                  goal: "export",
-                  grader: { kind: "artifact_match", required_substrings: ["EVAL_PASS"] },
-                },
-              ],
-              created_at: "2026-12-21T08:00:00Z",
-              updated_at: "2026-12-21T08:00:00Z",
-            },
-          ],
-        });
-      }
-      if (url.includes("/eval/batches")) {
-        return Response.json({ items: batches });
-      }
-      if (url.includes("/eval/compare")) {
-        return Response.json({
-          workspace_id: "ws-1",
-          suite_id: "s1",
-          suite_digest: "sha256:sd1",
-          baseline_id: "b1",
-          candidate_id: "b2",
-          delta_passed: 1,
-          delta_failed: -1,
-          delta_tokens: -140,
-          delta_wall_ms: -15,
-          delta_rework: -1,
-          improvements: 1,
-          regressions: 0,
-          per_case: [
-            {
-              case_id: "c1",
-              case_title: "BOM Check",
-              baseline_status: "failed",
-              candidate_status: "passed",
-              verdict: "improved",
-              delta_tokens: -140,
-              delta_wall_ms: -15,
-              delta_rework: -1,
-            },
-          ],
-        });
-      }
-      return Response.json({ items: [] });
-    }),
-  );
+it("switches to Remembered Info tab and searches facts", async () => {
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.includes("/api/v1/learning/overview")) {
+      return Response.json(overviewFixture());
+    }
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch", fetcher);
 
-  render(
-    <LearningPage
-      workspaceID="ws-1"
-      members={[{ id: "a1", display_name: "布偶猫" }]}
-      onOpenSettings={vi.fn()}
-    />,
+  const user = userEvent.setup();
+  render(<LearningPage workspaceID="ws-1" onOpenSettings={vi.fn()} />);
+
+  await screen.findByRole("tab", { name: "记住的信息" });
+  await user.click(screen.getByRole("tab", { name: "记住的信息" }));
+  expect(await screen.findByText("本仓库使用 pnpm 安装依赖")).toBeVisible();
+  expect(screen.getByText("按需检索")).toBeVisible();
+
+  await user.type(screen.getByLabelText("搜索记住的信息"), "pnpm");
+  await user.click(screen.getByRole("button", { name: "搜索" }));
+  await waitFor(() =>
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/v1/learning/overview?workspace_id=ws-1&q=pnpm",
+      expect.anything(),
+    ),
   );
-  await userEvent.click(screen.getByRole("tab", { name: "回归测试" }));
-  expect(await screen.findByText("candidate")).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "对比两批结果" }));
-  const compareRegion = await screen.findByRole("region", { name: "批次对比" });
-  expect(within(compareRegion).getByText("改进")).toBeVisible();
-  expect(within(compareRegion).getAllByText("-140")).toHaveLength(2);
+});
+
+it("shows isolated parse error diagnostics only when present", async () => {
+  const fixture = overviewFixture();
+  fixture.status.parse_errors = [
+    { path: "habits/global/broken.md", error: "invalid yaml" },
+  ] as never;
+  const fetcher = vi.fn(async () => Response.json(fixture));
+  vi.stubGlobal("fetch", fetcher);
+
+  render(<LearningPage workspaceID="ws-1" onOpenSettings={vi.fn()} />);
+  expect(
+    await screen.findByText(/有 1 个本地文件格式异常（已隔离跳过）/),
+  ).toBeVisible();
 });

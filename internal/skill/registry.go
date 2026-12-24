@@ -57,8 +57,18 @@ func WithUserDir(dir string) Option {
 	}
 }
 
+// WithDataDir configures the runtime data directory (<COCOGEM_DATA_DIR>/skills)
+// where official built-in skills are unpacked and custom global skills live.
+// When set, Snapshot reads built-in and custom global skills live from disk
+// while keeping BOOTSTRAP.md and _shared from the running binary.
+func WithDataDir(dir string) Option {
+	return func(r *Registry) {
+		r.dataDir = strings.TrimSpace(dir)
+	}
+}
+
 // Registry owns the immutable built-in skill bundle and discovers bounded
-// user/project skills on demand.
+// data-dir/user/project skills on demand.
 type Registry struct {
 	bootstrap       string
 	infos           []Info
@@ -66,17 +76,19 @@ type Registry struct {
 	sharedResources map[string]string
 	sharedDigest    string
 	userDir         string
+	dataDir         string
 }
 
-// Snapshot is a frozen point-in-time view of Built-in + User + Project skills
-// for one project root, intended to be created once per Run admission or Step
-// execution so repeated List/Catalogue/SnapshotHash/Read calls avoid redundant
-// filesystem walks.
+// Snapshot is a frozen point-in-time view of Built-in (official or data-dir)
+// + Global Custom + User + Project skills for one project root, intended to be
+// created once per Run admission or Step execution.
 type Snapshot struct {
-	reg         *Registry
-	extra       []Info
-	extraBody   map[string]string
-	extraOrigin map[string]string
+	reg          *Registry
+	builtinInfos []Info
+	builtinRes   map[string]map[string]string
+	extra        []Info
+	extraBody    map[string]string
+	extraOrigin  map[string]string
 }
 
 // New validates and loads a built-in skill library from builtinFS. Unlike the
@@ -183,9 +195,30 @@ func New(builtinFS fs.FS, opts ...Option) (*Registry, error) {
 	return reg, nil
 }
 
-// List returns a copy of the built-in skill index.
-func (r *Registry) List() []Info {
+// officialInfos returns the immutable built-in index compiled into the binary.
+func (r *Registry) officialInfos() []Info {
 	return slices.Clone(r.infos)
+}
+
+// List returns a copy of the built-in skill index. When WithDataDir is set,
+// valid local built-in metadata and versions override official index entries
+// while keeping missing/broken built-in IDs visible so Settings can restore them.
+func (r *Registry) List() []Info {
+	if r.dataDir == "" {
+		return slices.Clone(r.infos)
+	}
+	out := make([]Info, 0, len(r.infos))
+	for _, official := range r.infos {
+		st := InspectLocalSkill(r.dataDir, official.ID)
+		if st.Exists && st.Valid {
+			info := st.Info
+			info.Version = computeVersionWithShared(r.sharedDigest, st.Resources)
+			out = append(out, info)
+			continue
+		}
+		out = append(out, official)
+	}
+	return out
 }
 
 // SharedReferences returns the sorted cross-skill reference resource paths.
@@ -278,12 +311,35 @@ func (r *Registry) Bootstrap() string {
 	return r.bootstrap
 }
 
-// Snapshot discovers and freezes the merged Built-in < User < Project skills
-// for root once so a run admission or step can reuse the result without
-// repeated disk scans.
+// Snapshot discovers and freezes the merged Built-in (official or data-dir)
+// < DataDir Custom / User < Project skills for root once so a run admission or
+// step can reuse the result without repeated disk scans.
 func (r *Registry) Snapshot(root string) *Snapshot {
+	builtinInfos := r.infos
+	builtinRes := r.resources
+	if r.dataDir != "" {
+		builtinInfos = make([]Info, 0, len(r.infos))
+		builtinRes = make(map[string]map[string]string, len(r.infos))
+		for _, official := range r.infos {
+			st := InspectLocalSkill(r.dataDir, official.ID)
+			if !st.Exists || !st.Valid {
+				continue
+			}
+			info := st.Info
+			info.Version = computeVersionWithShared(r.sharedDigest, st.Resources)
+			builtinInfos = append(builtinInfos, info)
+			builtinRes[official.ID] = st.Resources
+		}
+	}
 	extra, bodies, origins := r.discoverMergedWithOrigin(root)
-	return &Snapshot{reg: r, extra: extra, extraBody: bodies, extraOrigin: origins}
+	return &Snapshot{
+		reg:          r,
+		builtinInfos: builtinInfos,
+		builtinRes:   builtinRes,
+		extra:        extra,
+		extraBody:    bodies,
+		extraOrigin:  origins,
+	}
 }
 
 // ListFor returns the built-in index plus any merged user and project skills.
@@ -321,7 +377,7 @@ func (r *Registry) LegacySnapshotHashFor(root string, selection []string) string
 
 // List returns the frozen skill index (built-in plus discovered user/project).
 func (s *Snapshot) List() []Info {
-	combined := slices.Clone(s.reg.infos)
+	combined := slices.Clone(s.builtinInfos)
 	return append(combined, s.extra...)
 }
 
@@ -330,8 +386,18 @@ func (s *Snapshot) Read(id, resource string) (string, error) {
 	if id == SharedSkillID {
 		return s.reg.Read(id, resource)
 	}
-	if _, builtin := s.reg.resources[id]; builtin {
-		return s.reg.Read(id, resource)
+	if resMap, builtin := s.builtinRes[id]; builtin {
+		if resource == "" {
+			resource = "SKILL.md"
+		}
+		if !fs.ValidPath(resource) || strings.Contains(resource, "\\") {
+			return "", ErrNotFound
+		}
+		content, ok := resMap[resource]
+		if !ok {
+			return "", ErrNotFound
+		}
+		return content, nil
 	}
 	content, ok := s.extraBody[id]
 	if !ok || (resource != "" && resource != "SKILL.md") {
@@ -396,14 +462,14 @@ func (s *Snapshot) LegacySnapshotHash(selection []string) string {
 // user and project skills (s.extra) are always available and never shadow
 // built-ins. Enabled, Catalogue, and SnapshotHash all share this single source.
 func (s *Snapshot) partition(selection []string) ([]Info, []Info) {
-	return s.reg.selectInfos(selection), slices.Clone(s.extra)
+	return selectInfosFrom(s.builtinInfos, selection), slices.Clone(s.extra)
 }
 
 func (s *Snapshot) partitionLegacy(selection []string) ([]Info, []Info) {
 	if selection == nil {
-		return slices.Clone(s.reg.infos), slices.Clone(s.extra)
+		return slices.Clone(s.builtinInfos), slices.Clone(s.extra)
 	}
-	builtin := s.reg.selectInfos(selection)
+	builtin := selectInfosFrom(s.builtinInfos, selection)
 	extra := []Info{}
 	for _, info := range s.extra {
 		if slices.Contains(selection, info.ID) {
@@ -414,11 +480,15 @@ func (s *Snapshot) partitionLegacy(selection []string) ([]Info, []Info) {
 }
 
 func (r *Registry) selectInfos(selection []string) []Info {
+	return selectInfosFrom(r.infos, selection)
+}
+
+func selectInfosFrom(all []Info, selection []string) []Info {
 	if selection == nil {
-		return slices.Clone(r.infos)
+		return slices.Clone(all)
 	}
 	selected := []Info{}
-	for _, info := range r.infos {
+	for _, info := range all {
 		if slices.Contains(selection, info.ID) {
 			selected = append(selected, info)
 		}
@@ -475,6 +545,15 @@ func (r *Registry) discoverMergedWithOrigin(root string) ([]Info, map[string]str
 	merged := map[string]Info{}
 	bodies := map[string]string{}
 	origins := map[string]string{}
+	if r.dataDir != "" {
+		if dataInfos, dataBodies, err := r.discoverDir(r.dataDir, r.dataDir, maxUserSkills); err == nil {
+			for _, info := range dataInfos {
+				merged[info.ID] = info
+				bodies[info.ID] = dataBodies[info.ID]
+				origins[info.ID] = "user"
+			}
+		}
+	}
 	if r.userDir != "" {
 		if userInfos, userBodies, err := r.discoverDir(r.userDir, r.userDir, maxUserSkills); err == nil {
 			for _, info := range userInfos {

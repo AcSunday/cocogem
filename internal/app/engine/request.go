@@ -381,7 +381,9 @@ func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, st
 	}
 
 	tools := append(definitions, collaborationToolsForView(skillView, run)...)
-	if e.Memory != nil && attempt.MemorySetDigest != "" {
+	if e.Learning != nil && e.learningEnabledFor(run, step) {
+		tools = append(tools, learningTools(run, step)...)
+	} else if e.Memory != nil && attempt.MemorySetDigest != "" {
 		tools = append(tools, memoryTools(run, step, memoryMethod(skillView) != "")...)
 	}
 	tools = append(tools, projectTools(run)...)

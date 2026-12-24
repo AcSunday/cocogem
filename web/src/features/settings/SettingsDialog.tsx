@@ -21,7 +21,7 @@ import settings from "../../styles/settings.module.css";
 const cx = scoped(base, controls, layout, conversation, panels, settings);
 import { type Language, t, useLanguage } from "../../lib/i18n";
 import { MembersSettings } from "../members/MembersSettings";
-import { Learning } from "../memory/MemoryList";
+import { LearningSettingsTab } from "./LearningSettingsTab";
 import { PermissionSettings } from "../permissions/PermissionSettings";
 import type {
   ExecutionMode,
@@ -103,7 +103,7 @@ export function SettingsDialog({
   if (settings && saveSettings) {
     tabs.push(["collaboration", t("协作", "Collaboration"), "layers"]);
     tabs.push(["skills", t("技能", "Skills"), "zap"]);
-    tabs.push(["learning", t("学习与进化", "Learning"), "usage"]);
+    tabs.push(["learning", t("学习", "Learning"), "usage"]);
   }
   if (appearance && onAppearance)
     tabs.push(["appearance", t("外观", "Appearance"), "appearance"]);
@@ -250,7 +250,9 @@ export function SettingsDialog({
                   refresh={refreshSettings}
                 />
               )}
-              {tab === key && key === "learning" && <Learning />}
+              {tab === key && key === "learning" && (
+                <LearningSettingsTab agents={agents} />
+              )}
               {tab === key && key === "service" && (
                 <ServiceSettings
                   system={system}

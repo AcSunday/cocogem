@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -25,9 +26,13 @@ import (
 
 	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	"github.com/AcSunday/cocogem/internal/app/evalsvc"
+	"github.com/AcSunday/cocogem/internal/app/learningsvc"
 	"github.com/AcSunday/cocogem/internal/app/memorysvc"
+	"github.com/AcSunday/cocogem/internal/app/tasksvc"
+	"github.com/AcSunday/cocogem/internal/skill"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
+	builtinassets "github.com/AcSunday/cocogem/skills"
 
 	"github.com/AcSunday/cocogem/internal/worktree"
 )
@@ -101,9 +106,44 @@ func TestBrowserServer(t *testing.T) {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	provider := browserModel{}
-	engine := &appengine.Engine{Store: db, Runners: map[string]contract.Runner{"claude": browserRunner{model: provider}}, Web: testutil.Web{}, AllowedModels: []string{"default"}, AllowedRoots: []string{root}}
+	skillsReg, err := skill.New(builtinassets.BuiltinFS, skill.WithDataDir(filepath.Join(data, "skills")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runners := map[string]contract.Runner{"claude": browserRunner{model: provider}}
+	learnSvc, err := learningsvc.New(learningsvc.Config{
+		DataDir:      data,
+		StateDB:      db,
+		Skills:       skillsReg,
+		Model:        provider,
+		Runners:      runners,
+		Fallback:     runners["claude"],
+		IdleCooldown: 100 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := learnSvc.Bootstrap(ctx); err != nil {
+		_ = learnSvc.Close()
+		t.Fatal(err)
+	}
+	learnSvc.SetOnUpdated(func(cbCtx context.Context, runID, threadID string) {
+		if runID == "" {
+			return
+		}
+		_ = db.Write(context.WithoutCancel(cbCtx), func(tx *store.Tx) error {
+			return tx.AppendEvent(runID, "", "", "learning_updated", map[string]any{"thread_id": threadID, "state": "updated"})
+		})
+	})
+	taskSvc := tasksvc.New(db, nil)
+	taskSvc.OnWorkspaceDeleted = learnSvc.OnWorkspaceDeleted
+	taskSvc.OnAcceptanceFailed = func(cbCtx context.Context, wsID, thID, tkID, summary, note string) {
+		_ = learnSvc.CaptureImplicitCorrection(cbCtx, wsID, thID, "", tkID, summary, note)
+	}
+	engine := &appengine.Engine{Store: db, Runners: runners, Skills: skillsReg, Tasks: taskSvc, Web: testutil.Web{}, AllowedModels: []string{"default"}, AllowedRoots: []string{root}}
 	engine.Executions = worktree.New(db, filepath.Join(data, "executions"), "browser-fixture")
 	engine.Memory = memorysvc.New(db)
+	engine.Learning = learnSvc
 	evalSvc := evalsvc.New(db, engine, data)
 	evalRunCount := 0
 	var evalMu sync.Mutex
@@ -139,7 +179,7 @@ func TestBrowserServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	app, err := New(Config{Host: listener.Addr().String(), AuthFile: filepath.Join(data, "auth.json"), WebDir: os.Getenv("COCOGEM_E2E_WEB_DIR"), Models: []string{"default"}, Roots: []string{root}, ModelConfigured: true, Model: provider, Executors: []ExecutorInfo{{ID: "claude", Installed: true, Supported: true, Version: "test-fixture"}}, Eval: evalSvc}, db, engine)
+	app, err := New(Config{Host: listener.Addr().String(), AuthFile: filepath.Join(data, "auth.json"), WebDir: os.Getenv("COCOGEM_E2E_WEB_DIR"), Models: []string{"default"}, Roots: []string{root}, ModelConfigured: true, Model: provider, Skills: skillsReg, Tasks: taskSvc, Executors: []ExecutorInfo{{ID: "claude", Installed: true, Supported: true, Version: "test-fixture"}}, Eval: evalSvc, Learning: learnSvc, OpenDir: func(string) error { return nil }}, db, engine)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,11 +187,17 @@ func TestBrowserServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	maintenanceDone := app.StartMaintenance(ctx)
-	reflectionDone := make(chan struct{})
-	go func() { defer close(reflectionDone); engine.Memory.Reflection().Start(ctx) }()
+	go learnSvc.Start(ctx)
 	evalDone := make(chan struct{})
 	go func() { defer close(evalDone); evalSvc.Start(ctx) }()
-	defer func() { cancel(); engine.Wait(); maintenanceDone(); <-reflectionDone; <-evalDone }()
+	defer func() {
+		cancel()
+		engine.Wait()
+		maintenanceDone()
+		learnSvc.Wait()
+		_ = learnSvc.Close()
+		<-evalDone
+	}()
 	server := &http.Server{Handler: app.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
@@ -270,7 +316,123 @@ func (r browserRunner) Run(ctx context.Context, request contract.Request, execut
 	if len(request.Messages) > 0 && len(request.Messages[0].Content) > 0 && strings.Contains(request.Messages[0].Content[0].Text, "Original user task:\n长任务浏览器验收：") {
 		return browserLongTask(ctx, execute, observe)
 	}
+	if browserShouldApplyHabit(request) && browserHasHabitOverlay(request) {
+		if slices.ContainsFunc(request.Tools, func(t contract.Tool) bool { return t.Name == "search_memory" }) &&
+			slices.ContainsFunc(request.Tools, func(t contract.Tool) bool { return t.Name == "report_memory_use" }) {
+			q := "结论"
+			if strings.Contains(request.Messages[0].Content[0].Text, "CSV") {
+				q = "CSV"
+			}
+			searchRaw, _ := json.Marshal(map[string]any{"query": q})
+			if out, sErr := execute(ctx, "search_memory", searchRaw); sErr == nil {
+				var res struct {
+					Items []struct {
+						Ref string `json:"ref"`
+					} `json:"items"`
+				}
+				if json.Unmarshal([]byte(out), &res) == nil && len(res.Items) > 0 {
+					useRaw, _ := json.Marshal(map[string]any{"ref": res.Items[0].Ref, "event": "applied", "reason": "answer"})
+					_, _ = execute(ctx, "report_memory_use", useRaw)
+				}
+			}
+		}
+		return observe("text", map[string]any{"text": "已按你的个人习惯处理：先给 3 行结论，并在交付前检查 UTF-8 BOM。"})
+	}
 	return testutil.Loop{Model: r.model}.Run(ctx, request, execute, observe)
+}
+
+var browserEvidenceIDRe = regexp.MustCompile(`- id=([A-Za-z0-9_-]+)\s+type=habit\b`)
+
+func browserHasHabitOverlay(request contract.Request) bool {
+	haystack := request.StepTail
+	for _, msg := range request.Messages {
+		for _, blk := range msg.Content {
+			if blk.Type == "text" {
+				haystack += "\n" + blk.Text
+			}
+		}
+	}
+	return strings.Contains(haystack, "个人习惯") || strings.Contains(haystack, "交付 CSV") || strings.Contains(haystack, "3 行结论")
+}
+
+func browserShouldApplyHabit(request contract.Request) bool {
+	if len(request.Messages) == 0 || len(request.Messages[0].Content) == 0 {
+		return false
+	}
+	text := request.Messages[0].Content[0].Text
+	for _, marker := range []string{"测试习惯复用", "导出 CSV", "汇报"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func browserLearningAnalysis(request contract.Request) (contract.Response, error) {
+	evidence := ""
+	if len(request.Messages) > 0 && len(request.Messages[0].Content) > 0 {
+		evidence = request.Messages[0].Content[0].Text
+	}
+	triggerLine := evidence
+	for _, line := range strings.Split(evidence, "\n") {
+		if rest, ok := strings.CutPrefix(line, "触发内容:"); ok {
+			triggerLine = strings.TrimSpace(rest)
+			break
+		}
+	}
+	items := []map[string]any{}
+	switch {
+	case strings.Contains(triggerLine, "这次先") || strings.Contains(triggerLine, "只改这一个"):
+		items = append(items, map[string]any{
+			"action":     "skip",
+			"is_one_off": true,
+			"type":       "habit",
+			"scope":      "global",
+			"title":      "一次性要求",
+			"body":       "",
+		})
+	case (strings.Contains(triggerLine, "改用") || strings.Contains(triggerLine, "换成")) && browserEvidenceIDRe.MatchString(evidence):
+		m := browserEvidenceIDRe.FindStringSubmatch(evidence)
+		items = append(items, map[string]any{
+			"action":    "supersede",
+			"target_id": m[1],
+			"type":      "habit",
+			"scope":     "global",
+			"title":     "汇报改用先给 3 行结论再展开",
+			"body":      "先列出 3 行核心结论，再补充细节说明。",
+			"hints":     []string{"汇报", "3行结论", "总结"},
+		})
+	case strings.Contains(triggerLine, "以后") || strings.Contains(triggerLine, "每次") || strings.Contains(triggerLine, "记住") || strings.Contains(triggerLine, "默认"):
+		scope := "global"
+		skillID := ""
+		title := "先给 3 行结论再展开"
+		body := "回答和汇报先输出 3 行核心结论，再展开细节。"
+		hints := []string{"结论", "汇报", "总结"}
+		if strings.Contains(triggerLine, "CSV") || strings.Contains(triggerLine, "BOM") || strings.Contains(triggerLine, "文件交付") {
+			scope = "skill"
+			skillID = "file-delivery"
+			title = "交付 CSV 时检查 UTF-8 BOM"
+			body = "导出或交付 CSV 文件前确认带 UTF-8 BOM，避免 Excel 打开中文乱码。"
+			hints = []string{"csv", "bom", "乱码"}
+		}
+		items = append(items, map[string]any{
+			"action":   "create",
+			"type":     "habit",
+			"scope":    scope,
+			"skill_id": skillID,
+			"title":    title,
+			"body":     body,
+			"hints":    hints,
+		})
+	}
+	raw, _ := json.Marshal(map[string]any{"items": items})
+	return contract.Response{
+		StopReason:   "end_turn",
+		Blocks:       []contract.Block{{Type: "text", Text: string(raw)}},
+		UsageKnown:   true,
+		InputTokens:  120,
+		OutputTokens: 48,
+	}, nil
 }
 
 const (
@@ -409,6 +571,9 @@ func TestBrowserStreamingFixturePacesParts(t *testing.T) {
 }
 
 func (m browserModel) Complete(ctx context.Context, request contract.Request, emit func(string) error) (contract.Response, error) {
+	if strings.Contains(request.System, "后台学习分析器") {
+		return browserLearningAnalysis(request)
+	}
 	if browserOriginalTaskHasPrefix(request, browserStreamMarker) {
 		return browserStreaming(ctx, emit)
 	}

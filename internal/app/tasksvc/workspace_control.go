@@ -298,6 +298,9 @@ func (s *Service) DeleteWorkspace(ctx context.Context, id string) (ExecutionClea
 		}
 		return tx.DeleteWorkspace(id)
 	})
+	if err == nil && s.OnWorkspaceDeleted != nil {
+		s.OnWorkspaceDeleted(context.WithoutCancel(ctx), id)
+	}
 	return out, err
 }
 

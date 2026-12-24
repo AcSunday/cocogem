@@ -1,13 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Settings, SettingsInput, System } from "../../api/client";
+import {
+  applyOfficialGlobalSkill,
+  deleteCustomGlobalSkill,
+  getGlobalSkills,
+  getLearningOverview,
+  ignoreOfficialGlobalSkillUpdate,
+  openGlobalSkillsDir,
+  restoreGlobalSkillBackup,
+  saveGlobalSkill,
+  type GlobalSkillItem,
+  type GlobalSkillsOverview,
+} from "../../api/learning";
 import { ToggleSwitch } from "../../components/ui/ToggleSwitch";
 import { t, useLanguage } from "../../lib/i18n";
-import { errorText, skillLabel } from "../../lib/presentation";
+import { errorText, skillLabel, skillSummary } from "../../lib/presentation";
 import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import layout from "../../styles/layout.module.css";
 import panels from "../../styles/panels.module.css";
 import settingsStyles from "../../styles/settings.module.css";
+import learningStyles from "../../styles/learning.module.css";
 import { scoped } from "../../styles/classes";
 import {
   normalizeSkillIDsKey,
@@ -15,7 +28,7 @@ import {
   type PatchSettingsOptions,
 } from "./useGlobalSettings";
 
-const cx = scoped(base, controls, layout, panels, settingsStyles);
+const cx = scoped(base, controls, layout, panels, settingsStyles, learningStyles);
 
 function resolveSelected(
   skillIDs: string[] | null | undefined,
@@ -33,10 +46,10 @@ function sameSelection(left: string[], right: string[]): boolean {
 }
 
 /**
- * Global shared-skill enablement tab. Built-in skills come from `system.skills`
- * (`GET /api/v1/system`); `settings.skill_ids == null` means every built-in is
- * enabled, `[]` disables all of them, and submitting the full built-in set
- * normalizes back to `null` on the server.
+ * Global shared-skill enablement tab. Default layer shows only plain Chinese
+ * name, 1-sentence human summary, on/off switch, and soft personal-habit count.
+ * All hashes, file paths, 3-way official updates, local overrides, and custom
+ * global skills stay folded inside 「高级」.
  */
 export function SkillsSettings({
   system,
@@ -54,14 +67,7 @@ export function SkillsSettings({
 }) {
   useLanguage();
   const skills = useMemo(() => system.skills ?? [], [system.skills]);
-  const allSkillIDs = useMemo(
-    () => skills.map((skill) => skill.id),
-    [skills],
-  );
-  // Keep the full starting Settings snapshot for the current draft. While the
-  // user has unsaved edits (`dirty`), background refreshes must never silently
-  // advance this baseline, otherwise a later Save would submit with the remote
-  // window's revision and overwrite its skill selection.
+  const allSkillIDs = useMemo(() => skills.map((skill) => skill.id), [skills]);
   const [baselineSettings, setBaselineSettings] = useState<Settings>(settings);
   const baseline = useMemo(
     () => resolveSelected(baselineSettings.skill_ids, allSkillIDs),
@@ -73,6 +79,21 @@ export function SkillsSettings({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [habitCounts, setHabitCounts] = useState<Record<string, number>>({});
+
+  // Advanced section state (lazy-loaded on expand).
+  const [advOpen, setAdvOpen] = useState(false);
+  const [globalSkills, setGlobalSkills] = useState<GlobalSkillsOverview>();
+  const [advLoading, setAdvLoading] = useState(false);
+  const [advBusy, setAdvBusy] = useState("");
+  const [advError, setAdvError] = useState("");
+  const [advNotice, setAdvNotice] = useState("");
+  const [editingSkill, setEditingSkill] = useState<{
+    id: string;
+    isNew: boolean;
+    content: string;
+  }>();
+
   const draftSeq = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
@@ -81,6 +102,34 @@ export function SkillsSettings({
       mounted.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    let live = true;
+    getLearningOverview()
+      .then((ov) => {
+        if (!live) return;
+        setHabitCounts(ov.status?.skill_habit_counts ?? {});
+      })
+      .catch(() => {
+        // Non-fatal: badge simply stays hidden if learning overview fails.
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const loadGlobalSkills = async () => {
+    setAdvLoading(true);
+    setAdvError("");
+    try {
+      const ov = await getGlobalSkills();
+      if (mounted.current) setGlobalSkills(ov);
+    } catch (failure) {
+      if (mounted.current) setAdvError(errorText(failure));
+    } finally {
+      if (mounted.current) setAdvLoading(false);
+    }
+  };
 
   const dirty = !sameSelection(draft, baseline);
   const allEnabled = allSkillIDs.length > 0 && draft.length === allSkillIDs.length;
@@ -112,10 +161,7 @@ export function SkillsSettings({
       "Another window changed this setting. Refreshing to the latest value—please review and try again.",
     );
 
-  const handleConflict = async (
-    submitSeq: number,
-    fallback?: Settings,
-  ) => {
+  const handleConflict = async (submitSeq: number, fallback?: Settings) => {
     if (!mounted.current) return;
     setError(conflictMessage());
     let fresh: Settings | undefined;
@@ -123,7 +169,7 @@ export function SkillsSettings({
       try {
         fresh = await refresh();
       } catch {
-        // Keep the conflict error visible; fall back to any newer snapshot we already hold.
+        // Keep conflict error visible.
       }
     }
     if (!mounted.current) return;
@@ -136,6 +182,33 @@ export function SkillsSettings({
       setDraft(resolveSelected(synced.skill_ids, allSkillIDs));
     }
   };
+
+  const runAdvAction = async (
+    key: string,
+    fn: () => Promise<GlobalSkillsOverview>,
+    okMsg: string,
+  ) => {
+    setAdvBusy(key);
+    setAdvError("");
+    setAdvNotice("");
+    try {
+      const ov = await fn();
+      if (mounted.current) {
+        setGlobalSkills(ov);
+        setAdvNotice(okMsg);
+      }
+    } catch (failure) {
+      if (mounted.current) setAdvError(errorText(failure));
+    } finally {
+      if (mounted.current) setAdvBusy("");
+    }
+  };
+
+  const officialWithNotice = (globalSkills?.skills ?? []).filter(
+    (item: GlobalSkillItem) =>
+      item.update_available || item.modified_locally || item.has_backup || item.local_error,
+  );
+  const customSkills = globalSkills?.custom_skills ?? [];
 
   return (
     <form
@@ -151,8 +224,6 @@ export function SkillsSettings({
         setSaved(false);
         void (async () => {
           try {
-            // If a background refresh already updated `skill_ids` since this
-            // draft started, refuse to overwrite the other window's choice.
             if (
               settings.revision > submitBase.revision &&
               normalizeSkillIDsKey(settings.skill_ids, allSkillIDs) !==
@@ -174,8 +245,7 @@ export function SkillsSettings({
           } catch (failure) {
             if (failure instanceof SettingsConflictError) {
               const fallback =
-                failure.latest &&
-                failure.latest.revision >= settings.revision
+                failure.latest && failure.latest.revision >= settings.revision
                   ? failure.latest
                   : settings.revision > submitBase.revision
                     ? settings
@@ -191,17 +261,11 @@ export function SkillsSettings({
       }}
     >
       <section className={cx("settings-section")}>
-        <h3>{t("共享协作技能", "Shared collaboration skills")}</h3>
+        <h3>{t("技能", "Skills")}</h3>
         <p>
           {t(
-            "全局生效。新建执行采用最新选择；已在途与历史执行保留其提交时的快照。",
-            "Applies globally. New runs use the latest selection; in-flight and historical runs keep the snapshot captured at submission.",
-          )}
-        </p>
-        <p className={cx("muted")}>
-          {t(
-            "项目目录下 .agents/skills/<id>/SKILL.md 的技能始终可用，不受此处控制。",
-            "Project skills under .agents/skills/<id>/SKILL.md are always available and are not controlled here.",
+            "按需启用或停用内置协作技能。你的个人习惯会以柔和方式附加上去，不会改写官方技能。",
+            "Enable or disable built-in collaboration skills. Personal habits attach gently without modifying official skills.",
           )}
         </p>
 
@@ -245,19 +309,20 @@ export function SkillsSettings({
             <div className={cx("settings-toggle-list")}>
               {skills.map((skill) => {
                 const label = skillLabel(skill.id);
+                const summary = skillSummary(skill.id);
+                const habitCount = habitCounts[skill.id] ?? 0;
                 return (
                   <div className={cx("settings-toggle-row")} key={skill.id}>
                     <div className={cx("settings-toggle-copy")}>
                       <div className={cx("skill-row-head")}>
                         <strong>{label}</strong>
-                        <code
-                          className={cx("skill-version-badge")}
-                          title={skill.version}
-                        >
-                          {skill.version.slice(0, 8)}
-                        </code>
+                        {habitCount > 0 && (
+                          <span className={cx("skillBadge")}>
+                            {t(`含 ${habitCount} 条个人习惯`, `${habitCount} personal habit(s)`)}
+                          </span>
+                        )}
                       </div>
-                      <p>{skill.description}</p>
+                      <p>{summary === skill.id ? label : summary}</p>
                     </div>
                     <ToggleSwitch
                       checked={draft.includes(skill.id)}
@@ -286,10 +351,7 @@ export function SkillsSettings({
         )}
         {saved && (
           <p role="status">
-            {t(
-              "共享协作技能已保存，新建执行将使用最新选择。",
-              "Shared collaboration skills saved; new runs will use this selection.",
-            )}
+            {t("技能开关已保存。", "Skill settings saved.")}
           </p>
         )}
 
@@ -302,6 +364,262 @@ export function SkillsSettings({
             {saving ? t("保存中…", "Saving…") : t("保存", "Save")}
           </button>
         </div>
+
+        <details
+          className={cx("advancedBlock")}
+          open={advOpen}
+          onToggle={(e) => {
+            const nextOpen = (e.currentTarget as HTMLDetailsElement).open;
+            setAdvOpen(nextOpen);
+            if (nextOpen && !globalSkills && !advLoading) {
+              void loadGlobalSkills();
+            }
+          }}
+        >
+          <summary>
+            {t("高级（本地文件、官方更新与自定义技能）", "Advanced (local files, official updates & custom skills)")}
+          </summary>
+          <div className={cx("advancedBody")}>
+            <p className={cx("muted")}>
+              {t(
+                "项目目录下的 .agents/skills/<id>/SKILL.md 始终可用，不受此处开关控制。",
+                "Project skills under .agents/skills/<id>/SKILL.md are always available and are not controlled by these toggles.",
+              )}
+            </p>
+            <div className={cx("rowActions")}>
+              <button
+                type="button"
+                disabled={advBusy === "open-dir"}
+                onClick={() => {
+                  setAdvBusy("open-dir");
+                  setAdvError("");
+                  void openGlobalSkillsDir()
+                    .then(() => setAdvNotice(t("已尝试打开本地技能目录。", "Opened local skills directory.")))
+                    .catch((failure) => setAdvError(errorText(failure)))
+                    .finally(() => setAdvBusy(""));
+                }}
+              >
+                {t("打开本地目录", "Open local folder")}
+              </button>
+              <button
+                type="button"
+                className={cx("ghost")}
+                onClick={() =>
+                  setEditingSkill({
+                    id: "",
+                    isNew: true,
+                    content: "---\nname: my-skill\ndescription: Custom workflow.\n---\n\nWrite clear instructions.\n",
+                  })
+                }
+              >
+                {t("新建自定义技能", "New custom skill")}
+              </button>
+            </div>
+
+            {advError && (
+              <p role="alert" className={cx("error")}>
+                {advError}
+              </p>
+            )}
+            {advNotice && <p role="status">{advNotice}</p>}
+            {advLoading && <p className={cx("muted")}>{t("正在读取本地技能…", "Loading local skills…")}</p>}
+
+            {officialWithNotice.length > 0 && (
+              <div className={cx("section")}>
+                <strong>{t("官方技能更新与本地改动", "Official updates & local edits")}</strong>
+                {officialWithNotice.map((item) => (
+                  <div key={item.skill_id} className={cx("card")}>
+                    <div className={cx("rowTitleLine")}>
+                      <strong>{skillLabel(item.skill_id)}</strong>
+                      {item.modified_locally && (
+                        <span className={cx("tag")}>{t("本地已改", "Locally edited")}</span>
+                      )}
+                      {item.update_available && (
+                        <span className={cx("tag", "tagWarn")}>
+                          {t("有官方新版", "Update available")}
+                        </span>
+                      )}
+                    </div>
+                    {item.local_error && (
+                      <p className={cx("error")}>{item.local_error}</p>
+                    )}
+                    {item.official_diff && (
+                      <pre className={cx("diffPreview")}>{item.official_diff}</pre>
+                    )}
+                    <div className={cx("rowActions")}>
+                      {item.update_available && (
+                        <>
+                          <button
+                            type="button"
+                            className={cx("primary")}
+                            disabled={advBusy === `apply:${item.skill_id}`}
+                            onClick={() =>
+                              void runAdvAction(
+                                `apply:${item.skill_id}`,
+                                () => applyOfficialGlobalSkill(item.skill_id),
+                                t("已应用官方新版。", "Applied official update."),
+                              )
+                            }
+                          >
+                            {t("应用官方新版", "Apply official update")}
+                          </button>
+                          <button
+                            type="button"
+                            className={cx("ghost")}
+                            disabled={advBusy === `ignore:${item.skill_id}`}
+                            onClick={() =>
+                              void runAdvAction(
+                                `ignore:${item.skill_id}`,
+                                () => ignoreOfficialGlobalSkillUpdate(item.skill_id),
+                                t("已忽略此次更新。", "Ignored this update."),
+                              )
+                            }
+                          >
+                            {t("忽略此次更新", "Ignore update")}
+                          </button>
+                        </>
+                      )}
+                      {item.has_backup && (
+                        <button
+                          type="button"
+                          className={cx("ghost")}
+                          disabled={advBusy === `restore:${item.skill_id}`}
+                          onClick={() =>
+                            void runAdvAction(
+                              `restore:${item.skill_id}`,
+                              () => restoreGlobalSkillBackup(item.skill_id),
+                              t("已恢复备份。", "Restored backup."),
+                            )
+                          }
+                        >
+                          {t("恢复备份", "Restore backup")}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={cx("ghost")}
+                        onClick={() =>
+                          setEditingSkill({
+                            id: item.skill_id,
+                            isNew: false,
+                            content: item.local_content ?? "",
+                          })
+                        }
+                      >
+                        {t("编辑本地内容", "Edit local content")}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className={cx("section")}>
+              <strong>{t("自定义全局技能", "Custom global skills")}</strong>
+              {customSkills.length === 0 ? (
+                <p className={cx("muted")}>
+                  {t("暂无自定义全局技能。", "No custom global skills yet.")}
+                </p>
+              ) : (
+                customSkills.map((custom) => (
+                  <div key={custom.skill_id} className={cx("card")}>
+                    <div className={cx("rowTitleLine")}>
+                      <strong>{custom.name || custom.skill_id}</strong>
+                      <span className={cx("tag")}>{custom.skill_id}</span>
+                    </div>
+                    {custom.local_error && (
+                      <p className={cx("error")}>{custom.local_error}</p>
+                    )}
+                    <div className={cx("rowActions")}>
+                      <button
+                        type="button"
+                        className={cx("ghost small")}
+                        onClick={() =>
+                          setEditingSkill({
+                            id: custom.skill_id,
+                            isNew: false,
+                            content: custom.content ?? "",
+                          })
+                        }
+                      >
+                        {t("编辑", "Edit")}
+                      </button>
+                      <button
+                        type="button"
+                        className={cx("ghost small")}
+                        disabled={advBusy === `del:${custom.skill_id}`}
+                        onClick={() =>
+                          void runAdvAction(
+                            `del:${custom.skill_id}`,
+                            () => deleteCustomGlobalSkill(custom.skill_id),
+                            t("已删除自定义技能。", "Deleted custom skill."),
+                          )
+                        }
+                      >
+                        {t("删除", "Delete")}
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {editingSkill && (
+              <div className={cx("card")}>
+                <strong>
+                  {editingSkill.isNew
+                    ? t("新建自定义技能", "New custom skill")
+                    : t(`编辑：${editingSkill.id}`, `Edit: ${editingSkill.id}`)}
+                </strong>
+                {editingSkill.isNew && (
+                  <div className={cx("field")}>
+                    <label htmlFor="custom-skill-id">{t("技能标识（小写字母/数字/连字符）", "Skill ID")}</label>
+                    <input
+                      id="custom-skill-id"
+                      type="text"
+                      value={editingSkill.id}
+                      placeholder="my-workflow"
+                      onChange={(e) =>
+                        setEditingSkill({ ...editingSkill, id: e.currentTarget.value })
+                      }
+                    />
+                  </div>
+                )}
+                <textarea
+                  className={cx("codeTextarea")}
+                  aria-label={t("技能内容", "Skill content")}
+                  value={editingSkill.content}
+                  onChange={(e) =>
+                    setEditingSkill({ ...editingSkill, content: e.currentTarget.value })
+                  }
+                />
+                <div className={cx("rowActions")}>
+                  <button
+                    type="button"
+                    className={cx("primary")}
+                    disabled={!editingSkill.id.trim() || advBusy === "save-skill"}
+                    onClick={() =>
+                      void runAdvAction(
+                        "save-skill",
+                        () => saveGlobalSkill(editingSkill.id.trim(), editingSkill.content),
+                        t("已保存本地技能。", "Saved local skill."),
+                      ).then(() => setEditingSkill(undefined))
+                    }
+                  >
+                    {t("保存技能文件", "Save skill file")}
+                  </button>
+                  <button
+                    type="button"
+                    className={cx("ghost")}
+                    onClick={() => setEditingSkill(undefined)}
+                  >
+                    {t("取消", "Cancel")}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </details>
       </section>
     </form>
   );

@@ -82,8 +82,12 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 	if isIndependentReview(step) {
 		e.observeCodeExpansion(stepCtx, run, step)
 	}
+	learningTurn := e.prepareLearningTurn(stepCtx, run, step, rt.attempt.ID)
 	request, requestErr := e.buildRequestWithSkills(stepCtx, run, step, a, allowed, required, connection, adapter, message, handoff, scope, prep.history, prep.all, prep.sources, previousDraft, rt.attempt, prep.skillView, prep.qaSnapshotContext)
 	if requestErr == nil {
+		if learningTurn != nil {
+			includeLearning(&request, learningTurn)
+		}
 		// Every CLI-owned effect must be admitted by the live host policy before
 		// it happens. The callback is bound here, per attempt, so it always sees
 		// this run's frozen identity and the live epoch.
@@ -134,6 +138,9 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 					rt.retiredSession = retiredNativeSession
 					rt.mu.Unlock()
 					if freshReq, freshErr := e.buildRequestWithSkills(stepCtx, run, step, a, allowed, required, connection, adapter, message, handoff, scope, prep.history, prep.all, prep.sources, previousDraft, freshAttempt, prep.skillView, prep.qaSnapshotContext); freshErr == nil {
+						if learningTurn != nil {
+							includeLearning(&freshReq, learningTurn)
+						}
 						rt.bindNativeAuthorizer(&freshReq)
 						request = freshReq
 						trusted = request.TrustedExecution

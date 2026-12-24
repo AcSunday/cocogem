@@ -190,10 +190,10 @@ func (p Provider) Complete(ctx context.Context, request contract.Request, emit f
 		}
 		if kind == "usage" {
 			response.UsageKnown, _ = data["known"].(bool)
-			response.InputTokens, _ = data["input_tokens"].(int)
-			response.OutputTokens, _ = data["output_tokens"].(int)
-			response.CacheReadTokens, _ = data["cache_read_tokens"].(int)
-			response.CacheCreationTokens, _ = data["cache_creation_tokens"].(int)
+			response.InputTokens = usageInt(data["input_tokens"])
+			response.OutputTokens = usageInt(data["output_tokens"])
+			response.CacheReadTokens = usageInt(data["cache_read_tokens"])
+			response.CacheCreationTokens = usageInt(data["cache_creation_tokens"])
 			response.ReportedCostUSD, _ = data["reported_cost_usd"].(float64)
 			response.CostKnown, _ = data["cost_known"].(bool)
 		}
@@ -247,6 +247,19 @@ func (p Provider) run(ctx context.Context, request contract.Request, execute con
 		opts.Adapter = info
 	}
 	return drv.Run(ctx, request, execute, observe, opts)
+}
+
+func usageInt(v any) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	default:
+		return 0
+	}
 }
 
 var (

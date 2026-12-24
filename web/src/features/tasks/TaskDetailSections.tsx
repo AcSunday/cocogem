@@ -1,6 +1,4 @@
-import { Fragment, useContext, useId, type RefObject } from "react";
-import { MemoryActions } from "../memory/MemoryActions";
-import { MemoryContext } from "../memory/MemoryContext";
+import { Fragment, useId, type RefObject } from "react";
 import type {
   Agent,
   Artifact,
@@ -300,7 +298,6 @@ export function TaskDeliverablesSection({
   onOpenArtifact: (artifact: Artifact) => void;
   onOpenThread: (threadID: string) => void;
 }) {
-  const memory = useContext(MemoryContext);
   return (
     <section
       ref={sectionRef}
@@ -346,7 +343,7 @@ export function TaskDeliverablesSection({
           ))}
         </div>
       )}
-      {!!deliveredMessages.length && (!artifacts.length || memory?.memoryEnabled) && (
+      {!!deliveredMessages.length && !artifacts.length && (
         <div className={cx("task-brief-deliveries")}>
           {deliveredMessages.map((message) => (
             <Fragment key={message.id}>
@@ -371,7 +368,6 @@ export function TaskDeliverablesSection({
                 </span>
                 <span aria-hidden="true">→</span>
               </button>
-              <MemoryActions message={message} delivery />
             </Fragment>
           ))}
         </div>

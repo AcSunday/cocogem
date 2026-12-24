@@ -167,3 +167,59 @@ func TestOpenAPIDeclaresBoundedHistoryReads(t *testing.T) {
 		}
 	}
 }
+
+func TestPersonalizedLearningContract(t *testing.T) {
+	doc := readContract(t)
+	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	for _, name := range []string{
+		"LearningEntry",
+		"LearningFileDiagnostic",
+		"LearningOverview",
+		"LearningSettings",
+		"ThreadLearningView",
+		"GlobalSkillsOverview",
+	} {
+		if schemas[name] == nil {
+			t.Fatalf("missing schema %s", name)
+		}
+	}
+	for _, leaked := range []string{"Entry", "FileDiagnostic"} {
+		if schemas[leaked] != nil {
+			t.Fatalf("unexpected leaked alias schema %s", leaked)
+		}
+	}
+	paths := doc["paths"].(map[string]any)
+	for _, route := range []struct {
+		path   string
+		method string
+		csrf   bool
+	}{
+		{"/api/v1/learning/overview", "get", false},
+		{"/api/v1/learning/settings", "get", false},
+		{"/api/v1/learning/settings", "patch", true},
+		{"/api/v1/learning/entries/{id}", "patch", true},
+		{"/api/v1/threads/{id}/learning", "get", false},
+		{"/api/v1/skills/global", "get", false},
+	} {
+		item, ok := paths[route.path].(map[string]any)
+		if !ok || item[route.method] == nil {
+			t.Fatalf("missing route %s %s", route.method, route.path)
+		}
+		op := item[route.method].(map[string]any)
+		headers := map[string]bool{}
+		if rawParams, ok := op["parameters"].([]any); ok {
+			for _, raw := range rawParams {
+				param := raw.(map[string]any)
+				if param["in"] == "header" && param["required"] == true {
+					headers[param["name"].(string)] = true
+				}
+			}
+		}
+		if route.csrf && !headers["X-CSRF-Token"] {
+			t.Fatalf("%s %s missing required X-CSRF-Token header", route.method, route.path)
+		}
+		if headers["If-Match"] {
+			t.Fatalf("%s %s should not require If-Match", route.method, route.path)
+		}
+	}
+}

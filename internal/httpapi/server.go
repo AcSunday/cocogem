@@ -20,6 +20,7 @@ import (
 	"github.com/AcSunday/cocogem/internal/app/admission"
 	"github.com/AcSunday/cocogem/internal/app/engine"
 	"github.com/AcSunday/cocogem/internal/app/evalsvc"
+	"github.com/AcSunday/cocogem/internal/app/learningsvc"
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	"github.com/AcSunday/cocogem/internal/app/usagesvc"
@@ -52,6 +53,8 @@ type Config struct {
 	Usage                *usagesvc.Service
 	Admission            *admission.Service
 	Eval                 *evalsvc.Service
+	Learning             *learningsvc.Service
+	OpenDir              func(string) error
 }
 
 // Server owns routing previews and local authentication, never provider credentials.
@@ -63,6 +66,7 @@ type Server struct {
 	tasks           *tasksvc.Service
 	usage           *usagesvc.Service
 	admission       *admission.Service
+	learning        *learningsvc.Service
 	skills          *skill.Registry
 	auth            *authentication
 	mu              sync.Mutex
@@ -127,7 +131,11 @@ func New(config Config, db *store.Store, eng *engine.Engine) (*Server, error) {
 	if admitSvc == nil {
 		admitSvc = admission.New(db, permSvc, taskSvc, skillReg)
 	}
-	s := &Server{config: config, store: db, engine: eng, perms: permSvc, tasks: taskSvc, usage: usageSvc, admission: admitSvc, skills: skillReg, auth: auth, verified: map[string]string{}, verifiedProgram: map[string]string{}}
+	learnSvc := config.Learning
+	if learnSvc == nil && eng != nil {
+		learnSvc = eng.Learning
+	}
+	s := &Server{config: config, store: db, engine: eng, perms: permSvc, tasks: taskSvc, usage: usageSvc, admission: admitSvc, learning: learnSvc, skills: skillReg, auth: auth, verified: map[string]string{}, verifiedProgram: map[string]string{}}
 	return s, nil
 }
 
@@ -195,6 +203,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/permission-grants/{id}/revoke", s.revokePermissionGrant)
 	mux.HandleFunc("GET /api/v1/runs/{id}", s.run)
 	mux.HandleFunc("GET /api/v1/runs/{id}/learning", s.runTrajectory)
+	if s.learningEnabled() {
+		mux.HandleFunc("GET /api/v1/learning/overview", s.learningOverview)
+		mux.HandleFunc("POST /api/v1/learning/entries", s.createLearningEntry)
+		mux.HandleFunc("PATCH /api/v1/learning/entries/{id}", s.updateLearningEntry)
+		mux.HandleFunc("POST /api/v1/learning/entries/{id}/revoke", s.revokeLearningEntry)
+		mux.HandleFunc("POST /api/v1/learning/entries/{id}/restore", s.restoreLearningEntry)
+		mux.HandleFunc("GET /api/v1/learning/settings", s.getLearningSettings)
+		mux.HandleFunc("PATCH /api/v1/learning/settings", s.patchLearningSettings)
+		mux.HandleFunc("POST /api/v1/learning/embedding/test", s.testLearningEmbedding)
+		mux.HandleFunc("POST /api/v1/learning/rebuild", s.rebuildLearningIndex)
+		mux.HandleFunc("GET /api/v1/threads/{id}/learning", s.threadLearning)
+		mux.HandleFunc("GET /api/v1/skills/global", s.getGlobalSkills)
+		mux.HandleFunc("PUT /api/v1/skills/global/{id}", s.saveGlobalSkill)
+		mux.HandleFunc("DELETE /api/v1/skills/global/{id}", s.deleteCustomGlobalSkill)
+		mux.HandleFunc("POST /api/v1/skills/global/{id}/apply-official", s.applyOfficialGlobalSkill)
+		mux.HandleFunc("POST /api/v1/skills/global/{id}/ignore-update", s.ignoreOfficialGlobalSkillUpdate)
+		mux.HandleFunc("POST /api/v1/skills/global/{id}/restore-backup", s.restoreGlobalSkillBackup)
+		mux.HandleFunc("POST /api/v1/skills/global/open-dir", s.openGlobalSkillsDir)
+	}
 	if s.memoryEnabled() {
 		mux.HandleFunc("GET /api/v1/workspaces/{id}/learning-settings", s.getWorkspaceLearningSettings)
 		mux.HandleFunc("PATCH /api/v1/workspaces/{id}/learning-settings", s.patchWorkspaceLearningSettings)

@@ -53,6 +53,7 @@ import { EventHistory } from "./EventHistory";
 import { Icon } from "../../components/ui/Icon";
 import { MemberToolActivity, ToolActivityBlock } from "./MemberToolActivity";
 import { MessageCard, rememberCursor, type CursorStack } from "./MessageCard";
+import type { ThreadLearningView } from "../../api/learning";
 import { RunDivider } from "./RunDivider";
 import { RunTrace } from "./RunTrace";
 import { Markdown } from "../../components/ui/Markdown";
@@ -403,6 +404,10 @@ export function RunSegment({
   onOpenMedia,
   onAdjustTaskBudget,
   onOpenCollaborationSettings,
+  workspaceID = "",
+  threadLearning,
+  onOpenThread,
+  onLearningChanged,
 }: {
   run: Run;
   retries?: RetryRun[];
@@ -435,6 +440,10 @@ export function RunSegment({
     highlight?: "rework_rounds" | "max_handoffs",
   ) => void;
   onOpenCollaborationSettings?: () => void;
+  workspaceID?: string;
+  threadLearning?: ThreadLearningView;
+  onOpenThread?: (wsID: string, threadID: string) => void;
+  onLearningChanged?: () => void;
 }) {
   useLanguage();
   const groupRuns = [run, ...retries.map((item) => item.run)];
@@ -747,6 +756,18 @@ export function RunSegment({
     (src) =>
       !(src.kind === "file_output" && artifactFileSourceIDs.has(src.id)),
   );
+  const turnUserIDs = new Set(
+    visibleOwn.filter((item) => item.role === "user").map((item) => item.id),
+  );
+  const turnReceipts =
+    perspective.kind === "god" && threadLearning?.receipts?.length
+      ? threadLearning.receipts.filter(
+          (r) =>
+            (r.source_message_id && turnUserIDs.has(r.source_message_id)) ||
+            (!r.source_message_id && latest),
+        )
+      : [];
+  const lastFinalID = finalMessages.at(-1)?.id;
   const card = (message: Message, final = false) => {
     const failure = retryFor(message);
     const author = runsByID.get(message.run_id)?.agents?.find(
@@ -793,11 +814,23 @@ export function RunSegment({
       }
       return final && src.run_id === displayRun.id;
     });
+    const msgReceipts =
+      final && message.id === lastFinalID && turnReceipts.length > 0
+        ? turnReceipts
+        : undefined;
+    const msgCitations =
+      perspective.kind === "god" && threadLearning?.citations?.length
+        ? threadLearning.citations.filter((c) => c.message_id === message.id)
+        : undefined;
     return (
       <MessageCard
         key={message.id}
         message={displayMessage}
-        memoryActions={perspective.kind === "god"}
+        workspaceID={workspaceID}
+        learningReceipts={msgReceipts}
+        learningCitations={msgCitations}
+        onOpenThread={onOpenThread}
+        onLearningChanged={onLearningChanged}
         avatar={author?.avatar}
         executor={author?.executor}
         role={step?.role}
@@ -846,7 +879,15 @@ export function RunSegment({
           <MessageCard
             key={message.id}
             message={message}
-            memoryActions={perspective.kind === "god"}
+            workspaceID={workspaceID}
+            learningReceipts={
+              finalMessages.length === 0 && perspective.kind === "god" && threadLearning?.receipts?.length
+                ? threadLearning.receipts.filter(
+                    (r) => r.source_message_id === message.id,
+                  )
+                : undefined
+            }
+            onLearningChanged={onLearningChanged}
             members={mentionMembers}
           />
         ))}

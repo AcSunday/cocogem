@@ -285,7 +285,7 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
   await skillsDialog.getByLabel("外观模式", { exact: true }).click();
   await page.getByRole("option", { name: "浅色", exact: true }).click();
   await skillsDialog.getByRole("tab", { name: "技能", exact: true }).click();
-  await expect(skillsDialog.getByText("共享协作技能")).toBeVisible();
+  await expect(skillsDialog.getByRole("heading", { name: "技能" })).toBeVisible();
 
   for (const viewport of [
     { width: 1280, height: 800 },

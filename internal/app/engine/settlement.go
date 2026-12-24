@@ -11,6 +11,7 @@ import (
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domlearn "github.com/AcSunday/cocogem/internal/domain/learning"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
@@ -192,6 +193,20 @@ func (e *Engine) finish(parent context.Context, run domexec.Run, status string, 
 	if err == nil {
 		e.perms().Notify()
 		slog.Info("run settled", "run_id", run.ID, "status", status)
+		if status == "succeeded" && e.Learning != nil && run.Input.Audience != "private" && run.Input.Audience != "blind" {
+			var userMsgID string
+			_ = e.Store.Read(context.WithoutCancel(ctx), func(tx *store.Tx) error {
+				if id, idErr := tx.InstructionID(run.ID); idErr == nil {
+					userMsgID = id
+				}
+				return nil
+			})
+			if queued, intent, cErr := e.Learning.CaptureChatMessage(context.WithoutCancel(ctx), run.WorkspaceID, run.ThreadID, userMsgID, run.ID, run.Input.Message); cErr == nil && queued && intent == domlearn.IntentExplicitHabit {
+				_ = e.Store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
+					return tx.AppendEvent(run.ID, "", "", "learning_updated", map[string]any{"thread_id": run.ThreadID, "state": "queued"})
+				})
+			}
+		}
 		if run.TaskID != "" {
 			svc := e.tasks()
 			if _, wakeErr := svc.WakeTask(ctx, "delegation", run.TaskID, "run:"+run.ID+":"+status); wakeErr != nil {
