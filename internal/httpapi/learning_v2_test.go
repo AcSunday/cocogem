@@ -156,17 +156,26 @@ func TestLearningV2AndGlobalSkillsEndpoints(t *testing.T) {
 		t.Fatalf("restore status=%d %s", resResp.Code, resResp.Body.String())
 	}
 
-	// Learning settings & fail-open embedding test.
-	intensity := "light"
-	setResp := authCall(srv, http.MethodPatch, "/api/v1/learning/settings", dto.LearningSettingsPatch{Intensity: &intensity}, cookie, session.CSRFToken)
+	// Learning settings (default unlimited, explicit daily limit, clear back to 0) & fail-open embedding test.
+	limit := 2_000_000
+	setResp := authCall(srv, http.MethodPatch, "/api/v1/learning/settings", dto.LearningSettingsPatch{DailyTokenLimit: &limit}, cookie, session.CSRFToken)
 	if setResp.Code != 200 {
 		t.Fatalf("patch settings status=%d %s", setResp.Code, setResp.Body.String())
 	}
 	validateResponse(t, "/api/v1/learning/settings", "patch", 200, setResp.Body.Bytes())
 	var settings dto.LearningSettings
 	_ = json.Unmarshal(setResp.Body.Bytes(), &settings)
-	if settings.Intensity != domlearn.IntensityLight {
-		t.Fatalf("expected light intensity, got %s", settings.Intensity)
+	if settings.DailyTokenLimit != 2_000_000 {
+		t.Fatalf("expected daily_token_limit=2000000, got %d", settings.DailyTokenLimit)
+	}
+	zero := 0
+	clearResp := authCall(srv, http.MethodPatch, "/api/v1/learning/settings", dto.LearningSettingsPatch{DailyTokenLimit: &zero}, cookie, session.CSRFToken)
+	if clearResp.Code != 200 {
+		t.Fatalf("clear daily limit status=%d %s", clearResp.Code, clearResp.Body.String())
+	}
+	_ = json.Unmarshal(clearResp.Body.Bytes(), &settings)
+	if settings.DailyTokenLimit != 0 {
+		t.Fatalf("expected daily_token_limit=0 (unlimited), got %d", settings.DailyTokenLimit)
 	}
 
 	embResp := authCall(srv, http.MethodPost, "/api/v1/learning/embedding/test", dto.EmbeddingTestInput{

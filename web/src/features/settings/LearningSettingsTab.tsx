@@ -18,37 +18,25 @@ import styles from "../../styles/learning.module.css";
 
 const cx = scoped(base, controls, settingsStyles, styles);
 
-type Intensity = "light" | "standard" | "active";
+const DEFAULT_CUSTOM_LIMIT = 2_000_000;
 
-const INTENSITY_OPTIONS: {
-  value: Intensity;
-  zhLabel: string;
-  enLabel: string;
-  zhDesc: string;
-  enDesc: string;
-}[] = [
-  {
-    value: "light",
-    zhLabel: "省",
-    enLabel: "Light",
-    zhDesc: "低消耗，只沉淀最明确的习惯",
-    enDesc: "Minimal usage, saves only clear habits",
-  },
-  {
-    value: "standard",
-    zhLabel: "标准",
-    enLabel: "Standard",
-    zhDesc: "平衡质量与消耗，日常推荐",
-    enDesc: "Balanced learning for everyday use",
-  },
-  {
-    value: "active",
-    zhLabel: "积极",
-    enLabel: "Active",
-    zhDesc: "更勤快地归纳偏好与经验",
-    enDesc: "Learns preferences more eagerly",
-  },
-];
+function formatTokenCount(tokens: number): string {
+  if (!Number.isFinite(tokens) || tokens <= 0) return "";
+  if (tokens >= 100_000_000) {
+    return t(
+      `${(tokens / 100_000_000).toFixed(tokens % 100_000_000 === 0 ? 0 : 1)} 亿 Tokens`,
+      `${(tokens / 100_000_000).toFixed(1)}00M Tokens`,
+    );
+  }
+  if (tokens >= 10_000) {
+    const wan = tokens / 10_000;
+    return t(
+      `${Number.isInteger(wan) ? wan : wan.toFixed(1)} 万 Tokens`,
+      `${(tokens / 1_000).toLocaleString()}k Tokens`,
+    );
+  }
+  return `${tokens.toLocaleString()} Tokens`;
+}
 
 export function LearningSettingsTab({
   agents = [],
@@ -57,9 +45,9 @@ export function LearningSettingsTab({
 }) {
   useLanguage();
   const [loaded, setLoaded] = useState<LearningSettings>();
-  const [intensity, setIntensity] = useState<Intensity>("standard");
+  const [limitEnabled, setLimitEnabled] = useState(false);
+  const [dailyLimit, setDailyLimit] = useState(String(DEFAULT_CUSTOM_LIMIT));
   const [learnerAgentID, setLearnerAgentID] = useState("");
-  const [customLimit, setCustomLimit] = useState("");
   const [embEnabled, setEmbEnabled] = useState(false);
   const [embEndpoint, setEmbEndpoint] = useState("");
   const [embModel, setEmbModel] = useState("");
@@ -79,17 +67,15 @@ export function LearningSettingsTab({
       .then((res) => {
         if (!live) return;
         setLoaded(res);
-        setIntensity(
-          res.intensity === "light" || res.intensity === "active"
-            ? res.intensity
-            : "standard",
-        );
+        const cap = res.daily_token_limit ?? 0;
+        if (cap > 0) {
+          setLimitEnabled(true);
+          setDailyLimit(String(cap));
+        } else {
+          setLimitEnabled(false);
+          setDailyLimit(String(DEFAULT_CUSTOM_LIMIT));
+        }
         setLearnerAgentID(res.learner_agent_id ?? "");
-        setCustomLimit(
-          res.custom_daily_token_limit && res.custom_daily_token_limit > 0
-            ? String(res.custom_daily_token_limit)
-            : "",
-        );
         setEmbEnabled(!!res.embedding?.enabled);
         setEmbEndpoint(res.embedding?.endpoint ?? "");
         setEmbModel(res.embedding?.model ?? "");
@@ -106,22 +92,31 @@ export function LearningSettingsTab({
   }, []);
 
   const enabledAgents = agents.filter((a) => !a.disabled);
+  const parsedPreview = Number.parseInt(dailyLimit.trim(), 10);
 
   const save = (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;
-    const parsedLimit = customLimit.trim() ? Number.parseInt(customLimit.trim(), 10) : 0;
-    if (Number.isNaN(parsedLimit) || parsedLimit < 0) {
-      setError(t("自定义每日上限必须是非负整数。", "Custom daily limit must be a non-negative integer."));
-      return;
+    let nextLimit = 0;
+    if (limitEnabled) {
+      const parsed = Number.parseInt(dailyLimit.trim(), 10);
+      if (Number.isNaN(parsed) || parsed <= 0 || parsed > 1_000_000_000) {
+        setError(
+          t(
+            "每日 Token 上限必须是 1 到 1,000,000,000 之间的整数。",
+            "Daily token limit must be an integer between 1 and 1,000,000,000.",
+          ),
+        );
+        return;
+      }
+      nextLimit = parsed;
     }
     setSaving(true);
     setError("");
     setStatusMsg("");
     void updateLearningSettings({
-      intensity,
+      daily_token_limit: nextLimit,
       learner_agent_id: learnerAgentID,
-      custom_daily_token_limit: parsedLimit,
       embedding: {
         enabled: embEnabled,
         endpoint: embEndpoint.trim(),
@@ -192,28 +187,83 @@ export function LearningSettingsTab({
         </p>
 
         <div className={cx("field")}>
-          <label>{t("学习力度", "Learning intensity")}</label>
-          <div className={cx("intensityGrid")} role="radiogroup" aria-label={t("学习力度", "Learning intensity")}>
-            {INTENSITY_OPTIONS.map((opt) => {
-              const active = intensity === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  className={cx("intensityCard", active && "intensityCardActive")}
-                  onClick={() => {
-                    setIntensity(opt.value);
-                    setStatusMsg("");
-                  }}
-                >
-                  <strong>{t(opt.zhLabel, opt.enLabel)}</strong>
-                  <span>{t(opt.zhDesc, opt.enDesc)}</span>
-                </button>
-              );
-            })}
+          <label>{t("每日 Token 上限", "Daily token limit")}</label>
+          <div
+            className={cx("intensityGrid")}
+            role="radiogroup"
+            aria-label={t("每日 Token 上限", "Daily token limit")}
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!limitEnabled}
+              className={cx("intensityCard", !limitEnabled && "intensityCardActive")}
+              onClick={() => {
+                setLimitEnabled(false);
+                setError("");
+                setStatusMsg("");
+              }}
+            >
+              <strong>{t("不限制（默认）", "Unlimited (default)")}</strong>
+              <span>
+                {t(
+                  "不设每日硬上限，仅在空闲时后台学习，额度紧张时自动暂停。",
+                  "No daily hard cap; learns when idle and pauses automatically on quota pressure.",
+                )}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={limitEnabled}
+              className={cx("intensityCard", limitEnabled && "intensityCardActive")}
+              onClick={() => {
+                setLimitEnabled(true);
+                setError("");
+                setStatusMsg("");
+              }}
+            >
+              <strong>{t("限制每日上限", "Set daily cap")}</strong>
+              <span>
+                {t(
+                  "按当日学习消耗的输入 + 输出 Token 设硬上限，满额后当日暂停、次日自动恢复。",
+                  "Caps daily input + output learning tokens; pauses until the next day when reached.",
+                )}
+              </span>
+            </button>
           </div>
+
+          {limitEnabled && (
+            <div className={cx("field")}>
+              <label htmlFor="learning-daily-limit">
+                {t("每日上限（Tokens）", "Daily cap (Tokens)")}
+              </label>
+              <input
+                id="learning-daily-limit"
+                type="number"
+                min={1}
+                max={1_000_000_000}
+                step={1}
+                value={dailyLimit}
+                onChange={(e) => {
+                  setDailyLimit(e.currentTarget.value);
+                  setError("");
+                  setStatusMsg("");
+                }}
+              />
+              <p className={cx("muted")}>
+                {parsedPreview > 0
+                  ? t(
+                      `当前设为约 ${formatTokenCount(parsedPreview)}；仅统计后台学习的输入 + 输出 Token。`,
+                      `About ${formatTokenCount(parsedPreview)}; counts background learning input + output tokens only.`,
+                    )
+                  : t(
+                      "仅统计后台学习的输入 + 输出 Token。",
+                      "Counts background learning input + output tokens only.",
+                    )}
+              </p>
+            </div>
+          )}
         </div>
 
         <div className={cx("field")}>
@@ -228,7 +278,9 @@ export function LearningSettingsTab({
               setStatusMsg("");
             }}
           >
-            <option value="">{t("自动选择（优先轻量成员）", "Auto-select (prefer lighter member)")}</option>
+            <option value="">
+              {t("自动选择（优先轻量成员）", "Auto-select (prefer lighter member)")}
+            </option>
             {enabledAgents.map((agent) => (
               <option key={agent.id} value={agent.id}>
                 {agent.display_name} (@{agent.handle})
@@ -239,27 +291,17 @@ export function LearningSettingsTab({
 
         <details className={cx("advancedBlock")}>
           <summary>
-            {t("高级（预算上限与外部语义检索）", "Advanced (budget override & external embeddings)")}
+            {t(
+              "高级（外部语义检索与索引维护）",
+              "Advanced (external embeddings & index maintenance)",
+            )}
           </summary>
           <div className={cx("advancedBody")}>
-            <div className={cx("field")}>
-              <label htmlFor="learning-custom-limit">
-                {t("自定义每日 Token 上限（留空或填 0 跟随力度预设）", "Custom daily token limit (0 or blank uses preset)")}
-              </label>
-              <input
-                id="learning-custom-limit"
-                type="number"
-                min={0}
-                step={10000}
-                value={customLimit}
-                placeholder="0"
-                onChange={(e) => setCustomLimit(e.currentTarget.value)}
-              />
-            </div>
-
             <div className={cx("settings-toggle-row")}>
               <div className={cx("settings-toggle-copy")}>
-                <strong>{t("外部语义检索（Embedding）", "External semantic embeddings")}</strong>
+                <strong>
+                  {t("外部语义检索（Embedding）", "External semantic embeddings")}
+                </strong>
                 <p className={cx("muted")}>
                   {t(
                     "兼容 Ollama / OpenAI 的 /v1/embeddings。未开启或连接失败时自动降级为本地关键词检索。",
@@ -275,7 +317,9 @@ export function LearningSettingsTab({
             </div>
 
             <div className={cx("field")}>
-              <label htmlFor="learning-emb-endpoint">{t("接口地址", "Endpoint URL")}</label>
+              <label htmlFor="learning-emb-endpoint">
+                {t("接口地址", "Endpoint URL")}
+              </label>
               <input
                 id="learning-emb-endpoint"
                 type="url"
@@ -286,7 +330,9 @@ export function LearningSettingsTab({
             </div>
 
             <div className={cx("field")}>
-              <label htmlFor="learning-emb-model">{t("模型名", "Model name")}</label>
+              <label htmlFor="learning-emb-model">
+                {t("模型名", "Model name")}
+              </label>
               <input
                 id="learning-emb-model"
                 type="text"
@@ -350,12 +396,16 @@ export function LearningSettingsTab({
                   setRebuilding(true);
                   setStatusMsg("");
                   void rebuildLearningIndex()
-                    .then(() => setStatusMsg(t("已重建本地索引。", "Local index rebuilt.")))
+                    .then(() =>
+                      setStatusMsg(t("已重建本地索引。", "Local index rebuilt.")),
+                    )
                     .catch((failure) => setError(errorText(failure)))
                     .finally(() => setRebuilding(false));
                 }}
               >
-                {rebuilding ? t("重建中…", "Rebuilding…") : t("重建本地索引", "Rebuild local index")}
+                {rebuilding
+                  ? t("重建中…", "Rebuilding…")
+                  : t("重建本地索引", "Rebuild local index")}
               </button>
             </div>
             {testResult && <p role="status">{testResult}</p>}

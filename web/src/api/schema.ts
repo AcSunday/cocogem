@@ -2461,15 +2461,13 @@ export interface components {
       parse_errors: components["schemas"]["LearningFileDiagnostic"][];
     };
     LearningSettings: {
-      custom_daily_token_limit?: number;
+      daily_token_limit: number;
       embedding: components["schemas"]["EmbeddingConfig"];
-      intensity: string;
       learner_agent_id?: string;
     };
     LearningSettingsPatch: {
-      custom_daily_token_limit?: number | null;
+      daily_token_limit?: number | null;
       embedding?: components["schemas"]["EmbeddingConfigPatch"] | null;
-      intensity?: string | null;
       learner_agent_id?: string | null;
     };
     LearningStatus: {

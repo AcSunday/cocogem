@@ -84,13 +84,24 @@ test("washed Skills and Learning settings, folded Advanced controls, and workspa
   await expect(page.getByText("e2e-custom-skill")).toBeVisible();
   await expectNoOverflow(page);
 
-  // Switch to Settings -> 学习: washed default layer + fail-open embedding probe.
+  // Switch to Settings -> 学习: default unlimited budget + explicit cap switch + fail-open embedding probe.
   await page.getByRole("tab", { name: "学习" }).click();
-  await expect(page.getByRole("radiogroup", { name: "学习力度" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "每日 Token 上限" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: /不限制（默认）/ })).toBeChecked();
   await expect(page.getByLabel("负责学习的成员")).toBeVisible();
   await expectNoOverflow(page);
 
-  await page.getByText(/高级（预算上限与外部语义检索）/).click();
+  await page.getByRole("radio", { name: /限制每日上限/ }).click();
+  await page.getByLabel("每日上限（Tokens）").fill("3000000");
+  await page.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByText("学习设置已保存。")).toBeVisible();
+  await expectNoOverflow(page);
+
+  await page.getByRole("radio", { name: /不限制（默认）/ }).click();
+  await page.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByText("学习设置已保存。")).toBeVisible();
+
+  await page.getByText(/高级（外部语义检索与索引维护）/).click();
   await page.getByLabel("接口地址").fill("http://127.0.0.1:1/v1/embeddings");
   await page.getByLabel("模型名").fill("bge-m3");
   await page.getByRole("button", { name: "测试连接" }).click();

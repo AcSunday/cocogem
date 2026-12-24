@@ -307,24 +307,32 @@ func TestSixBoundariesMigrationIsolationDecayQuotaBudgetAndRebuild(t *testing.T)
 		t.Fatalf("unpinned 60d unused habit must decay to pull_only (never deleted), got %s", n.Status)
 	}
 
-	// Pure token budget exhaustion pauses learning.
+	// Default budget is unlimited (0): existing usage never triggers budget pause.
+	_ = svc.DB().AddDailyUsage(t.Context(), svc.todayKey(), 1_000_000, 0)
+	if st, _ := svc.Status(t.Context()); st.BudgetPaused {
+		t.Fatalf("default unlimited budget must not pause, got %+v", st)
+	}
+
+	// Explicit daily token limit pauses learning once exhausted.
 	customLimit := 100
-	_, err = svc.UpdateSettings(t.Context(), SettingsPatch{CustomDailyTokenLimit: &customLimit})
+	_, err = svc.UpdateSettings(t.Context(), SettingsPatch{DailyTokenLimit: &customLimit})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = svc.DB().AddDailyUsage(t.Context(), svc.todayKey(), 100, 0)
 	_, _, _ = svc.CaptureChatMessage(t.Context(), "ws-a", "th-1", "m-bud", "r-bud", "以后测试预算暂停")
 	if processed, _ := svc.ProcessNext(t.Context()); processed {
-		t.Fatal("learning must pause when daily pure token budget is exhausted")
+		t.Fatal("learning must pause when explicit daily token limit is exhausted")
 	}
-	if st, _ := svc.Status(t.Context()); !st.BudgetPaused {
+	if st, _ := svc.Status(t.Context()); !st.BudgetPaused || st.DailyTokenLimit != 100 {
 		t.Fatalf("expected budget_paused status, got %+v", st)
 	}
 
-	// QuotaWaits pauses learning.
-	unlimited := 100_000
-	_, _ = svc.UpdateSettings(t.Context(), SettingsPatch{CustomDailyTokenLimit: &unlimited})
+	// Setting daily_token_limit back to 0 clears the cap and resumes.
+	unlimited := 0
+	_, _ = svc.UpdateSettings(t.Context(), SettingsPatch{DailyTokenLimit: &unlimited})
+	if st, _ := svc.Status(t.Context()); st.BudgetPaused {
+		t.Fatalf("clearing daily token limit should unpause budget, got %+v", st)
+	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
 		rw := domtask.ResourceWait{AgentID: "ag-1", Provider: "claude", Reason: "quota_exhausted", ObservedAt: domid.Now()}
 		th := domconv.Thread{ID: "th-q", WorkspaceID: "ws-a", Title: "quota", CoordinatorID: "ag-1", AgentIDs: []string{"ag-1"}, Revision: 1, UpdatedAt: domid.Now()}

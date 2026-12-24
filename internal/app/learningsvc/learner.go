@@ -15,7 +15,10 @@ import (
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
-const learnerTimeout = 60 * time.Second
+const (
+	learnerTimeout         = 60 * time.Second
+	learnerMaxOutputTokens = 2048
+)
 
 // AnalysisItem is one structured learning outcome proposed by the model.
 // Returning zero items is completely valid (a quiet day).
@@ -90,7 +93,7 @@ func (s *Service) pickLearnerAgent(ctx context.Context, settings domlearn.Learni
 	return enabled[0], true
 }
 
-func (s *Service) invokeLearner(ctx context.Context, agent domws.Agent, evidence string, maxTokens int) (AnalysisOutput, int64, int64, error) {
+func (s *Service) invokeLearner(ctx context.Context, agent domws.Agent, evidence string) (AnalysisOutput, int64, int64, error) {
 	if s.model == nil {
 		return AnalysisOutput{}, 0, 0, errors.New("no learning model configured")
 	}
@@ -112,7 +115,7 @@ func (s *Service) invokeLearner(ctx context.Context, agent domws.Agent, evidence
 				},
 			},
 		},
-		MaxTokens:        min(maxTokens, 2048),
+		MaxTokens:        learnerMaxOutputTokens,
 		ReadOnly:         true,
 		SessionKey:       "",
 		NativeTools:      nil,

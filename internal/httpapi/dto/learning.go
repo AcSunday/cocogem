@@ -72,10 +72,9 @@ type EmbeddingConfigPatch struct {
 
 // LearningSettingsPatch updates device-wide learning preferences.
 type LearningSettingsPatch struct {
-	Intensity             *string               `json:"intensity,omitempty"`
-	LearnerAgentID        *string               `json:"learner_agent_id,omitempty"`
-	CustomDailyTokenLimit *int                  `json:"custom_daily_token_limit,omitempty"`
-	Embedding             *EmbeddingConfigPatch `json:"embedding,omitempty"`
+	LearnerAgentID  *string               `json:"learner_agent_id,omitempty"`
+	DailyTokenLimit *int                  `json:"daily_token_limit,omitempty"`
+	Embedding       *EmbeddingConfigPatch `json:"embedding,omitempty"`
 }
 
 // EmbeddingTestInput probes an external HTTP /v1/embeddings endpoint.

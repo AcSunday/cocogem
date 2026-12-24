@@ -4043,21 +4043,18 @@
       "LearningSettings": {
         "additionalProperties": false,
         "properties": {
-          "custom_daily_token_limit": {
+          "daily_token_limit": {
             "type": "integer"
           },
           "embedding": {
             "$ref": "#/components/schemas/EmbeddingConfig"
-          },
-          "intensity": {
-            "type": "string"
           },
           "learner_agent_id": {
             "type": "string"
           }
         },
         "required": [
-          "intensity",
+          "daily_token_limit",
           "embedding"
         ],
         "type": "object"
@@ -4065,7 +4062,7 @@
       "LearningSettingsPatch": {
         "additionalProperties": false,
         "properties": {
-          "custom_daily_token_limit": {
+          "daily_token_limit": {
             "anyOf": [
               {
                 "type": "integer"
@@ -4079,16 +4076,6 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/EmbeddingConfigPatch"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "intensity": {
-            "anyOf": [
-              {
-                "type": "string"
               },
               {
                 "type": "null"

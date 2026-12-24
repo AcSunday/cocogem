@@ -47,10 +47,9 @@ type UpdateEntryPatch struct {
 
 // SettingsPatch updates device-wide learning settings.
 type SettingsPatch struct {
-	Intensity             *domlearn.Intensity   `json:"intensity,omitempty"`
-	LearnerAgentID        *string               `json:"learner_agent_id,omitempty"`
-	CustomDailyTokenLimit *int                  `json:"custom_daily_token_limit,omitempty"`
-	Embedding             *EmbeddingConfigPatch `json:"embedding,omitempty"`
+	LearnerAgentID  *string               `json:"learner_agent_id,omitempty"`
+	DailyTokenLimit *int                  `json:"daily_token_limit,omitempty"`
+	Embedding       *EmbeddingConfigPatch `json:"embedding,omitempty"`
 }
 
 // EmbeddingConfigPatch allows omitting APIKey to preserve the stored secret.
@@ -73,7 +72,7 @@ func (s *Service) Status(ctx context.Context) (domlearn.LearningStatus, error) {
 	}
 	learner, hasLearner := s.pickLearnerAgent(ctx, settings)
 	quotaPaused := hasLearner && s.isQuotaPaused(ctx, learner)
-	budgetPaused := usage.InputTokens+usage.OutputTokens >= int64(settings.EffectiveDailyLimit())
+	budgetPaused := settings.HasDailyLimit() && usage.InputTokens+usage.OutputTokens >= int64(settings.DailyTokenLimit)
 
 	state := "idle"
 	label := "空闲"
@@ -110,7 +109,7 @@ func (s *Service) Status(ctx context.Context) (domlearn.LearningStatus, error) {
 		EmbeddingActive:  settings.Embedding.Enabled && strings.TrimSpace(settings.Embedding.Endpoint) != "",
 		PendingJobs:      pending,
 		TodayTokensUsed:  usage.InputTokens + usage.OutputTokens,
-		DailyTokenLimit:  settings.EffectiveDailyLimit(),
+		DailyTokenLimit:  settings.DailyTokenLimit,
 		SkillHabitCounts: skillCounts,
 		ParseErrors:      parseErrors,
 	}, nil
@@ -386,20 +385,14 @@ func (s *Service) UpdateSettings(ctx context.Context, patch SettingsPatch) (doml
 	if err != nil {
 		return cur, err
 	}
-	if patch.Intensity != nil {
-		if !domlearn.ValidIntensity(*patch.Intensity) {
-			return cur, errors.New("学习力度必须是 light、standard 或 active")
-		}
-		cur.Intensity = *patch.Intensity
-	}
 	if patch.LearnerAgentID != nil {
 		cur.LearnerAgentID = strings.TrimSpace(*patch.LearnerAgentID)
 	}
-	if patch.CustomDailyTokenLimit != nil {
-		if *patch.CustomDailyTokenLimit < 0 || *patch.CustomDailyTokenLimit > 50_000_000 {
-			return cur, errors.New("自定义每日 Token 上限无效")
+	if patch.DailyTokenLimit != nil {
+		if *patch.DailyTokenLimit < 0 || *patch.DailyTokenLimit > 1_000_000_000 {
+			return cur, errors.New("每日 Token 上限无效")
 		}
-		cur.CustomDailyTokenLimit = *patch.CustomDailyTokenLimit
+		cur.DailyTokenLimit = *patch.DailyTokenLimit
 	}
 	if patch.Embedding != nil {
 		ep := patch.Embedding

@@ -11,13 +11,33 @@ afterEach(() => {
   setLanguage("zh-CN");
 });
 
-it("exposes only intensity and member controls by default, folding budget and embedding into Advanced", async () => {
+it("defaults to unlimited daily budget, exposes explicit cap switch inline, and keeps embeddings in Advanced", async () => {
+  const patches: unknown[] = [];
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url.endsWith("/api/v1/learning/settings") && (!init?.method || init.method === "GET")) {
+    if (
+      url.endsWith("/api/v1/learning/settings") &&
+      (!init?.method || init.method === "GET")
+    ) {
       return Response.json({
-        intensity: "standard",
         learner_agent_id: "",
-        custom_daily_token_limit: 0,
+        daily_token_limit: 0,
+        embedding: {
+          enabled: false,
+          endpoint: "",
+          model: "",
+          has_api_key: false,
+        },
+      });
+    }
+    if (
+      url.endsWith("/api/v1/learning/settings") &&
+      init?.method === "PATCH"
+    ) {
+      const body = JSON.parse(String(init.body));
+      patches.push(body);
+      return Response.json({
+        learner_agent_id: body.learner_agent_id ?? "",
+        daily_token_limit: body.daily_token_limit ?? 0,
         embedding: {
           enabled: false,
           endpoint: "",
@@ -57,12 +77,37 @@ it("exposes only intensity and member controls by default, folding budget and em
     />,
   );
 
-  expect(await screen.findByRole("radiogroup", { name: "学习力度" })).toBeVisible();
+  expect(
+    await screen.findByRole("radiogroup", { name: "每日 Token 上限" }),
+  ).toBeVisible();
+  expect(screen.getByRole("radio", { name: /不限制（默认）/ })).toBeChecked();
+  expect(screen.queryByLabelText("每日上限（Tokens）")).not.toBeInTheDocument();
   expect(screen.getByLabelText("负责学习的成员")).toBeVisible();
 
-  const summary = screen.getByText(/高级（预算上限与外部语义检索）/);
+  // Switching to explicit cap reveals the inline number input and saves it.
+  await user.click(screen.getByRole("radio", { name: /限制每日上限/ }));
+  const input = screen.getByLabelText("每日上限（Tokens）");
+  expect(input).toHaveValue(2_000_000);
+  await user.clear(input);
+  await user.type(input, "3500000");
+  await user.click(screen.getByRole("button", { name: "保存" }));
+  await waitFor(() =>
+    expect(patches[0]).toMatchObject({ daily_token_limit: 3_500_000 }),
+  );
+
+  // Switching back to Unlimited clears daily_token_limit to 0.
+  await user.click(screen.getByRole("radio", { name: /不限制（默认）/ }));
+  await user.click(screen.getByRole("button", { name: "保存" }));
+  await waitFor(() =>
+    expect(patches[1]).toMatchObject({ daily_token_limit: 0 }),
+  );
+
+  const summary = screen.getByText(/高级（外部语义检索与索引维护）/);
   await user.click(summary);
-  await user.type(screen.getByLabelText("接口地址"), "http://127.0.0.1:1/v1/embeddings");
+  await user.type(
+    screen.getByLabelText("接口地址"),
+    "http://127.0.0.1:1/v1/embeddings",
+  );
   await user.type(screen.getByLabelText("模型名"), "bge-m3");
   await user.click(screen.getByRole("button", { name: "测试连接" }));
 

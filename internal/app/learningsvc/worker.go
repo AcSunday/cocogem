@@ -73,7 +73,7 @@ func (s *Service) ProcessNext(ctx context.Context) (bool, error) {
 		_ = s.db.FinishJob(ctx, job.ID, "failed", 0, err.Error())
 		return true, err
 	}
-	out, inTok, outTok, err := s.invokeLearner(ctx, learner, evidence, settings.EffectivePerRunLimit())
+	out, inTok, outTok, err := s.invokeLearner(ctx, learner, evidence)
 	totalTok := int(inTok + outTok)
 	if inTok > 0 || outTok > 0 {
 		_ = s.db.AddDailyUsage(ctx, s.todayKey(), inTok, outTok)
@@ -187,11 +187,14 @@ func (s *Service) isQuotaPaused(ctx context.Context, learner domws.Agent) bool {
 }
 
 func (s *Service) isBudgetPaused(ctx context.Context, settings domlearn.LearningSettings) bool {
+	if !settings.HasDailyLimit() {
+		return false
+	}
 	usage, err := s.db.DailyUsage(ctx, s.todayKey())
 	if err != nil {
 		return false
 	}
-	return usage.InputTokens+usage.OutputTokens >= int64(settings.EffectiveDailyLimit())
+	return usage.InputTokens+usage.OutputTokens >= int64(settings.DailyTokenLimit)
 }
 
 func (s *Service) isIdle(ctx context.Context) bool {

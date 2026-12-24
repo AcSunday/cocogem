@@ -74,12 +74,13 @@ func TestNormalizeDormantKeyAndCJK(t *testing.T) {
 	}
 }
 
-func TestIntensityBudgets(t *testing.T) {
-	if IntensityLight.DailyTokenLimit() != 100_000 || IntensityStandard.DailyTokenLimit() != 300_000 || IntensityActive.DailyTokenLimit() != 800_000 {
-		t.Fatal("unexpected preset daily token limits")
+func TestDefaultUnlimitedAndCustomDailyLimit(t *testing.T) {
+	def := DefaultSettings()
+	if def.DailyTokenLimit != 0 || def.HasDailyLimit() {
+		t.Fatalf("expected default unlimited budget, got %+v", def)
 	}
-	s := LearningSettings{Intensity: IntensityStandard, CustomDailyTokenLimit: 50_000}
-	if s.EffectiveDailyLimit() != 50_000 || s.EffectivePerRunLimit() != 50_000 {
-		t.Fatalf("unexpected custom limits: daily=%d perRun=%d", s.EffectiveDailyLimit(), s.EffectivePerRunLimit())
+	capped := LearningSettings{DailyTokenLimit: 2_000_000}
+	if !capped.HasDailyLimit() || capped.DailyTokenLimit != 2_000_000 {
+		t.Fatalf("expected explicit daily limit, got %+v", capped)
 	}
 }

@@ -12,13 +12,13 @@ import (
 const settingsFilename = "learning-settings.json"
 
 type persistedSettings struct {
-	Intensity             domlearn.Intensity `json:"intensity"`
-	LearnerAgentID        string             `json:"learner_agent_id,omitempty"`
-	CustomDailyTokenLimit int                `json:"custom_daily_token_limit,omitempty"`
-	EmbeddingEnabled      bool               `json:"embedding_enabled,omitempty"`
-	EmbeddingEndpoint     string             `json:"embedding_endpoint,omitempty"`
-	EmbeddingModel        string             `json:"embedding_model,omitempty"`
-	EmbeddingAPIKey       string             `json:"embedding_api_key,omitempty"`
+	LearnerAgentID        string `json:"learner_agent_id,omitempty"`
+	DailyTokenLimit       int    `json:"daily_token_limit"`
+	CustomDailyTokenLimit int    `json:"custom_daily_token_limit,omitempty"` // legacy read compatibility
+	EmbeddingEnabled      bool   `json:"embedding_enabled,omitempty"`
+	EmbeddingEndpoint     string `json:"embedding_endpoint,omitempty"`
+	EmbeddingModel        string `json:"embedding_model,omitempty"`
+	EmbeddingAPIKey       string `json:"embedding_api_key,omitempty"`
 }
 
 // LoadSettings reads device-wide learning preferences outside learning.sqlite
@@ -37,14 +37,13 @@ func (s *Store) LoadSettings() (domlearn.LearningSettings, error) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return domlearn.DefaultSettings(), nil
 	}
-	intensity := p.Intensity
-	if !domlearn.ValidIntensity(intensity) {
-		intensity = domlearn.IntensityStandard
+	limit := p.DailyTokenLimit
+	if limit <= 0 && p.CustomDailyTokenLimit > 0 {
+		limit = p.CustomDailyTokenLimit
 	}
 	return domlearn.LearningSettings{
-		Intensity:             intensity,
-		LearnerAgentID:        p.LearnerAgentID,
-		CustomDailyTokenLimit: max(0, p.CustomDailyTokenLimit),
+		LearnerAgentID:  p.LearnerAgentID,
+		DailyTokenLimit: max(0, limit),
 		Embedding: domlearn.EmbeddingConfig{
 			Enabled:   p.EmbeddingEnabled,
 			Endpoint:  p.EmbeddingEndpoint,
@@ -59,17 +58,13 @@ func (s *Store) LoadSettings() (domlearn.LearningSettings, error) {
 func (s *Store) SaveSettings(settings domlearn.LearningSettings) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !domlearn.ValidIntensity(settings.Intensity) {
-		settings.Intensity = domlearn.IntensityStandard
-	}
 	p := persistedSettings{
-		Intensity:             settings.Intensity,
-		LearnerAgentID:        settings.LearnerAgentID,
-		CustomDailyTokenLimit: max(0, settings.CustomDailyTokenLimit),
-		EmbeddingEnabled:      settings.Embedding.Enabled,
-		EmbeddingEndpoint:     settings.Embedding.Endpoint,
-		EmbeddingModel:        settings.Embedding.Model,
-		EmbeddingAPIKey:       settings.Embedding.APIKey,
+		LearnerAgentID:    settings.LearnerAgentID,
+		DailyTokenLimit:   max(0, settings.DailyTokenLimit),
+		EmbeddingEnabled:  settings.Embedding.Enabled,
+		EmbeddingEndpoint: settings.Embedding.Endpoint,
+		EmbeddingModel:    settings.Embedding.Model,
+		EmbeddingAPIKey:   settings.Embedding.APIKey,
 	}
 	raw, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {

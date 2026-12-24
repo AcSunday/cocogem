@@ -61,44 +61,6 @@ const (
 	DormantOther     DormantReason = "other"
 )
 
-// Intensity controls the pure Token daily budget for background learning.
-type Intensity string
-
-const (
-	IntensityLight    Intensity = "light"
-	IntensityStandard Intensity = "standard"
-	IntensityActive   Intensity = "active"
-)
-
-// DailyTokenLimit returns the preset daily input+output token budget.
-func (i Intensity) DailyTokenLimit() int {
-	switch i {
-	case IntensityLight:
-		return 100_000
-	case IntensityActive:
-		return 800_000
-	default:
-		return 300_000
-	}
-}
-
-// PerRunTokenLimit returns the per-analysis hard token cap for each preset.
-func (i Intensity) PerRunTokenLimit() int {
-	switch i {
-	case IntensityLight:
-		return 40_000
-	case IntensityActive:
-		return 80_000
-	default:
-		return 60_000
-	}
-}
-
-// ValidIntensity reports whether v is one of the supported presets.
-func ValidIntensity(v Intensity) bool {
-	return v == IntensityLight || v == IntensityStandard || v == IntensityActive
-}
-
 // Entry is the canonical representation of a Markdown habit or fact file.
 // PresentedCount and AppliedCount are nil when StatsKnown is false so legacy
 // or migrated records honestly report "unknown" instead of fake zeroes.
@@ -170,34 +132,24 @@ type EmbeddingConfig struct {
 }
 
 // LearningSettings persists device-wide learning preferences outside learning.sqlite.
+// DailyTokenLimit == 0 means unlimited (default); background learning still pauses
+// when active runs are in flight or QuotaWaits detects quota pressure.
 type LearningSettings struct {
-	Intensity             Intensity       `json:"intensity"`
-	LearnerAgentID        string          `json:"learner_agent_id,omitempty"`
-	CustomDailyTokenLimit int             `json:"custom_daily_token_limit,omitempty"`
-	Embedding             EmbeddingConfig `json:"embedding"`
+	LearnerAgentID  string          `json:"learner_agent_id,omitempty"`
+	DailyTokenLimit int             `json:"daily_token_limit"`
+	Embedding       EmbeddingConfig `json:"embedding"`
 }
 
-// DefaultSettings returns the out-of-the-box enabled defaults.
+// DefaultSettings returns the out-of-the-box defaults (unlimited daily token cap).
 func DefaultSettings() LearningSettings {
 	return LearningSettings{
-		Intensity: IntensityStandard,
+		DailyTokenLimit: 0,
 	}
 }
 
-// EffectiveDailyLimit resolves the active daily input+output token cap.
-func (s LearningSettings) EffectiveDailyLimit() int {
-	if s.CustomDailyTokenLimit > 0 {
-		return s.CustomDailyTokenLimit
-	}
-	return s.Intensity.DailyTokenLimit()
-}
-
-// EffectivePerRunLimit resolves the active per-analysis token cap.
-func (s LearningSettings) EffectivePerRunLimit() int {
-	if s.CustomDailyTokenLimit > 0 && s.CustomDailyTokenLimit < s.Intensity.PerRunTokenLimit() {
-		return s.CustomDailyTokenLimit
-	}
-	return s.Intensity.PerRunTokenLimit()
+// HasDailyLimit reports whether the user configured an explicit daily token cap.
+func (s LearningSettings) HasDailyLimit() bool {
+	return s.DailyTokenLimit > 0
 }
 
 // FileDiagnostic reports one isolated malformed Markdown file.
