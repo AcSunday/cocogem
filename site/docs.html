@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <title>文档 — Cocogem</title>
+  <meta name="description" content="Cocogem 使用说明、产品参考、安全边界与贡献指南。">
+  <script src="theme-init.js"></script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="docs">
+  <!-- ============ NAVIGATION ============ -->
+  <header class="site-nav">
+    <div class="nav-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/favicon.svg" alt="Cocogem logo" width="28" height="28">
+        <span>Cocogem</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="index.html#features" data-i18n="nav.features">核心能力</a>
+        <a href="index.html#studio" data-i18n="nav.studio">猫猫研发室</a>
+        <a href="index.html#clis" data-i18n="nav.clis">CLI 接入</a>
+        <a href="index.html#quickstart" data-i18n="nav.quickstart">快速开始</a>
+        <a href="docs.html" class="active" data-i18n="nav.docs">文档</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="lang-toggle" type="button" class="icon-btn" data-i18n-aria-label="a11y.lang" aria-label="切换语言">EN</button>
+        <button id="theme-toggle" type="button" class="icon-btn" data-i18n-aria-label="a11y.theme" aria-label="切换深浅色主题">
+          <svg id="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"></path>
+          </svg>
+        </button>
+        <a class="nav-github" href="https://github.com/AcSunday/cocogem" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <button id="mobile-menu-btn" type="button" class="icon-btn mobile-menu-btn" data-i18n-aria-label="a11y.menu" aria-label="打开导航菜单" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="mobile-drawer" class="mobile-drawer">
+      <a href="index.html#features" data-i18n="nav.features">核心能力</a>
+      <a href="index.html#studio" data-i18n="nav.studio">猫猫研发室</a>
+      <a href="index.html#clis" data-i18n="nav.clis">CLI 接入</a>
+      <a href="index.html#quickstart" data-i18n="nav.quickstart">快速开始</a>
+      <a href="docs.html" class="active" data-i18n="nav.docs">文档</a>
+      <a href="https://github.com/AcSunday/cocogem" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </header>
+
+  <!-- ============ DOCS SHELL ============ -->
+  <div class="docs-shell">
+    <div class="docs-mobile-bar">
+      <button id="docs-sidebar-toggle" type="button" class="icon-btn" data-i18n-aria-label="a11y.docsMenu" aria-label="打开文档目录" aria-expanded="false">
+        <span data-i18n="docs.toggleSidebar">文档菜单</span>
+      </button>
+      <a id="docs-source-mobile" class="docs-source-link" href="https://github.com/AcSunday/cocogem/blob/main/README.zh-CN.md" target="_blank" rel="noopener" data-i18n="docs.source">在 GitHub 查看原文</a>
+    </div>
+
+    <div class="docs-layout">
+      <aside id="docs-sidebar" class="docs-sidebar" aria-label="Documentation navigation">
+        <input id="docs-filter" type="search" class="docs-search" data-i18n-placeholder="docs.search.placeholder" placeholder="筛选本页小节…" autocomplete="off">
+
+        <div class="docs-nav-group-label" data-i18n="docs.nav.docs">文档目录</div>
+        <div class="docs-nav-list">
+          <button type="button" class="docs-nav-item active" data-doc="overview" data-i18n="docs.nav.overview">项目概览</button>
+          <button type="button" class="docs-nav-item" data-doc="product" data-i18n="docs.nav.product">产品文档（中文）</button>
+          <button type="button" class="docs-nav-item" data-doc="security" data-i18n="docs.nav.security">安全边界</button>
+          <button type="button" class="docs-nav-item" data-doc="contributing" data-i18n="docs.nav.contributing">参与贡献</button>
+        </div>
+
+        <a id="docs-source-link" class="docs-source-link" href="https://github.com/AcSunday/cocogem/blob/main/README.zh-CN.md" target="_blank" rel="noopener">
+          <span data-i18n="docs.source">在 GitHub 查看原文</span> ↗
+        </a>
+      </aside>
+
+      <main class="docs-main">
+        <div id="docs-notice" class="docs-notice" data-i18n="docs.productNotice">
+          完整产品参考文档（docs/product.md）目前以简体中文维护。
+        </div>
+        <article id="docs-content" class="docs-article">
+          <p data-i18n="docs.loading">正在加载文档…</p>
+        </article>
+      </main>
+
+      <aside class="docs-toc" aria-label="Table of contents">
+        <div class="docs-toc-inner">
+          <div class="docs-toc-title" data-i18n="docs.toc">本页目录</div>
+          <nav id="docs-toc-list" class="docs-toc-list"></nav>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script type="module" src="docs.js"></script>
+</body>
+</html>

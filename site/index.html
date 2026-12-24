@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <title>Cocogem — 把问题交给一个团队</title>
+  <meta name="description" content="让 Claude Code、Codex、Antigravity、Pi 和 OpenCode 在同一个本地工作空间里讨论、研究、开发与复核。">
+  <meta property="og:title" content="Cocogem — Give your task a team">
+  <meta property="og:description" content="Let Claude Code, Codex, Antigravity, Pi, and OpenCode discuss, research, develop, and review in one local workspace.">
+  <meta property="og:type" content="website">
+  <script src="theme-init.js"></script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="home">
+  <!-- ============ NAVIGATION ============ -->
+  <header class="site-nav">
+    <div class="nav-inner">
+      <a class="brand" href="#">
+        <img src="assets/favicon.svg" alt="Cocogem logo" width="28" height="28">
+        <span>Cocogem</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#features" data-i18n="nav.features">核心能力</a>
+        <a href="#studio" data-i18n="nav.studio">猫猫研发室</a>
+        <a href="#clis" data-i18n="nav.clis">CLI 接入</a>
+        <a href="#architecture" data-i18n="nav.architecture">架构</a>
+        <a href="#quickstart" data-i18n="nav.quickstart">快速开始</a>
+        <a href="docs.html" data-i18n="nav.docs">文档</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="lang-toggle" type="button" class="icon-btn" data-i18n-aria-label="a11y.lang" aria-label="切换语言">EN</button>
+        <button id="theme-toggle" type="button" class="icon-btn" data-i18n-aria-label="a11y.theme" aria-label="切换深浅色主题">
+          <svg id="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"></path>
+          </svg>
+        </button>
+        <a class="nav-github" href="https://github.com/AcSunday/cocogem" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <button id="mobile-menu-btn" type="button" class="icon-btn mobile-menu-btn" data-i18n-aria-label="a11y.menu" aria-label="打开导航菜单" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="mobile-drawer" class="mobile-drawer">
+      <a href="#features" data-i18n="nav.features">核心能力</a>
+      <a href="#studio" data-i18n="nav.studio">猫猫研发室</a>
+      <a href="#clis" data-i18n="nav.clis">CLI 接入</a>
+      <a href="#architecture" data-i18n="nav.architecture">架构</a>
+      <a href="#quickstart" data-i18n="nav.quickstart">快速开始</a>
+      <a href="docs.html" data-i18n="nav.docs">文档</a>
+      <a href="https://github.com/AcSunday/cocogem" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============ HERO ============ -->
+    <section class="hero">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="container">
+        <div class="hero-content">
+          <div class="hero-pill">
+            <span class="hero-pill-dot" aria-hidden="true"></span>
+            <span data-i18n="hero.pill">开源 · 本地优先 · 多 Agent 协作工作空间</span>
+          </div>
+          <h1>
+            <span data-i18n="hero.title.line1">把问题交给</span><br>
+            <span class="hero-gradient" data-i18n="hero.title.accent">一个团队</span>
+          </h1>
+          <p class="hero-subtitle" data-i18n="hero.subtitle">
+            让 Claude Code、Codex、Antigravity、Pi 和 OpenCode 在同一个本地工作空间里分工、接力、复核与交付。直接复用你已有的 CLI 与模型凭据，无需额外密钥或重新登录。
+          </p>
+          <div class="hero-ctas">
+            <a href="#quickstart" class="btn btn-primary" data-i18n="hero.cta.start">快速开始</a>
+            <a href="docs.html" class="btn btn-secondary" data-i18n="hero.cta.docs">阅读文档</a>
+            <a href="https://github.com/AcSunday/cocogem" target="_blank" rel="noopener" class="btn btn-secondary">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+              </svg>
+              <span data-i18n="hero.cta.github">查看 GitHub</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="showcase">
+          <div class="showcase-tabs" role="tablist" aria-label="Product screenshots">
+            <button type="button" class="seg-btn active" role="tab" aria-selected="true" data-showcase="dark" data-i18n="showcase.tab.dark">深色工作台</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-showcase="light" data-i18n="showcase.tab.light">浅色工作台</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-showcase="studio" data-i18n="showcase.tab.studio">像素猫猫研发室</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-showcase="mobile" data-i18n="showcase.tab.mobile">移动端视图</button>
+          </div>
+
+          <div id="desktop-showcase" class="window-frame">
+            <div class="window-bar">
+              <div class="window-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+              <div id="showcase-url" class="window-title">127.0.0.1:8741</div>
+              <div class="window-spacer" aria-hidden="true"></div>
+            </div>
+            <div class="window-screen">
+              <img id="showcase-img" src="assets/screenshots/zh/conversation-dark.png" data-i18n-screenshot="conversation-dark.png" alt="Cocogem workspace screenshot">
+            </div>
+          </div>
+
+          <div id="mobile-showcase" class="phone-frame-wrap">
+            <div class="phone-frame">
+              <img id="showcase-mobile-img" src="assets/screenshots/zh/conversation-mobile.png" data-i18n-screenshot="conversation-mobile.png" alt="Cocogem mobile screenshot" loading="lazy">
+            </div>
+          </div>
+
+          <p class="showcase-note" data-i18n="showcase.caption">
+            界面截图使用合成资料演示交互流程，不代表真实模型的研究或交付质量。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ STATS ============ -->
+    <section class="stats-strip" aria-label="Key metrics">
+      <div class="container">
+        <div class="stats-grid">
+          <div>
+            <div class="stat-value">5</div>
+            <div class="stat-label" data-i18n="stats.clis.label">本机 Agent CLI</div>
+          </div>
+          <div>
+            <div class="stat-value">10</div>
+            <div class="stat-label" data-i18n="stats.cats.label">内置像素猫猫形象</div>
+          </div>
+          <div>
+            <div class="stat-value">10</div>
+            <div class="stat-label" data-i18n="stats.skills.label">内置共享技能</div>
+          </div>
+          <div>
+            <div class="stat-value">MIT</div>
+            <div class="stat-label" data-i18n="stats.license.label">本地优先开源许可</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ WHY ============ -->
+    <section class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-eyebrow" data-i18n="why.eyebrow">为什么做 Cocogem</span>
+          <h2 data-i18n="why.title">别再亲自当终端之间的“搬运工”</h2>
+          <p data-i18n="why.subtitle">你可能已经在用好几个顺手的 AI CLI，但复杂任务往往把时间耗在复制上下文、转述意见和人工催复核上。</p>
+        </div>
+
+        <div class="why-grid">
+          <article class="why-card">
+            <div class="why-badge blue" aria-hidden="true">01</div>
+            <h3 data-i18n="why.c1.title">零额外登录，直接复用</h3>
+            <p data-i18n="why.c1.desc">每个成员可绑定不同的本机 CLI 与模型，直接沿用你已有的 API Key、服务地址、供应商与模型配置，本地访问密码独立保护网页入口。</p>
+          </article>
+          <article class="why-card">
+            <div class="why-badge teal" aria-hidden="true">02</div>
+            <h3 data-i18n="why.c2.title">角色分工与独立复核</h3>
+            <p data-i18n="why.c2.desc">用 @ 或自然语言发起任务，协调者按需派发、交接或拆出持久子任务；复核与 QA 不能由作者本人承担，杜绝自审自过。</p>
+          </article>
+          <article class="why-card">
+            <div class="why-badge coral" aria-hidden="true">03</div>
+            <h3 data-i18n="why.c3.title">过程、来源与产物留痕</h3>
+            <p data-i18n="why.c3.desc">对话、捕获来源、版本化报告和交付文件统一沉淀在本地工作空间，支持跨会话、跨重启断点恢复与人工验收。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ FEATURES ============ -->
+    <section id="features" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-eyebrow" data-i18n="features.eyebrow">核心能力</span>
+          <h2 data-i18n="features.title">从讨论到交付的完整协作闭环</h2>
+          <p data-i18n="features.subtitle">点击标签切换查看五大核心子系统。</p>
+        </div>
+
+        <div class="feature-tabs" role="tablist" aria-label="Core capabilities">
+          <button type="button" class="feature-tab active" role="tab" aria-selected="true" data-feature="collab" data-i18n="features.tab.collab">动态协作与收敛</button>
+          <button type="button" class="feature-tab" role="tab" aria-selected="false" data-feature="sandbox" data-i18n="features.tab.sandbox">工程轨道与沙箱</button>
+          <button type="button" class="feature-tab" role="tab" aria-selected="false" data-feature="memory" data-i18n="features.tab.memory">越用越好 · 记忆</button>
+          <button type="button" class="feature-tab" role="tab" aria-selected="false" data-feature="research" data-i18n="features.tab.research">研究与交付</button>
+          <button type="button" class="feature-tab" role="tab" aria-selected="false" data-feature="skills" data-i18n="features.tab.skills">技能与预算</button>
+        </div>
+
+        <div class="feature-panel active" id="panel-collab" role="tabpanel">
+          <div class="feature-copy">
+            <h3 data-i18n="feat.collab.title">单一动态协作内核与复核收敛</h3>
+            <p data-i18n="feat.collab.desc">显式 @ 直接派发给目标成员，未点名时由协调者决定直接作答、本轮 handoff_task（并行委派或点对点接力）或拆出独立持久子任务。</p>
+            <ul class="check-list">
+              <li data-i18n="feat.collab.li1">复核使用结构化 submit_review_verdict，分离非阻塞建议与证据化阻塞项（1–3 条）</li>
+              <li data-i18n="feat.collab.li2">第 2 轮复核自动进入收敛模式，只核验历史阻塞项与新回归，防止范围膨胀和乒乓返工</li>
+              <li data-i18n="feat.collab.li3">内置剔除测试文件的生产代码膨胀黄/红双档刹车，达到返工上限时静默收口并保留记录</li>
+            </ul>
+          </div>
+          <div class="feature-visual">
+            <div class="mini-flow-step"><span class="mini-tag" data-i18n="feat.collab.f1.tag">ROUTE</span><span data-i18n="feat.collab.f1.text">显式 @ 直达成员；未点名由协调者按需编排车道</span></div>
+            <div class="mini-flow-step"><span class="mini-tag teal" data-i18n="feat.collab.f2.tag">HANDOFF</span><span data-i18n="feat.collab.f2.text">并行 delegate / 点对点 relay / 持久子任务自动汇总</span></div>
+            <div class="mini-flow-step"><span class="mini-tag violet" data-i18n="feat.collab.f3.tag">VERDICT</span><span data-i18n="feat.collab.f3.text">非作者独立复核，阻塞项必须附带位置与可复现证据</span></div>
+            <div class="mini-flow-step"><span class="mini-tag coral" data-i18n="feat.collab.f4.tag">BRAKE</span><span data-i18n="feat.collab.f4.text">收敛锁 + diff 膨胀双档刹车，避免无休止返工</span></div>
+          </div>
+        </div>
+
+        <div class="feature-panel" id="panel-sandbox" role="tabpanel">
+          <div class="feature-copy">
+            <h3 data-i18n="feat.sandbox.title">三条工程执行轨道与 OS 级沙箱</h3>
+            <p data-i18n="feat.sandbox.desc">针对探索问答、本地项目与远程仓库提供互不干扰的隔离执行路径，权限全局统一两档并辅以单轮「仅规划」只读开关。</p>
+            <ul class="check-list">
+              <li data-i18n="feat.sandbox.li1">普通单人会话沙箱直写绑定目录；纯本地任务使用隔离候选 worktree；远程项目派生干净基线 worktree 并按需建立惰性 cocogem/task-* PR</li>
+              <li data-i18n="feat.sandbox.li2">沙箱自主（workspace_autonomous）采用 macOS Seatbelt 或 Linux bwrap 实测边界，未验证环境明确失败关闭</li>
+              <li data-i18n="feat.sandbox.li3">完全访问（full_access）与单轮只读「仅规划」随时切换，敏感路径需单次明确确认</li>
+            </ul>
+          </div>
+          <div class="feature-visual">
+            <div class="mini-flow-step"><span class="mini-tag" data-i18n="feat.sandbox.f1.tag">DIRECT</span><span data-i18n="feat.sandbox.f1.text">单人会话在 OS 沙箱边界内直接读写绑定目录</span></div>
+            <div class="mini-flow-step"><span class="mini-tag teal" data-i18n="feat.sandbox.f2.tag">LOCAL</span><span data-i18n="feat.sandbox.f2.text">纯本地持久任务运行在独立候选 worktree，验收后合并</span></div>
+            <div class="mini-flow-step"><span class="mini-tag violet" data-i18n="feat.sandbox.f3.tag">PR MODE</span><span data-i18n="feat.sandbox.f3.text">关联远程 Git 仓库自动从 origin/base 派生干净工作树</span></div>
+            <div class="mini-flow-step"><span class="mini-tag coral" data-i18n="feat.sandbox.f4.tag">OS WALL</span><span data-i18n="feat.sandbox.f4.text">macOS Seatbelt / Linux bwrap，失败关闭不放行越界操作</span></div>
+          </div>
+        </div>
+
+        <div class="feature-panel" id="panel-memory" role="tabpanel">
+          <div class="feature-copy">
+            <h3 data-i18n="feat.memory.title">个性化全局习惯与长期记忆</h3>
+            <p data-i18n="feat.memory.desc">后台安静沉淀你的协作习惯与客观事实，采用 Markdown 原生真相源与可重建独立索引库分离的架构，删库重启可无损还原。</p>
+            <ul class="check-list">
+              <li data-i18n="feat.memory.li1">习惯与事实落在本地 Markdown YAML frontmatter（写入前自动密钥脱敏），独立 learning.sqlite 纯 Go 零 CGO 提供 FTS5 trigram 混合检索</li>
+              <li data-i18n="feat.memory.li2">个人习惯作为技能外挂层按需注入，绝不改写官方 SKILL.md；支持可选外部 /v1/embeddings 向量增强并 fail-open 降级</li>
+              <li data-i18n="feat.memory.li3">「越用越好」页集中展示来源对话回链、诚实计数与一键撤销（dormant_key 精确屏蔽防复学）</li>
+            </ul>
+          </div>
+          <div class="feature-visual">
+            <div class="mini-flow-step"><span class="mini-tag" data-i18n="feat.memory.f1.tag">TRUTH</span><span data-i18n="feat.memory.f1.text">habits/ 与 memories/ Markdown 真相源，原子写入且脱敏</span></div>
+            <div class="mini-flow-step"><span class="mini-tag teal" data-i18n="feat.memory.f2.tag">INDEX</span><span data-i18n="feat.memory.f2.text">零 CGO SQLite FTS5 中文 trigram + 可选 RRF 向量混合检索</span></div>
+            <div class="mini-flow-step"><span class="mini-tag violet" data-i18n="feat.memory.f3.tag">OVERLAY</span><span data-i18n="feat.memory.f3.text">习惯外挂注入，不污染官方内置技能正文</span></div>
+            <div class="mini-flow-step"><span class="mini-tag coral" data-i18n="feat.memory.f4.tag">HONEST</span><span data-i18n="feat.memory.f4.text">聊天 L1 轻回执与可回源撤销，默认不设硬性学习预算上限</span></div>
+          </div>
+        </div>
+
+        <div class="feature-panel" id="panel-research" role="tabpanel">
+          <div class="feature-copy">
+            <h3 data-i18n="feat.research.title">研究分析、来源留痕与版本化交付</h3>
+            <p data-i18n="feat.research.desc">不仅能写代码，也适合深度调研与数据分析。研究任务无需绑定工程目录，可直接检索资料、做确定性统计并收敛为报告。</p>
+            <ul class="check-list">
+              <li data-i18n="feat.research.li1">捕获一手来源并对 CSV 执行确定性 analyze_csv 统计与 SVG 图表生成</li>
+              <li data-i18n="feat.research.li2">独立质疑角色核查原始依据与论证漏洞，区分已验证事实与未决分歧</li>
+              <li data-i18n="feat.research.li3">目标修订保留不可变历史，交付不等于验收；支持下载 Markdown 报告与实际产物文件</li>
+            </ul>
+          </div>
+          <div class="feature-visual">
+            <div class="mini-flow-step"><span class="mini-tag" data-i18n="feat.research.f1.tag">SOURCE</span><span data-i18n="feat.research.f1.text">抓取网页与文件来源并持久化，随时回查引用出处</span></div>
+            <div class="mini-flow-step"><span class="mini-tag teal" data-i18n="feat.research.f2.tag">CSV</span><span data-i18n="feat.research.f2.text">确定性统计计算与 SVG 图表生成，减少模型口算误差</span></div>
+            <div class="mini-flow-step"><span class="mini-tag violet" data-i18n="feat.research.f3.tag">CRITIC</span><span data-i18n="feat.research.f3.text">独立成员质疑论证缺口与反例，输出带证据结论</span></div>
+            <div class="mini-flow-step"><span class="mini-tag coral" data-i18n="feat.research.f4.tag">ARCHIVE</span><span data-i18n="feat.research.f4.text">精确报告版本、人工验收记录与可下载产物文件</span></div>
+          </div>
+        </div>
+
+        <div class="feature-panel" id="panel-skills" role="tabpanel">
+          <div class="feature-copy">
+            <h3 data-i18n="feat.skills.title">共享技能包、协作预算与持久恢复</h3>
+            <p data-i18n="feat.skills.desc">按需加载 10 款内置工程与协作技能，同时兼容只读项目技能与用户技能；长任务支持检查点恢复、额度等待替换与事件冷归档。</p>
+            <ul class="check-list">
+              <li data-i18n="feat.skills.li1">内置技能含任务编排、交接、写方案、TDD、调试、独立复核、交付前自检等，运行启动时冻结版本</li>
+              <li data-i18n="feat.skills.li2">全局配置 7 项根任务协作预算默认值（评审返工、交接次数、自动续办、并行/写分支等），支持在任务运行中实时调整</li>
+              <li data-i18n="feat.skills.li3">遇到 CLI 额度等待或进程重启时保留已完成步骤，支持自动恢复与 30 天运行事件冷归档瘦身</li>
+            </ul>
+          </div>
+          <div class="feature-visual">
+            <div class="mini-flow-step"><span class="mini-tag" data-i18n="feat.skills.f1.tag">SKILLS</span><span data-i18n="feat.skills.f1.text">10 款内置技能 + 只读项目/用户技能，按需注入不塞爆上下文</span></div>
+            <div class="mini-flow-step"><span class="mini-tag teal" data-i18n="feat.skills.f2.tag">BUDGET</span><span data-i18n="feat.skills.f2.text">每根任务独立账本，子任务与重试共享，撞限弹窗可调</span></div>
+            <div class="mini-flow-step"><span class="mini-tag violet" data-i18n="feat.skills.f3.tag">RESUME</span><span data-i18n="feat.skills.f3.text">检查点持久化、失败单步重试与额度等待无损续跑</span></div>
+            <div class="mini-flow-step"><span class="mini-tag coral" data-i18n="feat.skills.f4.tag">ARCHIVE</span><span data-i18n="feat.skills.f4.text">空闲时定期冷归档历史运行事件，保持本地库轻量快速</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ PIXEL CAT STUDIO ============ -->
+    <section id="studio" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-eyebrow" data-i18n="studio.eyebrow">像素猫猫研发室</span>
+          <h2 data-i18n="studio.title">看得见的猫猫团队与工位协作</h2>
+          <p data-i18n="studio.subtitle">最左侧边栏随时切换至工作空间级「猫猫研发室」，与 10 款全局互斥的像素猫猫形象实时联动。</p>
+        </div>
+
+        <div class="studio-banner">
+          <img src="assets/screenshots/zh/studio-dark.png" data-i18n-screenshot="studio-dark.png" alt="Cocogem Pixel Cat R&D Studio" loading="lazy">
+        </div>
+
+        <div class="pill-row">
+          <span class="feature-pill" data-i18n="studio.pill1">10 款互斥像素猫猫形象</span>
+          <span class="feature-pill" data-i18n="studio.pill2">A2A 接力流向实时可见</span>
+          <span class="feature-pill" data-i18n="studio.pill3">门禁权限原地审批</span>
+          <span class="feature-pill" data-i18n="studio.pill4">交付宝石展柜与快捷派活</span>
+        </div>
+
+        <div class="squad-grid">
+          <article class="cat-card">
+            <div class="cat-avatar" style="background:#1d2738">
+              <img src="assets/cats/portrait-ragdoll.png" alt="Meiqiu" width="52" height="52" loading="lazy">
+            </div>
+            <div class="cat-meta">
+              <div class="cat-head">
+                <span class="cat-name" data-i18n="cat.ragdoll.name">煤球</span>
+                <span class="cat-handle">@ragdoll</span>
+                <span class="cli-badge">claude</span>
+              </div>
+              <p class="cat-role" data-i18n="cat.ragdoll.role">负责深度调研、架构设计与高难度方案规划，理清约束、证据与取舍；局部明确的小改动不必介入。</p>
+            </div>
+          </article>
+
+          <article class="cat-card">
+            <div class="cat-avatar" style="background:#28201a">
+              <img src="assets/cats/portrait-maine.png" alt="Maine Coon" width="52" height="52" loading="lazy">
+            </div>
+            <div class="cat-meta">
+              <div class="cat-head">
+                <span class="cat-name" data-i18n="cat.maine.name">缅因猫</span>
+                <span class="cat-handle">@maine</span>
+                <span class="cli-badge">codex</span>
+              </div>
+              <p class="cat-role" data-i18n="cat.maine.role">负责白盒审查、白盒测试与独立质疑：紧盯 diff、逻辑边界与并发安全，核查研究论据与反例。</p>
+            </div>
+          </article>
+
+          <article class="cat-card">
+            <div class="cat-avatar" style="background:#2e2017">
+              <img src="assets/cats/portrait-orange.png" alt="Orange Tabby" width="52" height="52" loading="lazy">
+            </div>
+            <div class="cat-meta">
+              <div class="cat-head">
+                <span class="cat-name" data-i18n="cat.orange.name">橘猫</span>
+                <span class="cat-handle">@orange</span>
+                <span class="cli-badge">agy</span>
+              </div>
+              <p class="cat-role" data-i18n="cat.orange.role">默认协调者：负责任务拆解、按需编排成员与控制协作车道，并在交付时汇总证据与未决分歧。</p>
+            </div>
+          </article>
+
+          <article class="cat-card">
+            <div class="cat-avatar" style="background:#1b202b">
+              <img src="assets/cats/portrait-tuxedo.png" alt="Tuxedo" width="52" height="52" loading="lazy">
+            </div>
+            <div class="cat-meta">
+              <div class="cat-head">
+                <span class="cat-name" data-i18n="cat.tuxedo.name">奶牛猫</span>
+                <span class="cat-handle">@tuxedo</span>
+                <span class="cli-badge">opencode</span>
+              </div>
+              <p class="cat-role" data-i18n="cat.tuxedo.role">专职软件工程开发：按规划编写与修改代码、排查修复缺陷、补充自动化测试并完成本地构建自测。</p>
+            </div>
+          </article>
+
+          <article class="cat-card">
+            <div class="cat-avatar" style="background:#2a221d">
+              <img src="assets/cats/portrait-calico.png" alt="Calico" width="52" height="52" loading="lazy">
+            </div>
+            <div class="cat-meta">
+              <div class="cat-head">
+                <span class="cat-name" data-i18n="cat.calico.name">三花猫</span>
+                <span class="cat-handle">@calico</span>
+                <span class="cli-badge">agy</span>
+              </div>
+              <p class="cat-role" data-i18n="cat.calico.role">负责黑盒功能测试、端到端测试与视觉证据验收，从真实用户入口核验主流程与 UI 细节。</p>
+            </div>
+          </article>
+        </div>
+
+        <p class="extra-cats-label" data-i18n="studio.extraLabel">更多内置像素猫猫形象（可自由创建或替换成员）</p>
+        <div class="extra-cats-grid">
+          <div class="cat-chip">
+            <div class="cat-chip-avatar" style="background:#26211e"><img src="assets/cats/portrait-siamese.png" alt="Siamese" width="34" height="34" loading="lazy"></div>
+            <div><div class="cat-chip-name" data-i18n="cat.siamese.name">暹罗猫</div><div class="cat-chip-tag" data-i18n="cat.siamese.tag">重点色</div></div>
+          </div>
+          <div class="cat-chip">
+            <div class="cat-chip-avatar" style="background:#1e2421"><img src="assets/cats/portrait-tabby.png" alt="Dragon Li" width="34" height="34" loading="lazy"></div>
+            <div><div class="cat-chip-name" data-i18n="cat.tabby.name">狸花猫</div><div class="cat-chip-tag" data-i18n="cat.tabby.tag">经典虎斑</div></div>
+          </div>
+          <div class="cat-chip">
+            <div class="cat-chip-avatar" style="background:#1c2330"><img src="assets/cats/portrait-british.png" alt="British Blue" width="34" height="34" loading="lazy"></div>
+            <div><div class="cat-chip-name" data-i18n="cat.british.name">英短蓝猫</div><div class="cat-chip-tag" data-i18n="cat.british.tag">圆脸蓝灰</div></div>
+          </div>
+          <div class="cat-chip">
+            <div class="cat-chip-avatar" style="background:#182628"><img src="assets/cats/portrait-silver.png" alt="Silver Shaded" width="34" height="34" loading="lazy"></div>
+            <div><div class="cat-chip-name" data-i18n="cat.silver.name">银渐层</div><div class="cat-chip-tag" data-i18n="cat.silver.tag">银白翡翠眼</div></div>
+          </div>
+          <div class="cat-chip">
+            <div class="cat-chip-avatar" style="background:#2d2945"><img src="assets/cats/portrait-black.png" alt="Black Cat" width="34" height="34" loading="lazy"></div>
+            <div><div class="cat-chip-name" data-i18n="cat.black.name">玄猫</div><div class="cat-chip-tag" data-i18n="cat.black.tag">金瞳黑猫</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ CLIS ============ -->
+    <section id="clis" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-eyebrow" data-i18n="clis.eyebrow">本机 CLI 接入</span>
+          <h2 data-i18n="clis.title">兼容 5 款主流本地 Agent CLI</h2>
+          <p data-i18n="clis.subtitle">全部通过受限 MCP 与原生执行前边界接入，直接复用你电脑上已经登录或配置好的环境。</p>
+        </div>
+
+        <div class="cli-grid">
+          <article class="cli-card">
+            <div class="cli-card-top"><h3>Claude Code</h3><span class="cli-cmd">claude</span></div>
+            <p data-i18n="cli.claude.desc">双向 stream-json 审批、受限 MCP，原生工具按次落实执行边界。</p>
+          </article>
+          <article class="cli-card">
+            <div class="cli-card-top"><h3>Codex</h3><span class="cli-cmd">codex</span></div>
+            <p data-i18n="cli.codex.desc">在已验证的 macOS 版本使用 app-server 与窄权限配置；项目外操作由受限宿主工具承接。</p>
+          </article>
+          <article class="cli-card">
+            <div class="cli-card-top"><h3>Antigravity</h3><span class="cli-cmd">agy</span></div>
+            <p data-i18n="cli.agy.desc">stream-json、PreToolUse/PostToolUse hooks、受限 MCP 与按次沙箱原生执行。</p>
+          </article>
+          <article class="cli-card">
+            <div class="cli-card-top"><h3>Pi</h3><span class="cli-cmd">pi</span></div>
+            <p data-i18n="cli.pi.desc">RPC 协议、私有工具扩展和受限 MCP，在原生效果发生前完成审批。</p>
+          </article>
+          <article class="cli-card">
+            <div class="cli-card-top"><h3>OpenCode</h3><span class="cli-cmd">opencode</span></div>
+            <p data-i18n="cli.opencode.desc">独立 v2 服务与私有执行前插件，支持实时正文、受限 MCP 与模型思考变体。</p>
+          </article>
+        </div>
+
+        <p class="section-footnote" data-i18n="clis.footnote">
+          提示：「已安装」不等于「连接已验证」。启动后可在「设置 → 服务」中查看协议诊断与验证真实连接。
+        </p>
+      </div>
+    </section>
+
+    <!-- ============ ARCHITECTURE ============ -->
+    <section id="architecture" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-eyebrow" data-i18n="arch.eyebrow">架构与安全边界</span>
+          <h2 data-i18n="arch.title">轻量本地架构，清晰的权限边界</h2>
+          <p data-i18n="arch.subtitle">后端采用 Go 标准库 HTTP 与 SQLite，前端采用 React + TypeScript + Vite，无需外部云托管服务。</p>
+        </div>
+
+        <div class="arch-stack">
+          <div class="arch-layer">
+            <div class="arch-layer-title" data-i18n="arch.l1.title">你的目标与问题</div>
+            <div class="arch-layer-desc" data-i18n="arch.l1.desc">通过 @ 点名或自然语言描述需求，附带本地目录或参考文件</div>
+          </div>
+          <div class="arch-arrow" aria-hidden="true">↓</div>
+          <div class="arch-layer">
+            <div class="arch-layer-title" data-i18n="arch.l2.title">Web 工作空间 · 成员路由 · 猫猫研发室</div>
+            <div class="arch-layer-desc" data-i18n="arch.l2.desc">对话流、持久任务 todo、版本化产物与「越用越好」记忆视图</div>
+          </div>
+          <div class="arch-arrow" aria-hidden="true">↓</div>
+          <div class="arch-layer accent">
+            <div class="arch-layer-title" data-i18n="arch.l3.title">Go 服务 · 协作内核 · 权限与受限 MCP</div>
+            <div class="arch-layer-desc" data-i18n="arch.l3.desc">SQLite 状态库、Markdown 记忆真相源、检查点恢复与执行前审批</div>
+          </div>
+          <div class="arch-arrow" aria-hidden="true">↓</div>
+          <div class="arch-layer">
+            <div class="arch-layer-title" data-i18n="arch.l4.title">5 款本机 Agent CLI</div>
+            <div class="arch-layer-desc" data-i18n="arch.l4.desc">Claude Code · Codex · Antigravity · Pi · OpenCode</div>
+          </div>
+          <div class="arch-arrow" aria-hidden="true">↓</div>
+          <div class="arch-layer teal">
+            <div class="arch-layer-title" data-i18n="arch.l5.title">共享对话 · 独立复核 · 版本化交付物</div>
+            <div class="arch-layer-desc" data-i18n="arch.l5.desc">可回看的证据链、报告下载、PR 或本地 worktree 验收结果</div>
+          </div>
+        </div>
+
+        <div class="trust-grid">
+          <div class="trust-item">
+            <strong data-i18n="arch.t1.title">仅监听回环地址</strong>
+            <span data-i18n="arch.t1.desc">默认只绑定 127.0.0.1，面向本地单用户，不对外网暴露服务。</span>
+          </div>
+          <div class="trust-item">
+            <strong data-i18n="arch.t2.title">数据保存在本机</strong>
+            <span data-i18n="arch.t2.desc">状态、附件、记忆与日志均存于 COCOGEM_DATA_DIR；仅模型/搜索请求发往对应服务。</span>
+          </div>
+          <div class="trust-item">
+            <strong data-i18n="arch.t3.title">独立 Web 访问密码</strong>
+            <span data-i18n="arch.t3.desc">首次使用设置 12–128 位本地密码，与各 CLI 自身凭据完全独立。</span>
+          </div>
+          <div class="trust-item">
+            <strong data-i18n="arch.t4.title">OS 沙箱失败关闭</strong>
+            <span data-i18n="arch.t4.desc">macOS Seatbelt / Linux bwrap 异常或未验证时直接拦截，不静默降级放行。</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ QUICK START ============ -->
+    <section id="quickstart" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-eyebrow" data-i18n="qs.eyebrow">快速开始</span>
+          <h2 data-i18n="qs.title">几分钟内在本地跑起来</h2>
+          <p data-i18n="qs.subtitle">支持开发热启动、单二进制构建运行以及完整的本地验证命令。</p>
+        </div>
+
+        <div class="qs-wrap">
+          <div class="qs-tabs" role="tablist" aria-label="Quick start commands">
+            <button type="button" class="seg-btn active" role="tab" aria-selected="true" data-qs="dev" data-i18n="qs.tab.dev">开发启动</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-qs="build" data-i18n="qs.tab.build">构建运行</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-qs="check" data-i18n="qs.tab.check">本地校验</button>
+          </div>
+
+          <div id="qs-dev" class="qs-panel active" role="tabpanel">
+            <div class="code-card">
+              <div class="code-card-head">
+                <span>Terminal · http://127.0.0.1:5173</span>
+                <button type="button" class="copy-btn" data-copy-target="cmd-dev" data-i18n="qs.copy">复制</button>
+              </div>
+              <pre><code id="cmd-dev">git clone https://github.com/AcSunday/cocogem.git
+cd cocogem
+make setup
+make dev</code></pre>
+            </div>
+          </div>
+
+          <div id="qs-build" class="qs-panel" role="tabpanel">
+            <div class="code-card">
+              <div class="code-card-head">
+                <span>Terminal · http://127.0.0.1:8741</span>
+                <button type="button" class="copy-btn" data-copy-target="cmd-build" data-i18n="qs.copy">复制</button>
+              </div>
+              <pre><code id="cmd-build">make build
+./dist/cocogem-server</code></pre>
+            </div>
+          </div>
+
+          <div id="qs-check" class="qs-panel" role="tabpanel">
+            <div class="code-card">
+              <div class="code-card-head">
+                <span>Terminal</span>
+                <button type="button" class="copy-btn" data-copy-target="cmd-check" data-i18n="qs.copy">复制</button>
+              </div>
+              <pre><code id="cmd-check">make test            # Go, CLI fixtures, web unit tests, lint &amp; typecheck
+make check-contract  # Regenerate API contracts and diff against HEAD
+make e2e             # Production build, smoke &amp; Playwright browser tests
+make security        # Secret checks &amp; vulnerability scans</code></pre>
+            </div>
+          </div>
+
+          <p class="qs-prereq" data-i18n="qs.prereq">
+            环境要求：Go 1.26.11+（1.26 系列）、Node.js 22.12+（推荐 24 LTS）、npm，以及至少一个可用的本机 Agent CLI。
+          </p>
+
+          <div class="steps-grid">
+            <article class="step-card">
+              <span class="step-num">1</span>
+              <div>
+                <h3 data-i18n="qs.s1.title">设置本地访问密码</h3>
+                <p data-i18n="qs.s1.desc">首次打开页面时设置 12–128 字符密码，仅用于解锁本地 Web 工作空间。</p>
+              </div>
+            </article>
+            <article class="step-card">
+              <span class="step-num">2</span>
+              <div>
+                <h3 data-i18n="qs.s2.title">直接描述你的目标</h3>
+                <p data-i18n="qs.s2.desc">无需向导。首条消息会自动创建「未命名项目」、会话和复用已配置 CLI 的默认成员档案。</p>
+              </div>
+            </article>
+            <article class="step-card">
+              <span class="step-num">3</span>
+              <div>
+                <h3 data-i18n="qs.s3.title">按任务选择目录与权限</h3>
+                <p data-i18n="qs.s3.desc">研究任务无需工程目录；工程任务就地绑定目录。默认「沙箱自主」，支持单轮「仅规划」只读。</p>
+              </div>
+            </article>
+            <article class="step-card">
+              <span class="step-num">4</span>
+              <div>
+                <h3 data-i18n="qs.s4.title">分工协作与验收交付</h3>
+                <p data-i18n="qs.s4.desc">用 @ 或自然语言召唤成员，持久任务、目标修订、预算与交付物均可跨重启继续。</p>
+              </div>
+            </article>
+          </div>
+
+          <p class="qs-cta-link">
+            <span data-i18n="qs.moreDocs">完整配置、代理、搜索与备份说明见：</span>
+            <a href="docs.html?doc=product" data-i18n="qs.moreDocsLink">文档 → 产品文档</a>
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ FOOTER ============ -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-inner">
+        <div class="footer-links">
+          <a href="docs.html" data-i18n="footer.docs">在线文档</a>
+          <a href="docs.html?doc=security" data-i18n="footer.security">安全边界</a>
+          <a href="docs.html?doc=contributing" data-i18n="footer.contributing">参与贡献</a>
+          <a href="https://github.com/AcSunday/cocogem/issues" target="_blank" rel="noopener" data-i18n="footer.issues">反馈问题</a>
+          <a href="https://github.com/AcSunday/cocogem/blob/main/LICENSE" target="_blank" rel="noopener" data-i18n="footer.license">MIT 许可</a>
+        </div>
+        <div class="footer-meta" data-i18n-html="footer.credit">
+          感谢 <a href="https://github.com/zts212653/clowder-ai" target="_blank" rel="noopener">Clowder AI</a> 对多 Agent 协作与项目展示方式的启发，以及 <a href="https://github.com/zts212653/cat-cafe-tutorials" target="_blank" rel="noopener">Cat Cafe Tutorials</a> 的 CLI 入门示例。
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
