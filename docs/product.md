@@ -331,9 +331,9 @@ auto 优先使用已配置的 Brave，否则回退公共搜索（Bing RSS，再�
 
 ### 本地访问与数据管理
 
-网页使用首次初始化的密码，长度 12–128 字符。随机盐与 PBKDF2-HMAC-SHA256（600,000 次迭代）的派生值写入私有 auth.json，不保存明文。会话使用 HttpOnly、SameSite=Strict cookie，24 小时或服务重启后失效；变更请求检查 CSRF、Host 与 Origin，连续 5 次密码错误暂停 1 分钟。「锁定工作空间」撤销当前浏览器会话，后台协作继续。
+网页使用首次初始化的密码，长度 12–128 字符。随机盐与 PBKDF2-HMAC-SHA256（600,000 次迭代）的派生值写入私有 auth.json，不保存明文。会话使用 HttpOnly、SameSite=Strict cookie，并将 token 的 SHA-256 摘要、CSRF token 与过期时间（绑定当前 auth.json 指纹）原子持久化到私有 sessions.json，24 小时后失效，服务更新重启后在有效期内保持登录；变更请求检查 CSRF、Host 与 Origin，连续 5 次密码错误暂停 1 分钟。「锁定工作空间」撤销当前浏览器会话并同步写入 sessions.json，后台协作继续。
 
-数据目录权限为 0700，auth.json 为 0600。停止服务后整体备份数据目录，恢复前也先停止服务；不要遗漏 SQLite WAL、密码文件或 `archives/` 冷归档目录。忘记密码时，停止服务并将 auth.json 移到安全备份位置，再启动重新初始化；数据库保留，网页不提供免密码重置。
+数据目录权限为 0700，auth.json 与 sessions.json 均为 0600。停止服务后整体备份数据目录，恢复前也先停止服务；不要遗漏 SQLite WAL、密码文件、sessions.json 或 `archives/` 冷归档目录。忘记密码时，停止服务并将 auth.json 移到安全备份位置，再启动重新初始化（旧会话随 auth.json 指纹变化自动失效）；数据库保留，网页不提供免密码重置。
 
 #### 历史事件按月冷归档（30 天）
 
