@@ -79,11 +79,33 @@ export function InsightsPage({
   return (
     <div className={views.insightsPage}>
       <div className={views.insightsHeader}>
-        <h1 style={{ margin: 0, fontSize: 22, letterSpacing: "-0.02em" }}>
-          {t("洞察", "Insights")}
-        </h1>
+        <div>
+          <h1
+            style={{
+              margin: 0,
+              fontFamily: "var(--font-prism-display)",
+              fontSize: 24,
+              fontWeight: 700,
+              letterSpacing: "-0.025em",
+              color: "var(--ink-primary)",
+            }}
+          >
+            {t("观测与设置", "Insights & Settings")}
+          </h1>
+          <p
+            style={{
+              margin: "3px 0 0",
+              fontSize: 13,
+              color: "var(--ink-secondary)",
+            }}
+          >
+            {t(
+              "Tokens 用量、越用越好长期记忆与团队全局配置",
+              "Token usage, learned habits & facts, and global settings",
+            )}
+          </p>
+        </div>
         <SlidingTabs<InsightsTab>
-          compact
           ariaLabel={t("洞察子视图", "Insights section")}
           value={tab}
           onChange={onTab}
@@ -91,17 +113,17 @@ export function InsightsPage({
             {
               id: "usage",
               label: t("用量 Tokens", "Usage"),
-              icon: <Icon name="usage" size={13} />,
+              icon: <Icon name="usage" size={14} />,
             },
             {
               id: "learning",
               label: t("越用越好", "Learning"),
-              icon: <Icon name="sparkles" size={13} />,
+              icon: <Icon name="sparkles" size={14} />,
             },
             {
               id: "settings",
               label: t("设置", "Settings"),
-              icon: <Icon name="settings" size={13} />,
+              icon: <Icon name="settings" size={14} />,
             },
           ]}
         />

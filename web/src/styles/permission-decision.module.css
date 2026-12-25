@@ -6,21 +6,103 @@
 
 .decision,
 .decisionCompact {
+  position: relative;
+  overflow: hidden;
   display: grid;
-  gap: 10px;
+  gap: 12px;
   flex: 1 1 22rem;
   min-width: min(22rem, 100%);
   max-width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
+  padding: 18px 20px;
+  border-radius: var(--r-lg);
+  border: 1px solid rgba(240, 182, 78, 0.34);
+  background: linear-gradient(
+    155deg,
+    rgba(240, 182, 78, 0.11) 0%,
+    var(--bg-elevated) 55%,
+    rgba(238, 138, 107, 0.07) 100%
+  );
+  box-shadow:
+    0 16px 40px -18px rgba(240, 182, 78, 0.25),
+    var(--prism-shadow-md),
+    var(--prism-rim-md);
+  color: var(--ink-primary);
   font-size: 13px;
   line-height: 1.5;
+  animation: prismItemRise 360ms var(--spring-silk) both;
 }
 
 .decisionCompact {
+  padding: 13px 16px;
+  border-radius: var(--r-md);
   gap: 8px;
+}
+
+.sealTrack {
+  position: relative;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  border: 1px solid var(--hairline-strong);
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+}
+
+.sealTrackFill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(56, 201, 176, 0.14),
+    rgba(56, 201, 176, 0.34)
+  );
+  pointer-events: none;
+}
+
+.sealTrackLabel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+.sealThumb {
+  position: absolute;
+  top: 3px;
+  width: 34px;
+  height: 32px;
+  border-radius: 999px;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--prism-jade);
+  color: #051411;
+  box-shadow: 0 2px 12px rgba(56, 201, 176, 0.5);
+  cursor: grab;
+}
+
+.sealThumb:active {
+  cursor: grabbing;
+}
+
+.sealBurst {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  border: 2px solid var(--prism-jade);
+  animation: prismShockwave 520ms var(--spring-silk) forwards;
+  pointer-events: none;
 }
 
 .details dd,
@@ -176,28 +258,33 @@
 .actions .primary,
 .phoneBar .primary {
   border-color: transparent;
-  background: var(--accent);
-  color: #fff;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 4px 12px -4px light-dark(rgba(47, 98, 245, 0.55), rgba(0, 0, 0, 0.6));
+  background: light-dark(#0f766e, #38c9b0);
+  color: light-dark(#ffffff, #041310);
+  font-weight: 600;
+  border-radius: var(--r-pill);
+  box-shadow: 0 6px 20px -6px rgba(56, 201, 176, 0.55);
 }
 
 .actions .primary:hover:not(:disabled),
 .phoneBar .primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  filter: brightness(1.06);
+  background: light-dark(#0f766e, #38c9b0);
 }
 
 .actions .secondary {
-  background: var(--raise);
+  border-radius: var(--r-pill);
+  background: rgba(91, 143, 232, 0.14);
+  border: 1px solid rgba(91, 143, 232, 0.34);
+  color: var(--prism-sapphire);
 }
 
 .actions .danger {
   margin-left: auto;
-  border-color: transparent;
-  background: transparent;
+  border-radius: var(--r-pill);
+  border: 1px solid rgba(240, 109, 125, 0.32);
+  background: rgba(240, 109, 125, 0.12);
   box-shadow: none;
-  color: var(--bad-fg);
+  color: var(--prism-rose);
 }
 
 .actions .danger:hover:not(:disabled) {
@@ -316,6 +403,8 @@
 }
 
 .queue {
+  position: relative;
+  z-index: 4;
   display: grid;
   max-height: 48dvh;
   overflow-y: auto;

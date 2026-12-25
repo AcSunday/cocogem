@@ -91,6 +91,11 @@ import {
 } from "../features/shell/AppTopbar";
 import { CommandPalette } from "../features/shell/CommandPalette";
 import { NotificationDrawer } from "../features/shell/NotificationDrawer";
+import {
+  GemBurstOverlay,
+  type GemBurstEvent,
+} from "../features/shell/MotionPrimitives";
+import { CatPortrait } from "../features/studio/CatSprite";
 import { ToastStack, type ToastItem } from "../features/shell/ToastStack";
 import { PHONE_QUERY, useMedia } from "../lib/media";
 import { StudioPage } from "../features/studio/StudioPage";
@@ -392,6 +397,13 @@ function WorkspaceApp({
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [gemBurst, setGemBurst] = useState<GemBurstEvent | null>(null);
+  const triggerGemBurst = useCallback(
+    (label: string, color: GemBurstEvent["color"] = "emerald") => {
+      setGemBurst({ id: Date.now(), label, color });
+    },
+    [],
+  );
   const [threadsByWorkspace, setThreadsByWorkspace] = useState<
     Record<string, Thread[]>
   >({});
@@ -1963,6 +1975,7 @@ function WorkspaceApp({
                         onOpenTask={(id) => navigate(workspaceID, "", true, id)}
                         onBack={() => navigate(workspaceID, "", true, "", "tasks")}
                         onOpenArtifact={openArtifact}
+                        onAccepted={(label) => triggerGemBurst(label, "emerald")}
                       />
                     ) : activeDeck === "tasks" ? (
                       <TaskBoardPage
@@ -2087,6 +2100,7 @@ function WorkspaceApp({
                             navigate(id, "", true, "", "home")
                           }
                           crew={available}
+                          threadCount={(threadsByWorkspace[workspace.id] ?? threads).length}
                           onCreate={() => setModal({ kind: "workspace" })}
                           onPick={(sample) => {
                             updateDraft(sample);
@@ -2115,31 +2129,81 @@ function WorkspaceApp({
                         </ProjectHome>
                       ) : (
                         <Welcome
+                          crew={available.length ? available : globalAgents}
                           onCreate={() => setModal({ kind: "workspace" })}
                           onPick={(sample) => {
                             updateDraft(sample);
                             document.getElementById("composer-input")?.focus();
                           }}
-                        />
+                          onPetCat={(agent) =>
+                            pushToastAndNotification({
+                              kind: "cat",
+                              title: t(
+                                `${agent.display_name} 咕噜了一声`,
+                                `${agent.display_name} purred`,
+                              ),
+                              detail: t("在总览被轻抚了一下", "Petted on Overview"),
+                              source: t("总览", "Overview"),
+                            })
+                          }
+                        >
+                          {composer}
+                        </Welcome>
                       )
                     ) : (
                       !threadID && (
                         <div
+                          className="cg-stagger"
                           style={{
-                            maxWidth: 640,
-                            margin: "12vh auto 0",
+                            minHeight: "48vh",
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "center",
+                            justifyContent: "center",
                             textAlign: "center",
-                            color: "var(--ink-secondary)",
+                            gap: 10,
+                            padding: "32px 16px",
                           }}
                         >
-                          <h2 style={{ fontFamily: "var(--font-prism-display)", color: "var(--ink-primary)" }}>
-                            {t("开始一个新会话", "Start a new conversation")}
-                          </h2>
-                          <p>
+                          <div
+                            style={{
+                              width: 68,
+                              height: 68,
+                              filter: "var(--cat-head-shadow)",
+                              marginBottom: 4,
+                            }}
+                          >
+                            <CatPortrait preset="ragdoll" size={68} transparent />
+                          </div>
+                          <h2
+                            style={{
+                              margin: 0,
+                              fontFamily: "var(--font-prism-display)",
+                              fontSize: 21,
+                              fontWeight: 700,
+                              letterSpacing: "-0.02em",
+                              color: "var(--ink-primary)",
+                            }}
+                          >
                             {workspace
                               ? t(
-                                  `在「${workspace.name}」直接输入问题，发送后自动创建会话。`,
-                                  `Type below to start a new thread in “${workspace.name}”.`,
+                                  `在「${workspace.name}」开始新会话`,
+                                  `Start a conversation in “${workspace.name}”`,
+                                )
+                              : t("开始一个新会话", "Start a new conversation")}
+                          </h2>
+                          <p
+                            style={{
+                              margin: 0,
+                              fontSize: 13.5,
+                              color: "var(--ink-secondary)",
+                              maxWidth: 440,
+                            }}
+                          >
+                            {workspace
+                              ? t(
+                                  "输入问题或任务目标即可唤醒团队，支持输入 @ 点名某只猫猫成员接力。",
+                                  "Type a goal below to wake the team, or @mention a specific cat agent.",
                                 )
                               : t(
                                   "在左侧选择或创建一个工作空间后开始。",
@@ -2255,9 +2319,7 @@ function WorkspaceApp({
               </div>
             )}
             {!taskID &&
-              (threadID ||
-                activeDeck === "conversation" ||
-                (!workspace && activeDeck === "home")) &&
+              (threadID || activeDeck === "conversation") &&
               composer}
           </main>
           <ContextPanel
@@ -2461,6 +2523,7 @@ function WorkspaceApp({
           }
         }}
       />
+      <GemBurstOverlay event={gemBurst} />
       <ToastStack
         toasts={toasts}
         notifOpen={notifOpen}

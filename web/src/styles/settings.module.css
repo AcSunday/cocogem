@@ -42,9 +42,9 @@
   color: var(--text);
 }
 .settings-tab.active {
-  border-color: var(--line);
-  background: var(--raise);
-  box-shadow: var(--shadow-1);
+  border-color: var(--hairline-strong);
+  background: var(--bg-surface);
+  box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
   color: var(--accent-text);
 }
 .settings-tab.active svg {
@@ -93,10 +93,11 @@
 .settings-card {
   min-width: 0;
   margin: 0;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+  padding: 16px 18px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
 }
 .settings-card-wide {
   grid-column: 1 / -1;
@@ -180,10 +181,11 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--prism-rim-md);
 }
 .settings-toggle-row[data-disabled="true"] {
   opacity: 0.62;
@@ -363,11 +365,28 @@
   }
 }
 
+.settings-theme-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.settings-appearance-grid {
+  margin-top: 14px;
+}
+
 .settings-appearance-select {
   display: grid;
   gap: 8px;
   max-width: 360px;
-  margin-top: 16px;
+  margin-top: 0;
+}
+
+@media (max-width: 700px) {
+  .settings-theme-pills {
+    grid-template-columns: 1fr;
+  }
 }
 
 .workspace-save-actions {
@@ -389,25 +408,30 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.04));
+  padding: 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
   cursor: pointer;
-  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 180ms var(--spring-bounce);
 }
 
 .permission-mode:hover {
-  border-color: var(--border-strong);
+  border-color: var(--hairline-strong);
+  transform: translateY(-1px);
 }
 
 .permission-mode[data-selected] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--prism-jade) 55%, var(--hairline-strong));
+  background: color-mix(in srgb, var(--prism-jade) 10%, var(--bg-surface));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 0 20px color-mix(in srgb, var(--accent) 18%, transparent);
+    var(--prism-rim-md),
+    0 0 22px color-mix(in srgb, var(--prism-jade) 18%, transparent);
 }
 
 .permission-mode:focus-within {
@@ -490,10 +514,11 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   margin: 0;
-  padding: 16px 18px 18px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+  padding: 18px 20px 20px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
 }
 
 .budget-group-title {

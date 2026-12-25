@@ -374,7 +374,7 @@ test.describe("phone touch controls", () => {
     const workspace = await seedTasks(page, headers);
     await page.goto(`${baseURL}/w/${workspace.id}`);
     const input = page.getByLabel("输入问题");
-    const plan = page.getByRole("button", { name: "仅规划" });
+    const plan = page.getByRole("button", { name: "仅规划", exact: true });
     await input.tap();
     await page.getByRole("combobox", { name: "权限模式" }).tap();
     await expect(page.getByRole("option", { name: "沙箱自主" })).toBeVisible();

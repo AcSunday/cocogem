@@ -1,10 +1,10 @@
 .page {
   display: grid;
-  gap: 20px;
+  gap: 18px;
   width: 100%;
-  max-width: 960px;
+  max-width: 1080px;
   margin: 0 auto;
-  padding: 28px 28px 56px;
+  padding: 4px 0 56px;
   min-width: 0;
   box-sizing: border-box;
 }
@@ -137,32 +137,47 @@
 
 .listCard {
   display: grid;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  overflow: hidden;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
   min-width: 0;
 }
 
 .row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  flex-direction: column;
   justify-content: space-between;
-  gap: 10px 14px;
-  padding: 13px 16px;
-  border-bottom: 1px solid var(--border);
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  box-shadow: var(--prism-shadow-md), var(--prism-rim-md);
   min-width: 0;
+  transition:
+    border-color 180ms ease,
+    transform 220ms var(--spring-bounce);
+}
+
+.row:hover {
+  border-color: var(--hairline-glow);
+  transform: translateY(-1px);
 }
 
 .row:last-child {
-  border-bottom: 0;
+  border-bottom: 1px solid var(--hairline-strong);
 }
 
 .rowMain {
   display: grid;
-  gap: 4px;
-  flex: 1 1 240px;
+  gap: 6px;
+  align-content: start;
+  flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
 }

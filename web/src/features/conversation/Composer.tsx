@@ -358,6 +358,7 @@ export function Composer({
     <form
       className={cx("composer")}
       data-composer=""
+      data-plan-only={planOnly || undefined}
       data-idle={
         (!editing && !draft && !active && !busy && !privateMode && !planOnly) ||
         undefined

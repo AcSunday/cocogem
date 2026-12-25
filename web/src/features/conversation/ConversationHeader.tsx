@@ -90,7 +90,18 @@ export function ConversationHeader({
             <span>
               {workspace?.name} / {t("会话", "Conversation")}
             </span>
-            <h1>{view.thread.title}</h1>
+            <h1 style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <span
+                className="cg-pulse-dot"
+                style={{
+                  background: "var(--prism-jade)",
+                  color: "var(--prism-jade)",
+                  opacity: 0.78,
+                }}
+                aria-hidden="true"
+              />
+              <span>{view.thread.title}</span>
+            </h1>
           </>
         ) : (
           <>

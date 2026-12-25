@@ -88,6 +88,7 @@ export function TaskDetail({
   onOpenArtifact,
   onOpenTask,
   onBack,
+  onAccepted,
 }: {
   taskID: string;
   origin?: { rect: DOMRect; at: number };
@@ -101,6 +102,7 @@ export function TaskDetail({
   onOpenArtifact: (artifact: Artifact) => void;
   onOpenTask?: (taskID: string) => void;
   onBack?: () => void;
+  onAccepted?: (label: string) => void;
 }) {
   useLanguage();
   const [creatingChild, setCreatingChild] = useState(false);
@@ -1114,6 +1116,9 @@ export function TaskDetail({
             const delivery = record?.auto_delivery;
             if (delivery?.applied_files || delivery?.worktree_clean) {
               setCodeCandidates([]);
+            }
+            if (!unresolved) {
+              onAccepted?.(taskTitle(view));
             }
             if (unresolved) {
               setNotice(t("验收已记录。", "Review recorded."));

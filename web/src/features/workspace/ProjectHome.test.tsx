@@ -90,7 +90,7 @@ it("keeps the welcome surface, mounts workspace selector above composer, and lin
   expect(petCat).toHaveBeenCalledWith(crew[0]);
   await waitFor(() => expect(request).toHaveBeenCalled());
   expect(screen.getByText(/需要你/)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "打开任务清单" }));
+  await user.click(screen.getByRole("button", { name: /打开任务清单/ }));
   expect(openTasks).toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "编辑项目" }));
   expect(edit).toHaveBeenCalled();

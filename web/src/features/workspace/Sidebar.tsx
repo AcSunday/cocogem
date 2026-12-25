@@ -61,6 +61,11 @@ export function Sidebar({
   const [expandedAll, setExpandedAll] = useState<Record<string, boolean>>({});
   const query = filter.trim().toLowerCase();
 
+  const totalThreads = Object.values(threadsByWorkspace).reduce(
+    (sum, list) => sum + list.length,
+    0,
+  );
+
   return (
     <>
       {open && (
@@ -79,9 +84,24 @@ export function Sidebar({
       >
         <div className={views.convSidebarInner}>
           <div className={views.convSidebarHead}>
-            <span className={views.convSidebarTitle}>
-              {t("会话", "Conversations")}
-            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+              <span className={views.convSidebarTitle}>
+                {t("会话", "Conversations")}
+              </span>
+              <span
+                className="tabular"
+                style={{
+                  fontSize: 11,
+                  fontFamily: "var(--font-prism-mono)",
+                  color: "var(--ink-muted)",
+                  padding: "1px 6px",
+                  borderRadius: 999,
+                  background: "var(--bg-hover)",
+                }}
+              >
+                {totalThreads}
+              </span>
+            </div>
             <button
               type="button"
               className={views.convMiniBtn}
@@ -89,7 +109,7 @@ export function Sidebar({
               data-testid="conv-sidebar-collapse-btn"
               onClick={onToggleOpen}
             >
-              <Icon name="chevronLeft" size={16} />
+              <Icon name="sidebar" size={15} />
             </button>
           </div>
 
@@ -299,7 +319,7 @@ export function Sidebar({
               data-testid="sidebar-new-workspace-btn"
               onClick={onCreateWorkspace}
             >
-              <Icon name="plus" size={14} />
+              <Icon name="folderPlus" size={14} />
               <span>{t("新建工作空间", "New workspace")}</span>
             </button>
           </div>

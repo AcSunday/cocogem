@@ -1,5 +1,6 @@
 import type { Artifact } from "../../api/client";
-import { useLanguage } from "../../lib/i18n";
+import { GemIcon } from "../../components/ui/Icon";
+import { t, useLanguage } from "../../lib/i18n";
 import { artifactTypeLabel, formatDateTime } from "../../lib/presentation";
 import { scoped } from "../../styles/classes";
 import panels from "../../styles/panels.module.css";
@@ -15,6 +16,10 @@ export function ArtifactCard({
 }) {
   useLanguage();
   const created = formatDateTime(artifact.created_at);
+  const gemColor =
+    artifact.type === "report" || artifact.type === "research_report"
+      ? "diamond"
+      : "emerald";
   return (
     <button
       type="button"
@@ -22,7 +27,7 @@ export function ArtifactCard({
       onClick={() => onOpen(artifact)}
     >
       <span className={cx("artifact-card-icon")} aria-hidden="true">
-        {artifact.type === "report" ? "▤" : "▥"}
+        <GemIcon size={20} color={gemColor} />
       </span>
       <span className={cx("artifact-card-content")}>
         <strong>{artifact.title}</strong>
@@ -35,7 +40,7 @@ export function ArtifactCard({
         </small>
       </span>
       <span className={cx("artifact-card-arrow")} aria-hidden="true">
-        →
+        {t("审阅", "Review")} →
       </span>
     </button>
   );

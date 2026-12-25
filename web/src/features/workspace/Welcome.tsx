@@ -1,35 +1,132 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import type { Agent, Workspace } from "../../api/client";
 import { Avatar, executorBadge } from "../../components/ui/Avatar";
-import { isEnglish, t, useLanguage } from "../../lib/i18n";
+import { CatPortrait } from "../studio/CatSprite";
 import { Icon } from "../../components/ui/Icon";
-import { scoped } from "../../styles/classes";
-import base from "../../styles/base.module.css";
-import conversation from "../../styles/conversation.module.css";
+import { isEnglish, t, useLanguage } from "../../lib/i18n";
 import views from "../../styles/prism-views.module.css";
 
-const cx = scoped(base, conversation);
+type DefaultCat = {
+  id: string;
+  breed: "ragdoll" | "orange" | "maine" | "tuxedo" | "calico";
+  nameZh: string;
+  nameEn: string;
+  roleZh: string;
+  roleEn: string;
+  cli: string;
+  accent: string;
+};
 
-const samplesZh = [
-  "比较自己实现 Agent Loop 和使用 Agent 框架的取舍。",
-  "研究多 Agent 协作的适用场景，说明证据和限制。",
-  "分析示例仓库如何区分成员身份与任务职责。",
+const DEFAULT_CREW: readonly DefaultCat[] = [
+  {
+    id: "default-ragdoll",
+    breed: "ragdoll",
+    nameZh: "煤球",
+    nameEn: "Meiqiu",
+    roleZh: "协调者 · 拆解与收口",
+    roleEn: "Coordinator",
+    cli: "Claude Code",
+    accent: "#5b8fe8",
+  },
+  {
+    id: "default-orange",
+    breed: "orange",
+    nameZh: "橘猫",
+    nameEn: "Orange",
+    roleZh: "架构与方案",
+    roleEn: "Architect",
+    cli: "Codex",
+    accent: "#ee8a6b",
+  },
+  {
+    id: "default-maine",
+    breed: "maine",
+    nameZh: "缅因猫",
+    nameEn: "Maine Coon",
+    roleZh: "后端工程",
+    roleEn: "Backend",
+    cli: "Antigravity",
+    accent: "#f0b64e",
+  },
+  {
+    id: "default-tuxedo",
+    breed: "tuxedo",
+    nameZh: "奶牛猫",
+    nameEn: "Tuxedo",
+    roleZh: "前端与交互",
+    roleEn: "Frontend",
+    cli: "Pi",
+    accent: "#38c9b0",
+  },
+  {
+    id: "default-calico",
+    breed: "calico",
+    nameZh: "三花猫",
+    nameEn: "Calico",
+    roleZh: "QA 独立复核",
+    roleEn: "Independent QA",
+    cli: "OpenCode",
+    accent: "#9e8cfa",
+  },
 ];
 
-const samplesEn = [
-  "Compare building a custom Agent Loop versus adopting an existing Agent framework.",
-  "Research practical use cases for multi-agent collaboration, noting evidence and trade-offs.",
-  "Analyze how the repository separates member identities from task responsibilities.",
+const CAT_ACCENTS = ["#5b8fe8", "#ee8a6b", "#f0b64e", "#38c9b0", "#9e8cfa"];
+const ARC_OFFSETS = ["8px", "0px", "-8px", "0px", "8px"];
+
+const CLI_LABELS: Record<string, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  agy: "Antigravity",
+  pi: "Pi",
+  opencode: "OpenCode",
+};
+
+const startersZh = [
+  {
+    tag: "架构 + 复核",
+    label: "自研 Agent Loop 与框架取舍",
+    prompt: "比较自己实现 Agent Loop 和使用 Agent 框架的取舍。",
+  },
+  {
+    tag: "仅规划",
+    label: "多 Agent 协作适用场景",
+    prompt: "研究多 Agent 协作的适用场景，说明证据和限制。",
+  },
+  {
+    tag: "前端交互",
+    label: "成员身份与职责分离分析",
+    prompt: "分析示例仓库如何区分成员身份与任务职责。",
+  },
 ];
 
-const ARC_OFFSETS = ["-8px", "4px", "-12px", "4px", "-8px"];
+const startersEn = [
+  {
+    tag: "Arch + Review",
+    label: "Custom Agent Loop vs framework",
+    prompt:
+      "Compare building a custom Agent Loop versus adopting an existing Agent framework.",
+  },
+  {
+    tag: "Plan only",
+    label: "Multi-agent collaboration trade-offs",
+    prompt:
+      "Research practical use cases for multi-agent collaboration, noting evidence and trade-offs.",
+  },
+  {
+    tag: "Frontend",
+    label: "How identities map to task roles",
+    prompt:
+      "Analyze how the repository separates member identities from task responsibilities.",
+  },
+];
 
-/** Without a workspace there is one thing to do; with one, a prompt prefills the composer. */
+/** Unified Prism Observatory Home Stage (identical visual shell for first-run and active workspaces). */
 export function Welcome({
   workspace,
   crew = [],
   children,
   workspaceSelector,
+  digest,
   onCreate,
   onPick,
   onPetCat,
@@ -37,163 +134,311 @@ export function Welcome({
   workspace?: Workspace;
   children?: ReactNode;
   workspaceSelector?: ReactNode;
+  digest?: ReactNode;
   crew?: Agent[];
   onCreate: () => void;
   onPick: (sample: string) => void;
   onPetCat?: (agent: Agent) => void;
 }) {
   useLanguage();
-  const [petted, setPetted] = useState<Record<string, number>>({});
-  const samples = isEnglish() ? samplesEn : samplesZh;
-
-  if (!workspace) {
-    return (
-      <div className={cx("welcome")}>
-        <h1>{t("把问题交给一个团队。", "Hand your problem to a team.")}</h1>
-        <div className={cx("onboarding")}>
-          <p>
-            {t(
-              "直接在下方描述目标。首次发送会创建“未命名项目”和可用成员，无需先填写项目表单。",
-              "Describe your goal below. Sending your first message automatically sets up an “Untitled Project” and available team members — no project form required.",
-            )}
-          </p>
-          <ol>
-            <li>
-              {t(
-                "直接描述目标，或用 @ 指定成员",
-                "Describe your goal directly, or @mention a specific member",
-              )}
-            </li>
-            <li>
-              {t(
-                "在任务页跟踪目标、补充、来源和验证",
-                "Track goals, follow-ups, sources, and verification on the Tasks view",
-              )}
-            </li>
-            <li>
-              {t(
-                "选择确切成果与证据，单独记录验收",
-                "Review deliverables and evidence, then record acceptance",
-              )}
-            </li>
-          </ol>
-          <button type="button" className={cx("ghost")} onClick={onCreate}>
-            <Icon name="plus" />{" "}
-            {t("高级：手动创建项目", "Advanced: Create project manually")}
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const en = isEnglish();
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [hopSeq, setHopSeq] = useState<Record<string, number>>({});
+  const starters = en ? startersEn : startersZh;
 
   const visibleCrew = crew.slice(0, 5);
+  const useDefaultCrew = visibleCrew.length === 0;
+  const memberCount = useDefaultCrew ? DEFAULT_CREW.length : visibleCrew.length;
   const firstBadge = executorBadge(visibleCrew[0]?.executor);
   const uniform =
     visibleCrew.length > 1 &&
     visibleCrew.every((agent) => executorBadge(agent.executor) === firstBadge);
 
-  const handlePet = (agent: Agent) => {
-    const seq = Date.now();
-    setPetted((prev) => ({ ...prev, [agent.id]: seq }));
-    window.setTimeout(() => {
-      setPetted((prev) =>
-        prev[agent.id] === seq ? { ...prev, [agent.id]: 0 } : prev,
-      );
-    }, 700);
+  const handlePetReal = (agent: Agent) => {
+    setHopSeq((prev) => ({ ...prev, [agent.id]: (prev[agent.id] ?? 0) + 1 }));
     onPetCat?.(agent);
+  };
+
+  const handlePetDefault = (cat: DefaultCat) => {
+    setHopSeq((prev) => ({ ...prev, [cat.id]: (prev[cat.id] ?? 0) + 1 }));
+    onPetCat?.({
+      id: cat.id,
+      workspace_id: "",
+      display_name: en ? cat.nameEn : cat.nameZh,
+      handle: cat.breed,
+      aliases: [],
+      role_description: en ? cat.roleEn : cat.roleZh,
+      capabilities: [],
+      executor: cat.breed === "ragdoll" ? "claude" : "codex",
+      model: "default",
+      avatar: `cat:${cat.breed}`,
+      disabled: false,
+      revision: 1,
+    });
   };
 
   return (
     <div className={views.homeStage}>
-      {visibleCrew.length > 0 && (
+      <div className={views.homeInner}>
+        {/* Row 1: Quiet Status Eyebrow */}
         <div
-          className={views.catConstellation}
-          aria-label={t("在线团队成员", "Team members")}
+          className={`${views.homeEyebrow} cg-stagger`}
+          style={{ "--i": 0 } as CSSProperties}
         >
-          {visibleCrew.map((agent, idx) => {
-            const hopping = Boolean(petted[agent.id]);
-            return (
-              <button
-                key={agent.id}
-                type="button"
-                className={views.catConstellationBtn}
-                style={{ "--arc-y": ARC_OFFSETS[idx] ?? "0px" } as CSSProperties}
-                title={t(
-                  `轻抚 ${agent.display_name}`,
-                  `Pet ${agent.display_name}`,
-                )}
-                aria-label={agent.display_name}
-                onClick={() => handlePet(agent)}
-              >
-                <span
-                  className={`${views.catAvatarWrap} ${hopping ? views.catAvatarHop : ""}`}
-                >
-                  {hopping && (
-                    <span
-                      key={petted[agent.id]}
-                      className={views.purrRipple}
-                      aria-hidden="true"
-                    />
-                  )}
-                  <Avatar
-                    name={agent.display_name}
-                    avatar={agent.avatar}
-                    executor={agent.executor}
-                    showBadge={!uniform}
-                    transparent
-                  />
-                </span>
-                <span className={views.catNameLabel}>{agent.display_name}</span>
-                {agent.handle && (
-                  <span className={views.catRoleLabel}>@{agent.handle}</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      <div style={{ textAlign: "center", maxWidth: 640 }}>
-        <h1
-          style={{
-            fontFamily: "var(--font-prism-display)",
-            fontSize: "clamp(26px, 3.6vw, 34px)",
-            fontWeight: 700,
-            letterSpacing: "-0.025em",
-            marginBottom: 8,
-          }}
-        >
-          {t("把问题交给一个团队。", "Hand your problem to a team.")}
-        </h1>
-        <p className={cx("intro")} style={{ margin: "0 auto" }}>
-          {t(
-            "直接提出问题，也可以附上链接。成员会主动查证、交流与复核，把过程和结论留在这里。",
-            "Ask a question or share links. Team members will research, cross-check, and review together, keeping their process and conclusions right here.",
-          )}
-        </p>
-      </div>
-
-      <div className={views.homeComposerAnchor}>
-        {workspaceSelector && (
-          <div className={views.homeWorkspaceRow}>{workspaceSelector}</div>
-        )}
-        {children}
-      </div>
-
-      <div className={cx("scenario-grid")}>
-        {samples.map((sample) => (
-          <button
-            key={sample}
-            type="button"
-            className={cx("scenario")}
-            onClick={() => onPick(sample)}
-          >
-            <span className={cx("scenario-icon")}>
-              <Icon name="layers" size={18} />
+          <span className={views.homeEyebrowLive}>
+            <span
+              className="cg-pulse-dot live"
+              style={{
+                background: "var(--prism-jade)",
+                color: "var(--prism-jade)",
+              }}
+            />
+            <span style={{ fontWeight: 600, color: "var(--ink-primary)" }}>
+              {t("本地多 Agent 观测台", "Local Multi-Agent Observatory")}
             </span>
-            <p>{sample}</p>
-          </button>
-        ))}
+          </span>
+          <span className={views.homeEyebrowSep}>·</span>
+          <span className={views.homeEyebrowCount}>
+            {t(
+              `${memberCount} 位猫猫成员在岗`,
+              `${memberCount} cat agents ready`,
+            )}
+          </span>
+        </div>
+
+        {/* Row 2: Display Gradient Headline */}
+        <div
+          className={`${views.homeHeroText} cg-stagger`}
+          style={{ "--i": 1 } as CSSProperties}
+        >
+          <h1 className={views.homeHeroTitle}>
+            {t("把问题交给一个团队。", "Hand your problem to a team.")}
+          </h1>
+          <p className={views.homeHeroSubtitle}>
+            {t(
+              "Claude Code、Codex、Antigravity、Pi 与 OpenCode 齐聚同一本地观测台——分工、接力、留证、复核，你只管掌舵关键决策。",
+              "Claude Code, Codex, Antigravity, Pi, and OpenCode in one local observatory — delegate, relay, verify, and stay in charge of key decisions.",
+            )}
+          </p>
+        </div>
+
+        {/* Row 3: 5-Cat Transparent Avatar Constellation */}
+        <div
+          className={`${views.catConstellation} cg-stagger`}
+          data-testid="home-cat-stage"
+          aria-label={t("在线团队成员", "Team members")}
+          style={{ "--i": 2 } as CSSProperties}
+        >
+          {useDefaultCrew
+            ? DEFAULT_CREW.map((cat, idx) => {
+                const isHover = hoveredId === cat.id;
+                const displayName = en ? cat.nameEn : cat.nameZh;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className={views.catConstellationBtn}
+                    style={
+                      {
+                        "--arc-y": ARC_OFFSETS[idx] ?? "0px",
+                        "--cat-accent": cat.accent,
+                      } as CSSProperties
+                    }
+                    onMouseEnter={() => setHoveredId(cat.id)}
+                    onMouseLeave={() => setHoveredId(null)}
+                    onClick={() => handlePetDefault(cat)}
+                    aria-label={t(
+                      `摸一摸${displayName}`,
+                      `Pet ${displayName}`,
+                    )}
+                  >
+                    <span
+                      key={hopSeq[cat.id] ?? 0}
+                      className={`${views.catAvatarWrap} ${hopSeq[cat.id] ? views.catAvatarHop : ""}`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={views.catHalo}
+                        style={{
+                          background: `radial-gradient(circle, ${cat.accent}${isHover ? "40" : "22"} 0%, transparent 72%)`,
+                          transform: isHover ? "scale(1.12)" : "scale(1)",
+                        }}
+                      />
+                      {Boolean(hopSeq[cat.id]) && (
+                        <span
+                          className={views.purrRipple}
+                          style={{ borderColor: cat.accent }}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span
+                        className={views.catHeadFloat}
+                        style={{
+                          transform: isHover
+                            ? "translateY(-3px) scale(1.06)"
+                            : "scale(1)",
+                        }}
+                      >
+                        <CatPortrait preset={cat.breed} size={72} transparent />
+                      </span>
+                    </span>
+                    <span className={views.catNameRow}>
+                      <span
+                        className={views.catAccentDot}
+                        style={{
+                          background: cat.accent,
+                          boxShadow: isHover ? `0 0 8px ${cat.accent}` : "none",
+                        }}
+                      />
+                      <span className={views.catNameLabel}>{displayName}</span>
+                    </span>
+                    <span className={views.catRoleLabel}>{cat.cli}</span>
+                  </button>
+                );
+              })
+            : visibleCrew.map((agent, idx) => {
+                const isHover = hoveredId === agent.id;
+                const accent = CAT_ACCENTS[idx % CAT_ACCENTS.length];
+                const cliText =
+                  (agent.executor ? CLI_LABELS[agent.executor] : undefined) ??
+                  agent.executor ??
+                  agent.handle;
+                return (
+                  <button
+                    key={agent.id}
+                    type="button"
+                    className={views.catConstellationBtn}
+                    style={
+                      {
+                        "--arc-y": ARC_OFFSETS[idx] ?? "0px",
+                        "--cat-accent": accent,
+                      } as CSSProperties
+                    }
+                    title={t(
+                      `轻抚 ${agent.display_name}`,
+                      `Pet ${agent.display_name}`,
+                    )}
+                    aria-label={agent.display_name}
+                    onMouseEnter={() => setHoveredId(agent.id)}
+                    onMouseLeave={() => setHoveredId(null)}
+                    onClick={() => handlePetReal(agent)}
+                  >
+                    <span
+                      key={hopSeq[agent.id] ?? 0}
+                      className={`${views.catAvatarWrap} ${hopSeq[agent.id] ? views.catAvatarHop : ""}`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={views.catHalo}
+                        style={{
+                          background: `radial-gradient(circle, ${accent}${isHover ? "40" : "22"} 0%, transparent 72%)`,
+                          transform: isHover ? "scale(1.12)" : "scale(1)",
+                        }}
+                      />
+                      {Boolean(hopSeq[agent.id]) && (
+                        <span
+                          className={views.purrRipple}
+                          style={{ borderColor: accent }}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span
+                        className={views.catHeadFloat}
+                        style={{
+                          transform: isHover
+                            ? "translateY(-3px) scale(1.06)"
+                            : "scale(1)",
+                        }}
+                      >
+                        <Avatar
+                          name={agent.display_name}
+                          avatar={agent.avatar}
+                          executor={agent.executor}
+                          showBadge={!uniform}
+                          size={72}
+                          transparent
+                        />
+                      </span>
+                    </span>
+                    <span className={views.catNameRow}>
+                      <span
+                        className={views.catAccentDot}
+                        style={{
+                          background: accent,
+                          boxShadow: isHover ? `0 0 8px ${accent}` : "none",
+                        }}
+                      />
+                      <span className={views.catNameLabel}>
+                        {agent.display_name}
+                      </span>
+                    </span>
+                    <span className={views.catRoleLabel}>{cliText}</span>
+                  </button>
+                );
+              })}
+        </div>
+
+        {/* Row 4: Central Command Plinth with Workspace Selector anchored above left */}
+        <div
+          className={`${views.homeComposerAnchor} cg-stagger`}
+          style={{ "--i": 3 } as CSSProperties}
+        >
+          <div
+            className={views.homeWorkspaceRow}
+            data-testid="composer-workspace-bar"
+          >
+            {workspace ? (
+              <>
+                {workspaceSelector}
+                <span className={views.homeRepoLabel}>
+                  {workspace.root || workspace.description || t("本地协作项目", "Local workspace")}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className={views.homeFirstRunPill}>
+                  <span
+                    className="cg-ws-dot"
+                    style={{
+                      background: "var(--prism-jade)",
+                      color: "var(--prism-jade)",
+                    }}
+                  />
+                  {t("未命名项目 · 首次发送自动创建", "Untitled Project · created on first message")}
+                </span>
+                <button
+                  type="button"
+                  className="cg-pill-btn"
+                  style={{ fontSize: 12, padding: "5px 12px" }}
+                  onClick={onCreate}
+                >
+                  <Icon name="plus" size={13} />
+                  <span>{t("高级：手动创建项目", "Advanced: Create project manually")}</span>
+                </button>
+              </>
+            )}
+          </div>
+
+          {children}
+
+          <div className={views.homeStarterRow}>
+            {starters.map((s) => (
+              <button
+                key={s.label}
+                type="button"
+                className="cg-pill-btn"
+                style={{ fontSize: 11.5, padding: "5px 10px" }}
+                onClick={() => onPick(s.prompt)}
+              >
+                <span className={views.homeStarterTag}>{s.tag}</span>
+                <span>{s.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Row 5: Quiet Pending Pulse Digest */}
+        {digest}
       </div>
     </div>
   );

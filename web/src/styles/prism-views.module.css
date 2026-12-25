@@ -1,16 +1,87 @@
 /* Prism Observatory styles for Home, Insights, Settings, Sidebar & Task Detail. */
 
-/* ── Home 5-Cat Transparent Avatar Constellation ── */
+/* ── Home 5-Cat Transparent Avatar Constellation (matching v7-home-dark/light) ── */
 .homeStage {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
   width: 100%;
-  max-width: 880px;
-  margin: 0 auto;
-  padding: clamp(24px, 5vh, 52px) 20px 36px;
-  gap: 18px;
+  padding: clamp(18px, 3.6vh, 40px) 20px 44px;
+}
+
+.homeInner {
+  width: 100%;
+  max-width: 920px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+}
+
+.homeEyebrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  font-size: 12px;
+  color: var(--ink-secondary);
+  max-width: 100%;
+}
+
+.homeEyebrowLive {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.homeEyebrowSep {
+  opacity: 0.4;
+}
+
+.homeEyebrowCount {
+  font-family: var(--font-prism-mono);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.homeHeroText {
+  text-align: center;
+  max-width: 680px;
+}
+
+.homeHeroTitle {
+  margin: 0;
+  font-family: var(--font-prism-display);
+  font-size: clamp(34px, 5.4vw, 54px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+  text-wrap: balance;
+  background: linear-gradient(
+    135deg,
+    var(--ink-primary) 28%,
+    var(--prism-jade) 68%,
+    var(--prism-sapphire) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.homeHeroSubtitle {
+  margin: 14px auto 0;
+  font-size: clamp(14px, 1.7vw, 15.5px);
+  color: var(--ink-secondary);
+  line-height: 1.65;
+  max-width: 560px;
 }
 
 .catConstellation {
@@ -18,9 +89,9 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: clamp(10px, 2.6vw, 32px);
+  gap: clamp(10px, 2.6vw, 34px);
   flex-wrap: wrap;
-  padding: 6px 0 4px;
+  padding: 8px 0 4px;
 }
 
 .catConstellationBtn {
@@ -29,8 +100,8 @@
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  min-width: 92px;
-  padding: 8px 10px 10px;
+  min-width: 96px;
+  padding: 8px 12px 10px;
   border-radius: var(--r-md);
   background: transparent;
   border: 1px solid transparent;
@@ -38,14 +109,14 @@
   transform: translateY(var(--arc-y, 0px));
   transition:
     transform 260ms var(--spring-bounce),
-    background-color 200ms ease,
-    border-color 200ms ease;
+    background-color 220ms ease,
+    border-color 220ms ease;
 }
 
 .catConstellationBtn:hover:not(:disabled) {
   transform: translateY(calc(var(--arc-y, 0px) - 5px));
-  background: var(--bg-hover);
-  border-color: var(--hairline);
+  background: transparent;
+  border-color: transparent;
 }
 
 .catAvatarWrap {
@@ -55,22 +126,60 @@
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.catHalo {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  pointer-events: none;
+  transition: all 260ms var(--spring-silk);
+}
+
+.catHeadFloat {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   filter: var(--cat-head-shadow);
+  transition: transform 260ms var(--spring-bounce);
+}
+
+.catHeadFloat :global(img) {
+  width: 72px;
+  height: 72px;
 }
 
 .catAvatarHop {
-  animation: prismCatHop 520ms var(--spring-bounce);
+  animation: prismCatHop 440ms var(--spring-bounce);
+}
+
+.catNameRow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.catAccentDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  transition: box-shadow 200ms ease;
 }
 
 .catNameLabel {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--ink-primary);
   line-height: 1.2;
 }
 
 .catRoleLabel {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--ink-muted);
   font-family: var(--font-prism-mono);
 }
@@ -93,14 +202,152 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .homeWorkspaceRow {
   display: flex;
   align-items: center;
   justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 10px;
   padding-left: 2px;
+}
+
+.homeRepoLabel {
+  font-size: 11.5px;
+  font-family: var(--font-prism-mono);
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(440px, 60vw);
+}
+
+.homeFirstRunPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: var(--r-pill);
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.homeStarterRow {
+  margin-top: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.homeStarterTag {
+  color: var(--prism-jade);
+  font-size: 10.5px;
+  font-family: var(--font-prism-mono);
+}
+
+.homeDigestGrid {
+  width: 100%;
+  max-width: 860px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.homeDigestCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px 18px;
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline);
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
+  text-align: left;
+  transition:
+    transform 220ms var(--spring-bounce),
+    border-color 180ms ease;
+}
+
+button.homeDigestCard:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--hairline-strong);
+}
+
+.homeDigestCardWarn {
+  background: rgba(240, 182, 78, 0.06);
+  border-color: rgba(240, 182, 78, 0.34);
+}
+
+.homeDigestCardStatic {
+  cursor: default;
+}
+
+.homeDigestHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.homeDigestLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.homeDigestCount {
+  font-family: var(--font-prism-mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.homeDigestBody {
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+  flex: 1;
+}
+
+.homeDigestLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.homeDigestActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .catConstellationBtn {
+    transform: none;
+    min-width: 80px;
+    padding: 6px 6px 8px;
+  }
+  .catConstellationBtn:hover:not(:disabled) {
+    transform: translateY(-3px);
+  }
+  .homeRepoLabel,
+  .homeEyebrowSep {
+    display: none;
+  }
 }
 
 /* ── Insights Unified Deck (Usage / Learning / Settings) ── */
@@ -170,6 +417,16 @@
   letter-spacing: -0.02em;
   line-height: 1.2;
   color: var(--ink-primary);
+}
+
+.learningStat:nth-child(2) .learningStatVal {
+  color: var(--prism-jade);
+}
+.learningStat:nth-child(3) .learningStatVal {
+  color: var(--prism-sapphire);
+}
+.learningStat:nth-child(4) .learningStatVal {
+  color: var(--prism-violet);
 }
 
 .learningStatSub {
@@ -508,13 +765,13 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 20px 22px;
+  padding: 22px 26px;
   border-radius: var(--r-lg);
   background: var(--bg-surface);
   border: 1px solid var(--hairline-strong);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  box-shadow: var(--prism-shadow-md);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: var(--prism-shadow-md), var(--prism-rim-md);
   margin-bottom: 18px;
 }
 

@@ -274,9 +274,50 @@ const paths = {
     </>
   ),
   chevronDown: <path d="m6 9 6 6 6-6" />,
+  sidebar: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M9 4v16" />
+    </>
+  ),
+  folderPlus: (
+    <>
+      <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2h7A2.5 2.5 0 0 1 21 9.5v8A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5Z" />
+      <path d="M12 10.5v6M9 13.5h6" />
+    </>
+  ),
+  checkAll: (
+    <>
+      <path d="m3 12.5 4 4L15 8.5" />
+      <path d="m10 12.5 4 4L22 8.5" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof paths;
+
+export function GemIcon({
+  size = 18,
+  color = "emerald",
+}: {
+  size?: number;
+  color?: "diamond" | "emerald" | "ruby" | "topaz";
+}) {
+  const palette = {
+    diamond: ["#79b8ff", "#cfe5ff", "#366bd6"],
+    emerald: ["#38c9b0", "#a7f3e4", "#0f766e"],
+    ruby: ["#f06d7d", "#fecdd3", "#9f1239"],
+    topaz: ["#f0b64e", "#fef08a", "#b45309"],
+  }[color];
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <polygon points="7,3 17,3 22,9 12,21 2,9" fill={palette[0]} />
+      <polygon points="7,3 12,9 2,9" fill={palette[1]} />
+      <polygon points="17,3 22,9 12,9" fill={palette[1]} opacity="0.7" />
+      <polygon points="12,9 22,9 12,21" fill={palette[2]} opacity="0.78" />
+    </svg>
+  );
+}
 
 export function Icon({
   name,

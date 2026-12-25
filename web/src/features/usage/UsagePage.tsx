@@ -174,7 +174,12 @@ function UsageChart({
     return () => observer.disconnect();
   }, []);
   const maxTotal = useMemo(
-    () => series.reduce((max, bucket) => Math.max(max, bucket.total_tokens), 1),
+    () =>
+      series.reduce(
+        (max, bucket) =>
+          Math.max(max, bucket.total_tokens, bucket.cache_read_tokens),
+        1,
+      ),
     [series],
   );
   const activeIndex = series.findIndex(
@@ -183,21 +188,59 @@ function UsageChart({
   const activeBucket = series[activeIndex];
 
   const height = 236;
-  const padLeft = 60;
-  const padRight = 10;
-  const padTop = 16;
-  const padBottom = 26;
-  const plotW = width - padLeft - padRight;
+  const padLeft = 56;
+  const padRight = 18;
+  const padTop = 20;
+  const padBottom = 28;
+  const plotW = Math.max(80, width - padLeft - padRight);
   const plotH = height - padTop - padBottom;
+  const baseBottom = padTop + plotH;
   const count = Math.max(series.length, 1);
-  const slotW = plotW / count;
-  const barW = Math.min(34, slotW * 0.55);
+  const stepX = series.length > 1 ? plotW / (series.length - 1) : 0;
+  const hitSlotW = Math.max(24, series.length > 1 ? stepX : plotW);
   const labelEvery = Math.max(
     granularity === "hour" ? 3 : 1,
-    Math.ceil(42 / slotW),
+    Math.ceil(48 / Math.max(stepX, 32)),
   );
   const intervals = Math.min(maxTotal, 4);
   const ticks = Array.from({ length: intervals + 1 }, (_, i) => i / intervals);
+
+  const points = useMemo(
+    () =>
+      series.map((bucket, idx) => {
+        const x =
+          series.length > 1 ? padLeft + idx * stepX : padLeft + plotW / 2;
+        const yTotal = baseBottom - (bucket.total_tokens / maxTotal) * plotH;
+        const yCache =
+          baseBottom - (bucket.cache_read_tokens / maxTotal) * plotH;
+        return { bucket, idx, x, yTotal, yCache };
+      }),
+    [series, padLeft, plotW, stepX, baseBottom, plotH, maxTotal],
+  );
+
+  const linePath =
+    points.length > 1
+      ? points
+          .map(
+            (pt, i) =>
+              `${i === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.yTotal.toFixed(1)}`,
+          )
+          .join(" ")
+      : "";
+  const areaPath =
+    points.length > 1
+      ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${baseBottom.toFixed(1)} L ${points[0].x.toFixed(1)} ${baseBottom.toFixed(1)} Z`
+      : "";
+  const cachePath =
+    points.length > 1
+      ? points
+          .map(
+            (pt, i) =>
+              `${i === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.yCache.toFixed(1)}`,
+          )
+          .join(" ")
+      : "";
+  const activePoint = activeIndex >= 0 ? points[activeIndex] : undefined;
 
   return (
     <div
@@ -219,25 +262,31 @@ function UsageChart({
       >
         {activeBucket && (
           <>
-            <strong>
-              {activeBucket.key} · {activeBucket.attempts}{" "}
-              {t("次执行", "attempts")}
-            </strong>
-            <span>
-              {t("总计", "Total")}:{" "}
-              <strong>{formatExactTokens(activeBucket.total_tokens)}</strong>
-            </span>
-            <span>
-              {t("新输入", "Input")}:{" "}
-              {formatExactTokens(activeBucket.input_tokens)}
-            </span>
-            <span>
-              {t("缓存读取", "Cache read")}:{" "}
-              {formatExactTokens(activeBucket.cache_read_tokens)}
-            </span>
-            <span>
-              {t("缓存命中率", "Cache hit rate")}:{" "}
+            <div className={cx("usage-readout-head")}>
               <strong>
+                {activeBucket.key} · {activeBucket.attempts}{" "}
+                {t("次执行", "attempts")}
+              </strong>
+            </div>
+            <span className={cx("usage-readout-row")}>
+              {t("总计", "Total")}:{" "}
+              <strong className={cx("usage-readout-jade")}>
+                {formatExactTokens(activeBucket.total_tokens)}
+              </strong>
+            </span>
+            <span className={cx("usage-readout-row")}>
+              {t("新输入", "Input")}:{" "}
+              <strong>{formatExactTokens(activeBucket.input_tokens)}</strong>
+            </span>
+            <span className={cx("usage-readout-row")}>
+              {t("缓存读取", "Cache read")}:{" "}
+              <strong className={cx("usage-readout-sapphire")}>
+                {formatExactTokens(activeBucket.cache_read_tokens)}
+              </strong>
+            </span>
+            <span className={cx("usage-readout-row")}>
+              {t("缓存命中率", "Cache hit rate")}:{" "}
+              <strong className={cx("usage-readout-violet")}>
                 {formatPercent(
                   activeBucket.cache_read_tokens,
                   inputTokens(activeBucket),
@@ -245,23 +294,28 @@ function UsageChart({
               </strong>
             </span>
             {activeBucket.cache_creation_tokens > 0 && (
-              <span>
+              <span className={cx("usage-readout-row")}>
                 {t("缓存写入", "Cache write")}:{" "}
-                {formatExactTokens(activeBucket.cache_creation_tokens)}
+                <strong>
+                  {formatExactTokens(activeBucket.cache_creation_tokens)}
+                </strong>
               </span>
             )}
-            <span>
+            <span className={cx("usage-readout-row")}>
               {t("输出", "Output")}:{" "}
-              {formatExactTokens(activeBucket.output_tokens)}
+              <strong>{formatExactTokens(activeBucket.output_tokens)}</strong>
             </span>
             {activeBucket.reported_cost_usd > 0 && (
-              <span>
+              <span className={cx("usage-readout-row")}>
                 {t("实报费用", "Reported")}:{" "}
-                <strong>{formatUSD(activeBucket.reported_cost_usd)}</strong>
+                <strong className={cx("usage-readout-cost")}>
+                  {formatUSD(activeBucket.reported_cost_usd)}
+                </strong>
               </span>
             )}
             {(activeBucket.estimated_cost_usd ?? 0) > 0 && (
               <span
+                className={cx("usage-readout-row")}
                 title={t(
                   "定价表估算，非 CLI 实报",
                   "Estimated from pricing table, not natively reported",
@@ -283,6 +337,12 @@ function UsageChart({
           role="group"
           aria-label={t("Tokens 消耗趋势图", "Token usage trend chart")}
         >
+          <defs>
+            <linearGradient id="prismUsageAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#38c9b0" stopOpacity="0.32" />
+              <stop offset="100%" stopColor="#38c9b0" stopOpacity="0.01" />
+            </linearGradient>
+          </defs>
           {ticks.map((ratio) => {
             const y = padTop + plotH * (1 - ratio);
             const value = Math.round(maxTotal * ratio);
@@ -306,24 +366,36 @@ function UsageChart({
               </g>
             );
           })}
-          {series.map((bucket, idx) => {
-            const xSlot = padLeft + idx * slotW;
-            const xBar = xSlot + (slotW - barW) / 2;
-            const baseBottom = padTop + plotH;
-            const hInput = (bucket.input_tokens / maxTotal) * plotH;
-            const hCacheRead = (bucket.cache_read_tokens / maxTotal) * plotH;
-            const hCacheWrite =
-              (bucket.cache_creation_tokens / maxTotal) * plotH;
-            const hOutput = (bucket.output_tokens / maxTotal) * plotH;
-            let cursorY = baseBottom;
-            const yInput = (cursorY -= hInput);
-            const yCacheRead = (cursorY -= hCacheRead);
-            const yCacheWrite = (cursorY -= hCacheWrite);
-            const yOutput = cursorY - hOutput;
+          {areaPath && (
+            <path
+              className={cx("usage-area-fill")}
+              d={areaPath}
+              fill="url(#prismUsageAreaGrad)"
+            />
+          )}
+          {cachePath && (
+            <path className={cx("usage-line-cache")} d={cachePath} />
+          )}
+          {linePath && (
+            <path className={cx("usage-line-total")} d={linePath} />
+          )}
+          {activePoint && (
+            <line
+              className={cx("usage-hover-guide")}
+              x1={activePoint.x}
+              x2={activePoint.x}
+              y1={padTop}
+              y2={baseBottom}
+            />
+          )}
+          {points.map(({ bucket, idx, x, yTotal, yCache }) => {
             const showLabel =
+              idx === 0 ||
               idx === count - 1 ||
               (idx % labelEvery === 0 && count - 1 - idx >= labelEvery);
             const isActive = activeIndex === idx;
+            const hitX = Math.max(padLeft - 8, x - hitSlotW / 2);
+            const hitW = Math.min(width - padRight - hitX + 8, hitSlotW);
             return (
               <g
                 key={bucket.key}
@@ -349,55 +421,38 @@ function UsageChart({
                   className={cx(
                     isActive ? "usage-bar-hit-active" : "usage-bar-hit",
                   )}
-                  x={xSlot}
+                  x={hitX}
                   y={padTop}
-                  width={slotW}
+                  width={Math.max(12, hitW)}
                   height={plotH}
                   rx={4}
                 />
-                {hInput > 0 && (
-                  <rect
-                    className={cx("usage-seg-input")}
-                    x={xBar}
-                    y={yInput}
-                    width={barW}
-                    height={Math.max(1, hInput)}
-                  />
-                )}
-                {hCacheRead > 0 && (
-                  <rect
-                    className={cx("usage-seg-cache-read")}
-                    x={xBar}
-                    y={yCacheRead}
-                    width={barW}
-                    height={Math.max(1, hCacheRead)}
-                  />
-                )}
-                {hCacheWrite > 0 && (
-                  <rect
-                    className={cx("usage-seg-cache-write")}
-                    x={xBar}
-                    y={yCacheWrite}
-                    width={barW}
-                    height={Math.max(1, hCacheWrite)}
-                  />
-                )}
-                {hOutput > 0 && (
-                  <rect
-                    className={cx("usage-seg-output")}
-                    x={xBar}
-                    y={yOutput}
-                    width={barW}
-                    height={Math.max(1, hOutput)}
-                    rx={Math.min(3, hOutput / 2)}
-                  />
-                )}
+                <circle
+                  className={cx("usage-dot-cache")}
+                  cx={x}
+                  cy={yCache}
+                  r={isActive ? 4.5 : 2.5}
+                />
+                <circle
+                  className={cx("usage-dot-total")}
+                  cx={x}
+                  cy={yTotal}
+                  r={isActive ? 6 : 3.5}
+                />
                 {showLabel && (
                   <text
-                    className={cx("usage-axis-label")}
-                    x={xSlot + slotW / 2}
-                    y={height - 6}
-                    textAnchor="middle"
+                    className={cx(
+                      isActive ? "usage-axis-label-active" : "usage-axis-label",
+                    )}
+                    x={x}
+                    y={height - 8}
+                    textAnchor={
+                      series.length > 1 && idx === 0
+                        ? "start"
+                        : series.length > 1 && idx === count - 1
+                          ? "end"
+                          : "middle"
+                    }
                   >
                     {bucket.label}
                   </text>
@@ -774,26 +829,16 @@ export function UsagePage({
                     </h2>
                     <div className={cx("usage-legend")}>
                       <span className={cx("usage-legend-item")}>
-                        <i className={cx("usage-swatch usage-swatch-input")} />
-                        {t("新输入", "Input")}
-                      </span>
-                      <span className={cx("usage-legend-item")}>
-                        <i
-                          className={cx("usage-swatch usage-swatch-cache-read")}
-                        />
-                        {t("缓存读取", "Cache read")}
+                        <i className={cx("usage-swatch usage-swatch-total")} />
+                        {t("总计（输入+输出）", "Total (in + out)")}
                       </span>
                       <span className={cx("usage-legend-item")}>
                         <i
                           className={cx(
-                            "usage-swatch usage-swatch-cache-write",
+                            "usage-swatch usage-swatch-cache-line",
                           )}
                         />
-                        {t("缓存写入", "Cache write")}
-                      </span>
-                      <span className={cx("usage-legend-item")}>
-                        <i className={cx("usage-swatch usage-swatch-output")} />
-                        {t("输出", "Output")}
+                        {t("缓存读取", "Cache read")}
                       </span>
                     </div>
                   </div>

@@ -566,7 +566,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: var(--canvas);
+  background: transparent;
 }
 .topbar {
   display: flex;
@@ -575,8 +575,8 @@
   height: var(--topbar);
   flex-shrink: 0;
   padding: 0 16px 0 24px;
-  background: var(--canvas);
-  border-bottom: 1px solid var(--line);
+  background: transparent;
+  border-bottom: 1px solid var(--hairline);
 }
 .breadcrumb {
   flex: 1;
@@ -798,7 +798,7 @@
   .topbar[data-view="home"] .members-trigger .avatar-stack {
     display: flex;
   }
-  .breadcrumb span {
+  .breadcrumb > span {
     display: none;
   }
   .breadcrumb h1,

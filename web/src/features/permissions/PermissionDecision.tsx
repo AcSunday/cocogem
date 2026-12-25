@@ -285,6 +285,10 @@ export function PermissionDecision({
     request?.revision ?? 0,
   );
   const [error, setError] = useState("");
+  const [slidePct, setSlidePct] = useState(0);
+  const [burst, setBurst] = useState(false);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const draggingRef = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -302,6 +306,9 @@ export function PermissionDecision({
     grantScope?: PermissionGrantScope,
   ) => {
     if (readonly || busy) return;
+    if (kind === "allow_once" || kind === "allow_conversation") {
+      setBurst(true);
+    }
     setError("");
     // `decideShared` deduplicates across instances and across repeat clicks:
     // a same-decision request shares the in-flight promise, a different one is
@@ -425,6 +432,65 @@ export function PermissionDecision({
             "This is a sensitive credential path and can only be allowed once. It will not be saved as a session-wide permission.",
           )}
         </p>
+      )}
+      {burst && <span className={styles.sealBurst} aria-hidden="true" />}
+      {!readonly && !compact && !sheet && (
+        <div
+          ref={trackRef}
+          className={styles.sealTrack}
+          onPointerMove={(e) => {
+            if (!draggingRef.current || !trackRef.current) return;
+            const rect = trackRef.current.getBoundingClientRect();
+            const usable = Math.max(1, rect.width - 42);
+            const pct = Math.max(
+              0,
+              Math.min(100, ((e.clientX - rect.left - 21) / usable) * 100),
+            );
+            setSlidePct(pct);
+            if (pct >= 94) {
+              draggingRef.current = false;
+              setSlidePct(100);
+              void decide("allow_once");
+            }
+          }}
+          onPointerUp={() => {
+            if (!draggingRef.current) return;
+            draggingRef.current = false;
+            if (slidePct < 94) setSlidePct(0);
+          }}
+          onPointerCancel={() => {
+            draggingRef.current = false;
+            setSlidePct(0);
+          }}
+        >
+          <div
+            className={styles.sealTrackFill}
+            style={{ width: `${Math.max(10, slidePct)}%` }}
+          />
+          <span
+            className={styles.sealTrackLabel}
+            style={{
+              color: slidePct > 45 ? "var(--prism-jade)" : undefined,
+            }}
+          >
+            {t("右滑落印放行本次操作 →", "Slide right to approve once →")}
+          </span>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-hidden="true"
+            className={styles.sealThumb}
+            style={{
+              left: `calc(3px + ${slidePct / 100} * (100% - 40px))`,
+            }}
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              draggingRef.current = true;
+            }}
+          >
+            <Icon name="lock" size={14} />
+          </button>
+        </div>
       )}
       {readonly ? (
         <p className={styles.decided} role="status">

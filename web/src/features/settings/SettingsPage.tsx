@@ -286,8 +286,16 @@ function AppearanceSettings({
   onChange: (value: Appearance) => void;
 }) {
   const [language, setLanguage] = useLanguage();
+  const options: { id: Appearance; label: string; icon: IconName }[] = [
+    { id: "dark", label: t("深邃黑曜", "Obsidian dark"), icon: "moon" },
+    { id: "light", label: t("清透石英", "Quartz light"), icon: "sun" },
+    { id: "system", label: t("跟随系统", "System"), icon: "settings" },
+  ];
   return (
-    <section aria-labelledby="settings-appearance">
+    <section
+      className={cx("settings-section")}
+      aria-labelledby="settings-appearance"
+    >
       <h2 id="settings-appearance">{t("外观与语言", "Appearance & Language")}</h2>
       <p className={cx("muted")}>
         {t(
@@ -295,25 +303,44 @@ function AppearanceSettings({
           "Saved in this browser; switch anytime.",
         )}
       </p>
-      <label className={cx("settings-appearance-select")}>
-        {t("外观模式", "Appearance mode")}
-        <AppearanceSelect
-          variant="field"
-          value={appearance}
-          onChange={onChange}
-        />
-      </label>
-      <label className={cx("settings-appearance-select")}>
-        {t("界面语言", "Language")}
-        <Select
-          aria-label={t("界面语言", "Language")}
-          value={language}
-          onChange={(selected) => setLanguage(selected as Language)}
-        >
-          <option value="zh-CN">简体中文</option>
-          <option value="en">English</option>
-        </Select>
-      </label>
+      <div className={cx("settings-card")}>
+        <h4>{t("外观主题", "Theme preset")}</h4>
+        <div className={cx("settings-theme-pills")}>
+          {options.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              className={`cg-pill-btn ${appearance === opt.id ? "primary" : ""}`}
+              aria-pressed={appearance === opt.id}
+              onClick={() => onChange(opt.id)}
+            >
+              <Icon name={opt.icon} size={14} />
+              <span>{opt.label}</span>
+            </button>
+          ))}
+        </div>
+        <div className={cx("settings-fields", "settings-appearance-grid")}>
+          <label className={cx("settings-appearance-select")}>
+            {t("外观模式", "Appearance mode")}
+            <AppearanceSelect
+              variant="field"
+              value={appearance}
+              onChange={onChange}
+            />
+          </label>
+          <label className={cx("settings-appearance-select")}>
+            {t("界面语言", "Language")}
+            <Select
+              aria-label={t("界面语言", "Language")}
+              value={language}
+              onChange={(selected) => setLanguage(selected as Language)}
+            >
+              <option value="zh-CN">简体中文</option>
+              <option value="en">English</option>
+            </Select>
+          </label>
+        </div>
+      </div>
     </section>
   );
 }
