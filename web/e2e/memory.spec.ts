@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openSettings } from "./helpers";
 import { startBrowserFixture } from "./setup";
 
 let baseURL = "";
@@ -64,7 +65,7 @@ test("washed Skills and Learning settings, folded Advanced controls, and workspa
 
   // Open Settings -> 技能: washed default layer.
   await page.goto(`${baseURL}/w/${wsA.id}`);
-  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await openSettings(page);
   await page.getByRole("tab", { name: "技能" }).click();
   await expect(page.getByText("含 1 条个人习惯")).toBeVisible();
   await expect(page.getByText(/Use when /)).toHaveCount(0);

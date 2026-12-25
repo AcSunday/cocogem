@@ -84,16 +84,14 @@ test("token usage is reachable from navigation and opens a usage target", async 
   await dialog.getByRole("button", { name: "关闭窗口" }).click();
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  // Switch to Token Usage view via far-left rail button.
-  const rail = page.getByRole("navigation", { name: "项目视图" });
-  const usageBtn = rail.getByRole("button", { name: "Tokens 用量" });
-  await usageBtn.click();
-
+  // Switch to Token Usage view via top navigation Insights tab.
+  const insightsTab = page.getByRole("tab", { name: "洞察", exact: true });
+  await insightsTab.click();
   await expect(page).toHaveURL(/\?view=usage$/);
-  await expect(usageBtn).toHaveAttribute("aria-current", "page");
+  await expect(insightsTab).toHaveAttribute("aria-selected", "true");
   await expect(
-    page.getByRole("navigation", { name: "会话列表" }),
-  ).toBeVisible();
+    page.getByRole("tab", { name: "用量 Tokens", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
 
   const dashboard = page.getByRole("region", { name: "Tokens 用量统计" });
   await expect(dashboard).toBeVisible();

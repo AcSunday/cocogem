@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { closeSettings, openSettings } from "./helpers";
 import setup from "./setup";
 
 const PASSWORD = "member-profiles-password";
@@ -155,8 +156,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
   await grants.getByRole("button", { name: "关闭窗口" }).click();
 
   const openMembers = async () => {
-    await page.getByRole("button", { name: "设置", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "设置" });
+    const dialog = await openSettings(page);
     await dialog.getByRole("tab", { name: "成员", exact: true }).click();
     const list = dialog.getByLabel("成员列表");
     await expect(list).toBeVisible();
@@ -340,7 +340,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
 
   // Closing and reloading keeps the avatar without restoring color data.
   await dialog.getByRole("button", { name: "← 返回列表" }).click();
-  await dialog.getByRole("button", { name: "关闭窗口" }).click();
+  await closeSettings(page, "会话");
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "成员档案验收会话", exact: true }),
@@ -377,9 +377,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
       )
       .toBe(PNG_HEIGHT);
     await expect(reloadedAvatar.locator("..")).toHaveText("");
-    await reopened.dialog
-      .getByRole("button", { name: "关闭窗口" })
-      .click();
+    await closeSettings(page, "会话");
   }
 
   // A direct mention reaches the edited member with the uploaded image.
@@ -584,8 +582,7 @@ test("default avatar colors remain readable in every appearance without storage"
       return sum + linear * [0.2126, 0.7152, 0.0722][index];
     }, 0);
   for (const appearance of ["light", "dark", "system"]) {
-    await page.getByRole("button", { name: "设置", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "设置" });
+    const dialog = await openSettings(page);
     await dialog.getByRole("tab", { name: "外观", exact: true }).click();
     await dialog.getByLabel("外观模式", { exact: true }).click();
     await page.locator(`[role="option"][data-value="${appearance}"]`).click();
@@ -609,7 +606,7 @@ test("default avatar colors remain readable in every appearance without storage"
     }
     expect(backgrounds.size).toBe(8);
     await expect(dialog.locator('input[type="color"]')).toHaveCount(0);
-    await dialog.getByRole("button", { name: "关闭窗口" }).click();
+    await closeSettings(page, "会话");
   }
   expect(
     await page.evaluate(() => localStorage.getItem("cocogem.member-colors")),
@@ -633,7 +630,7 @@ test("workspace member cards align in a grid and contain long names on mobile", 
     executor: "claude",
     model: "default",
   });
-  await page.goto(`${baseURL}/w/${workspace.id}`);
+  await page.goto(`${baseURL}/w/${workspace.id}?view=conversation`);
   await page.getByRole("button", { name: /^成员 \d+$/ }).click();
   const dialog = page.getByRole("dialog", { name: "工作空间成员" });
   const picker = dialog.locator('[class*="member-picker_"]');

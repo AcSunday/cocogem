@@ -79,8 +79,19 @@ afterEach(() => {
   history.replaceState({}, "", "/");
 });
 
+async function openSettings(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("tab", { name: "洞察" }));
+  await user.click(await screen.findByRole("tab", { name: "设置" }));
+}
+
+async function openEditWorkspace(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("tab", { name: "会话" }));
+  await user.click(await screen.findByTestId("ws-menu-btn-ws"));
+  await user.click(await screen.findByRole("menuitem", { name: "编辑工作空间" }));
+}
+
 async function openAppearance(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "设置" }));
+  await openSettings(user);
   await user.click(await screen.findByRole("tab", { name: "外观" }));
   return screen.findByLabelText("外观模式");
 }
@@ -128,7 +139,7 @@ it("keeps the loading animation and retries while the local service starts", asy
     screen.getByRole("status", { name: "正在连接工作空间" }),
   ).toBeInTheDocument();
   const user = userEvent.setup();
-  await screen.findByRole("button", { name: "设置" }, { timeout: 4000 });
+  await screen.findByRole("tab", { name: "洞察" }, { timeout: 4000 });
   expect(await openAppearance(user)).toBeInTheDocument();
   expect(attempts).toBe(3);
 });
@@ -397,8 +408,10 @@ it("keeps linked drafts and exact artifact versions through theme and stream upd
   );
   const appearance = await openAppearance(user);
   await chooseOption(user, appearance, "dark");
-  await user.click(screen.getByRole("button", { name: "关闭窗口" }));
-  await waitFor(() => expect(streams.at(-1)).toBeTruthy());
+  const priorStreams = streams.length;
+  await user.click(screen.getByRole("tab", { name: "会话" }));
+  await waitFor(() => expect(streams.length).toBeGreaterThan(priorStreams));
+  await screen.findByText("第一段回复");
   content = "第二段流式回复";
   act(() =>
     streams.at(-1)?.onmessage?.({
@@ -446,7 +459,7 @@ it("verifies the selected local CLI and exact model, with unsupported versions d
   vi.stubGlobal("fetch", fetcher);
   render(<App />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "设置" }));
+  await openSettings(user);
   await user.click(screen.getByRole("tab", { name: "服务" }));
   await user.hover(screen.getByRole("button", { name: "查看服务运行说明" }));
   expect(screen.getByRole("tooltip")).toHaveTextContent(
@@ -556,12 +569,11 @@ it("applies edited collaboration defaults to a new conversation without losing t
   const draft = "先写好的问题，不能因打开设置丢失";
   await user.type(await screen.findByLabelText("输入问题"), draft);
   await screen.findByText("协调者：one");
-  await user.click(screen.getByRole("button", { name: "设置" }));
+  await openSettings(user);
   await user.click(screen.getByRole("tab", { name: "协作" }));
   await chooseOption(user, screen.getByLabelText("默认协调者"), "three");
   await user.click(screen.getByRole("button", { name: "保存协作默认" }));
   await screen.findByText("协作默认已保存，新会话会使用这些选择。");
-  await screen.findByText("协调者：three");
   const saved = fetcher.mock.calls.find(
     ([path, options]) =>
       path === "/api/v1/settings" &&
@@ -570,7 +582,8 @@ it("applies edited collaboration defaults to a new conversation without losing t
   expect(JSON.parse(String((saved?.[1] as RequestInit).body))).toMatchObject({
     default_coordinator_id: "three",
   });
-  await user.click(screen.getByRole("button", { name: "关闭窗口" }));
+  await user.click(screen.getByRole("tab", { name: "总览" }));
+  await screen.findByText("协调者：three");
   expect(screen.getByLabelText("输入问题")).toHaveValue(draft);
   await user.click(screen.getByRole("button", { name: "发送" }));
   await waitFor(() => expect(createBody).toBeTruthy());
@@ -956,6 +969,7 @@ it("keeps the conversation content when the same sidebar conversation is clicked
   );
   render(<App />);
   const user = userEvent.setup();
+  await user.click(await screen.findByRole("tab", { name: "会话" }));
   await user.click(
     await screen.findByRole("button", { name: "重复会话" }),
   );
@@ -1023,7 +1037,7 @@ it("edits workspace without skill_ids and manages global shared skills in Settin
   vi.stubGlobal("fetch", fetcher);
   render(<App />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "编辑工作空间" }));
+  await openEditWorkspace(user);
   expect(screen.queryByText("共享协作技能")).toBeNull();
   await user.click(screen.getByRole("button", { name: "保存工作空间" }));
   await waitFor(() =>
@@ -1042,7 +1056,7 @@ it("edits workspace without skill_ids and manages global shared skills in Settin
   );
 
   // Manage shared skills globally in Settings -> 技能.
-  await user.click(screen.getByRole("button", { name: "设置" }));
+  await openSettings(user);
   await user.click(screen.getByRole("tab", { name: "技能" }));
   await user.click(screen.getByRole("switch", { name: "任务交接" }));
   await user.click(screen.getByRole("button", { name: "保存" }));
@@ -1188,7 +1202,8 @@ it("preserves the current conversation while saving coordinator and workspace di
   await user.click(screen.getByRole("button", { name: "会话设置" }));
   expect(screen.getByRole("combobox", { name: "协调者" })).toHaveValue("two");
   await user.click(screen.getByRole("button", { name: "关闭窗口" }));
-  await user.click(screen.getByRole("button", { name: "编辑工作空间" }));
+  await user.click(await screen.findByTestId("ws-menu-btn-ws"));
+  await user.click(await screen.findByRole("menuitem", { name: "编辑工作空间" }));
   await chooseOption(
     user,
     screen.getByRole("combobox", { name: "本地资料目录" }),
@@ -2903,6 +2918,7 @@ it("moves a conversation to the trash without a confirmation dialog", async () =
   );
   render(<App />);
   const user = userEvent.setup();
+  await user.click(await screen.findByRole("tab", { name: "会话" }));
   await screen.findByRole("button", { name: "待删除会话" });
   await user.click(
     screen.getByRole("button", { name: "更多会话操作：待删除会话" }),
@@ -2915,7 +2931,7 @@ it("moves a conversation to the trash without a confirmation dialog", async () =
     screen.queryByRole("button", { name: "待删除会话" }),
   ).toBeNull();
   expect(
-    await screen.findByText("还没有会话，从一个问题开始。"),
+    await screen.findByText("还没有会话"),
   ).toBeVisible();
 });
 
@@ -2971,6 +2987,7 @@ it("keeps the conversation and reports why an immediate trash move was refused",
   );
   render(<App />);
   const user = userEvent.setup();
+  await user.click(await screen.findByRole("tab", { name: "会话" }));
   await screen.findByRole("button", { name: "待删除会话" });
   await user.click(
     screen.getByRole("button", { name: "更多会话操作：待删除会话" }),
@@ -2985,7 +3002,7 @@ it("keeps the conversation and reports why an immediate trash move was refused",
 });
 
 it("refreshes the visible sidebar from bounded polling", async () => {
-  history.replaceState({}, "", "/w/ws");
+  history.replaceState({}, "", "/w/ws?view=conversation");
   Object.defineProperty(document, "visibilityState", {
     configurable: true,
     value: "visible",
@@ -3030,6 +3047,7 @@ it("refreshes the visible sidebar from bounded polling", async () => {
       active_run_status: undefined,
       last_run_id: "run",
       last_run_status: "succeeded",
+      unread: true,
     },
   ];
   expect(poll).toBeTruthy();
@@ -3037,11 +3055,12 @@ it("refreshes the visible sidebar from bounded polling", async () => {
     poll?.();
     await Promise.resolve();
   });
-  await waitFor(() =>
+  await waitFor(() => {
     expect(
-      screen.getByRole("status", { name: "运行状态：已完成" }),
-    ).toBeVisible(),
-  );
+      screen.queryByRole("status", { name: "运行状态：执行中" }),
+    ).toBeNull();
+    expect(screen.getByTestId("thread-unread-dot-status")).toBeVisible();
+  });
 });
 
 it("saves retention with the current revision and keeps collaboration settings", async () => {
@@ -3090,7 +3109,7 @@ it("saves retention with the current revision and keeps collaboration settings",
   );
   render(<App />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "设置" }));
+  await openSettings(user);
   await user.click(screen.getByRole("tab", { name: "回收站" }));
   expect(await screen.findByText("回收站为空。")).toBeVisible();
   const days = screen.getByLabelText("回收站保留天数");
@@ -3180,18 +3199,19 @@ it("restores a selected trashed conversation, refreshes the sidebar and keeps se
   );
   render(<App />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "设置" }));
+  await openSettings(user);
   await user.click(screen.getByRole("tab", { name: "回收站" }));
   await user.click(
     await screen.findByRole("checkbox", { name: "选择会话：已恢复会话" }),
   );
   await user.click(screen.getByRole("button", { name: "恢复所选" }));
+  expect(await screen.findByText("回收站为空。")).toBeVisible();
+  expect(screen.getByRole("region", { name: "设置" })).toBeVisible();
+  expect(location.pathname).toBe("/w/ws");
+  await user.click(screen.getByRole("tab", { name: "会话" }));
   expect(
     await screen.findByRole("button", { name: "已恢复会话" }),
   ).toBeVisible();
-  expect(await screen.findByText("回收站为空。")).toBeVisible();
-  expect(screen.getByRole("dialog", { name: "设置" })).toBeVisible();
-  expect(location.pathname).toBe("/w/ws");
 });
 
 it("shows an unapplied candidate and applies it only after confirmation", async () => {

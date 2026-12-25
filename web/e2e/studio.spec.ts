@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { closeSettings, openSettings } from "./helpers";
 
 test.use({ baseURL: process.env.COCOGEM_TEST_BASE });
 
@@ -128,7 +129,7 @@ test("shows workspace cats in Cat Studio and enforces unique built-in cat select
   await expect(ragdoll).toHaveAttribute("data-seat", "review");
   await expect(ragdoll.locator('[data-pose="work"]')).toBeVisible();
   const mark = page
-    .getByRole("link", { name: "Cocogem", exact: true })
+    .getByRole("button", { name: "Cocogem 首页", exact: true })
     .locator("img");
   await expect(mark).toHaveAttribute("src", "/favicon.svg");
   await expect
@@ -189,8 +190,7 @@ test("shows workspace cats in Cat Studio and enforces unique built-in cat select
   await page.screenshot({ path: testInfo.outputPath("studio-mobile.png") });
   await page.setViewportSize({ width: 390, height: 540 });
 
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "设置" });
+  const dialog = await openSettings(page);
   await dialog.getByRole("tab", { name: "成员", exact: true }).click();
   await dialog.getByRole("button", { name: "＋ 新成员" }).click();
 
@@ -210,12 +210,10 @@ test("shows workspace cats in Cat Studio and enforces unique built-in cat select
   await expect(siamese).toHaveAttribute("aria-pressed", "true");
   await picker.getByRole("button").last().scrollIntoViewIfNeeded();
   await expect(picker.getByRole("button").last()).toBeInViewport();
-  const close = dialog.getByRole("button", { name: "关闭窗口" });
-  await expect(close).toBeInViewport();
   expect(
     await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth),
   ).toBe(true);
-  await close.click();
+  await closeSettings(page, "研发室");
   await expect(dialog).toHaveCount(0);
 });
 

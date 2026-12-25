@@ -48,9 +48,10 @@ test("the mobile drawer shows a tappable new-conversation + control", async ({ p
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${baseURL}/w/${workspace.id}/t/${thread.id}`);
-  await page.getByRole("button", { name: "打开导航" }).click();
-  const sidebar = page.getByRole("complementary", { name: "导航" });
-  const add = sidebar.getByRole("button", { name: "新建会话", exact: true });
+  const sidebar = page.getByRole("complementary", { name: "会话导航" });
+  const expand = page.getByRole("button", { name: "展开会话栏" });
+  if (await expand.isVisible()) await expand.click();
+  const add = sidebar.locator('[data-testid^="ws-new-thread-"]').first();
   await expect(add).toBeVisible();
   // The drawer slides in over 0.2s; measure once the transform has settled.
   await expect

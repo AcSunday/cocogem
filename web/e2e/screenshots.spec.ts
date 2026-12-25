@@ -1,5 +1,6 @@
 import { test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
+import { closeSettings, openSettings } from "./helpers";
 import setup from "./setup";
 
 /**
@@ -76,8 +77,7 @@ test("capture permission, board, acceptance and pending screenshots", async ({
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${baseURL}/w/${workspace.id}`);
   await page.getByLabel("输入问题").waitFor();
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "设置" });
+  const settings = await openSettings(page);
   await settings.getByRole("tab", { name: "权限", exact: true }).click();
   await page.waitForTimeout(300);
   await page.screenshot({
@@ -90,7 +90,7 @@ test("capture permission, board, acceptance and pending screenshots", async ({
     path: `${SHOTS}/permission-settings-mobile.png`,
     fullPage: true,
   });
-  await page.getByRole("button", { name: "关闭窗口" }).click();
+  await closeSettings(page, "总览");
 
   // --- Board in light / dark, plus the mobile list ---
   await page.setViewportSize({ width: 1440, height: 1000 });

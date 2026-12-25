@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openSettings, closeSettings } from "./helpers";
 import setup from "./setup";
 
 /**
@@ -40,7 +41,7 @@ async function seed(page: Page, headers: Record<string, string>) {
 }
 
 const permissionTab = (page: Page) =>
-  page.getByRole("dialog", { name: "设置" }).getByRole("tab", { name: "权限", exact: true });
+  page.getByRole("region", { name: "设置" }).getByRole("tab", { name: "权限", exact: true });
 
 test("the permission page shows the two tiers and no runtime internals", async ({
   page,
@@ -50,8 +51,7 @@ test("the permission page shows the two tiers and no runtime internals", async (
   await page.goto(`${baseURL}/w/${workspace.id}`);
   await page.getByLabel("输入问题").waitFor();
 
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "设置" });
+  const settings = await openSettings(page);
   await expect(permissionTab(page)).toBeVisible();
   await permissionTab(page).click();
   const panel = settings.getByRole("tabpanel", { name: "权限" });
@@ -156,8 +156,7 @@ test("changing the permission in one window reaches another within 2 seconds", a
   const targetLabel = target === "full_access" ? "完全访问" : "沙箱自主";
 
   // Change it from window A through the settings page.
-  await pageA.getByRole("button", { name: "设置", exact: true }).click();
-  const settingsA = pageA.getByRole("dialog", { name: "设置" });
+  const settingsA = await openSettings(pageA);
   await settingsA.getByRole("tab", { name: "权限", exact: true }).click();
   const panelA = settingsA.getByRole("tabpanel", { name: "权限" });
   // The radio is controlled by the async save, so click and await the result
@@ -172,10 +171,11 @@ test("changing the permission in one window reaches another within 2 seconds", a
 
   // Both windows converge within the 2-second bound.
   await expect
-    .poll(() => modeA.getAttribute("value"), { timeout: 2000 })
-    .toBe(target);
-  await expect
     .poll(() => modeB.getAttribute("value"), { timeout: 2000 })
+    .toBe(target);
+  await closeSettings(pageA, "总览");
+  await expect
+    .poll(() => modeA.getAttribute("value"), { timeout: 2000 })
     .toBe(target);
 
   await first.close();

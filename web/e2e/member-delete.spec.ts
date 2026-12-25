@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openSettings } from "./helpers";
 import setup from "./setup";
 
 let baseURL = "";
@@ -25,8 +26,7 @@ test("deletes a member only after an icon-only confirmation", async ({ page }, t
     })
   ).json();
   await page.goto(`${baseURL}/w/${workspace.id}`);
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "设置" });
+  const settings = await openSettings(page);
   await settings.getByRole("tab", { name: "成员", exact: true }).click();
   const remove = settings.getByRole("button", {
     name: "删除成员 煤球",

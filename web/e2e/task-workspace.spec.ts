@@ -55,14 +55,11 @@ test("tasks create conversations, chat promotes in place and navigation stays co
   await expect(
     page.getByRole("heading", { name: "任务清单", exact: true }),
   ).toBeVisible();
-  const rail = page.getByRole("navigation", { name: "项目视图" });
-  await expect(rail.getByRole("button", { name: "任务清单" })).toHaveAttribute(
-    "aria-current",
-    "page",
+  const nav = page.getByRole("navigation", { name: "主视图导航" });
+  await expect(nav.getByRole("tab", { name: "任务", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
   );
-  await expect(
-    page.getByRole("navigation", { name: "会话列表" }),
-  ).toBeVisible();
   await page.getByRole("button", { name: /新建任务/ }).click();
   await page.getByLabel("任务标题", { exact: true }).fill("改造任务工作区");
   await page
@@ -76,9 +73,9 @@ test("tasks create conversations, chat promotes in place and navigation stays co
   await page.getByRole("button", { name: "开始执行", exact: true }).click();
   await expect(page).toHaveURL(/\/t\//);
   const threadURL = page.url();
-  await expect(rail.getByRole("button", { name: "项目首页" })).toHaveAttribute(
-    "aria-current",
-    "page",
+  await expect(nav.getByRole("tab", { name: "会话", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
   );
   await expect(page.getByTestId("run-status")).toHaveText("已完成", {
     timeout: 30000,
@@ -224,9 +221,9 @@ test("tasks create conversations, chat promotes in place and navigation stays co
     page.getByRole("button", { name: "选择", exact: true }),
   ).toHaveCount(0);
   await page.goto(threadURL);
-  await expect(rail.getByRole("button", { name: "项目首页" })).toHaveAttribute(
-    "aria-current",
-    "page",
+  await expect(nav.getByRole("tab", { name: "会话", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
   );
   const members = await (
     await page.request.get(
@@ -271,26 +268,15 @@ test("tasks create conversations, chat promotes in place and navigation stays co
   expect(current.thread.task_id).toBeTruthy();
   expect(current.runs[0].task_id).toBeFalsy();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "打开导航", exact: true }).click();
-  await page.getByRole("button", { name: "任务清单", exact: true }).click();
+  await page.getByRole("tab", { name: "任务", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "任务清单", exact: true }),
   ).toBeVisible();
-  const searchToggle = page.getByRole("button", {
-    name: "搜索任务",
-    exact: true,
-  });
   const mobileSearch = page.getByRole("searchbox", { name: "搜索任务" });
-  await expect(mobileSearch).toBeHidden();
-  await searchToggle.click();
-  await expect(mobileSearch).toBeFocused();
+  await expect(mobileSearch).toBeVisible();
   await mobileSearch.fill("无匹配的手机测试任务");
   await expect(page.getByText("没有匹配的任务。")).toBeVisible();
-  await mobileSearch.press("Escape");
-  await expect(searchToggle).toBeFocused();
-  await expect(mobileSearch).toBeHidden();
-  await searchToggle.click();
-  await expect(mobileSearch).toHaveValue("无匹配的手机测试任务");
+  await mobileSearch.fill("");
   await expect(
     page.getByRole("button", { name: "新建任务", exact: true }),
   ).toHaveCount(1);

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { closeSettings, openEditWorkspace, openSettings } from "./helpers";
 import type {
   Agent,
   Artifact,
@@ -39,21 +40,20 @@ test("browser, server and scheduler execute research, independent review and res
   await page.getByRole("button", { name: "保存工作空间" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.reload();
-  await page.getByRole("button", { name: "编辑工作空间", exact: true }).click();
+  await openEditWorkspace(page);
   await expect(page.getByText("共享协作技能")).toHaveCount(0);
   await page.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // Shared collaboration skills are managed globally in Settings → 技能.
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const settingsDialog = page.getByRole("dialog", { name: "设置" });
+  const settingsDialog = await openSettings(page);
   await settingsDialog.getByRole("tab", { name: "技能" }).click();
   await settingsDialog.getByRole("switch", { name: "结果汇总" }).click();
   await settingsDialog.getByRole("button", { name: "保存", exact: true }).click();
   await expect(settingsDialog.getByRole("status")).toContainText("已保存");
-  await page.getByRole("button", { name: "关闭窗口" }).click();
+  await closeSettings(page, "总览");
   await page.reload();
-  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await openSettings(page);
   await settingsDialog.getByRole("tab", { name: "技能" }).click();
   await expect(
     settingsDialog.getByRole("switch", { name: "结果汇总" }),
@@ -81,15 +81,15 @@ test("browser, server and scheduler execute research, independent review and res
     await expect(settingsDialog.getByRole("status")).toContainText("已保存");
     await settingsDialog.getByRole("button", { name: "← 返回列表" }).click();
   }
-  await page.getByRole("button", { name: "关闭窗口" }).click();
+  await closeSettings(page, "总览");
   await page.reload();
-  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await openSettings(page);
   await settingsDialog.getByRole("tab", { name: "成员" }).click();
   await settingsDialog.getByRole("button", { name: /资料员.*@maine/ }).click();
   await expect(settingsDialog.getByLabel("能力标签（用逗号分隔）")).toHaveValue(
     "fixture-research",
   );
-  await page.getByRole("button", { name: "关闭窗口" }).click();
+  await closeSettings(page, "总览");
   const members: { items: Agent[] } = await (
     await page.request.get(`${baseURL}/api/v1/agents`)
   ).json();
@@ -124,17 +124,27 @@ test("browser, server and scheduler execute research, independent review and res
     "writing-plans",
   ];
 
-  await page
-    .getByRole("button", { name: "新建会话", exact: false })
-    .first()
-    .click();
-  await page.getByLabel("会话标题").fill("动态研究与独立复核");
-  await page.getByRole("combobox", { name: "协调者", exact: true }).click();
-  await page
-    .getByRole("option", { name: "调度员 (@ragdoll)", exact: true })
-    .click();
-  await page.getByRole("button", { name: "保存会话", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const systemInfo = await (
+    await page.request.get(`${baseURL}/api/v1/system`)
+  ).json();
+  const workspacesList = await (
+    await page.request.get(`${baseURL}/api/v1/workspaces`)
+  ).json();
+  const wsId = workspacesList.items[0].id as string;
+  const createdThread = await (
+    await page.request.post(`${baseURL}/api/v1/workspaces/${wsId}/threads`, {
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": systemInfo.csrf_token as string,
+      },
+      data: {
+        title: "动态研究与独立复核",
+        agent_ids: members.items.map((member) => member.id),
+        coordinator_id: coordinator.id,
+      },
+    })
+  ).json();
+  await page.goto(`${baseURL}/w/${wsId}/t/${createdThread.id}`);
   await expect(
     page.getByRole("heading", { name: "动态研究与独立复核", exact: true }),
   ).toBeVisible();
@@ -347,8 +357,7 @@ test("browser, server and scheduler execute research, independent review and res
 
   // Verify real SQLite persistence for global Settings → Skills three states
   // (disable-all `[]` survives reload; enable-all normalizes to `null`).
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const skillsSettingsDialog = page.getByRole("dialog", { name: "设置" });
+  const skillsSettingsDialog = await openSettings(page);
   await skillsSettingsDialog
     .getByRole("tab", { name: "技能", exact: true })
     .click();
@@ -370,7 +379,7 @@ test("browser, server and scheduler execute research, independent review and res
   expect(disabledSettings.skill_ids).toEqual([]);
 
   await page.reload();
-  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await openSettings(page);
   await skillsSettingsDialog
     .getByRole("tab", { name: "技能", exact: true })
     .click();
@@ -394,7 +403,7 @@ test("browser, server and scheduler execute research, independent review and res
     await page.request.get(`${baseURL}/api/v1/settings`)
   ).json();
   expect(restoredSettings.skill_ids).toBeNull();
-  await skillsSettingsDialog.getByRole("button", { name: "关闭窗口" }).click();
+  await closeSettings(page, "总览");
 
   await page.screenshot({
     path: test.info().outputPath("dynamic-collaboration-runtime.png"),

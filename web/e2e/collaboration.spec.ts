@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { closeSettings, openEditWorkspace, openSettings } from "./helpers";
 
 test.use({ baseURL: process.env.COCOGEM_TEST_BASE });
 
@@ -236,8 +237,7 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
   );
 
   for (const mode of ["light", "dark"]) {
-    await page.getByRole("button", { name: "设置", exact: true }).click();
-    const settings = page.getByRole("dialog", { name: "设置" });
+    const settings = await openSettings(page);
     await settings.getByRole("tab", { name: "外观", exact: true }).click();
     await settings.getByLabel("外观模式", { exact: true }).click();
     await page
@@ -246,7 +246,11 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
         exact: true,
       })
       .click();
-    await settings.getByRole("button", { name: "关闭窗口" }).click();
+    await closeSettings(page, "会话");
+    await expect(page.getByTestId("run-process")).toHaveAttribute("open");
+    if ((await review.getAttribute("open")) === null) {
+      await review.locator("summary").click();
+    }
     for (const width of [1125, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(review).toHaveAttribute("open", "");
@@ -273,13 +277,12 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
   await expect(page.getByTestId("run-process")).toHaveAttribute("open");
   await expect(tasks.getByText("已停止", { exact: true })).toHaveCount(2);
 
-  await page.getByRole("button", { name: "编辑工作空间", exact: true }).click();
+  await openEditWorkspace(page);
   await expect(page.getByText("共享协作技能")).toHaveCount(0);
   await page.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const skillsDialog = page.getByRole("dialog", { name: "设置" });
+  const skillsDialog = await openSettings(page);
   // Switch to light theme first so Axe verifies light-theme contrast on the open Skills tab.
   await skillsDialog.getByRole("tab", { name: "外观", exact: true }).click();
   await skillsDialog.getByLabel("外观模式", { exact: true }).click();
@@ -323,7 +326,7 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
     skillsDialog.getByRole("button", { name: "保存", exact: true }),
   ).toBeDisabled();
   await page.reload();
-  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await openSettings(page);
   await skillsDialog.getByRole("tab", { name: "技能", exact: true }).click();
   await expect(
     skillsDialog.getByRole("switch", { name: "任务编排" }),
@@ -348,6 +351,6 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
   await expect(
     skillsDialog.getByRole("switch", { name: "独立复核" }),
   ).toBeChecked();
-  await skillsDialog.getByRole("button", { name: "关闭窗口" }).click();
+  await closeSettings(page, "总览");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });

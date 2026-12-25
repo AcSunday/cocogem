@@ -9,7 +9,7 @@ afterEach(() => {
   history.replaceState({}, "", "/");
 });
 
-it("keeps conversations under home when switching from the task list or browser history", async () => {
+it("keeps conversations under the Conversations tab when switching from Tasks or browser history", async () => {
   history.replaceState({}, "", "/w/ws/t/thread");
   const thread = {
     id: "thread",
@@ -34,6 +34,8 @@ it("keeps conversations under home when switching from the task list or browser 
         return Response.json({ items: [{ id: "ws", name: "测试空间" }] });
       if (path.startsWith("/api/v1/workspaces/ws/threads"))
         return Response.json({ items: [thread] });
+      if (path === "/api/v1/notifications")
+        return Response.json({ items: [], unread_count: 0 });
       if (
         path.startsWith("/api/v1/threads/thread") &&
         !path.includes("artifacts")
@@ -66,27 +68,33 @@ it("keeps conversations under home when switching from the task list or browser 
   ).toBeVisible();
   expect(screen.getByRole("button", { name: "成员 0" })).toBeVisible();
   expect(screen.getByRole("button", { name: "打开协作面板" })).toBeVisible();
-  const home = screen.getByRole("button", { name: "项目首页" });
-  const tasks = screen.getByRole("button", { name: "任务清单" });
-  expect(home).toHaveAttribute("aria-current", "page");
-  expect(tasks).not.toHaveAttribute("aria-current");
-  await user.click(tasks);
+
+  const conversationsTab = screen.getByRole("tab", { name: "会话" });
+  const tasksTab = screen.getByRole("tab", { name: "任务" });
+  expect(conversationsTab).toHaveAttribute("aria-selected", "true");
+  expect(tasksTab).toHaveAttribute("aria-selected", "false");
+  expect(screen.getByRole("navigation", { name: "会话列表" })).toBeVisible();
+
+  await user.click(tasksTab);
   expect(
     await screen.findByRole("heading", { name: "任务清单" }),
   ).toBeVisible();
-  expect(tasks).toHaveAttribute("aria-current", "page");
-  expect(screen.getByRole("navigation", { name: "会话列表" })).toBeVisible();
+  expect(tasksTab).toHaveAttribute("aria-selected", "true");
+  expect(
+    screen.queryByRole("navigation", { name: "会话列表" }),
+  ).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: /^成员 / }),
   ).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "打开协作面板" }),
   ).not.toBeInTheDocument();
+
   history.replaceState({}, "", "/w/ws/t/thread");
   window.dispatchEvent(new PopStateEvent("popstate"));
   expect(
     await screen.findByRole("heading", { name: "导航检查" }),
   ).toBeVisible();
-  expect(home).toHaveAttribute("aria-current", "page");
-  expect(tasks).not.toHaveAttribute("aria-current");
+  expect(conversationsTab).toHaveAttribute("aria-selected", "true");
+  expect(tasksTab).toHaveAttribute("aria-selected", "false");
 });
