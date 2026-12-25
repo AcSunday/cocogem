@@ -74,6 +74,7 @@ export function AppModals({
   setError,
   openSource,
   saveFeedback,
+  onThreadRenamed,
   setModal,
   lightbox,
   closeLightbox,
@@ -106,6 +107,7 @@ export function AppModals({
   setError: (value: string) => void;
   openSource: (value: Source | string) => void;
   saveFeedback: (value: string) => Promise<void>;
+  onThreadRenamed?: (title: string) => void;
 }) {
   useLanguage();
   return (
@@ -287,6 +289,7 @@ export function AppModals({
                 : current,
             );
             close();
+            onThreadRenamed?.(saved.title);
             await loadThreads(workspaceID);
           }}
         />

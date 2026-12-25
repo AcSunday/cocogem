@@ -24,7 +24,7 @@ async function signIn(page: Page) {
   return { "X-CSRF-Token": auth.csrf_token as string };
 }
 
-test("Prism home cat petting persists notifications, portal workspace menu is unoccluded, conversation unread & controls persist", async ({
+test("Prism home cat petting fires ephemeral toast without entering notifications, portal workspace menu is unoccluded, conversation unread & controls persist", async ({
   page,
 }) => {
   const headers = await signIn(page);
@@ -53,16 +53,18 @@ test("Prism home cat petting persists notifications, portal workspace menu is un
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${baseURL}/w/${ws.id}`);
 
-  // 1. Home renders 5 transparent cat avatars & petting fires top-right toast + persisted notification.
+  // 1. Home renders 5 transparent cat avatars & petting fires ephemeral top-right toast without creating a persistent notification.
   await expect(page.locator('img[src*="portrait-"]')).toHaveCount(5);
   await page.getByRole("button", { name: "奶牛猫" }).click();
-  await expect(page.getByTestId("toast-stack")).toBeVisible();
+  const toastStack = page.getByTestId("toast-stack");
+  await expect(toastStack).toBeVisible();
+  await expect(toastStack).toContainText("摸了摸奶牛猫");
+  await expect(toastStack).toContainText("呼噜呼噜，好感度与专注力 +1");
 
-  await page.reload();
   await page.getByTestId("notif-bell-btn").click();
   const drawer = page.getByTestId("notification-drawer");
   await expect(drawer).toBeVisible();
-  await expect(drawer).toContainText("奶牛猫");
+  await expect(drawer).not.toContainText("摸了摸奶牛猫");
   await page.getByRole("button", { name: "关闭通知中心" }).click();
 
   // 2. Portal WorkspaceMenu renders directly in document.body above composer with zero occlusion.

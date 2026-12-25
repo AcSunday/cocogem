@@ -44,6 +44,8 @@ it("renders workspace popover in document.body portal and selects or creates wor
   await user.click(screen.getByRole("button", { name: "选择工作空间" }));
   const popover = screen.getByTestId("workspace-menu-popover");
   expect(popover.parentElement).toBe(document.body);
+  const selectedItem = screen.getByRole("menuitem", { name: /Cocogem Core/ });
+  expect(selectedItem.querySelectorAll("svg")).toHaveLength(0);
 
   await user.click(screen.getByRole("menuitem", { name: /Docs Site/ }));
   expect(onSelect).toHaveBeenCalledWith("w2");

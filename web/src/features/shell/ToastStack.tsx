@@ -1,4 +1,4 @@
-import { Icon } from "../../components/ui/Icon";
+import { GemIcon, Icon } from "../../components/ui/Icon";
 import { t, useLanguage } from "../../lib/i18n";
 import shell from "../../styles/prism-shell.module.css";
 
@@ -7,6 +7,7 @@ export interface ToastItem {
   kind: "info" | "warn" | "ok" | "gem" | "cat";
   title: string;
   detail?: string;
+  openDrawerOnClick?: boolean;
 }
 
 export function ToastStack({
@@ -31,33 +32,40 @@ export function ToastStack({
     >
       {toasts.map((item) => {
         const cls =
-          item.kind === "gem" || item.kind === "ok"
+          item.kind === "gem"
             ? `${shell.toastCard} ${shell.toastCardGem}`
             : item.kind === "warn"
               ? `${shell.toastCard} ${shell.toastCardWarn}`
               : item.kind === "cat"
                 ? `${shell.toastCard} ${shell.toastCardCat}`
                 : shell.toastCard;
-        const icon =
-          item.kind === "warn"
-            ? "tools"
-            : item.kind === "cat"
-              ? "heart"
-              : item.kind === "gem"
-                ? "sparkles"
-                : item.kind === "ok"
-                  ? "check"
-                  : "bell";
         return (
           <div
             key={item.id}
             className={cls}
             onClick={() => {
               onDismiss(item.id);
-              onOpenDrawer();
+              if (item.openDrawerOnClick) {
+                onOpenDrawer();
+              }
             }}
           >
-            <Icon name={icon} size={14} />
+            {item.kind === "gem" && <GemIcon size={16} color="ruby" />}
+            {item.kind === "cat" && (
+              <span className={shell.toastIconCat}>
+                <Icon name="heartFilled" size={14} />
+              </span>
+            )}
+            {item.kind === "warn" && (
+              <span className={shell.toastIconWarn}>
+                <Icon name="shield" size={15} />
+              </span>
+            )}
+            {item.kind === "ok" && (
+              <span className={shell.toastIconOk}>
+                <Icon name="check" size={15} />
+              </span>
+            )}
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 12.5, fontWeight: 600 }}>{item.title}</div>
               {item.detail && (

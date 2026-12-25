@@ -1,9 +1,17 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Thread, Workspace } from "../../api/client";
 import { Icon } from "../../components/ui/Icon";
 import { t, useLanguage } from "../../lib/i18n";
 import shell from "../../styles/prism-shell.module.css";
 import type { PrismDeck } from "./AppTopbar";
+
+const WORKSPACE_DOT_COLORS = [
+  "#38c9b0",
+  "#5b8fe8",
+  "#ee8a6b",
+  "#9e8cfa",
+  "#f0b64e",
+] as const;
 
 export function CommandPalette({
   open,
@@ -24,6 +32,15 @@ export function CommandPalette({
 }) {
   useLanguage();
   const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      setActiveIndex(0);
+    }
+  }, [open]);
 
   const items = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -32,7 +49,7 @@ export function CommandPalette({
       group: string;
       label: string;
       sub: string;
-      icon: "home" | "chat" | "tasks" | "sparkles" | "usage" | "settings" | "folder";
+      icon: ReactNode;
       action: () => void;
     }[] = [
       {
@@ -40,7 +57,7 @@ export function CommandPalette({
         group: t("视图", "View"),
         label: t("总览 · 项目首页", "Overview · Home"),
         sub: t("把问题交给一个团队。", "Bring a question to a team."),
-        icon: "home",
+        icon: <Icon name="home" size={15} />,
         action: () => onSelectDeck("home"),
       },
       {
@@ -48,7 +65,7 @@ export function CommandPalette({
         group: t("视图", "View"),
         label: t("会话", "Conversations"),
         sub: t("按工作空间分组的协作会话", "Threads grouped by workspace"),
-        icon: "chat",
+        icon: <Icon name="chat" size={15} />,
         action: () => onSelectDeck("conversation"),
       },
       {
@@ -56,7 +73,7 @@ export function CommandPalette({
         group: t("视图", "View"),
         label: t("持久任务", "Tasks"),
         sub: t("跨项目任务与预算控制台", "Cross-project tasks and budgets"),
-        icon: "tasks",
+        icon: <Icon name="tasks" size={15} />,
         action: () => onSelectDeck("tasks"),
       },
       {
@@ -64,7 +81,7 @@ export function CommandPalette({
         group: t("视图", "View"),
         label: t("猫猫研发室", "Cat Lab"),
         sub: t("实时像素团队与工位状态", "Live pixel team and stations"),
-        icon: "sparkles",
+        icon: <Icon name="studio" size={15} />,
         action: () => onSelectDeck("studio"),
       },
       {
@@ -72,7 +89,7 @@ export function CommandPalette({
         group: t("洞察", "Insights"),
         label: t("洞察 · 用量 Tokens", "Insights · Usage"),
         sub: t("缓存命中率与模型分布", "Cache hit rate and model usage"),
-        icon: "usage",
+        icon: <Icon name="usage" size={15} />,
         action: () => onSelectDeck("insights", "usage"),
       },
       {
@@ -80,7 +97,7 @@ export function CommandPalette({
         group: t("洞察", "Insights"),
         label: t("洞察 · 越用越好", "Insights · Learning"),
         sub: t("长期记忆与偏好条目", "Long-term memory and habits"),
-        icon: "sparkles",
+        icon: <Icon name="sparkles" size={15} />,
         action: () => onSelectDeck("insights", "learning"),
       },
       {
@@ -88,27 +105,34 @@ export function CommandPalette({
         group: t("洞察", "Insights"),
         label: t("洞察 · 设置", "Insights · Settings"),
         sub: t("成员、权限、技能、外观与回收站", "Members, permissions, skills, appearance"),
-        icon: "settings",
+        icon: <Icon name="settings" size={15} />,
         action: () => onSelectDeck("insights", "settings"),
       },
-      ...workspaces.map((ws) => ({
-        id: `ws-${ws.id}`,
-        group: t("工作空间", "Workspace"),
-        label: ws.name,
-        sub: ws.root || ws.description || "",
-        icon: "folder" as const,
-        action: () => {
-          onSelectWorkspace(ws.id);
-          onSelectDeck("home");
-        },
-      })),
+      ...workspaces.map((ws, idx) => {
+        const accent = WORKSPACE_DOT_COLORS[idx % WORKSPACE_DOT_COLORS.length];
+        return {
+          id: `ws-${ws.id}`,
+          group: t("工作空间", "Workspace"),
+          label: ws.name,
+          sub: ws.root || ws.description || "",
+          icon: (
+            <span
+              className="cg-ws-dot"
+              style={{ background: accent, color: accent }}
+            />
+          ),
+          action: () => {
+            onSelectWorkspace(ws.id);
+          },
+        };
+      }),
       ...workspaces.flatMap((ws) =>
         (threadsByWorkspace[ws.id] ?? []).map((th) => ({
           id: `th-${th.id}`,
           group: t("会话", "Thread"),
           label: th.title,
           sub: ws.name,
-          icon: "chat" as const,
+          icon: <Icon name="chat" size={15} />,
           action: () => onSelectThread(ws.id, th.id),
         })),
       ),
@@ -124,6 +148,13 @@ export function CommandPalette({
 
   if (!open) return null;
 
+  const safeIndex =
+    items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
+
+  const scrollToIndex = (index: number) => {
+    itemRefs.current[index]?.scrollIntoView?.({ block: "nearest" });
+  };
+
   return (
     <div className={shell.paletteOverlay}>
       <button
@@ -138,14 +169,45 @@ export function CommandPalette({
         className={shell.paletteDialog}
       >
         <div className={shell.paletteSearchRow}>
-          <Icon name="search" size={16} />
+          <span style={{ color: "var(--ink-muted)", display: "inline-flex" }}>
+            <Icon name="search" size={16} />
+          </span>
           <input
             autoFocus
             className={shell.paletteInput}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveIndex(0);
+            }}
             onKeyDown={(e) => {
-              if (e.key === "Escape") onClose();
+              if (e.key === "Escape") {
+                e.preventDefault();
+                onClose();
+                return;
+              }
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                if (items.length === 0) return;
+                const next = (safeIndex + 1) % items.length;
+                setActiveIndex(next);
+                scrollToIndex(next);
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                if (items.length === 0) return;
+                const next = (safeIndex - 1 + items.length) % items.length;
+                setActiveIndex(next);
+                scrollToIndex(next);
+                return;
+              }
+              if (e.key === "Enter" && safeIndex >= 0 && items[safeIndex]) {
+                e.preventDefault();
+                items[safeIndex].action();
+                onClose();
+                setQuery("");
+              }
             }}
             placeholder={t(
               "搜索工作空间、会话或视图…",
@@ -167,55 +229,74 @@ export function CommandPalette({
               {t("没有找到匹配项", "No matching results")}
             </div>
           ) : (
-            items.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={shell.paletteItem}
-                onClick={() => {
-                  item.action();
-                  onClose();
-                  setQuery("");
-                }}
-              >
-                <Icon name={item.icon} size={15} />
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div
+            items.map((item, idx) => {
+              const isActive = idx === safeIndex;
+              return (
+                <button
+                  key={item.id}
+                  ref={(el) => {
+                    itemRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  data-active={isActive ? "true" : undefined}
+                  className={`${shell.paletteItem} ${isActive ? shell.paletteItemActive : ""}`}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => {
+                    item.action();
+                    onClose();
+                    setQuery("");
+                  }}
+                >
+                  <span
                     style={{
-                      fontSize: 13.5,
-                      fontWeight: 500,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
+                      color: "var(--ink-secondary)",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: 16,
+                      flexShrink: 0,
                     }}
                   >
-                    {item.label}
-                  </div>
-                  {item.sub && (
+                    {item.icon}
+                  </span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
                     <div
                       style={{
-                        fontSize: 11.5,
-                        color: "var(--ink-muted)",
+                        fontSize: 13.5,
+                        fontWeight: 500,
                         overflow: "hidden",
                         textOverflow: "ellipsis",
                         whiteSpace: "nowrap",
                       }}
                     >
-                      {item.sub}
+                      {item.label}
                     </div>
-                  )}
-                </div>
-                <span
-                  style={{
-                    fontSize: 10.5,
-                    color: "var(--ink-muted)",
-                    fontFamily: "var(--font-prism-mono)",
-                  }}
-                >
-                  {item.group}
-                </span>
-              </button>
-            ))
+                    {item.sub && (
+                      <div
+                        style={{
+                          fontSize: 11.5,
+                          color: "var(--ink-muted)",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {item.sub}
+                      </div>
+                    )}
+                  </div>
+                  <span
+                    style={{
+                      fontSize: 10.5,
+                      color: "var(--ink-muted)",
+                      fontFamily: "var(--font-prism-mono)",
+                    }}
+                  >
+                    {item.group}
+                  </span>
+                </button>
+              );
+            })
           )}
         </div>
       </div>

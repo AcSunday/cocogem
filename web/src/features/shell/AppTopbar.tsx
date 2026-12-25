@@ -86,7 +86,7 @@ export function AppTopbar({
             {
               id: "studio",
               label: t("研发室", "Studio"),
-              icon: <Icon name="sparkles" size={14} />,
+              icon: <Icon name="studio" size={14} />,
             },
             {
               id: "insights",

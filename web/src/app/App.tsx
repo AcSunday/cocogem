@@ -364,7 +364,7 @@ function WorkspaceApp({
             ],
           },
           {
-            duration: 380,
+            duration: 480,
             easing: "cubic-bezier(0.16, 1, 0.3, 1)",
             pseudoElement: "::view-transition-new(root)",
           },
@@ -936,6 +936,29 @@ function WorkspaceApp({
       // Quiet fallback when notification list fails transiently.
     }
   }, []);
+  const toastTimersRef = useRef<number[]>([]);
+  useEffect(() => {
+    return () => {
+      for (const timer of toastTimersRef.current) window.clearTimeout(timer);
+      toastTimersRef.current = [];
+    };
+  }, []);
+  const pushToast = useCallback(
+    (item: {
+      kind: ToastItem["kind"];
+      title: string;
+      detail?: string;
+      openDrawerOnClick?: boolean;
+    }) => {
+      const id = crypto.randomUUID();
+      setToasts((prev) => [...prev.slice(-2), { id, ...item }]);
+      const timer = window.setTimeout(() => {
+        setToasts((prev) => prev.filter((toast) => toast.id !== id));
+      }, 3600);
+      toastTimersRef.current.push(timer);
+    },
+    [],
+  );
   const pushToastAndNotification = useCallback(
     (item: {
       kind: ToastItem["kind"];
@@ -947,14 +970,12 @@ function WorkspaceApp({
       task_id?: string;
       action_label?: string;
     }) => {
-      const toastID = crypto.randomUUID();
-      setToasts((prev) => [
-        { id: toastID, kind: item.kind, title: item.title, detail: item.detail },
-        ...prev.slice(0, 3),
-      ]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== toastID));
-      }, 4500);
+      pushToast({
+        kind: item.kind,
+        title: item.title,
+        detail: item.detail,
+        openDrawerOnClick: true,
+      });
       void createNotification({
         kind: item.kind,
         title: item.title,
@@ -968,7 +989,41 @@ function WorkspaceApp({
         .then(() => loadNotifications())
         .catch(() => {});
     },
-    [loadNotifications],
+    [loadNotifications, pushToast],
+  );
+  const petCatToast = useCallback(
+    (agent: { display_name: string }) => {
+      pushToast({
+        kind: "cat",
+        title: t(
+          `摸了摸${agent.display_name}`,
+          `Petted ${agent.display_name}`,
+        ),
+        detail: t(
+          "呼噜呼噜，好感度与专注力 +1",
+          "Purr purr, affection & focus +1",
+        ),
+      });
+    },
+    [pushToast],
+  );
+  const switchWorkspaceWithToast = useCallback(
+    (id: string, targetView: ProjectView = "home") => {
+      const prevID = currentWorkspace.current;
+      const ws = workspaces.find((item) => item.id === id);
+      navigate(id, "", true, "", targetView);
+      if (ws && id !== prevID) {
+        pushToast({
+          kind: "info",
+          title: t(
+            `已切换至「${ws.name}」`,
+            `Switched to "${ws.name}"`,
+          ),
+          detail: ws.root || ws.description || undefined,
+        });
+      }
+    },
+    [navigate, pushToast, workspaces],
   );
   const toggleThreadUnread = useCallback(
     async (thread: Thread) => {
@@ -987,11 +1042,18 @@ function WorkspaceApp({
             item.id === thread.id ? { ...item, unread: nextUnread } : item,
           ),
         );
+        pushToast({
+          kind: "info",
+          title: nextUnread
+            ? t("已标为未读", "Marked as unread")
+            : t("已标为已读", "Marked as read"),
+          detail: thread.title || undefined,
+        });
       } catch (failure) {
         setError(errorText(failure));
       }
     },
-    [],
+    [pushToast],
   );
   // Deleting from the conversation list is recoverable: move it to the trash
   // immediately and reserve confirmation for permanent deletion.
@@ -1006,6 +1068,11 @@ function WorkspaceApp({
         ...prev,
         [id]: (prev[id] ?? []).filter((item) => item.id !== thread.id),
       }));
+      pushToast({
+        kind: "info",
+        title: t("已移入回收站", "Moved to trash"),
+        detail: thread.title || undefined,
+      });
       if (thread.id === currentThread.current) navigate(id, "", true, "", "conversation");
       await loadThreads(id);
     } catch (failure) {
@@ -1610,6 +1677,17 @@ function WorkspaceApp({
         artifact.revision,
       );
       setArtifact(updated);
+      if (value === "accepted") {
+        triggerGemBurst(artifact.title, "emerald");
+        pushToastAndNotification({
+          kind: "gem",
+          title: t("已验收并凝结宝石", "Accepted & crystallized gem"),
+          detail: artifact.title,
+          source: t("交付验收", "Deliverable acceptance"),
+          workspace_id: workspaceID,
+          thread_id: threadID,
+        });
+      }
       await refreshThread(threadID);
     } catch (error) {
       setError(errorText(error));
@@ -2004,7 +2082,20 @@ function WorkspaceApp({
                         onOpenTask={(id) => navigate(workspaceID, "", true, id)}
                         onBack={() => navigate(workspaceID, "", true, "", "tasks")}
                         onOpenArtifact={openArtifact}
-                        onAccepted={(label) => triggerGemBurst(label, "emerald")}
+                        onAccepted={(label) => {
+                          triggerGemBurst(label, "emerald");
+                          pushToastAndNotification({
+                            kind: "gem",
+                            title: t(
+                              "已验收并凝结宝石",
+                              "Accepted & crystallized gem",
+                            ),
+                            detail: label,
+                            source: t("交付验收", "Deliverable acceptance"),
+                            workspace_id: workspaceID,
+                            task_id: taskID,
+                          });
+                        }}
                       />
                     ) : activeDeck === "tasks" ? (
                       <TaskBoardPage
@@ -2101,23 +2192,14 @@ function WorkspaceApp({
                         key={workspaceID}
                         workspaces={workspaces}
                         workspaceID={workspaceID}
-                        onWorkspace={(id) => navigate(id, "", true, "", "studio")}
+                        onWorkspace={(id) =>
+                          switchWorkspaceWithToast(id, "studio")
+                        }
                         onOpenThread={(ws, id) =>
                           navigate(ws, id, true, "", "conversation")
                         }
                         onDispatch={sendStudioCommand}
-                        onPetCat={(agent) =>
-                          pushToastAndNotification({
-                            kind: "cat",
-                            title: t(
-                              `${agent.display_name} 咕噜了一声`,
-                              `${agent.display_name} purred`,
-                            ),
-                            detail: t("在研发室被轻抚了一下", "Petted in Cat Studio"),
-                            source: t("研发室", "Studio"),
-                            workspace_id: workspaceID,
-                          })
-                        }
+                        onPetCat={petCatToast}
                       />
                     ) : activeDeck === "home" ? (
                       workspace ? (
@@ -2126,7 +2208,7 @@ function WorkspaceApp({
                           workspace={workspace}
                           workspaces={workspaces}
                           onSelectWorkspace={(id) =>
-                            navigate(id, "", true, "", "home")
+                            switchWorkspaceWithToast(id, "home")
                           }
                           crew={available}
                           threadCount={(threadsByWorkspace[workspace.id] ?? threads).length}
@@ -2141,18 +2223,7 @@ function WorkspaceApp({
                           onEditWorkspace={() =>
                             setModal({ kind: "edit-workspace" })
                           }
-                          onPetCat={(agent) =>
-                            pushToastAndNotification({
-                              kind: "cat",
-                              title: t(
-                                `${agent.display_name} 摇了摇尾巴`,
-                                `${agent.display_name} wagged its tail`,
-                              ),
-                              detail: t("在总览被轻抚了一下", "Petted on Overview"),
-                              source: t("总览", "Overview"),
-                              workspace_id: workspace.id,
-                            })
-                          }
+                          onPetCat={petCatToast}
                         >
                           {composer}
                         </ProjectHome>
@@ -2164,17 +2235,7 @@ function WorkspaceApp({
                             updateDraft(sample);
                             document.getElementById("composer-input")?.focus();
                           }}
-                          onPetCat={(agent) =>
-                            pushToastAndNotification({
-                              kind: "cat",
-                              title: t(
-                                `${agent.display_name} 咕噜了一声`,
-                                `${agent.display_name} purred`,
-                              ),
-                              detail: t("在总览被轻抚了一下", "Petted on Overview"),
-                              source: t("总览", "Overview"),
-                            })
-                          }
+                          onPetCat={petCatToast}
                         >
                           {composer}
                         </Welcome>
@@ -2504,6 +2565,13 @@ function WorkspaceApp({
         setError={setError}
         openSource={openSource}
         saveFeedback={saveFeedback}
+        onThreadRenamed={(title) =>
+          pushToast({
+            kind: "ok",
+            title: t("已更新会话信息", "Conversation updated"),
+            detail: title || undefined,
+          })
+        }
         lightbox={lightbox}
         closeLightbox={closeLightbox}
         onOpenMedia={openMedia}
@@ -2578,7 +2646,7 @@ function WorkspaceApp({
           }
           navigate(workspaceID, "", true, "", deck);
         }}
-        onSelectWorkspace={(wsID) => navigate(wsID, "", true, "", "home")}
+        onSelectWorkspace={(wsID) => switchWorkspaceWithToast(wsID, "home")}
         onSelectThread={(wsID, id) =>
           navigate(wsID, id, true, "", "conversation")
         }

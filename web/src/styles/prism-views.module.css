@@ -185,18 +185,6 @@
   font-family: var(--font-prism-mono);
 }
 
-.purrRipple {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  border: 2px solid var(--prism-coral);
-  pointer-events: none;
-  animation: prismPurrRipple 680ms var(--spring-silk) forwards;
-}
-
 .homeComposerAnchor {
   width: 100%;
   max-width: 700px;
@@ -466,16 +454,6 @@ button.homeDigestCard:hover:not(:disabled) {
 }
 
 /* ── Conversation Floating Glass Sidebar ── */
-.convShell {
-  position: relative;
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  width: 100%;
-  overflow: hidden;
-}
-
 .convSidebar {
   position: relative;
   flex-shrink: 0;
@@ -906,13 +884,5 @@ button.homeDigestCard:hover:not(:disabled) {
   }
   .learningStat:nth-child(-n + 2) {
     border-bottom: 1px solid var(--hairline);
-  }
-}
-
-@media (max-width: 640px) {
-  .catConstellationBtn {
-    transform: none;
-    min-width: 76px;
-    padding: 6px 6px 8px;
   }
 }

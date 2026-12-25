@@ -86,8 +86,10 @@ it("keeps the welcome surface, mounts workspace selector above composer, and lin
   expect(
     screen.getByRole("button", { name: "选择工作空间" }),
   ).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "奶牛猫" }));
+  const catBtn = screen.getByRole("button", { name: "奶牛猫" });
+  await user.click(catBtn);
   expect(petCat).toHaveBeenCalledWith(crew[0]);
+  expect(catBtn.querySelector('[class*="purrRipple"]')).toBeNull();
   await waitFor(() => expect(request).toHaveBeenCalled());
   expect(screen.getByText(/需要你/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: /打开任务清单/ }));

@@ -184,13 +184,6 @@ export function Welcome({
                           transform: isHover ? "scale(1.12)" : "scale(1)",
                         }}
                       />
-                      {Boolean(hopSeq[agent.id]) && (
-                        <span
-                          className={views.purrRipple}
-                          style={{ borderColor: accent }}
-                          aria-hidden="true"
-                        />
-                      )}
                       <span
                         className={views.catHeadFloat}
                         style={{

@@ -99,7 +99,15 @@ export function WorkspaceMenu({
           style={{ background: activeAccent, color: activeAccent }}
         />
         <span className={shell.wsName}>{activeWorkspace.name}</span>
-        <Icon name="chevronDown" size={13} />
+        <span
+          style={{
+            color: "var(--ink-muted)",
+            display: "inline-flex",
+            flexShrink: 0,
+          }}
+        >
+          <Icon name="chevronDown" size={13} />
+        </span>
       </button>
 
       {open &&
@@ -164,7 +172,6 @@ export function WorkspaceMenu({
                         </div>
                       )}
                     </div>
-                    {selected && <Icon name="check" size={14} />}
                   </button>
                 );
               })}

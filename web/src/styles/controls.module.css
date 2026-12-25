@@ -1,7 +1,9 @@
 /* Form controls, status chips, text helpers and rendered Markdown. */
-input,
-select,
-textarea {
+:where(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+  select,
+  textarea
+) {
   min-width: 0;
   min-height: 36px;
   padding: 6px 12px;
@@ -13,23 +15,37 @@ textarea {
   line-height: 1.4;
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
 }
-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
-select {
+:where(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+  select
+) {
   height: 36px;
 }
-input:hover,
-select:hover,
-textarea:hover {
+:where(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):hover:not(:disabled),
+  select:hover:not(:disabled),
+  textarea:hover:not(:disabled)
+) {
   border-color: var(--hairline-strong);
 }
-input:focus,
-select:focus,
-textarea:focus {
+:where(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):focus,
+  select:focus,
+  textarea:focus
+) {
   border-color: var(--hairline-glow);
   outline: none;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--prism-jade) 16%, transparent);
 }
-textarea {
+:where(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):disabled,
+  select:disabled,
+  textarea:disabled
+) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+:where(textarea) {
   resize: vertical;
   line-height: 1.65;
 }
@@ -124,7 +140,7 @@ label.toggle-switch.compact:hover:not(.disabled) .toggle-label {
   color: var(--text-2);
 }
 label.toggle-switch.compact[data-checked="true"] .toggle-label {
-  color: var(--accent-text);
+  color: var(--prism-jade);
 }
 
 /* Unified horizontal status switch row (global member & workspace member). */
@@ -163,13 +179,13 @@ label.toggle-switch.compact[data-checked="true"] .toggle-label {
   height: 20px;
   padding: 2px;
   border-radius: var(--radius-full);
-  border: 1px solid var(--border-strong);
-  background: var(--surface-3);
-  box-shadow: inset 0 1px 2px light-dark(rgba(15, 23, 42, 0.1), rgba(0, 0, 0, 0.35));
+  border: 1px solid var(--hairline-strong);
+  background: var(--bg-hover);
+  box-shadow: inset 0 1px 2px light-dark(rgba(15, 23, 42, 0.08), rgba(0, 0, 0, 0.35));
   transition:
-    background-color 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    background-color 0.2s var(--spring-snappy),
+    border-color 0.2s var(--spring-snappy),
+    box-shadow 0.2s var(--spring-snappy);
 }
 .toggle-switch.compact .toggle-track {
   width: 30px;
@@ -177,14 +193,13 @@ label.toggle-switch.compact[data-checked="true"] .toggle-label {
   padding: 2px;
 }
 .toggle-switch:hover:not(.disabled) .toggle-track {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+  border-color: color-mix(in srgb, var(--prism-jade) 45%, var(--hairline-strong));
 }
-.toggle-switch[data-checked="true"] .toggle-track {
-  border-color: var(--accent);
-  background: var(--accent);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 0 12px color-mix(in srgb, var(--accent) 26%, transparent);
+.toggle-switch[data-checked="true"] .toggle-track,
+.toggle-switch[data-checked="true"]:hover:not(.disabled) .toggle-track {
+  border-color: transparent;
+  background: var(--prism-jade);
+  box-shadow: 0 0 14px rgba(56, 201, 176, 0.35);
 }
 .toggle-switch:has(input:focus-visible) .toggle-track {
   outline: 2px solid var(--focus);
@@ -198,7 +213,7 @@ label.toggle-switch.compact[data-checked="true"] .toggle-label {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
   transform: translateX(0);
   transition:
-    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.24s var(--spring-bounce),
     width 0.14s ease;
 }
 .toggle-switch.compact .toggle-thumb {

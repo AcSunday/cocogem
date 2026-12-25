@@ -147,7 +147,6 @@
   border-radius: var(--r-pill);
   background: var(--bg-surface);
   border: 1px solid var(--hairline);
-  box-shadow: var(--prism-shadow-sm);
   color: var(--ink-secondary);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -230,12 +229,6 @@
   overflow-y: auto;
   overflow-x: hidden;
   animation: prismDeckEnter 320ms var(--spring-silk) both;
-}
-
-.deckNoScroll {
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
 }
 
 /* Shared-element sliding tabs */
@@ -399,8 +392,17 @@
   z-index: 132;
   background: transparent;
   border: 0;
+  border-radius: 0;
+  padding: 0;
+  min-height: 0;
+  transform: none;
   box-shadow: none;
   cursor: default;
+}
+
+.wsMenuBackdrop:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
 }
 
 .wsMenuPopover {
@@ -480,7 +482,7 @@
 .toastStack {
   position: fixed;
   right: 20px;
-  top: 66px;
+  top: 68px;
   z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
@@ -495,14 +497,14 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px 13px;
+  padding: 10px 14px;
   border-radius: var(--r-md);
   background: var(--bg-elevated);
   border: 1px solid var(--hairline-strong);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   box-shadow: var(--prism-shadow-md);
-  animation: prismToastInTopRight 260ms var(--spring-bounce) both;
+  animation: prismToastInTopRight 280ms var(--spring-bounce) both;
 }
 
 .toastCardGem {
@@ -517,11 +519,34 @@
   border-color: rgba(238, 138, 107, 0.45);
 }
 
+.toastIconCat {
+  color: var(--prism-coral);
+  display: inline-flex;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.toastIconWarn {
+  color: var(--prism-amber);
+  display: inline-flex;
+  margin-top: 1px;
+  flex-shrink: 0;
+}
+
+.toastIconOk {
+  color: var(--prism-jade);
+  display: inline-flex;
+  margin-top: 1px;
+  flex-shrink: 0;
+}
+
 .toastCloseBtn {
-  min-height: 22px;
-  width: 22px;
-  padding: 0;
+  min-height: 0;
+  width: auto;
+  height: auto;
+  padding: 2px;
   border: 0;
+  border-radius: var(--r-xs);
   background: transparent;
   box-shadow: none;
   color: var(--ink-muted);
@@ -541,6 +566,9 @@
   inset: 0;
   border: 0;
   border-radius: 0;
+  padding: 0;
+  min-height: 0;
+  transform: none;
   background: rgba(3, 6, 12, 0.38);
   box-shadow: none;
   backdrop-filter: blur(3px);
@@ -720,6 +748,9 @@
   inset: 0;
   border: 0;
   border-radius: 0;
+  padding: 0;
+  min-height: 0;
+  transform: none;
   box-shadow: none;
   background: rgba(3, 6, 12, 0.56);
   backdrop-filter: blur(6px);
@@ -755,9 +786,15 @@
 
 .paletteInput {
   flex: 1;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  padding: 0;
   border: 0;
+  border-radius: 0;
   outline: none;
   background: transparent;
+  box-shadow: none;
   font-size: 14px;
   color: var(--ink-primary);
 }
@@ -786,6 +823,11 @@
 
 .paletteItem:hover:not(:disabled) {
   background: var(--bg-hover);
+}
+
+.paletteItemActive,
+.paletteItemActive:hover:not(:disabled) {
+  background: var(--bg-active);
 }
 
 @media (max-width: 900px) {

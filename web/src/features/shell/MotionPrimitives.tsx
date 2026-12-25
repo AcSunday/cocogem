@@ -117,12 +117,14 @@ export function SlidingTabs<T extends string>({
 export function AnimatedNumber({
   value,
   decimals = 0,
+  duration = 380,
   prefix = "",
   suffix = "",
   className = "",
 }: {
   value: number;
   decimals?: number;
+  duration?: number;
   prefix?: string;
   suffix?: string;
   className?: string;
@@ -145,7 +147,6 @@ export function AnimatedNumber({
       setDisplay(value);
       return;
     }
-    const duration = 340;
     const startTime = performance.now();
     let raf = 0;
     const tick = (now: number) => {
@@ -162,12 +163,12 @@ export function AnimatedNumber({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [value]);
+  }, [value, duration]);
 
   const formatted =
     decimals > 0
       ? display.toFixed(decimals)
-      : Math.round(display).toLocaleString();
+      : Math.round(display).toLocaleString("zh-CN");
 
   return (
     <span className={`tabular ${className}`}>

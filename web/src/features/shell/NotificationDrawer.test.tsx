@@ -9,11 +9,12 @@ afterEach(cleanup);
 const items: Notification[] = [
   {
     id: "n1",
-    kind: "cat",
-    title: "奶牛猫摇了摇尾巴",
-    detail: "在总览被轻抚",
-    source: "总览",
+    kind: "gem",
+    title: "已验收并凝结宝石",
+    detail: "A2A 断点恢复报告",
+    source: "交付验收",
     workspace_id: "ws1",
+    thread_id: "th1",
     read: false,
     created_at: "2026-12-25T06:00:00Z",
   },
@@ -29,9 +30,18 @@ const items: Notification[] = [
     read: true,
     created_at: "2026-12-25T05:00:00Z",
   },
+  {
+    id: "n3",
+    kind: "warn",
+    title: "需要处理高风险授权",
+    detail: "git push",
+    source: "",
+    read: true,
+    created_at: "2026-12-25T04:00:00Z",
+  },
 ];
 
-it("filters unread notifications and invokes mark read / clear / action callbacks", async () => {
+it("filters unread notifications, omits empty card footers, and invokes mark read / clear / action callbacks", async () => {
   const user = userEvent.setup();
   const onMarkRead = vi.fn();
   const onMarkAllRead = vi.fn();
@@ -49,14 +59,20 @@ it("filters unread notifications and invokes mark read / clear / action callback
       onAction={onAction}
     />,
   );
-  expect(screen.getByText("奶牛猫摇了摇尾巴")).toBeVisible();
+  expect(screen.getByText("已验收并凝结宝石")).toBeVisible();
   expect(screen.getByText("会话运行已完成")).toBeVisible();
+  expect(screen.getByText("需要处理高风险授权")).toBeVisible();
+
+  const cards = screen.getAllByRole("article");
+  expect(cards).toHaveLength(3);
+  // Card n3 has neither source nor action IDs, so no footer button is rendered inside it.
+  expect(cards[2].querySelector("button")).toBeNull();
 
   await user.click(screen.getByRole("tab", { name: "未读 (1)" }));
-  expect(screen.getByText("奶牛猫摇了摇尾巴")).toBeVisible();
+  expect(screen.getByText("已验收并凝结宝石")).toBeVisible();
   expect(screen.queryByText("会话运行已完成")).toBeNull();
 
-  await user.click(screen.getByText("奶牛猫摇了摇尾巴"));
+  await user.click(screen.getByText("已验收并凝结宝石"));
   expect(onMarkRead).toHaveBeenCalledWith("n1");
 
   await user.click(screen.getByRole("button", { name: "全部已读" }));
@@ -65,7 +81,7 @@ it("filters unread notifications and invokes mark read / clear / action callback
   await user.click(screen.getByRole("button", { name: "清空通知" }));
   expect(onClearAll).toHaveBeenCalledTimes(1);
 
-  await user.click(screen.getByRole("tab", { name: "全部 (2)" }));
+  await user.click(screen.getByRole("tab", { name: "全部 (3)" }));
   await user.click(screen.getByRole("button", { name: "查看会话" }));
   expect(onAction).toHaveBeenCalledWith(items[1]);
 });

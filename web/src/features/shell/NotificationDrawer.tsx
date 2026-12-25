@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import type { Notification } from "../../api/notifications";
-import { Icon } from "../../components/ui/Icon";
+import { GemIcon, Icon } from "../../components/ui/Icon";
 import { t, useLanguage } from "../../lib/i18n";
 import shell from "../../styles/prism-shell.module.css";
 import { SlidingTabs } from "./MotionPrimitives";
+
+type StaggerStyle = CSSProperties & { "--i": number };
 
 function formatShortTime(iso: string): string {
   if (!iso) return "";
@@ -21,8 +23,18 @@ function formatShortTime(iso: string): string {
 }
 
 function KindBadge({ kind }: { kind: string }) {
+  if (kind === "gem") {
+    return (
+      <span
+        className={`${shell.notifIcon} ${shell.notifIconGem}`}
+        aria-hidden="true"
+      >
+        <GemIcon size={15} color="emerald" />
+      </span>
+    );
+  }
   const cls =
-    kind === "ok" || kind === "gem"
+    kind === "ok"
       ? `${shell.notifIcon} ${shell.notifIconOk}`
       : kind === "warn"
         ? `${shell.notifIcon} ${shell.notifIconWarn}`
@@ -31,14 +43,12 @@ function KindBadge({ kind }: { kind: string }) {
           : shell.notifIcon;
   const icon =
     kind === "warn"
-      ? "tools"
+      ? "shield"
       : kind === "ok"
         ? "check"
-        : kind === "gem"
-          ? "sparkles"
-          : kind === "cat"
-            ? "heart"
-            : "bell";
+        : kind === "cat"
+          ? "heartFilled"
+          : "bell";
   return (
     <span className={cls} aria-hidden="true">
       <Icon name={icon} size={14} />
@@ -86,7 +96,9 @@ export function NotificationDrawer({
       >
         <div className={shell.drawerHeader}>
           <div className={shell.drawerTitleWrap}>
-            <Icon name="bell" size={16} />
+            <span style={{ color: "var(--prism-jade)", display: "inline-flex" }}>
+              <Icon name="bell" size={16} />
+            </span>
             <h3 className={shell.drawerTitle}>{t("通知中心", "Notifications")}</h3>
             {unreadCount > 0 && (
               <span className={`${shell.drawerCountPill} tabular`}>
@@ -103,7 +115,7 @@ export function NotificationDrawer({
               disabled={unreadCount === 0}
               onClick={onMarkAllRead}
             >
-              <Icon name="check" size={14} />
+              <Icon name="checkAll" size={14} />
             </button>
             <button
               type="button"
@@ -171,15 +183,17 @@ export function NotificationDrawer({
               </div>
             </div>
           ) : (
-            visible.map((item) => {
+            visible.map((item, idx) => {
               const hasAction = Boolean(
                 item.thread_id || item.task_id || item.workspace_id,
               );
+              const staggerStyle: StaggerStyle = { "--i": Math.min(idx, 6) };
               return (
                 <div
                   key={item.id}
                   role="article"
-                  className={`${shell.notifCard} ${!item.read ? shell.notifCardUnread : ""}`}
+                  className={`${shell.notifCard} ${!item.read ? shell.notifCardUnread : ""} cg-stagger`}
+                  style={staggerStyle}
                   onClick={() => {
                     if (!item.read) onMarkRead(item.id);
                   }}
@@ -241,38 +255,40 @@ export function NotificationDrawer({
                         {item.detail}
                       </div>
                     )}
-                    <div
-                      style={{
-                        marginTop: 3,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                      }}
-                    >
-                      <span
+                    {(item.source || hasAction) && (
+                      <div
                         style={{
-                          fontSize: 11,
-                          color: "var(--ink-muted)",
-                          fontFamily: "var(--font-prism-mono)",
+                          marginTop: 4,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
                         }}
                       >
-                        {item.source}
-                      </span>
-                      {hasAction && (
-                        <button
-                          type="button"
-                          className={shell.notifActionBtn}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onAction(item);
+                        <span
+                          style={{
+                            fontSize: 11,
+                            color: "var(--ink-muted)",
+                            fontFamily: "var(--font-prism-mono)",
                           }}
                         >
-                          {item.action_label || t("前往查看", "Open")}
-                          <Icon name="chevronRight" size={12} />
-                        </button>
-                      )}
-                    </div>
+                          {item.source}
+                        </span>
+                        {hasAction && (
+                          <button
+                            type="button"
+                            className={shell.notifActionBtn}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onAction(item);
+                            }}
+                          >
+                            {item.action_label || t("前往查看", "Open")}
+                            <Icon name="arrowRight" size={11} />
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               );
