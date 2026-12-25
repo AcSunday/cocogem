@@ -38,6 +38,7 @@ import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import styles from "../../styles/project.module.css";
+import views from "../../styles/prism-views.module.css";
 import { CandidateBar } from "../conversation/CandidateBar";
 import { TaskPRPanel } from "./TaskPRPanel";
 import { Avatar } from "../../components/ui/Avatar";
@@ -583,7 +584,7 @@ export function TaskDetail({
         </button>
       )}
 
-      <header className={cx("task-brief-head")}>
+      <header className={`${cx("task-brief-head")} ${views.taskHeroPlinth}`}>
         <div className={cx("task-brief-hero-text")}>
           <div className={cx("task-brief-eyebrow")}>
             <StatusBadge label={focusBadge.label} tone={focusBadge.tone} />
@@ -648,7 +649,7 @@ export function TaskDetail({
         </p>
       )}
 
-      <div className={cx("task-brief-grid")}>
+      <div className={`${cx("task-brief-grid")} ${views.taskDetailGrid}`}>
         <div className={cx("task-brief-main")}>
           {focus.phase === "waiting_resource" && task.resource_wait && (
             <TaskResourceWait

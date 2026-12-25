@@ -12,6 +12,7 @@ import controls from "../../styles/controls.module.css";
 import layout from "../../styles/layout.module.css";
 import conversation from "../../styles/conversation.module.css";
 import panels from "../../styles/panels.module.css";
+import shell from "../../styles/prism-shell.module.css";
 import { BrandLogo } from "../../components/ui/BrandLogo";
 import { Icon } from "../../components/ui/Icon";
 import { Select } from "../../components/ui/Select";
@@ -50,8 +51,26 @@ export function AuthScreen({
   }, [required]);
   const setup = initialized === false;
   return (
-    <main className={cx("bootstrap")}>
-      <section className={cx("auth-card")} aria-labelledby="auth-title">
+    <main className={cx("bootstrap")} style={{ position: "relative", background: "transparent" }}>
+      <div className={shell.backdrop} aria-hidden="true">
+        <div className={`${shell.orb} ${shell.orbA}`} />
+        <div className={`${shell.orb} ${shell.orbB}`} />
+        <div className={`${shell.orb} ${shell.orbC}`} />
+        <div className={shell.grid} />
+      </div>
+      <section
+        className={cx("auth-card")}
+        aria-labelledby="auth-title"
+        style={{
+          position: "relative",
+          zIndex: 10,
+          background: "var(--bg-elevated)",
+          borderColor: "var(--hairline-strong)",
+          backdropFilter: "blur(28px) saturate(175%)",
+          WebkitBackdropFilter: "blur(28px) saturate(175%)",
+          boxShadow: "var(--prism-shadow-lg)",
+        }}
+      >
         <div className={cx("auth-head")}>
           <span className={cx("brand-mark")}>
             <BrandLogo size={28} />

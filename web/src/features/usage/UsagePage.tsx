@@ -235,6 +235,15 @@ function UsageChart({
               {t("缓存读取", "Cache read")}:{" "}
               {formatExactTokens(activeBucket.cache_read_tokens)}
             </span>
+            <span>
+              {t("缓存命中率", "Cache hit rate")}:{" "}
+              <strong>
+                {formatPercent(
+                  activeBucket.cache_read_tokens,
+                  inputTokens(activeBucket),
+                )}
+              </strong>
+            </span>
             {activeBucket.cache_creation_tokens > 0 && (
               <span>
                 {t("缓存写入", "Cache write")}:{" "}

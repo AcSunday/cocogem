@@ -16,6 +16,7 @@ import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import styles from "../../styles/learning.module.css";
+import views from "../../styles/prism-views.module.css";
 import { HabitFormModal, type HabitFormValue } from "./HabitFormModal";
 
 const cx = scoped(base, controls, styles);
@@ -212,6 +213,25 @@ export function LearningPage({
     onOpenThread(entry.source_workspace_id || workspaceID, entry.source_thread_id);
   };
 
+  const memorySummary = useMemo(() => {
+    const allEntries = [...habits, ...facts];
+    const total = allEntries.length;
+    const active = allEntries.filter(
+      (item) => item.status !== "revoked" && item.status !== "superseded",
+    ).length;
+    let presented = 0;
+    let applied = 0;
+    for (const item of allEntries) {
+      if (item.stats_known) {
+        presented += item.presented_count ?? 0;
+        applied += item.applied_count ?? 0;
+      }
+    }
+    const usageRate =
+      presented > 0 ? `${Math.round((applied / presented) * 100)}%` : "0%";
+    return { total, active, presented, applied, usageRate };
+  }, [habits, facts]);
+
   return (
     <main className={cx("page")} aria-label={t("越用越好", "Better Over Time")}>
       <header className={cx("header")}>
@@ -227,6 +247,65 @@ export function LearningPage({
           {t("学习设置", "Learning settings")}
         </button>
       </header>
+
+      <section
+        className={views.learningSummaryBar}
+        aria-label={t("记忆总览统计", "Memory summary metrics")}
+      >
+        <div className={views.learningStat}>
+          <span className={views.learningStatLabel}>
+            {t("记忆总数", "Total memories")}
+          </span>
+          <span className={`${views.learningStatVal} tabular`}>
+            {memorySummary.total}
+          </span>
+          <span className={views.learningStatSub}>
+            {t(
+              `习惯 ${habits.length} · 事实 ${facts.length}`,
+              `${habits.length} habits · ${facts.length} facts`,
+            )}
+          </span>
+        </div>
+        <div className={views.learningStat}>
+          <span className={views.learningStatLabel}>
+            {t("生效条目", "Active entries")}
+          </span>
+          <span className={`${views.learningStatVal} tabular`}>
+            {memorySummary.active}
+          </span>
+          <span className={views.learningStatSub}>
+            {t(
+              `历史替换 ${superseded.length} 条`,
+              `${superseded.length} superseded`,
+            )}
+          </span>
+        </div>
+        <div className={views.learningStat}>
+          <span className={views.learningStatLabel}>
+            {t("采用次数", "Applied count")}
+          </span>
+          <span className={`${views.learningStatVal} tabular`}>
+            {memorySummary.applied}
+          </span>
+          <span className={views.learningStatSub}>
+            {t(
+              `累计带上 ${memorySummary.presented} 次`,
+              `${memorySummary.presented} shown`,
+            )}
+          </span>
+        </div>
+        <div className={views.learningStat}>
+          <span className={views.learningStatLabel}>
+            {t("使用率", "Usage rate")}
+          </span>
+          <span className={`${views.learningStatVal} tabular`}>
+            {memorySummary.usageRate}
+          </span>
+          <span className={views.learningStatSub}>
+            {t("采用 / 带上", "applied / shown")}
+          </span>
+        </div>
+      </section>
 
       <div className={cx("toolbar")}>
         <div className={cx("tabs")} role="tablist" aria-label={t("视图切换", "View switch")}>

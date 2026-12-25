@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   workspaceStudio,
+  type StudioAgentActivity,
   type StudioArtifact,
   type StudioSnapshot,
   type Workspace,
@@ -38,12 +39,14 @@ export function StudioPage({
   onWorkspace,
   onOpenThread,
   onDispatch,
+  onPetCat,
 }: {
   workspaces: Workspace[];
   workspaceID: string;
   onWorkspace: (id: string) => void;
   onOpenThread: (workspaceID: string, threadID: string) => void;
   onDispatch: (text: string, threadID?: string) => Promise<string | undefined>;
+  onPetCat?: (agent: StudioAgentActivity) => void;
 }) {
   const [lang] = useLanguage();
   const [loaded, setSnapshot] = useState<StudioSnapshot | null>(null);
@@ -177,6 +180,8 @@ export function StudioPage({
     setSelectedAgentID(agentID);
     setPanelOpen(true);
     petAgent(agentID);
+    const agent = visibleAgents.find((item) => item.agent_id === agentID);
+    if (agent) onPetCat?.(agent);
   };
 
   const onSpotSelect = (spot: Spot) => {
@@ -480,7 +485,10 @@ export function StudioPage({
                     <button
                       type="button"
                       className={cx("studio-action-chip")}
-                      onClick={() => petAgent(selectedAgent.agent_id)}
+                      onClick={() => {
+                        petAgent(selectedAgent.agent_id);
+                        onPetCat?.(selectedAgent);
+                      }}
                     >
                       {t("摸一摸", "Pet")}
                     </button>

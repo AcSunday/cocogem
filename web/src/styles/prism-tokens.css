@@ -1,0 +1,300 @@
+/* Prism Observatory design tokens, motion physics, and shared utility classes.
+ * Follows dark obsidian (default) and light quartz bench via data-appearance / data-theme.
+ */
+
+:root {
+  --font-prism-display: "Space Grotesk", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-prism-sans: "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-prism-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, monospace;
+
+  --spring-silk: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --spring-press: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-prism-fast: 150ms;
+  --dur-prism-mid: 280ms;
+  --dur-prism-slow: 460ms;
+
+  --z-ambient: 0;
+  --z-stage: 10;
+  --z-sticky: 30;
+  --z-drawer: 60;
+  --z-popover: 80;
+  --z-modal: 100;
+  --z-toast: 140;
+
+  --r-xs: 8px;
+  --r-sm: 12px;
+  --r-md: 18px;
+  --r-lg: 24px;
+  --r-pill: 999px;
+
+  --prism-sapphire: light-dark(#2f65c4, #5b8fe8);
+  --prism-jade: light-dark(#159985, #38c9b0);
+  --prism-coral: light-dark(#cc5c3d, #ee8a6b);
+  --prism-amber: light-dark(#b9770e, #f0b64e);
+  --prism-rose: light-dark(#c93b52, #f06d7d);
+  --prism-violet: light-dark(#6952d6, #9e8cfa);
+
+  --bg-void: light-dark(#f4f1ec, #05070c);
+  --bg-stage: light-dark(#faf8f4, #090d16);
+  --bg-surface: light-dark(rgba(255, 255, 255, 0.78), rgba(14, 20, 34, 0.72));
+  --bg-surface-solid: light-dark(#ffffff, #0f1626);
+  --bg-elevated: light-dark(rgba(255, 255, 255, 0.94), rgba(21, 30, 49, 0.84));
+  --bg-elevated-solid: light-dark(#ffffff, #162036);
+  --bg-hover: light-dark(rgba(20, 28, 44, 0.05), rgba(148, 174, 224, 0.08));
+  --bg-active: light-dark(rgba(47, 101, 196, 0.1), rgba(91, 143, 232, 0.14));
+  --bg-glass-bar: light-dark(rgba(250, 248, 244, 0.82), rgba(10, 15, 27, 0.72));
+  --bg-input: light-dark(rgba(255, 255, 255, 0.92), rgba(13, 19, 32, 0.86));
+
+  --hairline: light-dark(rgba(20, 28, 44, 0.09), rgba(162, 185, 226, 0.12));
+  --hairline-strong: light-dark(rgba(20, 28, 44, 0.18), rgba(162, 185, 226, 0.24));
+  --hairline-glow: light-dark(rgba(21, 153, 133, 0.35), rgba(56, 201, 176, 0.38));
+
+  --ink-primary: light-dark(#141a24, #f1f5fb);
+  --ink-secondary: light-dark(#4a576d, #9fb0cb);
+  --ink-muted: light-dark(#6c788f, #7a8dab);
+  --ink-inverse: light-dark(#f8fafc, #070b13);
+
+  --prism-shadow-sm: light-dark(
+    0 2px 10px rgba(20, 28, 44, 0.06),
+    0 2px 10px rgba(0, 0, 0, 0.28)
+  );
+  --prism-shadow-md: light-dark(
+    0 12px 32px -10px rgba(20, 28, 44, 0.11),
+    0 12px 34px -8px rgba(0, 0, 0, 0.52)
+  );
+  --prism-shadow-lg: light-dark(
+    0 24px 60px -16px rgba(20, 28, 44, 0.18),
+    0 24px 64px -16px rgba(0, 0, 0, 0.72)
+  );
+
+  --aura-1: light-dark(rgba(56, 201, 176, 0.08), rgba(56, 201, 176, 0.09));
+  --aura-2: light-dark(rgba(91, 143, 232, 0.08), rgba(91, 143, 232, 0.1));
+  --aura-3: light-dark(rgba(238, 138, 107, 0.07), rgba(238, 138, 107, 0.07));
+
+  /* Theme-linked pixel cat avatar backdrops */
+  --cat-avatar-bg: light-dark(#ebe6de, #151c2c);
+  --cat-avatar-bg-ragdoll: light-dark(#e2ebf8, #1a2438);
+  --cat-avatar-bg-orange: light-dark(#f7eadb, #2b1f18);
+  --cat-avatar-bg-maine: light-dark(#f5e5df, #271e1a);
+  --cat-avatar-bg-tuxedo: light-dark(#dff1ec, #18212b);
+  --cat-avatar-bg-calico: light-dark(#ede6f6, #261f29);
+  --cat-avatar-bg-siamese: light-dark(#f1e9e1, #241f1c);
+  --cat-avatar-bg-tabby: light-dark(#e4efe8, #1c2420);
+  --cat-avatar-bg-british: light-dark(#e4eaf4, #1b2230);
+  --cat-avatar-bg-silver: light-dark(#e1efef, #172528);
+  --cat-avatar-bg-black: light-dark(#e8e5f2, #191728);
+  --cat-head-shadow: light-dark(
+    drop-shadow(0 7px 14px rgba(20, 28, 44, 0.18)),
+    drop-shadow(0 10px 16px rgba(0, 0, 0, 0.48))
+  );
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes prismOrbDrift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(3vw, 2.5vh, 0) scale(1.08);
+  }
+}
+
+@keyframes prismDeckEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes prismItemRise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes prismToastInTopRight {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, -10px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes prismSlideInRight {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes prismPulseRing {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+@keyframes prismFloatUpFade {
+  0% {
+    transform: translate(-50%, 0) scale(0.6);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -14px) scale(1.1);
+  }
+  100% {
+    transform: translate(calc(-50% + var(--drift, 0px)), -54px) scale(0.85);
+    opacity: 0;
+  }
+}
+
+@keyframes prismPurrRipple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.4);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.4);
+    opacity: 0;
+  }
+}
+
+@keyframes prismCatHop {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  35% {
+    transform: translateY(-10px) scale(1.04);
+  }
+  65% {
+    transform: translateY(1px) scale(0.97);
+  }
+}
+
+@keyframes prismShockwave {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+
+@keyframes prismGemShard {
+  0% {
+    transform: translate(0, 0) scale(0.3) rotate(0deg);
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--tx), var(--ty)) scale(1.1) rotate(var(--rot));
+    opacity: 0;
+  }
+}
+
+@keyframes prismGemCorePop {
+  0% {
+    transform: scale(0.2) rotate(-25deg);
+    opacity: 0;
+  }
+  45% {
+    transform: scale(1.16) rotate(6deg);
+    opacity: 1;
+  }
+  72% {
+    transform: scale(0.96) rotate(-2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+.cg-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--range-accent, var(--prism-jade)) 0%,
+    var(--range-accent, var(--prism-jade)) var(--pct, 0%),
+    var(--bg-hover) var(--pct, 0%),
+    var(--bg-hover) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+.cg-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bg-elevated-solid);
+  border: 2px solid var(--range-accent, var(--prism-jade));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  transition: transform 150ms var(--spring-bounce);
+}
+
+.cg-range::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+
+.cg-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bg-elevated-solid);
+  border: 2px solid var(--range-accent, var(--prism-jade));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

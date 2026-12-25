@@ -1,330 +1,384 @@
-import { Select } from "../../components/ui/Select";
 import {
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import type { Thread, Workspace } from "../../api/client";
 import { statusText } from "../../api/client";
 import { t, useLanguage } from "../../lib/i18n";
+import { statusIconName } from "../../lib/presentation";
+import { useAnchoredOverlay } from "../../lib/overlay";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import layout from "../../styles/layout.module.css";
 import panels from "../../styles/panels.module.css";
-import settings from "../../styles/settings.module.css";
-import { formatDateTime, statusIconName } from "../../lib/presentation";
-import { useAnchoredOverlay } from "../../lib/overlay";
-import { BrandLogo } from "../../components/ui/BrandLogo";
+import views from "../../styles/prism-views.module.css";
 import { Icon } from "../../components/ui/Icon";
 
-const cx = scoped(base, layout, panels, settings);
+const cx = scoped(base, layout, panels);
+
+const DEFAULT_VISIBLE_THREADS = 5;
 
 export function Sidebar({
   open,
-  close,
-  navigation,
-  compact = false,
+  onToggleOpen,
   workspaces,
-  workspaceID,
-  workspace,
-  threads,
-  threadID,
-  onWorkspace,
-  onHome,
-  onThread,
+  threadsByWorkspace,
+  activeWorkspaceID,
+  activeThreadID,
+  onSelectThread,
   onNewThread,
+  onEditWorkspace,
+  onManageMembers,
   onEditThread,
   onRenameThread,
+  onToggleUnread,
   onDeleteThread,
   onCreateWorkspace,
-  onEditWorkspace,
-  onSettings,
 }: {
   open: boolean;
-  close: () => void;
-  navigation?: ReactNode;
-  compact?: boolean;
+  onToggleOpen: () => void;
   workspaces: Workspace[];
-  workspaceID: string;
-  workspace?: Workspace;
-  threads: Thread[];
-  threadID: string;
-  onWorkspace: (id: string) => void;
-  onHome: () => void;
-  onThread: (id: string) => void;
-  onNewThread: () => void;
+  threadsByWorkspace: Record<string, Thread[]>;
+  activeWorkspaceID: string;
+  activeThreadID: string;
+  onSelectThread: (workspaceID: string, threadID: string) => void;
+  onNewThread: (workspaceID: string) => void;
+  onEditWorkspace: (workspace: Workspace) => void;
+  onManageMembers: (workspace: Workspace) => void;
   onEditThread: (thread: Thread) => void;
   onRenameThread: (thread: Thread) => void;
+  onToggleUnread: (thread: Thread) => void;
   onDeleteThread: (thread: Thread) => void;
   onCreateWorkspace: () => void;
-  onEditWorkspace: () => void;
-  onSettings?: () => void;
 }) {
   useLanguage();
   const [filter, setFilter] = useState("");
-  const [timeTip, setTimeTip] = useState<{
-    label: string;
-    top: number;
-    left: number;
-  }>();
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [expandedAll, setExpandedAll] = useState<Record<string, boolean>>({});
   const query = filter.trim().toLowerCase();
-  const shown = threads.filter((thread) =>
-    thread.title.toLowerCase().includes(query),
-  );
-  const chooseThread = (id: string) => {
-    setFilter("");
-    onThread(id);
-  };
-  const startThread = () => {
-    setFilter("");
-    onNewThread();
-  };
-  useEffect(() => setTimeTip(undefined), [threadID, workspaceID]);
-  useEffect(() => {
-    if (!timeTip) return;
-    const clear = () => setTimeTip(undefined);
-    window.addEventListener("pointerdown", clear, true);
-    window.addEventListener("keydown", clear, true);
-    window.addEventListener("blur", clear);
-    return () => {
-      window.removeEventListener("pointerdown", clear, true);
-      window.removeEventListener("keydown", clear, true);
-      window.removeEventListener("blur", clear);
-    };
-  }, [timeTip]);
-  const showTime = (
-    event: ReactPointerEvent<HTMLDivElement>,
-    updatedAt: string,
-  ) => {
-    const label = formatDateTime(updatedAt);
-    if (!label) {
-      setTimeTip(undefined);
-      return;
-    }
-    const rect = event.currentTarget.getBoundingClientRect();
-    setTimeTip({
-      label: t(`更新于 ${label}`, `Updated ${label}`),
-      top: Math.min(Math.max(28, rect.top + rect.height / 2), innerHeight - 28),
-      left: Math.min(rect.right + 8, innerWidth - 180),
-    });
-  };
+
   return (
-    <aside
-      className={cx(
-        `sidebar ${open ? "open" : ""} ${compact ? "compact" : ""}`,
-      )}
-      aria-label={t("导航", "Navigation")}
-    >
-      <div className={cx("sidebar-head")}>
-        <a
-          className={cx("brand")}
-          href="/"
-          aria-label="Cocogem"
-          title="Cocogem"
-          onClick={(event) => {
-            event.preventDefault();
-            onHome();
-          }}
-        >
-          <span className={cx("brand-mark")}>
-            <BrandLogo size={20} />
-          </span>
-        </a>
-        {!compact && (
-          <div className={cx("sidebar-controls")}>
-            <Select
-              id="workspace-switch"
-              aria-label={t("切换工作空间", "Switch project")}
-              value={workspaceID}
-              onChange={(selected) => {
-                setFilter("");
-                onWorkspace(selected);
-              }}
-            >
-              {!workspaceID && (
-                <option value="">{t("选择工作空间", "Select project")}</option>
-              )}
-              {workspaces.map((ws) => (
-                <option key={ws.id} value={ws.id}>
-                  {ws.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-        )}
+    <>
+      {open && (
         <button
-          className={cx("icon-button sidebar-close")}
-          aria-label={t("关闭导航", "Close navigation")}
-          onClick={close}
-        >
-          <Icon name="close" size={18} />
-        </button>
-      </div>
-      {navigation}
-      {!compact && (
-        <label className={cx("search")}>
-          <Icon name="search" size={14} />
-          <input
-            aria-label={t("搜索会话", "Search conversations")}
-            placeholder={t("搜索会话标题", "Search conversation titles")}
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-          />
-        </label>
+          type="button"
+          className={views.convSidebarBackdrop}
+          aria-label={t("收起会话栏", "Collapse sidebar")}
+          onClick={onToggleOpen}
+        />
       )}
-      {!compact && (
-        <>
-          <div className={cx("section-label")}>
-            <span className={cx("section-label-title")}>
+      <aside
+        className={`${views.convSidebar} ${!open ? views.convSidebarClosed : ""}`}
+        aria-label={t("会话导航", "Conversation sidebar")}
+        aria-hidden={!open}
+      >
+        <div className={views.convSidebarInner}>
+          <div className={views.convSidebarHead}>
+            <span className={views.convSidebarTitle}>
               {t("会话", "Conversations")}
-              <span className={cx("section-count")}>{threads.length}</span>
             </span>
             <button
               type="button"
-              className={cx("section-add")}
-              aria-label={t("新建会话", "New conversation")}
-              title={t("新建会话", "New conversation")}
-              onClick={startThread}
-              disabled={!workspace}
+              className={views.convMiniBtn}
+              aria-label={t("收起会话栏", "Collapse sidebar")}
+              data-testid="conv-sidebar-collapse-btn"
+              onClick={onToggleOpen}
             >
-              <Icon name="plus" size={14} />
+              <Icon name="chevronLeft" size={16} />
             </button>
           </div>
+
+          <div className={views.convSearchWrap}>
+            <label className={views.convSearchLabel}>
+              <Icon name="search" size={13} />
+              <input
+                className={views.convSearchInput}
+                aria-label={t("搜索会话", "Search conversations")}
+                placeholder={t("搜索会话标题", "Search conversation titles")}
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+              />
+            </label>
+          </div>
+
           <nav
-            className={cx("thread-list")}
+            className={views.convGroupList}
             aria-label={t("会话列表", "Conversation list")}
-            onScroll={() => setTimeTip(undefined)}
           >
-            {shown.map((thread) => (
-              <div
-                key={thread.id}
-                className={cx(
-                  `thread-item ${thread.id === threadID ? "selected" : ""}`,
-                )}
-                onPointerEnter={(event) => showTime(event, thread.updated_at)}
-                onPointerLeave={() => setTimeTip(undefined)}
-                onClick={() => setTimeTip(undefined)}
-              >
-                <button
-                  className={cx("thread")}
-                  aria-label={thread.title}
-                  aria-current={thread.id === threadID ? "page" : undefined}
-                  onClick={() => chooseThread(thread.id)}
+            {workspaces.map((ws) => {
+              const allThreads = threadsByWorkspace[ws.id] ?? [];
+              const matching = query
+                ? allThreads.filter((th) =>
+                    th.title.toLowerCase().includes(query),
+                  )
+                : allThreads;
+              if (query && matching.length === 0) return null;
+
+              const isCollapsed = !query && Boolean(collapsed[ws.id]);
+              const isShowingAll = Boolean(expandedAll[ws.id] || query);
+              const visibleThreads = isShowingAll
+                ? matching
+                : matching.slice(0, DEFAULT_VISIBLE_THREADS);
+              const hiddenCount = Math.max(
+                0,
+                matching.length - visibleThreads.length,
+              );
+
+              return (
+                <section
+                  key={ws.id}
+                  aria-label={ws.name}
+                  data-workspace-group={ws.id}
                 >
-                  <strong>{thread.title}</strong>
-                  <span className={cx("thread-meta")}>
-                    <ThreadStatus thread={thread} />
-                  </span>
-                </button>
-                <ThreadMenu
-                  thread={thread}
-                  session={threadID}
-                  onEdit={() => onEditThread(thread)}
-                  onRename={() => onRenameThread(thread)}
-                  onDelete={() => onDeleteThread(thread)}
-                />
-              </div>
-            ))}
-            {!threads.length && (
-              <p className={cx("empty-small")}>
-                {workspace
-                  ? t(
-                      "还没有会话，从一个问题开始。",
-                      "No conversations yet. Start with a question.",
-                    )
-                  : t(
-                      "创建工作空间后开始。",
-                      "Create a project to get started.",
-                    )}
-              </p>
-            )}
-            {threads.length > 0 && !shown.length && (
-              <p className={cx("empty-small")}>
-                {t("没有匹配的会话。", "No matching conversations.")}
+                  <div className={views.convWsHeader}>
+                    <button
+                      type="button"
+                      className={views.convWsToggle}
+                      aria-expanded={!isCollapsed}
+                      onClick={() =>
+                        setCollapsed((prev) => ({
+                          ...prev,
+                          [ws.id]: !prev[ws.id],
+                        }))
+                      }
+                    >
+                      <Icon
+                        name={isCollapsed ? "chevronRight" : "chevronDown"}
+                        size={13}
+                      />
+                      <span
+                        style={{
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {ws.name}
+                      </span>
+                    </button>
+                    {/* Strict order: Count -> ··· workspace actions -> + new clean conversation */}
+                    <span
+                      className={`${views.convWsCount} tabular`}
+                      data-testid={`ws-thread-count-${ws.id}`}
+                    >
+                      {allThreads.length}
+                    </span>
+                    <WorkspaceActionsMenu
+                      workspace={ws}
+                      threadCount={allThreads.length}
+                      onEdit={() => onEditWorkspace(ws)}
+                      onManageMembers={() => onManageMembers(ws)}
+                      onNewThread={() => onNewThread(ws.id)}
+                    />
+                    <button
+                      type="button"
+                      className={`${views.convMiniBtn} ${views.convMiniBtnAccent}`}
+                      aria-label={t(
+                        `在 ${ws.name} 中新建会话`,
+                        `New conversation in ${ws.name}`,
+                      )}
+                      title={t("新建会话", "New conversation")}
+                      data-testid={`ws-new-thread-${ws.id}`}
+                      onClick={() => {
+                        setFilter("");
+                        onNewThread(ws.id);
+                      }}
+                    >
+                      <Icon name="plus" size={14} />
+                    </button>
+                  </div>
+
+                  {!isCollapsed && (
+                    <div className={views.convThreadList}>
+                      {visibleThreads.map((thread) => {
+                        const selected =
+                          ws.id === activeWorkspaceID &&
+                          thread.id === activeThreadID;
+                        const unread = Boolean(thread.unread);
+                        return (
+                          <div
+                            key={thread.id}
+                            className={`${views.convThreadRow} ${selected ? views.convThreadRowSelected : ""}`}
+                          >
+                            <button
+                              type="button"
+                              className={views.convThreadBtn}
+                              aria-label={thread.title}
+                              aria-current={selected ? "page" : undefined}
+                              onClick={() => {
+                                setFilter("");
+                                onSelectThread(ws.id, thread.id);
+                              }}
+                            >
+                              <div className={views.convThreadTitleRow}>
+                                {unread && (
+                                  <span
+                                    className={views.convUnreadDot}
+                                    aria-label={t("未读", "Unread")}
+                                    data-testid={`thread-unread-dot-${thread.id}`}
+                                  />
+                                )}
+                                <span
+                                  className={`${views.convThreadTitle} ${unread ? views.convThreadTitleUnread : ""}`}
+                                >
+                                  {thread.title}
+                                </span>
+                              </div>
+                              <ThreadStatusCompact thread={thread} />
+                            </button>
+                            <ThreadMenu
+                              thread={thread}
+                              session={activeThreadID}
+                              onEdit={() => onEditThread(thread)}
+                              onRename={() => onRenameThread(thread)}
+                              onToggleUnread={() => onToggleUnread(thread)}
+                              onDelete={() => onDeleteThread(thread)}
+                            />
+                          </div>
+                        );
+                      })}
+                      {!allThreads.length && (
+                        <p className={cx("empty-small")} style={{ margin: "4px 8px" }}>
+                          {t("还没有会话", "No conversations yet")}
+                        </p>
+                      )}
+                      {hiddenCount > 0 && (
+                        <button
+                          type="button"
+                          className={views.convShowMoreBtn}
+                          onClick={() =>
+                            setExpandedAll((prev) => ({
+                              ...prev,
+                              [ws.id]: true,
+                            }))
+                          }
+                        >
+                          {t(
+                            `展开更多 (${hiddenCount})`,
+                            `Show more (${hiddenCount})`,
+                          )}
+                        </button>
+                      )}
+                      {!query &&
+                        Boolean(expandedAll[ws.id]) &&
+                        matching.length > DEFAULT_VISIBLE_THREADS && (
+                          <button
+                            type="button"
+                            className={views.convShowMoreBtn}
+                            onClick={() =>
+                              setExpandedAll((prev) => ({
+                                ...prev,
+                                [ws.id]: false,
+                              }))
+                            }
+                          >
+                            {t("收起", "Show less")}
+                          </button>
+                        )}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+            {workspaces.length === 0 && (
+              <p className={cx("empty-small")} style={{ padding: "12px 6px" }}>
+                {t("创建工作空间后开始。", "Create a workspace to get started.")}
               </p>
             )}
           </nav>
-        </>
-      )}
-      <div className={cx("sidebar-footer")}>
-        {onSettings && (
-          <button
-            type="button"
-            className={cx("ghost small sidebar-settings")}
-            aria-label={t("设置", "Settings")}
-            title={t("设置", "Settings")}
-            onClick={() => {
-              close();
-              onSettings();
-            }}
-          >
-            <Icon name="gear" size={15} />
-            <span className={cx("nav-label")} aria-hidden="true">
-              {t("设置", "Settings")}
-            </span>
-          </button>
-        )}
-        {!compact && (
-          <>
-            <span className={cx("sidebar-footer-spacer")} />
+
+          <div className={views.convSidebarFooter}>
             <button
               type="button"
-              className={cx("icon-button small")}
-              aria-label={t("创建工作空间", "New project")}
-              title={t("创建工作空间", "New project")}
+              className={views.convNewWsBtn}
+              data-testid="sidebar-new-workspace-btn"
               onClick={onCreateWorkspace}
             >
-              <Icon name="plus" size={15} />
+              <Icon name="plus" size={14} />
+              <span>{t("新建工作空间", "New workspace")}</span>
             </button>
-            <button
-              type="button"
-              className={cx("icon-button small")}
-              aria-label={t("编辑工作空间", "Edit project")}
-              title={t("编辑工作空间", "Edit project")}
-              disabled={!workspace}
-              onClick={onEditWorkspace}
-            >
-              <Icon name="edit" size={15} />
-            </button>
-          </>
-        )}
-      </div>
-      {timeTip && (
-        <div
-          className={cx("thread-time-tip")}
-          role="tooltip"
-          style={{ top: timeTip.top, left: timeTip.left }}
-        >
-          {timeTip.label}
+          </div>
         </div>
-      )}
-    </aside>
+      </aside>
+    </>
   );
 }
 
 const activeRunStates = new Set(["queued", "running", "canceling"]);
 
-/** A list snapshot's active run wins; an untouched new thread has no state. */
 function threadRunStatus(thread: Thread) {
   if (
     thread.active_run_id &&
     (thread.active_run_status
       ? activeRunStates.has(thread.active_run_status)
       : true)
-  )
+  ) {
     return {
       status: thread.active_run_status || "running",
       active: true,
     };
-  if (thread.last_run_status)
+  }
+  if (thread.last_run_status) {
     return { status: thread.last_run_status, active: false };
+  }
   return undefined;
 }
 
+function ThreadStatusCompact({ thread }: { thread: Thread }): ReactNode {
+  const pendingPerms = thread.pending_permissions ?? 0;
+  const openQuestions = thread.open_questions ?? 0;
+  const state = threadRunStatus(thread);
+  if (pendingPerms === 0 && openQuestions === 0 && !state?.active) {
+    return null;
+  }
+  if (pendingPerms > 0) {
+    return (
+      <span
+        style={{
+          fontSize: 10.5,
+          color: "var(--prism-amber)",
+          fontFamily: "var(--font-prism-mono)",
+        }}
+      >
+        {t(`待审批 ${pendingPerms}`, `Approval ${pendingPerms}`)}
+      </span>
+    );
+  }
+  if (openQuestions > 0) {
+    return (
+      <span
+        style={{
+          fontSize: 10.5,
+          color: "var(--prism-sapphire)",
+          fontFamily: "var(--font-prism-mono)",
+        }}
+      >
+        {t(`待回答 ${openQuestions}`, `Answer ${openQuestions}`)}
+      </span>
+    );
+  }
+  const runLabel =
+    statusText[state?.status ?? "running"] ?? t("执行中", "Running");
+  return (
+    <span
+      role="status"
+      aria-label={t(`运行状态：${runLabel}`, `Run status: ${runLabel}`)}
+      style={{
+        fontSize: 10.5,
+        color: "var(--ink-muted)",
+        fontFamily: "var(--font-prism-mono)",
+      }}
+    >
+      {runLabel}
+    </span>
+  );
+}
+
+/** Exported for existing unit tests / status badges. */
 export function ThreadStatus({ thread }: { thread: Thread }) {
   if ((thread.pending_permissions ?? 0) > 0) {
     const label = t(
@@ -413,30 +467,144 @@ export function ThreadStatus({ thread }: { thread: Thread }) {
   );
 }
 
-/** One row's actions; switching conversations drops every stale menu. */
+function WorkspaceActionsMenu({
+  workspace,
+  threadCount,
+  onEdit,
+  onManageMembers,
+  onNewThread,
+}: {
+  workspace: Workspace;
+  threadCount: number;
+  onEdit: () => void;
+  onManageMembers: () => void;
+  onNewThread: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useAnchoredOverlay(open, trigger, menu, { minWidth: 196, alignEnd: true });
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: Event) => {
+      const target = event.target as Node;
+      if (menu.current?.contains(target) || trigger.current?.contains(target))
+        return;
+      setOpen(false);
+    };
+    const close = () => setOpen(false);
+    document.addEventListener("pointerdown", outside);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [open]);
+
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className={views.convMiniBtn}
+        aria-label={t(
+          `${workspace.name} 工作空间操作`,
+          `Actions for workspace ${workspace.name}`,
+        )}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-testid={`ws-menu-btn-${workspace.id}`}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Icon name="more" size={14} />
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={menu}
+            role="menu"
+            className={cx("thread-menu")}
+            aria-label={t(
+              `${workspace.name} 操作菜单`,
+              `${workspace.name} menu`,
+            )}
+          >
+            <div
+              style={{
+                padding: "5px 10px 6px",
+                fontSize: 11,
+                color: "var(--ink-muted)",
+                borderBottom: "1px solid var(--hairline)",
+                marginBottom: 4,
+              }}
+            >
+              {t(`${threadCount} 个会话`, `${threadCount} conversations`)}
+            </div>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onEdit();
+              }}
+            >
+              {t("编辑工作空间", "Edit workspace")}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onManageMembers();
+              }}
+            >
+              {t("管理成员", "Manage members")}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              style={{ color: "var(--prism-jade)" }}
+              onClick={() => {
+                setOpen(false);
+                onNewThread();
+              }}
+            >
+              {t("在这个工作空间新增会话", "New conversation here")}
+            </button>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
 function ThreadMenu({
   thread,
   session,
   onEdit,
   onRename,
+  onToggleUnread,
   onDelete,
 }: {
   thread: Thread;
   session: string;
   onEdit: () => void;
   onRename: () => void;
+  onToggleUnread: () => void;
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  useAnchoredOverlay(open, trigger, menu, { minWidth: 152, alignEnd: true });
+  useAnchoredOverlay(open, trigger, menu, { minWidth: 158, alignEnd: true });
   const dismiss = (refocus: boolean) => {
     setOpen(false);
     if (refocus) trigger.current?.focus({ preventScroll: true });
   };
   const choose = (action: () => void) => {
-    // Focus the trigger first so the dialog restores focus to this row.
     dismiss(true);
     action();
   };
@@ -457,7 +625,6 @@ function ThreadMenu({
         return;
       setOpen(false);
     };
-    // Fixed positioning would detach from the anchor if the list scrolls.
     const close = (event: Event) => {
       if (event.target !== menu.current) setOpen(false);
     };
@@ -472,6 +639,7 @@ function ThreadMenu({
       window.removeEventListener("resize", close);
     };
   }, [open]);
+
   return (
     <div className={cx("thread-actions")}>
       <button
@@ -493,7 +661,7 @@ function ThreadMenu({
           }
         }}
       >
-        <Icon name="more" size={16} />
+        <Icon name="more" size={15} />
       </button>
       {open &&
         createPortal(
@@ -531,6 +699,15 @@ function ThreadMenu({
               items[next]?.focus();
             }}
           >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => choose(onToggleUnread)}
+            >
+              {thread.unread
+                ? t("标为已读", "Mark as read")
+                : t("标为未读", "Mark as unread")}
+            </button>
             <button
               type="button"
               role="menuitem"

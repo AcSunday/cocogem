@@ -20,12 +20,19 @@ import {
   bootstrapWorkspace,
   cancelRun,
   createThread as createWorkspaceThread,
+  deleteGlobalAgent,
   deleteSourceImport,
   deleteThread,
   getRun,
+  getSettings,
   getSource,
   getSystem,
   listGlobalAgents,
+  listNotifications,
+  createNotification,
+  markNotificationRead,
+  markAllNotificationsRead,
+  clearNotifications,
   listThreadArtifacts,
   listWorkspaceAgents,
   listWorkspaces,
@@ -33,6 +40,8 @@ import {
   logoutSession,
   resumeRun,
   retryRunStep,
+  saveGlobalAgent,
+  setThreadUnread,
   submitTaskInbox,
   submitThreadRun,
   updateArtifactFeedback,
@@ -41,6 +50,7 @@ import {
   type Attempt,
   type CandidateView,
   type Event,
+  type Notification,
   type RunInput,
   type Settings,
   type Source,
@@ -56,13 +66,18 @@ import {
   getThreadLearning,
   type ThreadLearningView,
 } from "../api/learning";
-import { LearningPage } from "../features/learning/LearningPage";
+import {
+  InsightsPage,
+  type InsightsTab,
+} from "../features/insights/InsightsPage";
+import type { SettingsTab } from "../features/settings/SettingsPage";
 import type { Appearance } from "../components/ui/AppearanceSelect";
 import { BrandLogo } from "../components/ui/BrandLogo";
 import {
   Composer,
   type ComposerAttachment,
 } from "../features/conversation/Composer";
+import { ConversationHeader } from "../features/conversation/ConversationHeader";
 import {
   ContextPanel,
   type PanelTab,
@@ -71,14 +86,15 @@ import { Icon } from "../components/ui/Icon";
 import { QuestionPromptCard } from "../features/conversation/QuestionPromptCard";
 import { ProjectHome } from "../features/workspace/ProjectHome";
 import {
-  ProjectRail,
-  type ProjectView,
-} from "../features/workspace/ProjectRail";
+  AppTopbar,
+  type PrismDeck,
+} from "../features/shell/AppTopbar";
+import { CommandPalette } from "../features/shell/CommandPalette";
+import { NotificationDrawer } from "../features/shell/NotificationDrawer";
+import { ToastStack, type ToastItem } from "../features/shell/ToastStack";
 import { PHONE_QUERY, useMedia } from "../lib/media";
-import { WorkspaceTopbar } from "../features/workspace/WorkspaceTopbar";
 import { StudioPage } from "../features/studio/StudioPage";
 import { TaskBoardPage } from "../features/tasks/TaskBoardPage";
-import { UsagePage } from "../features/usage/UsagePage";
 import { TaskDetail } from "../features/tasks/TaskDetail";
 import { TaskCreateForm } from "../features/tasks/TaskCreateForm";
 import { Modal } from "../components/ui/Modal";
@@ -128,8 +144,41 @@ import controls from "../styles/controls.module.css";
 import layout from "../styles/layout.module.css";
 import conversation from "../styles/conversation.module.css";
 import panels from "../styles/panels.module.css";
+import prismShell from "../styles/prism-shell.module.css";
 
 const cx = scoped(base, controls, layout, conversation, panels);
+
+type ProjectView =
+  | "home"
+  | "conversation"
+  | "tasks"
+  | "studio"
+  | "insights"
+  | "usage"
+  | "learning"
+  | "settings";
+
+function resolveTheme(mode: Appearance): "dark" | "light" {
+  if (mode === "light" || mode === "dark") return mode;
+  return window.matchMedia?.("(prefers-color-scheme: light)")?.matches
+    ? "light"
+    : "dark";
+}
+
+function deckOf(view: ProjectView, threadID: string, taskID: string): PrismDeck {
+  if (taskID) return "tasks";
+  if (threadID || view === "conversation") return "conversation";
+  if (view === "tasks") return "tasks";
+  if (view === "studio") return "studio";
+  if (
+    view === "insights" ||
+    view === "usage" ||
+    view === "learning" ||
+    view === "settings"
+  )
+    return "insights";
+  return "home";
+}
 
 /** A picked file remains a local draft until the user sends the message. */
 type DraftAttachment = ComposerAttachment & {
@@ -143,15 +192,21 @@ const pathSelection = () => {
   );
   const viewParam = new URLSearchParams(location.search).get("view");
   const view: ProjectView =
-    viewParam === "tasks"
-      ? "tasks"
-      : viewParam === "usage"
-        ? "usage"
-        : viewParam === "learning"
-          ? "learning"
-          : viewParam === "studio"
-            ? "studio"
-            : "home";
+    viewParam === "conversation"
+      ? "conversation"
+      : viewParam === "tasks"
+        ? "tasks"
+        : viewParam === "studio"
+          ? "studio"
+          : viewParam === "insights"
+            ? "insights"
+            : viewParam === "usage"
+              ? "usage"
+              : viewParam === "learning"
+                ? "learning"
+                : viewParam === "settings"
+                  ? "settings"
+                  : "home";
   return {
     workspace: match?.[1] ?? "",
     thread: match?.[2] === "t" ? (match?.[3] ?? "") : "",
@@ -241,14 +296,55 @@ function WorkspaceApp({
     () =>
       (document.documentElement.dataset.appearance as Appearance) || "system",
   );
-  const changeAppearance = (value: Appearance) => {
-    setAppearance(value);
-    document.documentElement.dataset.appearance = value;
-    try {
-      localStorage.setItem("cocogem-appearance", value);
-    } catch {
-      // The current choice still applies if browser storage is unavailable.
+  const resolvedAppearance = resolveTheme(appearance);
+  useEffect(() => {
+    document.documentElement.dataset.theme = resolvedAppearance;
+  }, [resolvedAppearance]);
+  const changeAppearance = (
+    value: Appearance,
+    origin?: { x: number; y: number },
+  ) => {
+    const apply = () => {
+      setAppearance(value);
+      document.documentElement.dataset.appearance = value;
+      document.documentElement.dataset.theme = resolveTheme(value);
+      try {
+        localStorage.setItem("cocogem-appearance", value);
+      } catch {
+        // The current choice still applies if browser storage is unavailable.
+      }
+    };
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+    };
+    if (
+      origin &&
+      doc.startViewTransition &&
+      !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+    ) {
+      const transition = doc.startViewTransition(apply);
+      const maxRadius = Math.hypot(
+        Math.max(origin.x, window.innerWidth - origin.x),
+        Math.max(origin.y, window.innerHeight - origin.y),
+      );
+      void transition.ready.then(() => {
+        document.documentElement.animate(
+          {
+            clipPath: [
+              `circle(0px at ${origin.x}px ${origin.y}px)`,
+              `circle(${maxRadius}px at ${origin.x}px ${origin.y}px)`,
+            ],
+          },
+          {
+            duration: 380,
+            easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+            pseudoElement: "::view-transition-new(root)",
+          },
+        );
+      });
+      return;
     }
+    apply();
   };
   const [system, setSystem] = useState<System>(initialSystem);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -259,8 +355,23 @@ function WorkspaceApp({
   const [projectView, setProjectView] = useState<ProjectView>(
     pathSelection().view,
   );
-  const [taskViewSwitchTarget, setTaskViewSwitchTarget] =
-    useState<HTMLDivElement | null>(null);
+  const [insightsTab, setInsightsTab] = useState<InsightsTab>(() => {
+    const initial = pathSelection().view;
+    return initial === "learning"
+      ? "learning"
+      : initial === "settings"
+        ? "settings"
+        : "usage";
+  });
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>();
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [threadsByWorkspace, setThreadsByWorkspace] = useState<
+    Record<string, Thread[]>
+  >({});
   const [agents, setAgents] = useState<Agent[]>([]);
   const [globalAgents, setGlobalAgents] = useState<Agent[]>([]);
   // Settings are the single global source for the permission choice; the hook
@@ -301,7 +412,26 @@ function WorkspaceApp({
   useUnhandledRejection(setError);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [modal, setModal] = useState<ModalState | null>(null);
+  const [modal, setModalRaw] = useState<ModalState | null>(null);
+  const setModal = useCallback(
+    (next: ModalState | null) => {
+      if (next?.kind === "settings") {
+        setSettingsTab(next.tab);
+        setInsightsTab("settings");
+        currentProjectView.current = "settings";
+        setProjectView("settings");
+        currentThread.current = "";
+        setThreadID("");
+        currentTask.current = "";
+        setTaskID("");
+        setModalRaw(null);
+        history.pushState({}, "", workspaceID ? `/w/${workspaceID}?view=settings` : "/?view=settings");
+        return;
+      }
+      setModalRaw(next);
+    },
+    [workspaceID],
+  );
   const [lightbox, setLightbox] = useState<MediaPreview | null>(null);
   const openMedia = useCallback((preview: MediaPreview) => {
     setLightbox(preview);
@@ -329,8 +459,12 @@ function WorkspaceApp({
   const [newMessages, setNewMessages] = useState(false);
   const [pendingRequest, setPendingRequest] = useState(false);
   const [steeringReceipt, setSteeringReceipt] = useState("");
-  const [navOpen, setNavOpen] = useState(false);
   const phone = useMedia(PHONE_QUERY);
+  const [navOpen, setNavOpen] = useState(() =>
+    typeof window !== "undefined"
+      ? !(window.matchMedia?.(PHONE_QUERY)?.matches ?? false)
+      : true,
+  );
   const [panelOpen, setPanelOpen] = useState(false);
   // Live streaming waits until the current run's recent window is seeded.
   const [seededRunID, setSeededRunID] = useState("");
@@ -341,10 +475,8 @@ function WorkspaceApp({
     }
   }, [threadID, taskID, projectView, workspaceID]);
   useEffect(() => {
-    // Global surfaces (tasks, token usage) do not share the workspace drawer
-    // or conversation panel.
-    if (taskID || (!threadID && projectView !== "home")) {
-      setNavOpen(false);
+    // Global surfaces (tasks, insights) do not share the conversation panel.
+    if (taskID || (!threadID && projectView !== "home" && projectView !== "conversation")) {
       setPanelOpen(false);
       setLightbox(null);
     }
@@ -628,10 +760,11 @@ function WorkspaceApp({
         task === currentTask.current &&
         nextView === currentProjectView.current
       ) {
-        setNavOpen(false);
         return;
       }
-      setNavOpen(false);
+      if (nextView === "usage" || nextView === "learning" || nextView === "settings") {
+        setInsightsTab(nextView);
+      }
       setPanelOpen(false);
       setLightbox(null);
       setPendingRequest(pendingSubmission.current.has(th));
@@ -676,10 +809,13 @@ function WorkspaceApp({
         const query =
           !task &&
           !th &&
-          (nextView === "tasks" ||
+          (nextView === "conversation" ||
+            nextView === "tasks" ||
+            nextView === "studio" ||
+            nextView === "insights" ||
             nextView === "usage" ||
             nextView === "learning" ||
-            nextView === "studio")
+            nextView === "settings")
             ? `?view=${nextView}`
             : "";
         history.pushState(
@@ -718,8 +854,102 @@ function WorkspaceApp({
       items.push(...(result.items ?? []));
       cursor = result.next_cursor;
     } while (cursor);
+    setThreadsByWorkspace((prev) => ({ ...prev, [id]: items }));
     if (currentWorkspace.current === id) setThreads(items);
   }, []);
+  const loadAllThreads = useCallback(
+    async (spaces: Workspace[]) => {
+      if (!spaces.length) {
+        setThreadsByWorkspace({});
+        setThreads([]);
+        return;
+      }
+      const entries = await Promise.all(
+        spaces.map(async (ws) => {
+          const items: Thread[] = [];
+          let cursor = "";
+          do {
+            const result = await listWorkspaceThreads(ws.id, cursor);
+            items.push(...(result.items ?? []));
+            cursor = result.next_cursor;
+          } while (cursor);
+          return [ws.id, items] as const;
+        }),
+      );
+      const map = Object.fromEntries(entries);
+      setThreadsByWorkspace(map);
+      if (currentWorkspace.current && map[currentWorkspace.current]) {
+        setThreads(map[currentWorkspace.current]);
+      }
+    },
+    [],
+  );
+  const loadNotifications = useCallback(async () => {
+    try {
+      const data = await listNotifications(80);
+      setNotifications(data.items ?? []);
+      setUnreadNotifCount(data.unread_count ?? 0);
+    } catch {
+      // Quiet fallback when notification list fails transiently.
+    }
+  }, []);
+  const pushToastAndNotification = useCallback(
+    (item: {
+      kind: ToastItem["kind"];
+      title: string;
+      detail?: string;
+      source?: string;
+      workspace_id?: string;
+      thread_id?: string;
+      task_id?: string;
+      action_label?: string;
+    }) => {
+      const toastID = crypto.randomUUID();
+      setToasts((prev) => [
+        { id: toastID, kind: item.kind, title: item.title, detail: item.detail },
+        ...prev.slice(0, 3),
+      ]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== toastID));
+      }, 4500);
+      void createNotification({
+        kind: item.kind,
+        title: item.title,
+        detail: item.detail,
+        source: item.source,
+        workspace_id: item.workspace_id,
+        thread_id: item.thread_id,
+        task_id: item.task_id,
+        action_label: item.action_label,
+      })
+        .then(() => loadNotifications())
+        .catch(() => {});
+    },
+    [loadNotifications],
+  );
+  const toggleThreadUnread = useCallback(
+    async (thread: Thread) => {
+      const nextUnread = !thread.unread;
+      try {
+        await setThreadUnread(thread.id, nextUnread);
+        const wsID = thread.workspace_id || currentWorkspace.current;
+        setThreadsByWorkspace((prev) => ({
+          ...prev,
+          [wsID]: (prev[wsID] ?? []).map((item) =>
+            item.id === thread.id ? { ...item, unread: nextUnread } : item,
+          ),
+        }));
+        setThreads((prev) =>
+          prev.map((item) =>
+            item.id === thread.id ? { ...item, unread: nextUnread } : item,
+          ),
+        );
+      } catch (failure) {
+        setError(errorText(failure));
+      }
+    },
+    [],
+  );
   // Deleting from the conversation list is recoverable: move it to the trash
   // immediately and reserve confirmation for permanent deletion.
   async function trashThread(thread: Thread) {
@@ -729,7 +959,11 @@ function WorkspaceApp({
       pendingSubmission.current.delete(thread.id);
       setThreads((current) => current.filter((item) => item.id !== thread.id));
       const id = thread.workspace_id || currentWorkspace.current;
-      if (thread.id === currentThread.current) navigate(id);
+      setThreadsByWorkspace((prev) => ({
+        ...prev,
+        [id]: (prev[id] ?? []).filter((item) => item.id !== thread.id),
+      }));
+      if (thread.id === currentThread.current) navigate(id, "", true, "", "conversation");
       await loadThreads(id);
     } catch (failure) {
       setError(errorText(failure));
@@ -823,7 +1057,9 @@ function WorkspaceApp({
           loadSpaces(),
           loadGlobalAgents(),
           loadSettings(),
+          loadNotifications(),
         ]);
+        void loadAllThreads(spaces);
         if (!workspaceID && spaces.length)
           navigate(spaces[0].id, "", true, "", currentProjectView.current);
         setReady(true);
@@ -846,17 +1082,30 @@ function WorkspaceApp({
     return () => removeEventListener("popstate", pop);
   }, []);
   useEffect(() => {
-    if (!navOpen && !panelOpen) return;
-    const escape = (event: KeyboardEvent) => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandOpen((open) => !open);
+        return;
+      }
       if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
-        setNavOpen(false);
-        setPanelOpen(false);
-        if (panelOpen) document.getElementById("context-toggle")?.focus();
+        if (commandOpen) {
+          setCommandOpen(false);
+          return;
+        }
+        if (notifOpen) {
+          setNotifOpen(false);
+          return;
+        }
+        if (panelOpen) {
+          setPanelOpen(false);
+          document.getElementById("context-toggle")?.focus();
+        }
       }
     };
-    addEventListener("keydown", escape);
-    return () => removeEventListener("keydown", escape);
-  }, [navOpen, panelOpen]);
+    addEventListener("keydown", onShortcut);
+    return () => removeEventListener("keydown", onShortcut);
+  }, [commandOpen, notifOpen, panelOpen]);
   useEffect(() => {
     try {
       const kept = Object.fromEntries(
@@ -883,30 +1132,28 @@ function WorkspaceApp({
       setThreads([]);
     }
   }, [ready, workspaceID, loadMembers, loadThreads, loadGlobalAgents]);
-  // A bounded visible-page refresh keeps sidebar statuses current when another
-  // tab, a scheduled run, or a conversation that is not open changes state.
   useEffect(() => {
-    if (!ready || !workspaceID) return;
+    if (!ready || !workspaces.length) return;
     let inFlight = false;
     const refresh = async () => {
       if (document.visibilityState !== "visible" || inFlight) return;
       inFlight = true;
       try {
-        await loadThreads(workspaceID);
+        await Promise.all([loadAllThreads(workspaces), loadNotifications()]);
       } catch {
         // The main actions surface errors; background polling stays quiet.
       } finally {
         inFlight = false;
       }
     };
-    const timer = setInterval(() => void refresh(), 2000);
+    const timer = setInterval(() => void refresh(), 4000);
     const onVisibility = () => void refresh();
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [ready, workspaceID, loadThreads]);
+  }, [ready, workspaces, loadAllThreads, loadNotifications]);
   useEffect(() => {
     if (ready && threadID) {
       setView(undefined);
@@ -914,6 +1161,25 @@ function WorkspaceApp({
       setCandidateNotice("");
       setEvents([]);
       void refreshThread(threadID).catch((error) => setError(errorText(error)));
+      const matched = threads.find((item) => item.id === threadID);
+      if (matched?.unread) {
+        void setThreadUnread(threadID, false)
+          .then(() => {
+            const wsID = matched.workspace_id || workspaceID;
+            setThreadsByWorkspace((prev) => ({
+              ...prev,
+              [wsID]: (prev[wsID] ?? []).map((item) =>
+                item.id === threadID ? { ...item, unread: false } : item,
+              ),
+            }));
+            setThreads((prev) =>
+              prev.map((item) =>
+                item.id === threadID ? { ...item, unread: false } : item,
+              ),
+            );
+          })
+          .catch(() => {});
+      }
     }
   }, [ready, threadID, refreshThread]);
   useRunStream({
@@ -1470,251 +1736,389 @@ function WorkspaceApp({
       onStop={() => void stop()}
     />
   );
-  const showTabbar = phone && !threadID && !taskID;
-  const hideWorkspaceSidebar =
-    !!taskID || (!threadID && projectView !== "home");
-  const studioView = !taskID && !threadID && projectView === "studio";
-  const projectNav = (
-    <ProjectRail
-      active={threadID ? "home" : taskID ? "tasks" : projectView}
-      pendingPermissions={permissions.pending.length}
-      threads={threads}
-      variant={showTabbar ? "tabbar" : "sidebar"}
-      compact={!phone && studioView}
-      onHome={() => navigate(workspaceID, "", true, "", "home")}
-      onTasks={() => navigate(workspaceID, "", true, "", "tasks")}
-      onUsage={() => navigate(workspaceID, "", true, "", "usage")}
-      onLearning={() => navigate(workspaceID, "", true, "", "learning")}
-      onStudio={() => navigate(workspaceID, "", true, "", "studio")}
-      onSettings={() => setModal({ kind: "settings" })}
-    />
-  );
+  const activeDeck = deckOf(projectView, threadID, taskID);
+  const studioView = activeDeck === "studio";
+  const showConvSidebar = activeDeck === "conversation";
+  const pendingGateCount = Object.values(threadsByWorkspace)
+    .flat()
+    .reduce((sum, th) => sum + (th.pending_permissions ?? 0), 0);
+  const openCleanNewThread = (wsID: string) => {
+    navigate(wsID, "", true, "", "conversation");
+    requestAnimationFrame(() => {
+      document.getElementById("composer-input")?.focus();
+    });
+  };
   const shell = (
     <div
-      className={`${cx("app-shell")} ${permissionStyles.sheetBackground}`}
+      className={`${prismShell.shell} ${permissionStyles.sheetBackground}`}
       data-surface={
-        studioView ? "studio" : hideWorkspaceSidebar ? "global" : "workspace"
+        studioView
+          ? "studio"
+          : activeDeck === "conversation"
+            ? "workspace"
+            : "global"
       }
-      data-tabbar={showTabbar ? "true" : undefined}
     >
+      <div className={prismShell.backdrop} aria-hidden="true">
+        <div className={`${prismShell.orb} ${prismShell.orbA}`} />
+        <div className={`${prismShell.orb} ${prismShell.orbB}`} />
+        <div className={`${prismShell.orb} ${prismShell.orbC}`} />
+        <div className={prismShell.grid} />
+      </div>
       <a
         className={cx("skip-link")}
         href={
           studioView
             ? "#studio-command"
-            : hideWorkspaceSidebar
-              ? "#workspace-content"
-              : "#composer-input"
+            : activeDeck === "conversation" || activeDeck === "home"
+              ? "#composer-input"
+              : "#workspace-content"
         }
       >
-        {hideWorkspaceSidebar && !studioView
-          ? t("跳到主要内容", "Skip to main content")
-          : t("跳到输入框", "Skip to composer")}
+        {activeDeck === "conversation" || activeDeck === "home"
+          ? t("跳到输入框", "Skip to composer")
+          : t("跳到主要内容", "Skip to main content")}
       </a>
-      <Sidebar
-        open={navOpen}
-        close={() => setNavOpen(false)}
-        navigation={showTabbar ? undefined : projectNav}
-        compact={!phone && studioView}
-        onSettings={() => setModal({ kind: "settings" })}
-        workspaces={workspaces}
-        workspaceID={workspaceID}
-        workspace={workspace}
-        threads={threads}
-        threadID={threadID}
-        onWorkspace={(id) => navigate(id)}
-        onHome={() => navigate(workspaceID, "", true, "", "home")}
-        onThread={(id) => navigate(workspaceID, id)}
-        onNewThread={() => setModal({ kind: "thread" })}
-        onEditThread={(thread) => setModal({ kind: "edit-thread", thread })}
-        onRenameThread={(thread) => setModal({ kind: "rename-thread", thread })}
-        onDeleteThread={(thread) => void trashThread(thread)}
-        onCreateWorkspace={() => setModal({ kind: "workspace" })}
-        onEditWorkspace={() => setModal({ kind: "edit-workspace" })}
-      />
-      {showTabbar && projectNav}
-      <div
-        className={cx(`backdrop ${navOpen || panelOpen ? "open" : ""}`)}
-        aria-hidden="true"
-        onClick={() => {
-          setNavOpen(false);
-          setPanelOpen(false);
+      <AppTopbar
+        deck={activeDeck}
+        onDeck={(next) => {
+          if (next === "home") navigate(workspaceID, "", true, "", "home");
+          else if (next === "conversation") {
+            const wsThreads = threadsByWorkspace[workspaceID] ?? threads;
+            const target = threadID || wsThreads[0]?.id || "";
+            navigate(workspaceID, target, true, "", "conversation");
+          } else if (next === "tasks")
+            navigate(workspaceID, "", true, "", "tasks");
+          else if (next === "studio")
+            navigate(workspaceID, "", true, "", "studio");
+          else navigate(workspaceID, "", true, "", insightsTab);
         }}
+        resolvedAppearance={resolvedAppearance}
+        onToggleAppearance={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          changeAppearance(resolvedAppearance === "dark" ? "light" : "dark", {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+          });
+        }}
+        onOpenPalette={() => setCommandOpen(true)}
+        notifOpen={notifOpen}
+        onToggleNotif={() => setNotifOpen((open) => !open)}
+        unreadNotifCount={unreadNotifCount}
+        pendingGateCount={pendingGateCount}
       />
-      <section className={cx("workspace-main")}>
-        {!studioView && (
-          <WorkspaceTopbar
-            hideWorkspaceSidebar={hideWorkspaceSidebar}
-            navOpen={navOpen}
-            onOpenNav={() => setNavOpen(true)}
-            view={view}
-            workspace={workspace}
-            projectView={projectView}
-            taskID={taskID}
-            threadID={threadID}
-            setTaskViewSwitchTarget={setTaskViewSwitchTarget}
-            agents={agents}
-            activeCandidates={activeCandidates}
-            pendingChangedFiles={pendingChangedFiles}
-            panelOpen={panelOpen}
-            tab={tab}
-            perspective={perspective}
-            onPerspective={setPerspective}
-            hiddenMessages={hiddenMessages}
-            onScrollTop={() => scrollTimeline("top")}
-            onScrollBottom={() => scrollTimeline("bottom")}
-            onOpenTask={(id) => navigate(workspaceID, "", true, id)}
-            onEditThread={() => setModal({ kind: "edit-thread" })}
-            onOpenAgents={() => setModal({ kind: "agents" })}
-            onToggleChanges={() => {
-              if (panelOpen && tab === "changes") {
-                setPanelOpen(false);
-              } else {
-                setTab("changes");
-                setPanelOpen(true);
+      <div className={prismShell.main}>
+        <div className={`${cx("app-shell")}`} style={{ height: "100%", flex: 1, minHeight: 0 }}>
+          {showConvSidebar && (
+            <Sidebar
+              open={navOpen}
+              onToggleOpen={() => setNavOpen((open) => !open)}
+              workspaces={workspaces}
+              threadsByWorkspace={threadsByWorkspace}
+              activeWorkspaceID={workspaceID}
+              activeThreadID={threadID}
+              onSelectThread={(wsID, id) => {
+                if (phone) setNavOpen(false);
+                navigate(wsID, id, true, "", "conversation");
+              }}
+              onNewThread={(wsID) => {
+                if (phone) setNavOpen(false);
+                openCleanNewThread(wsID);
+              }}
+              onEditWorkspace={(ws) => {
+                setWorkspaceID(ws.id);
+                setModal({ kind: "edit-workspace" });
+              }}
+              onManageMembers={(ws) => {
+                setWorkspaceID(ws.id);
+                setModal({ kind: "agents" });
+              }}
+              onEditThread={(thread) => setModal({ kind: "edit-thread", thread })}
+              onRenameThread={(thread) =>
+                setModal({ kind: "rename-thread", thread })
               }
-            }}
-            onTogglePanel={() => setPanelOpen((current) => !current)}
+              onToggleUnread={(thread) => void toggleThreadUnread(thread)}
+              onDeleteThread={(thread) => void trashThread(thread)}
+              onCreateWorkspace={() => setModal({ kind: "workspace" })}
+            />
+          )}
+          <div
+            className={cx(`backdrop ${panelOpen ? "open" : ""}`)}
+            aria-hidden="true"
+            onClick={() => setPanelOpen(false)}
           />
-        )}
-        {error && hideWorkspaceSidebar && (
-          <div role="alert" className={cx("error-banner")}>
-            <span>{error}</span>
-            <button
-              className={cx("icon-button small")}
-              aria-label={t("关闭错误提示", "Dismiss error")}
-              onClick={() => setError("")}
-            >
-              <Icon name="close" size={14} />
-            </button>
-          </div>
-        )}
-        <div className={cx("workspace-columns")}>
-          <main
-            className={cx("conversation")}
-            id="workspace-content"
-            tabIndex={-1}
-            data-view={
-              !taskID && !threadID && projectView === "home"
-                ? "home"
-                : undefined
-            }
-          >
-            <div
-              className={cx("timeline-wrap")}
-              data-has-dock={
-                !taskID && threadID && view?.thread ? "true" : undefined
-              }
-            >
-              <div
-                className={cx("timeline")}
-                data-testid="conversation-timeline"
-                data-view={
-                  !taskID && !threadID && projectView === "studio"
-                    ? "studio"
-                    : undefined
-                }
-                ref={timeline}
-                onScroll={(event) => {
-                  const el = event.currentTarget;
-                  follows.current =
-                    el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-                  if (follows.current) setNewMessages(false);
+          <section className={cx("workspace-main")}>
+            {showConvSidebar && (
+              <ConversationHeader
+                sidebarOpen={navOpen}
+                onExpandSidebar={() => setNavOpen(true)}
+                view={view}
+                workspace={workspace}
+                threadID={threadID}
+                agents={agents}
+                activeCandidates={activeCandidates}
+                pendingChangedFiles={pendingChangedFiles}
+                panelOpen={panelOpen}
+                tab={tab}
+                perspective={perspective}
+                onPerspective={setPerspective}
+                hiddenMessages={hiddenMessages}
+                onScrollTop={() => scrollTimeline("top")}
+                onScrollBottom={() => scrollTimeline("bottom")}
+                onOpenTask={(id) => navigate(workspaceID, "", true, id)}
+                onEditThread={() => setModal({ kind: "edit-thread" })}
+                onOpenAgents={() => setModal({ kind: "agents" })}
+                onToggleChanges={() => {
+                  if (panelOpen && tab === "changes") {
+                    setPanelOpen(false);
+                  } else {
+                    setTab("changes");
+                    setPanelOpen(true);
+                  }
                 }}
+                onTogglePanel={() => setPanelOpen((current) => !current)}
+              />
+            )}
+            {error && !showConvSidebar && activeDeck !== "home" && (
+              <div role="alert" className={cx("error-banner")}>
+                <span>{error}</span>
+                <button
+                  className={cx("icon-button small")}
+                  aria-label={t("关闭错误提示", "Dismiss error")}
+                  onClick={() => setError("")}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
+            )}
+            <div className={cx("workspace-columns")}>
+              <main
+                className={cx("conversation")}
+                id="workspace-content"
+                tabIndex={-1}
+                data-view={activeDeck === "home" ? "home" : undefined}
               >
-                {taskID ? (
-                  <TaskDetail
-                    key={taskID}
-                    taskID={taskID}
-                    origin={taskOrigin}
-                    agents={agents}
-                    globalAgents={globalAgents}
-                    workspaceName={workspace?.name}
-                    autoApplyOnAccept={settings?.auto_apply_on_accept ?? true}
-                    autoCommitOnAccept={settings?.auto_commit_on_accept ?? true}
-                    onOpenThread={(id) => navigate(workspaceID, id)}
-                    onOpenTask={(id) => navigate(workspaceID, "", true, id)}
-                    onBack={() => navigate(workspaceID, "", true, "", "tasks")}
-                    onOpenArtifact={openArtifact}
-                  />
-                ) : (
-                  !threadID &&
-                  (projectView === "tasks" ? (
-                    <TaskBoardPage
-                      viewSwitchTarget={taskViewSwitchTarget}
-                      onOpenThread={(ws, id) => navigate(ws, id)}
-                      onOpenTask={(ws, id) => {
-                        const title = document.activeElement;
-                        navigate(ws, "", true, id);
-                        if (
-                          title instanceof HTMLElement &&
-                          title.dataset.taskTitle === id
-                        ) {
-                          setTaskOrigin({
-                            rect: title.getBoundingClientRect(),
-                            at: performance.now(),
-                          });
+                <div
+                  className={cx("timeline-wrap")}
+                  data-has-dock={
+                    !taskID && threadID && view?.thread ? "true" : undefined
+                  }
+                >
+                  <div
+                    className={cx("timeline")}
+                    data-testid="conversation-timeline"
+                    data-view={studioView ? "studio" : undefined}
+                    ref={timeline}
+                    onScroll={(event) => {
+                      const el = event.currentTarget;
+                      follows.current =
+                        el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+                      if (follows.current) setNewMessages(false);
+                    }}
+                  >
+                    {taskID ? (
+                      <TaskDetail
+                        key={taskID}
+                        taskID={taskID}
+                        origin={taskOrigin}
+                        agents={agents}
+                        globalAgents={globalAgents}
+                        workspaceName={workspace?.name}
+                        autoApplyOnAccept={settings?.auto_apply_on_accept ?? true}
+                        autoCommitOnAccept={settings?.auto_commit_on_accept ?? true}
+                        onOpenThread={(id) =>
+                          navigate(workspaceID, id, true, "", "conversation")
                         }
-                      }}
-                    />
-                  ) : projectView === "usage" ? (
-                    <UsagePage
-                      globalAgents={globalAgents}
-                      onOpenThread={(ws, id) => navigate(ws, id)}
-                      onOpenTask={(ws, id) => navigate(ws, "", true, id)}
-                    />
-                  ) : projectView === "learning" ? (
-                    <LearningPage
-                      workspaceID={workspaceID}
-                      skills={system.skills ?? []}
-                      onOpenThread={(ws, th) => navigate(ws || workspaceID, th)}
-                      onOpenSettings={() =>
-                        setModal({ kind: "settings", tab: "learning" })
-                      }
-                    />
-                  ) : projectView === "studio" ? (
-                    <StudioPage
-                      key={workspaceID}
-                      workspaces={workspaces}
-                      workspaceID={workspaceID}
-                      onWorkspace={(id) => navigate(id, "", true, "", "studio")}
-                      onOpenThread={(ws, id) => navigate(ws, id)}
-                      onDispatch={sendStudioCommand}
-                    />
-                  ) : workspace ? (
-                    <ProjectHome
-                      key={workspace.id}
-                      threads={threads}
-                      onThread={(id) => navigate(workspace.id, id)}
-                      onOpenNav={() => setNavOpen(true)}
-                      workspace={workspace}
-                      members={available.length}
-                      crew={available}
-                      onCreate={() => setModal({ kind: "workspace" })}
-                      onPick={(sample) => {
-                        updateDraft(sample);
-                        document.getElementById("composer-input")?.focus();
-                      }}
-                      onOpenTasks={() =>
-                        navigate(workspace.id, "", true, "", "tasks")
-                      }
-                      onEditWorkspace={() =>
-                        setModal({ kind: "edit-workspace" })
-                      }
-                    >
-                      {composer}
-                    </ProjectHome>
-                  ) : (
-                    <Welcome
-                      onCreate={() => setModal({ kind: "workspace" })}
-                      onPick={(sample) => {
-                        updateDraft(sample);
-                        document.getElementById("composer-input")?.focus();
-                      }}
-                    />
-                  ))
-                )}
-                <ConversationTimeline
+                        onOpenTask={(id) => navigate(workspaceID, "", true, id)}
+                        onBack={() => navigate(workspaceID, "", true, "", "tasks")}
+                        onOpenArtifact={openArtifact}
+                      />
+                    ) : activeDeck === "tasks" ? (
+                      <TaskBoardPage
+                        onOpenThread={(ws, id) =>
+                          navigate(ws, id, true, "", "conversation")
+                        }
+                        onOpenTask={(ws, id) => {
+                          const title = document.activeElement;
+                          navigate(ws, "", true, id);
+                          if (
+                            title instanceof HTMLElement &&
+                            title.dataset.taskTitle === id
+                          ) {
+                            setTaskOrigin({
+                              rect: title.getBoundingClientRect(),
+                              at: performance.now(),
+                            });
+                          }
+                        }}
+                      />
+                    ) : activeDeck === "insights" ? (
+                      <InsightsPage
+                        tab={insightsTab}
+                        onTab={(next) => {
+                          setInsightsTab(next);
+                          navigate(workspaceID, "", true, "", next);
+                        }}
+                        settingsTab={settingsTab}
+                        workspaceID={workspaceID}
+                        agents={agents}
+                        globalAgents={globalAgents}
+                        system={system}
+                        setSystem={setSystem}
+                        lock={lock}
+                        settings={settings}
+                        saveSettings={(value, options) =>
+                          patchSettings(value, options)
+                        }
+                        refreshSettings={refreshSettings}
+                        saveAgent={async (value) => {
+                          const saved = await saveGlobalAgent(
+                            value.id,
+                            value,
+                            value.revision,
+                          );
+                          await loadGlobalAgents();
+                          if (workspaceID) await loadMembers(workspaceID);
+                          return saved;
+                        }}
+                        deleteAgent={async (agent) => {
+                          await deleteGlobalAgent(agent.id, agent.revision);
+                          await loadGlobalAgents().catch(() => {});
+                          if (workspaceID)
+                            await loadMembers(workspaceID).catch(() => {});
+                          setView((current) => {
+                            if (!current || !current.thread.agent_ids?.includes(agent.id))
+                              return current;
+                            const agentIDs = current.thread.agent_ids.filter(
+                              (id) => id !== agent.id,
+                            );
+                            return {
+                              ...current,
+                              thread: {
+                                ...current.thread,
+                                agent_ids: agentIDs,
+                                coordinator_id:
+                                  current.thread.coordinator_id === agent.id
+                                    ? (agentIDs[0] ?? "")
+                                    : current.thread.coordinator_id,
+                                revision: current.thread.revision + 1,
+                              },
+                            };
+                          });
+                          await getSettings()
+                            .then(setSettings)
+                            .catch(() => {});
+                        }}
+                        onTrashChanged={() => loadAllThreads(workspaces)}
+                        appearance={appearance}
+                        onAppearance={(value) => changeAppearance(value)}
+                        executionMode={mode}
+                        onExecutionModeChange={changeExecutionMode}
+                        permissionLoading={globalSettings.loading}
+                        permissionError={globalSettings.error}
+                        permissionThreadID={threadID}
+                        permissionThreadTitle={view?.thread.title}
+                        onOpenThread={(ws, id) =>
+                          navigate(ws || workspaceID, id, true, "", "conversation")
+                        }
+                        onOpenTask={(ws, id) => navigate(ws, "", true, id)}
+                      />
+                    ) : activeDeck === "studio" ? (
+                      <StudioPage
+                        key={workspaceID}
+                        workspaces={workspaces}
+                        workspaceID={workspaceID}
+                        onWorkspace={(id) => navigate(id, "", true, "", "studio")}
+                        onOpenThread={(ws, id) =>
+                          navigate(ws, id, true, "", "conversation")
+                        }
+                        onDispatch={sendStudioCommand}
+                        onPetCat={(agent) =>
+                          pushToastAndNotification({
+                            kind: "cat",
+                            title: t(
+                              `${agent.display_name} 咕噜了一声`,
+                              `${agent.display_name} purred`,
+                            ),
+                            detail: t("在研发室被轻抚了一下", "Petted in Cat Studio"),
+                            source: t("研发室", "Studio"),
+                            workspace_id: workspaceID,
+                          })
+                        }
+                      />
+                    ) : activeDeck === "home" ? (
+                      workspace ? (
+                        <ProjectHome
+                          key={workspace.id}
+                          workspace={workspace}
+                          workspaces={workspaces}
+                          onSelectWorkspace={(id) =>
+                            navigate(id, "", true, "", "home")
+                          }
+                          crew={available}
+                          onCreate={() => setModal({ kind: "workspace" })}
+                          onPick={(sample) => {
+                            updateDraft(sample);
+                            document.getElementById("composer-input")?.focus();
+                          }}
+                          onOpenTasks={() =>
+                            navigate(workspace.id, "", true, "", "tasks")
+                          }
+                          onEditWorkspace={() =>
+                            setModal({ kind: "edit-workspace" })
+                          }
+                          onPetCat={(agent) =>
+                            pushToastAndNotification({
+                              kind: "cat",
+                              title: t(
+                                `${agent.display_name} 摇了摇尾巴`,
+                                `${agent.display_name} wagged its tail`,
+                              ),
+                              detail: t("在总览被轻抚了一下", "Petted on Overview"),
+                              source: t("总览", "Overview"),
+                              workspace_id: workspace.id,
+                            })
+                          }
+                        >
+                          {composer}
+                        </ProjectHome>
+                      ) : (
+                        <Welcome
+                          onCreate={() => setModal({ kind: "workspace" })}
+                          onPick={(sample) => {
+                            updateDraft(sample);
+                            document.getElementById("composer-input")?.focus();
+                          }}
+                        />
+                      )
+                    ) : (
+                      !threadID && (
+                        <div
+                          style={{
+                            maxWidth: 640,
+                            margin: "12vh auto 0",
+                            textAlign: "center",
+                            color: "var(--ink-secondary)",
+                          }}
+                        >
+                          <h2 style={{ fontFamily: "var(--font-prism-display)", color: "var(--ink-primary)" }}>
+                            {t("开始一个新会话", "Start a new conversation")}
+                          </h2>
+                          <p>
+                            {workspace
+                              ? t(
+                                  `在「${workspace.name}」直接输入问题，发送后自动创建会话。`,
+                                  `Type below to start a new thread in “${workspace.name}”.`,
+                                )
+                              : t(
+                                  "在左侧选择或创建一个工作空间后开始。",
+                                  "Select or create a workspace to begin.",
+                                )}
+                          </p>
+                        </div>
+                      )
+                    )}
+                    <ConversationTimeline
                   view={view}
                   runs={runs}
                   turns={turns}
@@ -1820,7 +2224,9 @@ function WorkspaceApp({
               </div>
             )}
             {!taskID &&
-              (threadID || (!workspace && projectView === "home")) &&
+              (threadID ||
+                activeDeck === "conversation" ||
+                (!workspace && activeDeck === "home")) &&
               composer}
           </main>
           <ContextPanel
@@ -1958,41 +2364,101 @@ function WorkspaceApp({
         setModal={setModal}
         close={close}
         system={system}
-        setSystem={setSystem}
         workspace={workspace}
         workspaceID={workspaceID}
         agents={agents}
         globalAgents={globalAgents}
         view={view}
         settings={settings}
-        setSettings={setSettings}
-        saveSettings={(value, options) => patchSettings(value, options)}
-        refreshSettings={refreshSettings}
-        executionMode={mode}
-        onExecutionModeChange={changeExecutionMode}
-        permissionLoading={globalSettings.loading}
-        permissionError={globalSettings.error}
-        permissionThreadID={threadID}
-        permissionThreadTitle={view?.thread.title}
         artifact={artifact}
         threads={threads}
-        lock={lock}
         navigate={navigate}
         loadSpaces={loadSpaces}
         loadMembers={loadMembers}
         loadThreads={loadThreads}
-        loadGlobalAgents={loadGlobalAgents}
         setView={setView}
         setArtifactRef={setArtifactRef}
         setPanelOpen={setPanelOpen}
         setError={setError}
         openSource={openSource}
         saveFeedback={saveFeedback}
-        appearance={appearance}
-        onAppearance={changeAppearance}
         lightbox={lightbox}
         closeLightbox={closeLightbox}
         onOpenMedia={openMedia}
+      />
+      </div>
+      </div>
+      <NotificationDrawer
+        open={notifOpen}
+        items={notifications}
+        unreadCount={unreadNotifCount}
+        onClose={() => setNotifOpen(false)}
+        onMarkRead={(id) => {
+          void markNotificationRead(id)
+            .then(() => loadNotifications())
+            .catch(() => {});
+        }}
+        onMarkAllRead={() => {
+          void markAllNotificationsRead()
+            .then(() => loadNotifications())
+            .catch(() => {});
+        }}
+        onClearAll={() => {
+          void clearNotifications()
+            .then(() => loadNotifications())
+            .catch(() => {});
+        }}
+        onAction={(item) => {
+          if (!item.read) {
+            void markNotificationRead(item.id)
+              .then(() => loadNotifications())
+              .catch(() => {});
+          }
+          setNotifOpen(false);
+          if (item.thread_id) {
+            navigate(
+              item.workspace_id || workspaceID,
+              item.thread_id,
+              true,
+              "",
+              "conversation",
+            );
+          } else if (item.task_id) {
+            navigate(item.workspace_id || workspaceID, "", true, item.task_id);
+          } else if (item.workspace_id) {
+            navigate(item.workspace_id, "", true, "", "home");
+          }
+        }}
+      />
+      <ToastStack
+        toasts={toasts}
+        notifOpen={notifOpen}
+        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+        onOpenDrawer={() => setNotifOpen(true)}
+      />
+      <CommandPalette
+        open={commandOpen}
+        workspaces={workspaces}
+        threadsByWorkspace={threadsByWorkspace}
+        onClose={() => setCommandOpen(false)}
+        onSelectDeck={(deck, nextInsightsTab) => {
+          if (deck === "insights" && nextInsightsTab) {
+            setInsightsTab(nextInsightsTab);
+            navigate(workspaceID, "", true, "", nextInsightsTab);
+            return;
+          }
+          if (deck === "conversation") {
+            const target =
+              threadID || (threadsByWorkspace[workspaceID] ?? threads)[0]?.id || "";
+            navigate(workspaceID, target, true, "", "conversation");
+            return;
+          }
+          navigate(workspaceID, "", true, "", deck);
+        }}
+        onSelectWorkspace={(wsID) => navigate(wsID, "", true, "", "home")}
+        onSelectThread={(wsID, id) =>
+          navigate(wsID, id, true, "", "conversation")
+        }
       />
     </div>
   );

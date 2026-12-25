@@ -3,7 +3,6 @@ import type {
   Artifact,
   Run,
   Settings,
-  SettingsInput,
   Source,
   System,
   Thread,
@@ -15,10 +14,9 @@ import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { MediaLightbox } from "../components/ui/MediaLightbox";
 import { FileViewerModal } from "../features/conversation/FileViewerModal";
 import {
-  SettingsDialog,
   SnapshotDialog,
   type SettingsTab,
-} from "../features/settings/SettingsDialog";
+} from "../features/settings/SettingsPage";
 import { TaskBudgetDialog } from "../features/tasks/TaskBudgetDialog";
 import { ThreadForm } from "../features/conversation/ThreadForm";
 import { ThreadRenameForm } from "../features/conversation/ThreadRenameForm";
@@ -26,19 +24,11 @@ import { WorkspaceForm } from "../features/workspace/WorkspaceForm";
 import { WorkspaceMembersForm } from "../features/members/WorkspaceMembersForm";
 import {
   createThread,
-  deleteGlobalAgent,
   deleteWorkspace,
-  getSettings,
-  saveGlobalAgent,
   saveWorkspace,
   updateThread,
 } from "../api/client";
-import type { Appearance } from "../components/ui/AppearanceSelect";
-import type {
-  BudgetFieldKey,
-  ExecutionMode,
-  PatchSettingsOptions,
-} from "../features/settings/useGlobalSettings";
+import type { BudgetFieldKey } from "../features/settings/useGlobalSettings";
 import type { MediaPreview } from "../lib/fileRefs";
 import { t, useLanguage } from "../lib/i18n";
 import { errorText } from "../lib/presentation";
@@ -66,38 +56,24 @@ export function AppModals({
   modal,
   close,
   system,
-  setSystem,
   workspace,
   workspaceID,
   agents,
   globalAgents,
   view,
   settings,
-  setSettings,
-  saveSettings,
-  refreshSettings,
-  executionMode,
-  onExecutionModeChange,
-  permissionLoading,
-  permissionError,
-  permissionThreadID,
-  permissionThreadTitle,
   artifact,
   threads,
-  lock,
   navigate,
   loadSpaces,
   loadMembers,
   loadThreads,
-  loadGlobalAgents,
   setView,
   setArtifactRef,
   setPanelOpen,
   setError,
   openSource,
   saveFeedback,
-  appearance,
-  onAppearance,
   setModal,
   lightbox,
   closeLightbox,
@@ -110,22 +86,18 @@ export function AppModals({
   closeLightbox?: () => void;
   onOpenMedia?: (preview: MediaPreview) => void;
   system?: System;
-  setSystem: (value: System) => void;
   workspace?: Workspace;
   workspaceID: string;
   agents: Agent[];
   globalAgents: Agent[];
   view?: ThreadView;
   settings?: Settings;
-  setSettings: (value: Settings) => void;
   artifact?: Artifact;
   threads: Thread[];
-  lock: () => Promise<void>;
   navigate: (ws: string, th?: string) => void;
   loadSpaces: () => Promise<Workspace[]>;
   loadMembers: (id: string) => Promise<void>;
   loadThreads: (id: string) => Promise<void>;
-  loadGlobalAgents: () => Promise<void>;
   setView: (
     update: (current: ThreadView | undefined) => ThreadView | undefined,
   ) => void;
@@ -134,20 +106,6 @@ export function AppModals({
   setError: (value: string) => void;
   openSource: (value: Source | string) => void;
   saveFeedback: (value: string) => Promise<void>;
-  appearance: Appearance;
-  onAppearance: (value: Appearance) => void;
-  /** Field-merge settings save shared with the Composer permission select. */
-  saveSettings?: (
-    value: SettingsInput,
-    options?: PatchSettingsOptions,
-  ) => Promise<Settings>;
-  refreshSettings?: () => Promise<Settings | undefined>;
-  executionMode?: ExecutionMode;
-  onExecutionModeChange?: (mode: ExecutionMode) => Promise<unknown>;
-  permissionLoading?: boolean;
-  permissionError?: string;
-  permissionThreadID?: string;
-  permissionThreadTitle?: string;
 }) {
   useLanguage();
   return (
@@ -256,68 +214,6 @@ export function AppModals({
         )}
       {modal?.kind === "snapshot" && (
         <SnapshotDialog run={modal.run} close={close} />
-      )}
-      {modal?.kind === "settings" && system && (
-        <SettingsDialog
-          key={modal.tab ?? "default"}
-          initialTab={modal.tab}
-          system={system}
-          setSystem={setSystem}
-          close={close}
-          lock={lock}
-          settings={settings}
-          saveSettings={saveSettings}
-          refreshSettings={refreshSettings}
-          agents={globalAgents}
-          saveAgent={async (value) => {
-            const saved = await saveGlobalAgent(
-              value.id,
-              value,
-              value.revision,
-            );
-            await loadGlobalAgents();
-            if (workspaceID) await loadMembers(workspaceID);
-            return saved;
-          }}
-          deleteAgent={async (agent) => {
-            await deleteGlobalAgent(agent.id, agent.revision);
-            // The profile is gone even if a follow-up refresh fails; keep the
-            // delete confirmed and let the next navigation reload stale lists.
-            await loadGlobalAgents().catch(() => {});
-            if (workspaceID) await loadMembers(workspaceID).catch(() => {});
-            setView((current) => {
-              if (!current || !current.thread.agent_ids?.includes(agent.id))
-                return current;
-              const agentIDs = current.thread.agent_ids.filter(
-                (id) => id !== agent.id,
-              );
-              return {
-                ...current,
-                thread: {
-                  ...current.thread,
-                  agent_ids: agentIDs,
-                  coordinator_id:
-                    current.thread.coordinator_id === agent.id
-                      ? (agentIDs[0] ?? "")
-                      : current.thread.coordinator_id,
-                  revision: current.thread.revision + 1,
-                },
-              };
-            });
-            await getSettings()
-              .then(setSettings)
-              .catch(() => {});
-          }}
-          onTrashChanged={() => loadThreads(workspaceID)}
-          appearance={appearance}
-          onAppearance={onAppearance}
-          executionMode={executionMode}
-          onExecutionModeChange={onExecutionModeChange}
-          permissionLoading={permissionLoading}
-          permissionError={permissionError}
-          permissionThreadID={permissionThreadID}
-          permissionThreadTitle={permissionThreadTitle}
-        />
       )}
       {modal?.kind === "task-budget" && (
         <TaskBudgetDialog

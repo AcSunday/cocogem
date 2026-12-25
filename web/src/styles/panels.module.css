@@ -4,8 +4,10 @@
   flex-shrink: 0;
   display: none;
   flex-direction: column;
-  background: var(--canvas);
-  border-left: 1px solid var(--line);
+  background: var(--bg-glass-bar);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border-left: 1px solid var(--hairline);
 }
 .context-panel.open {
   display: flex;

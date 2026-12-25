@@ -120,6 +120,17 @@ button.studio-select {
   --text: #f0f2f6;
   --text-2: #9ba5b7;
   --text-3: #8792a6;
+  --cat-avatar-bg: #151c2c;
+  --cat-avatar-bg-ragdoll: #1a2438;
+  --cat-avatar-bg-orange: #2b1f18;
+  --cat-avatar-bg-maine: #271e1a;
+  --cat-avatar-bg-tuxedo: #18212b;
+  --cat-avatar-bg-calico: #261f29;
+  --cat-avatar-bg-siamese: #241f1c;
+  --cat-avatar-bg-tabby: #1c2420;
+  --cat-avatar-bg-british: #1b2230;
+  --cat-avatar-bg-silver: #172528;
+  --cat-avatar-bg-black: #191728;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--crew-width);
   grid-template-rows: minmax(0, 1fr);

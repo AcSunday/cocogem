@@ -6,6 +6,7 @@ export { api, APIError, isConflict, setCSRF, uploadSource } from "./http";
 export * from "./system";
 export * from "./workspaces";
 export * from "./threads";
+export * from "./notifications";
 export * from "./tasks";
 export * from "./permissions";
 

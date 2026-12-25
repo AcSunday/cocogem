@@ -3,7 +3,6 @@ import {
   getWorkspaceOverview,
   type Agent,
   type ProjectOverview,
-  type Thread,
   type Workspace,
 } from "../../api/client";
 import { t, useLanguage } from "../../lib/i18n";
@@ -12,40 +11,37 @@ import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import conversation from "../../styles/conversation.module.css";
 import styles from "../../styles/project.module.css";
-import { useMedia, PHONE_QUERY } from "../../lib/media";
-import { PhoneHome } from "./PhoneHome";
+import { WorkspaceMenu } from "../shell/WorkspaceMenu";
 import { Welcome } from "./Welcome";
 
 const cx = scoped(base, conversation, styles);
 
 export function ProjectHome({
   workspace,
+  workspaces,
+  onSelectWorkspace,
   children,
-  threads,
-  onThread,
-  onOpenNav,
-  members,
   crew,
   onCreate,
   onPick,
   onOpenTasks,
   onEditWorkspace,
+  onPetCat,
 }: {
   workspace: Workspace;
+  workspaces: Workspace[];
+  onSelectWorkspace: (id: string) => void;
   children: ReactNode;
-  threads: Thread[];
-  onThread: (id: string) => void;
-  onOpenNav: () => void;
-  members: number;
   crew?: Agent[];
   onCreate: () => void;
   onPick: (sample: string) => void;
   onOpenTasks: () => void;
   onEditWorkspace: () => void;
+  onPetCat?: (agent: Agent) => void;
 }) {
   useLanguage();
   const [summary, setSummary] = useState<ProjectOverview>();
-  const compact = useMedia(PHONE_QUERY);
+
   useEffect(() => {
     let disposed = false;
     let loading = false;
@@ -83,29 +79,22 @@ export function ProjectHome({
     (item) => taskFocus(item, questions) === "attention",
   ).length;
 
-  if (compact) {
-    return (
-      <>
-        <PhoneHome
-          workspace={workspace}
-          threads={threads}
-          crew={crew ?? []}
-          members={members}
-          counts={summary && { open, completed }}
-          onThread={onThread}
-          onOpenNav={onOpenNav}
-        />
-        {children}
-      </>
-    );
-  }
   return (
     <div className={cx("project-home-page")}>
       <Welcome
         workspace={workspace}
         crew={crew}
+        workspaceSelector={
+          <WorkspaceMenu
+            workspaces={workspaces}
+            activeWorkspace={workspace}
+            onSelect={onSelectWorkspace}
+            onCreate={onCreate}
+          />
+        }
         onCreate={onCreate}
         onPick={onPick}
+        onPetCat={onPetCat}
       >
         {children}
       </Welcome>
@@ -113,6 +102,14 @@ export function ProjectHome({
         <section
           className={cx("project-summary")}
           aria-label={t("项目摘要", "Project summary")}
+          style={{
+            background: "var(--bg-surface)",
+            border: "1px solid var(--hairline)",
+            borderRadius: "var(--r-lg)",
+            backdropFilter: "blur(20px) saturate(155%)",
+            WebkitBackdropFilter: "blur(20px) saturate(155%)",
+            boxShadow: "var(--prism-shadow-sm)",
+          }}
         >
           <div className={cx("project-summary-main")}>
             <strong>{t("项目摘要", "Project summary")}</strong>

@@ -1,26 +1,26 @@
 :root {
   color-scheme: light dark;
 
-  --canvas: light-dark(#ffffff, #101319);
-  --side: light-dark(#eef0f4, #0d1015);
-  --raise: light-dark(#ffffff, #161a22);
-  --sunk: light-dark(#f1f2f6, #12151c);
-  --sunk-2: light-dark(#e8eaef, #1d222c);
-  --ink: light-dark(#0d111c, #eef0f5);
-  --ink-2: light-dark(#4b5264, #a3aabb);
-  --ink-3: light-dark(#646b7b, #939bae);
-  --ink-4: light-dark(#b4b9c6, #4a5061);
-  --line: light-dark(rgba(13, 17, 28, 0.07), rgba(255, 255, 255, 0.06));
-  --line-2: light-dark(rgba(13, 17, 28, 0.12), rgba(255, 255, 255, 0.11));
+  --canvas: light-dark(#f4f1ec, #05070c);
+  --side: light-dark(#faf8f4, #090d16);
+  --raise: light-dark(#ffffff, #0f1626);
+  --sunk: light-dark(#efebe4, #141c2e);
+  --sunk-2: light-dark(#e6e1d7, #1c2740);
+  --ink: light-dark(#141a24, #f1f5fb);
+  --ink-2: light-dark(#4a576d, #9fb0cb);
+  --ink-3: light-dark(#6c788f, #7a8dab);
+  --ink-4: light-dark(#a6afbf, #4a5975);
+  --line: light-dark(rgba(20, 28, 44, 0.09), rgba(162, 185, 226, 0.12));
+  --line-2: light-dark(rgba(20, 28, 44, 0.16), rgba(162, 185, 226, 0.22));
 
-  --accent: light-dark(#2f62f5, #5b86ff);
-  --accent-hover: light-dark(#1f4fdc, #2853cc);
-  --accent-fill: light-dark(#2b5cea, #325dda);
-  --accent-soft: light-dark(rgba(47, 98, 245, 0.08), rgba(91, 134, 255, 0.12));
-  --accent-line: light-dark(rgba(47, 98, 245, 0.22), rgba(91, 134, 255, 0.3));
-  --accent-text: light-dark(#2552d9, #8fb0ff);
-  --teal: light-dark(#14b39c, #14b39c);
-  --coral: light-dark(#f2734f, #f2734f);
+  --accent: light-dark(#2f65c4, #5b8fe8);
+  --accent-hover: light-dark(#2453a8, #4479d6);
+  --accent-fill: light-dark(#159985, #29b39c);
+  --accent-soft: light-dark(rgba(47, 101, 196, 0.09), rgba(91, 143, 232, 0.14));
+  --accent-line: light-dark(rgba(47, 101, 196, 0.24), rgba(91, 143, 232, 0.34));
+  --accent-text: light-dark(#2654a6, #8cb4f5);
+  --teal: light-dark(#159985, #38c9b0);
+  --coral: light-dark(#cc5c3d, #ee8a6b);
 
   --info-fg: light-dark(#2552d9, #8fb0ff);
   --info-bg: light-dark(#eef3ff, rgba(91, 134, 255, 0.12));
