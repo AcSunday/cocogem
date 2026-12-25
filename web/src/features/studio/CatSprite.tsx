@@ -172,10 +172,12 @@ function usePoseFrameIndex(options: {
 export function CatPortrait({
   preset,
   size = 36,
+  transparent = false,
   className,
 }: {
   preset: CatPreset | string;
   size?: number;
+  transparent?: boolean;
   className?: string;
 }) {
   const cat = resolveCatPreset(preset);
@@ -193,9 +195,12 @@ export function CatPortrait({
         height: "100%",
         objectFit: "contain",
         imageRendering: "pixelated",
-        background: cat.bg,
+        background: transparent
+          ? "transparent"
+          : `var(--cat-avatar-bg-${cat.id}, ${cat.bg})`,
         borderRadius: "inherit",
         display: "block",
+        transition: "background-color 240ms ease",
       }}
     />
   );

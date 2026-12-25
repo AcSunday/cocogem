@@ -45,12 +45,14 @@ export function Avatar({
   executor,
   showBadge = true,
   small,
+  transparent = false,
 }: {
   name: string;
   avatar?: string;
   executor?: string;
   showBadge?: boolean;
   small?: boolean;
+  transparent?: boolean;
 }) {
   const cat = getCatPreset(avatar);
   const image = cat ? "" : memberImage(avatar);
@@ -65,7 +67,11 @@ export function Avatar({
       title={badge ? `${name} · ${badge.title}` : undefined}
     >
       {cat ? (
-        <CatPortrait preset={cat} size={small ? 22 : 30} />
+        <CatPortrait
+          preset={cat}
+          size={small ? 22 : 30}
+          transparent={transparent}
+        />
       ) : image ? (
         <img src={image} alt="" />
       ) : (
