@@ -21,6 +21,7 @@ import { Icon } from "../../components/ui/Icon";
 const cx = scoped(base, layout, panels);
 
 const DEFAULT_VISIBLE_THREADS = 5;
+const WS_DOT_COLORS = ["#38c9b0", "#5b8fe8", "#ee8a6b", "#9e8cfa", "#f0b64e"];
 
 export function Sidebar({
   open,
@@ -119,10 +120,20 @@ export function Sidebar({
               <input
                 className={views.convSearchInput}
                 aria-label={t("搜索会话", "Search conversations")}
-                placeholder={t("搜索会话标题", "Search conversation titles")}
+                placeholder={t("搜索会话…", "Search conversations…")}
                 value={filter}
                 onChange={(event) => setFilter(event.target.value)}
               />
+              {filter && (
+                <button
+                  type="button"
+                  className={views.convMiniBtn}
+                  aria-label={t("清除搜索", "Clear search")}
+                  onClick={() => setFilter("")}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              )}
             </label>
           </div>
 
@@ -130,7 +141,8 @@ export function Sidebar({
             className={views.convGroupList}
             aria-label={t("会话列表", "Conversation list")}
           >
-            {workspaces.map((ws) => {
+            {workspaces.map((ws, wsIdx) => {
+              const wsColor = WS_DOT_COLORS[wsIdx % WS_DOT_COLORS.length];
               const allThreads = threadsByWorkspace[ws.id] ?? [];
               const matching = query
                 ? allThreads.filter((th) =>
@@ -170,6 +182,16 @@ export function Sidebar({
                       <Icon
                         name={isCollapsed ? "chevronRight" : "chevronDown"}
                         size={13}
+                      />
+                      <span
+                        className="cg-ws-dot"
+                        style={{
+                          background: wsColor,
+                          color: wsColor,
+                          width: 6,
+                          height: 6,
+                        }}
+                        aria-hidden="true"
                       />
                       <span
                         style={{

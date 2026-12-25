@@ -1,13 +1,28 @@
 .member-list {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 2px;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
   padding: 4px 0;
 }
 .member-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
+  padding: 12px 10px 12px 12px;
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    transform 200ms var(--spring-bounce);
+}
+.member-row:hover {
+  border-color: var(--hairline-strong);
+  background: var(--bg-elevated);
+  transform: translateY(-1px);
 }
 .member-row .member-card {
   flex: 1;
@@ -16,14 +31,16 @@
 .member-delete {
   display: grid;
   place-items: center;
-  flex: 0 0 34px;
-  width: 34px;
-  height: 34px;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 50%;
+  border-radius: var(--r-pill);
   background: transparent;
-  color: var(--text-3);
+  box-shadow: none;
+  color: var(--ink-muted);
   cursor: pointer;
   transition:
     background 0.15s ease,
@@ -31,9 +48,10 @@
     color 0.15s ease;
 }
 .member-delete:hover {
-  border-color: color-mix(in srgb, var(--danger) 24%, transparent);
-  background: var(--danger-bg);
-  color: var(--danger);
+  border-color: rgba(240, 109, 125, 0.34);
+  background: rgba(240, 109, 125, 0.12);
+  color: var(--prism-rose);
+  transform: none;
 }
 .member-delete:focus-visible {
   outline: 2px solid var(--focus);
@@ -42,10 +60,11 @@
 .member-card {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 12px;
-  padding: 10px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--r-sm);
   background: transparent;
   box-shadow: none;
   text-align: left;
@@ -53,7 +72,8 @@
 }
 .member-card:hover:not(:disabled) {
   border-color: transparent;
-  background: var(--surface-2);
+  background: transparent;
+  transform: none;
 }
 .member-info {
   flex: 1;
@@ -62,37 +82,43 @@
   gap: 2px;
 }
 .member-info strong {
-  font-size: 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .member-handle {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-3);
+  font-family: var(--font-prism-mono);
+  font-size: 11px;
+  color: var(--prism-jade);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .member-info small {
-  font-size: 12px;
-  color: var(--text-3);
+  font-size: 11.5px;
+  color: var(--ink-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .add-member {
   justify-content: center;
-  margin-top: 8px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-md);
-  color: var(--text-3);
+  min-height: 68px;
+  margin-top: 0;
+  padding: 12px;
+  border: 1px dashed var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ink-secondary);
 }
 .add-member:hover {
-  border-color: var(--border-strong);
-  background: transparent;
-  color: var(--text);
+  border-color: var(--hairline-glow);
+  background: var(--bg-hover);
+  color: var(--prism-jade);
+  transform: translateY(-1px);
 }
 .editor-head {
   display: flex;

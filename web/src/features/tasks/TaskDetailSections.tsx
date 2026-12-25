@@ -15,7 +15,7 @@ import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import styles from "../../styles/project.module.css";
 import { Avatar } from "../../components/ui/Avatar";
-import { Icon } from "../../components/ui/Icon";
+import { GemIcon, Icon } from "../../components/ui/Icon";
 import {
   artifactRef,
   failureStatuses,
@@ -327,7 +327,10 @@ export function TaskDeliverablesSection({
               onClick={() => onOpenArtifact(item)}
             >
               <span className={cx("task-brief-artifact-icon")}>
-                {item.type === "report" ? "▤" : "▥"}
+                <GemIcon
+                  size={20}
+                  color={item.type === "report" ? "diamond" : "emerald"}
+                />
               </span>
               <span>
                 <strong>
@@ -352,7 +355,9 @@ export function TaskDeliverablesSection({
                 className={cx("task-brief-artifact")}
                 onClick={() => onOpenThread(threadID)}
               >
-                <span className={cx("task-brief-artifact-icon")}>▤</span>
+                <span className={cx("task-brief-artifact-icon")}>
+                  <GemIcon size={20} color="diamond" />
+                </span>
                 <span>
                   <strong>
                     {t(

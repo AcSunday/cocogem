@@ -139,7 +139,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
 
   return (
     <div className={cx("timeline-inner")}>
-      {view?.thread && (
+      {view?.thread && (view.thread.task_id || messages.length > 0 || runs.length > 0) && (
         <div className={cx("conversation-task-bar")}>
           {view.thread.task_id ? (
             <ConversationTask
@@ -158,7 +158,8 @@ export const ConversationTimeline = memo(function ConversationTimeline({
             />
           ) : (
             <button
-              className={cx("small")}
+              className="cg-pill-btn"
+              style={{ fontSize: 12, padding: "5px 12px" }}
               disabled={runs.some((run) => !terminal(run.status))}
               onClick={onConvertToTask}
             >

@@ -125,13 +125,15 @@ export function MembersForm({
               name={agent.display_name}
               avatar={agent.avatar}
               executor={agent.executor}
+              size={40}
             />
             <span className={cx("member-info")}>
               <strong>
                 {agent.display_name || t("未命名成员", "Unnamed member")}
               </strong>
               <span className={cx("member-handle")}>
-                @{agent.handle || t("未设置", "unset")}
+                <span>@{agent.handle || t("未设置", "unset")}</span>
+                {agent.executor ? <span> · {agent.executor}</span> : null}
               </span>
               <small>
                 {agent.role_description || t("未填写职责", "No role description")}

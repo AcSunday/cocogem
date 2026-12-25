@@ -67,10 +67,6 @@ export function ConversationHeader({
     <header
       className={cx("topbar")}
       data-view="chat"
-      style={{
-        background: "transparent",
-        borderBottom: "1px solid var(--hairline)",
-      }}
     >
       {!sidebarOpen && (
         <button
@@ -87,9 +83,6 @@ export function ConversationHeader({
       <div className={cx("breadcrumb")}>
         {view ? (
           <>
-            <span>
-              {workspace?.name} / {t("会话", "Conversation")}
-            </span>
             <h1 style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
               <span
                 className="cg-pulse-dot"
@@ -100,13 +93,22 @@ export function ConversationHeader({
                 }}
                 aria-hidden="true"
               />
-              <span>{view.thread.title}</span>
+              <span
+                style={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {view.thread.title}
+              </span>
             </h1>
+            {workspace?.name && <span>{workspace.name}</span>}
           </>
         ) : (
           <>
-            <span>{workspace?.name ?? "Cocogem"}</span>
             <h1>{t("新会话", "New conversation")}</h1>
+            {workspace?.name && <span>{workspace.name}</span>}
           </>
         )}
       </div>
@@ -159,6 +161,7 @@ export function ConversationHeader({
                 name={agent.display_name}
                 avatar={agent.avatar}
                 executor={agent.executor}
+                transparent
                 showBadge={false}
                 small
               />

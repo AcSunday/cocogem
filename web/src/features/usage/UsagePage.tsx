@@ -256,7 +256,7 @@ function UsageChart({
       <div
         className={cx(
           "usage-chart-readout",
-          activeIndex > count / 2 && "usage-chart-readout-leading",
+          activeIndex >= Math.floor(count / 2) && "usage-chart-readout-leading",
         )}
         aria-live="polite"
       >

@@ -17,6 +17,7 @@ import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import styles from "../../styles/learning.module.css";
 import views from "../../styles/prism-views.module.css";
+import { Icon } from "../../components/ui/Icon";
 import { HabitFormModal, type HabitFormValue } from "./HabitFormModal";
 
 const cx = scoped(base, controls, styles);
@@ -579,14 +580,17 @@ export function LearningPage({
               setSubmittedQuery(query.trim());
             }}
           >
-            <input
-              type="search"
-              className={cx("searchInput")}
-              aria-label={t("搜索记住的信息", "Search remembered info")}
-              placeholder={t("按关键词搜索…", "Search by keyword…")}
-              value={query}
-              onChange={(e) => setQuery(e.currentTarget.value)}
-            />
+            <label className={cx("searchPill")}>
+              <Icon name="search" size={14} />
+              <input
+                type="search"
+                className={cx("searchInput")}
+                aria-label={t("搜索记住的信息", "Search remembered info")}
+                placeholder={t("按关键词搜索…", "Search by keyword…")}
+                value={query}
+                onChange={(e) => setQuery(e.currentTarget.value)}
+              />
+            </label>
             <button type="submit">{t("搜索", "Search")}</button>
             {submittedQuery && (
               <button

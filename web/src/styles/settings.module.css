@@ -23,32 +23,33 @@
   justify-content: flex-start;
   gap: 9px;
   width: 100%;
-  min-height: 40px;
-  padding: 7px 12px;
+  min-height: 38px;
+  padding: 7px 13px;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--r-sm);
   background: transparent;
   box-shadow: none;
-  color: var(--text-2);
+  color: var(--ink-secondary);
   font-size: 13px;
   font-weight: 500;
 }
 .settings-tab svg {
-  color: var(--text-3);
+  color: var(--ink-muted);
 }
 .settings-tab:hover:not(:disabled) {
   border-color: transparent;
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+  transform: none;
 }
 .settings-tab.active {
   border-color: var(--hairline-strong);
   background: var(--bg-surface);
   box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
-  color: var(--accent-text);
+  color: var(--ink-primary);
 }
 .settings-tab.active svg {
-  color: var(--accent-text);
+  color: var(--prism-jade);
 }
 .settings-body {
   flex: 1;
@@ -137,11 +138,12 @@
 }
 .service-executor {
   display: grid;
-  gap: 3px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--surface) 75%, var(--surface-2));
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--prism-rim-md);
   align-content: start;
 }
 .service-executor-head {
@@ -218,9 +220,10 @@
   justify-content: space-between;
   gap: 10px;
   padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--prism-rim-md);
 }
 .settings-security p {
   margin: 0;
@@ -262,13 +265,14 @@
   display: grid;
   gap: 8px;
   padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--prism-rim-md);
 }
 .trash-item.selected {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
+  border-color: var(--hairline-glow);
+  background: color-mix(in srgb, var(--prism-jade) 10%, var(--bg-surface));
 }
 .trash-row {
   display: grid;
@@ -632,23 +636,25 @@
   flex-wrap: wrap;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  color: var(--text-2);
+  color: var(--ink-secondary);
 }
 
 .budget-usage-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--surface);
-  color: var(--text);
+  padding: 3px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+  font-family: var(--font-prism-mono);
+  font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -716,10 +722,10 @@ button.budget-quick-btn:hover:not(:disabled) {
   display: grid;
   gap: 10px;
   margin: 12px 0 0;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
 }
 .workspace-pr-config > legend {
   padding: 0 4px;

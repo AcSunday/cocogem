@@ -4,10 +4,14 @@
   flex-shrink: 0;
   display: none;
   flex-direction: column;
-  background: var(--bg-glass-bar);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  border-left: 1px solid var(--hairline);
+  margin: 10px 10px 10px 0;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--hairline);
+  background: var(--bg-elevated);
+  backdrop-filter: blur(28px) saturate(165%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  box-shadow: var(--prism-shadow-md), var(--prism-rim-md);
+  overflow: hidden;
 }
 .context-panel.open {
   display: flex;
@@ -25,6 +29,7 @@
     inset: 8px 8px 8px auto;
     z-index: 40;
     width: min(380px, calc(100vw - 16px));
+    margin: 0;
     border: 0;
     border-radius: var(--radius-2xl);
     box-shadow: var(--shadow-lg);
@@ -34,38 +39,46 @@
 .panel-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  height: 52px;
-  padding: 0 10px 0 14px;
-  border-bottom: 1px solid var(--line);
+  height: 56px;
+  padding: 0 14px 0 16px;
 }
 .panel-tabs {
-  flex: 1;
-  display: flex;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
   gap: 2px;
-  padding: 0;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline);
 }
 .panel-tabs button {
   flex: none;
-  gap: 6px;
-  min-height: 30px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
   background: transparent;
   box-shadow: none;
-  color: var(--ink-3);
-  font-size: 13px;
+  color: var(--ink-secondary);
+  font-size: 12px;
   font-weight: 500;
 }
 .panel-tabs button:hover:not(:disabled) {
-  background: var(--sunk);
-  color: var(--ink);
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-primary);
+  transform: none;
 }
 .panel-tabs button[aria-selected="true"],
 .panel-tabs button[aria-selected="true"]:hover:not(:disabled) {
-  background: var(--sunk);
-  color: var(--ink);
+  background: var(--bg-elevated-solid);
+  border-color: var(--hairline-strong);
+  box-shadow: var(--prism-shadow-sm);
+  color: var(--ink-primary);
 }
 .panel-tabs .count {
   color: var(--ink-3);
@@ -102,16 +115,20 @@
 .source-card {
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: 4px;
   width: 100%;
   margin-bottom: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--raise);
+  padding: 13px 15px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
   box-shadow: none;
   text-align: left;
   overflow-wrap: anywhere;
+}
+.source-card:hover:not(:disabled) {
+  border-color: var(--hairline-strong);
+  background: var(--bg-elevated);
 }
 .artifact-card {
   display: flex;
@@ -283,17 +300,21 @@ dialog {
   max-height: var(--dialog-max-height);
   overflow: clip;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  background: var(--raise);
-  color: var(--ink);
-  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-lg);
+  background: var(--bg-elevated);
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  color: var(--ink-primary);
+  box-shadow: var(--prism-shadow-lg), var(--prism-rim-lg);
 }
 dialog.wide {
   width: min(880px, calc(100vw - 24px));
 }
 dialog::backdrop {
-  background: light-dark(rgb(13 17 28 / 34%), rgb(0 0 0 / 58%));
+  background: rgba(3, 6, 12, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 @media (prefers-reduced-motion: no-preference) {
   dialog[open] > .modal-inner {
@@ -334,9 +355,9 @@ dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 14px 10px 22px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  padding: 16px 16px 12px 22px;
+  background: transparent;
+  border-bottom: 1px solid var(--hairline);
 }
 .modal-heading h2 {
   margin: 0;
@@ -557,6 +578,7 @@ dialog dd ul {
     inset: 0 0 0 auto;
     z-index: 35;
     width: min(380px, 92vw);
+    margin: 0;
     padding-top: env(safe-area-inset-top, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
     box-shadow: var(--shadow);
@@ -654,10 +676,10 @@ dialog dd ul {
 .file-diff-viewport {
   max-height: 62dvh;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  font-family: var(--font-mono);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  font-family: var(--font-prism-mono);
   font-size: 12.5px;
   line-height: 1.55;
 }
@@ -761,19 +783,19 @@ dialog dd ul {
 .changes-group {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--raise);
-  box-shadow: var(--shadow-1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
   overflow: hidden;
   min-width: 0;
 }
 .changes-group-head {
   display: grid;
   gap: 4px;
-  padding: 12px 12px 10px;
-  background: var(--raise);
-  border-bottom: 1px solid var(--line);
+  padding: 12px 14px 10px;
+  background: transparent;
+  border-bottom: 1px solid var(--hairline);
 }
 .changes-group-title-row {
   display: flex;

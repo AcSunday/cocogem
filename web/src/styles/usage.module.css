@@ -34,34 +34,40 @@
 .usage-range-group {
   display: inline-flex;
   padding: 3px;
-  border-radius: var(--radius-md);
-  background: var(--sunk);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: var(--bg-surface);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   gap: 2px;
 }
 
 .usage-range-btn {
   height: 26px;
   min-height: 26px;
-  border: 0;
+  border: 1px solid transparent;
   background: transparent;
   box-shadow: none;
-  color: var(--text-2);
-  font-size: 12.5px;
+  color: var(--ink-secondary);
+  font-size: 12px;
   font-weight: 500;
-  padding: 0 11px;
-  border-radius: 7px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
   cursor: pointer;
 }
 
 .usage-range-btn:hover {
   background: transparent;
-  color: var(--text);
+  border-color: transparent;
+  color: var(--ink-primary);
+  transform: none;
 }
 
 .usage-range-btn[aria-pressed="true"] {
-  background: var(--surface);
-  color: var(--accent-text);
-  box-shadow: var(--shadow-1);
+  background: var(--bg-elevated-solid);
+  border-color: var(--hairline-strong);
+  color: var(--ink-primary);
+  box-shadow: var(--prism-shadow-sm);
 }
 
 .usage-waits {
@@ -89,8 +95,11 @@
 
 .usage-select {
   width: 100%;
-  min-height: var(--control-height);
-  font-size: 13px;
+  min-height: 34px;
+  height: 34px;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  font-size: 12.5px;
 }
 
 .usage-filter-slot {
@@ -428,9 +437,9 @@
 .usage-tabs {
   display: inline-flex;
   padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: var(--bg-surface);
   gap: 2px;
   flex-wrap: wrap;
 }
@@ -438,26 +447,29 @@
 .usage-tab {
   height: 26px;
   min-height: 26px;
-  border: 0;
+  border: 1px solid transparent;
   background: transparent;
   box-shadow: none;
-  color: var(--text-2);
+  color: var(--ink-secondary);
   font-size: 12px;
   font-weight: 500;
-  padding: 0 10px;
-  border-radius: 7px;
+  padding: 0 11px;
+  border-radius: var(--r-pill);
   cursor: pointer;
 }
 
 .usage-tab:hover {
   background: transparent;
-  color: var(--text);
+  border-color: transparent;
+  color: var(--ink-primary);
+  transform: none;
 }
 
 .usage-tab[aria-selected="true"] {
-  background: var(--surface);
-  color: var(--accent-text);
-  box-shadow: var(--shadow-1);
+  background: var(--bg-elevated-solid);
+  border-color: var(--hairline-strong);
+  color: var(--ink-primary);
+  box-shadow: var(--prism-shadow-sm);
 }
 
 .usage-breakdown-list {
@@ -537,9 +549,9 @@
 }
 
 .usage-bar-track {
-  height: 7px;
-  border-radius: 4px;
-  background: var(--surface-2);
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-hover);
   overflow: hidden;
   display: flex;
 }
@@ -748,15 +760,17 @@ summary.usage-entry-line::-webkit-details-marker {
 }
 
 .usage-main-grid {
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .usage-refresh {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
   padding: 0;
+  border-radius: var(--r-pill);
 }
 
 .usage-kpi-failed {

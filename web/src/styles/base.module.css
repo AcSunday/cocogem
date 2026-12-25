@@ -208,31 +208,33 @@ a {
   justify-content: center;
   gap: 6px;
   min-height: var(--control-height);
-  padding: 0 12px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius-md);
-  background: var(--raise);
-  box-shadow: var(--shadow-1);
-  color: var(--ink);
+  padding: 0 13px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: var(--bg-surface);
+  box-shadow: none;
+  color: var(--ink-primary);
   font-size: var(--control-font-size);
   font-weight: 500;
   line-height: 1.25;
   text-decoration: none;
   cursor: pointer;
   transition:
-    background-color var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out),
-    opacity var(--dur-fast) var(--ease-out),
-    transform var(--dur) var(--spring);
+    background-color var(--dur-prism-fast) var(--spring-snappy),
+    border-color var(--dur-prism-fast) var(--spring-snappy),
+    color var(--dur-prism-fast) var(--spring-snappy),
+    box-shadow var(--dur-prism-fast) var(--spring-snappy),
+    filter var(--dur-prism-fast) ease,
+    opacity var(--dur-prism-fast) var(--ease-out),
+    transform var(--dur-prism-fast) var(--spring-snappy);
 }
 :where(button:hover:not(:disabled), a.button:hover) {
-  background: var(--sunk);
-  border-color: var(--line-2);
+  background: var(--bg-elevated);
+  border-color: var(--hairline-strong);
+  transform: translateY(-1px);
 }
 :where(button:active:not(:disabled), a.button:active) {
-  transform: scale(0.97);
+  transform: scale(0.96);
   transition-duration: 80ms;
 }
 :where(button:disabled) {
@@ -244,49 +246,52 @@ a {
   outline-offset: 2px;
 }
 .primary {
-  background: var(--accent-fill);
+  background: light-dark(#0f766e, #38c9b0);
   border-color: transparent;
-  color: #fff;
+  color: light-dark(#ffffff, #041310);
+  font-weight: 600;
   white-space: nowrap;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 4px 12px -4px light-dark(rgba(47, 98, 245, 0.55), rgba(0, 0, 0, 0.6));
+  box-shadow: 0 6px 20px -6px rgba(56, 201, 176, 0.55);
 }
 button.primary:hover:not(:disabled),
 a.button.primary:hover {
-  background: var(--accent-hover);
+  background: light-dark(#0f766e, #38c9b0);
   border-color: transparent;
+  color: light-dark(#ffffff, #041310);
+  filter: brightness(1.06);
+  transform: translateY(-1px);
 }
 .ghost {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
-  color: var(--ink-2);
+  color: var(--ink-secondary);
 }
 button.ghost:hover:not(:disabled),
 a.button.ghost:hover {
-  background: var(--sunk);
+  background: var(--bg-hover);
   border-color: transparent;
-  color: var(--ink);
+  color: var(--ink-primary);
+  transform: none;
 }
 .soft {
-  background: var(--sunk);
+  background: var(--bg-hover);
   border-color: transparent;
   box-shadow: none;
-  color: var(--ink-2);
+  color: var(--ink-secondary);
 }
 .small {
   min-height: 28px;
-  padding: 0 10px;
-  border-radius: 8px;
-  font-size: 12.5px;
+  padding: 0 11px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
   white-space: nowrap;
 }
 .large {
   min-height: 40px;
-  padding: 0 16px;
-  border-radius: var(--radius);
-  font-size: 14px;
+  padding: 0 18px;
+  border-radius: var(--r-pill);
+  font-size: 13.5px;
 }
 .icon-button {
   display: inline-flex;
@@ -298,38 +303,40 @@ a.button.ghost:hover {
   min-height: 32px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--r-pill);
   background: transparent;
   box-shadow: none;
-  color: var(--ink-2);
+  color: var(--ink-secondary);
   cursor: pointer;
   transition:
-    background-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    transform var(--dur) var(--spring);
+    background-color var(--dur-prism-fast) var(--ease-out),
+    color var(--dur-prism-fast) var(--ease-out),
+    transform var(--dur-prism-fast) var(--spring-bounce);
 }
 .icon-button:hover:not(:disabled) {
-  background: var(--sunk);
+  background: var(--bg-hover);
   border-color: transparent;
-  color: var(--ink);
+  color: var(--ink-primary);
+  transform: none;
 }
 .icon-button.small {
   width: 28px;
   height: 28px;
   min-width: 28px;
   min-height: 28px;
-  border-radius: 8px;
+  border-radius: var(--r-pill);
 }
 .danger {
-  color: var(--bad-fg);
-  border-color: var(--bad-line);
-  background: var(--bad-bg);
+  color: var(--prism-rose);
+  border-color: rgba(240, 109, 125, 0.32);
+  background: rgba(240, 109, 125, 0.12);
   box-shadow: none;
   white-space: nowrap;
 }
 button.danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--bad-bg) 60%, var(--bad-line));
-  border-color: color-mix(in srgb, var(--bad-fg) 40%, var(--bad-line));
+  background: rgba(240, 109, 125, 0.2);
+  border-color: rgba(240, 109, 125, 0.48);
+  color: var(--prism-rose);
 }
 
 .tag {

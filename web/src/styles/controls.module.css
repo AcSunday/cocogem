@@ -5,28 +5,29 @@ textarea {
   min-width: 0;
   min-height: 36px;
   padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  font-size: 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  color: var(--ink-primary);
+  font-size: 13.5px;
   line-height: 1.4;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
 }
-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
 select {
   height: 36px;
 }
 input:hover,
 select:hover,
 textarea:hover {
-  border-color: var(--border-strong);
+  border-color: var(--hairline-strong);
 }
 input:focus,
 select:focus,
 textarea:focus {
-  border-color: var(--focus);
+  border-color: var(--hairline-glow);
   outline: none;
-  box-shadow: 0 0 0 2px var(--accent-soft);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--prism-jade) 16%, transparent);
 }
 textarea {
   resize: vertical;
@@ -132,10 +133,11 @@ label.toggle-switch.compact[data-checked="true"] .toggle-label {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--prism-rim-md);
 }
 .status-toggle-copy {
   display: grid;
@@ -276,13 +278,13 @@ button.info-tip-trigger:focus-visible {
   padding: 10px 12px;
   max-width: min(296px, calc(100vw - 16px));
   overflow-y: auto;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--surface) 94%, var(--surface-2));
-  color: var(--text-2);
-  box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  box-shadow: var(--prism-shadow-lg), var(--prism-rim-lg);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
   font-family: inherit;
   font-size: 12px;
   font-weight: 400;
@@ -494,26 +496,22 @@ small,
 .pre {
   max-width: 100%;
   overflow: auto;
-  padding: 12px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--bg-surface);
   font:
-    12px/1.7 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+    12px/1.7 var(--font-prism-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .markdown code {
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: var(--surface-2);
+  padding: 1px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--bg-hover);
   font:
-    0.9em ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+    0.88em var(--font-prism-mono);
 }
 .markdown pre code {
   padding: 0;
@@ -614,15 +612,23 @@ small,
   min-width: 0;
   width: 100%;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   min-height: 36px;
-  padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  font-size: 14px;
-  font-weight: 400;
+  padding: 6px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--bg-surface);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  font-size: 13px;
+  font-weight: 500;
   text-align: left;
+  color: var(--ink-primary);
+}
+.select:hover:not(:disabled) {
+  border-color: var(--hairline-strong);
+  background: var(--bg-elevated);
+  transform: none;
 }
 .select-value {
   overflow: hidden;
@@ -631,17 +637,17 @@ small,
 }
 .select > svg {
   flex-shrink: 0;
-  color: var(--text-3);
+  color: var(--ink-muted);
   transition: rotate 0.15s;
 }
 .select[aria-expanded="true"] > svg {
   rotate: 180deg;
 }
 .select[aria-expanded="true"] {
-  border-color: var(--accent);
+  border-color: var(--hairline-glow);
 }
 .select[aria-invalid="true"] {
-  border-color: var(--danger);
+  border-color: var(--prism-rose);
 }
 .select-menu {
   position: fixed;
@@ -651,17 +657,17 @@ small,
   max-width: calc(100vw - 16px);
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  box-shadow: var(--prism-shadow-lg), var(--prism-rim-lg);
   font-family: inherit;
   font-size: 13px;
   line-height: 1.5;
-  z-index: 100;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  z-index: 140;
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
 }
 .select-option {
   display: flex;
@@ -669,21 +675,22 @@ small,
   align-items: center;
   gap: 12px;
   min-height: 36px;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
+  padding: 7px 11px;
+  border-radius: var(--r-sm);
   overflow-wrap: anywhere;
   cursor: pointer;
-  transition: all 0.12s ease;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 .select-option[aria-selected="true"] {
-  color: var(--accent-text);
-  background: var(--accent-soft);
+  color: var(--ink-primary);
+  background: var(--bg-active);
+  font-weight: 600;
 }
 .select-option.highlighted {
-  background: var(--surface-3);
+  background: var(--bg-hover);
 }
 .select-option[aria-selected="true"].highlighted {
-  background: color-mix(in srgb, var(--accent) 23%, var(--surface));
+  background: var(--bg-active);
 }
 .select-option > span { min-width: 0; }
 .select-option[aria-disabled="true"] {
