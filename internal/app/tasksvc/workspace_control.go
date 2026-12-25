@@ -157,9 +157,12 @@ func EnsureDefaultGlobalAgentsInTx(tx *store.Tx, executors []ExecutorOption, mod
 
 // ListOrInitGlobalAgents returns global member profiles, seeding the 5 default
 // cat profiles once on a fresh database before any workspace is created.
+// On an upgraded database that already has workspaces and zero global profiles,
+// it records the roster marker without resurrecting intentionally deleted profiles.
 func (s *Service) ListOrInitGlobalAgents(ctx context.Context, executors []ExecutorOption, models []string) ([]domws.Agent, error) {
 	var agents []domws.Agent
 	needSeed := false
+	markExistingEmpty := false
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		agents, err = tx.GlobalAgents()
@@ -167,17 +170,41 @@ func (s *Service) ListOrInitGlobalAgents(ctx context.Context, executors []Execut
 			return err
 		}
 		seeded, err := tx.DefaultRosterSeeded()
+		if err != nil || seeded {
+			return err
+		}
+		workspaces, err := tx.Workspaces()
 		if err != nil {
 			return err
 		}
-		needSeed = !seeded
+		if len(workspaces) > 0 {
+			markExistingEmpty = true
+			return nil
+		}
+		needSeed = true
 		return nil
 	})
-	if err != nil || !needSeed {
+	if err != nil {
 		return agents, err
+	}
+	if markExistingEmpty {
+		_ = s.store.Write(ctx, func(tx *store.Tx) error {
+			return tx.MarkDefaultRosterSeeded()
+		})
+		return agents, nil
+	}
+	if !needSeed {
+		return agents, nil
 	}
 	err = s.store.Write(ctx, func(tx *store.Tx) error {
 		var err error
+		workspaces, err := tx.Workspaces()
+		if err != nil {
+			return err
+		}
+		if len(workspaces) > 0 {
+			return tx.MarkDefaultRosterSeeded()
+		}
 		agents, err = EnsureDefaultGlobalAgentsInTx(tx, executors, models)
 		return err
 	})

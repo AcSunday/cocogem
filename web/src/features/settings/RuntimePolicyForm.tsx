@@ -86,15 +86,11 @@ export function RuntimePolicyForm({
             {t(`${label}（秒）`, `${label} (s)`)}
           </label>
           <div className={cx("budget-slider-controls")}>
-            <span
-              className={`${cx("budget-slider-readout", disabled && "unlimited")} tabular`}
-            >
-              {disabled
-                ? isUnlimited
-                  ? "∞"
-                  : disableLabel
-                : formatPolicySeconds(value[key])}
-            </span>
+            {!disabled && (
+              <span className={`${cx("budget-slider-readout")} tabular`}>
+                {formatPolicySeconds(value[key])}
+              </span>
+            )}
             <ToggleSwitch
               compact
               checked={disabled}
@@ -133,13 +129,11 @@ export function RuntimePolicyForm({
             }));
           }}
         />
-        <span className={cx("budget-field-hint")}>
-          {disabled
-            ? isUnlimited
-              ? `∞ ${disableLabel}`
-              : t(`已${disableLabel}`, disableLabel)
-            : `${value[key].toLocaleString()}s · ≈ ${formatPolicySeconds(value[key])}`}
-        </span>
+        {!disabled && (
+          <span className={cx("budget-field-hint")}>
+            {`${value[key].toLocaleString()}s · ≈ ${formatPolicySeconds(value[key])}`}
+          </span>
+        )}
       </div>
     );
   };
@@ -232,13 +226,11 @@ export function RuntimePolicyForm({
                     {t("瞬态故障自动重试次数", "Transient retry limit")}
                   </label>
                   <div className={cx("budget-slider-controls")}>
-                    <span
-                      className={`${cx("budget-slider-readout", value.transient_retry_limit === 0 && "unlimited")} tabular`}
-                    >
-                      {value.transient_retry_limit === 0
-                        ? t("关闭", "Off")
-                        : value.transient_retry_limit}
-                    </span>
+                    {value.transient_retry_limit > 0 && (
+                      <span className={`${cx("budget-slider-readout")} tabular`}>
+                        {value.transient_retry_limit}
+                      </span>
+                    )}
                     <ToggleSwitch
                       compact
                       checked={value.transient_retry_limit === 0}

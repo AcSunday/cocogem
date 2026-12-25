@@ -345,3 +345,42 @@ func TestFreshSetupListsDefaultFiveMembersBeforeAnyWorkspaceAndNeverResurrectsAf
 		t.Fatalf("deleted default members resurrected on workspace create: %d %s", resp.Code, resp.Body.String())
 	}
 }
+
+func TestUpgradedDatabaseWithExistingWorkspacesAndZeroAgentsDoesNotResurrectDefaultMembers(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("test"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(filepath.Join(dir, "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// Simulate a pre-37b10cf database that already has a workspace, zero global
+	// members, and no default_roster marker row in settings.
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		return tx.SaveWorkspace(domws.Workspace{ID: "legacy-ws", Name: "历史工作空间", Revision: 1})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(Config{Host: "local.test", WebDir: dir, AuthFile: filepath.Join(dir, "auth.json"), Models: []string{"default"}, Executors: []ExecutorInfo{
+		{ID: "claude", Installed: true, Supported: true},
+	}}, db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup := apiCall(s, http.MethodPost, "/auth/setup", PasswordInput{Password: "upgraded-empty-roster"}, nil, "", nil)
+	if setup.Code != http.StatusOK {
+		t.Fatalf("auth/setup = %d %s", setup.Code, setup.Body.String())
+	}
+	cookie := setup.Result().Cookies()[0]
+	var session SessionReply
+	if err := json.Unmarshal(setup.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+	var globals struct{ Items []domws.Agent }
+	resp := apiCall(s, http.MethodGet, "/api/v1/agents", nil, cookie, session.CSRFToken, nil)
+	if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &globals) != nil || len(globals.Items) != 0 {
+		t.Fatalf("upgraded DB with existing workspace unexpectedly resurrected default members: %d %s", resp.Code, resp.Body.String())
+	}
+}

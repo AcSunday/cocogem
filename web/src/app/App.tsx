@@ -1723,6 +1723,7 @@ function WorkspaceApp({
   }, [busy, active, threadID, workspaceID, refreshThread, loadThreads]);
   async function saveFeedback(value: string) {
     if (!artifact) return;
+    const wasAlreadyAccepted = artifact.feedback === "accepted";
     try {
       const updated = await updateArtifactFeedback(
         artifact.id,
@@ -1731,7 +1732,7 @@ function WorkspaceApp({
         artifact.revision,
       );
       setArtifact(updated);
-      if (value === "accepted") {
+      if (value === "accepted" && !wasAlreadyAccepted) {
         triggerGemBurst(artifact.title, "emerald");
         pushToastAndNotification({
           kind: "gem",
@@ -2154,6 +2155,7 @@ function WorkspaceApp({
                       />
                     ) : activeDeck === "tasks" ? (
                       <TaskBoardPage
+                        defaultWorkspaceID={workspaceID}
                         onOpenThread={(ws, id) =>
                           navigate(ws, id, true, "", "conversation")
                         }

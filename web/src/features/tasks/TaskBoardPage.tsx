@@ -50,10 +50,12 @@ const cx = scoped(base, controls, styles);
 
 /** Global task surface: a focus stream with an optional board lens. */
 export function TaskBoardPage({
+  defaultWorkspaceID,
   onOpenTask,
   onOpenThread,
   viewSwitchTarget,
 }: {
+  defaultWorkspaceID?: string;
   onOpenTask: (workspaceID: string, taskID: string) => void;
   onOpenThread?: (workspaceID: string, threadID: string) => void;
   viewSwitchTarget?: HTMLElement | null;
@@ -908,7 +910,7 @@ export function TaskBoardPage({
         >
           <TaskCreateForm
             workspaces={board.workspaces ?? {}}
-            workspaceID={filters.workspace}
+            workspaceID={filters.workspace || defaultWorkspaceID || ""}
             onCancel={() => setCreating(false)}
             onCreated={(task, run) => {
               setCreating(false);

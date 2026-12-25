@@ -551,30 +551,6 @@ button.permission-mode-danger[data-selected] {
   align-content: start;
 }
 
-.budget-field input[type="number"] {
-  width: 100%;
-  font-variant-numeric: tabular-nums;
-  transition:
-    border-color 0.16s ease,
-    background-color 0.16s ease,
-    color 0.16s ease,
-    box-shadow 0.16s ease;
-}
-
-.budget-field[data-unlimited="true"] input[type="number"] {
-  border-style: dashed;
-  border-color: color-mix(in srgb, var(--accent) 32%, var(--border-strong));
-  background: color-mix(in srgb, var(--accent-soft) 32%, var(--surface-2));
-  color: var(--accent-text);
-  cursor: default;
-}
-
-.budget-field[data-unlimited="true"] input[type="number"]::placeholder {
-  color: var(--accent-text);
-  font-weight: 500;
-  opacity: 0.85;
-}
-
 .budget-field-highlight {
   padding: 10px 12px;
   margin: -10px -12px;
