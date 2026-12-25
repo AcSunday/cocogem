@@ -328,13 +328,6 @@
   font-size: 12px;
   color: var(--ink-secondary);
 }
-.panel-select {
-  display: grid;
-  gap: 4px;
-  margin-bottom: 12px;
-  color: var(--ink-secondary);
-  font-size: 12px;
-}
 .event-history {
   margin-bottom: 14px;
   padding: 12px 14px;

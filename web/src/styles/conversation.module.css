@@ -55,13 +55,8 @@
   content: none;
 }
 .conversation[data-view="home"] .timeline-wrap,
-.conversation[data-view="home"] .timeline,
-.conversation[data-view="home"] .project-home-page {
+.conversation[data-view="home"] .timeline {
   display: contents;
-}
-.conversation[data-view="home"] :is(.composer, .project-summary) {
-  width: 100%;
-  max-width: 700px;
 }
 .conversation[data-view="home"] .composer {
   width: 100%;
@@ -80,9 +75,6 @@
   min-height: 44px;
   font-size: 14px;
   line-height: 1.55;
-}
-.conversation[data-view="home"] .project-summary {
-  margin-bottom: 48px;
 }
 @media (max-width: 700px) {
   .conversation[data-view="home"] {

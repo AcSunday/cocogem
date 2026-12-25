@@ -2140,16 +2140,15 @@ function WorkspaceApp({
                         onAccepted={(label) => {
                           triggerGemBurst(label, "emerald");
                           void loadPendingAcceptCount();
-                          pushToastAndNotification({
+                          void loadNotifications();
+                          pushToast({
                             kind: "gem",
                             title: t(
                               "已验收并凝结宝石",
                               "Accepted & crystallized gem",
                             ),
                             detail: label,
-                            source: t("交付验收", "Deliverable acceptance"),
-                            workspace_id: workspaceID,
-                            task_id: taskID,
+                            openDrawerOnClick: true,
                           });
                         }}
                       />
