@@ -1,74 +1,9 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import type { Agent, Workspace } from "../../api/client";
 import { Avatar, executorBadge } from "../../components/ui/Avatar";
-import { CatPortrait } from "../studio/CatSprite";
 import { Icon } from "../../components/ui/Icon";
 import { isEnglish, t, useLanguage } from "../../lib/i18n";
 import views from "../../styles/prism-views.module.css";
-
-type DefaultCat = {
-  id: string;
-  breed: "ragdoll" | "orange" | "maine" | "tuxedo" | "calico";
-  nameZh: string;
-  nameEn: string;
-  roleZh: string;
-  roleEn: string;
-  cli: string;
-  accent: string;
-};
-
-const DEFAULT_CREW: readonly DefaultCat[] = [
-  {
-    id: "default-ragdoll",
-    breed: "ragdoll",
-    nameZh: "煤球",
-    nameEn: "Meiqiu",
-    roleZh: "协调者 · 拆解与收口",
-    roleEn: "Coordinator",
-    cli: "Claude Code",
-    accent: "#5b8fe8",
-  },
-  {
-    id: "default-orange",
-    breed: "orange",
-    nameZh: "橘猫",
-    nameEn: "Orange",
-    roleZh: "架构与方案",
-    roleEn: "Architect",
-    cli: "Codex",
-    accent: "#ee8a6b",
-  },
-  {
-    id: "default-maine",
-    breed: "maine",
-    nameZh: "缅因猫",
-    nameEn: "Maine Coon",
-    roleZh: "后端工程",
-    roleEn: "Backend",
-    cli: "Antigravity",
-    accent: "#f0b64e",
-  },
-  {
-    id: "default-tuxedo",
-    breed: "tuxedo",
-    nameZh: "奶牛猫",
-    nameEn: "Tuxedo",
-    roleZh: "前端与交互",
-    roleEn: "Frontend",
-    cli: "Pi",
-    accent: "#38c9b0",
-  },
-  {
-    id: "default-calico",
-    breed: "calico",
-    nameZh: "三花猫",
-    nameEn: "Calico",
-    roleZh: "QA 独立复核",
-    roleEn: "Independent QA",
-    cli: "OpenCode",
-    accent: "#9e8cfa",
-  },
-];
 
 const CAT_ACCENTS = ["#5b8fe8", "#ee8a6b", "#f0b64e", "#38c9b0", "#9e8cfa"];
 const ARC_OFFSETS = ["8px", "0px", "-8px", "0px", "8px"];
@@ -147,8 +82,7 @@ export function Welcome({
   const starters = en ? startersEn : startersZh;
 
   const visibleCrew = crew.slice(0, 5);
-  const useDefaultCrew = visibleCrew.length === 0;
-  const memberCount = useDefaultCrew ? DEFAULT_CREW.length : visibleCrew.length;
+  const memberCount = crew.length;
   const firstBadge = executorBadge(visibleCrew[0]?.executor);
   const uniform =
     visibleCrew.length > 1 &&
@@ -157,24 +91,6 @@ export function Welcome({
   const handlePetReal = (agent: Agent) => {
     setHopSeq((prev) => ({ ...prev, [agent.id]: (prev[agent.id] ?? 0) + 1 }));
     onPetCat?.(agent);
-  };
-
-  const handlePetDefault = (cat: DefaultCat) => {
-    setHopSeq((prev) => ({ ...prev, [cat.id]: (prev[cat.id] ?? 0) + 1 }));
-    onPetCat?.({
-      id: cat.id,
-      workspace_id: "",
-      display_name: en ? cat.nameEn : cat.nameZh,
-      handle: cat.breed,
-      aliases: [],
-      role_description: en ? cat.roleEn : cat.roleZh,
-      capabilities: [],
-      executor: cat.breed === "ragdoll" ? "claude" : "codex",
-      model: "default",
-      avatar: `cat:${cat.breed}`,
-      disabled: false,
-      revision: 1,
-    });
   };
 
   return (
@@ -229,74 +145,7 @@ export function Welcome({
           aria-label={t("在线团队成员", "Team members")}
           style={{ "--i": 2 } as CSSProperties}
         >
-          {useDefaultCrew
-            ? DEFAULT_CREW.map((cat, idx) => {
-                const isHover = hoveredId === cat.id;
-                const displayName = en ? cat.nameEn : cat.nameZh;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    className={views.catConstellationBtn}
-                    style={
-                      {
-                        "--arc-y": ARC_OFFSETS[idx] ?? "0px",
-                        "--cat-accent": cat.accent,
-                      } as CSSProperties
-                    }
-                    onMouseEnter={() => setHoveredId(cat.id)}
-                    onMouseLeave={() => setHoveredId(null)}
-                    onClick={() => handlePetDefault(cat)}
-                    aria-label={t(
-                      `摸一摸${displayName}`,
-                      `Pet ${displayName}`,
-                    )}
-                  >
-                    <span
-                      key={hopSeq[cat.id] ?? 0}
-                      className={`${views.catAvatarWrap} ${hopSeq[cat.id] ? views.catAvatarHop : ""}`}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={views.catHalo}
-                        style={{
-                          background: `radial-gradient(circle, ${cat.accent}${isHover ? "40" : "22"} 0%, transparent 72%)`,
-                          transform: isHover ? "scale(1.12)" : "scale(1)",
-                        }}
-                      />
-                      {Boolean(hopSeq[cat.id]) && (
-                        <span
-                          className={views.purrRipple}
-                          style={{ borderColor: cat.accent }}
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span
-                        className={views.catHeadFloat}
-                        style={{
-                          transform: isHover
-                            ? "translateY(-3px) scale(1.06)"
-                            : "scale(1)",
-                        }}
-                      >
-                        <CatPortrait preset={cat.breed} size={72} transparent />
-                      </span>
-                    </span>
-                    <span className={views.catNameRow}>
-                      <span
-                        className={views.catAccentDot}
-                        style={{
-                          background: cat.accent,
-                          boxShadow: isHover ? `0 0 8px ${cat.accent}` : "none",
-                        }}
-                      />
-                      <span className={views.catNameLabel}>{displayName}</span>
-                    </span>
-                    <span className={views.catRoleLabel}>{cat.cli}</span>
-                  </button>
-                );
-              })
-            : visibleCrew.map((agent, idx) => {
+          {visibleCrew.map((agent, idx) => {
                 const isHover = hoveredId === agent.id;
                 const accent = CAT_ACCENTS[idx % CAT_ACCENTS.length];
                 const cliText =

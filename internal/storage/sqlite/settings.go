@@ -35,3 +35,21 @@ func (t *Tx) Settings() (workspace.Settings, error) {
 func (t *Tx) SaveSettings(value workspace.Settings) error {
 	return t.exec("INSERT INTO settings(id,revision,body) VALUES('global',?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,body=excluded.body", value.Revision, body(value))
 }
+
+type rosterSeedMarker struct {
+	Seeded bool `json:"seeded"`
+}
+
+// DefaultRosterSeeded reports whether the out-of-the-box global member roster has been initialized.
+func (t *Tx) DefaultRosterSeeded() (bool, error) {
+	marker, err := get[rosterSeedMarker](t, "SELECT body FROM settings WHERE id='default_roster'")
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return marker.Seeded, err
+}
+
+// MarkDefaultRosterSeeded records that the global member roster has been initialized.
+func (t *Tx) MarkDefaultRosterSeeded() error {
+	return t.exec("INSERT INTO settings(id,revision,body) VALUES('default_roster',1,'{\"seeded\":true}') ON CONFLICT(id) DO UPDATE SET revision=1,body=excluded.body")
+}

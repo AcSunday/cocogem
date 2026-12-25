@@ -19,12 +19,7 @@ func (s *Server) executorOptions() []tasksvc.ExecutorOption {
 }
 
 func (s *Server) globalAgents(rw http.ResponseWriter, r *http.Request) {
-	var agents []domws.Agent
-	err := s.store.Read(r.Context(), func(tx *store.Tx) error {
-		var err error
-		agents, err = tx.GlobalAgents()
-		return err
-	})
+	agents, err := s.tasks.ListOrInitGlobalAgents(r.Context(), s.executorOptions(), s.config.Models)
 	respond(rw, r, map[string]any{"items": agents}, err)
 }
 

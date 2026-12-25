@@ -2034,7 +2034,7 @@ function WorkspaceApp({
                         }}
                         settingsTab={settingsTab}
                         workspaceID={workspaceID}
-                        agents={agents}
+                        agents={globalAgents.length ? globalAgents : agents}
                         globalAgents={globalAgents}
                         system={system}
                         setSystem={setSystem}
