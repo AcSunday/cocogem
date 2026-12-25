@@ -127,7 +127,7 @@ export const TRANSLATIONS = {
 
     'studio.eyebrow': '像素猫猫研发室',
     'studio.title': '看得见的猫猫团队与工位协作',
-    'studio.subtitle': '最左侧边栏随时切换至工作空间级「猫猫研发室」，与 10 款全局互斥的像素猫猫形象实时联动。',
+    'studio.subtitle': '顶部导航随时切换至「研发室」，与 10 款全局互斥的像素猫猫形象实时联动。',
     'studio.pill1': '10 款互斥像素猫猫形象',
     'studio.pill2': 'A2A 接力流向实时可见',
     'studio.pill3': '门禁权限原地审批',
@@ -163,7 +163,7 @@ export const TRANSLATIONS = {
     'cli.agy.desc': 'stream-json、PreToolUse/PostToolUse hooks、受限 MCP 与按次沙箱原生执行。',
     'cli.pi.desc': 'RPC 协议、私有工具扩展和受限 MCP，在原生效果发生前完成审批。',
     'cli.opencode.desc': '独立 v2 服务与私有执行前插件，支持实时正文、受限 MCP 与模型思考变体。',
-    'clis.footnote': '提示：「已安装」不等于「连接已验证」。启动后可在「设置 → 服务」中查看协议诊断与验证真实连接。',
+    'clis.footnote': '提示：「已安装」不等于「连接已验证」。启动后可在「洞察 → 设置 → 服务」中查看协议诊断与验证真实连接。',
 
     'arch.eyebrow': '架构与安全边界',
     'arch.title': '轻量本地架构，清晰的权限边界',
@@ -355,7 +355,7 @@ export const TRANSLATIONS = {
 
     'studio.eyebrow': 'Pixel Cat R&D Studio',
     'studio.title': 'Watch your AI squad collaborate live',
-    'studio.subtitle': 'Switch to the workspace-level Cat Studio from the left rail, synced live with 10 globally unique built-in pixel cat personas.',
+    'studio.subtitle': 'Switch to the Cat Studio from the top navigation bar, synced live with 10 globally unique built-in pixel cat personas.',
     'studio.pill1': '10 unique pixel cat personas',
     'studio.pill2': 'Live A2A relay flow',
     'studio.pill3': 'Inline gatekeeper approvals',
@@ -391,7 +391,7 @@ export const TRANSLATIONS = {
     'cli.agy.desc': 'stream-json with PreToolUse/PostToolUse hooks, scoped MCP, and per-call sandboxed native execution.',
     'cli.pi.desc': 'RPC protocol with a private tool extension and scoped MCP enforcing approvals before native effects.',
     'cli.opencode.desc': 'Private v2 server with a pre-execution plugin, live text deltas, scoped MCP, and model thinking variants.',
-    'clis.footnote': 'Note: Installed does not imply verified connection. Open Settings → Service for protocol diagnostics and live checks.',
+    'clis.footnote': 'Note: Installed does not imply verified connection. Open Insights → Settings → Service for protocol diagnostics and live checks.',
 
     'arch.eyebrow': 'Architecture & Security',
     'arch.title': 'Lightweight local stack, clear boundaries',
