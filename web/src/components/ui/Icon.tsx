@@ -319,6 +319,44 @@ export function GemIcon({
   );
 }
 
+export function RunSpinner({
+  size = 13,
+  tone = "jade",
+  slow = false,
+  className = "",
+}: {
+  size?: number;
+  tone?: "jade" | "amber";
+  slow?: boolean;
+  className?: string;
+}) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      className={`cg-run-spinner cg-run-spinner-${tone} ${slow ? "cg-run-spinner-slow" : ""} ${className}`.trim()}
+    >
+      <circle
+        cx="8"
+        cy="8"
+        r="5.75"
+        stroke="currentColor"
+        strokeOpacity="0.22"
+        strokeWidth="1.8"
+      />
+      <path
+        d="M8 2.25A5.75 5.75 0 0 1 13.75 8"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export function Icon({
   name,
   size = 16,

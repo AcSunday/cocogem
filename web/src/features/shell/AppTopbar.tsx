@@ -1,6 +1,6 @@
 import type { MouseEvent } from "react";
 import { BrandLogo } from "../../components/ui/BrandLogo";
-import { Icon } from "../../components/ui/Icon";
+import { Icon, RunSpinner } from "../../components/ui/Icon";
 import { t, useLanguage } from "../../lib/i18n";
 import shell from "../../styles/prism-shell.module.css";
 import { SlidingTabs } from "./MotionPrimitives";
@@ -23,6 +23,7 @@ export function AppTopbar({
   unreadNotifCount,
   pendingGateCount = 0,
   pendingAcceptCount = 0,
+  runningThreadCount = 0,
 }: {
   deck: PrismDeck;
   onDeck: (next: PrismDeck) => void;
@@ -34,6 +35,7 @@ export function AppTopbar({
   unreadNotifCount: number;
   pendingGateCount?: number;
   pendingAcceptCount?: number;
+  runningThreadCount?: number;
 }) {
   useLanguage();
   return (
@@ -67,7 +69,12 @@ export function AppTopbar({
             {
               id: "conversation",
               label: t("会话", "Conversations"),
-              icon: <Icon name="chat" size={14} />,
+              icon:
+                runningThreadCount > 0 ? (
+                  <RunSpinner size={13} />
+                ) : (
+                  <Icon name="chat" size={14} />
+                ),
               badge: pendingGateCount,
             },
             {

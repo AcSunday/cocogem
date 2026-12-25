@@ -146,3 +146,41 @@ it("filters across conversations and resets search after picking", async () => {
   expect(search).toHaveValue("");
   expect(screen.getByRole("button", { name: "会话 A" })).toBeInTheDocument();
 });
+
+it("shows a spinning running indicator for active runs and prioritizes approvals", () => {
+  const list: Thread[] = [
+    {
+      ...thread("run", "运行中会话", true),
+      active_run_id: "r-1",
+      active_run_status: "running",
+    },
+    {
+      ...thread("queue", "排队中会话"),
+      active_run_id: "r-2",
+      active_run_status: "queued",
+    },
+    {
+      ...thread("gate", "待审批会话"),
+      active_run_id: "r-3",
+      active_run_status: "running",
+      pending_permissions: 1,
+    },
+  ];
+  render(renderSidebar("run", list));
+
+  const running = screen.getByTestId("thread-running-spinner-run");
+  expect(running).toHaveAttribute("role", "status");
+  expect(running).toHaveAttribute("aria-label", "运行状态：执行中");
+  expect(running.querySelector("svg.cg-run-spinner-jade")).toBeTruthy();
+  expect(screen.queryByTestId("thread-unread-dot-run")).toBeNull();
+
+  const queued = screen.getByTestId("thread-running-spinner-queue");
+  expect(queued).toHaveAttribute("role", "status");
+  expect(queued).toHaveAttribute("aria-label", "运行状态：排队中");
+  expect(
+    queued.querySelector("svg.cg-run-spinner-amber.cg-run-spinner-slow"),
+  ).toBeTruthy();
+
+  expect(screen.queryByTestId("thread-running-spinner-gate")).toBeNull();
+  expect(screen.getByText("待审批 1")).toBeVisible();
+});

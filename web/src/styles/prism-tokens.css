@@ -492,6 +492,33 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
 }
 
+@keyframes prismRunSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.cg-run-spinner {
+  display: inline-block;
+  flex-shrink: 0;
+  animation: prismRunSpin 0.82s linear infinite;
+  will-change: transform;
+}
+
+.cg-run-spinner-slow {
+  animation-duration: 1.25s;
+}
+
+.cg-run-spinner-jade {
+  color: var(--prism-jade);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--prism-jade) 42%, transparent));
+}
+
+.cg-run-spinner-amber {
+  color: var(--prism-amber);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--prism-amber) 42%, transparent));
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;

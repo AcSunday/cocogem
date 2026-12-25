@@ -16,7 +16,7 @@ import base from "../../styles/base.module.css";
 import layout from "../../styles/layout.module.css";
 import panels from "../../styles/panels.module.css";
 import views from "../../styles/prism-views.module.css";
-import { Icon } from "../../components/ui/Icon";
+import { Icon, RunSpinner } from "../../components/ui/Icon";
 
 const cx = scoped(base, layout, panels);
 
@@ -242,10 +242,28 @@ export function Sidebar({
                           ws.id === activeWorkspaceID &&
                           thread.id === activeThreadID;
                         const unread = Boolean(thread.unread);
+                        const pendingPerms = thread.pending_permissions ?? 0;
+                        const openQuestions = thread.open_questions ?? 0;
+                        const runState = threadRunStatus(thread);
+                        const isRunning = Boolean(runState?.active);
+                        const showRunningSpinner =
+                          isRunning && pendingPerms === 0 && openQuestions === 0;
+                        const runLabel =
+                          statusText[runState?.status ?? "running"] ??
+                          t("执行中", "Running");
+                        const runStatusAria = t(
+                          `运行状态：${runLabel}`,
+                          `Run status: ${runLabel}`,
+                        );
+                        const spinnerTone: "jade" | "amber" =
+                          runState?.status === "queued" ||
+                          runState?.status === "canceling"
+                            ? "amber"
+                            : "jade";
                         return (
                           <div
                             key={thread.id}
-                            className={`${views.convThreadRow} ${cx("thread-item", selected && "selected")} ${selected ? views.convThreadRowSelected : ""}`}
+                            className={`${views.convThreadRow} ${!selected && isRunning ? views.convThreadRowRunning : ""} ${cx("thread-item", selected && "selected")} ${selected ? views.convThreadRowSelected : ""}`}
                           >
                             <button
                               type="button"
@@ -258,15 +276,34 @@ export function Sidebar({
                               }}
                             >
                               <div className={views.convThreadTitleRow}>
-                                {unread && (
+                                {showRunningSpinner ? (
                                   <span
-                                    className={views.convUnreadDot}
-                                    aria-label={t("未读", "Unread")}
-                                    data-testid={`thread-unread-dot-${thread.id}`}
-                                  />
+                                    className={views.convRunIndicator}
+                                    role="status"
+                                    aria-label={runStatusAria}
+                                    title={runStatusAria}
+                                    data-testid={`thread-running-spinner-${thread.id}`}
+                                    data-run-status={
+                                      runState?.status ?? "running"
+                                    }
+                                  >
+                                    <RunSpinner
+                                      size={13}
+                                      tone={spinnerTone}
+                                      slow={runState?.status === "queued"}
+                                    />
+                                  </span>
+                                ) : (
+                                  unread && (
+                                    <span
+                                      className={views.convUnreadDot}
+                                      aria-label={t("未读", "Unread")}
+                                      data-testid={`thread-unread-dot-${thread.id}`}
+                                    />
+                                  )
                                 )}
                                 <span
-                                  className={`${views.convThreadTitle} ${unread ? views.convThreadTitleUnread : ""}`}
+                                  className={`${views.convThreadTitle} ${unread || showRunningSpinner ? views.convThreadTitleUnread : ""}`}
                                 >
                                   {thread.title}
                                 </span>
@@ -374,10 +411,6 @@ function threadRunStatus(thread: Thread) {
 function ThreadStatusCompact({ thread }: { thread: Thread }): ReactNode {
   const pendingPerms = thread.pending_permissions ?? 0;
   const openQuestions = thread.open_questions ?? 0;
-  const state = threadRunStatus(thread);
-  if (pendingPerms === 0 && openQuestions === 0 && !state?.active) {
-    return null;
-  }
   if (pendingPerms > 0) {
     return (
       <span
@@ -404,21 +437,7 @@ function ThreadStatusCompact({ thread }: { thread: Thread }): ReactNode {
       </span>
     );
   }
-  const runLabel =
-    statusText[state?.status ?? "running"] ?? t("执行中", "Running");
-  return (
-    <span
-      role="status"
-      aria-label={t(`运行状态：${runLabel}`, `Run status: ${runLabel}`)}
-      style={{
-        fontSize: 10.5,
-        color: "var(--ink-muted)",
-        fontFamily: "var(--font-prism-mono)",
-      }}
-    >
-      {runLabel}
-    </span>
-  );
+  return null;
 }
 
 /** Exported for existing unit tests / status badges. */

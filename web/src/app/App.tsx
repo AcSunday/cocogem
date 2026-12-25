@@ -1785,6 +1785,33 @@ function WorkspaceApp({
   const pendingGateCount = Object.values(threadsByWorkspace)
     .flat()
     .reduce((sum, th) => sum + (th.pending_permissions ?? 0), 0);
+  const liveRunStates = new Set(["queued", "running", "canceling"]);
+  const activeRunStatus = (() => {
+    if (!threadID) return undefined;
+    if (currentRun) {
+      return liveRunStates.has(currentRun.status)
+        ? currentRun.status
+        : undefined;
+    }
+    const threadMeta = view?.thread;
+    if (!threadMeta?.active_run_id) return undefined;
+    const status = threadMeta.active_run_status || "running";
+    return liveRunStates.has(status) ? status : undefined;
+  })();
+  const runningThreadIDs = new Set<string>();
+  for (const th of Object.values(threadsByWorkspace).flat()) {
+    if (
+      th.active_run_id &&
+      (th.active_run_status ? liveRunStates.has(th.active_run_status) : true)
+    ) {
+      runningThreadIDs.add(th.id);
+    }
+  }
+  if (threadID) {
+    if (activeRunStatus) runningThreadIDs.add(threadID);
+    else if (currentRun) runningThreadIDs.delete(threadID);
+  }
+  const runningThreadCount = runningThreadIDs.size;
   const openCleanNewThread = (wsID: string) => {
     navigate(wsID, "", true, "", "conversation");
     requestAnimationFrame(() => {
@@ -1849,6 +1876,7 @@ function WorkspaceApp({
         onToggleNotif={() => setNotifOpen((open) => !open)}
         unreadNotifCount={unreadNotifCount}
         pendingGateCount={pendingGateCount}
+        runningThreadCount={runningThreadCount}
       />
       <div className={prismShell.main}>
         <div className={`${cx("app-shell")}`} style={{ height: "100%", flex: 1, minHeight: 0 }}>
@@ -1906,6 +1934,7 @@ function WorkspaceApp({
                 perspective={perspective}
                 onPerspective={setPerspective}
                 hiddenMessages={hiddenMessages}
+                activeRunStatus={activeRunStatus}
                 onScrollTop={() => scrollTimeline("top")}
                 onScrollBottom={() => scrollTimeline("bottom")}
                 onOpenTask={(id) => navigate(workspaceID, "", true, id)}

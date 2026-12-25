@@ -1,8 +1,9 @@
-import type {
-  Agent,
-  CandidateView,
-  ThreadView,
-  Workspace,
+import {
+  statusText,
+  type Agent,
+  type CandidateView,
+  type ThreadView,
+  type Workspace,
 } from "../../api/client";
 import type { PanelTab } from "./ContextPanel";
 import type { Perspective } from "../../lib/visibility";
@@ -14,8 +15,9 @@ import controls from "../../styles/controls.module.css";
 import layout from "../../styles/layout.module.css";
 import conversation from "../../styles/conversation.module.css";
 import panels from "../../styles/panels.module.css";
+import views from "../../styles/prism-views.module.css";
 import { Avatar } from "../../components/ui/Avatar";
-import { Icon } from "../../components/ui/Icon";
+import { Icon, RunSpinner } from "../../components/ui/Icon";
 
 const cx = scoped(base, controls, layout, conversation, panels);
 
@@ -33,6 +35,7 @@ export function ConversationHeader({
   perspective,
   onPerspective,
   hiddenMessages,
+  activeRunStatus,
   onScrollTop,
   onScrollBottom,
   onOpenTask,
@@ -54,6 +57,7 @@ export function ConversationHeader({
   perspective: Perspective;
   onPerspective: (next: Perspective) => void;
   hiddenMessages: number;
+  activeRunStatus?: string;
   onScrollTop: () => void;
   onScrollBottom: () => void;
   onOpenTask: (taskID: string) => void;
@@ -63,6 +67,14 @@ export function ConversationHeader({
   onTogglePanel: () => void;
 }) {
   useLanguage();
+  const isRunning = Boolean(activeRunStatus);
+  const spinnerTone: "jade" | "amber" =
+    activeRunStatus === "queued" || activeRunStatus === "canceling"
+      ? "amber"
+      : "jade";
+  const runLabel = activeRunStatus
+    ? (statusText[activeRunStatus] ?? t("执行中", "Running"))
+    : "";
   return (
     <header
       className={cx("topbar")}
@@ -84,15 +96,23 @@ export function ConversationHeader({
         {view ? (
           <>
             <h1 style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-              <span
-                className="cg-pulse-dot"
-                style={{
-                  background: "var(--prism-jade)",
-                  color: "var(--prism-jade)",
-                  opacity: 0.78,
-                }}
-                aria-hidden="true"
-              />
+              {isRunning ? (
+                <RunSpinner
+                  size={14}
+                  tone={spinnerTone}
+                  slow={activeRunStatus === "queued"}
+                />
+              ) : (
+                <span
+                  className="cg-pulse-dot"
+                  style={{
+                    background: "var(--prism-jade)",
+                    color: "var(--prism-jade)",
+                    opacity: 0.55,
+                  }}
+                  aria-hidden="true"
+                />
+              )}
               <span
                 style={{
                   overflow: "hidden",
@@ -104,6 +124,14 @@ export function ConversationHeader({
               </span>
             </h1>
             {workspace?.name && <span>{workspace.name}</span>}
+            {isRunning && (
+              <span
+                className={`${views.convHeaderRunPill} ${spinnerTone === "amber" ? views.convHeaderRunPillAmber : ""}`}
+                data-testid="conv-header-running-badge"
+              >
+                {runLabel}
+              </span>
+            )}
           </>
         ) : (
           <>
