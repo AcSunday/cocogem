@@ -168,78 +168,53 @@ function label(key: string) {
   return Object.hasOwn(labels, key) ? t(...labels[key]) : key;
 }
 
+function outcomeTone(state: string): "jade" | "rose" | "amber" | "muted" {
+  if (
+    state === "approved" ||
+    state === "passed" ||
+    state === "succeeded" ||
+    state === "applied" ||
+    state === "merged"
+  ) {
+    return "jade";
+  }
+  if (
+    state === "failed" ||
+    state === "merge_failed" ||
+    state === "changes_requested"
+  ) {
+    return "rose";
+  }
+  if (state === "pending" || state === "requested") {
+    return "amber";
+  }
+  return "muted";
+}
+
 function TraceBody({ trace }: { trace: Trajectory }) {
   const { usage } = trace;
+  const statusTone = outcomeTone(trace.status);
   return (
     <>
-      <section>
-        <h3>
-          {trace.task_id ? t("任务目标", "Task goal") : t("普通问答", "Chat")}
-        </h3>
-        {trace.task_id && (
-          <p>{trace.goal || t("目标不可用", "Goal unavailable")}</p>
-        )}
-        {trace.task_id && (
-          <p>
-            {t("修订", "Revision")} {trace.task_revision ?? label("unknown")} ·{" "}
-            {t("评估代次", "Evaluation")}{" "}
-            {trace.evaluation_generation ?? label("unknown")}
-          </p>
-        )}
-        <details>
-          <summary>
-            {t("运行与技能版本", "Run and skill versions")} ·{" "}
-            {statusText[trace.status]}
-          </summary>
-          <div>
-            {t("运行", "Run")} <code>{trace.run_id}</code>
-          </div>
-          {trace.task_id && (
-            <div>
-              {t("任务", "Task")} <code>{trace.task_id}</code>
-            </div>
-          )}
-          {trace.instruction_id && (
-            <div>
-              {t("指令消息", "Instruction")} <code>{trace.instruction_id}</code>
-            </div>
-          )}
-          {trace.continued_from_run_id && (
-            <div>
-              {t("来源运行", "Previous run")}{" "}
-              <code>{trace.continued_from_run_id}</code>
-            </div>
-          )}
-          {trace.retry_of_step_id && (
-            <div>
-              {t("重试步骤", "Retry of step")}{" "}
-              <code>{trace.retry_of_step_id}</code>
-            </div>
-          )}
-          <div>
-            {t("技能快照", "Skill snapshot")}{" "}
-            <code>{trace.skill_snapshot || label("unavailable")}</code>
-          </div>
-          {Object.entries(trace.skill_versions ?? {}).map(
-            ([skill, version]) => (
-              <div key={skill}>
-                {skill} <code>{version}</code>
-              </div>
-            ),
-          )}
-        </details>
-      </section>
-      <section>
-        <h3>{t("用量与费用", "Usage and costs")}</h3>
-        <div className={styles.metrics}>
-          <div>
+      <div className={styles.summaryStrip}>
+        <div className={styles.summaryCell}>
+          <span className={styles.summaryLabel}>{t("运行状态", "Status")}</span>
+          <span className={`${styles.pill} ${styles[`pill-${statusTone}`]}`}>
+            {statusText[trace.status] ?? trace.status}
+          </span>
+        </div>
+        <div className={styles.summaryCell}>
+          <span className={styles.summaryLabel}>{t("用量统计", "Usage")}</span>
+          <strong className={`${styles.summaryValue} tabular`}>
             {t("用量已知", "Usage reported")} {usage.usage_known}/
             {usage.attempts}
-          </div>
-          <div>
+          </strong>
+        </div>
+        <div className={styles.summaryCell}>
+          <span className={styles.summaryLabel}>
             {t("费用已知", "Cost reported")} {usage.cost_known}/{usage.attempts}
-          </div>
-          <strong>
+          </span>
+          <strong className={`${styles.summaryValue} tabular`}>
             {(usage.cost_reported ?? usage.cost_known) > 0
               ? t(
                   `已报费用 $${usage.reported_cost_usd}`,
@@ -248,86 +223,177 @@ function TraceBody({ trace }: { trace: Trajectory }) {
               : t("费用未知", "Cost unknown")}
           </strong>
         </div>
-        {(usage.dispatches ?? 0) > usage.attempts && (
-          <div>
-            {t("派发费用已知", "Dispatch costs reported")}{" "}
-            {usage.dispatch_cost_known ?? 0}/{usage.dispatches}
+        <div className={styles.summaryCell}>
+          <span className={styles.summaryLabel}>{t("耗时明细", "Timing")}</span>
+          <strong className={`${styles.summaryValue} tabular`}>
+            {usage.wall_ms != null
+              ? `${t("总耗时", "Elapsed")} ${usage.wall_ms} ms`
+              : "—"}
+          </strong>
+          {usage.attempt_ms != null && (
+            <span className={`${styles.summarySub} tabular`}>
+              {t("尝试累计", "Attempt time")} {usage.attempt_ms} ms
+            </span>
+          )}
+        </div>
+      </div>
+
+      {(usage.dispatches ?? 0) > usage.attempts && (
+        <div className={styles.dispatchNotice}>
+          {t("派发费用已知", "Dispatch costs reported")}{" "}
+          {usage.dispatch_cost_known ?? 0}/{usage.dispatches}
+        </div>
+      )}
+
+      <section className={styles.card}>
+        <h3>
+          {trace.task_id ? t("任务目标", "Task goal") : t("普通问答", "Chat")}
+        </h3>
+        {trace.task_id && (
+          <p>{trace.goal || t("目标不可用", "Goal unavailable")}</p>
+        )}
+        {trace.task_id && (
+          <p className={styles.metaLine}>
+            {t("修订", "Revision")} {trace.task_revision ?? label("unknown")} ·{" "}
+            {t("评估代次", "Evaluation")}{" "}
+            {trace.evaluation_generation ?? label("unknown")}
+          </p>
+        )}
+        <details className={styles.disclosure}>
+          <summary>
+            {t("运行与技能版本", "Run and skill versions")} ·{" "}
+            {statusText[trace.status]}
+          </summary>
+          <div className={styles.kvList}>
+            <div>
+              {t("运行", "Run")} <code>{trace.run_id}</code>
+            </div>
+            {trace.task_id && (
+              <div>
+                {t("任务", "Task")} <code>{trace.task_id}</code>
+              </div>
+            )}
+            {trace.instruction_id && (
+              <div>
+                {t("指令消息", "Instruction")} <code>{trace.instruction_id}</code>
+              </div>
+            )}
+            {trace.continued_from_run_id && (
+              <div>
+                {t("来源运行", "Previous run")}{" "}
+                <code>{trace.continued_from_run_id}</code>
+              </div>
+            )}
+            {trace.retry_of_step_id && (
+              <div>
+                {t("重试步骤", "Retry of step")}{" "}
+                <code>{trace.retry_of_step_id}</code>
+              </div>
+            )}
+            <div>
+              {t("技能快照", "Skill snapshot")}{" "}
+              <code>{trace.skill_snapshot || label("unavailable")}</code>
+            </div>
+            {Object.entries(trace.skill_versions ?? {}).map(
+              ([skill, version]) => (
+                <div key={skill}>
+                  {skill} <code>{version}</code>
+                </div>
+              ),
+            )}
           </div>
-        )}
-        {usage.wall_ms != null && (
-          <span>
-            {t("总耗时", "Elapsed")} {usage.wall_ms} ms{" "}
-          </span>
-        )}
-        {usage.attempt_ms != null && (
-          <span>
-            {t("尝试累计", "Attempt time")} {usage.attempt_ms} ms
-          </span>
-        )}
+        </details>
       </section>
-      <section>
+
+      <section className={styles.card}>
         <h3>{t("分项结果", "Outcomes")}</h3>
         {!!trace.outcomes?.length && (
-          <span className={styles.result}>
+          <span className={`${styles.result} ${styles.resultHeader}`}>
             <strong>{t("项目", "Item")}</strong>
             <strong>{t("状态", "State")}</strong>
             <strong>{t("证据关联", "Evidence link")}</strong>
           </span>
         )}
-        {trace.outcomes?.length
-          ? trace.outcomes.map((outcome, index) => (
+        {trace.outcomes?.length ? (
+          <div className={styles.outcomeList}>
+            {trace.outcomes.map((outcome, index) => (
               <OutcomeRow key={index} outcome={outcome} />
-            ))
-          : t("暂无结果记录", "No outcomes recorded")}
+            ))}
+          </div>
+        ) : (
+          <p className={styles.emptyText}>
+            {t("暂无结果记录", "No outcomes recorded")}
+          </p>
+        )}
       </section>
-      <section>
+
+      <section className={styles.card}>
         <h3>{t("成员与执行尝试", "Members and attempts")}</h3>
-        {trace.steps?.length
-          ? trace.steps.map((step) => (
+        {trace.steps?.length ? (
+          <div className={styles.stepList}>
+            {trace.steps.map((step) => (
               <div key={step.step_id} className={styles.step}>
-                <strong>{step.member_name || step.member_id}</strong> ·{" "}
-                {roleLabel(step.role)} · {statusText[step.status]}
-                <details>
+                <div className={styles.stepHead}>
+                  <strong>{step.member_name || step.member_id}</strong>
+                  <span className={styles.rolePill}>{roleLabel(step.role)}</span>
+                  <span
+                    className={`${styles.pill} ${styles[`pill-${outcomeTone(step.status)}`]}`}
+                  >
+                    {statusText[step.status]}
+                  </span>
+                </div>
+                <details className={styles.disclosure}>
                   <summary>{t("步骤与依赖", "Step and dependencies")}</summary>
-                  <div>
-                    {t("成员", "Member")} <code>{step.member_id}</code>
+                  <div className={styles.kvList}>
+                    <div>
+                      {t("成员", "Member")} <code>{step.member_id}</code>
+                    </div>
+                    <div>
+                      {t("步骤", "Step")} <code>{step.step_id}</code>
+                    </div>
+                    {step.from_step_id && (
+                      <div>
+                        {t("上游步骤", "From step")}{" "}
+                        <code>{step.from_step_id}</code>
+                      </div>
+                    )}
+                    {step.from_attempt_id && (
+                      <div>
+                        {t("上游尝试", "From attempt")}{" "}
+                        <code>{step.from_attempt_id}</code>
+                      </div>
+                    )}
+                    {step.retry_of_step_id && (
+                      <div>
+                        {t("重试步骤", "Retry of step")}{" "}
+                        <code>{step.retry_of_step_id}</code>
+                      </div>
+                    )}
+                    {!!step.depends_on?.length && (
+                      <div>
+                        {t("依赖", "Depends on")}{" "}
+                        <code>{step.depends_on.join(", ")}</code>
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    {t("步骤", "Step")} <code>{step.step_id}</code>
-                  </div>
-                  {step.from_step_id && (
-                    <div>
-                      {t("上游步骤", "From step")}{" "}
-                      <code>{step.from_step_id}</code>
-                    </div>
-                  )}
-                  {step.from_attempt_id && (
-                    <div>
-                      {t("上游尝试", "From attempt")}{" "}
-                      <code>{step.from_attempt_id}</code>
-                    </div>
-                  )}
-                  {step.retry_of_step_id && (
-                    <div>
-                      {t("重试步骤", "Retry of step")}{" "}
-                      <code>{step.retry_of_step_id}</code>
-                    </div>
-                  )}
-                  {!!step.depends_on?.length && (
-                    <div>
-                      {t("依赖", "Depends on")}{" "}
-                      <code>{step.depends_on.join(", ")}</code>
-                    </div>
-                  )}
                 </details>
-                {step.attempts?.length
-                  ? step.attempts.map((attempt) => (
-                      <AttemptRow key={attempt.attempt_id} attempt={attempt} />
-                    ))
-                  : t("暂无尝试记录", "No attempts recorded")}
+                {step.attempts?.length ? (
+                  step.attempts.map((attempt) => (
+                    <AttemptRow key={attempt.attempt_id} attempt={attempt} />
+                  ))
+                ) : (
+                  <p className={styles.emptyText}>
+                    {t("暂无尝试记录", "No attempts recorded")}
+                  </p>
+                )}
               </div>
-            ))
-          : t("暂无步骤记录", "No steps recorded")}
+            ))}
+          </div>
+        ) : (
+          <p className={styles.emptyText}>
+            {t("暂无步骤记录", "No steps recorded")}
+          </p>
+        )}
       </section>
     </>
   );
@@ -335,11 +401,16 @@ function TraceBody({ trace }: { trace: Trajectory }) {
 
 function OutcomeRow({ outcome }: { outcome: Outcome }) {
   const { evidence } = outcome;
+  const tone = outcomeTone(outcome.state);
   const row = (
     <span className={styles.result}>
-      <span>{label(outcome.kind)}</span>
-      <span>{label(outcome.state)}</span>
-      <span>{label(outcome.link)}</span>
+      <span className={styles.outcomeName}>{label(outcome.kind)}</span>
+      <span>
+        <span className={`${styles.pill} ${styles[`pill-${tone}`]}`}>
+          {label(outcome.state)}
+        </span>
+      </span>
+      <span className={styles.outcomeLink}>{label(outcome.link)}</span>
     </span>
   );
   const fields = [
@@ -361,32 +432,34 @@ function OutcomeRow({ outcome }: { outcome: Outcome }) {
     !outcome.requirement &&
     !outcome.independence
   )
-    return row;
+    return <div className={styles.outcomeStatic}>{row}</div>;
   return (
-    <details>
+    <details className={styles.outcomeDetails}>
       <summary>{row}</summary>
-      {outcome.reason && <div>{label(outcome.reason)}</div>}
-      {outcome.reported_verdict && (
-        <div>
-          {t("成员提交的判定", "Member verdict")}{" "}
-          {label(outcome.reported_verdict)}
-        </div>
-      )}
-      {outcome.requirement && (
-        <div>
-          {t("要求", "Requirement")} {label(outcome.requirement)}
-        </div>
-      )}
-      {outcome.independence && (
-        <div>
-          {t("独立性", "Independence")} {label(outcome.independence)}
-        </div>
-      )}
-      {fields.map(([name, value]) => (
-        <div key={name}>
-          {name} <code>{value}</code>
-        </div>
-      ))}
+      <div className={styles.kvList}>
+        {outcome.reason && <div>{label(outcome.reason)}</div>}
+        {outcome.reported_verdict && (
+          <div>
+            {t("成员提交的判定", "Member verdict")}{" "}
+            {label(outcome.reported_verdict)}
+          </div>
+        )}
+        {outcome.requirement && (
+          <div>
+            {t("要求", "Requirement")} {label(outcome.requirement)}
+          </div>
+        )}
+        {outcome.independence && (
+          <div>
+            {t("独立性", "Independence")} {label(outcome.independence)}
+          </div>
+        )}
+        {fields.map(([name, value]) => (
+          <div key={name}>
+            {name} <code>{value}</code>
+          </div>
+        ))}
+      </div>
     </details>
   );
 }
@@ -394,12 +467,13 @@ function OutcomeRow({ outcome }: { outcome: Outcome }) {
 function AttemptRow({ attempt }: { attempt: Attempt }) {
   const { input } = attempt;
   return (
-    <details>
+    <details className={styles.attemptDetails}>
       <summary>
         {t(`尝试 ${attempt.number}`, `Attempt ${attempt.number}`)} ·{" "}
         {attemptStatusLabel(attempt.status)}
         {attempt.resolved_model && ` · ${attempt.resolved_model}`}
       </summary>
+      <div className={styles.kvList}>
       <div>
         {t("尝试", "Attempt")} <code>{attempt.attempt_id}</code>
       </div>
@@ -523,6 +597,7 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
           )}
         </>
       )}
+      </div>
     </details>
   );
 }

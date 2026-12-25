@@ -1,7 +1,7 @@
-/* Floating perspective & scroll dock pinned inside `.timeline-wrap`.
+/* Floating perspective & scroll dock pinned inside `.timeline-wrap` or topbar.
  * z-index: 8 keeps it above timeline cards and `.new-messages` (2) while
- * staying strictly below mobile drawers (30-40), tooltips (60), modals (100),
- * @mention popups (110) and Select menus (1000). */
+ * staying strictly below mobile drawers (30-40), tooltips (60), ContextLens (70),
+ * modals (100), @mention popups (110) and Select menus (140+). */
 .perspective-dock {
   position: absolute;
   right: 20px;
@@ -19,16 +19,17 @@
 .perspective-dock-panel {
   display: flex;
   flex-direction: column;
-  width: 224px;
+  width: 228px;
   max-width: calc(100vw - 24px);
   padding: 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--surface) 96%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-elevated);
+  backdrop-filter: blur(24px) saturate(175%);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  box-shadow: var(--prism-shadow-lg), var(--prism-rim-lg);
   overflow: hidden;
+  animation: prismItemRise 180ms var(--spring-bounce) both;
 }
 .perspective-dock-header {
   flex-shrink: 0;
@@ -36,13 +37,15 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 8px 6px;
-  color: var(--text-3);
+  padding: 5px 9px 7px;
+  color: var(--ink-muted);
   font-size: 11.5px;
   font-weight: 600;
 }
 .perspective-dock-hidden-count {
-  color: light-dark(#6d28d9, #c4b5fd);
+  color: var(--prism-sapphire);
+  font-family: var(--font-prism-mono);
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -61,28 +64,39 @@
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  min-height: 30px;
-  padding: 5px 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
   background: transparent;
-  color: var(--text);
+  box-shadow: none;
+  color: var(--ink-primary);
   font-size: 12.5px;
-  font-weight: 400;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
 }
-.perspective-dock-option:hover {
-  background: var(--surface-2);
+.perspective-dock-option:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
 }
 .perspective-dock-option-active {
-  background: light-dark(rgba(124, 58, 237, 0.1), rgba(167, 139, 250, 0.16));
-  color: light-dark(#6d28d9, #d8b4fe);
+  background: var(--bg-active);
+  border-color: rgba(91, 143, 232, 0.34);
+  color: var(--ink-primary);
   font-weight: 600;
 }
-.perspective-dock-option-active:hover {
-  background: light-dark(rgba(124, 58, 237, 0.14), rgba(167, 139, 250, 0.22));
+.perspective-dock-option-active > svg {
+  color: var(--prism-sapphire);
+  flex-shrink: 0;
+}
+.perspective-dock-option-active:hover:not(:disabled) {
+  background: var(--bg-active);
+  border-color: rgba(91, 143, 232, 0.48);
 }
 .perspective-dock-option-label {
   min-width: 0;
@@ -97,7 +111,7 @@
   gap: 4px;
   margin-top: 6px;
   padding-top: 6px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--hairline);
 }
 .perspective-dock-nav {
   display: inline-flex;
@@ -107,42 +121,50 @@
   min-height: 28px;
   padding: 4px 8px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-sm);
   background: transparent;
-  color: var(--text-2);
+  box-shadow: none;
+  color: var(--ink-secondary);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
-.perspective-dock-nav:hover {
-  background: var(--surface-2);
-  color: var(--text);
+.perspective-dock-nav:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
 }
 .perspective-dock-pill {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
   max-width: min(300px, calc(100vw - 24px));
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: var(--shadow);
-  color: var(--text);
-  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: var(--bg-surface);
+  backdrop-filter: blur(24px) saturate(175%);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  box-shadow: var(--prism-shadow-sm);
+  color: var(--ink-secondary);
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
 }
 .perspective-dock-pill:hover {
-  border-color: color-mix(in srgb, var(--accent) 48%, var(--border-strong));
+  border-color: var(--hairline-strong);
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
 }
 .perspective-dock-pill-filtered {
-  border-color: color-mix(in srgb, #7c3aed 55%, var(--border));
-  background: light-dark(#6d28d9, #7c3aed);
-  color: #ffffff;
+  border-color: rgba(91, 143, 232, 0.38);
+  background: var(--bg-active);
+  color: var(--ink-primary);
 }
 .perspective-dock-pill-filtered:hover {
-  border-color: light-dark(#5b21b6, #a78bfa);
+  border-color: rgba(91, 143, 232, 0.52);
+  background: var(--bg-active);
 }
 .perspective-dock-trigger {
   display: inline-flex;
@@ -152,15 +174,24 @@
   min-height: 32px;
   padding: 5px 12px;
   border: 0;
-  border-radius: var(--radius-full);
+  border-radius: var(--r-pill);
   background: transparent;
+  box-shadow: none;
   color: inherit;
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
 }
+.perspective-dock-trigger:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+}
+.perspective-dock-pill-filtered .perspective-dock-trigger > svg {
+  color: var(--prism-sapphire);
+}
 .perspective-dock-pill-filtered .perspective-dock-trigger {
   padding-right: 6px;
+  font-weight: 600;
 }
 .perspective-dock-trigger-text {
   min-width: 0;
@@ -177,14 +208,15 @@
   min-height: 32px;
   padding: 0 9px 0 4px;
   border: 0;
-  border-radius: 0 var(--radius-full) var(--radius-full) 0;
+  border-radius: 0 var(--r-pill) var(--r-pill) 0;
   background: transparent;
-  color: inherit;
-  opacity: 0.85;
+  box-shadow: none;
+  color: var(--ink-secondary);
   cursor: pointer;
 }
-.perspective-dock-reset:hover {
-  opacity: 1;
+.perspective-dock-reset:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ink-primary);
 }
 @media (max-width: 700px) {
   .perspective-dock {
@@ -220,7 +252,7 @@
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  z-index: 70;
+  z-index: 62;
   padding-bottom: 0;
 }
 .perspective-topbar .perspective-dock-panel {
@@ -228,32 +260,33 @@
 }
 .perspective-topbar-pill {
   height: 32px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--raise);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: var(--bg-surface);
+  box-shadow: var(--prism-shadow-sm);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
 }
 .perspective-topbar-pill:hover {
-  border-color: transparent;
-  background: var(--sunk);
+  border-color: var(--hairline-strong);
+  background: var(--bg-elevated);
 }
 .perspective-topbar .perspective-dock-trigger {
-  min-height: 32px;
+  min-height: 30px;
   padding: 0 11px;
   font-size: 12.5px;
-  color: var(--ink-2);
+  color: inherit;
   font-weight: 500;
 }
 .perspective-topbar-pill.perspective-dock-pill-filtered {
-  background: var(--rev-bg);
-  box-shadow: inset 0 0 0 1px var(--rev-line);
-  color: var(--rev-fg);
+  background: var(--bg-active);
+  border-color: rgba(91, 143, 232, 0.38);
+  color: var(--ink-primary);
 }
 .perspective-topbar-pill.perspective-dock-pill-filtered:hover {
-  background: var(--rev-bg);
+  background: var(--bg-active);
+  border-color: rgba(91, 143, 232, 0.52);
 }
 .perspective-topbar .perspective-dock-reset {
-  min-height: 32px;
+  min-height: 30px;
 }

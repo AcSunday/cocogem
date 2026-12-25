@@ -174,6 +174,8 @@ export function ArtifactReader({
         </div>
         <div className={cx("artifact-actions")}>
           <button
+            type="button"
+            className="cg-pill-btn primary"
             aria-pressed={artifact.feedback === "accepted"}
             onClick={() => onFeedback("accepted")}
           >
@@ -183,6 +185,8 @@ export function ArtifactReader({
               : t("接受", "Accept")}
           </button>
           <button
+            type="button"
+            className="cg-pill-btn"
             aria-pressed={artifact.feedback === "dismissed"}
             onClick={() => onFeedback("dismissed")}
           >
@@ -190,11 +194,17 @@ export function ArtifactReader({
               ? t("已搁置", "Dismissed")
               : t("搁置", "Dismiss")}
           </button>
-          <button onClick={onReference}>
+          <button
+            type="button"
+            className="cg-pill-btn sapphire"
+            onClick={onReference}
+          >
             <Icon name="reply" size={14} />
             {t("引用后追问", "Quote & follow up")}
           </button>
           <button
+            type="button"
+            className="cg-pill-btn"
             onClick={() =>
               void navigator.clipboard
                 .writeText(artifact.body)
@@ -209,7 +219,7 @@ export function ArtifactReader({
             {copied ? t("已复制", "Copied") : t("复制", "Copy")}
           </button>
           <a
-            className={cx("button")}
+            className={`${cx("button")} cg-pill-btn`}
             href={`/api/v1/artifacts/${artifact.id}/versions/${artifact.version}/export`}
           >
             <Icon name="download" size={14} />

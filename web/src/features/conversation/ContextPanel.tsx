@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   sourceOriginalMediaURL,
   type Artifact,
@@ -102,6 +103,44 @@ export function ContextPanel({
     sources: shownSources.length,
     artifacts: artifacts.length,
   };
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const tabBtnRefs = useRef<Partial<Record<PanelTab, HTMLButtonElement | null>>>(
+    {},
+  );
+  const [thumb, setThumb] = useState<{
+    left: number;
+    width: number;
+    ready: boolean;
+  }>({ left: 0, width: 0, ready: false });
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const measure = () => {
+      const container = tabsRef.current;
+      const activeBtn = tabBtnRefs.current[activeTab];
+      if (!container || !activeBtn) return;
+      const cRect = container.getBoundingClientRect();
+      const bRect = activeBtn.getBoundingClientRect();
+      if (bRect.width <= 0) return;
+      setThumb({
+        left: bRect.left - cRect.left,
+        width: bRect.width,
+        ready: true,
+      });
+    };
+    measure();
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(measure)
+        : null;
+    if (tabsRef.current && ro) ro.observe(tabsRef.current);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [open, activeTab, tabs.length, counts.changes, counts.sources, counts.artifacts]);
+
   return (
     <aside
       className={cx(`context-panel ${open ? "open" : ""}`)}
@@ -111,13 +150,27 @@ export function ContextPanel({
     >
       <div className={cx("panel-head")}>
         <div
+          ref={tabsRef}
           className={cx("panel-tabs")}
           role="tablist"
           aria-label={t("协作资料", "Collaboration resources")}
         >
+          <span
+            aria-hidden="true"
+            className={cx("panel-tabs-thumb")}
+            style={{
+              width: thumb.width,
+              transform: `translate3d(${thumb.left}px, 0, 0)`,
+              opacity: thumb.ready ? 1 : 0,
+            }}
+          />
           {tabs.map(([key, name], index) => (
             <button
               key={key}
+              ref={(el) => {
+                tabBtnRefs.current[key] = el;
+              }}
+              type="button"
               role="tab"
               id={`tab-${key}`}
               aria-controls="context-panel"
@@ -141,17 +194,18 @@ export function ContextPanel({
             >
               {name}
               {counts[key] ? (
-                <span className={cx("count")}>{counts[key]}</span>
+                <span className={`${cx("count")} tabular`}>{counts[key]}</span>
               ) : null}
             </button>
           ))}
         </div>
         <button
+          type="button"
           className={cx("icon-button panel-close")}
           aria-label={t("关闭协作面板", "Close collaboration panel")}
           onClick={close}
         >
-          <Icon name="close" size={18} />
+          <Icon name="close" size={16} />
         </button>
       </div>
       <div

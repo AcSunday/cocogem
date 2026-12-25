@@ -846,6 +846,7 @@ export function RunSegment({
         onOpenSource={onSource}
         onOpenArtifact={onArtifact}
         final={final}
+        runActive={!terminal(displayRun.status)}
         activity={activity}
         retryLabel={failure?.step.agent_name}
         retryDisabled={busy}

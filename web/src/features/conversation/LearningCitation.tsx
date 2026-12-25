@@ -12,6 +12,8 @@ import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import styles from "../../styles/learning.module.css";
+import { Icon } from "../../components/ui/Icon";
+import { Collapse } from "../shell/MotionPrimitives";
 
 const cx = scoped(base, controls, styles);
 
@@ -54,6 +56,9 @@ export function LearningReceipts({
         const isSuperseded = receipt.action === "superseded" && !!receipt.superseded_id;
         return (
           <div key={key} className={cx("receiptRow")} role="status">
+            <span className={cx("receiptIcon")} aria-hidden="true">
+              <Icon name="sparkles" size={12} />
+            </span>
             <span className={cx("receiptText")}>
               {doneLabel
                 ? doneLabel
@@ -185,10 +190,16 @@ export function LearningCitation({
         aria-expanded={open}
         onClick={() => setOpen((curr) => !curr)}
       >
+        <Icon name="sparkles" size={11} />
         <span>{summary}</span>
-        <span aria-hidden="true">{open ? "▴" : "▾"}</span>
+        <span
+          className={cx("citationChevron", open && "citationChevronOpen")}
+          aria-hidden="true"
+        >
+          <Icon name="chevronDown" size={11} />
+        </span>
       </button>
-      {open && (
+      <Collapse open={open}>
         <div className={cx("citationList")}>
           {citations.map((item) => {
             const revoked = revokedIDs.has(item.entry_id);
@@ -231,7 +242,7 @@ export function LearningCitation({
             </small>
           )}
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }

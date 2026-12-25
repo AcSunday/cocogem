@@ -370,10 +370,11 @@ small,
   gap: 5px;
   padding: 2px 9px;
   border-radius: 999px;
-  background: var(--success-bg);
-  color: var(--success-text);
-  font-size: 12px;
-  font-weight: 500;
+  border: 1px solid color-mix(in srgb, var(--prism-jade) 26%, transparent);
+  background: color-mix(in srgb, var(--prism-jade) 12%, transparent);
+  color: light-dark(#0f766e, var(--prism-jade));
+  font-size: 11.5px;
+  font-weight: 600;
   white-space: nowrap;
 }
 .status::before {
@@ -388,8 +389,9 @@ small,
 .status.canceling,
 .status.processing,
 .status.pending {
-  background: var(--warn-bg);
-  color: var(--warn-text);
+  border-color: rgba(240, 182, 78, 0.3);
+  background: rgba(240, 182, 78, 0.14);
+  color: light-dark(#9a5b08, var(--prism-amber));
 }
 .status.running::before,
 .status.processing::before {
@@ -399,23 +401,26 @@ small,
 .status.interrupted,
 .status.uncertain,
 .status.blocked {
-  background: var(--danger-bg);
-  color: var(--danger);
+  border-color: rgba(240, 109, 125, 0.3);
+  background: rgba(240, 109, 125, 0.13);
+  color: light-dark(#b4233c, var(--prism-rose));
 }
 .status.canceled,
 .status.skipped {
-  background: var(--surface-3);
-  color: var(--text-2);
+  border-color: var(--hairline);
+  background: var(--bg-hover);
+  color: var(--ink-secondary);
 }
 .role-chip {
   display: inline-flex;
   align-items: center;
   height: 20px;
-  padding: 0 6px;
-  border-radius: 6px;
-  background: var(--sunk);
-  color: var(--ink-2);
-  font-size: 11.5px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--hairline);
+  background: var(--bg-hover);
+  color: var(--ink-secondary);
+  font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -477,25 +482,28 @@ small,
 }
 .markdown th,
 .markdown td {
-  border: 1px solid var(--border);
-  padding: 6px 9px;
+  border: 1px solid var(--hairline);
+  padding: 7px 10px;
   text-align: left;
   vertical-align: top;
 }
 .markdown th {
-  background: var(--surface-2);
-  font-weight: 500;
+  background: var(--bg-hover);
+  color: var(--ink-secondary);
+  font-weight: 600;
 }
 .markdown blockquote {
   margin: 0 0 10px;
-  padding: 6px 12px;
-  border-left: 3px solid var(--border-strong);
-  color: var(--text-2);
+  padding: 6px 14px;
+  border-left: 2px solid var(--prism-jade);
+  background: color-mix(in srgb, var(--prism-jade) 5%, transparent);
+  border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  color: var(--ink-secondary);
 }
 .markdown hr {
   margin: 16px 0;
   border: 0;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--hairline);
 }
 .markdown a {
   overflow-wrap: anywhere;
@@ -514,7 +522,7 @@ small,
   padding: 12px 14px;
   border: 1px solid var(--hairline);
   border-radius: var(--r-sm);
-  background: var(--bg-surface);
+  background: var(--bg-input);
   font:
     12px/1.7 var(--font-prism-mono);
   white-space: pre-wrap;
@@ -530,6 +538,7 @@ small,
 }
 .markdown pre code {
   padding: 0;
+  border: 0;
   background: none;
 }
 .mention-wrap {
@@ -540,9 +549,9 @@ small,
   color: var(--accent-text);
   font-weight: 600;
   cursor: help;
-  padding: 1px 4px;
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--bg-active);
 }
 .mention:hover {
   text-decoration: underline;
@@ -562,11 +571,13 @@ small,
   max-height: calc(100dvh - 16px);
   overflow: auto;
   padding: 10px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-elevated);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  color: var(--ink-primary);
+  box-shadow: var(--prism-shadow-lg), var(--prism-rim-lg);
   font-size: 12px;
   font-weight: 400;
   line-height: 1.5;

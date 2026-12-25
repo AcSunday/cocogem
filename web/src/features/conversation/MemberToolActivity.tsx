@@ -23,7 +23,7 @@ import {
   type ToolActivityStatus,
 } from "../../lib/toolActivity";
 import styles from "../../styles/member-tool-activity.module.css";
-import { Icon } from "../../components/ui/Icon";
+import { Icon, RunSpinner } from "../../components/ui/Icon";
 
 export function memberDisplayName(
   memberID: string,
@@ -279,6 +279,9 @@ function ThinkingStepItem({
     >
       <div className={styles.thinkingHead}>
         <span className={styles.thinkingDot} aria-hidden="true" />
+        <span className={styles.thinkingTag} aria-hidden="true">
+          {t("思考", "THOUGHT")}
+        </span>
         <span className={styles.thinkingLabel}>
           {step.running
             ? t("思考中…", "Thinking…")
@@ -390,9 +393,22 @@ export function ToolActivityBlock({
           aria-controls={open ? listID : undefined}
           onClick={toggle}
         >
-          <span className={styles.chevron} aria-hidden="true">
-            <Icon name="chevron" size={12} />
-          </span>
+          {running ? (
+            <RunSpinner
+              size={12}
+              tone={
+                group.activities.some(
+                  (a) => a.status === "awaiting_permission",
+                )
+                  ? "amber"
+                  : "jade"
+              }
+            />
+          ) : (
+            <span className={styles.chevron} aria-hidden="true">
+              <Icon name="chevron" size={12} />
+            </span>
+          )}
           <span className={styles.summary}>{group.summary}</span>
         </button>
         {duration > 0 && (

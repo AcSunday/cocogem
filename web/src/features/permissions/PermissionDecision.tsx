@@ -262,6 +262,7 @@ export function PermissionDecision({
   compact,
   leading,
   sheet,
+  headerExtra,
 }: {
   prompt: PermissionPrompt;
   request?: ToolPermissionRequest;
@@ -272,6 +273,7 @@ export function PermissionDecision({
   compact?: boolean;
   leading?: ReactNode;
   sheet?: boolean;
+  headerExtra?: ReactNode;
 }) {
   // The same request can be rendered twice at once (the member's inline activity
   // and the Composer queue). Busy/decided state is therefore shared per request
@@ -286,26 +288,56 @@ export function PermissionDecision({
   );
   const [error, setError] = useState("");
   const [slidePct, setSlidePct] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [holdPct, setHoldPct] = useState(0);
+  const [shaking, setShaking] = useState(false);
   const [burst, setBurst] = useState(false);
   const trackRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
+  const holdRafRef = useRef<number | null>(null);
+  const shakeTimerRef = useRef<number | null>(null);
   const mounted = useRef(true);
+
+  const stopHold = useCallback(() => {
+    if (holdRafRef.current !== null) {
+      cancelAnimationFrame(holdRafRef.current);
+      holdRafRef.current = null;
+    }
+    setHoldPct(0);
+  }, []);
+
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      if (holdRafRef.current !== null) {
+        cancelAnimationFrame(holdRafRef.current);
+        holdRafRef.current = null;
+      }
+      if (shakeTimerRef.current !== null) {
+        window.clearTimeout(shakeTimerRef.current);
+        shakeTimerRef.current = null;
+      }
     };
   }, []);
+
   const settled =
     decisionTextOf(persisted) ||
     (shared.decided ? decisionKindText(shared.decided) : "");
   const busy = shared.busy;
   const readonly = !!settled;
+  const settledApproved =
+    persisted === "allowed_once" ||
+    persisted === "allowed_conversation" ||
+    shared.decided === "allow_once" ||
+    shared.decided === "allow_conversation";
+
   const decide = async (
     kind: PermissionDecisionKind,
     grantScope?: PermissionGrantScope,
   ) => {
     if (readonly || busy) return;
+    stopHold();
     if (kind === "allow_once" || kind === "allow_conversation") {
       setBurst(true);
     }
@@ -322,6 +354,39 @@ export function PermissionDecision({
       if (mounted.current) setError(errorText(failure));
     }
   };
+
+  const startHold = () => {
+    if (readonly || busy) return;
+    stopHold();
+    const start = performance.now();
+    const duration = 680;
+    const step = (now: number) => {
+      const p = Math.min(1, (now - start) / duration);
+      setHoldPct(p * 100);
+      if (p >= 1) {
+        holdRafRef.current = null;
+        setHoldPct(0);
+        void decide("allow_once");
+      } else {
+        holdRafRef.current = requestAnimationFrame(step);
+      }
+    };
+    holdRafRef.current = requestAnimationFrame(step);
+  };
+
+  const triggerDeny = () => {
+    if (readonly || busy) return;
+    setShaking(true);
+    if (shakeTimerRef.current !== null) {
+      window.clearTimeout(shakeTimerRef.current);
+    }
+    shakeTimerRef.current = window.setTimeout(() => {
+      shakeTimerRef.current = null;
+      if (mounted.current) setShaking(false);
+    }, 380);
+    void decide("deny");
+  };
+
   const member = prompt.memberName || request?.member_name || "";
   const action = request?.action ?? "";
   // The live activity event and the persisted request are two views of the same
@@ -341,6 +406,9 @@ export function PermissionDecision({
       (!!operation && rawReason.includes(operation)));
   const reason = duplicatesOperation ? "" : rawReason;
   const verb = action ? (activityLabels[action] ?? action) : "";
+  const isCommand =
+    ["execute", "run_test", "native_execute"].includes(action) ||
+    ["run_command", "run_test", "Bash"].includes(prompt.toolName);
   const amount = action
     ? ["read", "native_read", "write", "native_write", "patch"].includes(action)
       ? t("1 个文件", "1 file")
@@ -352,7 +420,7 @@ export function PermissionDecision({
     : "";
   const scopeLabel = scope ? (
     <span className={styles.fref} title={operation || scope}>
-      <Icon name="file" size={12} />
+      {!isCommand && <Icon name="file" size={12} />}
       {scope}
     </span>
   ) : (
@@ -360,150 +428,223 @@ export function PermissionDecision({
       {prompt.target || t("服务器未提供范围", "No scope provided by server")}
     </span>
   );
-  return (
-    <div
-      className={compact ? styles.decisionCompact : styles.decision}
-      role="group"
-      aria-label={t(
-        `待决定授权：${prompt.label}`,
-        `Pending approval: ${prompt.label}`,
-      )}
-      data-permission-decision={prompt.requestID}
-    >
-      <div className={styles.headRow}>
-        {leading && <span className={styles.leading}>{leading}</span>}
-        <div className={styles.headText}>
-          <div className={styles.decisionHead}>
-            <strong>{member || prompt.label}</strong>
-            {verb && (
-              <>
-                <span className={styles.headJoin}>{t("想要", "wants to")}</span>
-                <span className={styles.verb}>{verb}</span>
-                <span className={styles.amount}>{amount}</span>
-                {prompt.label && prompt.label !== verb && (
-                  <span className={styles.srOnly}>{prompt.label}</span>
-                )}
-              </>
-            )}
-          </div>
-          {!sheet && (
-            <div className={styles.scopeRow}>
-              {scopeLabel}
-              {reason && <span className={styles.reason}>{reason}</span>}
+
+  if (readonly) {
+    return (
+      <div
+        className={`${styles.decisionSettled} ${settledApproved ? styles.decisionSettledApproved : styles.decisionSettledDenied}`}
+      >
+        <div
+          role="group"
+          aria-label={t(
+            `待决定授权：${prompt.label}`,
+            `Pending approval: ${prompt.label}`,
+          )}
+          data-permission-decision={prompt.requestID}
+          className={styles.settledInner}
+        >
+          <span className={styles.settledBadge} aria-hidden="true">
+            <Icon name={settledApproved ? "check" : "close"} size={14} />
+          </span>
+          <div className={styles.settledCopy}>
+            <p className={styles.decided} role="status">
+              {settled}
+            </p>
+            <div className={styles.settledScope}>
+              {operation && operation !== scope ? operation : scopeLabel}
             </div>
-          )}
-          {!sheet && operation && operation !== scope && (
-            <span className={styles.operation} title={operation}>
-              {operation}
-            </span>
-          )}
+          </div>
         </div>
       </div>
-      {sheet && (
-        <dl className={styles.details}>
-          {verb && (
-            <div>
-              <dt>{t("动作", "Action")}</dt>
-              <dd>{verb}</dd>
+    );
+  }
+
+  return (
+    <div
+      className={`${compact ? styles.decisionCompact : styles.decision} ${shaking || busy === "deny" ? styles.decisionShake : ""}`}
+    >
+      {headerExtra}
+      <div
+        role="group"
+        aria-label={t(
+          `待决定授权：${prompt.label}`,
+          `Pending approval: ${prompt.label}`,
+        )}
+        data-permission-decision={prompt.requestID}
+        className={styles.decisionBody}
+      >
+        <div className={styles.headRow}>
+          {leading && <span className={styles.leading}>{leading}</span>}
+          <div className={styles.headText}>
+            <div className={styles.decisionHead}>
+              <strong>{member || prompt.label}</strong>
+              {verb && (
+                <>
+                  <span className={styles.headJoin}>
+                    {t("想要", "wants to")}
+                  </span>
+                  <span className={styles.verb}>{verb}</span>
+                  <span className={styles.amount}>{amount}</span>
+                  {prompt.label && prompt.label !== verb && (
+                    <span className={styles.srOnly}>{prompt.label}</span>
+                  )}
+                </>
+              )}
             </div>
-          )}
-          <div>
-            <dt>{t("范围", "Scope")}</dt>
-            <dd>{scopeLabel}</dd>
+            {!sheet && reason && <p className={styles.reason}>{reason}</p>}
           </div>
-          {operation && operation !== scope && (
-            <div>
-              <dt>{t("操作", "Operation")}</dt>
-              <dd className={styles.sheetOperation}>{operation}</dd>
-            </div>
+          {!headerExtra && (
+            <span
+              className="cg-pulse-dot live"
+              style={{
+                background: "var(--prism-amber)",
+                color: "var(--prism-amber)",
+                marginTop: 5,
+              }}
+              aria-hidden="true"
+            />
           )}
-          {reason && (
-            <div>
-              <dt>{t("原因", "Reason")}</dt>
-              <dd>{reason}</dd>
-            </div>
-          )}
-        </dl>
-      )}
-      {request?.risk === "sensitive_path" && !readonly && (
-        <p className={styles.risk} role="alert">
-          {t(
-            "这是高敏凭据路径，只能「仅本次允许」。系统不会保存为会话持续授权。",
-            "This is a sensitive credential path and can only be allowed once. It will not be saved as a session-wide permission.",
-          )}
-        </p>
-      )}
-      {burst && <span className={styles.sealBurst} aria-hidden="true" />}
-      {!readonly && !compact && !sheet && (
-        <div
-          ref={trackRef}
-          className={styles.sealTrack}
-          onPointerMove={(e) => {
-            if (!draggingRef.current || !trackRef.current) return;
-            const rect = trackRef.current.getBoundingClientRect();
-            const usable = Math.max(1, rect.width - 42);
-            const pct = Math.max(
-              0,
-              Math.min(100, ((e.clientX - rect.left - 21) / usable) * 100),
-            );
-            setSlidePct(pct);
-            if (pct >= 94) {
-              draggingRef.current = false;
-              setSlidePct(100);
-              void decide("allow_once");
-            }
-          }}
-          onPointerUp={() => {
-            if (!draggingRef.current) return;
-            draggingRef.current = false;
-            if (slidePct < 94) setSlidePct(0);
-          }}
-          onPointerCancel={() => {
-            draggingRef.current = false;
-            setSlidePct(0);
-          }}
-        >
-          <div
-            className={styles.sealTrackFill}
-            style={{ width: `${Math.max(10, slidePct)}%` }}
-          />
-          <span
-            className={styles.sealTrackLabel}
-            style={{
-              color: slidePct > 45 ? "var(--prism-jade)" : undefined,
-            }}
-          >
-            {t("右滑落印放行本次操作 →", "Slide right to approve once →")}
-          </span>
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-hidden="true"
-            className={styles.sealThumb}
-            style={{
-              left: `calc(3px + ${slidePct / 100} * (100% - 40px))`,
-            }}
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture?.(e.pointerId);
-              draggingRef.current = true;
-            }}
-          >
-            <Icon name="lock" size={14} />
-          </button>
         </div>
-      )}
-      {readonly ? (
-        <p className={styles.decided} role="status">
-          {settled}
-        </p>
-      ) : (
+
+        {!sheet && (
+          <div className={styles.commandBox}>
+            <div className={styles.scopeRow}>
+              {isCommand && (
+                <span className={styles.cmdPrompt} aria-hidden="true">
+                  $
+                </span>
+              )}
+              {scopeLabel}
+            </div>
+            {operation && operation !== scope && (
+              <div className={styles.operation} title={operation}>
+                {operation}
+              </div>
+            )}
+          </div>
+        )}
+
+        {sheet && (
+          <dl className={styles.details}>
+            {verb && (
+              <div>
+                <dt>{t("动作", "Action")}</dt>
+                <dd>{verb}</dd>
+              </div>
+            )}
+            <div>
+              <dt>{t("范围", "Scope")}</dt>
+              <dd>{scopeLabel}</dd>
+            </div>
+            {operation && operation !== scope && (
+              <div>
+                <dt>{t("操作", "Operation")}</dt>
+                <dd className={styles.sheetOperation}>{operation}</dd>
+              </div>
+            )}
+            {reason && (
+              <div>
+                <dt>{t("原因", "Reason")}</dt>
+                <dd>{reason}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+        {request?.risk === "sensitive_path" && (
+          <p className={styles.risk} role="alert">
+            {t(
+              "这是高敏凭据路径，只能「仅本次允许」。系统不会保存为会话持续授权。",
+              "This is a sensitive credential path and can only be allowed once. It will not be saved as a session-wide permission.",
+            )}
+          </p>
+        )}
+        {burst && <span className={styles.sealBurst} aria-hidden="true" />}
+        {!compact && !sheet && (
+          <div
+            ref={trackRef}
+            className={styles.sealTrack}
+            data-dragging={isDragging || undefined}
+            onPointerMove={(e) => {
+              if (!draggingRef.current || !trackRef.current) return;
+              const rect = trackRef.current.getBoundingClientRect();
+              const usable = Math.max(1, rect.width - 42);
+              const pct = Math.max(
+                0,
+                Math.min(100, ((e.clientX - rect.left - 21) / usable) * 100),
+              );
+              setSlidePct(pct);
+              if (pct >= 94) {
+                draggingRef.current = false;
+                setIsDragging(false);
+                setSlidePct(100);
+                void decide("allow_once");
+              }
+            }}
+            onPointerUp={() => {
+              if (!draggingRef.current) return;
+              draggingRef.current = false;
+              setIsDragging(false);
+              if (slidePct < 94) setSlidePct(0);
+            }}
+            onPointerCancel={() => {
+              draggingRef.current = false;
+              setIsDragging(false);
+              setSlidePct(0);
+            }}
+          >
+            <div
+              className={styles.sealTrackFill}
+              style={{ width: `${Math.max(10, slidePct)}%` }}
+            />
+            <span
+              className={styles.sealTrackLabel}
+              style={{
+                color: slidePct > 45 ? "var(--prism-jade)" : undefined,
+              }}
+            >
+              {t("右滑落印放行本次操作 →", "Slide right to approve once →")}
+            </span>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-hidden="true"
+              className={styles.sealThumb}
+              style={{
+                left: `calc(3px + ${slidePct / 100} * (100% - 40px))`,
+              }}
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                draggingRef.current = true;
+                setIsDragging(true);
+              }}
+            >
+              <Icon name="lock" size={14} />
+            </button>
+          </div>
+        )}
         <div className={styles.actions}>
           <button
             type="button"
             className={styles.primary}
             disabled={!!busy}
-            onClick={() => void decide("allow_once")}
+            onPointerDown={(e) => {
+              if (e.button === 0) startHold();
+            }}
+            onPointerUp={stopHold}
+            onPointerLeave={stopHold}
+            onPointerCancel={stopHold}
+            onClick={() => {
+              stopHold();
+              void decide("allow_once");
+            }}
           >
+            {holdPct > 0 && (
+              <span
+                aria-hidden="true"
+                className={styles.holdFill}
+                style={{ width: `${holdPct}%` }}
+              />
+            )}
             {busy === "allow_once"
               ? t("正在允许…", "Allowing…")
               : t("仅本次允许", "Allow once")}
@@ -578,23 +719,23 @@ export function PermissionDecision({
             type="button"
             className={styles.danger}
             disabled={!!busy}
-            onClick={() => void decide("deny")}
+            onClick={triggerDeny}
           >
             {busy === "deny" ? t("正在拒绝…", "Denying…") : t("拒绝", "Deny")}
           </button>
         </div>
-      )}
-      <p className={styles.note}>
-        {t(
-          "「本会话持续允许」由同会话所有成员共享（限定在相同操作与路径范围内）；高敏凭据路径只能单次授权。",
-          "“Allow for this conversation” is shared across all members in this conversation for the same action and path scope; sensitive credential paths only allow one-time approval.",
-        )}
-      </p>
-      {error && (
-        <p className={styles.error} role="alert">
-          {error}
+        <p className={styles.note}>
+          {t(
+            "「本会话持续允许」由同会话所有成员共享（限定在相同操作与路径范围内）；高敏凭据路径只能单次授权。",
+            "“Allow for this conversation” is shared across all members in this conversation for the same action and path scope; sensitive credential paths only allow one-time approval.",
+          )}
         </p>
-      )}
+        {error && (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

@@ -504,6 +504,23 @@ function WorkspaceApp({
     if (phone) setNavOpen(false);
   }, [phone]);
   const [panelOpen, setPanelOpen] = useState(false);
+  useEffect(() => {
+    if (!panelOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (
+        target.closest(
+          "#collaboration-panel, #context-toggle, #changes-toggle, dialog, [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'], [role='tooltip']",
+        )
+      ) {
+        return;
+      }
+      setPanelOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [panelOpen]);
   // Live streaming waits until the current run's recent window is seeded.
   const [seededRunID, setSeededRunID] = useState("");
   const timeline = useRef<HTMLDivElement>(null);

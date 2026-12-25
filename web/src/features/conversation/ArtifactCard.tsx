@@ -16,10 +16,15 @@ export function ArtifactCard({
 }) {
   useLanguage();
   const created = formatDateTime(artifact.created_at);
-  const gemColor =
+  const gemColor: "diamond" | "emerald" | "ruby" | "topaz" =
     artifact.type === "report" || artifact.type === "research_report"
       ? "diamond"
-      : "emerald";
+      : artifact.type === "review" || artifact.type === "qa"
+        ? "ruby"
+        : artifact.type === "plan" || artifact.type === "spec"
+          ? "topaz"
+          : "emerald";
+  const accepted = artifact.feedback === "accepted";
   return (
     <button
       type="button"
@@ -39,8 +44,16 @@ export function ArtifactCard({
           {created && <span>· {created}</span>}
         </small>
       </span>
-      <span className={cx("artifact-card-arrow")} aria-hidden="true">
-        {t("审阅", "Review")} →
+      <span
+        className={cx(
+          "artifact-card-arrow",
+          accepted && "artifact-card-arrow-accepted",
+        )}
+        aria-hidden="true"
+      >
+        {accepted
+          ? t("已验收", "Accepted")
+          : `${t("审阅 / 验收", "Review")} →`}
       </span>
     </button>
   );

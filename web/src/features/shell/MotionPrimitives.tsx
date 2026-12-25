@@ -191,6 +191,8 @@ export function Collapse({
   return (
     <div
       className={`${shell.collapse} ${open ? shell.collapseOpen : ""} ${className}`}
+      aria-hidden={!open || undefined}
+      inert={!open || undefined}
     >
       <div>{children}</div>
     </div>

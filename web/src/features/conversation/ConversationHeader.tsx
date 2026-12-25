@@ -83,13 +83,13 @@ export function ConversationHeader({
       {!sidebarOpen && (
         <button
           type="button"
-          className={cx("icon-button")}
+          className={cx("icon-button sidebar-expand-btn")}
           aria-label={t("展开会话栏", "Expand sidebar")}
           aria-expanded={false}
           data-testid="conv-sidebar-expand-btn"
           onClick={onExpandSidebar}
         >
-          <Icon name="panel" size={16} />
+          <Icon name="sidebar" size={15} />
         </button>
       )}
       <div className={cx("breadcrumb")}>

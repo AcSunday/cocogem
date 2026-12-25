@@ -672,8 +672,8 @@ export function CandidateChangesPanel({
                       type="button"
                       className={
                         pending === "discard"
-                          ? cx("danger", "small")
-                          : cx("changes-apply-btn", "small")
+                          ? `${cx("danger", "small")} cg-pill-btn danger`
+                          : `${cx("changes-apply-btn", "small")} cg-pill-btn primary`
                       }
                       disabled={busy}
                       onClick={() => void decide(item, pending)}
@@ -698,7 +698,7 @@ export function CandidateChangesPanel({
                 <div className={cx("changes-actions")}>
                   <button
                     type="button"
-                    className={cx("changes-apply-btn", "small")}
+                    className={`${cx("changes-apply-btn", "small")} cg-pill-btn primary`}
                     disabled={locked || busy || nothingToApply}
                     title={
                       locked
@@ -725,7 +725,7 @@ export function CandidateChangesPanel({
                     {canExportBranch && (
                       <button
                         type="button"
-                        className={cx("ghost", "small")}
+                        className="cg-pill-btn"
                         disabled={locked || busy}
                         title={t(
                           "导出为本地 Git 分支，便于手动合并或解决冲突",
@@ -739,7 +739,7 @@ export function CandidateChangesPanel({
                     )}
                     <button
                       type="button"
-                      className={cx("ghost", "small", "changes-discard-btn")}
+                      className={`${cx("small", "changes-discard-btn")} cg-pill-btn danger`}
                       disabled={locked || busy}
                       title={
                         locked

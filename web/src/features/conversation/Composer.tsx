@@ -30,6 +30,14 @@ import { Icon } from "../../components/ui/Icon";
 
 const cx = scoped(base, controls, layout, conversation, panels);
 
+const MENTION_CLI_NAMES: Record<string, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  agy: "Antigravity",
+  pi: "Pi",
+  opencode: "OpenCode",
+};
+
 /** A selected original stays local until the user actually sends it. */
 export type ComposerAttachment = {
   id: string;
@@ -133,9 +141,9 @@ export function Composer({
   const { index } = menu;
   const mentionList = useRef<HTMLUListElement>(null);
   useAnchoredOverlay(options.length > 0, input, mentionList, {
-    minWidth: 220,
+    minWidth: 280,
     preferAbove: true,
-    limitHeight: 240,
+    limitHeight: 280,
   });
   useLayoutEffect(() => {
     const list = mentionList.current;
@@ -484,19 +492,51 @@ export function Composer({
             id="composer-options"
             aria-label={t("选择成员", "Select member")}
           >
-            {matches.map((agent, i) => (
-              <li
-                key={agent.id}
-                id={`composer-option-${agent.id}`}
-                role="option"
-                aria-selected={i === index}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => pickOption(i)}
-              >
-                <Avatar name={agent.display_name} avatar={agent.avatar} small />
-                <span>{memberLabel(agent)}</span>
-              </li>
-            ))}
+            {matches.map((agent, i) => {
+              const cliKey = agent.executor?.trim().toLowerCase() ?? "";
+              const cliName = MENTION_CLI_NAMES[cliKey] ?? agent.executor ?? "";
+              return (
+                <li
+                  key={agent.id}
+                  id={`composer-option-${agent.id}`}
+                  role="option"
+                  aria-selected={i === index}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => pickOption(i)}
+                >
+                  <span className={cx("mention-avatar")}>
+                    <Avatar
+                      name={agent.display_name || memberLabel(agent)}
+                      avatar={agent.avatar}
+                      executor={agent.executor}
+                      showBadge={false}
+                      size={28}
+                    />
+                  </span>
+                  <span className={cx("mention-meta")}>
+                    <span className={cx("mention-identity")}>
+                      <strong>{agent.display_name || memberLabel(agent)}</strong>
+                      <span className={cx("mention-handle")}>
+                        @{agent.handle}
+                      </span>
+                    </span>
+                    {agent.role_description ? (
+                      <span className={cx("mention-role")}>
+                        {agent.role_description}
+                      </span>
+                    ) : null}
+                  </span>
+                  {cliName ? (
+                    <span
+                      className={cx("mention-cli")}
+                      data-cli-kind={cliKey || undefined}
+                    >
+                      {cliName}
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>,
           document.body,
         )}
@@ -661,8 +701,8 @@ export function Composer({
       <div className={cx("composer-bottom")}>
         <div className={cx("composer-meta-chips")}>
           {executionMode && onExecutionModeChange && (
-            <span className={cx("mode-chip")}>
-              <Icon name="shield" size={14} />
+            <span className={cx("mode-chip")} data-mode={executionMode}>
+              <Icon name="shield" size={12} />
               <Select
                 aria-label={t("权限模式", "Permission mode")}
                 className={cx("mode-select")}
@@ -698,6 +738,7 @@ export function Composer({
               }
               onClick={() => onPlanOnlyChange(!planOnly)}
             >
+              <Icon name="lock" size={11} />
               {t("仅规划", "Plan only")}
             </button>
           )}

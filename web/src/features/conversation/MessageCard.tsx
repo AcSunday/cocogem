@@ -114,6 +114,7 @@ export function MessageCard({
   onOpenSource,
   onOpenArtifact,
   final = false,
+  runActive = false,
   activity,
   workspaceID = "",
   learningReceipts,
@@ -141,6 +142,8 @@ export function MessageCard({
   onOpenArtifact?: (artifact: Artifact) => void;
   /** Delivered results fill the member column so the run footer can align. */
   final?: boolean;
+  /** Whether the parent collaboration run is actively executing. */
+  runActive?: boolean;
   /** This member step's tool activity, shown above its reply. */
   activity?: ReactNode;
   workspaceID?: string;
@@ -267,6 +270,8 @@ export function MessageCard({
   const retryTarget =
     retryLabel || message.agent_name || t("成员", "member");
   const badge = audienceBadge(message, members);
+  const statusKind = messageStatusKind(message.status);
+  const spineActive = runActive || statusKind === "live";
   return (
     <article
       id={"message-" + message.id}
@@ -281,11 +286,19 @@ export function MessageCard({
       aria-label={user ? t("你的消息", "Your message") : undefined}
     >
       {!user && (
-        <Avatar
-          name={message.agent_name}
-          avatar={avatar}
-          executor={executor}
-        />
+        <div
+          className={cx("message-spine-col")}
+          data-spine-live={spineActive ? "true" : undefined}
+        >
+          <Avatar
+            name={message.agent_name}
+            avatar={avatar}
+            executor={executor}
+          />
+          <span className={cx("message-spine-line")} aria-hidden="true">
+            {spineActive && <span className={cx("message-spine-beam")} />}
+          </span>
+        </div>
       )}
       <div className={cx("message-content")}>
         <div className={cx("message-meta")}>

@@ -591,6 +591,20 @@ button.homeDigestCard:hover:not(:disabled) {
   background: var(--bg-hover);
 }
 
+.convWsChevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+  transform: rotate(0deg);
+  transition: transform 220ms var(--spring-snappy);
+}
+
+.convWsChevronCollapsed {
+  transform: rotate(-90deg);
+}
+
 .convWsCount {
   font-size: 11px;
   font-family: var(--font-prism-mono);
@@ -651,6 +665,50 @@ button.homeDigestCard:hover:not(:disabled) {
 .convThreadRowSelected {
   background: var(--bg-active);
   border-color: rgba(91, 143, 232, 0.34);
+}
+
+.convRowMore {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border-radius: 7px;
+  color: var(--ink-muted);
+  opacity: 0;
+  flex-shrink: 0;
+  transition:
+    opacity 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.convThreadRow:hover .convRowMore,
+.convThreadRow:focus-within .convRowMore,
+.convThreadRowSelected .convRowMore,
+.convRowMore[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.convRowMore:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.convMenuUnreadDot {
+  width: 7px;
+  height: 7px;
+  margin-inline: 3px;
+  border-radius: 50%;
+  background: var(--prism-jade);
+  box-shadow: 0 0 8px rgba(56, 201, 176, 0.55);
+  flex-shrink: 0;
+}
+
+@media (hover: none), (max-width: 859px) {
+  .convRowMore {
+    opacity: 1;
+  }
 }
 
 .convRunIndicator {

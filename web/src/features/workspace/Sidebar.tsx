@@ -17,6 +17,7 @@ import layout from "../../styles/layout.module.css";
 import panels from "../../styles/panels.module.css";
 import views from "../../styles/prism-views.module.css";
 import { Icon, RunSpinner } from "../../components/ui/Icon";
+import { Collapse } from "../shell/MotionPrimitives";
 
 const cx = scoped(base, layout, panels);
 
@@ -179,10 +180,12 @@ export function Sidebar({
                         }))
                       }
                     >
-                      <Icon
-                        name={isCollapsed ? "chevronRight" : "chevronDown"}
-                        size={13}
-                      />
+                      <span
+                        className={`${views.convWsChevron} ${isCollapsed ? views.convWsChevronCollapsed : ""}`}
+                        aria-hidden="true"
+                      >
+                        <Icon name="chevronDown" size={12} />
+                      </span>
                       <span
                         className="cg-ws-dot"
                         style={{
@@ -235,7 +238,7 @@ export function Sidebar({
                     </button>
                   </div>
 
-                  {!isCollapsed && (
+                  <Collapse open={!isCollapsed}>
                     <div className={views.convThreadList}>
                       {visibleThreads.map((thread) => {
                         const selected =
@@ -263,7 +266,7 @@ export function Sidebar({
                         return (
                           <div
                             key={thread.id}
-                            className={`${views.convThreadRow} ${!selected && isRunning ? views.convThreadRowRunning : ""} ${cx("thread-item", selected && "selected")} ${selected ? views.convThreadRowSelected : ""}`}
+                            className={`${views.convThreadRow} ${!selected && isRunning ? views.convThreadRowRunning : ""} ${selected ? views.convThreadRowSelected : ""}`}
                           >
                             <button
                               type="button"
@@ -360,7 +363,7 @@ export function Sidebar({
                           </button>
                         )}
                     </div>
-                  )}
+                  </Collapse>
                 </section>
               );
             })}
@@ -613,7 +616,8 @@ function WorkspaceActionsMenu({
                 onEdit();
               }}
             >
-              {t("编辑工作空间", "Edit workspace")}
+              <Icon name="edit" size={13} />
+              <span>{t("编辑工作空间", "Edit workspace")}</span>
             </button>
             <button
               type="button"
@@ -623,7 +627,8 @@ function WorkspaceActionsMenu({
                 onManageMembers();
               }}
             >
-              {t("管理成员", "Manage members")}
+              <Icon name="users" size={13} />
+              <span>{t("管理成员", "Manage members")}</span>
             </button>
             <button
               type="button"
@@ -634,7 +639,10 @@ function WorkspaceActionsMenu({
                 onNewThread();
               }}
             >
-              {t("在这个工作空间新增会话", "New conversation here")}
+              <Icon name="folderPlus" size={13} />
+              <span>
+                {t("在这个工作空间新增会话", "New conversation here")}
+              </span>
             </button>
           </div>,
           document.body,
@@ -707,7 +715,7 @@ function ThreadMenu({
       <button
         ref={trigger}
         type="button"
-        className={cx("icon-button small thread-more")}
+        className={`${cx("icon-button small thread-more")} ${views.convRowMore}`}
         aria-label={t(
           `更多会话操作：${thread.title}`,
           `More actions for conversation: ${thread.title}`,
@@ -766,23 +774,35 @@ function ThreadMenu({
               role="menuitem"
               onClick={() => choose(onToggleUnread)}
             >
-              {thread.unread
-                ? t("标为已读", "Mark as read")
-                : t("标为未读", "Mark as unread")}
+              {thread.unread ? (
+                <Icon name="check" size={13} />
+              ) : (
+                <span
+                  className={views.convMenuUnreadDot}
+                  aria-hidden="true"
+                />
+              )}
+              <span>
+                {thread.unread
+                  ? t("标为已读", "Mark as read")
+                  : t("标为未读", "Mark as unread")}
+              </span>
             </button>
             <button
               type="button"
               role="menuitem"
               onClick={() => choose(onEdit)}
             >
-              {t("编辑", "Edit")}
+              <Icon name="edit" size={13} />
+              <span>{t("编辑", "Edit")}</span>
             </button>
             <button
               type="button"
               role="menuitem"
               onClick={() => choose(onRename)}
             >
-              {t("重命名", "Rename")}
+              <Icon name="edit" size={13} />
+              <span>{t("重命名", "Rename")}</span>
             </button>
             <button
               type="button"
@@ -790,7 +810,8 @@ function ThreadMenu({
               className={cx("danger")}
               onClick={() => choose(onDelete)}
             >
-              {t("删除", "Delete")}
+              <Icon name="trash" size={13} />
+              <span>{t("删除", "Delete")}</span>
             </button>
           </div>,
           document.body,

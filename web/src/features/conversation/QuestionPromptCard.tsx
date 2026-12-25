@@ -114,12 +114,22 @@ export function QuestionPromptCard({
       aria-label={t("待确认事项", "Pending confirmations")}
     >
       <div className={cx("question-queue-head")}>
-        <span>
-          {t("需要你确认", "Decision needed")}
-          {openList.length > 1
-            ? t(`（1/${openList.length}）`, ` (1/${openList.length})`)
-            : ""}
-          {scopeText ? ` · ${scopeText}` : ""}
+        <span className={cx("question-queue-title")}>
+          <span
+            className="cg-pulse-dot live"
+            style={{
+              background: "var(--prism-sapphire)",
+              color: "var(--prism-sapphire)",
+            }}
+            aria-hidden="true"
+          />
+          <span>
+            {t("需要你确认", "Decision needed")}
+            {openList.length > 1
+              ? t(`（1/${openList.length}）`, ` (1/${openList.length})`)
+              : ""}
+            {scopeText ? ` · ${scopeText}` : ""}
+          </span>
         </span>
         <button
           type="button"
@@ -163,10 +173,10 @@ export function QuestionPromptCard({
                 key={option}
                 type="button"
                 disabled={busy}
-                className={cx(
+                className={`${cx(
                   "question-option",
                   answer === option && "question-option-selected",
-                )}
+                )} cg-pill-btn ${answer === option ? "sapphire" : ""}`}
                 aria-pressed={answer === option}
                 onClick={() =>
                   setAnswers((current) => ({
@@ -210,7 +220,7 @@ export function QuestionPromptCard({
           />
           <button
             type="button"
-            className={cx("question-submit")}
+            className={`${cx("question-submit")} cg-pill-btn primary`}
             disabled={busy || !answer.trim()}
             onClick={() => void submit(active, answer)}
           >
