@@ -4,7 +4,7 @@ import type {
   SettingsInput,
   System,
 } from "../../api/client";
-import type { Appearance } from "../../components/ui/AppearanceSelect";
+import type { Appearance } from "../../lib/appearance";
 import { Icon } from "../../components/ui/Icon";
 import { t, useLanguage } from "../../lib/i18n";
 import views from "../../styles/prism-views.module.css";
@@ -65,7 +65,10 @@ export function InsightsPage({
   deleteAgent?: (value: Agent) => Promise<void>;
   onTrashChanged?: () => Promise<void> | void;
   appearance?: Appearance;
-  onAppearance?: (value: Appearance) => void;
+  onAppearance?: (
+    value: Appearance,
+    origin?: { x: number; y: number },
+  ) => void;
   executionMode?: ExecutionMode;
   onExecutionModeChange?: (mode: ExecutionMode) => Promise<unknown>;
   permissionLoading?: boolean;
@@ -118,7 +121,7 @@ export function InsightsPage({
             {
               id: "learning",
               label: t("越用越好", "Learning"),
-              icon: <Icon name="sparkles" size={14} />,
+              icon: <Icon name="brain" size={14} />,
             },
             {
               id: "settings",

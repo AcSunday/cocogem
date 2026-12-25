@@ -82,7 +82,12 @@ export function WorkspaceMembersForm({
               <strong title={profile.display_name}>{profile.display_name}</strong>
               <small title={`@${profile.handle}`}>@{profile.handle}</small>
             </span>
-            <span className={cx("member-picker-status")}>
+            <span
+              className={cx(
+                "member-picker-status",
+                member ? "member-picker-status-joined" : "",
+              )}
+            >
               {member ? t("已加入", "Joined") : t("可加入", "Available")}
             </span>
           </button>
@@ -188,7 +193,7 @@ function MemberGrant({
         {membership && (
           <button
             type="button"
-            className={cx("danger action-left")}
+            className={`${cx("action-left")} cg-pill-btn danger`}
             disabled={busy}
             onClick={() =>
               submit(async () => {
@@ -203,7 +208,7 @@ function MemberGrant({
             {t("移出本工作空间", "Remove from project")}
           </button>
         )}
-        <button className={cx("primary")} disabled={busy}>
+        <button type="submit" className="cg-pill-btn primary" disabled={busy}>
           {busy
             ? t("保存中…", "Saving…")
             : membership

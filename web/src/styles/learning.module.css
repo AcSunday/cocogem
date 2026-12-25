@@ -40,26 +40,26 @@
   align-items: center;
   gap: 6px;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   font-size: 12px;
   font-weight: 500;
   line-height: 1.4;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-2);
+  border: 1px solid var(--hairline);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
   white-space: nowrap;
 }
 
 .statusPillLearning {
-  border-color: var(--accent);
-  color: var(--accent-text);
-  background: var(--accent-soft, var(--surface-2));
+  border-color: color-mix(in srgb, var(--prism-jade) 42%, var(--hairline));
+  color: light-dark(#0f766e, #38c9b0);
+  background: color-mix(in srgb, var(--prism-jade) 12%, var(--bg-surface));
 }
 
 .statusPillWarn {
-  border-color: var(--warn, #d97706);
-  color: var(--warn-text, #92400e);
-  background: var(--warn-bg, #fef3c7);
+  border-color: color-mix(in srgb, var(--prism-amber) 42%, var(--hairline));
+  color: light-dark(#9a5b08, #f0b64e);
+  background: color-mix(in srgb, var(--prism-amber) 14%, var(--bg-surface));
 }
 
 .toolbar {
@@ -131,14 +131,14 @@
   margin: 0;
   font-size: 15px;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--ink-primary);
 }
 
 .groupLabel {
   margin: 8px 0 2px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-2);
+  color: var(--ink-secondary);
 }
 
 .listCard {
@@ -199,14 +199,14 @@
 .rowTitle {
   font-size: 14px;
   font-weight: 550;
-  color: var(--ink);
+  color: var(--ink-primary);
   line-height: 1.45;
 }
 
 .rowBody {
   margin: 0;
   font-size: 13px;
-  color: var(--text-2);
+  color: var(--ink-secondary);
   line-height: 1.5;
 }
 
@@ -216,7 +216,7 @@
   align-items: center;
   gap: 6px 10px;
   font-size: 12px;
-  color: var(--muted, var(--text-2));
+  color: var(--ink-muted);
   line-height: 1.4;
 }
 
@@ -225,7 +225,7 @@
   border: 0;
   background: transparent;
   box-shadow: none;
-  color: var(--accent-text);
+  color: var(--prism-sapphire);
   font-size: 12px;
   font-weight: 500;
   text-decoration: underline;
@@ -277,15 +277,22 @@
   min-width: 0;
 }
 
+.scopeSelectWrap {
+  width: auto;
+  flex: 0 0 auto;
+}
+
 .scopeSelect {
+  width: auto;
   min-height: 28px;
   height: 28px;
-  padding: 2px 24px 2px 10px;
+  padding: 2px 10px;
   border: 1px solid var(--hairline);
   border-radius: var(--r-pill);
   background: var(--bg-input);
   color: var(--ink-primary);
   font-size: 11.5px;
+  gap: 5px;
   max-width: 100%;
 }
 
@@ -341,28 +348,30 @@
 
 .empty {
   padding: 24px 18px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
-  color: var(--text-2);
+  border: 1px dashed var(--hairline-strong);
+  border-radius: var(--r-md);
+  color: var(--ink-secondary);
   font-size: 13.5px;
   line-height: 1.6;
   text-align: center;
-  background: var(--surface);
+  background: var(--bg-surface);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 .diagnostics {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
   padding: 10px 14px;
   font-size: 12.5px;
-  color: var(--text-2);
+  color: var(--ink-secondary);
 }
 
 .diagnostics summary {
   cursor: pointer;
   font-weight: 500;
-  color: var(--text);
+  color: var(--ink-primary);
 }
 
 .diagnosticsList {
@@ -387,7 +396,7 @@
 .field label {
   font-size: 13px;
   font-weight: 550;
-  color: var(--ink);
+  color: var(--ink-primary);
 }
 
 .checkRow {
@@ -395,7 +404,7 @@
   align-items: center;
   gap: 8px;
   font-size: 13px;
-  color: var(--text);
+  color: var(--ink-primary);
 }
 
 .modalActions {
@@ -577,6 +586,19 @@
   line-height: 1.4;
 }
 
+.dailyCapRow {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(132px, 180px);
+  align-items: center;
+  gap: 12px;
+}
+
+@media (max-width: 560px) {
+  .dailyCapRow {
+    grid-template-columns: 1fr;
+  }
+}
+
 .advancedBlock {
   display: grid;
   gap: 12px;
@@ -591,7 +613,7 @@
   cursor: pointer;
   font-size: 13px;
   font-weight: 550;
-  color: var(--text);
+  color: var(--ink-primary);
 }
 
 .advancedBody {
@@ -605,22 +627,22 @@
   display: inline-flex;
   align-items: center;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   font-size: 11px;
-  font-weight: 500;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--accent-text);
+  font-weight: 600;
+  border: 1px solid rgba(91, 143, 232, 0.3);
+  background: rgba(91, 143, 232, 0.14);
+  color: var(--prism-sapphire);
   white-space: nowrap;
 }
 
 .diffPreview {
   margin: 6px 0 0;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  font-family: var(--font-mono, ui-monospace, monospace);
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  font-family: var(--font-prism-mono);
   font-size: 11.5px;
   line-height: 1.45;
   overflow-x: auto;
@@ -632,7 +654,7 @@
   width: 100%;
   min-height: 180px;
   box-sizing: border-box;
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--font-prism-mono);
   font-size: 12px;
   line-height: 1.5;
 }

@@ -231,7 +231,11 @@ export function TrashSettings({
                 }}
               />
             </label>
-            <button className={cx("primary")} disabled={savingDays}>
+            <button
+              type="submit"
+              className="cg-pill-btn primary"
+              disabled={savingDays}
+            >
               {savingDays
                 ? t("保存中…", "Saving…")
                 : t("保存保留周期", "Save retention period")}
@@ -294,7 +298,7 @@ export function TrashSettings({
               <div className={cx("trash-actions trash-bulk-actions")}>
                 <button
                   type="button"
-                  className={cx("small")}
+                  className="cg-pill-btn"
                   disabled={!selectedCount || !!busy || loading}
                   onClick={() => void restoreSelected()}
                 >
@@ -304,7 +308,7 @@ export function TrashSettings({
                 </button>
                 <button
                   type="button"
-                  className={cx("danger small")}
+                  className="cg-pill-btn danger"
                   disabled={!selectedCount || !!busy || loading}
                   onClick={() => {
                     setError("");
@@ -334,6 +338,7 @@ export function TrashSettings({
                 <div className={cx("form-actions")}>
                   <button
                     type="button"
+                    className="cg-pill-btn"
                     disabled={!!busy}
                     onClick={() => setConfirm(undefined)}
                   >
@@ -341,7 +346,7 @@ export function TrashSettings({
                   </button>
                   <button
                     type="button"
-                    className={cx("danger")}
+                    className="cg-pill-btn danger"
                     disabled={!!busy}
                     onClick={() => void purgeSelected()}
                   >

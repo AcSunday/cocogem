@@ -46,13 +46,20 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     if (await toggle.isVisible()) await toggle.click();
     await page.getByRole("tab", { name }).click();
   };
+  const appearanceLabels: Record<string, string> = {
+    dark: "深邃黑曜",
+    light: "清透石英",
+    system: "跟随系统",
+  };
   const setAppearance = async (value: string) => {
     const dialog = await openSettings(page);
     await dialog.getByRole("tab", { name: "外观", exact: true }).click();
-    await selectOption(
-      dialog.getByRole("combobox", { name: "外观模式", exact: true }),
-      value,
-    );
+    await dialog
+      .getByRole("button", {
+        name: appearanceLabels[value] ?? value,
+        exact: true,
+      })
+      .click();
     await closeSettings(page, "会话");
   };
   await page.goto("/");
@@ -445,11 +452,11 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     await appearanceSettings
       .getByRole("tab", { name: "外观", exact: true })
       .click();
-    const appearanceSelect = appearanceSettings.getByRole("combobox", {
-      name: "外观模式",
+    const languageSelect = appearanceSettings.getByRole("combobox", {
+      name: "界面语言",
       exact: true,
     });
-    await appearanceSelect.click();
+    await languageSelect.click();
     await expect(page.getByRole("listbox")).toBeVisible();
     await page.screenshot({
       path: test.info().outputPath(`select-${mode}.png`),
@@ -458,7 +465,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
       .withTags(["wcag2a", "wcag2aa"])
       .analyze();
     expect(menuAccessibility.violations).toEqual([]);
-    await appearanceSelect.press("Escape");
+    await languageSelect.press("Escape");
     const accessibility = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
       .analyze();
@@ -483,7 +490,9 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await persistedSettings
     .getByRole("tab", { name: "外观", exact: true })
     .click();
-  await expect(persistedSettings.getByLabel("外观模式")).toHaveText(/深色/);
+  await expect(
+    persistedSettings.getByRole("button", { name: "深邃黑曜", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   await closeSettings(page, "总览");
   await setAppearance("system");
   await page.emulateMedia({ colorScheme: "light" });

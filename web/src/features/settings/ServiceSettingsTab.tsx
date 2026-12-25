@@ -280,7 +280,11 @@ export function ServiceSettings({
             </p>
           )}
           <div className={cx("form-actions")}>
-            <button className={cx("primary")} disabled={verifying || !runnable}>
+            <button
+              type="submit"
+              className="cg-pill-btn primary"
+              disabled={verifying || !runnable}
+            >
               {verifying
                 ? t("正在验证…", "Verifying…")
                 : t("验证连接", "Verify connection")}
@@ -299,6 +303,7 @@ export function ServiceSettings({
           </p>
           <button
             type="button"
+            className="cg-pill-btn"
             onClick={() => {
               void lock().catch((error) => setError(errorText(error)));
             }}

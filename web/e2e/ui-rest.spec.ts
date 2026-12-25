@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { closeSettings, openSettings } from "./helpers";
 import setup from "./setup";
 
@@ -18,14 +18,6 @@ test.beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
 });
 test.afterAll(async () => cleanup?.());
-
-async function selectOption(page: Page, control: Locator, value: string) {
-  await control.click();
-  await page
-    .getByRole("listbox")
-    .locator(`[role="option"][data-value="${value}"]`)
-    .click();
-}
 
 /** Resolves a theme token the same way the browser would paint it. */
 async function themeColor(page: Page, token: string) {
@@ -247,7 +239,9 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await closeSettings(page, "总览");
   const appearanceSettings = await openSettings(page);
   await appearanceSettings.getByRole("tab", { name: "外观" }).click();
-  await selectOption(page, appearanceSettings.getByLabel("外观模式"), "dark");
+  await appearanceSettings
+    .getByRole("button", { name: "深邃黑曜", exact: true })
+    .click();
   await closeSettings(page, "会话");
 
   // Capture the final dark sidebar state too.

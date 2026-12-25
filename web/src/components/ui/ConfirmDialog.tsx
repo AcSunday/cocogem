@@ -37,12 +37,17 @@ export function ConfirmDialog({
         </p>
       )}
       <div className={cx("form-actions")}>
-        <button type="button" onClick={close} disabled={busy}>
+        <button
+          type="button"
+          className="cg-pill-btn"
+          onClick={close}
+          disabled={busy}
+        >
           {t("取消", "Cancel")}
         </button>
         <button
           type="button"
-          className={cx("danger")}
+          className="cg-pill-btn danger"
           disabled={busy}
           onClick={() => {
             setBusy(true);

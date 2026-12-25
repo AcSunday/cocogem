@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+} from "react";
 import type { System } from "../../api/client";
 import {
   createLearningEntry,
@@ -18,6 +24,8 @@ import controls from "../../styles/controls.module.css";
 import styles from "../../styles/learning.module.css";
 import views from "../../styles/prism-views.module.css";
 import { Icon } from "../../components/ui/Icon";
+import { Select } from "../../components/ui/Select";
+import { AnimatedNumber, SlidingTabs } from "../shell/MotionPrimitives";
 import { HabitFormModal, type HabitFormValue } from "./HabitFormModal";
 
 const cx = scoped(base, controls, styles);
@@ -258,7 +266,10 @@ export function LearningPage({
             {t("记忆总数", "Total memories")}
           </span>
           <span className={`${views.learningStatVal} tabular`}>
-            {memorySummary.total}
+            <AnimatedNumber
+              key={overview ? "loaded-total" : "loading-total"}
+              value={memorySummary.total}
+            />
           </span>
           <span className={views.learningStatSub}>
             {t(
@@ -272,7 +283,10 @@ export function LearningPage({
             {t("生效条目", "Active entries")}
           </span>
           <span className={`${views.learningStatVal} tabular`}>
-            {memorySummary.active}
+            <AnimatedNumber
+              key={overview ? "loaded-active" : "loading-active"}
+              value={memorySummary.active}
+            />
           </span>
           <span className={views.learningStatSub}>
             {t(
@@ -286,7 +300,10 @@ export function LearningPage({
             {t("采用次数", "Applied count")}
           </span>
           <span className={`${views.learningStatVal} tabular`}>
-            {memorySummary.applied}
+            <AnimatedNumber
+              key={overview ? "loaded-applied" : "loading-applied"}
+              value={memorySummary.applied}
+            />
           </span>
           <span className={views.learningStatSub}>
             {t(
@@ -309,30 +326,20 @@ export function LearningPage({
       </section>
 
       <div className={cx("toolbar")}>
-        <div className={cx("tabs")} role="tablist" aria-label={t("视图切换", "View switch")}>
-          <button
-            type="button"
-            role="tab"
-            className={cx("tab")}
-            aria-selected={tab === "habits"}
-            onClick={() => setTab("habits")}
-          >
-            {t("我的习惯", "My habits")}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            className={cx("tab")}
-            aria-selected={tab === "facts"}
-            onClick={() => setTab("facts")}
-          >
-            {t("记住的信息", "Remembered info")}
-          </button>
-        </div>
+        <SlidingTabs<"habits" | "facts">
+          compact
+          ariaLabel={t("视图切换", "View switch")}
+          value={tab}
+          onChange={setTab}
+          items={[
+            { id: "habits", label: t("我的习惯", "My habits") },
+            { id: "facts", label: t("记住的信息", "Remembered info") },
+          ]}
+        />
 
         <button
           type="button"
-          className={cx("primary")}
+          className="cg-pill-btn primary"
           onClick={() =>
             setModalState({
               kind: "create",
@@ -340,9 +347,12 @@ export function LearningPage({
             })
           }
         >
-          {tab === "facts"
-            ? t("手动记住一条", "Remember something")
-            : t("告诉它一个习惯", "Teach a habit")}
+          <Icon name="plus" size={14} />
+          <span>
+            {tab === "facts"
+              ? t("手动记住一条", "Remember something")
+              : t("告诉它一个习惯", "Teach a habit")}
+          </span>
         </button>
       </div>
 
@@ -363,12 +373,16 @@ export function LearningPage({
                 <h2>{t("最近学到的", "Recently learned")}</h2>
               </div>
               <div className={cx("listCard")}>
-                {recent.map((entry) => {
+                {recent.map((entry, idx) => {
                   const replaced = supersededByTarget.get(entry.id);
                   const dateLabel = formatShortDate(entry.created_at);
                   const isBusy = busyID === entry.id || (replaced ? busyID === replaced.id : false);
                   return (
-                    <div key={entry.id} className={cx("row")}>
+                    <div
+                      key={entry.id}
+                      className={`${cx("row")} cg-stagger`}
+                      style={{ "--i": Math.min(idx, 10) } as CSSProperties}
+                    >
                       <div className={cx("rowMain")}>
                         <div className={cx("rowTitleLine")}>
                           <span className={cx("rowTitle")}>
@@ -451,11 +465,15 @@ export function LearningPage({
                 <div key={group.key} className={cx("section")}>
                   <div className={cx("groupLabel")}>{group.label}</div>
                   <div className={cx("listCard")}>
-                    {group.items.map((entry) => {
+                    {group.items.map((entry, idx) => {
                       const isBusy = busyID === entry.id;
                       const currentScope = entry.scope === "project" ? "project" : "global";
                       return (
-                        <div key={entry.id} className={cx("row")}>
+                        <div
+                          key={entry.id}
+                          className={`${cx("row")} cg-stagger`}
+                          style={{ "--i": Math.min(idx, 10) } as CSSProperties}
+                        >
                           <div className={cx("rowMain")}>
                             <div className={cx("rowTitleLine")}>
                               <span className={cx("rowTitle")}>{entry.title}</span>
@@ -494,13 +512,14 @@ export function LearningPage({
                           </div>
                           <div className={cx("rowActions")}>
                             {entry.scope !== "skill" && workspaceID && (
-                              <select
+                              <Select
+                                containerClassName={cx("scopeSelectWrap")}
                                 className={cx("scopeSelect")}
                                 aria-label={t(`${entry.title} 生效范围`, `Scope for ${entry.title}`)}
                                 value={currentScope}
                                 disabled={isBusy}
-                                onChange={(e) => {
-                                  const nextScope = e.currentTarget.value as "global" | "project";
+                                onChange={(selected) => {
+                                  const nextScope = selected as "global" | "project";
                                   void runAction(entry.id, () =>
                                     updateLearningEntry(entry.id, {
                                       scope: nextScope,
@@ -511,7 +530,7 @@ export function LearningPage({
                               >
                                 <option value="global">{t("所有项目", "All projects")}</option>
                                 <option value="project">{t("仅本项目", "This project")}</option>
-                              </select>
+                              </Select>
                             )}
                             {entry.status === "pull_only" && (
                               <button
@@ -617,11 +636,15 @@ export function LearningPage({
             </div>
           ) : (
             <div className={cx("listCard")}>
-              {facts.map((entry) => {
+              {facts.map((entry, idx) => {
                 const isBusy = busyID === entry.id;
                 const dateLabel = formatShortDate(entry.created_at);
                 return (
-                  <div key={entry.id} className={cx("row")}>
+                  <div
+                    key={entry.id}
+                    className={`${cx("row")} cg-stagger`}
+                    style={{ "--i": Math.min(idx, 10) } as CSSProperties}
+                  >
                     <div className={cx("rowMain")}>
                       <div className={cx("rowTitleLine")}>
                         <span className={cx("rowTitle")}>{entry.title}</span>

@@ -1,7 +1,7 @@
 /* ContextLens floating glass slide-over drawer, cards, tool timeline, dialogs and full-width report reader. */
 .context-panel {
   position: fixed;
-  top: 10px;
+  top: 56px;
   right: 10px;
   bottom: 10px;
   z-index: 70;
@@ -418,7 +418,19 @@ dialog::backdrop {
 }
 .modal-heading h2 {
   margin: 0;
+  font-family: var(--font-prism-display);
   font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--ink-primary);
+}
+.modal-heading .icon-button {
+  border: 1px solid var(--hairline);
+  background: var(--bg-surface);
+}
+.modal-heading .icon-button:hover:not(:disabled) {
+  border-color: var(--hairline-strong);
+  background: var(--bg-elevated);
 }
 dialog form {
   display: grid;
@@ -451,10 +463,13 @@ dialog label.check-label {
 .directory-picker {
   display: grid;
   gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-2);
+  padding: 16px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
   min-width: 0;
 }
 .directory-navigation {
@@ -464,23 +479,50 @@ dialog label.check-label {
 }
 .directory-current {
   display: grid;
-  gap: 4px;
+  gap: 2px;
   margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
   overflow-wrap: anywhere;
+}
+.directory-current > span:first-child {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+.directory-current > span:last-child {
+  font-family: var(--font-prism-mono);
+  font-size: 12px;
+  color: var(--ink-primary);
 }
 .directory-list {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 4px;
+  display: grid;
+  gap: 2px;
   max-height: 240px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
 }
 .directory-list button {
   width: 100%;
-  min-height: 38px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  box-shadow: none;
   justify-content: flex-start;
   text-align: left;
+}
+.directory-list button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
 }
 .directory-list button > span {
   flex: 1;
@@ -489,7 +531,10 @@ dialog label.check-label {
 }
 .directory-list svg {
   flex-shrink: 0;
-  color: var(--text-3);
+  color: var(--ink-muted);
+}
+.directory-list button > svg:first-child {
+  color: var(--prism-jade);
 }
 dialog p,
 dialog dd,
@@ -499,10 +544,11 @@ dialog dt {
 }
 dialog dt {
   font-weight: 600;
+  color: var(--ink-primary);
 }
 dialog dd {
   margin: 2px 0 12px;
-  color: var(--text-2);
+  color: var(--ink-secondary);
   overflow-wrap: anywhere;
 }
 dialog dd ul {
@@ -523,9 +569,18 @@ dialog dd ul {
   min-width: 112px;
 }
 .danger-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   margin-top: 18px;
   padding-top: 14px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--hairline);
+}
+.danger-zone > p {
+  flex: 1 1 240px;
+  margin: 0;
 }
 .member-picker {
   display: grid;
@@ -539,7 +594,15 @@ dialog dd ul {
   min-width: 0;
   min-height: 64px;
   padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--prism-rim-md);
   text-align: left;
+}
+.member-picker > button:hover:not(:disabled) {
+  border-color: var(--hairline-strong);
+  background: var(--bg-elevated);
 }
 .member-picker-identity {
   display: grid;
@@ -556,32 +619,59 @@ dialog dd ul {
 .member-picker-identity > strong {
   font-size: 13px;
   font-weight: 600;
+  color: var(--ink-primary);
 }
 .member-picker-identity > small {
-  color: var(--text-2);
+  color: var(--ink-muted);
   font-size: 11px;
-  font-family: var(--font-mono);
+  font-family: var(--font-prism-mono);
 }
 .member-picker-status {
   flex-shrink: 0;
-  color: var(--text-2);
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--hairline);
+  background: var(--bg-hover);
+  color: var(--ink-secondary);
   font-size: 11px;
+  font-weight: 600;
+}
+.member-picker-status-joined {
+  border-color: rgba(56, 201, 176, 0.3);
+  background: rgba(56, 201, 176, 0.14);
+  color: light-dark(#0f766e, #38c9b0);
 }
 .member-picker button[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  border-color: color-mix(in srgb, var(--prism-jade) 58%, var(--hairline-strong));
+  background: color-mix(in srgb, var(--prism-jade) 10%, var(--bg-surface));
+  color: var(--ink-primary);
+  box-shadow:
+    var(--prism-rim-md),
+    0 0 0 1px color-mix(in srgb, var(--prism-jade) 22%, transparent);
 }
 .snapshot-member {
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--prism-rim-md);
 }
 .snapshot-member h3 {
-  margin-bottom: 4px;
-  font-size: 14px;
+  margin-bottom: 6px;
+  font-size: 13.5px;
+  color: var(--ink-primary);
 }
 .snapshot-member p {
   margin: 0;
+}
+.snapshot-member code {
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--hairline);
+  background: var(--bg-hover);
+  font-family: var(--font-prism-mono);
+  font-size: 11px;
 }
 .reader-meta {
   display: flex;

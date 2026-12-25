@@ -72,7 +72,7 @@ import {
   type InsightsTab,
 } from "../features/insights/InsightsPage";
 import type { SettingsTab } from "../features/settings/SettingsPage";
-import type { Appearance } from "../components/ui/AppearanceSelect";
+import type { Appearance } from "../lib/appearance";
 import { BrandLogo } from "../components/ui/BrandLogo";
 import {
   Composer,
@@ -2231,7 +2231,7 @@ function WorkspaceApp({
                         }}
                         onTrashChanged={() => loadAllThreads(workspaces)}
                         appearance={appearance}
-                        onAppearance={(value) => changeAppearance(value)}
+                        onAppearance={changeAppearance}
                         executionMode={mode}
                         onExecutionModeChange={changeExecutionMode}
                         permissionLoading={globalSettings.loading}

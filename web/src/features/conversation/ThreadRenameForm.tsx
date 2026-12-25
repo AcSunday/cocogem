@@ -53,10 +53,19 @@ export function ThreadRenameForm({
           </p>
         )}
         <div className={cx("form-actions")}>
-          <button type="button" disabled={saving} onClick={close}>
+          <button
+            type="button"
+            className="cg-pill-btn"
+            disabled={saving}
+            onClick={close}
+          >
             {t("取消", "Cancel")}
           </button>
-          <button className={cx("primary")} disabled={saving}>
+          <button
+            type="submit"
+            className="cg-pill-btn primary"
+            disabled={saving}
+          >
             {saving
               ? t("正在保存…", "Saving…")
               : t("保存名称", "Save title")}

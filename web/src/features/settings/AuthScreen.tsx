@@ -207,7 +207,7 @@ export function AuthScreen({
                 {message || error}
               </p>
             )}
-            <button className={cx("primary")} disabled={busy}>
+            <button type="submit" className="cg-pill-btn primary" disabled={busy}>
               {busy
                 ? t("正在解锁…", "Unlocking…")
                 : setup
@@ -221,7 +221,11 @@ export function AuthScreen({
             <p role="alert" className={cx("error")}>
               {message || error}
             </p>
-            <button type="button" onClick={() => location.reload()}>
+            <button
+              type="button"
+              className="cg-pill-btn"
+              onClick={() => location.reload()}
+            >
               {t("重新连接", "Reconnect")}
             </button>
           </>

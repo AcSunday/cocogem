@@ -140,7 +140,9 @@ test("member profiles: name-colored initials, image avatars and stable identity"
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await expect(page.getByTestId("run-status")).toHaveText("已完成");
   await expect(
-    page.locator('article[class*="member-message"] > span').first(),
+    page
+      .locator('article[class*="member-message"] span[aria-hidden="true"]')
+      .first(),
   ).toHaveCSS("background-color", defaultColor);
   await page.getByText("@ragdoll", { exact: true }).first().focus();
   await expect(page.getByRole("tooltip").locator("span").first()).toHaveCSS(
@@ -181,15 +183,22 @@ test("member profiles: name-colored initials, image avatars and stable identity"
 
   const model = dialog.getByLabel("模型（留空使用 CLI 默认）");
   const context = dialog.getByLabel("上下文预算（tokens）");
-  const thinking = dialog.getByLabel("思考等级（留空保持 CLI 默认）");
+  const cliGroup = dialog.getByRole("group", { name: "执行 CLI" });
+  const thinkingGroup = dialog.getByRole("group", {
+    name: "思考等级（留空保持 CLI 默认）",
+  });
   const verifiedText = dialog.getByText(
     "已验证当前执行 CLI、模型、上下文预算（tokens）和思考等级。",
   );
   // Empty controls keep the CLI defaults: the request must omit both overrides.
-  await expect(dialog.getByLabel("执行 CLI")).toHaveAttribute("value", "claude");
+  await expect(
+    cliGroup.getByRole("button", { name: "claude", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(model).toHaveValue("");
   await expect(context).toHaveValue("");
-  await expect(thinking).toHaveAttribute("value", "");
+  await expect(
+    thinkingGroup.getByRole("button", { name: "默认", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   const verify = async () => {
     const [request, response] = await Promise.all([
       page.waitForRequest(
@@ -214,10 +223,8 @@ test("member profiles: name-colored initials, image avatars and stable identity"
   // The fixture only advertises the default model; the optional options still
   // travel with it before an explicit model identifier is chosen.
   await context.fill("90000");
-  await thinking.click();
-  await page
-    .getByRole("listbox")
-    .locator('[role="option"][data-value="high"]')
+  await thinkingGroup
+    .getByRole("button", { name: "high", exact: true })
     .click();
   expect(await verify()).toEqual({
     executor: "claude",
@@ -323,7 +330,9 @@ test("member profiles: name-colored initials, image avatars and stable identity"
   await expect(
     dialog.getByLabel("上下文预算（tokens）"),
   ).toHaveValue("90000");
-  await expect(thinking).toHaveAttribute("value", "high");
+  await expect(
+    thinkingGroup.getByRole("button", { name: "high", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   const reopenedAvatar = dialog.locator('span[aria-hidden="true"] img').first();
   await expect(reopenedAvatar).toBeVisible();
   await expect
@@ -581,11 +590,17 @@ test("default avatar colors remain readable in every appearance without storage"
         : ((value + 0.055) / 1.055) ** 2.4;
       return sum + linear * [0.2126, 0.7152, 0.0722][index];
     }, 0);
-  for (const appearance of ["light", "dark", "system"]) {
+  const appearancePills = {
+    light: "清透石英",
+    dark: "深邃黑曜",
+    system: "跟随系统",
+  } as const;
+  for (const appearance of ["light", "dark", "system"] as const) {
     const dialog = await openSettings(page);
     await dialog.getByRole("tab", { name: "外观", exact: true }).click();
-    await dialog.getByLabel("外观模式", { exact: true }).click();
-    await page.locator(`[role="option"][data-value="${appearance}"]`).click();
+    await dialog
+      .getByRole("button", { name: appearancePills[appearance], exact: true })
+      .click();
     await dialog.getByRole("tab", { name: "成员", exact: true }).click();
     const backgrounds = new Set<string>();
     for (const index of names.keys()) {

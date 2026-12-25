@@ -59,9 +59,9 @@ input[type="checkbox"] {
   height: 16px;
   padding: 0;
   margin: 2px 0 0;
-  border: 1.5px solid var(--border-strong);
+  border: 1.5px solid var(--hairline-strong);
   border-radius: 5px;
-  background: var(--surface);
+  background: var(--bg-input);
   flex-shrink: 0;
   cursor: pointer;
   transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
@@ -71,18 +71,19 @@ input[type="checkbox"]::before {
   width: 9px;
   height: 5px;
   margin-top: -2px;
-  border-left: 2px solid #ffffff;
-  border-bottom: 2px solid #ffffff;
+  border-left: 2px solid light-dark(#ffffff, #041310);
+  border-bottom: 2px solid light-dark(#ffffff, #041310);
   transform: rotate(-45deg) scale(0);
   opacity: 0;
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.12s ease;
 }
 input[type="checkbox"]:hover:not(:disabled) {
-  border-color: var(--accent);
+  border-color: var(--prism-jade);
 }
 input[type="checkbox"]:checked {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: transparent;
+  background: light-dark(#0f766e, #38c9b0);
+  box-shadow: 0 0 10px rgba(56, 201, 176, 0.32);
 }
 input[type="checkbox"]:checked::before {
   transform: rotate(-45deg) scale(1);
@@ -351,13 +352,16 @@ fieldset {
   margin: 0;
   min-inline-size: 0;
   padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--prism-rim-md);
 }
 legend {
-  padding: 0 4px;
-  font-size: 13px;
-  color: var(--text-2);
+  padding: 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
 }
 small,
 .muted {
@@ -572,7 +576,7 @@ small,
   overflow: auto;
   padding: 10px 12px;
   border: 1px solid var(--hairline-strong);
-  border-radius: var(--r-md);
+  border-radius: var(--r-sm);
   background: var(--bg-elevated);
   backdrop-filter: blur(24px) saturate(180%);
   -webkit-backdrop-filter: blur(24px) saturate(180%);

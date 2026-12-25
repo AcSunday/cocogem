@@ -453,7 +453,14 @@
 
 .grants {
   display: grid;
-  gap: 8px;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
   font-size: 13px;
 }
 
@@ -462,6 +469,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  color: var(--ink-primary);
+  font-weight: 500;
 }
 
 .link {
@@ -469,8 +478,9 @@
   border: none;
   background: transparent;
   box-shadow: none;
-  color: var(--accent-text);
+  color: var(--prism-sapphire);
   font-size: 12.5px;
+  font-weight: 500;
   cursor: pointer;
   padding: 0;
 }
@@ -487,8 +497,8 @@
   padding: 0;
   list-style: none;
   border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
-  background: var(--bg-surface);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
   overflow: hidden;
 }
 
@@ -498,6 +508,11 @@
   justify-content: space-between;
   gap: 10px;
   padding: 10px 12px;
+  transition: background-color 140ms ease;
+}
+
+.grantRow:hover {
+  background: var(--bg-hover);
 }
 
 .grantRow + .grantRow {

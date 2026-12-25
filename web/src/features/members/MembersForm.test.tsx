@@ -1,4 +1,3 @@
-import { chooseOption } from "../../test/select";
 import {
   cleanup,
   render,
@@ -143,7 +142,11 @@ it("keeps the created identity and configures a CLI without granting tools", asy
   ).not.toBeInTheDocument();
   expect(screen.queryByLabelText("read_file")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("run_command")).not.toBeInTheDocument();
-  await chooseOption(user, screen.getByLabelText("执行 CLI"), "codex");
+  const cliGroup = screen.getByRole("group", { name: "执行 CLI" });
+  await user.click(within(cliGroup).getByRole("button", { name: "codex" }));
+  expect(
+    within(cliGroup).getByRole("button", { name: "codex" }),
+  ).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("status")).toHaveTextContent(
     "说明：只读工具范围由 Cocogem 管理",
   );
@@ -168,7 +171,7 @@ it("keeps the created identity and configures a CLI without granting tools", asy
       model: "chosen-model",
     }),
   );
-  await chooseOption(user, screen.getByLabelText("执行 CLI"), "pi");
+  await user.click(within(cliGroup).getByRole("button", { name: "pi" }));
   expect(screen.getByRole("status")).toHaveTextContent("缺少安全工具模式");
 });
 
@@ -194,11 +197,17 @@ it("requires an explicit CLI choice when editing an old API member", async () =>
   );
   const user = userEvent.setup();
   await open(user, /旧成员/);
-  expect(screen.getByLabelText("执行 CLI")).toHaveValue("");
+  const cliGroup = screen.getByRole("group", { name: "执行 CLI" });
+  for (const pill of within(cliGroup).getAllByRole("button")) {
+    expect(pill).toHaveAttribute("aria-pressed", "false");
+  }
   expect(screen.getByLabelText("模型（留空使用 CLI 默认）")).toHaveValue("");
   await user.click(screen.getByRole("button", { name: "保存成员" }));
   expect(save).not.toHaveBeenCalled();
-  await chooseOption(user, screen.getByLabelText("执行 CLI"), "claude");
+  await user.click(within(cliGroup).getByRole("button", { name: "claude" }));
+  expect(
+    within(cliGroup).getByRole("button", { name: "claude" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("button", { name: "保存成员" }));
   expect(save).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -533,11 +542,15 @@ it("verifies the exact current executor, model and optional options", async () =
     "chosen-model",
   );
   await user.type(screen.getByLabelText("上下文预算（tokens）"), "5000");
-  await chooseOption(
-    user,
-    screen.getByLabelText("思考等级（留空保持 CLI 默认）"),
-    "high",
+  const thinkingGroup = screen.getByRole("group", {
+    name: "思考等级（留空保持 CLI 默认）",
+  });
+  await user.click(
+    within(thinkingGroup).getByRole("button", { name: "high" }),
   );
+  expect(
+    within(thinkingGroup).getByRole("button", { name: "high" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("button", { name: "验证模型连接" }));
   expect(screen.getByRole("button", { name: "验证中…" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "验证中…" }));
@@ -584,9 +597,12 @@ it("sends no execution overrides when the model, budget and thinking are empty",
   const user = userEvent.setup();
   await open(user, /布偶猫/);
   expect(screen.getByLabelText("上下文预算（tokens）")).toHaveValue(null);
-  expect(screen.getByLabelText("思考等级（留空保持 CLI 默认）")).toHaveValue(
-    "",
-  );
+  const thinkingGroup = screen.getByRole("group", {
+    name: "思考等级（留空保持 CLI 默认）",
+  });
+  expect(
+    within(thinkingGroup).getByRole("button", { name: "默认" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("button", { name: "验证模型连接" }));
   expect(
     await screen.findByText(
@@ -684,11 +700,21 @@ it("preserves OpenCode member identity and its native model variant", async () =
   );
   const user = userEvent.setup();
   await open(user, /布偶猫/);
-  expect(screen.getByLabelText("执行 CLI")).toHaveValue("opencode");
+  const cliGroup = screen.getByRole("group", { name: "执行 CLI" });
+  expect(
+    within(cliGroup).getByRole("button", { name: "opencode" }),
+  ).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByLabelText("模型（留空使用 CLI 默认）")).toHaveValue(
     "fixture/model#high",
   );
-  expect(screen.getByLabelText("思考等级（留空保持 CLI 默认）")).toBeDisabled();
+  const thinkingGroup = screen.getByRole("group", {
+    name: "思考等级（留空保持 CLI 默认）",
+  });
+  await waitFor(() =>
+    expect(
+      within(thinkingGroup).getByRole("button", { name: "默认" }),
+    ).toBeDisabled(),
+  );
   await user.click(screen.getByRole("button", { name: "保存成员" }));
   expect(save).toHaveBeenLastCalledWith(
     expect.objectContaining({
@@ -722,9 +748,15 @@ it("loads model thinking variants and verifies the selected OpenCode effort", as
   );
   const user = userEvent.setup();
   await open(user, /布偶猫/);
-  const thinking = screen.getByLabelText("思考等级（留空保持 CLI 默认）");
-  await waitFor(() => expect(thinking).toBeEnabled());
-  await chooseOption(user, thinking, "custom-effort");
+  const thinkingGroup = screen.getByRole("group", {
+    name: "思考等级（留空保持 CLI 默认）",
+  });
+  const customBtn = await within(thinkingGroup).findByRole("button", {
+    name: "custom-effort",
+  });
+  await waitFor(() => expect(customBtn).toBeEnabled());
+  await user.click(customBtn);
+  expect(customBtn).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("button", { name: "验证模型连接" }));
   await screen.findByText(
     "已验证当前执行 CLI、模型、上下文预算（tokens）和思考等级。",
@@ -774,16 +806,25 @@ it("clears a thinking override when switching to an OpenCode model without varia
   );
   const user = userEvent.setup();
   await open(user, /布偶猫/);
-  const thinking = screen.getByLabelText("思考等级（留空保持 CLI 默认）");
-  await waitFor(() => expect(thinking).toBeEnabled());
+  const thinkingGroup = screen.getByRole("group", {
+    name: "思考等级（留空保持 CLI 默认）",
+  });
+  await waitFor(() =>
+    expect(
+      within(thinkingGroup).getByRole("button", { name: "high" }),
+    ).toBeEnabled(),
+  );
   await user.clear(screen.getByLabelText("模型（留空使用 CLI 默认）"));
   await user.type(
     screen.getByLabelText("模型（留空使用 CLI 默认）"),
     "other/model",
   );
   await screen.findByText("当前模型未声明可选思考变体，沿用本机配置。");
-  expect(thinking).toBeDisabled();
-  expect(thinking).toHaveValue("");
+  const defaultThinking = within(thinkingGroup).getByRole("button", {
+    name: "默认",
+  });
+  expect(defaultThinking).toBeDisabled();
+  expect(defaultThinking).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("button", { name: "保存成员" }));
   expect(save).toHaveBeenLastCalledWith(
     expect.objectContaining({
@@ -867,9 +908,12 @@ it("reports OpenCode capability errors without discarding the saved thinking ove
   const user = userEvent.setup();
   await open(user, /布偶猫/);
   await screen.findByText(/无法读取思考级别：model catalog unavailable/);
-  expect(screen.getByLabelText("思考等级（留空保持 CLI 默认）")).toHaveValue(
-    "high",
-  );
+  const thinkingGroup = screen.getByRole("group", {
+    name: "思考等级（留空保持 CLI 默认）",
+  });
+  expect(
+    within(thinkingGroup).getByRole("button", { name: "high" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("button", { name: "保存成员" }));
   expect(save).not.toHaveBeenCalled();
   expect(screen.getByRole("alert")).toHaveTextContent(

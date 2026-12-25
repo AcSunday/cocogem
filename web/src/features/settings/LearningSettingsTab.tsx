@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import type { Agent } from "../../api/client";
 import {
   getLearningSettings,
@@ -7,6 +7,7 @@ import {
   updateLearningSettings,
   type LearningSettings,
 } from "../../api/learning";
+import { Select } from "../../components/ui/Select";
 import { ToggleSwitch } from "../../components/ui/ToggleSwitch";
 import { t, useLanguage } from "../../lib/i18n";
 import { errorText } from "../../lib/presentation";
@@ -238,19 +239,68 @@ export function LearningSettingsTab({
               <label htmlFor="learning-daily-limit">
                 {t("每日上限（Tokens）", "Daily cap (Tokens)")}
               </label>
-              <input
-                id="learning-daily-limit"
-                type="number"
-                min={1}
-                max={1_000_000_000}
-                step={1}
-                value={dailyLimit}
-                onChange={(e) => {
-                  setDailyLimit(e.currentTarget.value);
-                  setError("");
-                  setStatusMsg("");
-                }}
-              />
+              {(() => {
+                const sliderMin = 50_000;
+                const safeVal =
+                  Number.isFinite(parsedPreview) && parsedPreview > 0
+                    ? parsedPreview
+                    : DEFAULT_CUSTOM_LIMIT;
+                const sliderMax = Math.min(
+                  1_000_000_000,
+                  Math.max(10_000_000, safeVal),
+                );
+                const clampedVal = Math.min(
+                  sliderMax,
+                  Math.max(sliderMin, safeVal),
+                );
+                const sliderPct = Math.min(
+                  100,
+                  Math.max(
+                    0,
+                    ((clampedVal - sliderMin) / (sliderMax - sliderMin)) * 100,
+                  ),
+                );
+                return (
+                  <div className={cx("dailyCapRow")}>
+                    <input
+                      type="range"
+                      className="cg-range"
+                      aria-label={t(
+                        "调整每日 Token 上限滑块",
+                        "Adjust daily token cap slider",
+                      )}
+                      min={sliderMin}
+                      max={sliderMax}
+                      step={50_000}
+                      value={clampedVal}
+                      style={
+                        {
+                          "--pct": `${sliderPct}%`,
+                          "--range-accent": "var(--prism-jade)",
+                        } as CSSProperties
+                      }
+                      onChange={(e) => {
+                        setDailyLimit(e.currentTarget.value);
+                        setError("");
+                        setStatusMsg("");
+                      }}
+                    />
+                    <input
+                      id="learning-daily-limit"
+                      type="number"
+                      min={1}
+                      max={1_000_000_000}
+                      step={1}
+                      value={dailyLimit}
+                      onChange={(e) => {
+                        setDailyLimit(e.currentTarget.value);
+                        setError("");
+                        setStatusMsg("");
+                      }}
+                    />
+                  </div>
+                );
+              })()}
               <p className={cx("muted")}>
                 {parsedPreview > 0
                   ? t(
@@ -270,11 +320,12 @@ export function LearningSettingsTab({
           <label htmlFor="learner-agent-select">
             {t("负责学习的成员", "Member for background learning")}
           </label>
-          <select
+          <Select
             id="learner-agent-select"
+            aria-label={t("负责学习的成员", "Member for background learning")}
             value={learnerAgentID}
-            onChange={(e) => {
-              setLearnerAgentID(e.currentTarget.value);
+            onChange={(selected) => {
+              setLearnerAgentID(selected);
               setStatusMsg("");
             }}
           >
@@ -286,7 +337,7 @@ export function LearningSettingsTab({
                 {agent.display_name} (@{agent.handle})
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <details className={cx("advancedBlock")}>
@@ -383,6 +434,7 @@ export function LearningSettingsTab({
             <div className={cx("rowActions")}>
               <button
                 type="button"
+                className="cg-pill-btn"
                 disabled={testing || !embEndpoint.trim() || !embModel.trim()}
                 onClick={runEmbeddingTest}
               >
@@ -390,7 +442,7 @@ export function LearningSettingsTab({
               </button>
               <button
                 type="button"
-                className={cx("ghost")}
+                className="cg-pill-btn"
                 disabled={rebuilding}
                 onClick={() => {
                   setRebuilding(true);
@@ -420,7 +472,11 @@ export function LearningSettingsTab({
         {statusMsg && <p role="status">{statusMsg}</p>}
 
         <div className={cx("form-actions")}>
-          <button type="submit" className={cx("primary")} disabled={saving}>
+          <button
+            type="submit"
+            className="cg-pill-btn primary"
+            disabled={saving}
+          >
             {saving ? t("保存中…", "Saving…") : t("保存", "Save")}
           </button>
         </div>

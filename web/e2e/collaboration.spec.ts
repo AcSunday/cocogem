@@ -239,10 +239,9 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
   for (const mode of ["light", "dark"]) {
     const settings = await openSettings(page);
     await settings.getByRole("tab", { name: "外观", exact: true }).click();
-    await settings.getByLabel("外观模式", { exact: true }).click();
-    await page
-      .getByRole("option", {
-        name: mode === "light" ? "浅色" : "深色",
+    await settings
+      .getByRole("button", {
+        name: mode === "light" ? "清透石英" : "深邃黑曜",
         exact: true,
       })
       .click();
@@ -285,8 +284,9 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
   const skillsDialog = await openSettings(page);
   // Switch to light theme first so Axe verifies light-theme contrast on the open Skills tab.
   await skillsDialog.getByRole("tab", { name: "外观", exact: true }).click();
-  await skillsDialog.getByLabel("外观模式", { exact: true }).click();
-  await page.getByRole("option", { name: "浅色", exact: true }).click();
+  await skillsDialog
+    .getByRole("button", { name: "清透石英", exact: true })
+    .click();
   await skillsDialog.getByRole("tab", { name: "技能", exact: true }).click();
   await expect(skillsDialog.getByRole("heading", { name: "技能" })).toBeVisible();
 

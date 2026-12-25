@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   usageReport,
   type Agent,
@@ -16,10 +23,89 @@ import usageStyles from "../../styles/usage.module.css";
 import { Avatar } from "../../components/ui/Avatar";
 import { Icon } from "../../components/ui/Icon";
 import { Select } from "../../components/ui/Select";
+import { SlidingTabs } from "../shell/MotionPrimitives";
 
 const cx = scoped(base, controls, usageStyles);
 
 type BreakdownTab = "model" | "executor" | "agent" | "workspace";
+
+function UsageRangeGroup({
+  range,
+  ranges,
+  onChange,
+}: {
+  range: UsageRange;
+  ranges: { value: UsageRange; label: string }[];
+  onChange: (next: UsageRange) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const btnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [thumb, setThumb] = useState<{
+    left: number;
+    width: number;
+    ready: boolean;
+  }>({ left: 0, width: 0, ready: false });
+
+  useLayoutEffect(() => {
+    const measure = () => {
+      const container = containerRef.current;
+      const active = btnRefs.current[range];
+      if (!container || !active) return;
+      const cRect = container.getBoundingClientRect();
+      const bRect = active.getBoundingClientRect();
+      setThumb({
+        left: bRect.left - cRect.left,
+        width: bRect.width,
+        ready: bRect.width > 0,
+      });
+    };
+    measure();
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(measure)
+        : null;
+    if (containerRef.current && ro) ro.observe(containerRef.current);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [range, ranges.length]);
+
+  return (
+    <div
+      ref={containerRef}
+      className={cx("usage-range-group")}
+      data-thumb-ready={thumb.ready ? "true" : undefined}
+      role="group"
+      aria-label={t("时间范围", "Time range")}
+    >
+      <span
+        aria-hidden="true"
+        className={cx("usage-range-thumb")}
+        style={{
+          width: thumb.width,
+          transform: `translate3d(${thumb.left}px, 0, 0)`,
+          opacity: thumb.ready ? 1 : 0,
+        }}
+      />
+      {ranges.map((item) => (
+        <button
+          key={item.value}
+          ref={(el) => {
+            btnRefs.current[item.value] = el;
+          }}
+          type="button"
+          className={cx("usage-range-btn")}
+          aria-pressed={range === item.value}
+          onClick={() => onChange(item.value)}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function QuotaWaits({ rows }: { rows: UsageReport["resource_quotas"] }) {
   if (!rows?.length) return null;
@@ -571,23 +657,11 @@ export function UsagePage({
           )}
         </p>
         <div className={cx("usage-controls")}>
-          <div
-            className={cx("usage-range-group")}
-            role="group"
-            aria-label={t("时间范围", "Time range")}
-          >
-            {ranges.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                className={cx("usage-range-btn")}
-                aria-pressed={range === item.value}
-                onClick={() => setRange(item.value)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          <UsageRangeGroup
+            range={range}
+            ranges={ranges}
+            onChange={setRange}
+          />
           <button
             type="button"
             className={cx("usage-refresh")}
@@ -854,31 +928,18 @@ export function UsagePage({
                     <h2 className={cx("usage-card-title")}>
                       {t("维度分布", "Breakdown")}
                     </h2>
-                    <div
-                      className={cx("usage-tabs")}
-                      role="tablist"
-                      aria-label={t("分布维度", "Breakdown dimension")}
-                    >
-                      {(
-                        [
-                          ["agent", t("按成员", "Member")],
-                          ["model", t("按模型", "Model")],
-                          ["executor", t("按 CLI", "CLI")],
-                          ["workspace", t("按项目", "Project")],
-                        ] as [BreakdownTab, string][]
-                      ).map(([key, label]) => (
-                        <button
-                          key={key}
-                          type="button"
-                          role="tab"
-                          className={cx("usage-tab")}
-                          aria-selected={tab === key}
-                          onClick={() => setTab(key)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
+                    <SlidingTabs<BreakdownTab>
+                      compact
+                      ariaLabel={t("分布维度", "Breakdown dimension")}
+                      value={tab}
+                      onChange={setTab}
+                      items={[
+                        { id: "agent", label: t("按成员", "Member") },
+                        { id: "model", label: t("按模型", "Model") },
+                        { id: "executor", label: t("按 CLI", "CLI") },
+                        { id: "workspace", label: t("按项目", "Project") },
+                      ]}
+                    />
                   </div>
                   <div className={cx("usage-breakdown-list")}>
                     {breakdownRows.map((row) => {
@@ -937,7 +998,7 @@ export function UsagePage({
                             {wIn > 0 && (
                               <span
                                 className={cx(
-                                  "usage-bar-seg usage-swatch-input",
+                                  "usage-bar-seg usage-bar-fill usage-swatch-input",
                                 )}
                                 style={{ width: `${wIn}%` }}
                               />
@@ -945,7 +1006,7 @@ export function UsagePage({
                             {wCR > 0 && (
                               <span
                                 className={cx(
-                                  "usage-bar-seg usage-swatch-cache-read",
+                                  "usage-bar-seg usage-bar-fill usage-swatch-cache-read",
                                 )}
                                 style={{ width: `${wCR}%` }}
                               />
@@ -953,7 +1014,7 @@ export function UsagePage({
                             {wCW > 0 && (
                               <span
                                 className={cx(
-                                  "usage-bar-seg usage-swatch-cache-write",
+                                  "usage-bar-seg usage-bar-fill usage-swatch-cache-write",
                                 )}
                                 style={{ width: `${wCW}%` }}
                               />
@@ -961,7 +1022,7 @@ export function UsagePage({
                             {wOut > 0 && (
                               <span
                                 className={cx(
-                                  "usage-bar-seg usage-swatch-output",
+                                  "usage-bar-seg usage-bar-fill usage-swatch-output",
                                 )}
                                 style={{ width: `${wOut}%` }}
                               />

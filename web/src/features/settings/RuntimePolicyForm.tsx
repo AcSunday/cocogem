@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import type { Settings, SettingsInput, System } from "../../api/client";
 import { getSystem } from "../../api/client";
 import { scoped } from "../../styles/classes";
@@ -50,6 +50,11 @@ export function RuntimePolicyForm({
 
   const invalid = !isRuntimePolicyValid(value);
 
+  const pctOf = (current: number, min: number, max: number) =>
+    max <= min
+      ? 100
+      : Math.min(100, Math.max(0, ((current - min) / (max - min)) * 100));
+
   const timeoutField = (
     key:
       | "first_response_timeout_seconds"
@@ -59,10 +64,17 @@ export function RuntimePolicyForm({
     label: string,
     min: number,
     max: number,
+    comfortableMax: number,
     defaultWhenEnabled: number,
     disableLabel: string,
+    isUnlimited: boolean,
   ) => {
     const disabled = value[key] === 0;
+    const sliderMax = Math.min(max, Math.max(comfortableMax, value[key]));
+    const sliderVal = disabled
+      ? min
+      : Math.min(sliderMax, Math.max(min, value[key]));
+    const sliderPct = disabled ? 0 : pctOf(sliderVal, min, sliderMax);
     const inputID = `runtime-${key}`;
     return (
       <div
@@ -73,29 +85,46 @@ export function RuntimePolicyForm({
           <label htmlFor={inputID}>
             {t(`${label}（秒）`, `${label} (s)`)}
           </label>
-          <ToggleSwitch
-            compact
-            checked={disabled}
-            label={disableLabel}
-            ariaLabel={t(`${label}${disableLabel}`, `${disableLabel} ${label}`)}
-            onChange={(checked) => {
-              setSaved(false);
-              setValue((prev) => ({
-                ...prev,
-                [key]: checked ? 0 : defaultWhenEnabled,
-              }));
-            }}
-          />
+          <div className={cx("budget-slider-controls")}>
+            <span
+              className={`${cx("budget-slider-readout", disabled && "unlimited")} tabular`}
+            >
+              {disabled
+                ? isUnlimited
+                  ? "∞"
+                  : disableLabel
+                : formatPolicySeconds(value[key])}
+            </span>
+            <ToggleSwitch
+              compact
+              checked={disabled}
+              label={isUnlimited ? `∞ ${disableLabel}` : disableLabel}
+              ariaLabel={t(`${label}${disableLabel}`, `${disableLabel} ${label}`)}
+              onChange={(checked) => {
+                setSaved(false);
+                setValue((prev) => ({
+                  ...prev,
+                  [key]: checked ? 0 : defaultWhenEnabled,
+                }));
+              }}
+            />
+          </div>
         </div>
         <input
           id={inputID}
-          type="number"
+          type="range"
+          className="cg-range"
           min={min}
-          max={max}
+          max={sliderMax}
           step={1}
           disabled={disabled}
-          value={disabled ? "" : value[key]}
-          placeholder={disabled ? `∞ ${disableLabel}` : undefined}
+          value={sliderVal}
+          style={
+            {
+              "--pct": `${sliderPct}%`,
+              "--range-accent": "var(--prism-jade)",
+            } as CSSProperties
+          }
           onChange={(event) => {
             setSaved(false);
             setValue((prev) => ({
@@ -104,11 +133,13 @@ export function RuntimePolicyForm({
             }));
           }}
         />
-        {!disabled && (
-          <span className={cx("budget-field-hint")}>
-            ≈ {formatPolicySeconds(value[key])}
-          </span>
-        )}
+        <span className={cx("budget-field-hint")}>
+          {disabled
+            ? isUnlimited
+              ? `∞ ${disableLabel}`
+              : t(`已${disableLabel}`, disableLabel)
+            : `${value[key].toLocaleString()}s · ≈ ${formatPolicySeconds(value[key])}`}
+        </span>
       </div>
     );
   };
@@ -163,14 +194,24 @@ export function RuntimePolicyForm({
                   <label htmlFor="runtime-max_parallel_runs">
                     {t("跨会话最大并发协作数", "Max concurrent runs")}
                   </label>
+                  <span className={`${cx("budget-slider-readout")} tabular`}>
+                    {value.max_parallel_runs}
+                  </span>
                 </div>
                 <input
                   id="runtime-max_parallel_runs"
-                  type="number"
+                  type="range"
+                  className="cg-range"
                   min={1}
                   max={32}
                   step={1}
-                  value={value.max_parallel_runs}
+                  value={Math.min(32, Math.max(1, value.max_parallel_runs))}
+                  style={
+                    {
+                      "--pct": `${pctOf(Math.min(32, Math.max(1, value.max_parallel_runs)), 1, 32)}%`,
+                      "--range-accent": "var(--prism-jade)",
+                    } as CSSProperties
+                  }
                   onChange={(event) => {
                     setSaved(false);
                     setValue((prev) => ({
@@ -190,41 +231,60 @@ export function RuntimePolicyForm({
                   <label htmlFor="runtime-transient_retry_limit">
                     {t("瞬态故障自动重试次数", "Transient retry limit")}
                   </label>
-                  <ToggleSwitch
-                    compact
-                    checked={value.transient_retry_limit === 0}
-                    label={t("关闭", "Off")}
-                    ariaLabel={t(
-                      "关闭瞬态故障自动重试",
-                      "Disable transient retries",
-                    )}
-                    onChange={(checked) => {
-                      setSaved(false);
-                      setValue((prev) => ({
-                        ...prev,
-                        transient_retry_limit: checked
-                          ? 0
-                          : defaultRuntimePolicy.transient_retry_limit,
-                      }));
-                    }}
-                  />
+                  <div className={cx("budget-slider-controls")}>
+                    <span
+                      className={`${cx("budget-slider-readout", value.transient_retry_limit === 0 && "unlimited")} tabular`}
+                    >
+                      {value.transient_retry_limit === 0
+                        ? t("关闭", "Off")
+                        : value.transient_retry_limit}
+                    </span>
+                    <ToggleSwitch
+                      compact
+                      checked={value.transient_retry_limit === 0}
+                      label={t("关闭", "Off")}
+                      ariaLabel={t(
+                        "关闭瞬态故障自动重试",
+                        "Disable transient retries",
+                      )}
+                      onChange={(checked) => {
+                        setSaved(false);
+                        setValue((prev) => ({
+                          ...prev,
+                          transient_retry_limit: checked
+                            ? 0
+                            : defaultRuntimePolicy.transient_retry_limit,
+                        }));
+                      }}
+                    />
+                  </div>
                 </div>
                 <input
                   id="runtime-transient_retry_limit"
-                  type="number"
+                  type="range"
+                  className="cg-range"
                   min={1}
                   max={20}
                   step={1}
                   disabled={value.transient_retry_limit === 0}
                   value={
                     value.transient_retry_limit === 0
-                      ? ""
-                      : value.transient_retry_limit
+                      ? 1
+                      : Math.min(20, Math.max(1, value.transient_retry_limit))
                   }
-                  placeholder={
-                    value.transient_retry_limit === 0
-                      ? t("已关闭", "Disabled")
-                      : undefined
+                  style={
+                    {
+                      "--pct": `${
+                        value.transient_retry_limit === 0
+                          ? 0
+                          : pctOf(
+                              Math.min(20, Math.max(1, value.transient_retry_limit)),
+                              1,
+                              20,
+                            )
+                      }%`,
+                      "--range-accent": "var(--prism-jade)",
+                    } as CSSProperties
                   }
                   onChange={(event) => {
                     setSaved(false);
@@ -254,16 +314,20 @@ export function RuntimePolicyForm({
                 t("首个有效响应超时", "First response timeout"),
                 10,
                 86400,
+                3600,
                 defaultRuntimePolicy.first_response_timeout_seconds,
                 t("关闭", "Off"),
+                false,
               )}
               {timeoutField(
                 "stall_timeout_seconds",
                 t("无进展卡死检测", "Stall detection timeout"),
                 30,
                 86400,
+                3600,
                 defaultRuntimePolicy.stall_timeout_seconds,
                 t("关闭", "Off"),
+                false,
               )}
               <div className={cx("budget-field")}>
                 <div className={cx("budget-field-head")}>
@@ -272,6 +336,7 @@ export function RuntimePolicyForm({
                   </label>
                 </div>
                 <Select
+                  id="runtime-stall_action"
                   aria-label={t("卡死处理动作", "Stall action")}
                   value={value.stall_action}
                   disabled={value.stall_timeout_seconds === 0}
@@ -296,16 +361,20 @@ export function RuntimePolicyForm({
                 t("单次协作总超时", "Overall run timeout"),
                 60,
                 604800,
+                28800,
                 3600,
                 t("不限制", "Unlimited"),
+                true,
               )}
               {timeoutField(
                 "step_timeout_seconds",
                 t("单步执行总超时", "Per-step timeout"),
                 30,
                 604800,
+                14400,
                 1800,
                 t("不限制", "Unlimited"),
+                true,
               )}
             </div>
           </section>
@@ -328,50 +397,92 @@ export function RuntimePolicyForm({
               />
             </h4>
             <div className={cx("budget-fields-grid")}>
-              <div className={cx("budget-field")}>
-                <div className={cx("budget-field-head")}>
-                  <label htmlFor="runtime-history_messages">
-                    {t("默认内联历史条数", "Default history messages")}
-                  </label>
-                </div>
-                <input
-                  id="runtime-history_messages"
-                  type="number"
-                  min={1}
-                  max={2000}
-                  step={1}
-                  value={value.history_messages}
-                  onChange={(event) => {
-                    setSaved(false);
-                    setValue((prev) => ({
-                      ...prev,
-                      history_messages: Number(event.target.value),
-                    }));
-                  }}
-                />
-              </div>
-              <div className={cx("budget-field")}>
-                <div className={cx("budget-field-head")}>
-                  <label htmlFor="runtime-history_tokens">
-                    {t("默认内联历史 Tokens", "Default history tokens")}
-                  </label>
-                </div>
-                <input
-                  id="runtime-history_tokens"
-                  type="number"
-                  min={1024}
-                  max={2000000}
-                  step={1}
-                  value={value.history_tokens}
-                  onChange={(event) => {
-                    setSaved(false);
-                    setValue((prev) => ({
-                      ...prev,
-                      history_tokens: Number(event.target.value),
-                    }));
-                  }}
-                />
-              </div>
+              {(() => {
+                const msgMax = Math.min(
+                  2000,
+                  Math.max(1000, value.history_messages),
+                );
+                const msgVal = Math.min(
+                  msgMax,
+                  Math.max(1, value.history_messages),
+                );
+                const tokMax = Math.min(
+                  2000000,
+                  Math.max(500000, value.history_tokens),
+                );
+                const tokVal = Math.min(
+                  tokMax,
+                  Math.max(1024, value.history_tokens),
+                );
+                return (
+                  <>
+                    <div className={cx("budget-field")}>
+                      <div className={cx("budget-field-head")}>
+                        <label htmlFor="runtime-history_messages">
+                          {t("默认内联历史条数", "Default history messages")}
+                        </label>
+                        <span className={`${cx("budget-slider-readout")} tabular`}>
+                          {value.history_messages.toLocaleString()}
+                        </span>
+                      </div>
+                      <input
+                        id="runtime-history_messages"
+                        type="range"
+                        className="cg-range"
+                        min={1}
+                        max={msgMax}
+                        step={1}
+                        value={msgVal}
+                        style={
+                          {
+                            "--pct": `${pctOf(msgVal, 1, msgMax)}%`,
+                            "--range-accent": "var(--prism-jade)",
+                          } as CSSProperties
+                        }
+                        onChange={(event) => {
+                          setSaved(false);
+                          setValue((prev) => ({
+                            ...prev,
+                            history_messages: Number(event.target.value),
+                          }));
+                        }}
+                      />
+                    </div>
+                    <div className={cx("budget-field")}>
+                      <div className={cx("budget-field-head")}>
+                        <label htmlFor="runtime-history_tokens">
+                          {t("默认内联历史 Tokens", "Default history tokens")}
+                        </label>
+                        <span className={`${cx("budget-slider-readout")} tabular`}>
+                          {value.history_tokens.toLocaleString()}
+                        </span>
+                      </div>
+                      <input
+                        id="runtime-history_tokens"
+                        type="range"
+                        className="cg-range"
+                        min={1024}
+                        max={tokMax}
+                        step={1}
+                        value={tokVal}
+                        style={
+                          {
+                            "--pct": `${pctOf(tokVal, 1024, tokMax)}%`,
+                            "--range-accent": "var(--prism-jade)",
+                          } as CSSProperties
+                        }
+                        onChange={(event) => {
+                          setSaved(false);
+                          setValue((prev) => ({
+                            ...prev,
+                            history_tokens: Number(event.target.value),
+                          }));
+                        }}
+                      />
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </section>
         </div>
@@ -400,7 +511,7 @@ export function RuntimePolicyForm({
         <div className={cx("form-actions")}>
           <button
             type="button"
-            className={cx("budget-reset-btn")}
+            className={`${cx("budget-reset-btn")} cg-pill-btn`}
             onClick={() => {
               setSaved(false);
               setValue(normalizeRuntimePolicy());
@@ -409,7 +520,11 @@ export function RuntimePolicyForm({
             <Icon name="refresh" size={13} />
             {t("恢复推荐默认值", "Restore recommended defaults")}
           </button>
-          <button className={cx("primary")} disabled={saving || invalid}>
+          <button
+            type="submit"
+            className="cg-pill-btn primary"
+            disabled={saving || invalid}
+          >
             {saving
               ? t("保存中…", "Saving…")
               : t("保存执行限制", "Save execution limits")}

@@ -93,7 +93,7 @@ async function openEditWorkspace(user: ReturnType<typeof userEvent.setup>) {
 async function openAppearance(user: ReturnType<typeof userEvent.setup>) {
   await openSettings(user);
   await user.click(await screen.findByRole("tab", { name: "外观" }));
-  return screen.findByLabelText("外观模式");
+  return screen.findByRole("button", { name: "跟随系统" });
 }
 
 it("applies and saves the appearance, including when browser storage is unavailable", async () => {
@@ -105,18 +105,22 @@ it("applies and saves the appearance, including when browser storage is unavaila
   );
   render(<App />);
   const user = userEvent.setup();
-  const select = await openAppearance(user);
-  expect(select).toHaveValue("system");
-  await chooseOption(user, select, "dark");
+  const systemBtn = await openAppearance(user);
+  const darkBtn = screen.getByRole("button", { name: "深邃黑曜" });
+  const lightBtn = screen.getByRole("button", { name: "清透石英" });
+  expect(systemBtn).toHaveAttribute("aria-pressed", "true");
+  await user.click(darkBtn);
+  expect(darkBtn).toHaveAttribute("aria-pressed", "true");
   expect(document.documentElement).toHaveAttribute("data-appearance", "dark");
   expect(localStorage.getItem("cocogem-appearance")).toBe("dark");
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
     throw new DOMException("Storage is disabled", "SecurityError");
   });
-  await chooseOption(user, select, "light");
-  expect(select).toHaveValue("light");
+  await user.click(lightBtn);
+  expect(lightBtn).toHaveAttribute("aria-pressed", "true");
   expect(document.documentElement).toHaveAttribute("data-appearance", "light");
-  await chooseOption(user, select, "system");
+  await user.click(systemBtn);
+  expect(systemBtn).toHaveAttribute("aria-pressed", "true");
   expect(document.documentElement).toHaveAttribute("data-appearance", "system");
 });
 
@@ -406,8 +410,8 @@ it("keeps linked drafts and exact artifact versions through theme and stream upd
     screen.getByLabelText("输入问题"),
     "保留我的草稿 https://example.com/research",
   );
-  const appearance = await openAppearance(user);
-  await chooseOption(user, appearance, "dark");
+  await openAppearance(user);
+  await user.click(screen.getByRole("button", { name: "深邃黑曜" }));
   const priorStreams = streams.length;
   await user.click(screen.getByRole("tab", { name: "会话" }));
   await waitFor(() => expect(streams.length).toBeGreaterThan(priorStreams));

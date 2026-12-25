@@ -4,6 +4,7 @@ import {
   updateTaskBudget,
   type BudgetAccount,
 } from "../../api/client";
+import { budgetSliderDefaultMax } from "../permissions/PermissionSettings";
 import {
   BUDGET_POLICY_VERSION,
   budgetFieldConfigs,
@@ -148,18 +149,31 @@ export function TaskBudgetDialog({
     const [key, label, unit, description] = entry;
     const cfg = budgetFieldConfigs[key];
     const unlimited = cfg.allowUnlimited && value[key] === 0;
+    const baseMax = Math.min(
+      cfg.max,
+      Math.max(budgetSliderDefaultMax[key], value[key]),
+    );
+    const sliderMax =
+      key === "writer_branches"
+        ? Math.min(
+            cfg.max,
+            Math.max(cfg.min, value.parallel_branches, value.writer_branches),
+          )
+        : baseMax;
     const sliderVal = unlimited
       ? cfg.min
-      : Math.min(cfg.max, Math.max(cfg.min, value[key]));
+      : Math.min(sliderMax, Math.max(cfg.min, value[key]));
     const sliderPct = unlimited
       ? 0
-      : Math.min(
-          100,
-          Math.max(
-            0,
-            ((sliderVal - cfg.min) / Math.max(1, cfg.max - cfg.min)) * 100,
-          ),
-        );
+      : sliderMax <= cfg.min
+        ? 100
+        : Math.min(
+            100,
+            Math.max(
+              0,
+              ((sliderVal - cfg.min) / Math.max(1, sliderMax - cfg.min)) * 100,
+            ),
+          );
     const used = usedFor(key);
     const warn =
       !unlimited && value[key] > 0 && used / value[key] >= 0.8;
@@ -218,7 +232,7 @@ export function TaskBudgetDialog({
           type="range"
           className="cg-range"
           min={cfg.min}
-          max={cfg.max}
+          max={sliderMax}
           step={1}
           disabled={unlimited}
           value={sliderVal}

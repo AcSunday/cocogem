@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import type { System } from "../../api/client";
 import type { LearningEntry } from "../../api/learning";
 import { Modal } from "../../components/ui/Modal";
+import { Select } from "../../components/ui/Select";
 import { t, useLanguage } from "../../lib/i18n";
 import { errorText, skillLabel } from "../../lib/presentation";
 import { scoped } from "../../styles/classes";
@@ -139,11 +140,12 @@ export function HabitFormModal({
 
         <div className={cx("field")}>
           <label htmlFor="learning-entry-scope">{t("生效范围", "Scope")}</label>
-          <select
+          <Select
             id="learning-entry-scope"
+            aria-label={t("生效范围", "Scope")}
             value={scope}
-            onChange={(e) =>
-              setScope(e.currentTarget.value as "global" | "skill" | "project")
+            onChange={(selected) =>
+              setScope(selected as "global" | "skill" | "project")
             }
           >
             <option value="global">{t("所有项目", "All projects")}</option>
@@ -153,23 +155,24 @@ export function HabitFormModal({
             {workspaceID && (
               <option value="project">{t("仅当前项目", "Current project only")}</option>
             )}
-          </select>
+          </Select>
         </div>
 
         {scope === "skill" && initialType === "habit" && skills.length > 0 && (
           <div className={cx("field")}>
             <label htmlFor="learning-entry-skill">{t("对应技能", "Skill")}</label>
-            <select
+            <Select
               id="learning-entry-skill"
+              aria-label={t("对应技能", "Skill")}
               value={skillID}
-              onChange={(e) => setSkillID(e.currentTarget.value)}
+              onChange={setSkillID}
             >
               {skills.map((skill) => (
                 <option key={skill.id} value={skill.id}>
                   {skillLabel(skill.id)}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         )}
 
@@ -189,10 +192,19 @@ export function HabitFormModal({
         )}
 
         <div className={cx("modalActions")}>
-          <button type="button" onClick={onClose} disabled={saving}>
+          <button
+            type="button"
+            className="cg-pill-btn"
+            onClick={onClose}
+            disabled={saving}
+          >
             {t("取消", "Cancel")}
           </button>
-          <button type="submit" className={cx("primary")} disabled={saving}>
+          <button
+            type="submit"
+            className="cg-pill-btn primary"
+            disabled={saving}
+          >
             {saving ? t("保存中…", "Saving…") : t("保存", "Save")}
           </button>
         </div>

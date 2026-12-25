@@ -108,14 +108,14 @@ export function WorkspaceMembershipForm({
         {membership && (
           <button
             type="button"
-            className={cx("danger action-left")}
+            className={`${cx("action-left")} cg-pill-btn danger`}
             disabled={busy}
             onClick={() => submit(unlink)}
           >
             {t("移出本工作空间", "Remove from project")}
           </button>
         )}
-        <button className={cx("primary")} disabled={busy}>
+        <button type="submit" className="cg-pill-btn primary" disabled={busy}>
           {busy
             ? t("保存中…", "Saving…")
             : membership

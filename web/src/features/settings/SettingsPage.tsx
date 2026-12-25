@@ -30,10 +30,7 @@ import { CollaborationSettings } from "./CollaborationSettingsTab";
 import { SkillsSettings } from "./SkillsSettingsTab";
 import { ServiceSettings } from "./ServiceSettingsTab";
 import { TrashSettings } from "./TrashSettingsTab";
-import {
-  AppearanceSelect,
-  type Appearance,
-} from "../../components/ui/AppearanceSelect";
+import type { Appearance } from "../../lib/appearance";
 import { Icon, type IconName } from "../../components/ui/Icon";
 import { Select } from "../../components/ui/Select";
 
@@ -86,7 +83,10 @@ export function SettingsPage({
   deleteAgent?: (value: Agent) => Promise<void>;
   onTrashChanged?: () => Promise<void> | void;
   appearance?: Appearance;
-  onAppearance?: (value: Appearance) => void;
+  onAppearance?: (
+    value: Appearance,
+    origin?: { x: number; y: number },
+  ) => void;
   executionMode?: ExecutionMode;
   onExecutionModeChange?: (mode: ExecutionMode) => Promise<unknown>;
   permissionLoading?: boolean;
@@ -283,7 +283,7 @@ function AppearanceSettings({
   onChange,
 }: {
   appearance: Appearance;
-  onChange: (value: Appearance) => void;
+  onChange: (value: Appearance, origin?: { x: number; y: number }) => void;
 }) {
   const [language, setLanguage] = useLanguage();
   const options: { id: Appearance; label: string; icon: IconName }[] = [
@@ -312,7 +312,13 @@ function AppearanceSettings({
               type="button"
               className={`cg-pill-btn ${appearance === opt.id ? "primary" : ""}`}
               aria-pressed={appearance === opt.id}
-              onClick={() => onChange(opt.id)}
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                onChange(opt.id, {
+                  x: rect.left + rect.width / 2,
+                  y: rect.top + rect.height / 2,
+                });
+              }}
             >
               <Icon name={opt.icon} size={14} />
               <span>{opt.label}</span>
@@ -320,14 +326,6 @@ function AppearanceSettings({
           ))}
         </div>
         <div className={cx("settings-fields", "settings-appearance-grid")}>
-          <label className={cx("settings-appearance-select")}>
-            {t("外观模式", "Appearance mode")}
-            <AppearanceSelect
-              variant="field"
-              value={appearance}
-              onChange={onChange}
-            />
-          </label>
           <label className={cx("settings-appearance-select")}>
             {t("界面语言", "Language")}
             <Select

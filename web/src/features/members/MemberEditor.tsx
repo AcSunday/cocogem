@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type CSSProperties } from "react";
 import { getModelOptions, verifyExecutorModel } from "../../api/client";
 import type { Agent, System, WorkspaceMember } from "../../api/client";
 import { scoped } from "../../styles/classes";
@@ -28,11 +28,17 @@ import {
 import { Avatar, memberImage } from "../../components/ui/Avatar";
 import { CatPortrait } from "../studio/CatSprite";
 import { InfoTip } from "../../components/ui/InfoTip";
-import { Select } from "../../components/ui/Select";
 import { ToggleSwitch } from "../../components/ui/ToggleSwitch";
 import { WorkspaceMembershipForm } from "./WorkspaceMembershipForm";
 
-const executors = ["claude", "codex", "agy", "pi", "opencode"];
+const executors = ["claude", "codex", "agy", "pi", "opencode"] as const;
+const cliAccents: Record<string, string> = {
+  claude: "var(--prism-coral)",
+  codex: "var(--prism-jade)",
+  agy: "var(--prism-sapphire)",
+  pi: "var(--prism-violet)",
+  opencode: "var(--prism-amber)",
+};
 /** Empty keeps the CLI's own default; only these explicit levels are forwarded. */
 const thinkingLevels: Record<string, string[]> = {
   claude: ["low", "medium", "high", "xhigh", "max"],
@@ -51,7 +57,7 @@ const names = (value: string) =>
     .filter(Boolean);
 
 const editable = (agent: Agent): Agent =>
-  agent.executor && executors.includes(agent.executor)
+  agent.executor && (executors as readonly string[]).includes(agent.executor)
     ? agent
     : { ...agent, executor: "", model: "default", thinking_level: "" };
 
@@ -519,15 +525,22 @@ export function MemberEditor({
                         update({ avatar: cat.value });
                       }}
                     >
-                      <span className={cx("cat-option-portrait")}>
-                        <CatPortrait preset={cat} size={40} />
+                      <span className={cx("cat-option-portrait-wrap")}>
+                        <span className={cx("cat-option-halo")} />
+                        <span className={cx("cat-option-portrait")}>
+                          <CatPortrait preset={cat} size={56} transparent />
+                        </span>
                       </span>
                       <span className={cx("cat-option-name")}>{breedLabel}</span>
-                      <span className={cx("cat-option-meta")}>
-                        {owner
-                          ? t(`已被 ${owner} 使用`, `Used: ${owner}`)
-                          : t(cat.zhTag, cat.enTag)}
-                      </span>
+                      {owner ? (
+                        <span className={cx("cat-option-taken")}>
+                          {t("已占用", "Taken")} · {owner}
+                        </span>
+                      ) : (
+                        <span className={cx("cat-option-meta")}>
+                          {t(cat.zhTag, cat.enTag)}
+                        </span>
+                      )}
                     </button>
                   );
                 });
@@ -579,38 +592,64 @@ export function MemberEditor({
         </section>
         <section className={cx("member-section")}>
           <h3>{t("执行与模型", "CLI & model")}</h3>
-          <label htmlFor={field("executor")}>
+          <span className={cx("field-label")}>
             {t("执行 CLI", "Execution CLI")}
-          </label>
-          <Select
-            id={field("executor")}
-            required
-            value={value.executor}
-            onChange={(selected) =>
-              update({
-                executor: selected,
-                model: "default",
-                thinking_level: "",
-              })
-            }
+          </span>
+          <div
+            className={cx("cli-pill-strip")}
+            role="group"
+            aria-label={t("执行 CLI", "Execution CLI")}
           >
-            <option value="">
-              {t("请选择本机 CLI", "Select a local CLI")}
-            </option>
             {executors.map((id) => {
               const info = system.executors?.find((item) => item.id === id);
+              const readiness = !info?.installed
+                ? "missing"
+                : info.supported === false
+                  ? "unsupported"
+                  : "ready";
+              const statusLabel = !info?.installed
+                ? t("未检测", "Not detected")
+                : info.supported === false
+                  ? t("不支持", "Unsupported")
+                  : t("就绪", "Ready");
+              const selected = value.executor === id;
               return (
-                <option key={id} value={id}>
-                  {id} ·{" "}
-                  {!info?.installed
-                    ? t("未检测到", "Not detected")
-                    : info.supported === false
-                      ? t("当前版本不支持", "Unsupported version")
-                      : t("已安装", "Installed")}
-                </option>
+                <button
+                  key={id}
+                  type="button"
+                  className={cx("cli-pill")}
+                  aria-pressed={selected}
+                  data-readiness={readiness}
+                  style={
+                    {
+                      "--cli-accent": cliAccents[id] ?? "var(--prism-jade)",
+                    } as CSSProperties
+                  }
+                  title={`${id} · ${statusLabel}`}
+                  onClick={() => {
+                    if (selected) return;
+                    update({
+                      executor: id,
+                      model: "default",
+                      thinking_level: "",
+                    });
+                  }}
+                >
+                  <span className={cx("cli-pill-dot")} aria-hidden="true" />
+                  <span className={cx("cli-pill-name")}>{id}</span>
+                  <span
+                    className={cx(
+                      "cli-pill-badge",
+                      `cli-pill-badge-${readiness}`,
+                    )}
+                    aria-hidden="true"
+                  >
+                    {statusLabel}
+                  </span>
+                </button>
               );
             })}
-          </Select>
+          </div>
           {!value.executor && (
             <p role="status" className={cx("member-note")}>
               {t(
@@ -651,7 +690,7 @@ export function MemberEditor({
             />
             <button
               type="button"
-              className={cx("secondary")}
+              className="cg-pill-btn"
               disabled={!value.executor || verifying}
               onClick={verify}
             >
@@ -692,34 +731,72 @@ export function MemberEditor({
               setContextSize(event.target.value);
             }}
           />
-          <label htmlFor={field("thinking")}>
-            {t("思考等级（留空保持 CLI 默认）", "Thinking level (leave blank for CLI default)")}
-          </label>
-          <Select
-            id={field("thinking")}
-            value={value.thinking_level ?? ""}
-            disabled={
+          <span className={cx("field-label")}>
+            {t(
+              "思考等级（留空保持 CLI 默认）",
+              "Thinking level (leave blank for CLI default)",
+            )}
+          </span>
+          {(() => {
+            const thinkingDisabled =
               !value.executor ||
               (!levels.length && !value.thinking_level) ||
-              variantLoading
-            }
-            onChange={(thinking) => update({ thinking_level: thinking })}
-          >
-            <option value="">{t("保持 CLI 默认", "Keep CLI default")}</option>
-            {openCode &&
-              value.thinking_level &&
-              !levels.includes(value.thinking_level) && (
-                <option value={value.thinking_level}>
-                  {value.thinking_level}
-                  {t("（待校验）", " (unverified)")}
-                </option>
-              )}
-            {levels.map((level) => (
-              <option key={level} value={level}>
-                {level}
-              </option>
-            ))}
-          </Select>
+              variantLoading;
+            const currentThinking = value.thinking_level ?? "";
+            return (
+              <div
+                className={cx("thinking-pill-strip")}
+                role="group"
+                aria-label={t(
+                  "思考等级（留空保持 CLI 默认）",
+                  "Thinking level (leave blank for CLI default)",
+                )}
+              >
+                <button
+                  type="button"
+                  className={cx("thinking-pill")}
+                  aria-pressed={currentThinking === ""}
+                  disabled={thinkingDisabled}
+                  onClick={() => update({ thinking_level: "" })}
+                >
+                  {t("默认", "Default")}
+                </button>
+                {openCode &&
+                  value.thinking_level &&
+                  !levels.includes(value.thinking_level) && (
+                    <button
+                      type="button"
+                      className={cx("thinking-pill", "thinking-pill-warn")}
+                      aria-pressed={true}
+                      disabled={variantLoading}
+                      onClick={() =>
+                        update({ thinking_level: value.thinking_level })
+                      }
+                    >
+                      <span>{value.thinking_level}</span>
+                      <span
+                        className={cx("thinking-pill-unverified")}
+                        aria-hidden="true"
+                      >
+                        {t("待校验", "Unverified")}
+                      </span>
+                    </button>
+                  )}
+                {levels.map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    className={cx("thinking-pill")}
+                    aria-pressed={currentThinking === level}
+                    disabled={thinkingDisabled}
+                    onClick={() => update({ thinking_level: level })}
+                  >
+                    {level}
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
           {value.executor === "opencode" &&
             (variantLoading || variantError || !levels.length) && (
               <small>
@@ -801,7 +878,11 @@ export function MemberEditor({
           </p>
         )}
         <div className={cx("form-actions")}>
-          <button className={cx("primary")} disabled={saved || saving}>
+          <button
+            type="submit"
+            className="cg-pill-btn primary"
+            disabled={saved || saving}
+          >
             {saving
               ? t("保存中…", "Saving…")
               : t("保存成员", "Save member")}

@@ -125,7 +125,11 @@ export function CollaborationSettings({
             </p>
           )}
           <div className={cx("form-actions")}>
-            <button className={cx("primary")} disabled={saving}>
+            <button
+              type="submit"
+              className="cg-pill-btn primary"
+              disabled={saving}
+            >
               {saving
                 ? t("保存中…", "Saving…")
                 : t("保存协作默认", "Save collaboration defaults")}

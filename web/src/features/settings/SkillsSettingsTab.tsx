@@ -281,6 +281,7 @@ export function SkillsSettings({
               <div className={cx("skills-bulk-actions")}>
                 <button
                   type="button"
+                  className="cg-pill-btn"
                   disabled={saving || allEnabled}
                   onClick={() => {
                     draftSeq.current++;
@@ -293,6 +294,7 @@ export function SkillsSettings({
                 </button>
                 <button
                   type="button"
+                  className="cg-pill-btn"
                   disabled={saving || noneEnabled}
                   onClick={() => {
                     draftSeq.current++;
@@ -358,7 +360,7 @@ export function SkillsSettings({
         <div className={cx("form-actions")}>
           <button
             type="submit"
-            className={cx("primary")}
+            className="cg-pill-btn primary"
             disabled={saving || !dirty}
           >
             {saving ? t("保存中…", "Saving…") : t("保存", "Save")}
@@ -389,6 +391,7 @@ export function SkillsSettings({
             <div className={cx("rowActions")}>
               <button
                 type="button"
+                className="cg-pill-btn"
                 disabled={advBusy === "open-dir"}
                 onClick={() => {
                   setAdvBusy("open-dir");
@@ -403,7 +406,7 @@ export function SkillsSettings({
               </button>
               <button
                 type="button"
-                className={cx("ghost")}
+                className="cg-pill-btn"
                 onClick={() =>
                   setEditingSkill({
                     id: "",
@@ -428,7 +431,7 @@ export function SkillsSettings({
               <div className={cx("section")}>
                 <strong>{t("官方技能更新与本地改动", "Official updates & local edits")}</strong>
                 {officialWithNotice.map((item) => (
-                  <div key={item.skill_id} className={cx("card")}>
+                  <div key={item.skill_id} className={cx("settings-card")}>
                     <div className={cx("rowTitleLine")}>
                       <strong>{skillLabel(item.skill_id)}</strong>
                       {item.modified_locally && (
@@ -522,10 +525,12 @@ export function SkillsSettings({
                 </p>
               ) : (
                 customSkills.map((custom) => (
-                  <div key={custom.skill_id} className={cx("card")}>
+                  <div key={custom.skill_id} className={cx("settings-card")}>
                     <div className={cx("rowTitleLine")}>
                       <strong>{custom.name || custom.skill_id}</strong>
-                      <span className={cx("tag")}>{custom.skill_id}</span>
+                      {custom.name && custom.name !== custom.skill_id && (
+                        <span className={cx("tag")}>{custom.skill_id}</span>
+                      )}
                     </div>
                     {custom.local_error && (
                       <p className={cx("error")}>{custom.local_error}</p>
@@ -565,7 +570,7 @@ export function SkillsSettings({
             </div>
 
             {editingSkill && (
-              <div className={cx("card")}>
+              <div className={cx("settings-card")}>
                 <strong>
                   {editingSkill.isNew
                     ? t("新建自定义技能", "New custom skill")
@@ -596,7 +601,7 @@ export function SkillsSettings({
                 <div className={cx("rowActions")}>
                   <button
                     type="button"
-                    className={cx("primary")}
+                    className="cg-pill-btn primary"
                     disabled={!editingSkill.id.trim() || advBusy === "save-skill"}
                     onClick={() =>
                       void runAdvAction(
@@ -610,7 +615,7 @@ export function SkillsSettings({
                   </button>
                   <button
                     type="button"
-                    className={cx("ghost")}
+                    className="cg-pill-btn"
                     onClick={() => setEditingSkill(undefined)}
                   >
                     {t("取消", "Cancel")}

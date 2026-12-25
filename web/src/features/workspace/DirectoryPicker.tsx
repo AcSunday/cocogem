@@ -85,6 +85,7 @@ export function DirectoryPicker({
         </label>
         <button
           type="button"
+          className="cg-pill-btn"
           onClick={() => setPath(location)}
           disabled={loading}
         >
@@ -94,12 +95,18 @@ export function DirectoryPicker({
       <div className={cx("directory-navigation")}>
         <button
           type="button"
+          className="cg-pill-btn"
           disabled={loading || !listing?.parent}
           onClick={() => setPath(listing!.parent)}
         >
           {t("返回上级", "Up one level")}
         </button>
-        <button type="button" disabled={loading} onClick={() => setPath("")}>
+        <button
+          type="button"
+          className="cg-pill-btn"
+          disabled={loading}
+          onClick={() => setPath("")}
+        >
           {restricted
             ? t("允许的目录", "Allowed roots")
             : t("主目录", "Home directory")}
@@ -149,12 +156,12 @@ export function DirectoryPicker({
         </>
       )}
       <div className={cx("form-actions")}>
-        <button type="button" onClick={close}>
+        <button type="button" className="cg-pill-btn" onClick={close}>
           {t("取消选择", "Cancel")}
         </button>
         <button
           type="button"
-          className={cx("primary")}
+          className="cg-pill-btn primary"
           disabled={loading || !!error || !listing?.path}
           onClick={() => choose(listing!.path)}
         >
