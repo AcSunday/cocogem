@@ -5,6 +5,9 @@ try {
   const appearance = localStorage.getItem("cocogem-appearance");
   if (["light", "dark", "system"].includes(appearance)) {
     document.documentElement.dataset.appearance = appearance;
+    if (appearance === "light" || appearance === "dark") {
+      document.documentElement.dataset.theme = appearance;
+    }
   }
   const language = localStorage.getItem("cocogem-language");
   if (language === "en" || language === "zh-CN") {

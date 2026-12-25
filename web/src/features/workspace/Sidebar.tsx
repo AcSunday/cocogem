@@ -75,6 +75,7 @@ export function Sidebar({
         className={`${views.convSidebar} ${!open ? views.convSidebarClosed : ""}`}
         aria-label={t("会话导航", "Conversation sidebar")}
         aria-hidden={!open}
+        inert={!open}
       >
         <div className={views.convSidebarInner}>
           <div className={views.convSidebarHead}>
@@ -202,7 +203,7 @@ export function Sidebar({
                         return (
                           <div
                             key={thread.id}
-                            className={`${views.convThreadRow} ${selected ? views.convThreadRowSelected : ""}`}
+                            className={`${views.convThreadRow} ${cx("thread-item", selected && "selected")} ${selected ? views.convThreadRowSelected : ""}`}
                           >
                             <button
                               type="button"

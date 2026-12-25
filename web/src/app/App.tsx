@@ -296,7 +296,30 @@ function WorkspaceApp({
     () =>
       (document.documentElement.dataset.appearance as Appearance) || "system",
   );
-  const resolvedAppearance = resolveTheme(appearance);
+  const [systemDark, setSystemDark] = useState<boolean>(
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const sync = (event: MediaQueryListEvent) => setSystemDark(event.matches);
+    setSystemDark(mq.matches);
+    mq.addEventListener?.("change", sync);
+    return () => mq.removeEventListener?.("change", sync);
+  }, []);
+  const resolvedAppearance: "dark" | "light" =
+    appearance === "dark"
+      ? "dark"
+      : appearance === "light"
+        ? "light"
+        : systemDark
+          ? "dark"
+          : "light";
   useEffect(() => {
     document.documentElement.dataset.theme = resolvedAppearance;
   }, [resolvedAppearance]);
@@ -465,6 +488,9 @@ function WorkspaceApp({
       ? !(window.matchMedia?.(PHONE_QUERY)?.matches ?? false)
       : true,
   );
+  useEffect(() => {
+    if (phone) setNavOpen(false);
+  }, [phone]);
   const [panelOpen, setPanelOpen] = useState(false);
   // Live streaming waits until the current run's recent window is seeded.
   const [seededRunID, setSeededRunID] = useState("");
@@ -758,8 +784,13 @@ function WorkspaceApp({
         ws === currentWorkspace.current &&
         th === currentThread.current &&
         task === currentTask.current &&
-        nextView === currentProjectView.current
+        (nextView === currentProjectView.current ||
+          (Boolean(th) && !task && nextView === "conversation"))
       ) {
+        if (nextView !== currentProjectView.current) {
+          currentProjectView.current = nextView;
+          setProjectView(nextView);
+        }
         return;
       }
       if (nextView === "usage" || nextView === "learning" || nextView === "settings") {

@@ -8,14 +8,14 @@
   --sunk-2: light-dark(#e6e1d7, #1c2740);
   --ink: light-dark(#141a24, #f1f5fb);
   --ink-2: light-dark(#4a576d, #9fb0cb);
-  --ink-3: light-dark(#6c788f, #7a8dab);
+  --ink-3: light-dark(#59657b, #7a8dab);
   --ink-4: light-dark(#a6afbf, #4a5975);
   --line: light-dark(rgba(20, 28, 44, 0.09), rgba(162, 185, 226, 0.12));
   --line-2: light-dark(rgba(20, 28, 44, 0.16), rgba(162, 185, 226, 0.22));
 
   --accent: light-dark(#2f65c4, #5b8fe8);
   --accent-hover: light-dark(#2453a8, #4479d6);
-  --accent-fill: light-dark(#159985, #29b39c);
+  --accent-fill: light-dark(#0f766e, #0e7469);
   --accent-soft: light-dark(rgba(47, 101, 196, 0.09), rgba(91, 143, 232, 0.14));
   --accent-line: light-dark(rgba(47, 101, 196, 0.24), rgba(91, 143, 232, 0.34));
   --accent-text: light-dark(#2654a6, #8cb4f5);

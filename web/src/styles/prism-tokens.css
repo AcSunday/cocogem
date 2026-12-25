@@ -53,7 +53,7 @@
 
   --ink-primary: light-dark(#141a24, #f1f5fb);
   --ink-secondary: light-dark(#4a576d, #9fb0cb);
-  --ink-muted: light-dark(#6c788f, #7a8dab);
+  --ink-muted: light-dark(#59657b, #7a8dab);
   --ink-inverse: light-dark(#f8fafc, #070b13);
 
   --prism-shadow-sm: light-dark(
