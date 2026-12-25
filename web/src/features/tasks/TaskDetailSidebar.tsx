@@ -12,6 +12,12 @@ import { StatusBadge, type BadgeTone } from "./taskDetailHelpers";
 
 const cx = scoped(base, controls, styles);
 
+export type BudgetFactItem = {
+  label: string;
+  pct?: number;
+  warn?: boolean;
+};
+
 export function TaskDetailSidebar({
   view,
   workspaceName,
@@ -33,7 +39,7 @@ export function TaskDetailSidebar({
   latestRunBadge: { label: string; tone: BadgeTone };
   openThreadLabel: string;
   progress: { passed: number; total: number };
-  budgetItems: string[];
+  budgetItems: BudgetFactItem[];
   member: (id: string) => string;
   memberAgent: (id: string) => Agent | undefined;
   onOpenThread: (threadID: string) => void;
@@ -64,6 +70,7 @@ export function TaskDetailSidebar({
                 avatar={owner?.avatar}
                 executor={owner?.executor}
                 small
+                transparent
               />
               <span className={cx("member-inline-name")}>
                 {member(task.owner_member_id)}
@@ -159,8 +166,27 @@ export function TaskDetailSidebar({
             <dd className={cx("task-budget-fact")}>
               <div className={cx("task-budget-pills")}>
                 {budgetItems.map((item) => (
-                  <span key={item} className={cx("task-budget-pill")}>
-                    {item}
+                  <span
+                    key={item.label}
+                    className={cx("task-budget-pill", item.warn && "warn")}
+                  >
+                    <span>{item.label}</span>
+                    {item.pct !== undefined && (
+                      <span
+                        className={cx("task-budget-mini-track")}
+                        aria-hidden="true"
+                      >
+                        <span
+                          className={cx(
+                            "task-budget-mini-fill",
+                            item.warn && "warn",
+                          )}
+                          style={{
+                            width: `${Math.min(100, Math.max(0, item.pct))}%`,
+                          }}
+                        />
+                      </span>
+                    )}
                   </span>
                 ))}
               </div>

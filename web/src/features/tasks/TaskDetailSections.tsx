@@ -7,7 +7,12 @@ import type {
   ProjectTaskView,
   Question,
 } from "../../api/client";
-import { taskFocusMeta, taskGoalSummary, taskTitle } from "../../lib/tasks";
+import {
+  taskFocusMeta,
+  taskGoalLead,
+  taskGoalSummary,
+  taskTitle,
+} from "../../lib/tasks";
 import { artifactTypeLabel, formatDateTime } from "../../lib/presentation";
 import { t } from "../../lib/i18n";
 import { scoped } from "../../styles/classes";
@@ -16,6 +21,7 @@ import controls from "../../styles/controls.module.css";
 import styles from "../../styles/project.module.css";
 import { Avatar } from "../../components/ui/Avatar";
 import { GemIcon, Icon } from "../../components/ui/Icon";
+import { Collapse } from "../shell/MotionPrimitives";
 import {
   artifactRef,
   failureStatuses,
@@ -111,7 +117,7 @@ export function TaskAcceptanceSection({
         </div>
         <button
           type="button"
-          className={cx("ghost", "small", "task-accept-toggle")}
+          className={`${cx("ghost", "small", "task-accept-toggle")} cg-pill-btn`}
           aria-expanded={goalOpen}
           aria-controls={requirementsID}
           aria-label={
@@ -143,12 +149,30 @@ export function TaskAcceptanceSection({
           ))}
         </div>
       )}
+      <div className={cx("task-goal-spotlight")}>
+        <span className={cx("task-goal-spotlight-tag")}>
+          {t(
+            `当前生效目标 · v${revision.revision || task.current_revision || 1}`,
+            `Active goal · v${revision.revision || task.current_revision || 1}`,
+          )}
+        </span>
+        {!goalOpen && (
+          <p className={cx("task-brief-goal")}>
+            {taskGoalLead(revision.goal, 180)}
+          </p>
+        )}
+        <Collapse open={goalOpen}>
+          <p id={requirementsID} className={cx("task-brief-goal-full")}>
+            {goalOpen ? revision.goal : undefined}
+          </p>
+        </Collapse>
+      </div>
       {criteria.length > 0 && (
         <h3 className={cx("task-accept-mobile-heading")}>
           {t("验收项", "Acceptance criteria")}
         </h3>
       )}
-      {criteria.length > 0 ? (
+      {criteria.length > 0 && (
         <ul className={cx("task-criteria-summary")}>
           {criteria.map((criterion) => {
             const saved = results.get(criterion.criterion_id);
@@ -180,20 +204,7 @@ export function TaskAcceptanceSection({
             );
           })}
         </ul>
-      ) : (
-        !goalOpen && (
-          <p className={cx("task-brief-goal")}>
-            {taskGoalSummary(revision.goal)}
-          </p>
-        )
       )}
-      <p
-        id={requirementsID}
-        className={cx("task-brief-goal-full")}
-        hidden={!goalOpen}
-      >
-        {goalOpen ? revision.goal : undefined}
-      </p>
       {!acceptanceAvailable && focusPhase !== "waiting_resource" && (
         <p className={cx("section-note")}>
           {["completed", "canceled"].includes(focusPhase)
@@ -341,7 +352,12 @@ export function TaskDeliverablesSection({
                   {formatDateTime(item.created_at)}
                 </small>
               </span>
-              <span aria-hidden="true">→</span>
+              <span
+                className={`${cx("task-deliverable-pill")} cg-pill-btn`}
+                aria-hidden="true"
+              >
+                <Icon name="arrowRight" size={13} />
+              </span>
             </button>
           ))}
         </div>
@@ -371,7 +387,12 @@ export function TaskDeliverablesSection({
                     {formatDateTime(message.created_at)}
                   </small>
                 </span>
-                <span aria-hidden="true">→</span>
+                <span
+                  className={`${cx("task-deliverable-pill")} cg-pill-btn`}
+                  aria-hidden="true"
+                >
+                  <Icon name="arrowRight" size={13} />
+                </span>
               </button>
             </Fragment>
           ))}
@@ -400,6 +421,90 @@ export function TaskDeliverablesSection({
                   )}
         </p>
       )}
+    </section>
+  );
+}
+
+export function TaskRevisionTimelineSection({
+  currentRevision,
+  revisions,
+}: {
+  currentRevision: number;
+  revisions: ProjectTaskView["revision"][];
+}) {
+  if (!revisions.length) return null;
+  return (
+    <section
+      className={cx("task-brief-section")}
+      aria-label={t("不可变目标修订时间轴", "Immutable goal revision timeline")}
+    >
+      <div className={cx("task-brief-section-head")}>
+        <h2>{t("不可变目标修订时间轴", "Immutable goal revision timeline")}</h2>
+        <span className={`${cx("task-brief-section-meta")} tabular`}>
+          {t(`共 ${revisions.length} 版`, `${revisions.length} revision(s)`)}
+        </span>
+      </div>
+      <div className={cx("task-revision-timeline")}>
+        {revisions.map((rev, idx) => {
+          const isCurrent = rev.revision === currentRevision || idx === 0;
+          const isLast = idx === revisions.length - 1;
+          const authorLabel =
+            rev.accepted_by === "user"
+              ? t("用户确认", "User")
+              : rev.accepted_by || t("系统记录", "System");
+          const criteriaCount = rev.acceptance?.length ?? 0;
+          return (
+            <div
+              key={`${rev.task_id || "task"}-v${rev.revision}`}
+              className={cx(
+                "task-revision-node",
+                isLast && "task-revision-node-last",
+              )}
+            >
+              <div className={cx("task-revision-rail")} aria-hidden="true">
+                <span
+                  className={cx(
+                    "task-revision-dot",
+                    isCurrent && "task-revision-dot-current",
+                  )}
+                />
+                {!isLast && <span className={cx("task-revision-line")} />}
+              </div>
+              <div className={cx("task-revision-body")}>
+                <div className={cx("task-revision-head")}>
+                  <span
+                    className={cx(
+                      "task-revision-ver",
+                      isCurrent && "task-revision-ver-current",
+                    )}
+                  >
+                    v{rev.revision} · {authorLabel}
+                  </span>
+                  {rev.created_at && (
+                    <time
+                      className={`${cx("task-revision-time")} tabular`}
+                      dateTime={rev.created_at}
+                    >
+                      {formatDateTime(rev.created_at)}
+                    </time>
+                  )}
+                </div>
+                <p className={cx("task-revision-goal")}>
+                  {taskGoalLead(rev.goal, 180)}
+                </p>
+                <div className={cx("task-revision-note")}>
+                  {criteriaCount > 0
+                    ? t(
+                        `${criteriaCount} 项验收标准`,
+                        `${criteriaCount} acceptance criteria`,
+                      )
+                    : t("不可变目标快照", "Immutable goal snapshot")}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 }
@@ -438,10 +543,11 @@ export function TaskSubtasksSection({
         {!["paused", "canceled", "completed"].includes(taskStatus) && (
           <button
             type="button"
-            className={cx("small", "ghost", "task-brief-action")}
+            className={`${cx("small", "ghost", "task-brief-action")} cg-pill-btn`}
             onClick={onCreateChild}
           >
-            {t("＋ 拆分子任务", "＋ Add subtask")}
+            <Icon name="plus" size={13} />
+            <span>{t("拆分子任务", "Add subtask")}</span>
           </button>
         )}
       </div>
@@ -480,6 +586,7 @@ export function TaskSubtasksSection({
                         avatar={agent?.avatar}
                         executor={agent?.executor}
                         small
+                        transparent
                       />
                       <span className={cx("member-inline-name")}>
                         {member(child.task.owner_member_id)}
@@ -487,7 +594,9 @@ export function TaskSubtasksSection({
                     </span>
                   </small>
                 </span>
-                <span aria-hidden="true">→</span>
+                <span className={cx("task-subtask-arrow")} aria-hidden="true">
+                  <Icon name="arrowRight" size={13} />
+                </span>
               </button>
             );
           })}

@@ -34,6 +34,7 @@ import styles from "../../styles/project.module.css";
 import { Icon } from "../../components/ui/Icon";
 import { Modal } from "../../components/ui/Modal";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
+import { Collapse } from "../shell/MotionPrimitives";
 import { TaskCreateForm } from "./TaskCreateForm";
 import { useTaskLongPress } from "./useTaskLongPress";
 import {
@@ -445,9 +446,10 @@ export function TaskBoardPage({
       filters.status === "canceled",
   );
 
-  const row = ({ item, meta }: (typeof visible)[number]) => (
+  const row = ({ item, meta }: (typeof visible)[number], index = 0) => (
     <TaskFocusRow
       key={item.task.id}
+      index={index}
       item={item}
       board={board}
       meta={meta}
@@ -464,9 +466,10 @@ export function TaskBoardPage({
     />
   );
 
-  const card = ({ item, meta }: (typeof visible)[number]) => (
+  const card = ({ item, meta }: (typeof visible)[number], index = 0) => (
     <TaskBoardCard
       key={item.task.id}
+      index={index}
       item={item}
       board={board}
       meta={meta}
@@ -484,16 +487,18 @@ export function TaskBoardPage({
   const viewSwitch = !selecting && (
     <div
       className={cx("task-view-switch")}
+      data-view={filters.view}
       role="group"
       aria-label={t("任务视图", "Task view")}
     >
+      <span aria-hidden="true" className={cx("task-view-thumb")} />
       <button
         type="button"
         className={cx("task-view-option", "task-head-control")}
         aria-pressed={filters.view === "list"}
         onClick={() => update({ view: "list" })}
       >
-        <Icon name="tasks" size={14} />
+        <Icon name="list" size={14} />
         {t("清单", "List")}
       </button>
       <button
@@ -502,7 +507,7 @@ export function TaskBoardPage({
         aria-pressed={filters.view === "board"}
         onClick={() => update({ view: "board" })}
       >
-        <Icon name="layers" size={14} />
+        <Icon name="board" size={14} />
         {t("看板", "Board")}
       </button>
     </div>
@@ -800,7 +805,7 @@ export function TaskBoardPage({
                   )}
                 </div>
                 <div className={cx("task-focus-rows")}>
-                  {group.items.map(row)}
+                  {group.items.map((entry, idx) => row(entry, idx))}
                 </div>
               </section>
             ))}
@@ -849,15 +854,13 @@ export function TaskBoardPage({
                 aria-label={t(`${column.label}任务`, `${column.label} tasks`)}
               >
                 <h2>
-                  <span>
-                    {column.icon} {column.label}
-                  </span>
-                  <span className={cx("task-column-count")}>
+                  <span>{column.label}</span>
+                  <span className={`${cx("task-column-count")} tabular`}>
                     {items.length}
                   </span>
                 </h2>
                 <div className={cx("task-column-cards")}>
-                  {items.map(card)}
+                  {items.map((entry, idx) => card(entry, idx))}
                   {!items.length && (
                     <p className={cx("task-column-empty")}>
                       {t("暂无任务", "No tasks")}
@@ -887,14 +890,14 @@ export function TaskBoardPage({
               )}
             </span>
           </button>
-          {drawerOpen && (
+          <Collapse open={drawerOpen}>
             <div
               className={cx("task-focus-drawer")}
               aria-label={t("已归档任务", "Archived tasks")}
             >
-              {archived.map(row)}
+              {archived.map((entry, idx) => row(entry, idx))}
             </div>
-          )}
+          </Collapse>
         </div>
       )}
 

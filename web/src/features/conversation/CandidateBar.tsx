@@ -288,8 +288,8 @@ export function CandidateBar({
                   type="button"
                   className={
                     pending === "discard"
-                      ? cx("danger", "small")
-                      : cx("candidate-primary", "small")
+                      ? `${cx("danger", "small")} cg-pill-btn danger`
+                      : `${cx("candidate-primary", "small")} cg-pill-btn primary`
                   }
                   disabled={busy}
                   onClick={() => void decide(item, pending)}
@@ -302,7 +302,7 @@ export function CandidateBar({
                 </button>
                 <button
                   type="button"
-                  className={cx("small")}
+                  className={`${cx("small")} cg-pill-btn`}
                   disabled={busy}
                   onClick={() => setConfirm(null)}
                 >
@@ -314,7 +314,7 @@ export function CandidateBar({
                 {onDiff && !nothingToApply && (
                   <button
                     type="button"
-                    className={cx("small")}
+                    className={`${cx("small")} cg-pill-btn`}
                     disabled={busy}
                     onClick={() => void toggleDiff(item)}
                   >
@@ -325,7 +325,7 @@ export function CandidateBar({
                 )}
                 <button
                   type="button"
-                  className={cx("candidate-primary", "small")}
+                  className={`${cx("candidate-primary", "small")} cg-pill-btn primary`}
                   disabled={locked || busy || nothingToApply}
                   title={
                     locked
@@ -350,7 +350,7 @@ export function CandidateBar({
                 {canExportBranch && (
                   <button
                     type="button"
-                    className={cx("small")}
+                    className={`${cx("small")} cg-pill-btn sapphire`}
                     disabled={locked || busy}
                     title={t(
                       "导出为本地 Git 分支，便于手动合并或解决冲突",
@@ -363,7 +363,7 @@ export function CandidateBar({
                 )}
                 <button
                   type="button"
-                  className={cx("small")}
+                  className={`${cx("small")} cg-pill-btn danger`}
                   disabled={locked || busy}
                   title={
                     locked

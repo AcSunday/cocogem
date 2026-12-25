@@ -13,6 +13,7 @@ import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import styles from "../../styles/project.module.css";
+import { Avatar } from "../../components/ui/Avatar";
 import { Select } from "../../components/ui/Select";
 
 const cx = scoped(base, controls, styles);
@@ -158,23 +159,49 @@ export function TaskCreateForm({
             ))}
           </Select>
         </label>
-        <label>
-          {t("任务负责人", "Task owner")}
-          <Select
-            value={owner}
-            disabled={busy || !!saved || !!threadID}
-            onChange={setOwner}
+        <div className={cx("task-owner-field")}>
+          <span className={cx("task-owner-label")}>
+            {t("任务负责人", "Task owner")}
+          </span>
+          <div
+            className={cx("task-owner-strip")}
+            role="group"
+            aria-label={t("任务负责人", "Task owner")}
           >
-            <option value="">
-              {t("沿用空间默认成员", "Use project default member")}
-            </option>
+            <button
+              type="button"
+              className={cx("task-owner-pill", owner === "" && "active")}
+              aria-pressed={owner === ""}
+              disabled={busy || !!saved || !!threadID}
+              onClick={() => setOwner("")}
+            >
+              <span>{t("沿用空间默认成员", "Use project default member")}</span>
+            </button>
             {members.map((member) => (
-              <option key={member.id} value={member.id}>
-                {member.display_name}
-              </option>
+              <button
+                key={member.id}
+                type="button"
+                className={cx(
+                  "task-owner-pill",
+                  owner === member.id && "active",
+                )}
+                aria-pressed={owner === member.id}
+                disabled={busy || !!saved || !!threadID}
+                onClick={() => setOwner(member.id)}
+              >
+                <Avatar
+                  name={member.display_name}
+                  avatar={member.avatar}
+                  executor={member.executor}
+                  showBadge={false}
+                  size={20}
+                  transparent
+                />
+                <span>{member.display_name}</span>
+              </button>
             ))}
-          </Select>
-        </label>
+          </div>
+        </div>
       </div>
       {error && (
         <p role="alert" className={cx("error")}>
@@ -188,18 +215,22 @@ export function TaskCreateForm({
       )}
       <div className={cx("task-actions")}>
         {onCancel && (
-          <button type="button" onClick={onCancel}>
+          <button type="button" className="cg-pill-btn" onClick={onCancel}>
             {t("取消", "Cancel")}
           </button>
         )}
-        <button type="submit" disabled={busy || !workspace || !title.trim()}>
+        <button
+          type="submit"
+          className="cg-pill-btn"
+          disabled={busy || !workspace || !title.trim()}
+        >
           {saved
             ? t("查看已保存任务", "View saved task")
             : t("保存任务", "Save task")}
         </button>
         <button
           type="button"
-          className={cx("primary")}
+          className={`${cx("primary")} cg-pill-btn primary`}
           disabled={busy || !workspace || !title.trim()}
           onClick={() => void submit(true)}
         >

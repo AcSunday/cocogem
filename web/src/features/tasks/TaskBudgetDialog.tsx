@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   getTaskBudget,
   updateTaskBudget,
@@ -7,6 +7,8 @@ import {
 import {
   BUDGET_POLICY_VERSION,
   budgetFieldConfigs,
+  budgetFields,
+  defaultBudgetPolicy,
   isBudgetPolicyValid,
   normalizeBudgetPolicy,
   type BudgetFieldKey,
@@ -20,7 +22,8 @@ import controls from "../../styles/controls.module.css";
 import panels from "../../styles/panels.module.css";
 import settingsStyles from "../../styles/settings.module.css";
 import { Modal } from "../../components/ui/Modal";
-import { BudgetPolicyFields } from "../permissions/PermissionSettings";
+import { ToggleSwitch } from "../../components/ui/ToggleSwitch";
+import { AnimatedNumber } from "../shell/MotionPrimitives";
 
 const cx = scoped(base, controls, panels, settingsStyles);
 
@@ -117,6 +120,136 @@ export function TaskBudgetDialog({
     account?.no_progress_by_branch ?? {},
   ).reduce((acc, n) => Math.max(acc, n), 0);
 
+  const usedFor = (key: BudgetFieldKey): number => {
+    switch (key) {
+      case "auto_continuations":
+        return account?.used_continuations ?? 0;
+      case "parallel_branches":
+        return account?.active_branches ?? 0;
+      case "writer_branches":
+        return account?.active_writers ?? 0;
+      case "fix_rounds":
+        return maxIssueFixRounds;
+      case "no_progress_failures":
+        return maxBranchNoProgress;
+      default:
+        return 0;
+    }
+  };
+
+  const singleRunFields = budgetFields.filter(
+    ([key]) => budgetFieldConfigs[key].group === "single_run",
+  );
+  const longTaskFields = budgetFields.filter(
+    ([key]) => budgetFieldConfigs[key].group === "long_task",
+  );
+
+  const renderSliderField = (entry: (typeof budgetFields)[number]) => {
+    const [key, label, unit, description] = entry;
+    const cfg = budgetFieldConfigs[key];
+    const unlimited = cfg.allowUnlimited && value[key] === 0;
+    const sliderVal = unlimited
+      ? cfg.min
+      : Math.min(cfg.max, Math.max(cfg.min, value[key]));
+    const sliderPct = unlimited
+      ? 0
+      : Math.min(
+          100,
+          Math.max(
+            0,
+            ((sliderVal - cfg.min) / Math.max(1, cfg.max - cfg.min)) * 100,
+          ),
+        );
+    const used = usedFor(key);
+    const warn =
+      !unlimited && value[key] > 0 && used / value[key] >= 0.8;
+    const inputID = `task-budget-${key}`;
+
+    return (
+      <div
+        key={key}
+        className={cx(
+          "budget-field",
+          highlightKey === key ? "budget-field-highlight" : "",
+        )}
+        data-unlimited={unlimited ? "true" : undefined}
+      >
+        <div className={cx("budget-field-head")}>
+          <label htmlFor={inputID}>
+            {t(`${label}（${unit}）`, `${label} (${unit})`)}
+          </label>
+          <div className={cx("budget-slider-controls")}>
+            <span
+              className={`${cx("budget-slider-readout", warn && "warn", unlimited && "unlimited")} tabular`}
+            >
+              {unlimited ? (
+                <>∞ {t("不限制", "Unlimited")}</>
+              ) : (
+                <>
+                  {used > 0 && (
+                    <>
+                      <span className={cx("budget-slider-used")}>{used}</span>
+                      <span className={cx("budget-slider-slash")}>/</span>
+                    </>
+                  )}
+                  <AnimatedNumber value={value[key]} />
+                </>
+              )}
+            </span>
+            {cfg.allowUnlimited && (
+              <ToggleSwitch
+                compact
+                checked={unlimited}
+                label={t("不限制", "Unlimited")}
+                ariaLabel={t(`${label}不限制`, `Unlimited ${label}`)}
+                onChange={(checked) => {
+                  setValue((prev) => ({
+                    ...prev,
+                    policy_version: BUDGET_POLICY_VERSION,
+                    [key]: checked ? 0 : defaultBudgetPolicy[key],
+                  }));
+                }}
+              />
+            )}
+          </div>
+        </div>
+        <input
+          id={inputID}
+          type="range"
+          className="cg-range"
+          min={cfg.min}
+          max={cfg.max}
+          step={1}
+          disabled={unlimited}
+          value={sliderVal}
+          style={
+            {
+              "--pct": `${sliderPct}%`,
+              "--range-accent": warn
+                ? "var(--prism-amber)"
+                : "var(--prism-jade)",
+            } as CSSProperties
+          }
+          onChange={(event) => {
+            const next = Number(event.target.value);
+            setValue((prev) => ({
+              ...prev,
+              policy_version: BUDGET_POLICY_VERSION,
+              [key]:
+                key === "parallel_branches" && next < prev.writer_branches
+                  ? next
+                  : next,
+              ...(key === "parallel_branches" && next < prev.writer_branches
+                ? { writer_branches: next }
+                : {}),
+            }));
+          }}
+        />
+        <span className={cx("budget-field-hint")}>{description}</span>
+      </div>
+    );
+  };
+
   return (
     <Modal title={t("调整任务预算", "Adjust Task Budget")} close={close} wide>
       {loading && !account ? (
@@ -195,21 +328,21 @@ export function TaskBudgetDialog({
             </span>
             <button
               type="button"
-              className={cx("budget-quick-btn")}
+              className={`${cx("budget-quick-btn")} cg-pill-btn`}
               onClick={() => bump("auto_continuations", 20)}
             >
               {t("+20 续办", "+20 continuations")}
             </button>
             <button
               type="button"
-              className={cx("budget-quick-btn")}
+              className={`${cx("budget-quick-btn")} cg-pill-btn`}
               onClick={() => bump("rework_rounds", 3)}
             >
               {t("+3 返工", "+3 rework")}
             </button>
             <button
               type="button"
-              className={cx("budget-quick-btn")}
+              className={`${cx("budget-quick-btn")} cg-pill-btn`}
               onClick={() => bump("max_handoffs", 20)}
             >
               {t("+20 交接", "+20 handoffs")}
@@ -217,7 +350,7 @@ export function TaskBudgetDialog({
             {highlightKey && budgetFieldConfigs[highlightKey].allowUnlimited && (
               <button
                 type="button"
-                className={cx("budget-quick-btn")}
+                className={`${cx("budget-quick-btn")} cg-pill-btn amber`}
                 onClick={() =>
                   setValue((prev) => ({
                     ...prev,
@@ -231,12 +364,36 @@ export function TaskBudgetDialog({
             )}
           </div>
           <div className={cx("budget-modal-scroll")}>
-            <BudgetPolicyFields
-              value={value}
-              onChange={setValue}
-              idPrefix="task-budget"
-              highlightKey={highlightKey}
-            />
+            <div className={cx("budget-groups")}>
+              <section
+                className={cx("budget-group")}
+                aria-labelledby="task-budget-group-single"
+              >
+                <h4
+                  id="task-budget-group-single"
+                  className={cx("budget-group-title")}
+                >
+                  {t("单轮协作", "Single-run collaboration")}
+                </h4>
+                <div className={cx("budget-fields-grid")}>
+                  {singleRunFields.map(renderSliderField)}
+                </div>
+              </section>
+              <section
+                className={cx("budget-group")}
+                aria-labelledby="task-budget-group-long"
+              >
+                <h4
+                  id="task-budget-group-long"
+                  className={cx("budget-group-title")}
+                >
+                  {t("长任务推进", "Long-running task progress")}
+                </h4>
+                <div className={cx("budget-fields-grid")}>
+                  {longTaskFields.map(renderSliderField)}
+                </div>
+              </section>
+            </div>
           </div>
           {invalid && (
             <p className={cx("error")} role="alert">
@@ -252,11 +409,12 @@ export function TaskBudgetDialog({
             </p>
           )}
           <div className={cx("form-actions")}>
-            <button type="button" onClick={close}>
+            <button type="button" className="cg-pill-btn" onClick={close}>
               {t("取消", "Cancel")}
             </button>
             <button
-              className={cx("primary")}
+              type="submit"
+              className={`${cx("primary")} cg-pill-btn primary`}
               disabled={saving || invalid || !account}
             >
               {saving

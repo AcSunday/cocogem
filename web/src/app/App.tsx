@@ -27,6 +27,7 @@ import {
   getSettings,
   getSource,
   getSystem,
+  getTaskBoard,
   listGlobalAgents,
   listNotifications,
   createNotification,
@@ -104,6 +105,7 @@ import { TaskDetail } from "../features/tasks/TaskDetail";
 import { TaskCreateForm } from "../features/tasks/TaskCreateForm";
 import { Modal } from "../components/ui/Modal";
 import { failedMemberRetries, latestTurnRunID, runTurns } from "../lib/retry";
+import { taskFocusMeta } from "../lib/tasks";
 import {
   GOD_PERSPECTIVE,
   filterByPerspective,
@@ -396,6 +398,7 @@ function WorkspaceApp({
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [pendingAcceptCount, setPendingAcceptCount] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [gemBurst, setGemBurst] = useState<GemBurstEvent | null>(null);
   const triggerGemBurst = useCallback(
@@ -953,6 +956,35 @@ function WorkspaceApp({
       // Quiet fallback when notification list fails transiently.
     }
   }, []);
+  const loadPendingAcceptCount = useCallback(async () => {
+    try {
+      const board = await getTaskBoard();
+      const items = Array.isArray(board?.tasks) ? board.tasks : [];
+      const questions = Array.isArray(board?.needs_attention)
+        ? board.needs_attention
+        : [];
+      const count = items.filter((item) => {
+        if (!item?.task || item.task.parent_id) return false;
+        const rawStatus = String(item.task.status ?? "");
+        if (
+          rawStatus === "awaiting_acceptance" ||
+          rawStatus === "pending_accept"
+        ) {
+          return true;
+        }
+        if (!item.revision) return false;
+        return taskFocusMeta(item, questions).focus === "review";
+      }).length;
+      setPendingAcceptCount(count);
+    } catch {
+      // Quiet fallback when /api/v1/tasks is unstubbed or fails transiently.
+    }
+  }, []);
+  useEffect(() => {
+    if (currentRun?.status === "succeeded") {
+      void loadPendingAcceptCount();
+    }
+  }, [currentRun?.id, currentRun?.status, loadPendingAcceptCount]);
   const toastTimersRef = useRef<number[]>([]);
   useEffect(() => {
     return () => {
@@ -1185,6 +1217,7 @@ function WorkspaceApp({
           loadGlobalAgents(),
           loadSettings(),
           loadNotifications(),
+          loadPendingAcceptCount(),
         ]);
         void loadAllThreads(spaces);
         if (!workspaceID && spaces.length)
@@ -1266,7 +1299,11 @@ function WorkspaceApp({
       if (document.visibilityState !== "visible" || inFlight) return;
       inFlight = true;
       try {
-        await Promise.all([loadAllThreads(workspaces), loadNotifications()]);
+        await Promise.all([
+          loadAllThreads(workspaces),
+          loadNotifications(),
+          loadPendingAcceptCount(),
+        ]);
       } catch {
         // The main actions surface errors; background polling stays quiet.
       } finally {
@@ -1280,7 +1317,7 @@ function WorkspaceApp({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [ready, workspaces, loadAllThreads, loadNotifications]);
+  }, [ready, workspaces, loadAllThreads, loadNotifications, loadPendingAcceptCount]);
   useEffect(() => {
     if (ready && threadID) {
       setView(undefined);
@@ -1971,6 +2008,7 @@ function WorkspaceApp({
         onToggleNotif={() => setNotifOpen((open) => !open)}
         unreadNotifCount={unreadNotifCount}
         pendingGateCount={pendingGateCount}
+        pendingAcceptCount={pendingAcceptCount}
         runningThreadCount={runningThreadCount}
       />
       <div className={prismShell.main}>
@@ -2101,6 +2139,7 @@ function WorkspaceApp({
                         onOpenArtifact={openArtifact}
                         onAccepted={(label) => {
                           triggerGemBurst(label, "emerald");
+                          void loadPendingAcceptCount();
                           pushToastAndNotification({
                             kind: "gem",
                             title: t(

@@ -26,3 +26,59 @@ it("keeps the saved task when launch fails and retries without creating another"
   await waitFor(() => expect(done).toHaveBeenCalledWith(expect.objectContaining({ task: { id: "task", workspace_id: "ws", thread_id: "" } }), { id: "run", thread_id: "thread" }));
   expect(request.mock.calls.filter(([path]) => path === "/api/v1/workspaces/ws/tasks")).toHaveLength(1);
 });
+
+it("selects a workspace cat owner pill and submits owner_member_id", async () => {
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/agents")) {
+      return {
+        items: [
+          {
+            id: "cat-maine",
+            display_name: "缅因猫",
+            avatar: "cat:maine",
+            executor: "claude",
+            disabled: false,
+          },
+          {
+            id: "cat-orange",
+            display_name: "橘猫",
+            avatar: "cat:orange",
+            executor: "codex",
+            disabled: false,
+          },
+        ],
+      };
+    }
+    if (path.endsWith("/tasks")) {
+      return { task: { id: "task-1", workspace_id: "ws", thread_id: "" } };
+    }
+    return {};
+  });
+  const done = vi.fn();
+  const user = userEvent.setup();
+  render(<TaskCreateForm workspaces={{ ws: "项目" }} onCreated={done} />);
+
+  const ownerGroup = screen.getByRole("group", { name: "任务负责人" });
+  expect(ownerGroup).toBeVisible();
+  const defaultPill = screen.getByRole("button", { name: "沿用空间默认成员" });
+  expect(defaultPill).toHaveAttribute("aria-pressed", "true");
+
+  const mainePill = await screen.findByRole("button", { name: "缅因猫" });
+  await user.click(mainePill);
+  expect(mainePill).toHaveAttribute("aria-pressed", "true");
+  expect(defaultPill).toHaveAttribute("aria-pressed", "false");
+
+  await user.type(screen.getByLabelText("任务标题"), "验证隔离钩子");
+  await user.click(screen.getByRole("button", { name: "保存任务" }));
+
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      "/api/v1/workspaces/ws/tasks",
+      "POST",
+      expect.objectContaining({
+        title: "验证隔离钩子",
+        owner_member_id: "cat-maine",
+      }),
+    ),
+  );
+});

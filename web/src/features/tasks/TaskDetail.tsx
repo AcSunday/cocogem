@@ -26,6 +26,7 @@ import {
   taskAcceptance,
   taskFailureText,
   taskFocusMeta,
+  taskPriorityLabel,
   taskTitle,
 } from "../../lib/tasks";
 import {
@@ -41,7 +42,7 @@ import styles from "../../styles/project.module.css";
 import views from "../../styles/prism-views.module.css";
 import { CandidateBar } from "../conversation/CandidateBar";
 import { TaskPRPanel } from "./TaskPRPanel";
-import { Avatar } from "../../components/ui/Avatar";
+import { Avatar, executorBadge } from "../../components/ui/Avatar";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { Icon } from "../../components/ui/Icon";
 import { Modal } from "../../components/ui/Modal";
@@ -68,9 +69,13 @@ import {
 import {
   TaskAcceptanceSection,
   TaskDeliverablesSection,
+  TaskRevisionTimelineSection,
   TaskSubtasksSection,
 } from "./TaskDetailSections";
-import { TaskDetailSidebar } from "./TaskDetailSidebar";
+import {
+  TaskDetailSidebar,
+  type BudgetFactItem,
+} from "./TaskDetailSidebar";
 import { TaskResourceWait } from "./TaskResourceWait";
 
 const cx = scoped(base, controls, styles);
@@ -295,20 +300,43 @@ export function TaskDetail({
   const budgetPolicy = normalizeBudgetPolicy(view.budget?.policy);
   const capText = (n: number) =>
     n === 0 ? t("不限制", "Unlimited") : String(n);
-  const budgetItems = [
-    t(
-      `续办 ${view.budget?.used_continuations ?? 0}/${capText(budgetPolicy.auto_continuations)}`,
-      `Continuations ${view.budget?.used_continuations ?? 0}/${capText(budgetPolicy.auto_continuations)}`,
-    ),
-    t(
-      `返工 ${capText(budgetPolicy.rework_rounds)}`,
-      `Rework ${capText(budgetPolicy.rework_rounds)}`,
-    ),
-    t(
-      `交接 ${capText(budgetPolicy.max_handoffs)}`,
-      `Handoffs ${capText(budgetPolicy.max_handoffs)}`,
-    ),
+  const usedCont = view.budget?.used_continuations ?? 0;
+  const capCont = budgetPolicy.auto_continuations;
+  const contPct =
+    capCont > 0
+      ? Math.min(100, Math.round((usedCont / capCont) * 100))
+      : undefined;
+  const budgetItems: BudgetFactItem[] = [
+    {
+      label: t(
+        `续办 ${usedCont}/${capText(capCont)}`,
+        `Continuations ${usedCont}/${capText(capCont)}`,
+      ),
+      pct: contPct,
+      warn: contPct !== undefined && contPct >= 80,
+    },
+    {
+      label: t(
+        `返工 ${capText(budgetPolicy.rework_rounds)}`,
+        `Rework ${capText(budgetPolicy.rework_rounds)}`,
+      ),
+    },
+    {
+      label: t(
+        `交接 ${capText(budgetPolicy.max_handoffs)}`,
+        `Handoffs ${capText(budgetPolicy.max_handoffs)}`,
+      ),
+    },
   ];
+  const revisions = [
+    ...(view.revisions && view.revisions.length > 0
+      ? view.revisions
+      : [revision]),
+  ].sort((a, b) => b.revision - a.revision);
+  const ownerAgent = memberAgent(task.owner_member_id);
+  const ownerName = member(task.owner_member_id);
+  const ownerCliBadge = executorBadge(ownerAgent?.executor);
+  const prio = taskPriorityLabel(task.priority);
   const progress = taskAcceptance(view);
   const currentCompletion = [...completions]
     .reverse()
@@ -575,30 +603,68 @@ export function TaskDetail({
         (primaryAction || secondaryOpen) && "task-brief-has-actions",
       )}
     >
-      {onBack && (
-        <button
-          className={cx("ghost", "small", "task-brief-back")}
-          aria-label={t("返回任务清单", "Back to tasks")}
-          onClick={onBack}
-        >
-          <Icon name="chevronLeft" size={16} />
-          <span>{t("返回任务清单", "Back to tasks")}</span>
-        </button>
-      )}
+      <div className={cx("task-brief-topbar")}>
+        <div className={cx("task-brief-topbar-left")}>
+          {onBack && (
+            <button
+              type="button"
+              className={`${cx("task-brief-back")} cg-pill-btn`}
+              aria-label={t("返回任务清单", "Back to tasks")}
+              onClick={onBack}
+            >
+              <Icon name="chevronLeft" size={15} />
+              <span>{t("返回任务清单", "Back to tasks")}</span>
+            </button>
+          )}
+          <span className={cx("task-brief-crumb-meta")}>
+            {workspaceName ? `${workspaceName} / ` : ""}v
+            {task.current_revision || 1}
+          </span>
+        </div>
+        <StatusBadge label={focusBadge.label} tone={focusBadge.tone} />
+      </div>
 
       <header className={`${cx("task-brief-head")} ${views.taskHeroPlinth}`}>
         <div className={cx("task-brief-hero-text")}>
           <div className={cx("task-brief-eyebrow")}>
-            <StatusBadge label={focusBadge.label} tone={focusBadge.tone} />
-            {workspaceName && (
-              <>
-                <span>{workspaceName}</span>
-                <span aria-hidden="true">·</span>
-              </>
+            {prio && (
+              <span
+                className={cx("task-priority-pill", prio.urgent && "urgent")}
+              >
+                {prio.label}
+              </span>
             )}
-            <span>{formatRelativeTime(task.updated_at)}</span>
+            {workspaceName && (
+              <span className={cx("task-hero-ws")}>
+                <span className="cg-ws-dot" aria-hidden="true" />
+                {workspaceName}
+              </span>
+            )}
+            <span className={cx("task-hero-rev-time")}>
+              {t(`修订 v${task.current_revision || 1}`, `Rev v${task.current_revision || 1}`)} ·{" "}
+              {formatRelativeTime(task.updated_at)}
+            </span>
           </div>
           <h1 ref={enterTitle}>{taskTitle(view)}</h1>
+          <div className={cx("task-hero-owner")}>
+            <Avatar
+              name={ownerAgent?.display_name ?? ownerName}
+              avatar={ownerAgent?.avatar}
+              executor={ownerAgent?.executor}
+              showBadge={false}
+              size={22}
+              transparent
+            />
+            <span className={cx("task-hero-owner-name")}>{ownerName}</span>
+            {ownerCliBadge && (
+              <span
+                className={cx("task-hero-cli-badge")}
+                data-executor={ownerAgent?.executor?.toLowerCase()}
+              >
+                {ownerCliBadge.title}
+              </span>
+            )}
+          </div>
           <p className={cx("task-brief-sub")}>
             <span>
               {t("当前", "Current")} <strong>{focus.current}</strong>
@@ -871,6 +937,11 @@ export function TaskDetail({
             latestRunStatus={latestRunStatus}
             onOpenArtifact={onOpenArtifact}
             onOpenThread={onOpenThread}
+          />
+
+          <TaskRevisionTimelineSection
+            currentRevision={task.current_revision}
+            revisions={revisions}
           />
 
           <section

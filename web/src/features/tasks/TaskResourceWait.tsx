@@ -75,7 +75,7 @@ export function TaskResourceWait({
         <div className={cx("task-resource-wait-actions")}>
           <button
             type="button"
-            className={cx("task-resource-wait-retry")}
+            className={`${cx("task-resource-wait-retry")} cg-pill-btn amber`}
             disabled={busy}
             onClick={() => retry()}
           >
@@ -105,7 +105,7 @@ export function TaskResourceWait({
               </Select>
               <button
                 type="button"
-                className={cx("primary", "task-resource-wait-confirm")}
+                className={`${cx("primary", "task-resource-wait-confirm")} cg-pill-btn primary`}
                 disabled={busy || !replacement}
                 onClick={() => retry(replacement)}
               >

@@ -110,6 +110,7 @@ type CreateTaskInput struct {
 type TaskView struct {
 	Task          domtask.Task               `json:"task"`
 	Revision      domtask.TaskRevision       `json:"revision"`
+	Revisions     []domtask.TaskRevision     `json:"revisions,omitempty"`
 	Budget        domtask.BudgetAccount      `json:"budget"`
 	Completions   []domtask.CompletionRecord `json:"completions"`
 	LastRunStatus string                     `json:"last_run_status,omitempty"`
@@ -371,7 +372,7 @@ func (s *Service) CreateTaskInTx(tx *store.Tx, in CreateTaskInput) (TaskView, er
 			return view, err
 		}
 	}
-	return TaskView{Task: task, Revision: revision, Budget: account, Completions: []domtask.CompletionRecord{}}, nil
+	return TaskView{Task: task, Revision: revision, Revisions: []domtask.TaskRevision{revision}, Budget: account, Completions: []domtask.CompletionRecord{}}, nil
 }
 
 func runInputRefs(in domexec.RunInput) []string {
@@ -519,6 +520,10 @@ func (s *Service) taskInTx(tx *store.Tx, id string) (TaskView, error) {
 	if err != nil {
 		return TaskView{}, err
 	}
+	revisions, err := tx.TaskRevisions(id)
+	if err != nil {
+		return TaskView{}, err
+	}
 	budget, err := tx.BudgetAccount(task.BudgetAccountID)
 	if err != nil {
 		return TaskView{}, err
@@ -527,7 +532,7 @@ func (s *Service) taskInTx(tx *store.Tx, id string) (TaskView, error) {
 	if err != nil {
 		return TaskView{}, err
 	}
-	view := TaskView{Task: task, Revision: revision, Budget: budget, Completions: completions}
+	view := TaskView{Task: task, Revision: revision, Revisions: revisions, Budget: budget, Completions: completions}
 	if ws, wsErr := tx.Workspace(task.WorkspaceID); wsErr == nil && ws.PRModeConfigured() {
 		view.PRMode = true
 		if settings, setErr := tx.Settings(); setErr == nil {

@@ -2901,6 +2901,34 @@ export interface components {
               source_message_id: string;
               task_id: string;
             };
+            revisions?:
+              | {
+                  acceptance:
+                    | {
+                        applicable_when?: string;
+                        criterion_id: string;
+                        evaluation_policy: string;
+                        evidence_requirements: string[] | null;
+                        kind: string;
+                        required: boolean;
+                        statement: string;
+                      }[]
+                    | null;
+                  acceptance_evidence: string;
+                  accepted_by: string;
+                  allowed_actions: string[] | null;
+                  constraint_refs: string[] | null;
+                  created_at: string;
+                  digest: string;
+                  goal: string;
+                  input_refs: string[] | null;
+                  non_goals: string[] | null;
+                  revision: number;
+                  scope: string[] | null;
+                  source_message_id: string;
+                  task_id: string;
+                }[]
+              | null;
             task: {
               budget_account_id: string;
               collaboration_scope_id: string;
@@ -4380,6 +4408,34 @@ export interface components {
               source_message_id: string;
               task_id: string;
             };
+            revisions?:
+              | {
+                  acceptance:
+                    | {
+                        applicable_when?: string;
+                        criterion_id: string;
+                        evaluation_policy: string;
+                        evidence_requirements: string[] | null;
+                        kind: string;
+                        required: boolean;
+                        statement: string;
+                      }[]
+                    | null;
+                  acceptance_evidence: string;
+                  accepted_by: string;
+                  allowed_actions: string[] | null;
+                  constraint_refs: string[] | null;
+                  created_at: string;
+                  digest: string;
+                  goal: string;
+                  input_refs: string[] | null;
+                  non_goals: string[] | null;
+                  revision: number;
+                  scope: string[] | null;
+                  source_message_id: string;
+                  task_id: string;
+                }[]
+              | null;
             task: {
               budget_account_id: string;
               collaboration_scope_id: string;
@@ -4835,6 +4891,34 @@ export interface components {
               source_message_id: string;
               task_id: string;
             };
+            revisions?:
+              | {
+                  acceptance:
+                    | {
+                        applicable_when?: string;
+                        criterion_id: string;
+                        evaluation_policy: string;
+                        evidence_requirements: string[] | null;
+                        kind: string;
+                        required: boolean;
+                        statement: string;
+                      }[]
+                    | null;
+                  acceptance_evidence: string;
+                  accepted_by: string;
+                  allowed_actions: string[] | null;
+                  constraint_refs: string[] | null;
+                  created_at: string;
+                  digest: string;
+                  goal: string;
+                  input_refs: string[] | null;
+                  non_goals: string[] | null;
+                  revision: number;
+                  scope: string[] | null;
+                  source_message_id: string;
+                  task_id: string;
+                }[]
+              | null;
             task: {
               budget_account_id: string;
               collaboration_scope_id: string;
@@ -5118,6 +5202,34 @@ export interface components {
         source_message_id: string;
         task_id: string;
       };
+      revisions?:
+        | {
+            acceptance:
+              | {
+                  applicable_when?: string;
+                  criterion_id: string;
+                  evaluation_policy: string;
+                  evidence_requirements: string[] | null;
+                  kind: string;
+                  required: boolean;
+                  statement: string;
+                }[]
+              | null;
+            acceptance_evidence: string;
+            accepted_by: string;
+            allowed_actions: string[] | null;
+            constraint_refs: string[] | null;
+            created_at: string;
+            digest: string;
+            goal: string;
+            input_refs: string[] | null;
+            non_goals: string[] | null;
+            revision: number;
+            scope: string[] | null;
+            source_message_id: string;
+            task_id: string;
+          }[]
+        | null;
       task: {
         budget_account_id: string;
         collaboration_scope_id: string;

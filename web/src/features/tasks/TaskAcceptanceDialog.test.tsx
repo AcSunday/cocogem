@@ -321,3 +321,55 @@ it("closing without saving never submits or defaults to passed", async () => {
   expect(close).toHaveBeenCalledOnce();
   expect(submit).not.toHaveBeenCalled();
 });
+
+it("quick-accepts all criteria in 1 click with the selected candidate and PR action", async () => {
+  const close = vi.fn();
+  const submit = vi.fn().mockResolvedValue(undefined);
+  const user = userEvent.setup();
+  render(
+    <TaskAcceptanceDialog
+      goal="完成可追溯研究"
+      criteria={[
+        ...criteria,
+        { criterion_id: "quality", statement: "通过回归验证", required: true },
+      ]}
+      candidates={candidates}
+      prMode
+      effectivePRPolicy={{
+        auto_push_on_qa_pass: false,
+        pr_draft: true,
+        on_accept_action: "merge_pr",
+        merge_strategy: "squash",
+      }}
+      close={close}
+      submit={submit}
+    />,
+  );
+
+  await user.click(screen.getByRole("radio", { name: /会话交付/ }));
+  await user.click(
+    screen.getByRole("button", { name: /一键验收通过 · 凝结宝石/ }),
+  );
+
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith({
+      candidate_refs: ["message:reply"],
+      results: [
+        {
+          criterion_id: "outcome",
+          result: "passed",
+          evidence: ["message:reply"],
+          limitations: [],
+        },
+        {
+          criterion_id: "quality",
+          result: "passed",
+          evidence: ["message:reply"],
+          limitations: [],
+        },
+      ],
+      accept_action: "merge_pr",
+    }),
+  );
+  expect(close).toHaveBeenCalledOnce();
+});

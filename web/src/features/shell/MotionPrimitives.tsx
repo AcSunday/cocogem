@@ -105,7 +105,13 @@ export function SlidingTabs<T extends string>({
             {item.icon}
             <span>{item.label}</span>
             {item.badge !== undefined && item.badge > 0 && (
-              <span className={`${shell.tabBadge} tabular`}>{item.badge}</span>
+              <span
+                aria-hidden="true"
+                data-testid={`tab-badge-${item.id}`}
+                className={`${shell.tabBadge} tabular`}
+              >
+                {item.badge}
+              </span>
             )}
           </button>
         );

@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { ProjectTaskView, TaskBoard, TaskPRState } from "../../api/client";
 import { formatDateTime, formatRelativeTime } from "../../lib/presentation";
 import { t } from "../../lib/i18n";
@@ -5,6 +6,8 @@ import { taskPRBadge } from "../../lib/pr";
 import {
   taskAcceptance,
   taskFocusFilters,
+  taskGoalLead,
+  taskPriorityLabel,
   taskTitle,
   type TaskFocus,
   type TaskFocusMeta,
@@ -137,6 +140,7 @@ export function TaskPRPill({ pr }: { pr?: TaskPRState | null }) {
 }
 
 export type TaskItemRenderProps = {
+  index?: number;
   item: ProjectTaskView;
   board: TaskBoard;
   meta: TaskFocusMeta;
@@ -153,6 +157,7 @@ export type TaskItemRenderProps = {
 };
 
 export function TaskFocusRow({
+  index = 0,
   item,
   board,
   meta,
@@ -167,6 +172,13 @@ export function TaskFocusRow({
   onPrimaryAction,
   actionLabel,
 }: TaskItemRenderProps) {
+  const title = taskTitle(item);
+  const goalSummary = item.revision?.goal
+    ? taskGoalLead(item.revision.goal, 140)
+    : "";
+  const showGoalSummary =
+    Boolean(goalSummary) && goalSummary.trim() !== title.trim();
+  const prio = taskPriorityLabel(item.task.priority);
   const progress = taskAcceptance(item);
   const segments = Math.min(progress.total, 6);
   const filled = progress.total
@@ -185,7 +197,8 @@ export function TaskFocusRow({
   return (
     <article
       data-task-id={item.task.id}
-      className={cx(
+      style={{ "--i": Math.min(index, 10) } as CSSProperties}
+      className={`${cx(
         "task-focus-row",
         blocked && "task-focus-row-attention",
         meta.tone === "failed" && "task-focus-row-failed",
@@ -193,7 +206,7 @@ export function TaskFocusRow({
           "task-focus-row-quiet",
         activeSelecting && "task-focus-row-selecting",
         activeSelecting && selected && "task-focus-row-selected",
-      )}
+      )} cg-stagger`}
       onClick={(event) => {
         if (activeSelecting) {
           if ((event.target as Element).closest("input, button, a")) return;
@@ -209,6 +222,41 @@ export function TaskFocusRow({
         aria-hidden="true"
       />
       <div className={cx("task-focus-main")}>
+        <div className={cx("task-focus-eyebrow")}>
+          <span
+            className={cx("task-status-pill", taskStatusPillClass(meta.tone))}
+          >
+            {meta.label}
+          </span>
+          {prio && (
+            <span
+              className={cx("task-priority-pill", prio.urgent && "urgent")}
+            >
+              {prio.label}
+            </span>
+          )}
+          <TaskPRPill pr={item.task.pr} />
+          <span className={cx("task-focus-meta-project")}>{workspace}</span>
+          <span className={cx("task-focus-sep")} aria-hidden="true">
+            ·
+          </span>
+          <span className={cx("task-rev-badge")}>
+            v{item.task.current_revision || 1}
+          </span>
+          {subCount > 0 && (
+            <>
+              <span className={cx("task-focus-sep")} aria-hidden="true">
+                ·
+              </span>
+              <span>
+                {t(
+                  `子任务 ${subDone}/${subCount}`,
+                  `Subtasks ${subDone}/${subCount}`,
+                )}
+              </span>
+            </>
+          )}
+        </div>
         <div className={cx("task-focus-titleline")}>
           {activeSelecting && (
             <input
@@ -218,8 +266,8 @@ export function TaskFocusRow({
               onChange={() => onToggleSelected(item.task.id)}
               onClick={(event) => event.stopPropagation()}
               aria-label={t(
-                `选择任务：${taskTitle(item)}`,
-                `Select task: ${taskTitle(item)}`,
+                `选择任务：${title}`,
+                `Select task: ${title}`,
               )}
             />
           )}
@@ -237,51 +285,12 @@ export function TaskFocusRow({
               onOpenTask(item.task.workspace_id, item.task.id);
             }}
           >
-            {taskTitle(item)}
+            {title}
           </button>
         </div>
-        <div className={cx("task-focus-meta")}>
-          <span className={cx("task-focus-meta-project")}>{workspace}</span>
-          <span className={cx("task-focus-meta-project")} aria-hidden="true">
-            ·
-          </span>
-          <span>
-            {ownerKnown ? (
-              <span className={cx("member-inline")}>
-                <Avatar
-                  name={ownerProfile?.display_name ?? ownerName!}
-                  avatar={ownerProfile?.avatar}
-                  executor={ownerProfile?.executor}
-                  small
-                />
-                <span className={cx("member-inline-name")}>
-                  {t(`负责人 ${ownerName}`, `Owner ${ownerName}`)}
-                </span>
-              </span>
-            ) : (
-              t("任务负责人", "Task owner")
-            )}
-          </span>
-          {subCount > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>
-                {t(
-                  `子任务 ${subDone}/${subCount}`,
-                  `Subtasks ${subDone}/${subCount}`,
-                )}
-              </span>
-            </>
-          )}
-          <span aria-hidden="true">·</span>
-          <time
-            className={cx("task-focus-time")}
-            title={formatDateTime(item.task.updated_at)}
-            dateTime={item.task.updated_at}
-          >
-            {formatRelativeTime(item.task.updated_at)}
-          </time>
-        </div>
+        {showGoalSummary && (
+          <p className={cx("task-focus-goal")}>{goalSummary}</p>
+        )}
       </div>
       <div className={cx("task-focus-progress-col")}>
         {progress.total > 0 && (
@@ -298,12 +307,12 @@ export function TaskFocusRow({
             )}
           >
             <span className={cx("task-progress-segments")} aria-hidden="true">
-              {Array.from({ length: segments }, (_, index) => (
+              {Array.from({ length: segments }, (_, idx) => (
                 <span
-                  key={index}
+                  key={idx}
                   className={cx(
                     "task-progress-segment",
-                    index < filled && "on",
+                    idx < filled && "on",
                   )}
                 />
               ))}
@@ -315,22 +324,29 @@ export function TaskFocusRow({
         )}
       </div>
       <div className={cx("task-focus-tags")}>
-        <TaskPRPill pr={item.task.pr} />
-        {[
-          "review",
-          "needs_revalidation",
-          "needs_retry",
-          "paused",
-          "waiting_budget",
-          "completed",
-          "canceled",
-        ].includes(meta.phase) && (
-          <span
-            className={cx("task-status-pill", taskStatusPillClass(meta.tone))}
-          >
-            {meta.label}
-          </span>
-        )}
+        <span className={cx("task-focus-owner")}>
+          {ownerKnown ? (
+            <span className={cx("member-inline")}>
+              <Avatar
+                name={ownerProfile?.display_name ?? ownerName!}
+                avatar={ownerProfile?.avatar}
+                executor={ownerProfile?.executor}
+                small
+                transparent
+              />
+              <span className={cx("member-inline-name")}>{ownerName}</span>
+            </span>
+          ) : (
+            t("任务负责人", "Task owner")
+          )}
+        </span>
+        <time
+          className={`${cx("task-focus-time")} tabular`}
+          title={formatDateTime(item.task.updated_at)}
+          dateTime={item.task.updated_at}
+        >
+          {formatRelativeTime(item.task.updated_at)}
+        </time>
       </div>
       <div className={cx("task-focus-decision")}>
         {blocked && (
@@ -342,7 +358,7 @@ export function TaskFocusRow({
         {!activeSelecting && (
           <button
             type="button"
-            className={cx("small", "task-focus-action", blocked && "primary")}
+            className={`${cx("small", "task-focus-action", blocked && "primary")} cg-pill-btn ${blocked ? "primary" : ""}`}
             disabled={busy}
             onClick={(event) => {
               event.stopPropagation();
@@ -358,6 +374,7 @@ export function TaskFocusRow({
 }
 
 export function TaskBoardCard({
+  index = 0,
   item,
   board,
   meta,
@@ -380,11 +397,12 @@ export function TaskBoardCard({
 
   return (
     <article
-      className={cx(
+      style={{ "--i": Math.min(index, 10) } as CSSProperties}
+      className={`${cx(
         "task-card",
         `task-card-${meta.column}`,
         activeSelecting && selected && "task-card-selected",
-      )}
+      )} cg-stagger`}
       data-task-id={item.task.id}
       onClick={(event) => {
         if (
@@ -433,12 +451,16 @@ export function TaskBoardCard({
                 avatar={ownerProfile?.avatar}
                 executor={ownerProfile?.executor}
                 small
+                transparent
               />
               <span className={cx("member-inline-name")}>{ownerName}</span>
             </span>
           ) : (
             t("未分配", "Unassigned")
           )}
+        </span>
+        <span className={cx("task-rev-badge")}>
+          v{item.task.current_revision || 1}
         </span>
         {activeSelecting ? (
           <input

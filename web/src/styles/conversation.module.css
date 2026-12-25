@@ -1638,23 +1638,25 @@
   width: calc(100% - 64px);
   max-width: 700px;
   padding: 9px 12px 9px 14px;
-  border: 1px solid color-mix(in srgb, var(--success-text) 35%, var(--border));
-  border-radius: var(--radius-md);
-  background: var(--success-bg);
-  color: var(--success-text);
+  border: 1px solid var(--hairline-glow);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--prism-jade) 12%, var(--bg-surface));
+  color: var(--prism-jade);
   font-size: 12.5px;
   font-weight: 500;
   line-height: 1.5;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 .candidate-diff-pre {
   margin: 8px 0 0;
   padding: 8px 0;
   max-height: 360px;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  font-family: var(--font-mono);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  font-family: var(--font-prism-mono);
   font-size: 11.5px;
   line-height: 1.55;
   scrollbar-width: thin;
@@ -1664,16 +1666,16 @@
   padding: 0 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  color: var(--text-2);
+  color: var(--ink-secondary);
 }
 .candidate-diff-file {
-  color: var(--text);
+  color: var(--ink-primary);
   font-weight: 600;
-  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  background: var(--bg-hover);
 }
 .candidate-diff-hunk {
-  color: var(--accent-text);
-  background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+  color: var(--prism-sapphire);
+  background: rgba(91, 143, 232, 0.14);
 }
 .candidate-diff-add {
   color: var(--diff-add-ink);
@@ -1691,11 +1693,18 @@
   margin: 0 auto 10px;
   width: calc(100% - 64px);
   max-width: 700px;
-  padding: 8px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  padding: 10px 12px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-lg);
+  background: var(--bg-surface);
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  box-shadow: var(--prism-shadow-md), var(--prism-rim-md);
+}
+:global([class*="task-brief-main"]) .candidate-bar {
+  width: 100%;
+  max-width: none;
+  margin: 0 0 14px;
 }
 .candidate-bar-head {
   display: flex;
@@ -1705,18 +1714,19 @@
 }
 .candidate-bar-head strong {
   font-size: 13px;
+  color: var(--ink-primary);
 }
 .candidate-bar-hint {
-  color: var(--text-3);
+  color: var(--ink-muted);
   font-size: 12px;
 }
 .candidate-item {
   display: grid;
-  gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-hover);
 }
 .candidate-item-head {
   display: flex;
@@ -1727,45 +1737,47 @@
 }
 .candidate-state {
   flex: 0 0 auto;
-  padding: 1px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--hairline);
   font-size: 11.5px;
+  font-weight: 600;
 }
 .candidate-state[data-tone="verified"] {
-  border-color: var(--success-text);
-  background: var(--success-bg);
-  color: var(--success-text);
+  border-color: rgba(56, 201, 176, 0.34);
+  background: rgba(56, 201, 176, 0.14);
+  color: var(--prism-jade);
 }
 .candidate-state[data-tone="warn"] {
-  border-color: var(--warn-text);
-  background: var(--warn-bg);
-  color: var(--warn-text);
+  border-color: rgba(240, 182, 78, 0.36);
+  background: rgba(240, 182, 78, 0.14);
+  color: var(--prism-amber);
 }
 .candidate-state[data-tone="muted"] {
-  color: var(--text-3);
+  color: var(--ink-muted);
 }
 .candidate-project {
+  font-family: var(--font-prism-mono);
   font-size: 12px;
-  color: var(--text-2);
+  color: var(--ink-secondary);
   overflow-wrap: anywhere;
 }
 .candidate-summary {
   min-width: 0;
   flex: 1 1 auto;
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--ink-muted);
   overflow-wrap: anywhere;
 }
 .candidate-reason {
   margin: 0;
   font-size: 12px;
-  color: var(--warn-text);
+  color: var(--prism-amber);
   overflow-wrap: anywhere;
 }
 .candidate-paths {
   font-size: 12px;
-  color: var(--text-2);
+  color: var(--ink-secondary);
 }
 .candidate-paths summary {
   cursor: pointer;
@@ -1790,20 +1802,10 @@
 .candidate-confirm span {
   flex: 1 1 220px;
   font-size: 12px;
-  color: var(--text-2);
+  color: var(--ink-secondary);
 }
-/* Candidate actions: a 12px white label on the solid accent background only
- * reaches 3.67:1 in the dark theme, so the primary action uses accent text on
- * the soft accent surface instead (WCAG AA at this size). */
 .candidate-primary {
-  border-color: var(--accent-text);
-  background: var(--accent-soft);
-  color: var(--accent-text);
   font-weight: 600;
-}
-.candidate-primary:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--accent-soft);
 }
 
 /* Plan-only turn switch: a per-turn read-only lock, never a permission mode. */
