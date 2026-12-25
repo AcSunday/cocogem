@@ -55,7 +55,7 @@ func main() {
 	for _, value := range []any{
 		dto.Workspace{}, dto.Agent{}, dto.WorkspaceMember{}, dto.Settings{},
 		dto.PRDeliveryPolicy{}, dto.PRDeliveryPolicyOverride{}, dto.StructuredDelivery{},
-		dto.TaskPRDraft{}, dto.TaskPRState{}, dto.Thread{}, dto.RunInput{}, dto.Run{},
+		dto.TaskPRDraft{}, dto.TaskPRState{}, dto.Thread{}, dto.Notification{}, dto.NotificationList{}, dto.NotificationInput{}, dto.ThreadUnreadInput{}, dto.UnreadCountReply{}, dto.RunInput{}, dto.Run{},
 		dto.Delivery{}, dto.Step{}, dto.Attempt{}, dto.ProcessRef{}, dto.Message{},
 		dto.Source{}, dto.SourceImport{}, dto.Artifact{}, dto.Event{}, dto.Finding{},
 		dto.ArtifactRef{}, dto.ArtifactFile{}, dto.Info{}, dto.SystemInfo{}, dto.ThreadView{},
@@ -181,6 +181,7 @@ func main() {
 	for _, value := range schemas {
 		normalizeDelivery(value)
 	}
+	props("NotificationList")["items"] = map[string]any{"type": "array", "items": ref("Notification")}
 	props("ThreadView")["messages"].(map[string]any)["properties"].(map[string]any)["items"].(map[string]any)["type"] = "array"
 	props("EventPage")["items"].(map[string]any)["type"] = "array"
 	for _, name := range []string{"threads", "agents", "relays", "pending_permissions", "artifacts"} {
@@ -281,7 +282,8 @@ func main() {
 		{"/api/v1/agents", "get", "globalAgents", "AgentList", ""}, {"/api/v1/agents", "post", "createGlobalAgent", "Agent", "AgentInput"},
 		{"/api/v1/settings", "get", "settings", "Settings", ""}, {"/api/v1/settings", "patch", "updateSettings", "Settings", "SettingsInput"},
 		{"/api/v1/workspaces/{id}/members/{agentID}", "put", "linkMember", "Agent", "WorkspaceMemberInput"}, {"/api/v1/workspaces/{id}/members/{agentID}", "patch", "updateMember", "Agent", "WorkspaceMemberInput"}, {"/api/v1/workspaces/{id}/members/{agentID}", "delete", "unlinkMember", "DeleteReply", ""},
-		{"/api/v1/workspaces/{id}/threads", "get", "threads", "ThreadList", ""}, {"/api/v1/workspaces/{id}/threads", "post", "createThread", "Thread", "ThreadInput"}, {"/api/v1/threads/{id}", "get", "thread", "ThreadView", ""}, {"/api/v1/threads/{id}", "patch", "updateThread", "Thread", "ThreadUpdate"}, {"/api/v1/threads/{id}", "delete", "deleteThread", "DeleteReply", ""},
+		{"/api/v1/workspaces/{id}/threads", "get", "threads", "ThreadList", ""}, {"/api/v1/workspaces/{id}/threads", "post", "createThread", "Thread", "ThreadInput"}, {"/api/v1/threads/{id}", "get", "thread", "ThreadView", ""}, {"/api/v1/threads/{id}", "patch", "updateThread", "Thread", "ThreadUpdate"}, {"/api/v1/threads/{id}/unread", "put", "setThreadUnread", "Thread", "ThreadUnreadInput"}, {"/api/v1/threads/{id}", "delete", "deleteThread", "DeleteReply", ""},
+		{"/api/v1/notifications", "get", "listNotifications", "NotificationList", ""}, {"/api/v1/notifications", "post", "createNotification", "Notification", "NotificationInput"}, {"/api/v1/notifications/{id}/read", "post", "markNotificationRead", "Notification", "EmptyInput"}, {"/api/v1/notifications/read-all", "post", "markAllNotificationsRead", "UnreadCountReply", "EmptyInput"}, {"/api/v1/notifications", "delete", "clearNotifications", "UnreadCountReply", ""},
 		{"/api/v1/trash", "get", "trash", "TrashList", ""}, {"/api/v1/threads/{id}/restore", "post", "restoreThread", "Thread", "EmptyInput"}, {"/api/v1/threads/{id}/permanent", "delete", "permanentDeleteThread", "DeleteReply", ""},
 		{"/api/v1/threads/{id}/runs", "post", "submitRun", "Run", "RunRequest"}, {"/api/v1/runs/{id}", "get", "run", "RunView", ""}, {"/api/v1/runs/{id}/cancel", "post", "cancelRun", "Run", "EmptyInput"}, {"/api/v1/runs/{id}/resume", "post", "resumeRun", "Run", "EmptyInput"}, {"/api/v1/runs/{id}/retry", "post", "retryRun", "Run", "RetryInput"},
 		{"/api/v1/tasks", "get", "projectTaskBoard", "TaskBoard", ""}, {"/api/v1/usage", "get", "usageReport", "UsageReport", ""}, {"/api/v1/tasks/delete", "post", "deleteProjectTasks", "TaskDeletion", "TaskDeleteInput"}, {"/api/v1/workspaces/{id}/overview", "get", "projectOverview", "Overview", ""}, {"/api/v1/workspaces/{id}/studio", "get", "workspaceStudio", "StudioSnapshot", ""}, {"/api/v1/workspaces/{id}/tasks", "get", "projectTasks", "TaskList", ""}, {"/api/v1/workspaces/{id}/tasks", "post", "createProjectTask", "TaskView", "CreateTaskInput"}, {"/api/v1/tasks/{id}", "get", "projectTask", "TaskView", ""},
@@ -363,6 +365,9 @@ func main() {
 			}
 			if method == "get" && (strings.HasSuffix(path, "/threads") || strings.HasPrefix(path, "/api/v1/threads/") && !strings.Contains(strings.TrimPrefix(path, "/api/v1/threads/"), "/")) {
 				params = append(params, map[string]any{"in": "query", "name": "cursor", "schema": map[string]any{"type": "string"}}, map[string]any{"in": "query", "name": "limit", "schema": map[string]any{"type": "integer", "minimum": 1, "maximum": 100}})
+			}
+			if path == "/api/v1/notifications" && method == "get" {
+				params = append(params, map[string]any{"in": "query", "name": "limit", "schema": map[string]any{"type": "integer", "minimum": 1, "maximum": 200}})
 			}
 			if strings.HasSuffix(path, "/events") {
 				params = append(params, map[string]any{"in": "query", "name": "after", "schema": map[string]any{"type": "integer", "minimum": 0}}, map[string]any{"in": "header", "name": "Last-Event-ID", "schema": map[string]any{"type": "string"}})

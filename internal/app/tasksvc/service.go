@@ -829,8 +829,29 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 		if err := tx.SaveTask(task, view.Task.CurrentRevision); err != nil {
 			return err
 		}
-		if task.Status == "completed" && task.ParentID != "" {
-			if _, err := s.onChildTaskSettledInTx(tx, task.ID, "completed:"+record.ID); err != nil {
+		if task.Status == "completed" {
+			if task.ParentID != "" {
+				if _, err := s.onChildTaskSettledInTx(tx, task.ID, "completed:"+record.ID); err != nil {
+					return err
+				}
+			}
+			label := strings.TrimSpace(task.Title)
+			if label == "" {
+				label = strings.TrimSpace(view.Revision.Goal)
+			}
+			if err := tx.SaveNotification(domconv.Notification{
+				ID:          domid.NewID(),
+				Kind:        "gem",
+				Title:       "任务验收已通过",
+				Detail:      label,
+				Source:      "任务",
+				WorkspaceID: task.WorkspaceID,
+				ThreadID:    task.ThreadID,
+				TaskID:      task.ID,
+				ActionLabel: "查看任务",
+				Read:        false,
+				CreatedAt:   task.UpdatedAt,
+			}); err != nil {
 				return err
 			}
 		}
