@@ -212,7 +212,6 @@ export const TRANSLATIONS = {
     'footer.contributing': '参与贡献',
     'footer.issues': '反馈问题',
     'footer.license': 'MIT 许可',
-    'footer.credit': '感谢 <a href="https://github.com/zts212653/clowder-ai" target="_blank" rel="noopener">Clowder AI</a> 对多 Agent 协作与项目展示方式的启发，以及 <a href="https://github.com/zts212653/cat-cafe-tutorials" target="_blank" rel="noopener">Cat Cafe Tutorials</a> 的 CLI 入门示例。',
 
     'docs.nav.docs': '文档目录',
     'docs.nav.overview': '项目概览',
@@ -441,7 +440,6 @@ export const TRANSLATIONS = {
     'footer.contributing': 'Contributing',
     'footer.issues': 'Issues',
     'footer.license': 'MIT License',
-    'footer.credit': 'Inspired by <a href="https://github.com/zts212653/clowder-ai" target="_blank" rel="noopener">Clowder AI</a> for multi-agent collaboration and project presentation, and <a href="https://github.com/zts212653/cat-cafe-tutorials" target="_blank" rel="noopener">Cat Cafe Tutorials</a> for CLI examples.',
 
     'docs.nav.docs': 'Documentation',
     'docs.nav.overview': 'Overview',
