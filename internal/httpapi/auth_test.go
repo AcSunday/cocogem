@@ -113,9 +113,10 @@ func TestPasswordLifecycleAndRestart(t *testing.T) {
 	validateResponse(t, "/auth/login", "post", 200, response.Body.Bytes())
 	cookie = response.Result().Cookies()[0]
 	server.auth.mu.Lock()
-	entry := server.auth.sessions[cookie.Value]
+	key := sessionKey(cookie.Value)
+	entry := server.auth.sessions[key]
 	entry.expires = time.Now().Add(-time.Second)
-	server.auth.sessions[cookie.Value] = entry
+	server.auth.sessions[key] = entry
 	server.auth.mu.Unlock()
 	if got := authCall(server, "GET", "/api/v1/system", nil, cookie, ""); got.Code != 401 {
 		t.Fatal("expired session accepted")
@@ -254,7 +255,7 @@ func TestEventStreamStopsAfterSessionRevocation(t *testing.T) {
 	request.AddCookie(cookie)
 	writer := &revokingWriter{ResponseRecorder: httptest.NewRecorder(), revoke: func() {
 		server.auth.mu.Lock()
-		delete(server.auth.sessions, cookie.Value)
+		delete(server.auth.sessions, sessionKey(cookie.Value))
 		server.auth.mu.Unlock()
 		if err := db.Write(t.Context(), func(tx *store.Tx) error {
 			return tx.AppendEvent(run.ID, "", "", "private_event", map[string]string{"text": "private-after-lock"})
@@ -265,5 +266,393 @@ func TestEventStreamStopsAfterSessionRevocation(t *testing.T) {
 	server.Handler().ServeHTTP(writer, request)
 	if ctx.Err() != nil || strings.Contains(writer.Body.String(), "private-after-lock") {
 		t.Fatal("stream kept reading after lock", writer.Body.String())
+	}
+}
+
+func TestSessionPersistsAcrossRestartAndLogout(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "auth.json")
+	sessionsFile := filepath.Join(dir, "sessions.json")
+	server := authServer(t, file)
+
+	response := authCall(server, "POST", "/auth/setup", PasswordInput{Password: testPassword}, nil, "")
+	if response.Code != 200 {
+		t.Fatal(response.Body.String())
+	}
+	cookie := response.Result().Cookies()[0]
+	var session SessionReply
+	if err := json.Unmarshal(response.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := os.ReadFile(sessionsFile)
+	if err != nil {
+		t.Fatalf("sessions.json was not created: %v", err)
+	}
+	if bytes.Contains(raw, []byte(cookie.Value)) {
+		t.Fatal("raw session token was persisted on disk")
+	}
+	if bytes.Contains(raw, []byte(testPassword)) {
+		t.Fatal("password was persisted in sessions.json")
+	}
+	info, err := os.Stat(sessionsFile)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("unexpected sessions.json permissions: %v %v", info, err)
+	}
+
+	// Simulate server restart / redeployment against the same data directory.
+	restarted := authServer(t, file)
+	got := authCall(restarted, "GET", "/api/v1/system", nil, cookie, "")
+	if got.Code != 200 {
+		t.Fatalf("session did not survive restart: %d %s", got.Code, got.Body.String())
+	}
+	var sys SystemInfo
+	if err := json.Unmarshal(got.Body.Bytes(), &sys); err != nil {
+		t.Fatal(err)
+	}
+	if sys.CSRFToken != session.CSRFToken {
+		t.Fatalf("CSRF token changed across restart: got %q want %q", sys.CSRFToken, session.CSRFToken)
+	}
+	if bad := authCall(restarted, "POST", "/api/v1/auth/logout", map[string]any{}, cookie, "wrong-csrf"); bad.Code != 403 {
+		t.Fatalf("logout bypassed CSRF after restart: %d", bad.Code)
+	}
+	if out := authCall(restarted, "POST", "/api/v1/auth/logout", map[string]any{}, cookie, session.CSRFToken); out.Code != 200 {
+		t.Fatalf("logout failed after restart: %d %s", out.Code, out.Body.String())
+	}
+
+	// Logout must survive another restart without resurrecting the session.
+	restartedAgain := authServer(t, file)
+	if after := authCall(restartedAgain, "GET", "/api/v1/system", nil, cookie, ""); after.Code != 401 {
+		t.Fatalf("logged out session resurrected after restart: %d", after.Code)
+	}
+}
+
+func TestSessionExpiryNotExtendedAcrossRestart(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "auth.json")
+	sessionsFile := filepath.Join(dir, "sessions.json")
+	server := authServer(t, file)
+
+	response := authCall(server, "POST", "/auth/setup", PasswordInput{Password: testPassword}, nil, "")
+	if response.Code != 200 {
+		t.Fatal(response.Body.String())
+	}
+	cookie := response.Result().Cookies()[0]
+
+	// Shorten the persisted expiry to 30 minutes and ensure restart keeps it.
+	var stored struct {
+		Version             int    `json:"version"`
+		PasswordFingerprint string `json:"password_fingerprint"`
+		Sessions            map[string]struct {
+			CSRF    string    `json:"csrf"`
+			Expires time.Time `json:"expires"`
+		} `json:"sessions"`
+	}
+	data, err := os.ReadFile(sessionsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatal(err)
+	}
+	shortExpiry := time.Now().Add(30 * time.Minute).UTC().Truncate(time.Second)
+	for k, v := range stored.Sessions {
+		v.Expires = shortExpiry
+		stored.Sessions[k] = v
+	}
+	updated, err := json.Marshal(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sessionsFile, updated, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	restarted := authServer(t, file)
+	if got := authCall(restarted, "GET", "/api/v1/system", nil, cookie, ""); got.Code != 200 {
+		t.Fatalf("valid session rejected after restart: %d", got.Code)
+	}
+	restarted.auth.mu.Lock()
+	for _, entry := range restarted.auth.sessions {
+		if !entry.expires.Equal(shortExpiry) {
+			restarted.auth.mu.Unlock()
+			t.Fatalf("expiry changed across restart: got %v want %v", entry.expires, shortExpiry)
+		}
+	}
+	restarted.auth.mu.Unlock()
+
+	// Expired session in sessions.json must be rejected after restart.
+	for k, v := range stored.Sessions {
+		v.Expires = time.Now().Add(-time.Second).UTC()
+		stored.Sessions[k] = v
+	}
+	expiredData, _ := json.Marshal(stored)
+	if err := os.WriteFile(sessionsFile, expiredData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	restartedExpired := authServer(t, file)
+	if got := authCall(restartedExpired, "GET", "/api/v1/system", nil, cookie, ""); got.Code != 401 {
+		t.Fatalf("expired persisted session accepted after restart: %d", got.Code)
+	}
+}
+
+func TestSessionInvalidatedWhenPasswordReplaced(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "auth.json")
+	server := authServer(t, file)
+
+	response := authCall(server, "POST", "/auth/setup", PasswordInput{Password: testPassword}, nil, "")
+	if response.Code != 200 {
+		t.Fatal(response.Body.String())
+	}
+	oldCookie := response.Result().Cookies()[0]
+
+	// Simulate forgot-password reset by moving auth.json and re-initializing.
+	if err := os.Rename(file, filepath.Join(dir, "auth.json.bak")); err != nil {
+		t.Fatal(err)
+	}
+	resetServer := authServer(t, file)
+	if got := authCall(resetServer, "GET", "/api/v1/system", nil, oldCookie, ""); got.Code != 401 {
+		t.Fatalf("old session stayed valid without auth.json: %d", got.Code)
+	}
+	setup := authCall(resetServer, "POST", "/auth/setup", PasswordInput{Password: testPassword}, nil, "")
+	if setup.Code != 200 {
+		t.Fatal(setup.Body.String())
+	}
+	if got := authCall(resetServer, "GET", "/api/v1/system", nil, oldCookie, ""); got.Code != 401 {
+		t.Fatalf("old session stayed valid after auth.json reset: %d", got.Code)
+	}
+}
+
+func TestSessionStoreCorruptAndSymlinkFailClosed(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "auth.json")
+	sessionsFile := filepath.Join(dir, "sessions.json")
+	server := authServer(t, file)
+	response := authCall(server, "POST", "/auth/setup", PasswordInput{Password: testPassword}, nil, "")
+	if response.Code != 200 {
+		t.Fatal(response.Body.String())
+	}
+	cookie := response.Result().Cookies()[0]
+
+	for _, payload := range []string{"", `{}`, `{"version":2}`, "broken"} {
+		if err := os.WriteFile(sessionsFile, []byte(payload), 0600); err != nil {
+			t.Fatal(err)
+		}
+		restarted := authServer(t, file)
+		if got := authCall(restarted, "GET", "/api/v1/system", nil, cookie, ""); got.Code != 401 {
+			t.Fatalf("corrupt sessions.json (%q) admitted cookie: %d", payload, got.Code)
+		}
+		login := authCall(restarted, "POST", "/auth/login", PasswordInput{Password: testPassword}, nil, "")
+		if login.Code != 200 {
+			t.Fatalf("login failed after corrupt sessions.json (%q): %d %s", payload, login.Code, login.Body.String())
+		}
+		if got := authCall(restarted, "GET", "/api/v1/system", nil, login.Result().Cookies()[0], ""); got.Code != 200 {
+			t.Fatalf("fresh login did not recover session store: %d", got.Code)
+		}
+	}
+
+	// Symlink must be ignored on load and replaced without touching target.
+	target := filepath.Join(dir, "decoy.txt")
+	if err := os.WriteFile(target, []byte("keep-intact"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	targetBefore, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(sessionsFile)
+	if err := os.Symlink(target, sessionsFile); err != nil {
+		t.Fatal(err)
+	}
+	restarted := authServer(t, file)
+	if got := authCall(restarted, "GET", "/api/v1/system", nil, cookie, ""); got.Code != 401 {
+		t.Fatalf("symlink sessions.json admitted cookie: %d", got.Code)
+	}
+	login := authCall(restarted, "POST", "/auth/login", PasswordInput{Password: testPassword}, nil, "")
+	if login.Code != 200 {
+		t.Fatalf("login failed with symlink sessions.json: %d %s", login.Code, login.Body.String())
+	}
+	targetBytes, err := os.ReadFile(target)
+	if err != nil || string(targetBytes) != "keep-intact" {
+		t.Fatalf("symlink target was modified: %q %v", targetBytes, err)
+	}
+	targetInfo, err := os.Stat(target)
+	if err != nil || targetInfo.Mode().Perm() != targetBefore.Mode().Perm() {
+		t.Fatalf("symlink target permissions were modified: got %v want %v (%v)", targetInfo.Mode().Perm(), targetBefore.Mode().Perm(), err)
+	}
+}
+
+func TestSessionStoreCapsAndEvictsEarliestExpiring(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "auth.json")
+	server := authServer(t, file)
+	setup := authCall(server, "POST", "/auth/setup", PasswordInput{Password: testPassword}, nil, "")
+	if setup.Code != 200 {
+		t.Fatal(setup.Body.String())
+	}
+	earliest := setup.Result().Cookies()[0]
+	now := time.Now()
+	server.auth.mu.Lock()
+	for k, v := range server.auth.sessions {
+		v.expires = now.Add(time.Minute)
+		server.auth.sessions[k] = v
+	}
+	for i := range maxSessions - 1 {
+		server.auth.sessions[sessionKey(string(rune('a'+i))+":filler")] = localSession{
+			csrf:    "csrf-filler",
+			expires: now.Add(time.Hour + time.Duration(i)*time.Minute),
+		}
+	}
+	if err := saveSessions(server.auth.sessionsPath, server.auth.password, server.auth.sessions); err != nil {
+		server.auth.mu.Unlock()
+		t.Fatal(err)
+	}
+	server.auth.mu.Unlock()
+
+	login := authCall(server, "POST", "/auth/login", PasswordInput{Password: testPassword}, nil, "")
+	if login.Code != 200 {
+		t.Fatalf("login failed: %d %s", login.Code, login.Body.String())
+	}
+	latest := login.Result().Cookies()[0]
+	restarted := authServer(t, file)
+	if got := authCall(restarted, "GET", "/api/v1/system", nil, earliest, ""); got.Code != 401 {
+		t.Fatalf("earliest expiring session was not evicted: %d", got.Code)
+	}
+	if got := authCall(restarted, "GET", "/api/v1/system", nil, latest, ""); got.Code != 200 {
+		t.Fatalf("latest session was lost after restart: %d", got.Code)
+	}
+	restarted.auth.mu.Lock()
+	count := len(restarted.auth.sessions)
+	restarted.auth.mu.Unlock()
+	if count != maxSessions {
+		t.Fatalf("expected %d sessions, got %d", maxSessions, count)
+	}
+}
+
+func TestSessionPersistenceWriteFailureFailsClosed(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "auth.json")
+	sessionsFile := filepath.Join(dir, "sessions.json")
+	server := authServer(t, file)
+	setup := authCall(server, "POST", "/auth/setup", PasswordInput{Password: testPassword}, nil, "")
+	if setup.Code != 200 {
+		t.Fatal(setup.Body.String())
+	}
+	cookie := setup.Result().Cookies()[0]
+	var session SessionReply
+	_ = json.Unmarshal(setup.Body.Bytes(), &session)
+
+	// Force atomic rename to fail by replacing sessions.json with a directory.
+	if err := os.Remove(sessionsFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(sessionsFile, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	login := authCall(server, "POST", "/auth/login", PasswordInput{Password: testPassword}, nil, "")
+	if login.Code != 500 || len(login.Result().Cookies()) != 0 {
+		t.Fatalf("login succeeded despite session persistence failure: %d %v", login.Code, login.Result().Cookies())
+	}
+	logout := authCall(server, "POST", "/api/v1/auth/logout", map[string]any{}, cookie, session.CSRFToken)
+	if logout.Code != 500 {
+		t.Fatalf("logout hid persistence failure: %d", logout.Code)
+	}
+	if cookies := logout.Result().Cookies(); len(cookies) != 0 {
+		t.Fatalf("logout cleared browser cookie despite persistence failure: %v", cookies)
+	}
+	if got := authCall(server, "GET", "/api/v1/system", nil, cookie, ""); got.Code != 200 {
+		t.Fatalf("logout mutated memory despite persistence failure: %d", got.Code)
+	}
+}
+
+func TestSessionLogoutWriteFailurePreservesFileAndRetries(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("chmod 0500 does not block directory writes as root")
+	}
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "auth.json")
+	sessionsFile := filepath.Join(dir, "sessions.json")
+	server := authServer(t, file)
+	setup := authCall(server, "POST", "/auth/setup", PasswordInput{Password: testPassword}, nil, "")
+	if setup.Code != 200 {
+		t.Fatal(setup.Body.String())
+	}
+	cookie := setup.Result().Cookies()[0]
+	var session SessionReply
+	if err := json.Unmarshal(setup.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(sessionsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Keep the real sessions.json in place and make only its directory unwritable.
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
+
+	logout := authCall(server, "POST", "/api/v1/auth/logout", map[string]any{}, cookie, session.CSRFToken)
+	if logout.Code != 500 {
+		t.Fatalf("logout hid unwritable directory failure: %d %s", logout.Code, logout.Body.String())
+	}
+	if cookies := logout.Result().Cookies(); len(cookies) != 0 {
+		t.Fatalf("logout cleared cookie despite write failure: %v", cookies)
+	}
+	if got := authCall(server, "GET", "/api/v1/system", nil, cookie, ""); got.Code != 200 {
+		t.Fatalf("session disappeared from memory after failed logout: %d", got.Code)
+	}
+	during, err := os.ReadFile(sessionsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, during) {
+		t.Fatalf("failed logout altered sessions.json: got %s want %s", during, before)
+	}
+
+	// Restore permissions and retry logout with the exact same cookie and CSRF token.
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	retry := authCall(server, "POST", "/api/v1/auth/logout", map[string]any{}, cookie, session.CSRFToken)
+	if retry.Code != 200 {
+		t.Fatalf("logout retry failed after restoring permissions: %d %s", retry.Code, retry.Body.String())
+	}
+	if cookies := retry.Result().Cookies(); len(cookies) == 0 || cookies[0].MaxAge != -1 {
+		t.Fatalf("successful logout retry did not clear cookie: %v", cookies)
+	}
+	if got := authCall(server, "GET", "/api/v1/system", nil, cookie, ""); got.Code != 401 {
+		t.Fatalf("revoked session remained valid in memory: %d", got.Code)
+	}
+
+	// Restart must not resurrect the revoked session, and a fresh login yields 1 entry.
+	restarted := authServer(t, file)
+	if got := authCall(restarted, "GET", "/api/v1/system", nil, cookie, ""); got.Code != 401 {
+		t.Fatalf("revoked session resurrected after restart: %d", got.Code)
+	}
+	login := authCall(restarted, "POST", "/auth/login", PasswordInput{Password: testPassword}, nil, "")
+	if login.Code != 200 {
+		t.Fatalf("fresh login failed after retry logout: %d %s", login.Code, login.Body.String())
+	}
+	afterRaw, err := os.ReadFile(sessionsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after sessionFile
+	if err := json.Unmarshal(afterRaw, &after); err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Sessions) != 1 {
+		t.Fatalf("expected 1 persisted session after logout retry and fresh login, got %d", len(after.Sessions))
 	}
 }

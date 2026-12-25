@@ -9,7 +9,11 @@ credential embedded in source code. Use only data you are allowed to share.
 The Web UI uses a password chosen on first initialization. Password hashes use
 PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations in a private
 `auth.json` file. Back up that file with the data directory. Browser sessions
-expire after 24 hours or server restart; locking a browser revokes its session.
+are persisted (SHA-256 token digests only, bound to the current `auth.json`
+fingerprint) in a private `sessions.json` file (mode `0600`) and expire 24
+hours after login, surviving server restarts within that window; locking a
+browser revokes its persisted session, and replacing `auth.json` invalidates
+prior sessions.
 Model CLI authentication remains independent and reuses existing local settings.
 
 An unlocked local user can bind a readable directory in workspace settings.

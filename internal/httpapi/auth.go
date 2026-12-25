@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"strconv"
@@ -25,6 +26,7 @@ type localSession struct {
 type authentication struct {
 	mu           sync.Mutex
 	path         string
+	sessionsPath string
 	password     *passwordRecord
 	sessions     map[string]localSession
 	failures     int
@@ -47,19 +49,33 @@ func newAuthentication(path string) (*authentication, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &authentication{path: path, password: password, sessions: map[string]localSession{}}, nil
+	sessionsPath := sessionStorePath(path)
+	return &authentication{
+		path:         path,
+		sessionsPath: sessionsPath,
+		password:     password,
+		sessions:     readSessions(sessionsPath, password, time.Now()),
+	}, nil
 }
 
 func sameSecret(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
 func (a *authentication) session(r *http.Request) (localSession, bool) {
+	if a.password == nil {
+		return localSession{}, false
+	}
 	cookie, err := r.Cookie("cocogem_session")
 	if err != nil {
 		return localSession{}, false
 	}
-	session, ok := a.sessions[cookie.Value]
-	if !ok || !time.Now().Before(session.expires) {
-		delete(a.sessions, cookie.Value)
+	key := sessionKey(cookie.Value)
+	session, ok := a.sessions[key]
+	if !ok {
+		return localSession{}, false
+	}
+	if !time.Now().Before(session.expires) {
+		delete(a.sessions, key)
+		_ = saveSessions(a.sessionsPath, a.password, a.sessions)
 		return localSession{}, false
 	}
 	return session, true
@@ -175,23 +191,30 @@ func (s *Server) authenticate(rw http.ResponseWriter, r *http.Request) {
 	}
 	a.failures = 0
 	a.blockedUntil = time.Time{}
-	for key, session := range a.sessions {
-		if !time.Now().Before(session.expires) {
-			delete(a.sessions, key)
+	now := time.Now()
+	next := make(map[string]localSession, len(a.sessions)+1)
+	if r.URL.Path != "/auth/setup" {
+		maps.Copy(next, a.sessions)
+	}
+	for key, session := range next {
+		if !now.Before(session.expires) {
+			delete(next, key)
 		}
 	}
 	if cookie, err := r.Cookie("cocogem_session"); err == nil {
-		delete(a.sessions, cookie.Value)
+		delete(next, sessionKey(cookie.Value))
 	}
 	// Keep local session storage bounded even if a client discards every cookie.
-	if len(a.sessions) >= 64 {
-		for key := range a.sessions {
-			delete(a.sessions, key)
-			break
-		}
+	for len(next) >= maxSessions {
+		evictEarliestSession(next)
 	}
 	session, csrf := token(), token()
-	a.sessions[session] = localSession{csrf: csrf, expires: time.Now().Add(sessionLifetime)}
+	next[sessionKey(session)] = localSession{csrf: csrf, expires: now.Add(sessionLifetime)}
+	if err := saveSessions(a.sessionsPath, a.password, next); err != nil {
+		writeError(rw, r, 500, "session_save_failed", "无法保存会话状态，请检查数据目录权限")
+		return
+	}
+	a.sessions = next
 	http.SetCookie(rw, &http.Cookie{Name: "cocogem_session", Value: session, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime.Seconds())})
 	writeJSON(rw, 200, SessionReply{CSRFToken: csrf})
 }
@@ -199,8 +222,15 @@ func (s *Server) authenticate(rw http.ResponseWriter, r *http.Request) {
 func (s *Server) logout(rw http.ResponseWriter, r *http.Request) {
 	s.auth.mu.Lock()
 	defer s.auth.mu.Unlock()
-	cookie, _ := r.Cookie("cocogem_session")
-	delete(s.auth.sessions, cookie.Value)
+	next := maps.Clone(s.auth.sessions)
+	if cookie, err := r.Cookie("cocogem_session"); err == nil {
+		delete(next, sessionKey(cookie.Value))
+	}
+	if err := saveSessions(s.auth.sessionsPath, s.auth.password, next); err != nil {
+		writeError(rw, r, 500, "session_save_failed", "无法保存会话状态，请检查数据目录权限")
+		return
+	}
+	s.auth.sessions = next
 	http.SetCookie(rw, &http.Cookie{Name: "cocogem_session", Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	writeJSON(rw, 200, AuthStatus{Initialized: true})
 }
