@@ -127,3 +127,22 @@ func TestManagedCommitCannotOverwriteExistingBranchOrUseLocalFallback(t *testing
 		t.Fatal("unpublished local branch silently used as a remote base")
 	}
 }
+
+func TestCleanupPreservesEditsHiddenByGitIndex(t *testing.T) {
+	for _, flag := range []string{"--assume-unchanged", "--skip-worktree"} {
+		t.Run(flag, func(t *testing.T) {
+			fx, proof, dir := deliveryFixture(t)
+			runGitCmd(t, dir, "update-index", flag, "app.go")
+			file := filepath.Join(dir, "app.go")
+			if err := os.WriteFile(file, []byte("personal changes"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if clean, deleted, _ := fx.manager.CleanupDeliveredPR(t.Context(), proof); clean || deleted {
+				t.Fatal("discarded edits hidden by the index")
+			}
+			if data, err := os.ReadFile(file); err != nil || string(data) != "personal changes" {
+				t.Fatalf("lost private work: %q %v", data, err)
+			}
+		})
+	}
+}

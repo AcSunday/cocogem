@@ -32,6 +32,16 @@ func safeLocalTarget(c domexec.WorkspaceExecution, name string) bool {
 		if err != nil || real != target || pathscope.DeniedPath(target) {
 			return false
 		}
+		// A child checkout owns its own files even under an otherwise
+		// authorized parent. Check both copies, including new directories.
+		for dir := filepath.Dir(target); dir != root; dir = filepath.Dir(dir) {
+			if dir == filepath.Dir(dir) {
+				return false
+			}
+			if _, err := os.Lstat(filepath.Join(dir, ".git")); !os.IsNotExist(err) {
+				return false
+			}
+		}
 		if st, err := os.Lstat(target); err != nil && !os.IsNotExist(err) || err == nil && !st.Mode().IsRegular() {
 			return false
 		}

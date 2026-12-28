@@ -79,3 +79,29 @@ func TestLocalAcceptanceRejectsSymlinkedDestination(t *testing.T) {
 		t.Fatal("wrote outside project")
 	}
 }
+
+func TestLocalApplyDoesNotCrossIntoNestedCheckout(t *testing.T) {
+	db, root, run, git := gitExecutionFixture(t)
+	m := New(db, t.TempDir(), "owner")
+	item, err := m.Prepare(t.Context(), run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(root, "worker")
+	git(root, "init", nested)
+	if err := os.Mkdir(filepath.Join(item.Path, "worker"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(item.Path, "worker", "settings.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Finish(t.Context(), item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Apply(t.Context(), item.ID); err == nil {
+		t.Fatal("applied into nested repository")
+	}
+	if _, err := os.Stat(filepath.Join(nested, "settings.json")); !os.IsNotExist(err) {
+		t.Fatal("wrote across project boundary")
+	}
+}

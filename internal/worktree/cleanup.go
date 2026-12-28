@@ -182,6 +182,16 @@ func (m *Manager) removeVerifiedWorktree(ctx context.Context, item domexec.Works
 			return false, nil
 		}
 	}
+	// An index flag (assume-unchanged or skip-worktree) can hide a
+	// modified tracked file from git status. Check from a fresh index.
+	reviewed, err := m.git(ctx, item.Path, "--no-replace-objects", "rev-parse", "--verify", expected.Head+"^{tree}")
+	if err != nil {
+		return false, err
+	}
+	actual, err := m.snapshotWorktreeTree(ctx, item.Path)
+	if err != nil || reviewed != actual {
+		return false, errCandidateOwnership
+	}
 	// git worktree remove performs a second native cleanliness/lock check.
 	if _, err := m.git(ctx, item.CanonicalRoot, "worktree", "remove", "--", item.Path); err != nil {
 		return false, err
