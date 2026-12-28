@@ -263,6 +263,13 @@ test("animates Meiqiu walking along corridors, petting hearts, and full-bleed vi
     path: testInfo.outputPath("studio-petting-combo.png"),
   });
 
+  // Clear petting toasts through the UI. Waiting for them to fade covers
+  // the drawer button until the next idle walk can interrupt the swat.
+  const dismiss = page
+    .getByTestId("toast-stack")
+    .getByRole("button", { name: "关闭通知", exact: true });
+  while (await dismiss.count()) await dismiss.first().click();
+
   await expect(page.getByTestId("studio-status")).toHaveCount(0);
   await page.getByRole("button", { name: "展开研发室浮窗" }).click();
   await page.getByRole("button", { name: "玩毛线", exact: true }).click();
