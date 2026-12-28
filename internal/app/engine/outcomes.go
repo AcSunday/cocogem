@@ -14,6 +14,7 @@ type reviewSubject struct {
 	digest      string
 	refs        []string
 	authorBound bool
+	version     prCandidateVersion
 }
 
 func reviewedSubject(prep stepPreparation) reviewSubject {
@@ -21,7 +22,7 @@ func reviewedSubject(prep stepPreparation) reviewSubject {
 		return reviewSubject{}
 	}
 	h := prep.handoff
-	subject := reviewSubject{}
+	subject := reviewSubject{version: prep.reviewVersion}
 	direct := map[string]string{}
 	for _, message := range h.Messages {
 		if message.StepID == prep.step.FromStepID && message.AgentID == prep.step.FromAgentID &&

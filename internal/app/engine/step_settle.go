@@ -63,6 +63,7 @@ func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (domexec.Step
 		if idx := slices.IndexFunc(steps, func(item domexec.Step) bool { return item.ID == step.ID }); idx >= 0 {
 			step.Role = steps[idx].Role
 			step.ReviewVerdict = steps[idx].ReviewVerdict
+			step.ReviewEvidence = steps[idx].ReviewEvidence
 			s.required = ""
 		}
 		return nil

@@ -300,6 +300,29 @@ func TestPRModeEndToEndReviewSnapshotIncrementalDiffAndRetryIdempotency(t *testi
 	if taskRec.PR == nil || taskRec.PR.HeadCommitSHA == "" {
 		t.Fatalf("expected finalized PR draft with committed SHA, got %+v", taskRec.PR)
 	}
+	finalTree := runGitWorkflowTest(t, result.ExecutionRoot, "rev-parse", taskRec.PR.HeadCommitSHA+"^{tree}")
+	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		steps, err := tx.Steps(result.ID)
+		if err != nil {
+			return err
+		}
+		reviews := domexec.RequiredReviews(steps)
+		if len(reviews) != 1 || !reviews[0].ApprovedFor(result.ExecutionRef, finalTree, execRec.BaseRevision) {
+			t.Fatalf("review of final commit lost after retry: %+v", reviews)
+		}
+		events, err := tx.EventsByType(result.ID, "review_verdict_submitted")
+		if err != nil {
+			return err
+		}
+		var verdict reviewVerdictRecord
+		if len(events) != 2 || json.Unmarshal(events[1].Data, &verdict) != nil || verdict.TreeOID != finalTree ||
+			verdict.AttemptID != reviews[0].ReviewEvidence.AttemptID || verdict.BaseOID != execRec.BaseRevision {
+			t.Fatalf("review history does not match the verified candidate: %+v", verdict)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	committedFiles := runGitWorkflowTest(t, result.ExecutionRoot, "show", "--name-only", "--format=", taskRec.PR.HeadCommitSHA)
 	if !strings.Contains(committedFiles, "service.go") || !strings.Contains(committedFiles, "service_test.go") {
 		t.Fatalf("finalized PR commit missing QA test or code fix:\n%s", committedFiles)

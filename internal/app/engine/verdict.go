@@ -29,11 +29,7 @@ const (
 
 var allowedBlockingCategories = []string{"bug", "regression", "missing_requirement", "broken_test", "in_scope_security"}
 
-type blockingIssue struct {
-	Category string `json:"category"`
-	Location string `json:"location"`
-	Evidence string `json:"evidence"`
-}
+type blockingIssue = domexec.BlockingIssue
 
 type verdictInput struct {
 	Verdict          string          `json:"verdict"`
@@ -43,6 +39,10 @@ type verdictInput struct {
 }
 
 type reviewVerdictRecord struct {
+	ExecutionRef      string          `json:"execution_ref,omitempty"`
+	TreeOID           string          `json:"tree_oid,omitempty"`
+	BaseOID           string          `json:"base_oid,omitempty"`
+	AttemptID         string          `json:"attempt_id,omitempty"`
 	Verdict           string          `json:"verdict"`
 	Summary           string          `json:"summary"`
 	NonBlockingNotes  []string        `json:"non_blocking_notes,omitempty"`
@@ -207,7 +207,7 @@ func (e *Engine) verdictTools(ctx context.Context, run domexec.Run, step domexec
 }
 
 func canSubmitReviewVerdict(step domexec.Step, steps []domexec.Step) bool {
-	if !isIndependentReview(step) {
+	if !isIndependentReview(step) || step.AgentID == "" || step.AgentID == step.FromAgentID {
 		return false
 	}
 	return slices.ContainsFunc(steps, func(s domexec.Step) bool { return s.ID == step.ID })
@@ -279,6 +279,10 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 	if err != nil {
 		return "", err
 	}
+	version := e.prCandidateVersion(ctx, run)
+	if in.Verdict == "approved" && (version != x.review.version || !x.review.authorBound) {
+		version = prCandidateVersion{}
+	}
 
 	reachedLimit := false
 	redBrakeActive := false
@@ -306,7 +310,13 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 			return errors.New("reviewing step is no longer running")
 		}
 		step := steps[idx]
-		if step.ReviewVerdict != "" {
+		if step.AgentID != sender.AgentID || !canSubmitReviewVerdict(step, steps) {
+			return errors.New("only an independent reviewer may submit a verdict")
+		}
+		if attempt.ID != "" && (attempt.Number != step.AttemptCount || attempt.StepID != step.ID) {
+			return errors.New("the review attempt has been superseded")
+		}
+		if step.ReviewVerdict != "" && (step.ReviewEvidence == nil || step.ReviewEvidence.AttemptID == attempt.ID) {
 			if step.ReviewVerdict == in.Verdict {
 				return nil
 			}
@@ -340,6 +350,10 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 			}
 		}
 		step.ReviewVerdict = in.Verdict
+		step.ReviewEvidence = &domexec.ReviewEvidence{
+			AttemptID: attempt.ID, AttemptNumber: attempt.Number, Summary: in.Summary, BlockingIssues: in.BlockingIssues,
+			ExecutionRef: version.executionRef, TreeOID: version.treeOID, BaseOID: version.baseOID,
+		}
 		steps[idx] = step
 		if err := tx.SaveStep(step); err != nil {
 			return err
@@ -390,6 +404,10 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 			}
 		}
 		return tx.AppendEvent(run.ID, step.ID, step.AgentID, "review_verdict_submitted", reviewVerdictRecord{
+			ExecutionRef:      version.executionRef,
+			TreeOID:           version.treeOID,
+			BaseOID:           version.baseOID,
+			AttemptID:         attempt.ID,
 			Verdict:           in.Verdict,
 			Summary:           in.Summary,
 			NonBlockingNotes:  in.NonBlockingNotes,

@@ -45,28 +45,40 @@ type stepPreparation struct {
 	// this attempt.
 	skillView         *stepSkillView
 	qaSnapshotContext string
+	reviewVersion     prCandidateVersion
 	stopped           bool
 }
 
 func isIndependentReviewRole(role string) bool {
-	return role == "reviewer" || role == "critic" || role == "qa"
+	return domexec.IsIndependentReviewRole(role)
 }
 
 func isIndependentReview(step domexec.Step) bool {
 	return isIndependentReviewRole(step.Role)
 }
 
-func (e *Engine) prepareReviewSnapshotContext(ctx context.Context, run domexec.Run, step domexec.Step) string {
-	if e.Executions == nil || !isIndependentReview(step) || step.ReadOnly || run.ExecutionRef == "" || !run.Workspace.PRModeConfigured() {
-		return ""
+func (e *Engine) prepareReviewSnapshotContext(ctx context.Context, run domexec.Run, step domexec.Step) (string, prCandidateVersion) {
+	if !isIndependentReview(step) || !e.canSnapshotPR(run) {
+		return "", prCandidateVersion{}
+	}
+	if step.ReadOnly {
+		return "", e.prCandidateVersion(ctx, run)
 	}
 	snapshot, err := e.Executions.RecordPRSnapshot(ctx, run.ExecutionRef)
 	if err != nil {
 		slog.Warn("review PR snapshot skipped; continuing in shared candidate worktree",
 			"run_id", run.ID, "step_id", step.ID, "execution_ref", run.ExecutionRef, "error", err)
-		return ""
+		return "", prCandidateVersion{}
 	}
-	return e.buildQASnapshotContext(ctx, snapshot)
+	if snapshot == nil || len(snapshot.SnapshotOIDs) == 0 {
+		return "", prCandidateVersion{}
+	}
+	oid := snapshot.SnapshotOIDs[len(snapshot.SnapshotOIDs)-1]
+	tree, err := e.Executions.CommitTreeOID(ctx, run.ExecutionRef, oid)
+	if err != nil {
+		return e.buildQASnapshotContext(ctx, snapshot), prCandidateVersion{}
+	}
+	return e.buildQASnapshotContext(ctx, snapshot), e.bindPRTree(ctx, run, tree)
 }
 
 func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step domexec.Step, history, all []domconv.Message, sourceSnapshot []domconv.Source) stepPreparation {
@@ -429,7 +441,7 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		return stepPreparation{step: step, stopped: true}
 	}
 
-	qaSnapshotContext := e.prepareReviewSnapshotContext(ctx, run, step)
+	qaSnapshotContext, reviewVersion := e.prepareReviewSnapshotContext(ctx, run, step)
 	return stepPreparation{
 		memory:            memoryPlan,
 		cleanStart:        cleanStart,
@@ -452,5 +464,6 @@ func (e *Engine) prepareStepAttempt(ctx context.Context, run domexec.Run, step d
 		connection:        connection,
 		skillView:         skillView,
 		qaSnapshotContext: qaSnapshotContext,
+		reviewVersion:     reviewVersion,
 	}
 }
