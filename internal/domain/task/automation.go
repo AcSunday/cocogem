@@ -42,3 +42,16 @@ type DeliveryAutomation struct {
 func (a *DeliveryAutomation) Pending() bool {
 	return a != nil && (a.Phase == AutomationInspect || a.Phase == AutomationPublishing || a.Phase == AutomationWaiting || a.Phase == AutomationReview)
 }
+
+// NeedsInspection identifies a stopped action, not a successful delivery
+// waiting for approval. An active review, repair or CI wait stays quiet.
+func (a *DeliveryAutomation) NeedsInspection(runID string) bool {
+	if a == nil || a.RunID != runID || a.Phase != AutomationManual {
+		return false
+	}
+	switch a.Reason {
+	case "ci_failed", "publish_uncertain", "changed", "remote", "check_timeout", "review_unavailable":
+		return true
+	}
+	return false
+}

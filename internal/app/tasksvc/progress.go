@@ -138,6 +138,9 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 	case run.Status == "failed" || run.Status == "interrupted" || run.Status == "canceled":
 		p.Phase, p.Action.Kind = "needs_retry", "retry"
 		p.Decisions, p.Action.Since = 1, run.FinishedAt
+	case run.Status == "succeeded" && t.Automation.NeedsInspection(run.ID):
+		p.Phase, p.Action.Kind, p.WaitingReason = "verification", "view", t.Automation.Reason
+		p.Decisions, p.Action.Since = 1, t.UpdatedAt
 	case run.Status == "succeeded" && hasDelivery && reviewsReady && len(view.Revision.Acceptance) > 0:
 		p.Phase, p.Action.Kind, p.Action.Since = "review", "review", run.FinishedAt
 		if t.Automation != nil && t.Automation.RunID == run.ID && t.Automation.Phase == task.AutomationManual {

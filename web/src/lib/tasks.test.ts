@@ -368,6 +368,21 @@ it("treats a pending authorization as the same needs-you state", () => {
   expect(meta.action.label).toBe("去审批");
 });
 
+it("does not invite acceptance after required checks fail", () => {
+  const item = view({}, "succeeded");
+  item.progress = {
+    phase: "verification",
+    decisions: 1,
+    waiting_reason: "ci_failed",
+    action: { kind: "view", task_id: "task", thread_id: "thread" },
+  };
+  const meta = taskPhaseMeta(item);
+  expect(meta.group).toBe("attention");
+  expect(meta.current).toContain("必要检查未通过");
+  expect(meta.next).toContain("复测");
+  expect(meta.action.kind).toBe("view");
+});
+
 it("keeps a task with active children out of review", () => {
   const parent = view({ status: "active" }, "succeeded");
   parent.active_children_count = 1;

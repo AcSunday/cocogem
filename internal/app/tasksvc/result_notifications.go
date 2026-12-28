@@ -153,6 +153,7 @@ func (s *Service) RecordRunNotificationInTx(tx *store.Tx, run domexec.Run) error
 	event := domconv.ResultEvent{WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, Target: domconv.NotificationTarget{Type: "conversation"}}
 	card := domconv.Notification{Source: "会话", Kind: "ok", ActionLabel: "查看回复"}
 	label := notificationPreview(th.Title, 48)
+	var inspection string
 	if run.TaskID != "" {
 		task, err := tx.Task(run.TaskID)
 		if errors.Is(err, store.ErrNotFound) {
@@ -172,6 +173,9 @@ func (s *Service) RecordRunNotificationInTx(tx *store.Tx, run domexec.Run) error
 			return nil
 		}
 		event = taskResult(task)
+		if task.Automation.NeedsInspection(run.ID) {
+			inspection = task.Automation.Reason
+		}
 		card.Source, card.ActionLabel = "任务", "查看成果"
 		label = taskResultLabel(task, th.Title, event.Target.PRNumber)
 		if run.Status != "succeeded" {
@@ -197,6 +201,20 @@ func (s *Service) RecordRunNotificationInTx(tx *store.Tx, run domexec.Run) error
 		event.Type, card.Title = "conversation_replied", "会话有新回复"
 		if run.TaskID != "" {
 			event.Type, card.Title = "task_delivered", "任务已交付"
+			if inspection != "" {
+				event.Type, event.Action, card.Title, card.Kind, card.ActionLabel = "task_blocked", "inspect", "交付需要核对", "warn", "查看原因"
+				summary = "已保留成果，请核对后再继续"
+				switch inspection {
+				case "ci_failed":
+					summary = "必要检查未通过，已保留改动"
+				case "review_unavailable":
+					summary = "暂时无法安排独立复核"
+				case "publish_uncertain":
+					summary = "推送结果不明，请先核对远端分支"
+				case "check_timeout":
+					summary = "检查等待超时，请核对 PR"
+				}
+			}
 		} else if event.Target.MessageID == "" {
 			card.ActionLabel = "查看成果"
 		}

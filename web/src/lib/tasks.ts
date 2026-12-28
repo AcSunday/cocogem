@@ -795,8 +795,16 @@ function phaseCopy(
         column: "active",
         label: t("待核实", "Needs verification"),
         tone: "waiting",
-        current: t("交付证据尚不完整", "Delivery evidence is incomplete"),
-        next: t("核对交付与检查记录", "Check delivery and review records"),
+        current:
+          deliveryReason(reason) ||
+          t("交付证据尚不完整", "Delivery evidence is incomplete"),
+        next:
+          reason === "ci_failed"
+            ? t(
+                "查看失败的检查，让负责人修复后复测",
+                "Check the failure and ask the owner to fix and retest",
+              )
+            : t("核对交付与检查记录", "Check delivery and review records"),
         action: { kind: "view", label: t("查看详情", "View details") },
       };
     case "review":

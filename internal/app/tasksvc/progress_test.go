@@ -420,6 +420,13 @@ func TestUnattendedDeliveryStaysOutOfManualReview(t *testing.T) {
 			t.Fatal(p)
 		}
 	}
+	for _, reason := range []string{"ci_failed", "publish_uncertain", "changed", "review_unavailable"} {
+		v.Task.Automation = &task.DeliveryAutomation{RunID: r.ID, Phase: task.AutomationManual, Reason: reason}
+		p := projectTaskProgress(v, s, nil, nil, nil, nil, false)
+		if p.Phase != "verification" || p.Decisions != 1 || p.Action.Kind == "review" || p.WaitingReason != reason {
+			t.Errorf("stopped delivery offered as ready: %+v", p)
+		}
+	}
 	v.Task.Status = "completed"
 	v.Task.Automation.Phase = task.AutomationDone
 	v.Completions = []task.CompletionRecord{{TaskID: "t", TaskRevision: 2, EvaluationGeneration: 1, Validity: "current", InputSnapshotDigest: "version", CandidateRefs: []string{"artifact:r1@v3"}, AutoDelivery: &task.CompletionDelivery{Pending: true}}}
