@@ -718,7 +718,7 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 // FinalizeAcceptedPR executes the human-acceptance post-action for PR-mode tasks:
 //   - "mark_complete_only": cleans local worktree ONLY if clean & pushed, always
 //     preserving remote PR and local branch ref (never deleting unpushed work).
-//   - "merge_pr": calls provider.Merge; if merged (or already merged), cleans
+//   - "merge_pr": verifies the exact remote head; if merged (or already merged), cleans
 //     local worktree and deletes local temporary branch; if merge fails, records
 //     PRMergeError without losing the acceptance record or local worktree/branch.
 func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeStrategy string) (*domtask.CompletionDelivery, error) {
@@ -808,7 +808,7 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 			delivery.PRMergeError = msg
 			return delivery, nil
 		}
-		if state.HeadCommitSHA != "" && state.PushedCommitSHA != state.HeadCommitSHA {
+		if state.HeadCommitSHA == "" || state.PushedCommitSHA != state.HeadCommitSHA {
 			msg := "本地存在尚未推送的最新提交，已保留验收完成记录和本地分支；请先推送更新到 PR 后再合并"
 			state.LastError = msg
 			state.UpdatedAt = domid.Now()
@@ -817,15 +817,16 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 			return delivery, nil
 		}
 		provider := e.resolvePRProvider(ws)
-		mergedCR, mergeErr := provider.Merge(ctx, codehost.MergeRequest{
-			WorkDir:    workDir,
-			RepoURL:    ws.RepoURL,
-			BaseBranch: state.BaseBranch,
-			HeadBranch: state.BranchName,
-			Number:     state.PRNumber,
-			URL:        state.PRURL,
-			Strategy:   mergeStrategy,
-			TaskID:     task.ID,
+		mergedCR, mergeErr := codehost.MergeExact(ctx, provider, codehost.MergeRequest{
+			ExpectedHeadSHA: state.PushedCommitSHA,
+			WorkDir:         workDir,
+			RepoURL:         ws.RepoURL,
+			BaseBranch:      state.BaseBranch,
+			HeadBranch:      state.BranchName,
+			Number:          state.PRNumber,
+			URL:             state.PRURL,
+			Strategy:        mergeStrategy,
+			TaskID:          task.ID,
 		})
 		if mergeErr != nil {
 			state.LastError = mergeErr.Error()

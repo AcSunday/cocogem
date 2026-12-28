@@ -23,6 +23,8 @@ import (
 
 type stubPRProvider struct {
 	mu          sync.Mutex
+	remoteHead  string
+	mergedHead  string
 	kind        codehost.Kind
 	createCalls []codehost.CreateRequest
 	updateCalls []codehost.UpdateRequest
@@ -93,6 +95,27 @@ func (p *stubPRProvider) Comment(_ context.Context, req codehost.CommentRequest)
 	p.commentReqs = append(p.commentReqs, req)
 	return nil
 }
+func (p *stubPRProvider) Inspect(_ context.Context, req codehost.MergeRequest) (codehost.MergeInspection, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	head := req.ExpectedHeadSHA
+	if p.remoteHead != "" {
+		head = p.remoteHead
+	}
+	base := req.ExpectedBaseSHA
+	if base == "" {
+		base = strings.Repeat("b", 40)
+	}
+	state := domtask.PRStatusOpen
+	if p.mergedHead == head {
+		state = domtask.PRStatusMerged
+	}
+	return codehost.MergeInspection{
+		ChangeRequest: codehost.ChangeRequest{Number: req.Number, URL: req.URL, State: state},
+		HeadSHA:       head, BaseSHA: base, HeadBranch: req.HeadBranch, BaseBranch: req.BaseBranch,
+	}, nil
+}
+
 func (p *stubPRProvider) Merge(_ context.Context, req codehost.MergeRequest) (codehost.ChangeRequest, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -100,6 +123,7 @@ func (p *stubPRProvider) Merge(_ context.Context, req codehost.MergeRequest) (co
 	if p.mergeErr != nil {
 		return codehost.ChangeRequest{}, p.mergeErr
 	}
+	p.mergedHead = req.ExpectedHeadSHA
 	return codehost.ChangeRequest{
 		Number: req.Number,
 		URL:    req.URL,
@@ -624,8 +648,18 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	if err := mgr.Finish(ctx, cand1.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.FinalizeAcceptedPR(ctx, task.ID, domws.PROnAcceptMergePR, domws.PRMergeStrategySquash); err != nil {
-		t.Fatalf("FinalizeAcceptedPR merge failed: %v", err)
+	provider.remoteHead = strings.Repeat("f", 40)
+	refused, err := engine.FinalizeAcceptedPR(ctx, task.ID, domws.PROnAcceptMergePR, domws.PRMergeStrategySquash)
+	if err != nil || refused.PRMerged || refused.PRMergeError == "" || len(provider.mergeCalls) != 0 {
+		t.Fatalf("manual merge ignored remote drift: %+v, %v", refused, err)
+	}
+	if _, err := os.Stat(cand1.Path); err != nil {
+		t.Fatalf("lost local worktree after remote drift: %v", err)
+	}
+	provider.remoteHead = prState2.PushedCommitSHA
+	merged, err := engine.FinalizeAcceptedPR(ctx, task.ID, domws.PROnAcceptMergePR, domws.PRMergeStrategySquash)
+	if err != nil || !merged.PRMerged || len(provider.mergeCalls) != 1 || provider.mergeCalls[0].ExpectedHeadSHA != prState2.PushedCommitSHA {
+		t.Fatalf("FinalizeAcceptedPR merge failed: %+v, %v", merged, err)
 	}
 	if err := db.Write(ctx, func(tx *store.Tx) error {
 		cur, err := tx.Task(task.ID)

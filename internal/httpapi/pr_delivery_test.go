@@ -28,6 +28,8 @@ import (
 
 type httpPRStubProvider struct {
 	mu          sync.Mutex
+	remoteHead  string
+	mergedHead  string
 	createErr   error
 	mergeErr    error
 	createCount int
@@ -79,6 +81,27 @@ func (p *httpPRStubProvider) Comment(context.Context, codehost.CommentRequest) e
 	p.commentCnt++
 	return nil
 }
+func (p *httpPRStubProvider) Inspect(_ context.Context, req codehost.MergeRequest) (codehost.MergeInspection, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	head := req.ExpectedHeadSHA
+	if p.remoteHead != "" {
+		head = p.remoteHead
+	}
+	base := req.ExpectedBaseSHA
+	if base == "" {
+		base = strings.Repeat("b", 40)
+	}
+	state := domtask.PRStatusOpen
+	if p.mergedHead == head {
+		state = domtask.PRStatusMerged
+	}
+	return codehost.MergeInspection{
+		ChangeRequest: codehost.ChangeRequest{Number: req.Number, URL: req.URL, State: state},
+		HeadSHA:       head, BaseSHA: base, HeadBranch: req.HeadBranch, BaseBranch: req.BaseBranch,
+	}, nil
+}
+
 func (p *httpPRStubProvider) Merge(_ context.Context, req codehost.MergeRequest) (codehost.ChangeRequest, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -87,6 +110,7 @@ func (p *httpPRStubProvider) Merge(_ context.Context, req codehost.MergeRequest)
 	if p.mergeErr != nil {
 		return codehost.ChangeRequest{}, p.mergeErr
 	}
+	p.mergedHead = req.ExpectedHeadSHA
 	return codehost.ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
 }
 
