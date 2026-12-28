@@ -38,8 +38,9 @@ jobs:
           npm ci --prefix web
           npm ci --prefix desktop
 
-      - name: Verify backend desktop flags and Rust unit tests
+      - name: Prepare sidecar and verify backend flags & Rust unit tests
         run: |
+          node desktop/scripts/prepare-sidecar.mjs
           go test ./cmd/cocogem-server/...
           cargo test --manifest-path desktop/src-tauri/Cargo.toml
 
@@ -72,3 +73,12 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: --target aarch64-apple-darwin
+
+      - name: Upload stable latest macOS DMG alias
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v$(node -p 'require("./desktop/src-tauri/tauri.conf.json").version')"
+          DMG="$(ls desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/Cocogem_*_aarch64.dmg | head -n 1)"
+          cp "$DMG" /tmp/Cocogem-macOS-arm64.dmg
+          gh release upload "$TAG" /tmp/Cocogem-macOS-arm64.dmg --clobber

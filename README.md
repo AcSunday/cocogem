@@ -76,7 +76,7 @@ Use `COCOGEM_DATA_DIR` to choose the data directory and `--allow-root /absolute/
 
 A lightweight Tauri v2 desktop app (`macOS 14+`, Apple Silicon) wraps `cocogem-server` as a local sidecar with native menu bar controls, Finder-safe login shell `PATH` discovery, overlay titlebar integration, and free Minisign-verified auto-updates hosted on GitHub Releases (`latest.json`).
 
-- **Download:** grab the latest `.dmg` from [GitHub Releases](https://github.com/AcSunday/cocogem/releases/latest) and drag `Cocogem.app` into `/Applications`.
+- **Download:** grab the latest [Cocogem-macOS-arm64.dmg](https://github.com/AcSunday/cocogem/releases/latest/download/Cocogem-macOS-arm64.dmg) (or browse [GitHub Releases](https://github.com/AcSunday/cocogem/releases/latest)) and drag `Cocogem.app` into `/Applications`.
 - **First launch (free ad-hoc signing):** because no paid Apple notarization is used, clear quarantine once with `xattr -dr com.apple.quarantine /Applications/Cocogem.app` (or approve via **System Settings → Privacy & Security → Open Anyway**).
 - **Build locally:** run `make desktop-setup && make desktop-build` (requires Rust stable). Local agent CLIs are still required.
 
