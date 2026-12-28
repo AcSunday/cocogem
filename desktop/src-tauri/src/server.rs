@@ -246,6 +246,15 @@ fn resolve_web_dir(app: &AppHandle) -> Result<PathBuf, String> {
             return Ok(bundled);
         }
     }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            let relative = exe_dir.join("..").join("Resources").join("web");
+            let candidate = std::fs::canonicalize(&relative).unwrap_or(relative);
+            if candidate.join("index.html").is_file() {
+                return Ok(candidate);
+            }
+        }
+    }
     let dev_candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("resources")
         .join("web");

@@ -89,7 +89,10 @@ function main() {
 
   rmSync(resourcesWebDir, { recursive: true, force: true });
   mkdirSync(resourcesWebDir, { recursive: true });
-  cpSync(webDist, resourcesWebDir, { recursive: true });
+  cpSync(webDist, resourcesWebDir, {
+    recursive: true,
+    filter: (src) => path.basename(src) !== ".DS_Store",
+  });
   console.log(`[prepare-sidecar] Staged web assets into ${resourcesWebDir}`);
 }
 
