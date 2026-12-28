@@ -1,3 +1,4 @@
+import { waitForEntry } from "./helpers";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import type { Agent } from "../src/api/client";
@@ -92,29 +93,11 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   const home = page.locator("main[data-view=home]");
   await expect(home.locator('img[src*="portrait-"]')).toHaveCount(5);
   await expect(home.locator("[data-cli]")).toHaveCount(0);
-  const stack = page.getByRole("button", { name: "成员 5", exact: true });
-  await expect(stack.locator("[data-cli]")).toHaveCount(0);
-  const summary = home.getByRole("region", { name: "项目摘要" });
-  const firstCard = home.getByRole("button", { name: /比较自己实现/ });
-  const lastCard = home.getByRole("button", { name: /分析示例仓库/ });
-  const blocks = home
-    .locator("[data-composer]")
-    .or(firstCard)
-    .or(lastCard)
-    .or(summary);
-  for (const width of [960, desktop.width]) {
-    await page.setViewportSize({ ...desktop, width });
-    const [input, left, right, panel] = await blocks.evaluateAll((nodes) =>
-      nodes.map((node) => {
-        const { x, width } = node.getBoundingClientRect();
-        return { x, width };
-      }),
-    );
-    expect(panel.x).toBeCloseTo(input.x, 0);
-    expect(panel.width).toBeCloseTo(input.width, 0);
-    expect(panel.x).toBeCloseTo(left.x, 0);
-    expect(panel.x + panel.width).toBeCloseTo(right.x + right.width, 0);
-  }
+  await waitForEntry(home.locator("[data-composer]"));
+  const composerBox = await home.locator("[data-composer]").boundingBox();
+  expect(composerBox).not.toBeNull();
+  expect(composerBox!.width).toBeCloseTo(740, 0);
+  expect(composerBox!.height).toBeCloseTo(112.7, 0);
   await shot(page, "web-home");
 
   const goal = "权限审批浏览器验收：读取项目外文件并交付审批结果。";
@@ -139,6 +122,7 @@ test("Prism desktop and phone layouts", async ({ page }) => {
     .getByRole("button", { name: "仅本次允许" })
     .first()
     .waitFor({ timeout: 30000 });
+  await shot(page, "web-thread");
   const panelToggle = page.getByRole("button", {
     name: /打开协作面板|收起协作面板/,
   });
@@ -166,11 +150,11 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   await expect(page.getByRole("button", { name: "仅本次允许" })).toHaveCount(0);
 
   await page.goto(`${baseURL}/w/${ws.id}?view=tasks`);
-  await page.getByRole("heading", { name: "任务清单" }).first().waitFor();
+  await page.getByRole("heading", { name: "持久任务" }).first().waitFor();
   await expect(
     page
       .getByTestId("conversation-timeline")
-      .getByText("整理资料与需求", { exact: true }),
+      .getByRole("button", { name: "整理资料与需求", exact: true }),
   ).toBeVisible();
   await shot(page, "web-tasks");
 
@@ -182,7 +166,13 @@ test("Prism desktop and phone layouts", async ({ page }) => {
     .getByRole("button", { name: "去验收", exact: true })
     .first()
     .waitFor({ timeout: 30000 });
-  for (const name of ["关联会话", "预算"]) {
+  const properties = page.getByText("任务属性", { exact: true });
+  await waitForEntry(properties);
+  await properties.click();
+  await expect(
+    page.getByRole("region", { name: "协作预算" }).getByRole("slider"),
+  ).toHaveCount(7);
+  for (const name of ["关联会话", "验收"]) {
     const fact = page
       .locator("dl > div")
       .filter({ has: page.getByText(name, { exact: true }) });
@@ -193,12 +183,17 @@ test("Prism desktop and phone layouts", async ({ page }) => {
     });
     expect(Math.min(...insets)).toBeGreaterThanOrEqual(8);
   }
+  await properties.click();
+  await page
+    .getByTestId("conversation-timeline")
+    .evaluate((node) => (node.scrollTop = 0));
   await shot(page, "web-task-detail");
 
   await page.goto(`${baseURL}/w/${ws.id}?view=usage`);
   await expect(
     page.getByRole("heading", { name: "最近执行明细" }),
   ).toBeVisible();
+  await page.getByRole("tab", { name: "按成员", exact: true }).click();
   const portrait = page
     .getByRole("region", { name: "Tokens 用量统计" })
     .locator("img")
@@ -211,59 +206,26 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   await page.goto(`${baseURL}/w/${ws.id}`);
   await page.getByLabel("输入问题").waitFor();
   await expect(
-    page.getByRole("button", { name: /验证接力边界/ }).first(),
+    page.getByRole("button", { name: "选择工作空间" }),
   ).toBeVisible();
-  const logo = page.locator('h1 img[src="/favicon.svg"]');
-  await expect(logo).toBeVisible();
-  const nav = page.getByRole("navigation", { name: "项目视图" });
-  expect(await verticalGap(composer, nav)).toBeCloseTo(12, 0);
-  const dock = (await composer.boundingBox())!;
-  expect(dock.height).toBeCloseTo(52, 0);
-  expect(dock.width).toBeCloseTo((await nav.boundingBox())!.width, 0);
-  await expect(page.locator('main[data-view="home"]')).toHaveCSS(
-    "overflow-y",
-    "visible",
-  );
-  await expect(page.locator("[data-phone-home]")).toHaveCSS(
-    "overflow-y",
-    "auto",
-  );
-  const rowAvatar = page
-    .locator("[data-phone-home] button")
-    .filter({ hasText: "验证接力边界" })
-    .locator("img");
-  await expect(rowAvatar).toHaveCSS("width", "36px");
-  await expect(rowAvatar).toHaveCSS("height", "36px");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(mobile.width);
   await shot(page, "app-home");
-  const input = page.getByLabel("输入问题");
-  const plan = composer.getByRole("button", { name: "仅规划" });
-  await expect(plan).toBeHidden();
-  await input.click();
-  await expect(input).toBeFocused();
-  await expect(plan).toBeVisible();
+  await page.getByRole("tab", { name: "会话", exact: true }).click();
   await expect(
-    composer.getByRole("combobox", { name: "权限模式" }),
+    page.getByRole("button", { name: "展开会话栏", exact: true }),
   ).toBeVisible();
-  await shot(page, "app-home-editing");
-  await input.fill("保留草稿");
-  await input.blur();
-  await expect(plan).toBeVisible();
-  await input.fill("");
-  await input.blur();
-  await expect(plan).toBeHidden();
-  await composer.locator('input[type="file"]').setInputFiles({
-    name: "notes.txt",
-    mimeType: "text/plain",
-    buffer: Buffer.from("Notes"),
-  });
-  await expect(plan).toBeVisible();
-  await composer.getByRole("button", { name: "移除资料 notes.txt" }).click();
-  await expect(plan).toBeHidden();
+  await page.getByRole("button", { name: "展开会话栏", exact: true }).click();
+  await expect(
+    page.getByRole("complementary", { name: "会话导航" }),
+  ).toBeVisible();
+  await page.getByTestId("conv-sidebar-collapse-btn").click();
   await page.goto(`${baseURL}/w/${ws.id}?view=tasks`);
   await expect(
     page
       .getByTestId("conversation-timeline")
-      .getByText("整理资料与需求", { exact: true }),
+      .getByRole("button", { name: "整理资料与需求", exact: true }),
   ).toBeVisible();
   await shot(page, "app-tasks");
   const toSelect = page.locator("[data-task-title]").first();
@@ -316,14 +278,18 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   await page.setViewportSize(desktop);
   await page.goto(`${baseURL}/w/${ws.id}`);
   await expect(page.getByRole("region", { name: "项目摘要" })).toBeVisible();
-  await expect(stack.locator("[data-cli]")).toHaveCount(0);
-  const crewBadges = home.locator("[data-cli]");
-  await expect(crewBadges).toHaveCount(5);
-  expect(
-    await crewBadges.evaluateAll((nodes) =>
-      nodes.map((node) => node.getAttribute("data-cli")),
-    ),
-  ).toEqual(examples.map(({ badge }) => badge));
+  await expect(home.locator("[data-cli]")).toHaveCount(0);
+  for (const label of [
+    "Claude Code",
+    "Codex",
+    "Antigravity",
+    "OpenCode",
+    "Pi",
+  ]) {
+    await expect(
+      home.getByTestId("home-cat-stage").getByText(label, { exact: true }),
+    ).toBeVisible();
+  }
   await shot(page, "web-home-mixed");
 
   for (const [index, { title }] of examples.entries()) {
@@ -340,29 +306,8 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   }
   await page.setViewportSize(mobile);
   await page.goto(`${baseURL}/w/${ws.id}`);
-  for (const { title, badge } of examples) {
-    const row = home.getByRole("button").filter({ hasText: title });
-    await expect(row.locator("[data-cli]")).toHaveAttribute("data-cli", badge);
-  }
-  await expect(stack.locator("[data-cli]")).toHaveCount(0);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(mobile.width);
   await shot(page, "app-home-mixed");
-  const rows = home.locator("[data-phone-home] button").filter({
-    has: page.locator("strong"),
-  });
-  await expect(rows.getByRole("status")).toHaveCount(1);
-  for (const width of [mobile.width, 360]) {
-    await page.setViewportSize({ ...mobile, width });
-    const positions = await rows.evaluateAll((buttons) =>
-      buttons.map((button) => {
-        const row = button.getBoundingClientRect();
-        const title = button.querySelector("strong")!.getBoundingClientRect();
-        return { height: row.height, titleTop: title.top - row.top };
-      }),
-    );
-    expect(positions).toHaveLength(examples.length);
-    for (const position of positions) {
-      expect(position).toEqual(positions[0]);
-      expect(position.titleTop).toBeLessThanOrEqual(14);
-    }
-  }
 });

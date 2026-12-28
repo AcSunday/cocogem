@@ -14,6 +14,7 @@ type CandidateSummary struct {
 type TaskView struct {
 	Task                  Task               `json:"task"`
 	Revision              TaskRevision       `json:"revision"`
+	Revisions             []TaskRevision     `json:"revisions,omitempty"`
 	Budget                BudgetAccount      `json:"budget"`
 	Completions           []CompletionRecord `json:"completions"`
 	LastRunStatus         string             `json:"last_run_status,omitempty"`

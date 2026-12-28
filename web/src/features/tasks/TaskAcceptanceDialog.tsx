@@ -17,6 +17,7 @@ import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import acceptance from "../../styles/task-acceptance.module.css";
 import { CandidateBar } from "../conversation/CandidateBar";
+import { GemIcon } from "../../components/ui/Icon";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
 
@@ -163,6 +164,31 @@ export function TaskAcceptanceDialog({
     });
   };
 
+  const onQuickAccept = () => {
+    if (!candidate || expired || submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+    void submit({
+      candidate_refs: [candidate],
+      results: criteria.map((c) => ({
+        criterion_id: c.criterion_id,
+        result: "passed",
+        evidence: [candidate],
+        limitations: [],
+      })),
+      ...(prMode ? { accept_action: acceptAction } : {}),
+    })
+      .then(close)
+      .catch((failure) => {
+        setError(errorText(failure));
+      })
+      .finally(() => {
+        submitting.current = false;
+        setBusy(false);
+      });
+  };
+
   const onFormSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (!candidate || missingEvidence || expired || submitting.current) return;
@@ -207,10 +233,44 @@ export function TaskAcceptanceDialog({
               )}
             </p>
             {refresh && (
-              <button type="button" onClick={refresh} disabled={busy}>
+              <button
+                type="button"
+                className="cg-pill-btn amber"
+                onClick={refresh}
+                disabled={busy}
+              >
                 {t("重新核对", "Reload & review")}
               </button>
             )}
+          </div>
+        )}
+        {Boolean(candidate) && !expired && (
+          <div className={cx("acceptance-quick-banner")}>
+            <div className={cx("acceptance-quick-copy")}>
+              <strong>
+                {t("快速通过当前候选成果", "Quick-accept selected deliverable")}
+              </strong>
+              <span>
+                {t(
+                  "将当前选中的候选成果绑定至全部验收项并立即完成验收。",
+                  "Marks all acceptance criteria passed with the selected deliverable.",
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              className={`${cx("acceptance-quick-btn")} cg-pill-btn primary`}
+              disabled={busy}
+              onClick={onQuickAccept}
+            >
+              <GemIcon size={15} color="emerald" />
+              <span>
+                {t(
+                  "一键验收通过 · 凝结宝石",
+                  "1-click accept · Crystallize gem",
+                )}
+              </span>
+            </button>
           </div>
         )}
         <p className={cx("acceptance-intro")}>
@@ -341,7 +401,7 @@ export function TaskAcceptanceDialog({
             )}
           </p>
         )}
-        {!missingEvidence && unresolved === 0 && prMode && (
+        {prMode && !expired && (
           <fieldset className={cx("acceptance-pr-action")}>
             <legend>
               {t("本次验收通过后的收尾动作", "Post-acceptance action (PR mode)")}
@@ -450,12 +510,17 @@ export function TaskAcceptanceDialog({
         )}
 
         <div className={cx("acceptance-actions")}>
-          <button type="button" onClick={requestClose} disabled={busy}>
+          <button
+            type="button"
+            className="cg-pill-btn"
+            onClick={requestClose}
+            disabled={busy}
+          >
             {t("取消", "Cancel")}
           </button>
           <button
             type="submit"
-            className={cx("primary")}
+            className={`${cx("primary")} cg-pill-btn primary`}
             disabled={busy || expired || !candidate || missingEvidence}
           >
             {expired

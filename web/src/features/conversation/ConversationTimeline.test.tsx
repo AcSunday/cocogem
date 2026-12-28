@@ -114,7 +114,6 @@ it("updates an expanded handoff when a referenced message in another turn change
   const runs = [makeRun("author"), makeRun("review")];
   const noop = () => {};
   const props = {
-    runs,
     turns: runs.map((root) => ({ root, runs: [root] })),
     threadID: "th",
     workspaceID: "ws",
@@ -136,13 +135,10 @@ it("updates an expanded handoff when a referenced message in another turn change
     busy: false,
     active: false,
     connection: "",
-    pendingPermissionCount: 0,
     messageCursor: "",
     messagePaging: false,
     onBrowseMessages: noop,
-    onConvertToTask: noop,
     onRefreshThread: noop,
-    onNavigateTask: noop,
     onSetModal: noop,
     onOpenArtifact: noop,
     onOpenSource: noop,
@@ -170,13 +166,7 @@ it("updates an expanded handoff when a referenced message in another turn change
   expect(screen.queryByText("初稿正文")).toBeNull();
 });
 
-function TimelineHarness({
-  events = [],
-  pendingPermissionCount = 0,
-}: {
-  events?: Event[];
-  pendingPermissionCount?: number;
-} = {}) {
+function TimelineHarness({ events = [] }: { events?: Event[] } = {}) {
   const [perspective, setPerspective] = useState<Perspective>(GOD_PERSPECTIVE);
   const runPublic = events.length
     ? { ...makeRun("run-pub"), status: "running" }
@@ -315,7 +305,6 @@ function TimelineHarness({
     <div>
       <ConversationTimeline
         view={view}
-        runs={runs}
         turns={runs.map((root) => ({ root, runs: [root] }))}
         threadID="th"
         workspaceID="ws"
@@ -330,13 +319,10 @@ function TimelineHarness({
         events={events}
         busy={false}
         active={false}
-        pendingPermissionCount={pendingPermissionCount}
         messageCursor=""
         messagePaging={false}
         onBrowseMessages={() => {}}
-        onConvertToTask={() => {}}
         onRefreshThread={() => {}}
-        onNavigateTask={() => {}}
         onSetModal={() => {}}
         onOpenArtifact={() => {}}
         onOpenSource={() => {}}
@@ -355,7 +341,7 @@ function TimelineHarness({
   );
 }
 
-it("shows all messages in God view and projects private/blind visibility via the floating PerspectiveDock", async () => {
+it("shows all messages in God view and projects private/blind visibility via the conversation header", async () => {
   const user = userEvent.setup();
   render(<TimelineHarness />);
 
@@ -366,7 +352,7 @@ it("shows all messages in God view and projects private/blind visibility via the
   expect(screen.getByText("盲研已解封结论：全员可读。")).toBeVisible();
   expect(screen.getByTestId("perspective-dock")).toHaveTextContent("视角");
 
-  // Open the floating dock and select Public only (3 hidden).
+  // Open the perspective menu and select Public only (3 hidden).
   await user.click(
     screen.getByRole("button", { name: "切换查看视角或跳转位置" }),
   );
@@ -404,7 +390,7 @@ it("shows all messages in God view and projects private/blind visibility via the
     screen.queryByText("私密查验结论：2 号是狼猫。"),
   ).not.toBeInTheDocument();
 
-  // One-click reset button on the floating pill restores God view.
+  // One-click reset button on the perspective pill restores God view.
   await user.click(screen.getByRole("button", { name: "返回上帝视角" }));
   expect(screen.getByTestId("perspective-dock")).toHaveTextContent("视角");
   expect(screen.getByText("私密查验结论：2 号是狼猫。")).toBeVisible();
@@ -428,7 +414,7 @@ it("keeps pending calls in history without duplicating the composer queue", () =
       normalized_resource_scope: `/example/${id}.txt`,
     },
   }));
-  render(<TimelineHarness events={events} pendingPermissionCount={2} />);
+  render(<TimelineHarness events={events} />);
   expect(screen.getByTestId("tool-activity")).toHaveTextContent("等待授权");
   expect(screen.queryByLabelText("等待授权的操作")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /去处理授权/ })).toBeNull();

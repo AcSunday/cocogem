@@ -37,7 +37,8 @@ func (s *Service) ProcessNext(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 
-	explicitOnly := !s.isIdle(ctx)
+	// Leave existing inferred jobs queued until automatic learning resumes.
+	explicitOnly := settings.AutoLearningDisabled || !s.isIdle(ctx)
 	job, claimed, err := s.db.ClaimNextJob(ctx, explicitOnly)
 	if err != nil || !claimed {
 		if err == nil {

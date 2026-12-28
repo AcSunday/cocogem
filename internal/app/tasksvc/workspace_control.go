@@ -91,54 +91,132 @@ var defaultMembers = []defaultMemberSpec{
 	},
 }
 
+// EnsureDefaultGlobalAgentsInTx seeds the 5 out-of-the-box global cat profiles
+// once on an unseeded database. Once seeded (or if custom profiles were already
+// created/deleted), the marker prevents resurrecting deleted members.
+func EnsureDefaultGlobalAgentsInTx(tx *store.Tx, executors []ExecutorOption, models []string) ([]domws.Agent, error) {
+	agents, err := tx.GlobalAgents()
+	if err != nil {
+		return nil, err
+	}
+	if len(agents) > 0 {
+		if err := tx.MarkDefaultRosterSeeded(); err != nil {
+			return nil, err
+		}
+		return agents, nil
+	}
+	seeded, err := tx.DefaultRosterSeeded()
+	if err != nil || seeded {
+		return agents, err
+	}
+	available := []string{}
+	for _, executor := range executors {
+		if executor.Installed && executor.Supported {
+			available = append(available, executor.ID)
+		}
+	}
+	for i, spec := range defaultMembers {
+		aliases := []string{}
+		if len(spec.aliases) > 0 {
+			aliases = slices.Clone(spec.aliases)
+		}
+		agent := domws.Agent{
+			ID:              domid.NewID(),
+			DisplayName:     spec.displayName,
+			Handle:          spec.handle,
+			Avatar:          spec.avatar,
+			Aliases:         aliases,
+			RoleDescription: spec.role,
+			Model:           "default",
+			Revision:        1,
+		}
+		if len(models) > 0 {
+			agent.Model = models[0]
+		}
+		if slices.Contains(available, spec.executor) {
+			agent.Executor, agent.Model = spec.executor, "default"
+		} else if len(available) > 0 {
+			agent.Executor, agent.Model = available[i%len(available)], "default"
+		} else if len(executors) > 0 {
+			if slices.ContainsFunc(executors, func(e ExecutorOption) bool { return e.ID == spec.executor }) {
+				agent.Executor, agent.Model = spec.executor, "default"
+			} else {
+				agent.Executor, agent.Model = executors[i%len(executors)].ID, "default"
+			}
+		}
+		if err := tx.SaveAgent(agent); err != nil {
+			return nil, err
+		}
+		agents = append(agents, agent)
+	}
+	if err := tx.MarkDefaultRosterSeeded(); err != nil {
+		return nil, err
+	}
+	return agents, nil
+}
+
+// ListOrInitGlobalAgents returns global member profiles, seeding the 5 default
+// cat profiles once on a fresh database before any workspace is created.
+// On an upgraded database that already has workspaces and zero global profiles,
+// it records the roster marker without resurrecting intentionally deleted profiles.
+func (s *Service) ListOrInitGlobalAgents(ctx context.Context, executors []ExecutorOption, models []string) ([]domws.Agent, error) {
+	var agents []domws.Agent
+	needSeed := false
+	markExistingEmpty := false
+	err := s.store.Read(ctx, func(tx *store.Tx) error {
+		var err error
+		agents, err = tx.GlobalAgents()
+		if err != nil || len(agents) > 0 {
+			return err
+		}
+		seeded, err := tx.DefaultRosterSeeded()
+		if err != nil || seeded {
+			return err
+		}
+		workspaces, err := tx.Workspaces()
+		if err != nil {
+			return err
+		}
+		if len(workspaces) > 0 {
+			markExistingEmpty = true
+			return nil
+		}
+		needSeed = true
+		return nil
+	})
+	if err != nil {
+		return agents, err
+	}
+	if markExistingEmpty {
+		_ = s.store.Write(ctx, func(tx *store.Tx) error {
+			return tx.MarkDefaultRosterSeeded()
+		})
+		return agents, nil
+	}
+	if !needSeed {
+		return agents, nil
+	}
+	err = s.store.Write(ctx, func(tx *store.Tx) error {
+		var err error
+		workspaces, err := tx.Workspaces()
+		if err != nil {
+			return err
+		}
+		if len(workspaces) > 0 {
+			return tx.MarkDefaultRosterSeeded()
+		}
+		agents, err = EnsureDefaultGlobalAgentsInTx(tx, executors, models)
+		return err
+	})
+	return agents, err
+}
+
 // InitializeMembersInTx seeds default global profiles on a fresh database and
 // links up to 5 enabled profiles into workspaceID.
 func InitializeMembersInTx(tx *store.Tx, workspaceID string, executors []ExecutorOption, models []string) error {
-	agents, err := tx.GlobalAgents()
+	agents, err := EnsureDefaultGlobalAgentsInTx(tx, executors, models)
 	if err != nil {
 		return err
-	}
-	if len(agents) == 0 {
-		available := []string{}
-		for _, executor := range executors {
-			if executor.Installed && executor.Supported {
-				available = append(available, executor.ID)
-			}
-		}
-		for i, spec := range defaultMembers {
-			aliases := []string{}
-			if len(spec.aliases) > 0 {
-				aliases = slices.Clone(spec.aliases)
-			}
-			agent := domws.Agent{
-				ID:              domid.NewID(),
-				DisplayName:     spec.displayName,
-				Handle:          spec.handle,
-				Avatar:          spec.avatar,
-				Aliases:         aliases,
-				RoleDescription: spec.role,
-				Model:           "default",
-				Revision:        1,
-			}
-			if len(models) > 0 {
-				agent.Model = models[0]
-			}
-			if slices.Contains(available, spec.executor) {
-				agent.Executor, agent.Model = spec.executor, "default"
-			} else if len(available) > 0 {
-				agent.Executor, agent.Model = available[i%len(available)], "default"
-			} else if len(executors) > 0 {
-				if slices.ContainsFunc(executors, func(e ExecutorOption) bool { return e.ID == spec.executor }) {
-					agent.Executor, agent.Model = spec.executor, "default"
-				} else {
-					agent.Executor, agent.Model = executors[i%len(executors)].ID, "default"
-				}
-			}
-			if err := tx.SaveAgent(agent); err != nil {
-				return err
-			}
-			agents = append(agents, agent)
-		}
 	}
 	selected := []domws.Agent{}
 	for _, agent := range agents {
@@ -403,6 +481,9 @@ func (s *Service) CreateGlobalAgent(ctx context.Context, agent domws.Agent, mode
 		if err := tx.SaveAgent(agent); err != nil {
 			return err
 		}
+		if err := tx.MarkDefaultRosterSeeded(); err != nil {
+			return err
+		}
 		var err error
 		agent, err = tx.Agent(agent.ID)
 		return err
@@ -448,6 +529,9 @@ func (s *Service) DeleteGlobalAgent(ctx context.Context, id, ifMatch string) err
 			return err
 		}
 		if err := checkIfMatch(ifMatch, agent.Revision); err != nil {
+			return err
+		}
+		if err := tx.MarkDefaultRosterSeeded(); err != nil {
 			return err
 		}
 		return tx.DeleteAgentProfile(id)

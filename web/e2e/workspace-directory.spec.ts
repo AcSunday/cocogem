@@ -1,3 +1,4 @@
+import { openEditWorkspace } from "./helpers";
 import { expect, test } from "@playwright/test";
 import type { Workspace } from "../src/api/client";
 import setup from "./setup";
@@ -66,7 +67,7 @@ test("sets and edits a local directory path with server validation and persisten
   };
   expect((await getWorkspace()).root).toBe(root);
   await page.reload();
-  await page.getByRole("button", { name: "编辑工作空间", exact: true }).click();
+  await openEditWorkspace(page);
   await expect(
     page.getByRole("combobox", { name: "本地资料目录", exact: true }),
   ).toHaveText(root);
@@ -139,7 +140,7 @@ test("sets and edits a local directory path with server validation and persisten
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect((await getWorkspace()).root).toBe(`${root}/项目 空间`);
   await page.reload();
-  await page.getByRole("button", { name: "编辑工作空间", exact: true }).click();
+  await openEditWorkspace(page);
   await expect(page.getByLabel("目录路径", { exact: true })).toHaveValue(
     `${root}/项目 空间`,
   );

@@ -6,7 +6,7 @@ import propChair from "../../assets/studio/prop-chair.png";
 import propCounter from "../../assets/studio/prop-counter.png";
 import propPlant from "../../assets/studio/prop-plant.png";
 import roomBase from "../../assets/studio/room-base.webp";
-import type { CatPose } from "./CatSprite";
+import { CAT_FRAME_PX, type CatPose } from "./catFrames";
 import type { PixelSpriteName } from "./PixelSprite";
 import type { WorkStationKey } from "./studioState";
 
@@ -28,7 +28,6 @@ const CHAIR_WIDTH = 7.4;
 
 const CAT_ANCHOR_Y_RATIO = 0.93;
 const CAT_SEATED_CHEST_PX = 122;
-const CAT_FRAME_PX = 144;
 const POD_KEYBOARD_LEFT_RATIO = 0.349;
 const POD_KEYBOARD_RIGHT_RATIO = 0.651;
 

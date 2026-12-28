@@ -16,6 +16,7 @@ import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import styles from "../../styles/project.module.css";
 import { ToggleSwitch } from "../../components/ui/ToggleSwitch";
+import { Collapse } from "../shell/MotionPrimitives";
 
 const cx = scoped(base, controls, styles);
 
@@ -193,7 +194,8 @@ export function TaskPRPanel({
           {!terminalPR && (
             <button
               type="button"
-              className={cx("small", "ghost")}
+              className={`${cx("small", "ghost")} cg-pill-btn`}
+              aria-expanded={editorOpen}
               onClick={() => setEditorOpen((open) => !open)}
             >
               {editorOpen
@@ -237,7 +239,7 @@ export function TaskPRPanel({
         </div>
       )}
 
-      {!terminalPR && editorOpen && (
+      <Collapse open={!terminalPR && editorOpen}>
         <div className={cx("task-pr-draft")}>
           <label className={cx("task-pr-field")}>
             <span>{t("PR 标题", "PR Title")}</span>
@@ -280,7 +282,7 @@ export function TaskPRPanel({
             <div className={cx("task-pr-actions")}>
               <button
                 type="button"
-                className={cx("small")}
+                className={`${cx("small")} cg-pill-btn`}
                 disabled={!dirty || Boolean(busy) || locked || !title.trim()}
                 onClick={() => void handleSaveDraft()}
               >
@@ -290,7 +292,7 @@ export function TaskPRPanel({
               </button>
               <button
                 type="button"
-                className={cx("primary", "small")}
+                className={`${cx("primary", "small")} cg-pill-btn primary`}
                 disabled={Boolean(busy) || locked || !title.trim()}
                 onClick={() => void handlePushPR()}
               >
@@ -307,18 +309,22 @@ export function TaskPRPanel({
             </p>
           )}
         </div>
-      )}
+      </Collapse>
 
       {!terminalPR && !editorOpen && (
         <div className={cx("task-pr-compact-actions")}>
           <button
             type="button"
-            className={cx(
+            className={`${cx(
               unpushed || pr.status === "push_failed" || !hasExistingPR
                 ? "primary"
                 : "ghost",
               "small",
-            )}
+            )} cg-pill-btn ${
+              unpushed || pr.status === "push_failed" || !hasExistingPR
+                ? "primary"
+                : ""
+            }`}
             disabled={Boolean(busy) || locked}
             onClick={() => void handlePushPR()}
           >

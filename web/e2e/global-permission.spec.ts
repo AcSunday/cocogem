@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openSettings, closeSettings } from "./helpers";
 import setup from "./setup";
 
 /**
- * The global permission is one server-owned value. Composer and 设置 → 权限
+ * The global permission is one server-owned value. Composer and 设置 → 执行权限
  * read and write it through the same field-merge PATCH, and two visible windows
  * converge within 2 seconds. Saving a non-permission field never resets it.
  */
@@ -18,7 +19,9 @@ test.beforeAll(async () => {
 test.afterAll(async () => await cleanup?.());
 
 async function signIn(page: Page) {
-  const status = await (await page.request.get(baseURL + "/auth/status")).json();
+  const status = await (
+    await page.request.get(baseURL + "/auth/status")
+  ).json();
   const auth = await (
     await page.request.post(
       baseURL + (status.initialized ? "/auth/login" : "/auth/setup"),
@@ -39,9 +42,6 @@ async function seed(page: Page, headers: Record<string, string>) {
   return workspace;
 }
 
-const permissionTab = (page: Page) =>
-  page.getByRole("dialog", { name: "设置" }).getByRole("tab", { name: "权限", exact: true });
-
 test("the permission page shows the two tiers and no runtime internals", async ({
   page,
 }) => {
@@ -50,11 +50,8 @@ test("the permission page shows the two tiers and no runtime internals", async (
   await page.goto(`${baseURL}/w/${workspace.id}`);
   await page.getByLabel("输入问题").waitFor();
 
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "设置" });
-  await expect(permissionTab(page)).toBeVisible();
-  await permissionTab(page).click();
-  const panel = settings.getByRole("tabpanel", { name: "权限" });
+  const settings = await openSettings(page);
+  const panel = settings.getByRole("region", { name: "执行权限" });
   for (const name of ["沙箱自主", "完全访问"]) {
     await expect(
       panel.getByRole("radio", { name: new RegExp(name) }),
@@ -66,7 +63,12 @@ test("the permission page shows the two tiers and no runtime internals", async (
   expect(text).not.toContain("代次");
   expect(text).not.toContain("permission_epoch");
   // The plain consequence is stated instead.
-  expect(text).toContain("会失效");
+  await panel.getByRole("button", { name: "授权记录" }).click();
+  await expect(
+    settings.getByRole("heading", { name: "会话持续授权" }),
+  ).toBeVisible();
+  await expect(settings).toContainText("会失效");
+  await expect(panel).toHaveCount(0);
 });
 
 test("saving the permission from settings updates the composer and survives a reload", async ({
@@ -99,21 +101,18 @@ test("saving the permission from settings updates the composer and survives a re
     .toBe("full_access");
 
   // Saving collaboration must not reset the permission.
-  const collaboration = await page.request.patch(
-    baseURL + "/api/v1/settings",
-    {
-      headers: { ...headers, "If-Match": String(after.revision) },
-      data: {
-        collaboration_budget: {
-          auto_continuations: 12,
-          parallel_branches: 3,
-          writer_branches: 1,
-          fix_rounds: 2,
-          no_progress_failures: 1,
-        },
+  const collaboration = await page.request.patch(baseURL + "/api/v1/settings", {
+    headers: { ...headers, "If-Match": String(after.revision) },
+    data: {
+      collaboration_budget: {
+        auto_continuations: 12,
+        parallel_branches: 3,
+        writer_branches: 1,
+        fix_rounds: 2,
+        no_progress_failures: 1,
       },
     },
-  );
+  });
   expect(collaboration.ok()).toBeTruthy();
   const saved = await collaboration.json();
   expect(saved.execution_mode).toBe("full_access");
@@ -156,10 +155,8 @@ test("changing the permission in one window reaches another within 2 seconds", a
   const targetLabel = target === "full_access" ? "完全访问" : "沙箱自主";
 
   // Change it from window A through the settings page.
-  await pageA.getByRole("button", { name: "设置", exact: true }).click();
-  const settingsA = pageA.getByRole("dialog", { name: "设置" });
-  await settingsA.getByRole("tab", { name: "权限", exact: true }).click();
-  const panelA = settingsA.getByRole("tabpanel", { name: "权限" });
+  const settingsA = await openSettings(pageA);
+  const panelA = settingsA.getByRole("region", { name: "执行权限" });
   // The radio is controlled by the async save, so click and await the result
   // instead of asserting the DOM state synchronously.
   await panelA.getByRole("radio", { name: new RegExp(targetLabel) }).click();
@@ -172,10 +169,11 @@ test("changing the permission in one window reaches another within 2 seconds", a
 
   // Both windows converge within the 2-second bound.
   await expect
-    .poll(() => modeA.getAttribute("value"), { timeout: 2000 })
-    .toBe(target);
-  await expect
     .poll(() => modeB.getAttribute("value"), { timeout: 2000 })
+    .toBe(target);
+  await closeSettings(pageA, "总览");
+  await expect
+    .poll(() => modeA.getAttribute("value"), { timeout: 2000 })
     .toBe(target);
 
   await first.close();

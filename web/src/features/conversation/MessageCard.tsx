@@ -1,3 +1,5 @@
+import { useMarkdownPreview } from "./useMarkdownPreview";
+import { UserMessageActions, type EditMessage } from "./UserMessageActions";
 import {
   useCallback,
   useEffect,
@@ -39,10 +41,7 @@ import {
 } from "../../lib/presentation";
 import { audienceBadge } from "../../lib/visibility";
 import { Avatar } from "../../components/ui/Avatar";
-import {
-  LearningCitation,
-  LearningReceipts,
-} from "./LearningCitation";
+import { LearningCitation, LearningReceipts } from "./LearningCitation";
 import type { ChatReceipt, RecallAttribution } from "../../api/learning";
 import { Icon } from "../../components/ui/Icon";
 import { MediaEvidenceStrip } from "../../components/ui/InlineMedia";
@@ -58,9 +57,7 @@ const MAX_CONTENT_CURSORS = 64;
  * silent: the delivered message is the evidence. Live states pulse, failures
  * stand out.
  */
-function messageStatusKind(
-  status: string,
-): "live" | "error" | "warn" | "done" {
+function messageStatusKind(status: string): "live" | "error" | "warn" | "done" {
   if (status === "processing" || status === "queued" || status === "running")
     return "live";
   if (status === "failed") return "error";
@@ -99,6 +96,8 @@ export function rememberCursor(
 
 export function MessageCard({
   message,
+  onEditMessage,
+  readOnly = false,
   role,
   avatar,
   executor,
@@ -114,7 +113,9 @@ export function MessageCard({
   onOpenSource,
   onOpenArtifact,
   final = false,
+  runActive = false,
   activity,
+  elapsed,
   workspaceID = "",
   learningReceipts,
   learningCitations,
@@ -125,6 +126,8 @@ export function MessageCard({
   onRetry,
 }: {
   message: Message;
+  onEditMessage?: EditMessage;
+  readOnly?: boolean;
   role?: string;
   avatar?: string;
   executor?: string;
@@ -141,8 +144,11 @@ export function MessageCard({
   onOpenArtifact?: (artifact: Artifact) => void;
   /** Delivered results fill the member column so the run footer can align. */
   final?: boolean;
+  /** Whether the parent collaboration run is actively executing. */
+  runActive?: boolean;
   /** This member step's tool activity, shown above its reply. */
   activity?: ReactNode;
+  elapsed?: ReactNode;
   workspaceID?: string;
   learningReceipts?: ChatReceipt[];
   learningCitations?: RecallAttribution[];
@@ -219,7 +225,10 @@ export function MessageCard({
   // the newest snapshot instead of silently moving the reader.
   const hasNewContent =
     !!page && (message.content_bytes ?? 0) > (page.content_bytes ?? 0);
-  const shown = open && page ? page.content : message.content;
+  const shown = useMarkdownPreview(
+    open && page ? page.content : message.content,
+    generating && !open,
+  );
   const effectiveSources = useMemo(() => {
     if (!visualSources.length) return sources;
     if (!sources?.length) return visualSources;
@@ -264,9 +273,10 @@ export function MessageCard({
         };
       });
   }, [visualSources, mentionedMediaIds]);
-  const retryTarget =
-    retryLabel || message.agent_name || t("成员", "member");
+  const retryTarget = retryLabel || message.agent_name || t("成员", "member");
   const badge = audienceBadge(message, members);
+  const statusKind = messageStatusKind(message.status);
+  const spineActive = runActive || statusKind === "live";
   return (
     <article
       id={"message-" + message.id}
@@ -281,20 +291,24 @@ export function MessageCard({
       aria-label={user ? t("你的消息", "Your message") : undefined}
     >
       {!user && (
-        <Avatar
-          name={message.agent_name}
-          avatar={avatar}
-          executor={executor}
-        />
+        <div
+          className={cx("message-spine-col")}
+          data-spine-live={spineActive ? "true" : undefined}
+        >
+          <Avatar
+            name={message.agent_name}
+            avatar={avatar}
+            executor={executor}
+          />
+          <span className={cx("message-spine-line")} aria-hidden="true">
+            {spineActive && <span className={cx("message-spine-beam")} />}
+          </span>
+        </div>
       )}
       <div className={cx("message-content")}>
         <div className={cx("message-meta")}>
           <strong>{user ? t("你", "You") : message.agent_name}</strong>
-          {model && (
-            <small className={cx("message-model")}>
-              {model}
-            </small>
-          )}
+          {model && <small className={cx("message-model")}>{model}</small>}
           {role && <span className={cx("role-chip")}>{roleLabel(role)}</span>}
           {badge && (
             <span
@@ -309,6 +323,15 @@ export function MessageCard({
           <time dateTime={message.created_at}>
             {formatMessageTime(message.created_at)}
           </time>
+          {elapsed}
+          {user && (
+            <UserMessageActions
+              key={record}
+              message={message}
+              readOnly={readOnly}
+              onEdit={onEditMessage}
+            />
+          )}
           {messageStatusKind(message.status) !== "done" && (
             <small
               className={cx(`status-${messageStatusKind(message.status)}`)}
@@ -328,7 +351,10 @@ export function MessageCard({
                     ? ""
                     : generating
                       ? t("正在准备回复…", "Preparing reply…")
-                      : t("本次回复没有正文。", "This reply has no text content."))
+                      : t(
+                          "本次回复没有正文。",
+                          "This reply has no text content.",
+                        ))
                 }
                 members={members}
                 threadID={threadID}
@@ -404,7 +430,10 @@ export function MessageCard({
                         `已生成 ${bytesLabel(message.content_bytes ?? total)} · 当前页为较早快照`,
                         `Generated ${bytesLabel(message.content_bytes ?? total)} · Viewing an earlier snapshot`,
                       )
-                    : t(`全文 ${bytesLabel(total)}`, `Full text ${bytesLabel(total)}`)
+                    : t(
+                        `全文 ${bytesLabel(total)}`,
+                        `Full text ${bytesLabel(total)}`,
+                      )
                   : t(
                       `全文 ${bytesLabel(total)} · 当前为部分预览`,
                       `Full text ${bytesLabel(total)} · Showing preview`,

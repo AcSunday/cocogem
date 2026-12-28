@@ -1,4 +1,12 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
+import {
+  CatFrames,
+  CAT_FRAME_PX,
+  frameAt,
+  mirrorPose,
+  type CatPose,
+} from "./catFrames";
+export type { CatPose } from "./catFrames";
 
 import portraitBlack from "../../assets/cats/portrait-black.png";
 import portraitBritish from "../../assets/cats/portrait-british.png";
@@ -55,36 +63,16 @@ const SHEET_MAP = {
   black: sheetBlack,
 } satisfies Record<CatBreedId, string>;
 
-const SHEET_FRAME_COUNT = 15;
-const SHEET_FRAME_PX = 144;
-const SHEET_WIDTH_PX = SHEET_FRAME_COUNT * SHEET_FRAME_PX;
-
-export type CatPose =
-  | "walk"
-  | "jump"
-  | "work"
-  | "board"
-  | "alert"
-  | "nap"
-  | "play"
-  | "happy";
-
-interface PoseAnimation {
-  readonly frames: readonly [number, ...number[]];
-  readonly intervalMs: number;
-  readonly idleIntervalMs?: number;
+const atlases = new Map<CatBreedId, CatFrames>();
+function atlasFor(id: CatBreedId) {
+  const cached = atlases.get(id);
+  if (cached) return cached;
+  const sheet = new Image();
+  sheet.src = SHEET_MAP[id];
+  const atlas = new CatFrames(sheet, id);
+  atlases.set(id, atlas);
+  return atlas;
 }
-
-const POSE_ANIMATIONS = {
-  walk: { frames: [0, 1, 2, 3], intervalMs: 140 },
-  jump: { frames: [4], intervalMs: 0 },
-  work: { frames: [5, 6], intervalMs: 280, idleIntervalMs: 620 },
-  board: { frames: [7, 8], intervalMs: 460 },
-  alert: { frames: [9], intervalMs: 0 },
-  nap: { frames: [10, 11], intervalMs: 1350 },
-  play: { frames: [12, 13], intervalMs: 320 },
-  happy: { frames: [14], intervalMs: 0 },
-} satisfies Record<CatPose, PoseAnimation>;
 
 function resolveCatPreset(preset: CatPreset | string): CatPreset {
   return typeof preset === "string"
@@ -92,90 +80,15 @@ function resolveCatPreset(preset: CatPreset | string): CatPreset {
     : preset;
 }
 
-type ClockListener = (nowMs: number) => void;
-
-const clockListeners = new Set<ClockListener>();
-let clockRafId: number | null = null;
-
-function tickClock(nowMs: number) {
-  clockRafId = null;
-  for (const listener of clockListeners) {
-    listener(nowMs);
-  }
-  if (clockListeners.size > 0) {
-    clockRafId = window.requestAnimationFrame(tickClock);
-  }
-}
-
-function subscribeClock(listener: ClockListener): () => void {
-  clockListeners.add(listener);
-  if (clockRafId === null) {
-    clockRafId = window.requestAnimationFrame(tickClock);
-  }
-  return () => {
-    clockListeners.delete(listener);
-    if (clockListeners.size === 0 && clockRafId !== null) {
-      window.cancelAnimationFrame(clockRafId);
-      clockRafId = null;
-    }
-  };
-}
-
-function poseIntervalMs(pose: CatPose, active: boolean): number {
-  const anim: PoseAnimation = POSE_ANIMATIONS[pose];
-  if (!active && anim.idleIntervalMs !== undefined) {
-    return anim.idleIntervalMs;
-  }
-  return anim.intervalMs;
-}
-
-function usePoseFrameIndex(options: {
-  pose: CatPose;
-  active?: boolean;
-  reducedMotion?: boolean;
-  phaseOffsetMs?: number;
-}): number {
-  const {
-    pose,
-    active = true,
-    reducedMotion = false,
-    phaseOffsetMs = 0,
-  } = options;
-  const anim = POSE_ANIMATIONS[pose];
-  const intervalMs = poseIntervalMs(pose, active);
-  const animated = !reducedMotion && anim.frames.length > 1 && intervalMs > 0;
-  const [state, setState] = useState<{ pose: CatPose; frame: number }>({
-    pose,
-    frame: anim.frames[0],
-  });
-
-  useEffect(() => {
-    if (!animated) return;
-    return subscribeClock((nowMs) => {
-      const idx =
-        Math.floor((nowMs + phaseOffsetMs) / intervalMs) % anim.frames.length;
-      const nextFrame = anim.frames[idx] ?? anim.frames[0];
-      setState((current) =>
-        current.pose === pose && current.frame === nextFrame
-          ? current
-          : { pose, frame: nextFrame },
-      );
-    });
-  }, [animated, anim, intervalMs, phaseOffsetMs, pose]);
-
-  if (!animated || state.pose !== pose) {
-    return anim.frames[0];
-  }
-  return state.frame;
-}
-
 export function CatPortrait({
   preset,
   size = 36,
+  transparent = false,
   className,
 }: {
   preset: CatPreset | string;
   size?: number;
+  transparent?: boolean;
   className?: string;
 }) {
   const cat = resolveCatPreset(preset);
@@ -193,9 +106,12 @@ export function CatPortrait({
         height: "100%",
         objectFit: "contain",
         imageRendering: "pixelated",
-        background: cat.bg,
+        background: transparent
+          ? "transparent"
+          : `var(--cat-avatar-bg-${cat.id}, ${cat.bg})`,
         borderRadius: "inherit",
         display: "block",
+        transition: "background-color 240ms ease",
       }}
     />
   );
@@ -220,44 +136,58 @@ export function CatCharacter({
   size?: number | string;
   className?: string;
 }) {
-  const cat = preset;
-  const frameIndex = usePoseFrameIndex({
-    pose,
-    active,
-    reducedMotion,
-    phaseOffsetMs,
-  });
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const id = preset.id;
+  const mirrored = mirrorPose(id, pose, flip);
+
+  useLayoutEffect(() => {
+    const node = canvas.current;
+    if (!node) return;
+    const atlas = atlasFor(id);
+    let timer: number | undefined;
+
+    // Only update the canvas at frame boundaries. Recheck the clock after
+    // every tick so resuming a background tab never replays stale frames.
+    function paint() {
+      if (!node) return;
+      const ctx = node.getContext("2d");
+      if (!ctx) return;
+      const { cell, step, delay } = frameAt(
+        pose,
+        performance.now() + phaseOffsetMs,
+        active,
+        reducedMotion,
+      );
+      const frame = atlas.get(cell, mirrored, step);
+      ctx.clearRect(0, 0, CAT_FRAME_PX, CAT_FRAME_PX);
+      ctx.drawImage(frame, 0, 0);
+      node.dataset.frame = String(step ?? cell);
+      if (delay) timer = window.setTimeout(paint, Math.ceil(delay));
+    }
+    if (atlas.sheet.complete && atlas.sheet.naturalWidth) paint();
+    else atlas.sheet.addEventListener("load", paint, { once: true });
+    return () => {
+      atlas.sheet.removeEventListener("load", paint);
+      window.clearTimeout(timer);
+    };
+  }, [id, pose, active, reducedMotion, phaseOffsetMs, mirrored]);
 
   return (
-    <span
+    <canvas
+      ref={canvas}
       className={className}
       data-pose={pose}
-      data-frame={frameIndex}
+      data-breed={id}
+      aria-hidden="true"
+      width={CAT_FRAME_PX}
+      height={CAT_FRAME_PX}
       style={{
-        position: "relative",
-        display: "inline-block",
+        display: "block",
         width: size,
         height: size,
-        overflow: "hidden",
-        transform: flip ? "scaleX(-1)" : undefined,
+        imageRendering: "pixelated",
+        transform: mirrored ? "scaleX(-1)" : undefined,
       }}
-    >
-      <img
-        src={SHEET_MAP[cat.id]}
-        width={SHEET_WIDTH_PX}
-        height={SHEET_FRAME_PX}
-        alt=""
-        aria-hidden="true"
-        draggable={false}
-        style={{
-          display: "block",
-          width: `${SHEET_FRAME_COUNT * 100}%`,
-          height: "100%",
-          maxWidth: "none",
-          imageRendering: "pixelated",
-          transform: `translateX(-${(frameIndex * 100) / SHEET_FRAME_COUNT}%)`,
-        }}
-      />
-    </span>
+    />
   );
 }

@@ -288,6 +288,7 @@ export function WorkspaceForm({
           </label>
           <button
             type="button"
+            className="cg-pill-btn"
             ref={browseButton}
             aria-expanded={browsing}
             disabled={saving}
@@ -372,6 +373,7 @@ export function WorkspaceForm({
               </label>
               <button
                 type="button"
+                className="cg-pill-btn"
                 disabled={saving || browsing || probingGit}
                 onClick={() => {
                   repoTouched.current = false;
@@ -617,12 +619,12 @@ export function WorkspaceForm({
         </p>
       )}
       <div className={cx("form-actions workspace-save-actions")}>
-        <button type="button" onClick={close}>
+        <button type="button" className="cg-pill-btn" onClick={close}>
           {t("取消", "Cancel")}
         </button>
         <button
           form="workspace-form"
-          className={cx("primary")}
+          className="cg-pill-btn primary"
           disabled={saving || browsing}
         >
           {saving
@@ -638,7 +640,11 @@ export function WorkspaceForm({
               "Deleting permanently removes this project's member links, conversations, sources, and deliverables. Global member profiles are kept.",
             )}
           </p>
-          <button type="button" className={cx("danger")} onClick={onDelete}>
+          <button
+            type="button"
+            className="cg-pill-btn danger"
+            onClick={onDelete}
+          >
             {t("删除工作空间", "Delete project")}
           </button>
         </section>

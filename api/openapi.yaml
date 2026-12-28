@@ -1297,6 +1297,9 @@
               "title": {
                 "type": "string"
               },
+              "unread": {
+                "type": "boolean"
+              },
               "updated_at": {
                 "type": "string"
               },
@@ -4043,6 +4046,9 @@
       "LearningSettings": {
         "additionalProperties": false,
         "properties": {
+          "auto_learning_disabled": {
+            "type": "boolean"
+          },
           "daily_token_limit": {
             "type": "integer"
           },
@@ -4062,6 +4068,16 @@
       "LearningSettingsPatch": {
         "additionalProperties": false,
         "properties": {
+          "auto_learning_disabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "daily_token_limit": {
             "anyOf": [
               {
@@ -4764,6 +4780,107 @@
         "required": [
           "resolved_model",
           "thinking_levels"
+        ],
+        "type": "object"
+      },
+      "Notification": {
+        "additionalProperties": false,
+        "properties": {
+          "action_label": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "thread_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "detail",
+          "source",
+          "read",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "NotificationInput": {
+        "additionalProperties": false,
+        "properties": {
+          "action_label": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "thread_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title"
+        ],
+        "type": "object"
+      },
+      "NotificationList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            },
+            "type": "array"
+          },
+          "unread_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "unread_count"
         ],
         "type": "object"
       },
@@ -5479,6 +5596,150 @@
                     "digest"
                   ],
                   "type": "object"
+                },
+                "revisions": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "acceptance": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "applicable_when": {
+                              "type": "string"
+                            },
+                            "criterion_id": {
+                              "type": "string"
+                            },
+                            "evaluation_policy": {
+                              "type": "string"
+                            },
+                            "evidence_requirements": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "required": {
+                              "type": "boolean"
+                            },
+                            "statement": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "criterion_id",
+                            "statement",
+                            "required",
+                            "kind",
+                            "evidence_requirements",
+                            "evaluation_policy"
+                          ],
+                          "type": "object"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "acceptance_evidence": {
+                        "type": "string"
+                      },
+                      "accepted_by": {
+                        "type": "string"
+                      },
+                      "allowed_actions": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "constraint_refs": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "created_at": {
+                        "type": "string"
+                      },
+                      "digest": {
+                        "type": "string"
+                      },
+                      "goal": {
+                        "type": "string"
+                      },
+                      "input_refs": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "non_goals": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "revision": {
+                        "type": "integer"
+                      },
+                      "scope": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "source_message_id": {
+                        "type": "string"
+                      },
+                      "task_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "task_id",
+                      "revision",
+                      "goal",
+                      "scope",
+                      "non_goals",
+                      "constraint_refs",
+                      "acceptance",
+                      "input_refs",
+                      "allowed_actions",
+                      "source_message_id",
+                      "accepted_by",
+                      "acceptance_evidence",
+                      "created_at",
+                      "digest"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 },
                 "task": {
                   "additionalProperties": false,
@@ -11899,6 +12160,150 @@
                   ],
                   "type": "object"
                 },
+                "revisions": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "acceptance": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "applicable_when": {
+                              "type": "string"
+                            },
+                            "criterion_id": {
+                              "type": "string"
+                            },
+                            "evaluation_policy": {
+                              "type": "string"
+                            },
+                            "evidence_requirements": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "required": {
+                              "type": "boolean"
+                            },
+                            "statement": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "criterion_id",
+                            "statement",
+                            "required",
+                            "kind",
+                            "evidence_requirements",
+                            "evaluation_policy"
+                          ],
+                          "type": "object"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "acceptance_evidence": {
+                        "type": "string"
+                      },
+                      "accepted_by": {
+                        "type": "string"
+                      },
+                      "allowed_actions": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "constraint_refs": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "created_at": {
+                        "type": "string"
+                      },
+                      "digest": {
+                        "type": "string"
+                      },
+                      "goal": {
+                        "type": "string"
+                      },
+                      "input_refs": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "non_goals": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "revision": {
+                        "type": "integer"
+                      },
+                      "scope": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "source_message_id": {
+                        "type": "string"
+                      },
+                      "task_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "task_id",
+                      "revision",
+                      "goal",
+                      "scope",
+                      "non_goals",
+                      "constraint_refs",
+                      "acceptance",
+                      "input_refs",
+                      "allowed_actions",
+                      "source_message_id",
+                      "accepted_by",
+                      "acceptance_evidence",
+                      "created_at",
+                      "digest"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
                 "task": {
                   "additionalProperties": false,
                   "properties": {
@@ -13888,6 +14293,150 @@
                   ],
                   "type": "object"
                 },
+                "revisions": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "acceptance": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "applicable_when": {
+                              "type": "string"
+                            },
+                            "criterion_id": {
+                              "type": "string"
+                            },
+                            "evaluation_policy": {
+                              "type": "string"
+                            },
+                            "evidence_requirements": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "required": {
+                              "type": "boolean"
+                            },
+                            "statement": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "criterion_id",
+                            "statement",
+                            "required",
+                            "kind",
+                            "evidence_requirements",
+                            "evaluation_policy"
+                          ],
+                          "type": "object"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "acceptance_evidence": {
+                        "type": "string"
+                      },
+                      "accepted_by": {
+                        "type": "string"
+                      },
+                      "allowed_actions": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "constraint_refs": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "created_at": {
+                        "type": "string"
+                      },
+                      "digest": {
+                        "type": "string"
+                      },
+                      "goal": {
+                        "type": "string"
+                      },
+                      "input_refs": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "non_goals": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "revision": {
+                        "type": "integer"
+                      },
+                      "scope": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "source_message_id": {
+                        "type": "string"
+                      },
+                      "task_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "task_id",
+                      "revision",
+                      "goal",
+                      "scope",
+                      "non_goals",
+                      "constraint_refs",
+                      "acceptance",
+                      "input_refs",
+                      "allowed_actions",
+                      "source_message_id",
+                      "accepted_by",
+                      "acceptance_evidence",
+                      "created_at",
+                      "digest"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
                 "task": {
                   "additionalProperties": false,
                   "properties": {
@@ -15152,6 +15701,150 @@
             ],
             "type": "object"
           },
+          "revisions": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "acceptance": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "applicable_when": {
+                        "type": "string"
+                      },
+                      "criterion_id": {
+                        "type": "string"
+                      },
+                      "evaluation_policy": {
+                        "type": "string"
+                      },
+                      "evidence_requirements": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "kind": {
+                        "type": "string"
+                      },
+                      "required": {
+                        "type": "boolean"
+                      },
+                      "statement": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "criterion_id",
+                      "statement",
+                      "required",
+                      "kind",
+                      "evidence_requirements",
+                      "evaluation_policy"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "acceptance_evidence": {
+                  "type": "string"
+                },
+                "accepted_by": {
+                  "type": "string"
+                },
+                "allowed_actions": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "constraint_refs": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "digest": {
+                  "type": "string"
+                },
+                "goal": {
+                  "type": "string"
+                },
+                "input_refs": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "non_goals": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "revision": {
+                  "type": "integer"
+                },
+                "scope": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "source_message_id": {
+                  "type": "string"
+                },
+                "task_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "task_id",
+                "revision",
+                "goal",
+                "scope",
+                "non_goals",
+                "constraint_refs",
+                "acceptance",
+                "input_refs",
+                "allowed_actions",
+                "source_message_id",
+                "accepted_by",
+                "acceptance_evidence",
+                "created_at",
+                "digest"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "task": {
             "additionalProperties": false,
             "properties": {
@@ -15559,6 +16252,9 @@
           "title": {
             "type": "string"
           },
+          "unread": {
+            "type": "boolean"
+          },
           "updated_at": {
             "type": "string"
           },
@@ -15705,6 +16401,9 @@
           "title": {
             "type": "string"
           },
+          "unread": {
+            "type": "boolean"
+          },
           "updated_at": {
             "type": "string"
           },
@@ -15757,6 +16456,18 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "ThreadUnreadInput": {
+        "additionalProperties": false,
+        "properties": {
+          "unread": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "unread"
         ],
         "type": "object"
       },
@@ -16866,6 +17577,9 @@
               },
               "title": {
                 "type": "string"
+              },
+              "unread": {
+                "type": "boolean"
               },
               "updated_at": {
                 "type": "string"
@@ -18427,6 +19141,9 @@
               "title": {
                 "type": "string"
               },
+              "unread": {
+                "type": "boolean"
+              },
               "updated_at": {
                 "type": "string"
               },
@@ -18525,6 +19242,9 @@
                     "title": {
                       "type": "string"
                     },
+                    "unread": {
+                      "type": "boolean"
+                    },
                     "updated_at": {
                       "type": "string"
                     },
@@ -18561,6 +19281,18 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "UnreadCountReply": {
+        "additionalProperties": false,
+        "properties": {
+          "unread_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unread_count"
         ],
         "type": "object"
       },
@@ -21496,6 +22228,226 @@
         }
       }
     },
+    "/api/v1/notifications": {
+      "delete": {
+        "operationId": "clearNotifications",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadCountReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      },
+      "get": {
+        "operationId": "listNotifications",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationList"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createNotification",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Notification"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/read-all": {
+      "post": {
+        "operationId": "markAllNotificationsRead",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadCountReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/{id}/read": {
+      "post": {
+        "operationId": "markNotificationRead",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Notification"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
     "/api/v1/permission-grants/{id}/revoke": {
       "post": {
         "operationId": "revokePermissionGrant",
@@ -24210,6 +25162,61 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SourceImport"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/threads/{id}/unread": {
+      "put": {
+        "operationId": "setThreadUnread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadUnreadInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Thread"
                 }
               }
             },

@@ -1,5 +1,11 @@
+import { MemberElapsed } from "./MemberElapsed";
+import type { MemberTiming } from "../../lib/memberTiming";
 import { useState, type ReactNode } from "react";
-import { sourceOriginalMediaURL, type Agent, type Source } from "../../api/client";
+import {
+  sourceOriginalMediaURL,
+  type Agent,
+  type Source,
+} from "../../api/client";
 import {
   isPreviewableMediaOrPath,
   parseFileRef,
@@ -23,7 +29,7 @@ import {
   type ToolActivityStatus,
 } from "../../lib/toolActivity";
 import styles from "../../styles/member-tool-activity.module.css";
-import { Icon } from "../../components/ui/Icon";
+import { Icon, RunSpinner } from "../../components/ui/Icon";
 
 export function memberDisplayName(
   memberID: string,
@@ -106,22 +112,20 @@ function toolActivityMediaPreview(
     return null;
   }
   if (sources?.length) {
-    const matched = [...sources]
-      .reverse()
-      .find((src) => {
-        if (!sourceMediaKind(src)) {
-          return false;
-        }
-        if (src.capture_step_id && src.capture_step_id === activity.stepID) {
-          return true;
-        }
-        return Boolean(
-          activity.target &&
-            (src.path === activity.target ||
-              src.title === activity.target ||
-              src.url === activity.target),
-        );
-      });
+    const matched = [...sources].reverse().find((src) => {
+      if (!sourceMediaKind(src)) {
+        return false;
+      }
+      if (src.capture_step_id && src.capture_step_id === activity.stepID) {
+        return true;
+      }
+      return Boolean(
+        activity.target &&
+        (src.path === activity.target ||
+          src.title === activity.target ||
+          src.url === activity.target),
+      );
+    });
     if (matched) {
       const kind = sourceMediaKind(matched) ?? "image";
       const url = sourceOriginalMediaURL(matched.id);
@@ -208,9 +212,7 @@ function ToolStepItem({
             className={styles.toolAction}
             onClick={() => onOpenFile(fileRef)}
           >
-            {fileRef.tab === "diff"
-              ? t("Diff", "Diff")
-              : t("查看文件", "Open")}
+            {fileRef.tab === "diff" ? t("Diff", "Diff") : t("查看文件", "Open")}
           </button>
         )}
       </div>
@@ -239,7 +241,10 @@ function ToolStepItem({
           {!hasDetails && (
             <p className={styles.hint}>
               {activity.status === "running" || activity.status === "queued"
-                ? t("工具正在执行，暂无输出。", "Tool is running; no output yet.")
+                ? t(
+                    "工具正在执行，暂无输出。",
+                    "Tool is running; no output yet.",
+                  )
                 : t("无额外参数或输出。", "No additional arguments or output.")}
             </p>
           )}
@@ -279,6 +284,9 @@ function ThinkingStepItem({
     >
       <div className={styles.thinkingHead}>
         <span className={styles.thinkingDot} aria-hidden="true" />
+        <span className={styles.thinkingTag} aria-hidden="true">
+          {t("思考", "THOUGHT")}
+        </span>
         <span className={styles.thinkingLabel}>
           {step.running
             ? t("思考中…", "Thinking…")
@@ -319,6 +327,7 @@ function NarrationStepItem({
 export function ToolActivityBlock({
   group,
   active = false,
+  timing,
   showNarration = true,
   sources,
   onOpenFile,
@@ -328,6 +337,7 @@ export function ToolActivityBlock({
   group: ToolActivityGroup;
   /** True while the owning member step/reply is still executing. */
   active?: boolean;
+  timing?: MemberTiming;
   /** Include pre-tool narration inside the process timeline when split from the final result. */
   showNarration?: boolean;
   sources?: Source[];
@@ -359,10 +369,6 @@ export function ToolActivityBlock({
   const steps = showNarration
     ? allSteps
     : allSteps.filter((step) => step.kind !== "narration");
-  const duration = group.activities.reduce(
-    (sum, activity) => sum + Math.max(0, activity.durationMs ?? 0),
-    0,
-  );
   const running =
     active ||
     group.activities.some(
@@ -390,16 +396,23 @@ export function ToolActivityBlock({
           aria-controls={open ? listID : undefined}
           onClick={toggle}
         >
-          <span className={styles.chevron} aria-hidden="true">
-            <Icon name="chevron" size={12} />
-          </span>
+          {running ? (
+            <RunSpinner
+              size={12}
+              tone={
+                group.activities.some((a) => a.status === "awaiting_permission")
+                  ? "amber"
+                  : "jade"
+              }
+            />
+          ) : (
+            <span className={styles.chevron} aria-hidden="true">
+              <Icon name="chevron" size={12} />
+            </span>
+          )}
           <span className={styles.summary}>{group.summary}</span>
+          {timing && <MemberElapsed timing={timing} />}
         </button>
-        {duration > 0 && (
-          <span className={styles.duration}>
-            {formatToolDuration(duration)}
-          </span>
-        )}
         {unknown && onHistory && (
           <button
             type="button"
@@ -453,6 +466,7 @@ export function MemberToolActivity({
   groups,
   agents = [],
   activeStepIDs,
+  timings,
   sources,
   onOpenFile,
   onOpenMedia,
@@ -462,6 +476,7 @@ export function MemberToolActivity({
   groups: ToolActivityGroup[];
   agents?: Agent[];
   activeStepIDs?: Set<string>;
+  timings?: Map<string, MemberTiming>;
   sources?: Source[];
   onOpenFile?: (ref: FileRef) => void;
   onOpenMedia?: (preview: MediaPreview) => void;
@@ -496,6 +511,7 @@ export function MemberToolActivity({
             <ToolActivityBlock
               group={group}
               active={isActive}
+              timing={timings?.get(group.stepID)}
               sources={sources}
               onOpenFile={onOpenFile}
               onOpenMedia={onOpenMedia}

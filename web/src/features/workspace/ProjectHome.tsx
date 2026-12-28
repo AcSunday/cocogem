@@ -1,153 +1,188 @@
-import { type ReactNode, useEffect, useState } from "react";
-import {
-  getWorkspaceOverview,
-  type Agent,
-  type ProjectOverview,
-  type Thread,
-  type Workspace,
-} from "../../api/client";
+import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import type { Agent, Thread, Workspace } from "../../api/client";
+import { Icon } from "../../components/ui/Icon";
 import { t, useLanguage } from "../../lib/i18n";
-import { taskFocus, taskPhase } from "../../lib/tasks";
-import { scoped } from "../../styles/classes";
-import base from "../../styles/base.module.css";
-import conversation from "../../styles/conversation.module.css";
-import styles from "../../styles/project.module.css";
-import { useMedia, PHONE_QUERY } from "../../lib/media";
-import { PhoneHome } from "./PhoneHome";
+import { AnimatedNumber } from "../shell/MotionPrimitives";
+import { WorkspaceMenu } from "../shell/WorkspaceMenu";
+import views from "../../styles/home.module.css";
 import { Welcome } from "./Welcome";
 
-const cx = scoped(base, conversation, styles);
+type SummaryCard = {
+  icon: ComponentProps<typeof Icon>["name"];
+  label: string;
+  count: number;
+  tone: "amber" | "secondary" | "jade" | "sapphire";
+  detail: string;
+  link: string;
+  open: () => void;
+};
+
+function SummaryCard({
+  icon,
+  label,
+  count,
+  tone,
+  detail,
+  link,
+  open,
+}: SummaryCard) {
+  const highlight = tone === "amber";
+  const color =
+    tone === "secondary" ? "var(--ink-secondary)" : "var(--prism-" + tone + ")";
+  return (
+    <button
+      type="button"
+      className={views.homeDigestCard}
+      data-alert={highlight || undefined}
+      onClick={open}
+    >
+      <span className={views.homeDigestHead}>
+        <span className={views.homeDigestLabel} style={{ color }}>
+          <Icon name={icon} size={14} />
+          {label}
+        </span>
+        <span
+          className={views.homeDigestCount}
+          style={{
+            color: highlight
+              ? color
+              : tone === "secondary"
+                ? "var(--ink-muted)"
+                : undefined,
+          }}
+        >
+          <AnimatedNumber value={count} />
+        </span>
+      </span>
+      <span className={views.homeDigestBody}>{detail}</span>
+      <span className={views.homeDigestLink}>
+        {link} <Icon name="arrowRight" size={12} />
+      </span>
+    </button>
+  );
+}
+
+type HomeProps = {
+  workspace: Workspace;
+  workspaces: Workspace[];
+  onSelectWorkspace: (id: string) => void;
+  children: ReactNode;
+  crew: Agent[];
+  threads: Thread[];
+  pending: Thread[];
+  reviews: { id: string; workspaceID: string; title: string }[];
+  activeCount: number;
+  onCreate: () => void;
+  onQuickCreate: (name: string, description: string) => Promise<void>;
+  onPick: ComponentProps<typeof Welcome>["onPick"];
+  onOpenTasks: () => void;
+  onOpenTask: (workspaceID: string, id: string) => void;
+  onOpenThread: (workspaceID: string, id: string) => void;
+  onEditWorkspace: () => void;
+  onPetCat: (agent: Agent) => void;
+};
 
 export function ProjectHome({
   workspace,
+  workspaces,
+  onSelectWorkspace,
   children,
-  threads,
-  onThread,
-  onOpenNav,
-  members,
   crew,
+  threads,
+  pending,
+  reviews,
+  activeCount,
   onCreate,
+  onQuickCreate,
   onPick,
   onOpenTasks,
+  onOpenTask,
+  onOpenThread,
   onEditWorkspace,
-}: {
-  workspace: Workspace;
-  children: ReactNode;
-  threads: Thread[];
-  onThread: (id: string) => void;
-  onOpenNav: () => void;
-  members: number;
-  crew?: Agent[];
-  onCreate: () => void;
-  onPick: (sample: string) => void;
-  onOpenTasks: () => void;
-  onEditWorkspace: () => void;
-}) {
+  onPetCat,
+}: HomeProps) {
   useLanguage();
-  const [summary, setSummary] = useState<ProjectOverview>();
-  const compact = useMedia(PHONE_QUERY);
-  useEffect(() => {
-    let disposed = false;
-    let loading = false;
-    async function refresh() {
-      if (loading) return;
-      loading = true;
-      try {
-        const overview = await getWorkspaceOverview(workspace.id);
-        if (!disposed) setSummary(overview);
-      } catch {
-        // Keep the last successful summary while the project is offline.
-      } finally {
-        loading = false;
-      }
-    }
-    void refresh();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, 10000);
-    return () => {
-      disposed = true;
-      window.clearInterval(timer);
-    };
-  }, [workspace.id]);
-
-  const tasks = summary?.tasks ?? [];
-  const questions = summary?.needs_attention ?? [];
-  const open = tasks.filter(
-    (item) => !["completed", "canceled"].includes(taskPhase(item, questions)),
-  ).length;
-  const completed = tasks.filter(
-    (item) => taskPhase(item, questions) === "completed",
-  ).length;
-  const attention = tasks.filter(
-    (item) => taskFocus(item, questions) === "attention",
-  ).length;
-
-  if (compact) {
-    return (
-      <>
-        <PhoneHome
-          workspace={workspace}
-          threads={threads}
-          crew={crew ?? []}
-          members={members}
-          counts={summary && { open, completed }}
-          onThread={onThread}
-          onOpenNav={onOpenNav}
-        />
-        {children}
-      </>
-    );
-  }
+  const gate = pending[0];
+  const review = reviews[0];
+  const latest = threads[0];
+  const count = pending.reduce(
+    (total, thread) => total + (thread.pending_permissions ?? 0),
+    0,
+  );
+  const digest = (
+    <section
+      className={views.homeDigestGrid + " cg-stagger"}
+      aria-label={t("项目摘要", "Project summary")}
+      style={{ "--i": 4 } as CSSProperties}
+    >
+      <SummaryCard
+        icon="shield"
+        label={t("高风险门禁", "Approval gates")}
+        count={count}
+        tone={gate ? "amber" : "secondary"}
+        detail={
+          gate
+            ? gate.title
+            : t("当前无挂起的高风险操作", "No pending high-risk operations")
+        }
+        link={t("前往拍板", "Review requests")}
+        open={() =>
+          onOpenThread(
+            gate?.workspace_id || workspace.id,
+            gate?.id || latest?.id || "",
+          )
+        }
+      />
+      <SummaryCard
+        icon="sparkles"
+        label={t("待验收交付", "Ready for review")}
+        count={reviews.length}
+        tone="jade"
+        detail={
+          review?.title ||
+          t("所有交付物均已验收归档", "All deliveries reviewed")
+        }
+        link={t("审阅并凝结宝石", "Review and collect a gem")}
+        open={() =>
+          review ? onOpenTask(review.workspaceID, review.id) : onOpenTasks()
+        }
+      />
+      <SummaryCard
+        icon="tasks"
+        label={t("当前项目推进中", "Active in workspace")}
+        count={activeCount}
+        tone="sapphire"
+        detail={t(
+          threads.length + " 条协作会话 · 点击继续跟进最新进度",
+          threads.length + " conversations · Catch up on progress",
+        )}
+        link={t("进入协作时间轴", "Open timeline")}
+        open={() =>
+          latest ? onOpenThread(workspace.id, latest.id) : onOpenTasks()
+        }
+      />
+    </section>
+  );
   return (
-    <div className={cx("project-home-page")}>
-      <Welcome
-        workspace={workspace}
-        crew={crew}
-        onCreate={onCreate}
-        onPick={onPick}
-      >
-        {children}
-      </Welcome>
-      {summary && (
-        <section
-          className={cx("project-summary")}
-          aria-label={t("项目摘要", "Project summary")}
-        >
-          <div className={cx("project-summary-main")}>
-            <strong>{t("项目摘要", "Project summary")}</strong>
-            <p>
-              {workspace.description ||
-                t(
-                  "目标、任务和验收记录会在这里保留。",
-                  "Objectives, tasks, and acceptance records are preserved here.",
-                )}
-            </p>
-          </div>
-          <div className={cx("project-summary-metrics")}>
-            <span>
-              <strong>{open}</strong> {t("未完成", "Open")}
-            </span>
-            <span className={attention ? cx("attention") : undefined}>
-              <strong>{attention}</strong> {t("需要你", "Needs you")}
-            </span>
-            <span>
-              <strong>{completed}</strong> {t("已验收", "Accepted")}
-            </span>
-            <i className={cx("project-summary-sep")} aria-hidden="true" />
-            <button
-              type="button"
-              className={cx("ghost small")}
-              onClick={onEditWorkspace}
-            >
-              {t("编辑项目", "Edit project")}
-            </button>
-            <button type="button" className={cx("small")} onClick={onOpenTasks}>
-              {t("打开任务清单", "Open tasks")}
-            </button>
-          </div>
-        </section>
-      )}
-    </div>
+    <Welcome
+      workspace={workspace}
+      crew={crew}
+      workspaceSelector={
+        <WorkspaceMenu
+          workspaces={workspaces}
+          activeWorkspace={workspace}
+          onSelect={onSelectWorkspace}
+          onCreate={onCreate}
+          onQuickCreate={onQuickCreate}
+          onEdit={onEditWorkspace}
+        />
+      }
+      digest={digest}
+      onCreate={onCreate}
+      onPick={onPick}
+      onPetCat={onPetCat}
+    >
+      {children}
+    </Welcome>
   );
 }

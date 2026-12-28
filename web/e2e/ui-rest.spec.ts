@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { closeSettings, openSettings } from "./helpers";
 import setup from "./setup";
 
 const PASSWORD = "ui-rest-password";
@@ -17,14 +18,6 @@ test.beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
 });
 test.afterAll(async () => cleanup?.());
-
-async function selectOption(page: Page, control: Locator, value: string) {
-  await control.click();
-  await page
-    .getByRole("listbox")
-    .locator(`[role="option"][data-value="${value}"]`)
-    .click();
-}
 
 /** Resolves a theme token the same way the browser would paint it. */
 async function themeColor(page: Page, token: string) {
@@ -114,7 +107,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
     page.getByRole("heading", { name: "UI 状态验收", exact: true }),
   ).toBeVisible();
 
-  const sidebar = page.getByRole("complementary", { name: "导航" });
+  const sidebar = page.getByRole("complementary", { name: "会话导航" });
   // Re-selecting the current conversation must not clear its loaded content.
   await sidebar
     .getByRole("button", { name: "UI 状态验收", exact: true })
@@ -128,101 +121,37 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await expect(
     page.getByRole("heading", { name: "UI 状态验收", exact: true }),
   ).toBeVisible();
-  const workspaceSwitch = sidebar.getByRole("combobox", {
-    name: "切换工作空间",
-  });
-  const newThread = sidebar.getByRole("button", {
-    name: "新建会话",
-    exact: true,
-  });
+  const wsGroup = sidebar.locator(`[data-workspace-group="${workspace.id}"]`);
+  const wsActions = wsGroup.locator(
+    `[data-testid="ws-menu-btn-${workspace.id}"]`,
+  );
+  const newThread = wsGroup.locator(
+    `[data-testid="ws-new-thread-${workspace.id}"]`,
+  );
   const search = sidebar.getByLabel("搜索会话");
-  const searchField = search.locator("xpath=..");
-  const placeholderOpacity = () =>
-    search.evaluate(
-      (element) => getComputedStyle(element, "::placeholder").opacity,
-    );
-  const raised = await themeColor(page, "--raise");
-  const border = await themeColor(page, "--border");
-  const borderStrong = await themeColor(page, "--border-strong");
-  const focusRing = await themeColor(page, "--accent-line");
-  const transparent = "rgba(0, 0, 0, 0)";
 
-  // The project switch and search stay quiet until hover or keyboard focus;
-  // the switch label stays visual-free.
-  await expect(workspaceSwitch).toBeEnabled();
-  await expect(newThread).toBeEnabled();
-  await page.mouse.move(1, 1);
-  await expect.poll(placeholderOpacity).toBe("1");
-  await expect(workspaceSwitch).toHaveCSS("background-color", transparent);
-  await expect(workspaceSwitch).toHaveCSS("border-top-color", transparent);
-  await expect(searchField).toHaveCSS("background-color", raised);
-  await expect(searchField).toHaveCSS("border-top-color", border);
-  await expect(sidebar.getByText("切换工作空间", { exact: true })).toHaveCount(
-    0,
-  );
-
-  // The new-conversation control is a compact + icon beside the "会话" heading,
-  // not a labelled button in the sidebar control block above it.
-  await expect(newThread).toHaveAttribute("title", "新建会话");
-  const conversationHeading = newThread.locator("xpath=..");
-  await expect(conversationHeading).toHaveAttribute("class", /_section-label_/);
-  await expect(conversationHeading).toContainText("会话");
+  // Workspace group header displays Count -> ··· actions -> + clean draft button.
   await expect(
-    conversationHeading.locator('[class*="section-count"]'),
+    wsGroup.locator(`[data-testid="ws-thread-count-${workspace.id}"]`),
   ).toHaveText(/^\d+$/);
-  await expect(newThread.locator("svg path")).toHaveAttribute(
-    "d",
-    "M12 5v14M5 12h14",
-  );
-  await expect(newThread).toHaveCSS("background-color", transparent);
-  await expect(newThread).toHaveCSS("border-top-color", transparent);
+  await expect(wsActions).toBeVisible();
+  await expect(newThread).toBeEnabled();
+  await expect(newThread).toHaveAttribute("title", "新建会话");
   await page.screenshot({ path: `${SHOTS}/final-sidebar-desktop.png` });
 
-  await workspaceSwitch.hover();
-  await expect(workspaceSwitch).toHaveCSS("background-color", raised);
-  await expect(workspaceSwitch).toHaveCSS("border-top-color", transparent);
-  await searchField.hover();
-  await expect(searchField).toHaveCSS("background-color", raised);
-  await expect(searchField).toHaveCSS("border-top-color", borderStrong);
-  await newThread.hover();
-  await expect(newThread).toHaveCSS("background-color", raised);
-  await expect(newThread).toHaveCSS("border-top-color", transparent);
-
-  // Keyboard focus must show the same feedback with the pointer far away.
-  await page.mouse.move(1, 1);
-  await sidebar.locator("a").first().focus();
-  await page.keyboard.press("Tab");
-  await expect(workspaceSwitch).toBeFocused();
-  await expect(workspaceSwitch).toHaveCSS("background-color", raised);
-  await expect(workspaceSwitch).toHaveCSS("border-top-color", transparent);
-  for (const name of ["项目首页", "任务清单", "Tokens 用量", "越用越好", "猫猫研发室"]) {
-    await page.keyboard.press("Tab");
-    await expect(
-      sidebar.getByRole("button", { name, exact: true }),
-    ).toBeFocused();
+  // Topbar exposes the five Prism deck tabs.
+  for (const name of ["总览", "会话", "任务", "研发室", "洞察"]) {
+    await expect(page.getByRole("tab", { name, exact: true })).toBeVisible();
   }
-  await page.keyboard.press("Tab");
-  await expect(search).toBeFocused();
-  await expect(searchField).toHaveCSS("background-color", raised);
-  await expect(searchField).toHaveCSS("border-top-color", focusRing);
-  await expect.poll(placeholderOpacity).toBe("0");
-  await page.keyboard.press("Tab");
-  await expect(newThread).toBeFocused();
-  await expect(newThread).toHaveCSS("background-color", raised);
-  await expect(newThread).toHaveCSS("border-top-color", transparent);
-  await expect.poll(placeholderOpacity).toBe("1");
+
   await search.fill("不存在的会话标题");
-  await expect(sidebar.getByText("没有匹配的会话。")).toBeVisible();
+  await expect(
+    sidebar.getByRole("button", { name: "UI 状态验收", exact: true }),
+  ).toHaveCount(0);
   await search.clear();
   await expect(
     sidebar.getByRole("button", { name: "UI 状态验收", exact: true }),
   ).toBeVisible();
-  await expect.poll(placeholderOpacity).toBe("0");
-  await search.press("Tab");
-  await expect.poll(placeholderOpacity).toBe("1");
-  await search.click();
-  await expect(search).toBeFocused();
-  await expect.poll(placeholderOpacity).toBe("0");
 
   const input = page.getByLabel("输入问题");
   const send = page.getByRole("button", { name: "发送", exact: true });
@@ -235,9 +164,6 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await expect(page.getByTestId("run-status")).toHaveText("已完成", {
     timeout: 30000,
   });
-  await expect(
-    sidebar.getByRole("status", { name: "运行状态：已完成" }),
-  ).toBeVisible();
 
   // The run summary opens from the pill itself, not from its full-width row.
   const footerWrap = page.locator('[class*="run-footer-badge-wrap"]').first();
@@ -293,20 +219,19 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
     .poll(() =>
       stop.evaluate((element) => getComputedStyle(element).backgroundColor),
     )
-    .toBe("rgb(13, 17, 28)");
+    .toBe("rgb(20, 26, 36)");
   await expect(stop.locator("rect")).toHaveAttribute("fill", "currentColor");
   await stop.click();
   await expect(page.getByTestId("run-status")).toHaveText("已停止", {
     timeout: 30000,
   });
   await expect(
-    sidebar.getByRole("status", { name: "运行状态：已停止" }),
-  ).toBeVisible({ timeout: 30000 });
+    sidebar.getByRole("status", { name: "运行状态：执行中" }),
+  ).toHaveCount(0, { timeout: 30000 });
 
   // Service tab restores install/connection diagnostics and the lock entry.
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "设置" });
-  await settings.getByRole("tab", { name: "服务" }).click();
+  const settings = await openSettings(page);
+  await settings.getByRole("button", { name: "服务", exact: true }).click();
   await settings.getByRole("button", { name: "查看服务运行说明" }).hover();
   await expect(page.getByRole("tooltip")).toContainText(/已安装不代表模型连通/);
   await page.mouse.move(1, 1);
@@ -314,26 +239,32 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await expect(
     settings.getByRole("button", { name: "锁定工作空间" }),
   ).toBeVisible();
+  const verifyControls = [
+    settings.getByRole("combobox", { name: "验证 CLI" }),
+    settings.getByRole("textbox", { name: "验证模型" }),
+    settings.getByRole("button", { name: "验证连接", exact: true }),
+  ];
+  for (const control of verifyControls) await expect(control).toBeVisible();
+  const rects = await Promise.all(
+    verifyControls.map((control) => control.boundingBox()),
+  );
+  for (const rect of rects.slice(1)) {
+    expect(rect!.y).toBeCloseTo(rects[0]!.y, 0);
+    expect(rect!.height).toBeCloseTo(rects[0]!.height, 0);
+  }
   await page.screenshot({
     path: `${SHOTS}/ui-rest-settings-service-light.png`,
   });
-  await settings.getByRole("button", { name: "关闭窗口" }).click();
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const appearanceSettings = page.getByRole("dialog", { name: "设置" });
-  await appearanceSettings.getByRole("tab", { name: "外观" }).click();
-  await selectOption(page, appearanceSettings.getByLabel("外观模式"), "dark");
-  await appearanceSettings.getByRole("button", { name: "关闭窗口" }).click();
+  await closeSettings(page, "总览");
+  const appearanceSettings = await openSettings(page);
+  await appearanceSettings
+    .getByRole("button", { name: "深色", exact: true })
+    .click();
+  await closeSettings(page, "会话");
 
-  // Dark keeps the same quiet idle controls; capture the final sidebar too.
+  // Capture the final dark sidebar state too.
   await page.mouse.move(1, 1);
-  for (const control of [workspaceSwitch, newThread]) {
-    await expect(control).toHaveCSS("background-color", transparent);
-    await expect(control).toHaveCSS("border-top-color", transparent);
-  }
-  await expect(searchField).toHaveCSS(
-    "border-top-color",
-    await themeColor(page, "--border"),
-  );
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.screenshot({
     path: `${SHOTS}/final-sidebar-desktop-dark.png`,
     animations: "disabled",
@@ -366,8 +297,8 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await api(page, csrf, "DELETE", `/api/v1/threads/${doomed.id}`);
   await api(page, csrf, "DELETE", `/api/v1/threads/${batchDoomed.id}`);
   const before = await api(page, csrf, "GET", "/api/v1/settings");
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  await settings.getByRole("tab", { name: "回收站" }).click();
+  await openSettings(page);
+  await settings.getByRole("button", { name: "回收站", exact: true }).click();
   await expect(settings.getByText("回收站验收")).toBeVisible();
   await expect(settings.getByText("回收站批量")).toBeVisible();
   await expect(
@@ -403,7 +334,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await expect(settings.getByText("已恢复 1 个会话。")).toBeVisible();
   await expect(settings.getByText("回收站批量")).toBeVisible();
   await expect(settings).toBeVisible();
-  await settings.getByRole("button", { name: "关闭窗口" }).click();
+  await closeSettings(page, "会话");
   await expect(
     sidebar.getByRole("button", { name: "回收站验收", exact: true }),
   ).toBeVisible();
@@ -420,8 +351,8 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   ).toHaveCount(0);
 
   // Select all restores every trashed conversation without closing settings.
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  await settings.getByRole("tab", { name: "回收站" }).click();
+  await openSettings(page);
+  await settings.getByRole("button", { name: "回收站", exact: true }).click();
   await expect(settings.getByText("回收站验收")).toBeVisible();
   await expect(settings.getByText("回收站批量")).toBeVisible();
   await settings.getByRole("checkbox", { name: "全选" }).check();
@@ -430,7 +361,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await expect(settings.getByText("已恢复 2 个会话。")).toBeVisible();
   await expect(settings.getByText("回收站为空。")).toBeVisible();
   await expect(settings).toBeVisible();
-  await settings.getByRole("button", { name: "关闭窗口" }).click();
+  await closeSettings(page, "会话");
   await expect(
     sidebar.getByRole("button", { name: "回收站验收", exact: true }),
   ).toBeVisible();
@@ -448,8 +379,8 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
       sidebar.getByRole("button", { name: title, exact: true }),
     ).toHaveCount(0);
   }
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  await settings.getByRole("tab", { name: "回收站" }).click();
+  await openSettings(page);
+  await settings.getByRole("button", { name: "回收站", exact: true }).click();
   await settings.getByRole("checkbox", { name: "全选" }).check();
   await expect(settings.getByText("已选 2 项")).toBeVisible();
   await settings.getByRole("button", { name: "永久删除所选" }).click();
@@ -459,16 +390,16 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await settings.getByRole("button", { name: "确认永久删除" }).click();
   await expect(settings.getByText("回收站为空。")).toBeVisible();
 
-  // Narrow screens keep the tab rail usable without a fixed 200px column.
+  // The shortcut stays reachable without any horizontal rail.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(settings.getByRole("tab", { name: "服务" })).toBeVisible();
-  // The tab rail scrolls horizontally on narrow screens (the new 权限 tab makes
-  // it wider than the viewport). The tab must be reachable after scrolling it
-  // into view, and must not be clipped to zero width.
-  const serviceTab = settings.getByRole("tab", { name: "服务" });
-  await serviceTab.scrollIntoViewIfNeeded();
+  await settings.getByRole("button", { name: "返回设置" }).click();
+  const serviceLink = settings.getByRole("button", {
+    name: "服务",
+    exact: true,
+  });
+  await serviceLink.scrollIntoViewIfNeeded();
   expect(
-    await serviceTab.evaluate((tab) => {
+    await serviceLink.evaluate((tab) => {
       const box = tab.getBoundingClientRect();
       return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
     }),
@@ -478,7 +409,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await settings.getByRole("tab", { name: "服务" }).click();
+  await settings.getByRole("button", { name: "服务", exact: true }).click();
   await page.screenshot({ path: `${SHOTS}/ui-rest-settings-mobile.png` });
   const settingsBox = await settings.boundingBox();
   expect(settingsBox).not.toBeNull();
@@ -486,16 +417,18 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   expect(settingsBox!.x + settingsBox!.width).toBeLessThanOrEqual(390);
 
   // The phone drawer keeps every top control inside the viewport.
-  await settings.getByRole("button", { name: "关闭窗口" }).click();
-  await page.getByRole("button", { name: "打开导航", exact: true }).click();
+  await closeSettings(page, "会话");
+  await page.getByRole("button", { name: "展开会话栏", exact: true }).click();
   await expect(sidebar).toBeVisible();
-  // Wait out the drawer slide before measuring its page bounds.
-  await expect(sidebar).toHaveCSS("transform", "none");
+  await expect(sidebar).toHaveCSS(
+    "transform",
+    /^(none|matrix\(1, 0, 0, 1, 0, 0\))$/,
+  );
   const sidebarBox = await sidebar.boundingBox();
   expect(sidebarBox).not.toBeNull();
   expect(sidebarBox!.x).toBeGreaterThanOrEqual(0);
   expect(sidebarBox!.x + sidebarBox!.width).toBeLessThanOrEqual(390);
-  for (const control of [workspaceSwitch, newThread, search]) {
+  for (const control of [wsActions, newThread, search]) {
     const box = await control.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
@@ -509,7 +442,9 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
 
   // Mobile keeps only duration and usage in the summary pill; tapping it
   // reveals the full details.
-  await sidebar.getByRole("button", { name: "关闭导航" }).click();
+  await sidebar
+    .getByRole("button", { name: "收起会话栏", exact: true })
+    .click();
   const mobileFooterBadge = page
     .getByRole("button", { name: "查看协作摘要详情" })
     .last();

@@ -146,10 +146,14 @@ export function ThreadForm({
           </p>
         )}
         <div className={cx("form-actions")}>
-          <button type="button" onClick={close}>
+          <button type="button" className="cg-pill-btn" onClick={close}>
             {t("取消", "Cancel")}
           </button>
-          <button className={cx("primary")} disabled={saving}>
+          <button
+            type="submit"
+            className="cg-pill-btn primary"
+            disabled={saving}
+          >
             {t("保存会话", "Save conversation")}
           </button>
         </div>

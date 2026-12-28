@@ -2,10 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Agent, Event } from "../../api/client";
-import {
-  MemberToolActivity,
-  ToolActivityBlock,
-} from "./MemberToolActivity";
+import { MemberToolActivity, ToolActivityBlock } from "./MemberToolActivity";
 import { projectToolActivity } from "../../lib/toolActivity";
 
 afterEach(() => {
@@ -115,8 +112,7 @@ it("formats long tool durations with units instead of raw milliseconds", async (
   ]);
   render(<ToolActivityBlock group={group} />);
   const activity = screen.getByTestId("tool-activity");
-  // The collapsed summary shows the summed duration (4981 + 65000 = 69981 ms).
-  expect(within(activity).getByText("1m 10s")).toBeVisible();
+  expect(within(activity).queryByText("1m 10s")).not.toBeInTheDocument();
   expect(screen.queryByText("69981 ms")).not.toBeInTheDocument();
 
   await user.click(within(activity).getAllByRole("button")[0]);
@@ -126,7 +122,7 @@ it("formats long tool durations with units instead of raw milliseconds", async (
   expect(screen.queryByText("65000 ms")).not.toBeInTheDocument();
 });
 
-it("clamps negative durations to zero in the collapsed total", async () => {
+it("clamps negative durations on tool rows without summing calls", async () => {
   const user = userEvent.setup();
   const group = groupOf([
     event(1, "tool_started", {
@@ -162,15 +158,10 @@ it("clamps negative durations to zero in the collapsed total", async () => {
   ]);
   render(<ToolActivityBlock group={group} />);
   const activity = screen.getByTestId("tool-activity");
-  // Collapsed: only the summed total is shown, and the negative item is 0.
-  expect(within(activity).getByText("4.98s")).toBeVisible();
-  expect(screen.queryByText("3.98s")).not.toBeInTheDocument();
-
+  expect(within(activity).queryByText("4.98s")).not.toBeInTheDocument();
   await user.click(within(activity).getAllByRole("button")[0]);
-  // Expanded: the row for the negative item reads 0 ms, the other 4.98s, and
-  // the total (summary) still equals the sum of the displayed rows.
   expect(within(activity).getByText("0 ms")).toBeVisible();
-  expect(within(activity).getAllByText("4.98s")).toHaveLength(2);
+  expect(within(activity).getAllByText("4.98s")).toHaveLength(1);
   expect(screen.queryByText("3.98s")).not.toBeInTheDocument();
   expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
 });
@@ -244,24 +235,27 @@ it("keeps the reader's expansion while events stream in and after a remount", as
 
   // A finish arrives while the reader is looking at the open block.
   first.rerender(view([started, finished]));
-  expect(
-    screen.getByRole("button", { name: /读取 1 个文件/ }),
-  ).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("button", { name: /读取 1 个文件/ })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   await user.click(screen.getByRole("button", { name: /读取文件 · a\.go/ }));
   expect(screen.getByText("package a")).toBeVisible();
 
   first.unmount();
   render(view([started, finished]));
-  expect(
-    screen.getByRole("button", { name: /读取 1 个文件/ }),
-  ).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("button", { name: /读取 1 个文件/ })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
 
   await user.click(screen.getByRole("button", { name: /读取 1 个文件/ }));
   cleanup();
   render(view([started, finished]));
-  expect(
-    screen.getByRole("button", { name: /读取 1 个文件/ }),
-  ).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("button", { name: /读取 1 个文件/ })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
 });
 
 it("keeps pending status in the folded history without an approval action", () => {
@@ -372,7 +366,9 @@ it("merges the awaiting update into the one executed activity", async () => {
   expect(screen.getAllByRole("listitem")).toHaveLength(1);
   expect(screen.getByText("完成")).toBeVisible();
   expect(screen.queryByText("等待授权")).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /Bash · npm publish/ }));
+  await userEvent.click(
+    screen.getByRole("button", { name: /Bash · npm publish/ }),
+  );
   expect(screen.getByText("published")).toBeVisible();
 });
 

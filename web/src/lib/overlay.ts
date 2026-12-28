@@ -18,6 +18,8 @@ export function useAnchoredOverlay(
   overlay: RefObject<HTMLElement | null>,
   {
     minWidth = 180,
+    maxWidth = Infinity,
+    gap = 6,
     limitHeight = 300,
     alignEnd = false,
     preferAbove = false,
@@ -31,7 +33,6 @@ export function useAnchoredOverlay(
     const viewport = window.visualViewport;
     const dialog = trigger.closest("dialog");
     const margin = 8;
-    const gap = 6;
     const place = () => {
       const bounds = dialog?.getBoundingClientRect();
       const rect = trigger.getBoundingClientRect();
@@ -53,7 +54,11 @@ export function useAnchoredOverlay(
           bounds?.bottom ?? Infinity,
         ) - margin,
       );
-      const width = Math.min(right - left, Math.max(minWidth, rect.width));
+      const width = Math.min(
+        maxWidth,
+        right - left,
+        Math.max(minWidth, rect.width),
+      );
       popup.style.width = `${width}px`;
 
       const borders = popup.offsetHeight - popup.clientHeight;
@@ -93,5 +98,15 @@ export function useAnchoredOverlay(
       viewport?.removeEventListener("resize", place);
       viewport?.removeEventListener("scroll", place);
     };
-  }, [open, anchor, overlay, minWidth, limitHeight, alignEnd, preferAbove]);
+  }, [
+    open,
+    anchor,
+    overlay,
+    minWidth,
+    maxWidth,
+    gap,
+    limitHeight,
+    alignEnd,
+    preferAbove,
+  ]);
 }

@@ -12,6 +12,7 @@ import settings from "../../styles/settings.module.css";
 const cx = scoped(base, controls, layout, conversation, panels, settings);
 import { errorText, formatDateTime, limitLabel } from "../../lib/presentation";
 import { t, useLanguage } from "../../lib/i18n";
+import { CLI_LABELS } from "../../lib/roster";
 import { RuntimePolicyForm } from "./RuntimePolicyForm";
 import { InfoTip } from "../../components/ui/InfoTip";
 import { Select } from "../../components/ui/Select";
@@ -46,7 +47,7 @@ export function ServiceSettings({
     <>
       <section className={cx("settings-section")}>
         <h3 className={cx("heading-with-tip")}>
-          {t("服务状态", "Service status")}
+          {t("本机 CLI", "Local CLIs")}
           <InfoTip
             label={t("查看服务运行说明", "Service details")}
             content={t(
@@ -55,14 +56,179 @@ export function ServiceSettings({
             )}
           />
         </h3>
+        <div>
+          {system.executors?.map((item) => {
+            const runnable = item.installed && item.supported !== false;
+            return (
+              <details key={item.id} className={cx("service-executor")}>
+                <summary>
+                  <strong>{CLI_LABELS[item.id] || item.id}</strong>
+                  <span>
+                    {!item.installed
+                      ? t("未安装", "Not installed")
+                      : !runnable
+                        ? t("不可执行", "Not runnable")
+                        : item.protocol === "verified"
+                          ? t("连接与模型已验证", "Connection & model verified")
+                          : t("连接未验证", "Connection unverified")}
+                  </span>
+                </summary>
+                <p>
+                  {item.installed
+                    ? t(
+                        `已安装 · ${item.version || "版本未知"}`,
+                        `Installed · ${item.version || "Unknown version"}`,
+                      )
+                    : t("未检测到可执行文件", "Executable not found")}
+                  {item.adapter
+                    ? t(
+                        ` · 调用方式 ${item.adapter}`,
+                        ` · Adapter ${item.adapter}`,
+                      )
+                    : ""}
+                </p>
+                <p className={cx("muted")}>
+                  {item.installed
+                    ? t(
+                        `工具隔离 ${
+                          item.supported === false
+                            ? "不可确认"
+                            : item.isolation === "enforced"
+                              ? "探测通过"
+                              : item.isolation === "candidate"
+                                ? "待验证（首次执行前自动探测）"
+                                : "待确认"
+                        }`,
+                        `Tool isolation: ${
+                          item.supported === false
+                            ? "unverifiable"
+                            : item.isolation === "enforced"
+                              ? "verified"
+                              : item.isolation === "candidate"
+                                ? "probed on first run"
+                                : "pending"
+                        }`,
+                      )
+                    : t(
+                        "安装后才可探测工具隔离",
+                        "Install to check tool isolation",
+                      )}
+                </p>
+                {item.reason && (
+                  <p className={cx("muted")}>
+                    {item.supported === false
+                      ? t("不支持", "Unsupported")
+                      : t("说明", "Note")}
+                    {t("：", ": ")}
+                    {item.reason}
+                  </p>
+                )}
+              </details>
+            );
+          })}
+          {!system.executors?.length && (
+            <p className={cx("muted")}>
+              {t("未检测到本机 CLI。", "No local CLIs detected.")}
+            </p>
+          )}
+        </div>
+      </section>
+      {saveSettings && (
+        <RuntimePolicyForm
+          settings={settings}
+          saveSettings={saveSettings}
+          setSystem={setSystem}
+        />
+      )}
+      <section className={cx("settings-section")}>
+        <h3>{t("验证连接", "Verify connection")}</h3>
         <p>
           {t(
-            "复用本机已安装的 CLI 与登录配置，网页端不保存密钥。",
-            "Reuses your local CLIs and login credentials; the web UI stores no keys.",
+            "模型留空时使用 CLI 默认模型。验证会发送一条简短请求，可能产生少量用量。",
+            "Leave the model blank to use the CLI default. The test request may use a few tokens.",
           )}
         </p>
+        <form
+          className={cx("settings-form")}
+          onSubmit={(event) => {
+            event.preventDefault();
+            setVerifying(true);
+            setError("");
+            void verifyExecutorModel({
+              executor,
+              model: model.trim() || "default",
+            })
+              .then(() => getSystem())
+              .then(setSystem)
+              .catch((error) => setError(errorText(error)))
+              .finally(() => setVerifying(false));
+          }}
+        >
+          <div className={cx("settings-fields", "verifyFields")}>
+            <label>
+              {t("验证 CLI", "CLI to verify")}
+              <Select
+                value={executor}
+                onChange={(selected) => {
+                  setExecutor(selected);
+                  setError("");
+                }}
+              >
+                {(system.executors?.length
+                  ? system.executors.map((item) => item.id)
+                  : ["claude", "codex", "agy", "pi", "opencode"]
+                ).map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label>
+              {t("验证模型", "Model to verify")}
+              <input
+                value={model}
+                onChange={(event) => {
+                  setModel(event.target.value);
+                  setError("");
+                }}
+                placeholder={t("CLI 默认模型", "CLI default model")}
+              />
+            </label>
+            <button
+              type="submit"
+              className="cg-pill-btn primary"
+              disabled={verifying || !runnable}
+            >
+              {verifying
+                ? t("正在验证…", "Verifying…")
+                : t("验证连接", "Verify connection")}
+            </button>
+          </div>
+          {error && (
+            <p role="alert" className={cx("error")}>
+              {error}
+            </p>
+          )}
+          {system.verified[key] && (
+            <p role="status">
+              {t(
+                `验证时间：${formatDateTime(system.verified[key])} · 该 CLI 与模型上次已验证`,
+                `Verified at: ${formatDateTime(system.verified[key])} · CLI and model verified`,
+              )}
+            </p>
+          )}
+        </form>
+      </section>
+      <details className={cx("serviceDetails")}>
+        <summary>
+          {t(
+            "当前限制、搜索与目录范围",
+            "Active limits, search and directories",
+          )}
+        </summary>
         <div className={cx("settings-grid")}>
-          <div className={cx("settings-card")}>
+          <div className={cx("settings-card settings-card-wide")}>
             <h4>{t("当前生效限制", "Active limits")}</h4>
             <ul>
               {Object.entries(system.limits ?? {})
@@ -80,96 +246,6 @@ export function ServiceSettings({
                 )}
               </li>
             </ul>
-          </div>
-          <div className={cx("settings-card settings-card-wide")}>
-            <h4>{t("本机 CLI", "Local CLIs")}</h4>
-            <div className={cx("service-executors")}>
-              {system.executors?.map((item) => {
-                const runnable = item.installed && item.supported !== false;
-                return (
-                  <div key={item.id} className={cx("service-executor")}>
-                    <div className={cx("service-executor-head")}>
-                      <strong>{item.id}</strong>
-                      <span
-                        className={cx(
-                          `service-badge ${runnable ? "runnable" : "unavailable"}`,
-                        )}
-                      >
-                        {runnable
-                          ? t("可执行", "Ready")
-                          : item.installed
-                            ? t("不可执行", "Not runnable")
-                            : t("未安装", "Not installed")}
-                      </span>
-                    </div>
-                    <p>
-                      {item.installed
-                        ? t(
-                            `已安装 · ${item.version || "版本未知"}`,
-                            `Installed · ${item.version || "Unknown version"}`,
-                          )
-                        : t("未检测到可执行文件", "Executable not found")}
-                      {item.adapter
-                        ? t(
-                            ` · 调用方式 ${item.adapter}`,
-                            ` · Adapter ${item.adapter}`,
-                          )
-                        : ""}
-                    </p>
-                    <p className={cx("muted")}>
-                      {item.installed
-                        ? t(
-                            `工具隔离 ${
-                              item.supported === false
-                                ? "不可确认"
-                                : item.isolation === "enforced"
-                                  ? "探测通过"
-                                  : item.isolation === "candidate"
-                                    ? "待验证（首次执行前自动探测）"
-                                    : "待确认"
-                            }`,
-                            `Tool isolation: ${
-                              item.supported === false
-                                ? "unverifiable"
-                                : item.isolation === "enforced"
-                                  ? "verified"
-                                  : item.isolation === "candidate"
-                                    ? "probed on first run"
-                                    : "pending"
-                            }`,
-                          )
-                        : t(
-                            "安装后才可探测工具隔离",
-                            "Install to check tool isolation",
-                          )}
-                      {" · "}
-                      {item.protocol === "verified"
-                        ? t("连接与模型已验证", "Connection & model verified")
-                        : item.installed
-                          ? t(
-                              "连接未验证（运行时再检查协议）",
-                              "Connection unverified (checked at runtime)",
-                            )
-                          : t("尚未连接", "Not connected")}
-                    </p>
-                    {item.reason && (
-                      <p className={cx("muted")}>
-                        {item.supported === false
-                          ? t("不支持", "Unsupported")
-                          : t("说明", "Note")}
-                        {t("：", ": ")}
-                        {item.reason}
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
-              {!system.executors?.length && (
-                <p className={cx("muted")}>
-                  {t("未检测到本机 CLI。", "No local CLIs detected.")}
-                </p>
-              )}
-            </div>
           </div>
           <div className={cx("settings-card")}>
             <h4>{t("在线搜索", "Web search")}</h4>
@@ -199,95 +275,7 @@ export function ServiceSettings({
             </pre>
           </div>
         </div>
-      </section>
-      {saveSettings && (
-        <RuntimePolicyForm
-          settings={settings}
-          saveSettings={saveSettings}
-          setSystem={setSystem}
-        />
-      )}
-      <section className={cx("settings-section")}>
-        <h3>{t("验证连接", "Verify connection")}</h3>
-        <p>
-          {t(
-            "发送极短测试请求检查 CLI 连通性，模型留空则测默认模型（可能产生少量用量）。",
-            "Send a brief test request to verify connectivity; leave model blank for the CLI default (may use a few tokens).",
-          )}
-        </p>
-        <form
-          className={cx("settings-form")}
-          onSubmit={(event) => {
-            event.preventDefault();
-            setVerifying(true);
-            setError("");
-            void verifyExecutorModel({
-              executor,
-              model: model.trim() || "default",
-            })
-              .then(() => getSystem())
-              .then(setSystem)
-              .catch((error) => setError(errorText(error)))
-              .finally(() => setVerifying(false));
-          }}
-        >
-          <div className={cx("settings-fields")}>
-            <label>
-              {t("验证 CLI", "CLI to verify")}
-              <Select
-                value={executor}
-                onChange={(selected) => {
-                  setExecutor(selected);
-                  setError("");
-                }}
-              >
-                {(system.executors?.length
-                  ? system.executors.map((item) => item.id)
-                  : ["claude", "codex", "agy", "pi", "opencode"]
-                ).map((id) => (
-                  <option key={id} value={id}>
-                    {id}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <label>
-              {t(
-                "验证模型（留空使用 CLI 默认）",
-                "Model to verify (leave blank for CLI default)",
-              )}
-              <input
-                value={model}
-                onChange={(event) => {
-                  setModel(event.target.value);
-                  setError("");
-                }}
-                placeholder={t("CLI 默认模型", "CLI default model")}
-              />
-            </label>
-          </div>
-          {error && (
-            <p role="alert" className={cx("error")}>
-              {error}
-            </p>
-          )}
-          {system.verified[key] && (
-            <p role="status">
-              {t(
-                `验证时间：${formatDateTime(system.verified[key])} · 该 CLI 与模型上次已验证`,
-                `Verified at: ${formatDateTime(system.verified[key])} · CLI and model verified`,
-              )}
-            </p>
-          )}
-          <div className={cx("form-actions")}>
-            <button className={cx("primary")} disabled={verifying || !runnable}>
-              {verifying
-                ? t("正在验证…", "Verifying…")
-                : t("验证连接", "Verify connection")}
-            </button>
-          </div>
-        </form>
-      </section>
+      </details>
       <section className={cx("settings-section")}>
         <h3>{t("锁定", "Lock")}</h3>
         <div className={cx("settings-security")}>
@@ -299,6 +287,7 @@ export function ServiceSettings({
           </p>
           <button
             type="button"
+            className="cg-pill-btn"
             onClick={() => {
               void lock().catch((error) => setError(errorText(error)));
             }}

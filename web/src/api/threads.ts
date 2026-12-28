@@ -40,6 +40,17 @@ export function deleteThread(threadID: string): Promise<unknown> {
   return api(`/api/v1/threads/${threadID}`, "DELETE");
 }
 
+export function setThreadUnread(
+  threadID: string,
+  unread: boolean,
+): Promise<Thread> {
+  return api<Thread>(
+    `/api/v1/threads/${encodeURIComponent(threadID)}/unread`,
+    "PUT",
+    { unread },
+  );
+}
+
 export function listThreadArtifacts(
   threadID: string,
 ): Promise<{ items: Artifact[] }> {

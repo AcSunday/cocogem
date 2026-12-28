@@ -1,4 +1,10 @@
-import { useEffect, useId, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { getModelOptions, verifyExecutorModel } from "../../api/client";
 import type { Agent, System, WorkspaceMember } from "../../api/client";
 import { scoped } from "../../styles/classes";
@@ -21,18 +27,21 @@ const cx = scoped(
 );
 import { errorText } from "../../lib/presentation";
 import { t } from "../../lib/i18n";
-import {
-  CAT_PRESETS,
-  usedCatAvatarOwners,
-} from "../../lib/cats";
+import { CAT_PRESETS, usedCatAvatarOwners } from "../../lib/cats";
 import { Avatar, memberImage } from "../../components/ui/Avatar";
 import { CatPortrait } from "../studio/CatSprite";
 import { InfoTip } from "../../components/ui/InfoTip";
-import { Select } from "../../components/ui/Select";
 import { ToggleSwitch } from "../../components/ui/ToggleSwitch";
 import { WorkspaceMembershipForm } from "./WorkspaceMembershipForm";
 
-const executors = ["claude", "codex", "agy", "pi", "opencode"];
+const executors = ["claude", "codex", "agy", "pi", "opencode"] as const;
+const cliAccents: Record<string, string> = {
+  claude: "var(--prism-coral)",
+  codex: "var(--prism-jade)",
+  agy: "var(--prism-sapphire)",
+  pi: "var(--prism-violet)",
+  opencode: "var(--prism-amber)",
+};
 /** Empty keeps the CLI's own default; only these explicit levels are forwarded. */
 const thinkingLevels: Record<string, string[]> = {
   claude: ["low", "medium", "high", "xhigh", "max"],
@@ -51,7 +60,7 @@ const names = (value: string) =>
     .filter(Boolean);
 
 const editable = (agent: Agent): Agent =>
-  agent.executor && executors.includes(agent.executor)
+  agent.executor && (executors as readonly string[]).includes(agent.executor)
     ? agent
     : { ...agent, executor: "", model: "default", thinking_level: "" };
 
@@ -123,7 +132,8 @@ export function MemberEditor({
   unlink,
   save,
   onSaved,
-  onBack,
+  actions,
+  coordinator,
 }: {
   agent: Agent;
   existingProfiles: Agent[];
@@ -139,7 +149,8 @@ export function MemberEditor({
   unlink?: (member: WorkspaceMember) => Promise<void>;
   save: (value: Agent) => Promise<Agent>;
   onSaved: (agent: Agent) => void;
-  onBack: () => void;
+  actions?: (busy: boolean) => ReactNode;
+  coordinator?: { id?: string; set: (id: string) => Promise<unknown> };
 }) {
   const uid = useId();
   const field = (name: string) => `${uid}-${name}`;
@@ -240,7 +251,10 @@ export function MemberEditor({
     if (!file) return;
     if (file.type !== "image/png" && file.type !== "image/jpeg") {
       setAvatarError(
-        t("仅支持 PNG 或 JPEG 图片。", "Only PNG or JPEG images are supported."),
+        t(
+          "仅支持 PNG 或 JPEG 图片。",
+          "Only PNG or JPEG images are supported.",
+        ),
       );
       return;
     }
@@ -253,7 +267,10 @@ export function MemberEditor({
     const reader = new FileReader();
     reader.onerror = () =>
       setAvatarError(
-        t("读取头像失败，请重试。", "Failed to read avatar image; please try again."),
+        t(
+          "读取头像失败，请重试。",
+          "Failed to read avatar image; please try again.",
+        ),
       );
     reader.onload = () => {
       const uri = typeof reader.result === "string" ? reader.result : "";
@@ -376,21 +393,6 @@ export function MemberEditor({
       : undefined;
   return (
     <>
-      <div className={cx("editor-head")}>
-        <button
-          type="button"
-          className={cx("back-button")}
-          onClick={onBack}
-          disabled={saving}
-        >
-          {t("← 返回列表", "← Back to list")}
-        </button>
-        <h3>
-          {value.id
-            ? t("编辑成员", "Edit member")
-            : t("新建成员", "New member")}
-        </h3>
-      </div>
       <form
         className={cx("member-editor")}
         onSubmit={(event) => {
@@ -399,53 +401,183 @@ export function MemberEditor({
         }}
       >
         <section className={cx("member-section")}>
-          <h3>
-            {catalog
-              ? t("全局成员档案", "Global member profile")
-              : t("成员档案", "Member profile")}
-          </h3>
-          {catalog && (
-            <p className={cx("member-note")}>
+          <div className={cx("profileHeader")}>
+            <div>
+              <h3>{t("成员档案", "Member profile")}</h3>
+              {catalog && (
+                <p className={cx("member-note")}>
+                  {t(
+                    "档案跨工作空间共享，各空间可单独控制启用。",
+                    "Shared across projects. Enable separately in each project.",
+                  )}
+                </p>
+              )}
+            </div>
+            <span className={cx("avatar-preview")}>
+              <Avatar
+                name={value.display_name || t("新成员", "New member")}
+                avatar={value.avatar}
+                size={46}
+                transparent={value.avatar?.startsWith("cat:")}
+                showBadge={false}
+              />
+            </span>
+          </div>
+          <div className={cx("identity")}>
+            <div>
+              <label htmlFor={field("name")}>
+                {t("显示名", "Display name")}
+              </label>
+              <input
+                id={field("name")}
+                required
+                value={value.display_name}
+                onChange={(event) =>
+                  update({ display_name: event.target.value })
+                }
+              />
+            </div>
+            <div>
+              <label htmlFor={field("handle")}>Handle</label>
+              <input
+                id={field("handle")}
+                required
+                pattern="[a-z][a-z0-9-]{1,31}"
+                placeholder={t(
+                  "小写字母、数字或连字符，用于 @ 提及",
+                  "Lowercase letters, numbers, or hyphens for @mentions",
+                )}
+                title={t(
+                  "以小写字母开头，只能包含小写字母、数字或连字符，长度为 2–32。",
+                  "Start with a lowercase letter; use only lowercase letters, numbers, or hyphens (2–32 characters).",
+                )}
+                value={value.handle}
+                onChange={(event) => update({ handle: event.target.value })}
+              />
+            </div>
+          </div>
+          <span className={cx("field-label")}>
+            {t("执行 CLI", "Execution CLI")}
+          </span>
+          <div
+            className={cx("cli-pill-strip")}
+            role="group"
+            aria-label={t("执行 CLI", "Execution CLI")}
+          >
+            {executors.map((id) => {
+              const info = system.executors?.find((item) => item.id === id);
+              const readiness = !info?.installed
+                ? "missing"
+                : info.supported === false
+                  ? "unsupported"
+                  : "ready";
+              const statusLabel = !info?.installed
+                ? t("未检测", "Not detected")
+                : info.supported === false
+                  ? t("不支持", "Unsupported")
+                  : t("就绪", "Ready");
+              const selected = value.executor === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={cx("cli-pill")}
+                  aria-pressed={selected}
+                  data-readiness={readiness}
+                  style={
+                    {
+                      "--cli-accent": cliAccents[id] ?? "var(--prism-jade)",
+                    } as CSSProperties
+                  }
+                  title={`${id} · ${statusLabel}`}
+                  onClick={() => {
+                    if (selected) return;
+                    update({
+                      executor: id,
+                      model: "default",
+                      thinking_level: "",
+                    });
+                  }}
+                >
+                  <span className={cx("cli-pill-dot")} aria-hidden="true" />
+                  <span className={cx("cli-pill-name")}>{id}</span>
+                  <span
+                    className={cx(
+                      "cli-pill-badge",
+                      `cli-pill-badge-${readiness}`,
+                    )}
+                    aria-hidden="true"
+                  >
+                    {statusLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {!value.executor && (
+            <p role="status" className={cx("member-note")}>
               {t(
-                "档案跨工作空间共享，各空间可单独控制启用。",
-                "Profiles are shared across projects; enable per project.",
+                "此成员尚未绑定本机 CLI。请选择执行 CLI；原 API 模型配置不会自动沿用。",
+                "This member is not bound to a local CLI yet. Please select an execution CLI.",
               )}
             </p>
           )}
-          <label htmlFor={field("name")}>{t("显示名", "Display name")}</label>
-          <input
-            id={field("name")}
-            required
-            value={value.display_name}
-            onChange={(event) => update({ display_name: event.target.value })}
-          />
-          <label htmlFor={field("handle")}>Handle</label>
-          <input
-            id={field("handle")}
-            required
-            pattern="[a-z][a-z0-9-]{1,31}"
-            placeholder={t(
-              "小写字母、数字或连字符，用于 @ 提及",
-              "Lowercase letters, numbers, or hyphens for @mentions",
+          {executorInfo?.reason && (
+            <p role="status" className={cx("member-note")}>
+              {executorInfo.supported === false
+                ? t("此 CLI 当前不可执行：", "This CLI cannot be run: ")
+                : t("说明：", "Note: ")}
+              {executorInfo.reason}
+            </p>
+          )}
+          {coordinator && value.id && (
+            <CoordinatorSwitch
+              selected={coordinator.id === value.id}
+              disabled={
+                saving ||
+                ((value.disabled || initialAgent.disabled) &&
+                  coordinator.id !== value.id)
+              }
+              onChange={(checked) => coordinator.set(checked ? value.id : "")}
+            />
+          )}
+        </section>
+        <section className={cx("member-section")}>
+          <h3>{t("职责与称呼", "Role & aliases")}</h3>
+          <div className={cx("identity")}>
+            <div>
+              {" "}
+              <label htmlFor={field("aliases")}>
+                {t("别名（用逗号分隔）", "Aliases (comma-separated)")}
+              </label>
+              <input
+                id={field("aliases")}
+                value={aliases}
+                onChange={(event) => {
+                  setSaved(false);
+                  setAliases(event.target.value);
+                }}
+              />
+            </div>
+            {catalog && (
+              <div>
+                <label htmlFor={field("capabilities")}>
+                  {t(
+                    "能力标签（用逗号分隔）",
+                    "Capability tags (comma-separated)",
+                  )}
+                </label>
+                <input
+                  id={field("capabilities")}
+                  value={capabilities}
+                  onChange={(event) => {
+                    setSaved(false);
+                    setCapabilities(event.target.value);
+                  }}
+                />
+              </div>
             )}
-            title={t(
-              "以小写字母开头，只能包含小写字母、数字或连字符，长度为 2–32。",
-              "Start with a lowercase letter; use only lowercase letters, numbers, or hyphens (2–32 characters).",
-            )}
-            value={value.handle}
-            onChange={(event) => update({ handle: event.target.value })}
-          />
-          <label htmlFor={field("aliases")}>
-            {t("别名（用逗号分隔）", "Aliases (comma-separated)")}
-          </label>
-          <input
-            id={field("aliases")}
-            value={aliases}
-            onChange={(event) => {
-              setSaved(false);
-              setAliases(event.target.value);
-            }}
-          />
+          </div>
           <label htmlFor={field("role")}>{t("职责", "Role description")}</label>
           <textarea
             id={field("role")}
@@ -454,31 +586,21 @@ export function MemberEditor({
               update({ role_description: event.target.value })
             }
           />
-          {catalog && (
-            <>
-              <label htmlFor={field("capabilities")}>
-                {t("能力标签（用逗号分隔）", "Capability tags (comma-separated)")}
-              </label>
-              <input
-                id={field("capabilities")}
-                value={capabilities}
-                onChange={(event) => {
-                  setSaved(false);
-                  setCapabilities(event.target.value);
-                }}
-              />
-            </>
-          )}
-          <span className={cx("field-label heading-with-tip")}>
+        </section>
+        <section className={cx("member-section")}>
+          <h3 className={cx("heading-with-tip")}>
             {t("头像与猫猫形象", "Avatar & Cat Persona")}
             <InfoTip
-              label={t("查看头像与猫猫形象说明", "Avatar & cat persona details")}
+              label={t(
+                "查看头像与猫猫形象说明",
+                "Avatar & cat persona details",
+              )}
               content={t(
                 "内置 10 只猫猫形象与猫猫研发室联动，每只仅可由一位成员使用；也可上传自定义 PNG/JPEG（最大 512 KiB、2048×2048 像素），留空显示名称首字。",
                 "10 built-in pixel cats sync with Cat Studio (one member per cat). You may also upload a custom PNG/JPEG (up to 512 KiB, 2048×2048 px), or leave blank for initials.",
               )}
             />
-          </span>
+          </h3>
           <div className={cx("cat-picker-wrap")}>
             <div
               className={cx("cat-picker")}
@@ -508,10 +630,7 @@ export function MemberEditor({
                       disabled={!!owner}
                       title={
                         owner
-                          ? t(
-                              `已被 ${owner} 使用`,
-                              `Used by ${owner}`,
-                            )
+                          ? t(`已被 ${owner} 使用`, `Used by ${owner}`)
                           : `${breedLabel} · ${t(cat.zhTag, cat.enTag)}`
                       }
                       onClick={() => {
@@ -519,15 +638,24 @@ export function MemberEditor({
                         update({ avatar: cat.value });
                       }}
                     >
-                      <span className={cx("cat-option-portrait")}>
-                        <CatPortrait preset={cat} size={40} />
+                      <span className={cx("cat-option-portrait-wrap")}>
+                        <span className={cx("cat-option-halo")} />
+                        <span className={cx("cat-option-portrait")}>
+                          <CatPortrait preset={cat} size={56} transparent />
+                        </span>
                       </span>
-                      <span className={cx("cat-option-name")}>{breedLabel}</span>
-                      <span className={cx("cat-option-meta")}>
-                        {owner
-                          ? t(`已被 ${owner} 使用`, `Used: ${owner}`)
-                          : t(cat.zhTag, cat.enTag)}
+                      <span className={cx("cat-option-name")}>
+                        {breedLabel}
                       </span>
+                      {owner ? (
+                        <span className={cx("cat-option-taken")}>
+                          {t("已占用", "Taken")} · {owner}
+                        </span>
+                      ) : (
+                        <span className={cx("cat-option-meta")}>
+                          {t(cat.zhTag, cat.enTag)}
+                        </span>
+                      )}
                     </button>
                   );
                 });
@@ -535,13 +663,6 @@ export function MemberEditor({
             </div>
           </div>
           <div className={cx("avatar-field")}>
-            <span className={cx("avatar-preview")}>
-              <Avatar
-                name={value.display_name || t("新成员", "New member")}
-                avatar={value.avatar}
-                executor={value.executor}
-              />
-            </span>
             <div className={cx("avatar-controls")}>
               <div className={cx("avatar-actions")}>
                 <label className={cx("avatar-upload")}>
@@ -579,56 +700,11 @@ export function MemberEditor({
         </section>
         <section className={cx("member-section")}>
           <h3>{t("执行与模型", "CLI & model")}</h3>
-          <label htmlFor={field("executor")}>
-            {t("执行 CLI", "Execution CLI")}
-          </label>
-          <Select
-            id={field("executor")}
-            required
-            value={value.executor}
-            onChange={(selected) =>
-              update({
-                executor: selected,
-                model: "default",
-                thinking_level: "",
-              })
-            }
-          >
-            <option value="">
-              {t("请选择本机 CLI", "Select a local CLI")}
-            </option>
-            {executors.map((id) => {
-              const info = system.executors?.find((item) => item.id === id);
-              return (
-                <option key={id} value={id}>
-                  {id} ·{" "}
-                  {!info?.installed
-                    ? t("未检测到", "Not detected")
-                    : info.supported === false
-                      ? t("当前版本不支持", "Unsupported version")
-                      : t("已安装", "Installed")}
-                </option>
-              );
-            })}
-          </Select>
-          {!value.executor && (
-            <p role="status" className={cx("member-note")}>
-              {t(
-                "此成员尚未绑定本机 CLI。请选择执行 CLI；原 API 模型配置不会自动沿用。",
-                "This member is not bound to a local CLI yet. Please select an execution CLI.",
-              )}
-            </p>
-          )}
-          {executorInfo?.reason && (
-            <p role="status" className={cx("member-note")}>
-              {executorInfo.supported === false
-                ? t("此 CLI 当前不可执行：", "This CLI cannot be run: ")
-                : t("说明：", "Note: ")}
-              {executorInfo.reason}
-            </p>
-          )}
           <label htmlFor={field("model")}>
-            {t("模型（留空使用 CLI 默认）", "Model (leave blank for CLI default)")}
+            {t(
+              "模型（留空使用 CLI 默认）",
+              "Model (leave blank for CLI default)",
+            )}
           </label>
           <div className={cx("verify-row")}>
             <input
@@ -651,7 +727,7 @@ export function MemberEditor({
             />
             <button
               type="button"
-              className={cx("secondary")}
+              className="cg-pill-btn"
               disabled={!value.executor || verifying}
               onClick={verify}
             >
@@ -692,34 +768,72 @@ export function MemberEditor({
               setContextSize(event.target.value);
             }}
           />
-          <label htmlFor={field("thinking")}>
-            {t("思考等级（留空保持 CLI 默认）", "Thinking level (leave blank for CLI default)")}
-          </label>
-          <Select
-            id={field("thinking")}
-            value={value.thinking_level ?? ""}
-            disabled={
+          <span className={cx("field-label")}>
+            {t(
+              "思考等级（留空保持 CLI 默认）",
+              "Thinking level (leave blank for CLI default)",
+            )}
+          </span>
+          {(() => {
+            const thinkingDisabled =
               !value.executor ||
               (!levels.length && !value.thinking_level) ||
-              variantLoading
-            }
-            onChange={(thinking) => update({ thinking_level: thinking })}
-          >
-            <option value="">{t("保持 CLI 默认", "Keep CLI default")}</option>
-            {openCode &&
-              value.thinking_level &&
-              !levels.includes(value.thinking_level) && (
-                <option value={value.thinking_level}>
-                  {value.thinking_level}
-                  {t("（待校验）", " (unverified)")}
-                </option>
-              )}
-            {levels.map((level) => (
-              <option key={level} value={level}>
-                {level}
-              </option>
-            ))}
-          </Select>
+              variantLoading;
+            const currentThinking = value.thinking_level ?? "";
+            return (
+              <div
+                className={cx("thinking-pill-strip")}
+                role="group"
+                aria-label={t(
+                  "思考等级（留空保持 CLI 默认）",
+                  "Thinking level (leave blank for CLI default)",
+                )}
+              >
+                <button
+                  type="button"
+                  className={cx("thinking-pill")}
+                  aria-pressed={currentThinking === ""}
+                  disabled={thinkingDisabled}
+                  onClick={() => update({ thinking_level: "" })}
+                >
+                  {t("默认", "Default")}
+                </button>
+                {openCode &&
+                  value.thinking_level &&
+                  !levels.includes(value.thinking_level) && (
+                    <button
+                      type="button"
+                      className={cx("thinking-pill", "thinking-pill-warn")}
+                      aria-pressed={true}
+                      disabled={variantLoading}
+                      onClick={() =>
+                        update({ thinking_level: value.thinking_level })
+                      }
+                    >
+                      <span>{value.thinking_level}</span>
+                      <span
+                        className={cx("thinking-pill-unverified")}
+                        aria-hidden="true"
+                      >
+                        {t("待校验", "Unverified")}
+                      </span>
+                    </button>
+                  )}
+                {levels.map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    className={cx("thinking-pill")}
+                    aria-pressed={currentThinking === level}
+                    disabled={thinkingDisabled}
+                    onClick={() => update({ thinking_level: level })}
+                  >
+                    {level}
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
           {value.executor === "opencode" &&
             (variantLoading || variantError || !levels.length) && (
               <small>
@@ -797,14 +911,20 @@ export function MemberEditor({
         )}
         {saved && (
           <p role="status">
-            {t("已保存，可以继续编辑此成员。", "Saved. You can continue editing this member.")}
+            {t(
+              "已保存，可以继续编辑此成员。",
+              "Saved. You can continue editing this member.",
+            )}
           </p>
         )}
         <div className={cx("form-actions")}>
-          <button className={cx("primary")} disabled={saved || saving}>
-            {saving
-              ? t("保存中…", "Saving…")
-              : t("保存成员", "Save member")}
+          {actions?.(saving)}
+          <button
+            type="submit"
+            className="cg-pill-btn primary"
+            disabled={saved || saving}
+          >
+            {saving ? t("保存中…", "Saving…") : t("保存成员", "Save member")}
           </button>
         </div>
       </form>
@@ -822,6 +942,52 @@ export function MemberEditor({
               : Promise.resolve()
           }
         />
+      )}
+    </>
+  );
+}
+
+function CoordinatorSwitch({
+  selected,
+  disabled,
+  onChange,
+}: {
+  selected: boolean;
+  disabled: boolean;
+  onChange: (next: boolean) => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const label = t("默认协调者", "Default coordinator");
+  return (
+    <>
+      <div className={cx("status-toggle-card")}>
+        <div className={cx("status-toggle-copy")}>
+          <strong>{label}</strong>
+          <small>
+            {t(
+              "立即生效。没有 @ 指定成员时优先由它协调，无法参与时自动改用会话内可用成员。",
+              "Applies immediately when nobody is @mentioned. Falls back to an available member if needed.",
+            )}
+          </small>
+        </div>
+        <ToggleSwitch
+          ariaLabel={label}
+          checked={selected}
+          disabled={busy || disabled}
+          onChange={(checked) => {
+            setBusy(true);
+            setError("");
+            void onChange(checked)
+              .catch((failure) => setError(errorText(failure)))
+              .finally(() => setBusy(false));
+          }}
+        />
+      </div>
+      {error && (
+        <p className={cx("error")} role="alert">
+          {error}
+        </p>
       )}
     </>
   );

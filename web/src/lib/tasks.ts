@@ -322,6 +322,26 @@ export function taskGoalSummary(goal: string, max = 180) {
   return `${slice.slice(0, cutoff).trim()}…`;
 }
 
+/** First-line lead summary of an accepted goal so multi-paragraph details stay collapsed. */
+export function taskGoalLead(goal: string, max = 160) {
+  const firstLine =
+    goal
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find(Boolean) ?? "";
+  return taskGoalSummary(firstLine, max);
+}
+
+/** Maps a positive numeric task priority into a compact P0/P1/P2 badge descriptor. */
+export function taskPriorityLabel(
+  priority?: number,
+): { label: string; urgent: boolean } | null {
+  if (!priority || priority <= 0) return null;
+  if (priority >= 3) return { label: "P0", urgent: true };
+  if (priority === 2) return { label: "P1", urgent: false };
+  return { label: "P2", urgent: false };
+}
+
 /** A one-line, user-facing explanation of the latest terminal run. */
 export function taskFailureText(view: ProjectTaskView) {
   const kind = view.last_run_failure_kind ?? "";

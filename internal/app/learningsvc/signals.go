@@ -121,6 +121,14 @@ func (s *Service) CaptureRepeatedFailure(ctx context.Context, workspaceID, threa
 }
 
 func (s *Service) enqueueSignal(ctx context.Context, sig domlearn.Signal) (domlearn.Job, bool, error) {
+	// Never collect new inferred examples while automatic learning is off.
+	// Explicit requests still use the normal learner and its quota checks.
+	if sig.Kind != domlearn.SignalExplicitChat {
+		settings, err := s.fs.LoadSettings()
+		if err != nil || settings.AutoLearningDisabled {
+			return domlearn.Job{}, false, err
+		}
+	}
 	payload, _ := json.Marshal(sig)
 	return s.db.EnqueueJob(ctx, domlearn.Job{
 		DedupeKey:   sig.DedupeKey,

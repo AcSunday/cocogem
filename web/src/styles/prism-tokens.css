@@ -1,0 +1,606 @@
+/* Local Latin faces, with native CJK fallback. */
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 700;
+  src: url(@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2)
+    format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 700;
+  src: url(@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2)
+    format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url(@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2)
+    format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
+}
+
+/* Prism Observatory design tokens, motion physics, and shared utility classes.
+ * Follows dark obsidian (default) and light quartz bench via data-appearance / data-theme.
+ */
+
+:root {
+  --font-prism-display:
+    "Space Grotesk", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    sans-serif;
+  --font-prism-sans:
+    "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC",
+    "Microsoft YaHei", sans-serif;
+  --font-prism-mono:
+    "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, monospace;
+
+  --spring-silk: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --spring-press: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-prism-fast: 150ms;
+  --dur-prism-mid: 280ms;
+  --dur-prism-slow: 460ms;
+
+  /* CSS Modules scopes literal animation names. Keep names with their global keyframes. */
+  --motion-orb: prismOrbDrift;
+  --motion-deck: prismDeckEnter;
+  --motion-rise: prismItemRise;
+  --motion-toast: prismToastInTopRight;
+  --motion-drawer: prismSlideInRight;
+  --motion-hop: prismCatHop;
+  --motion-beam: prismSpineBeam;
+  --motion-shake: prismShakeX;
+  --motion-wave: prismShockwave;
+  --prism-rim-md: inset 0 1px 0
+    light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.04));
+  --prism-rim-lg: inset 0 1px 0
+    light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.06));
+
+  --z-ambient: 0;
+  --z-stage: 10;
+  --z-sticky: 30;
+  --z-drawer: 60;
+  --z-popover: 80;
+  --z-modal: 100;
+  --z-toast: 140;
+
+  --r-xs: 8px;
+  --r-sm: 12px;
+  --r-md: 18px;
+  --r-lg: 24px;
+  --r-pill: 999px;
+
+  /* Mineral brand accents (shared identity) */
+  --prism-sapphire: #5b8fe8;
+  --prism-jade: #38c9b0;
+  --prism-coral: #ee8a6b;
+  --prism-amber: #f0b64e;
+  --prism-rose: #f06d7d;
+  --prism-violet: #9e8cfa;
+
+  --bg-void: #05070c;
+  --bg-stage: #090d16;
+  --bg-surface: rgba(14, 20, 34, 0.72);
+  --bg-surface-solid: #0f1626;
+  --bg-elevated: rgba(21, 30, 49, 0.82);
+  --bg-elevated-solid: #162036;
+  --bg-hover: rgba(148, 174, 224, 0.08);
+  --bg-active: rgba(91, 143, 232, 0.14);
+  --bg-glass-bar: rgba(10, 15, 27, 0.68);
+  --bg-input: rgba(13, 19, 32, 0.84);
+
+  --hairline: rgba(162, 185, 226, 0.11);
+  --hairline-strong: rgba(162, 185, 226, 0.22);
+  --hairline-glow: rgba(56, 201, 176, 0.38);
+
+  --ink-primary: #f1f5fb;
+  --ink-secondary: #9fb0cb;
+  --ink-muted: #6c7f9e;
+  --ink-inverse: #070b13;
+
+  --prism-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.28);
+  --prism-shadow-md:
+    0 12px 34px -8px rgba(0, 0, 0, 0.52),
+    0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --prism-shadow-lg:
+    0 24px 64px -16px rgba(0, 0, 0, 0.72),
+    0 1px 0 rgba(255, 255, 255, 0.06) inset;
+
+  --diff-add-bg: rgba(56, 201, 176, 0.12);
+  --diff-add-ink: #6ee7cf;
+  --diff-del-bg: rgba(240, 109, 125, 0.12);
+  --diff-del-ink: #fda4af;
+
+  --aura-1: rgba(56, 201, 176, 0.09);
+  --aura-2: rgba(91, 143, 232, 0.1);
+  --aura-3: rgba(238, 138, 107, 0.07);
+
+  /* Theme-linked pixel cat avatar backdrops (Dark Obsidian) */
+  --cat-avatar-bg: #151c2c;
+  --cat-avatar-bg-ragdoll: #1a2438;
+  --cat-avatar-bg-orange: #2b1f18;
+  --cat-avatar-bg-maine: #271e1a;
+  --cat-avatar-bg-tuxedo: #18212b;
+  --cat-avatar-bg-calico: #261f29;
+  --cat-avatar-bg-siamese: #241f1c;
+  --cat-avatar-bg-tabby: #1c2420;
+  --cat-avatar-bg-british: #1b2230;
+  --cat-avatar-bg-silver: #172528;
+  --cat-avatar-bg-black: #191728;
+  --cat-head-shadow: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.48));
+}
+
+:root[data-appearance="light"],
+:root[data-theme="light"]:not([data-appearance="dark"]) {
+  --bg-void: #f4f1ec;
+  --bg-stage: #faf8f4;
+  --bg-surface: rgba(255, 255, 255, 0.76);
+  --bg-surface-solid: #ffffff;
+  --bg-elevated: rgba(255, 255, 255, 0.92);
+  --bg-elevated-solid: #ffffff;
+  --bg-hover: rgba(20, 28, 44, 0.05);
+  --bg-active: rgba(54, 95, 162, 0.1);
+  --bg-glass-bar: rgba(250, 248, 244, 0.78);
+  --bg-input: rgba(255, 255, 255, 0.9);
+
+  --hairline: rgba(20, 28, 44, 0.09);
+  --hairline-strong: rgba(20, 28, 44, 0.18);
+  --hairline-glow: rgba(25, 135, 118, 0.35);
+
+  --ink-primary: #141a24;
+  --ink-secondary: #4a576d;
+  --ink-muted: #76839a;
+  --ink-inverse: #f8fafc;
+
+  --prism-sapphire: #2f65c4;
+  --prism-jade: #159985;
+  --prism-coral: #cc5c3d;
+  --prism-amber: #b9770e;
+  --prism-rose: #c93b52;
+  --prism-violet: #6952d6;
+
+  --prism-shadow-sm: 0 2px 10px rgba(20, 28, 44, 0.06);
+  --prism-shadow-md:
+    0 12px 32px -10px rgba(20, 28, 44, 0.11),
+    0 1px 0 rgba(255, 255, 255, 0.9) inset;
+  --prism-shadow-lg:
+    0 24px 60px -16px rgba(20, 28, 44, 0.18),
+    0 1px 0 rgba(255, 255, 255, 0.95) inset;
+
+  --diff-add-bg: rgba(21, 153, 133, 0.1);
+  --diff-add-ink: #0f6f60;
+  --diff-del-bg: rgba(201, 59, 82, 0.09);
+  --diff-del-ink: #9f2238;
+
+  --aura-1: rgba(56, 201, 176, 0.08);
+  --aura-2: rgba(91, 143, 232, 0.08);
+  --aura-3: rgba(238, 138, 107, 0.07);
+
+  /* Theme-linked pixel cat avatar backdrops (Light Quartz) */
+  --cat-avatar-bg: #ebe6de;
+  --cat-avatar-bg-ragdoll: #e2ebf8;
+  --cat-avatar-bg-orange: #f7eadb;
+  --cat-avatar-bg-maine: #f5e5df;
+  --cat-avatar-bg-tuxedo: #dff1ec;
+  --cat-avatar-bg-calico: #ede6f6;
+  --cat-avatar-bg-siamese: #f1e9e1;
+  --cat-avatar-bg-tabby: #e4efe8;
+  --cat-avatar-bg-british: #e4eaf4;
+  --cat-avatar-bg-silver: #e1efef;
+  --cat-avatar-bg-black: #e8e5f2;
+  --cat-head-shadow: drop-shadow(0 7px 14px rgba(20, 28, 44, 0.18));
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes prismOrbDrift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(3vw, 2.5vh, 0) scale(1.08);
+  }
+}
+
+@keyframes prismDeckEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes prismItemRise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes prismToastInTopRight {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, -10px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes prismSlideInRight {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes prismPulseRing {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+@keyframes prismFloatUpFade {
+  0% {
+    transform: translate(-50%, 0) scale(0.6);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -14px) scale(1.1);
+  }
+  100% {
+    transform: translate(calc(-50% + var(--drift, 0px)), -54px) scale(0.85);
+    opacity: 0;
+  }
+}
+
+@keyframes prismPurrRipple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.4);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.4);
+    opacity: 0;
+  }
+}
+
+@keyframes prismCatHop {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  35% {
+    transform: translateY(-11px) scale(1.04);
+  }
+  65% {
+    transform: translateY(1px) scale(0.97);
+  }
+}
+
+@keyframes prismShockwave {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+
+@keyframes prismGemShard {
+  0% {
+    transform: translate(0, 0) scale(0.3) rotate(0deg);
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--tx), var(--ty)) scale(1.1) rotate(var(--rot));
+    opacity: 0;
+  }
+}
+
+@keyframes prismGemCorePop {
+  0% {
+    transform: scale(0.2) rotate(-25deg);
+    opacity: 0;
+  }
+  45% {
+    transform: scale(1.16) rotate(6deg);
+    opacity: 1;
+  }
+  72% {
+    transform: scale(0.96) rotate(-2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes prismShakeX {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-7px);
+  }
+  40% {
+    transform: translateX(7px);
+  }
+  60% {
+    transform: translateX(-5px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+@keyframes prismRelayFlow {
+  0% {
+    stroke-dashoffset: 36;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes prismSpineBeam {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(380%);
+    opacity: 0;
+  }
+}
+
+@keyframes prismTypingDots {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.cg-stagger {
+  animation: prismItemRise 420ms var(--spring-silk) both;
+  animation-delay: calc(var(--i, 0) * 38ms);
+}
+
+.cg-glass {
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline);
+  backdrop-filter: blur(22px) saturate(155%);
+  box-shadow: var(--prism-shadow-md);
+}
+
+.cg-pill-btn {
+  line-height: 1.55;
+  min-height: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: var(--r-pill);
+  font-size: 12.5px;
+  font-weight: 500;
+  border: 1px solid var(--hairline);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  transition: all var(--dur-prism-fast) var(--spring-snappy);
+}
+.cg-pill-btn:hover:not(:disabled) {
+  border-color: var(--hairline-strong);
+  background: var(--bg-elevated);
+  transform: translateY(-1px);
+}
+.cg-pill-btn:active {
+  transform: scale(0.96);
+}
+.cg-pill-btn.primary {
+  background: var(--prism-jade);
+  border-color: transparent;
+  color: #041310;
+  font-weight: 600;
+  box-shadow: 0 6px 20px -6px rgba(56, 201, 176, 0.55);
+}
+:root[data-theme="light"] .cg-pill-btn.primary {
+  /* Keep small white labels legible against jade in light mode. */
+  background: #107c6b;
+  color: #ffffff;
+}
+.cg-pill-btn.primary:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.cg-pill-btn.sapphire {
+  background: rgba(91, 143, 232, 0.16);
+  border-color: rgba(91, 143, 232, 0.36);
+  color: var(--prism-sapphire);
+}
+.cg-pill-btn.danger {
+  background: rgba(240, 109, 125, 0.12);
+  border-color: rgba(240, 109, 125, 0.32);
+  color: var(--prism-rose);
+}
+.cg-pill-btn.amber {
+  background: rgba(240, 182, 78, 0.14);
+  border-color: rgba(240, 182, 78, 0.34);
+  color: var(--prism-amber);
+}
+.cg-pill-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Status Dots & Micro Pulse */
+.cg-pulse-dot {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.cg-pulse-dot.live::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  border: 1.5px solid currentColor;
+  opacity: 0;
+  animation: prismPulseRing 2s ease-out infinite;
+}
+
+.cg-ws-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  box-shadow: 0 0 10px currentColor;
+}
+
+.cg-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--range-accent, var(--prism-jade)) 0%,
+    var(--range-accent, var(--prism-jade)) var(--pct, 0%),
+    var(--bg-hover) var(--pct, 0%),
+    var(--bg-hover) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+.cg-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bg-elevated-solid);
+  border: 2px solid var(--range-accent, var(--prism-jade));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  transition: transform 150ms var(--spring-bounce);
+}
+
+.cg-range::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+
+.cg-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bg-elevated-solid);
+  border: 2px solid var(--range-accent, var(--prism-jade));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+}
+
+@keyframes prismRunSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.cg-run-spinner {
+  display: inline-block;
+  flex-shrink: 0;
+  animation: prismRunSpin 0.82s linear infinite;
+  will-change: transform;
+}
+
+.cg-run-spinner-slow {
+  animation-duration: 1.25s;
+}
+
+.cg-run-spinner-jade {
+  color: var(--prism-jade);
+  filter: drop-shadow(
+    0 0 4px color-mix(in srgb, var(--prism-jade) 42%, transparent)
+  );
+}
+
+.cg-run-spinner-amber {
+  color: var(--prism-amber);
+  filter: drop-shadow(
+    0 0 4px color-mix(in srgb, var(--prism-amber) 42%, transparent)
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

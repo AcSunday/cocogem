@@ -50,6 +50,10 @@ test("token usage is reachable from navigation and opens a usage target", async 
     timeout: 30000,
   });
 
+  const pill = page.getByTestId("run-process").locator("summary");
+  await expect(pill).toContainText("协作已完成");
+  await expect(page.getByRole("button", { name: "运行轨迹" })).toBeHidden();
+  await pill.press("Enter");
   const trace = page.getByRole("button", { name: "运行轨迹" });
   const dialog = page.getByRole("dialog", { name: "运行轨迹" });
   await trace.focus();
@@ -84,26 +88,62 @@ test("token usage is reachable from navigation and opens a usage target", async 
   await dialog.getByRole("button", { name: "关闭窗口" }).click();
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  // Switch to Token Usage view via far-left rail button.
-  const rail = page.getByRole("navigation", { name: "项目视图" });
-  const usageBtn = rail.getByRole("button", { name: "Tokens 用量" });
-  await usageBtn.click();
-
+  // Switch to Token Usage view via top navigation Insights tab.
+  const insightsTab = page.getByRole("tab", { name: "洞察", exact: true });
+  await insightsTab.click();
   await expect(page).toHaveURL(/\?view=usage$/);
-  await expect(usageBtn).toHaveAttribute("aria-current", "page");
+  await expect(insightsTab).toHaveAttribute("aria-selected", "true");
   await expect(
-    page.getByRole("navigation", { name: "会话列表" }),
-  ).toBeVisible();
+    page.getByRole("tab", { name: "用量 Tokens", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
 
   const dashboard = page.getByRole("region", { name: "Tokens 用量统计" });
   await expect(dashboard).toBeVisible();
-  await expect(dashboard.getByText("总 Tokens")).toBeVisible();
-  await expect(dashboard.getByText("缓存读取命中")).toBeVisible();
-  await expect(dashboard.getByRole("tab", { name: "按成员" })).toHaveAttribute(
+  await expect(dashboard.getByText("输入 Tokens")).toBeVisible();
+  await expect(dashboard.getByText("缓存命中率")).toBeVisible();
+  await expect(dashboard.getByRole("tab", { name: "按模型" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
   await expect(dashboard.getByText("统计 Token 会话").first()).toBeVisible();
+
+  // Filters and the reporting note are visible before the totals on first paint.
+  const filters = dashboard.getByRole("group", { name: "筛选与统计口径" });
+  const firstTotal = dashboard.getByText("输入 Tokens", { exact: true });
+  const project = filters.getByRole("combobox", { name: "按项目筛选" });
+  const reset = filters.getByRole("button", { name: "重置筛选" });
+  const checkFilters = async () => {
+    await expect(filters.getByRole("combobox")).toHaveCount(3);
+    for (const control of await filters.getByRole("combobox").all()) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+    }
+    await expect(filters.getByText(/费用优先采用 CLI 实报/)).toBeVisible();
+    const controls = await filters.boundingBox();
+    const totals = await firstTotal.boundingBox();
+    expect(controls!.y + controls!.height).toBeLessThan(totals!.y);
+    expect(
+      await filters.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+  };
+  await checkFilters();
+  await expect(reset).toBeDisabled();
+  const before = await filters.evaluate((node) => node.offsetTop);
+  await project.click();
+  const response = page.waitForResponse(
+    (res) =>
+      new URL(res.url()).searchParams.get("workspace_id") === workspace.id &&
+      res.url().includes("/api/v1/usage?"),
+  );
+  await page.getByRole("option", { name: "用量测试项目", exact: true }).click();
+  expect((await response).ok()).toBeTruthy();
+  await expect(project).toHaveText("用量测试项目");
+  await expect(reset).toBeEnabled();
+  await reset.click();
+  await expect(project).toHaveText("全部项目");
+  expect(await filters.evaluate((node) => node.offsetTop)).toBe(before);
+  await expect(dashboard.getByRole("button", { name: "展示更多" })).toHaveCount(
+    0,
+  );
 
   // Reloading preserves ?view=usage.
   await page.reload();
@@ -113,12 +153,19 @@ test("token usage is reachable from navigation and opens a usage target", async 
   ).toBeVisible();
 
   // Switching time range and breakdown tabs works cleanly.
-  await page.getByRole("button", { name: "今天", exact: true }).click();
+  await page.getByRole("tab", { name: "今天", exact: true }).click();
   await expect(page.getByText("今日分时消耗趋势")).toBeVisible();
-  await page.getByRole("tab", { name: "按项目", exact: true }).click();
+  await page.getByRole("tab", { name: "按工作空间", exact: true }).click();
   await expect(
-    dashboard.locator("span", { hasText: "用量测试项目" }).first(),
+    dashboard
+      .getByText("用量测试项目", { exact: true })
+      .filter({ visible: true })
+      .first(),
   ).toBeVisible();
+  for (const width of [320, 375, 768, 430]) {
+    await page.setViewportSize({ width, height: 812 });
+    await checkFilters();
+  }
   await page.setViewportSize({ width: 430, height: 932 });
   const trend = dashboard.getByRole("group", { name: "Tokens 消耗趋势图" });
   const ticks = await trend

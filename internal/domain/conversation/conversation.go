@@ -36,6 +36,7 @@ type Thread struct {
 	OpenQuestions      int      `json:"open_questions,omitempty"`
 	TaskStatus         string   `json:"task_status,omitempty"`
 	TaskWaitingReason  string   `json:"task_waiting_reason,omitempty"`
+	Unread             bool     `json:"unread,omitempty"`
 }
 
 // ArtifactRef identifies an immutable version, not whichever version is newest.

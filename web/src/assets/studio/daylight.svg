@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" preserveAspectRatio="none">
+  <!-- Same 8:5 coordinates as room-base. Leave the mullions and potted plant clear. -->
+  <defs>
+    <clipPath id="panes">
+      <path d="M371 18h57v54h-57zM435 18h57v54h-57zM499 18h56v54h-56zM371 79h57v83h-57zM435 79h57v83h-57zM499 79h56v83h-56zM798 18h57v54h-57zM863 18h56v54h-56zM798 79h57v83h-57zM863 79h56v83h-10v-9h-4v-4h4v-8h-5v-4h-4v3h-4v-4h-4v5h-5v5h-4v9h2v7h-22z"/>
+    </clipPath>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#68afe1"/><stop offset=".58" stop-color="#a2e0f6"/><stop offset="1" stop-color="#fef0c6"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="#ffeeb3" stop-opacity=".21"/><stop offset="1" stop-color="#fff4d5" stop-opacity="0"/>
+    </linearGradient>
+    <g id="cloud">
+      <path fill="#effbff" d="M0 0v-4h6v-4h9v-6h6v-4h17v4h6v7h10v3h7v4z"/>
+      <path fill="#cfeefc" d="M1 0h60v3H1zM9 3h29v3H9z"/>
+    </g>
+    <g id="woods">
+      <path fill="#81b7c0" d="M0 12h9V8h10V4h8V0h8v5h12v7h8v4h10v4h18v-6h11v-4h8V5h8V1h14v6h8v3h10v5h14v2h12v-5h6V8h8V3h13v5h10v5h11v45H0z"/>
+      <path fill="#538d89" d="M0 28h8v-6h5v-5h6v4h4v6h6v6h9v-6h6v-7h9v-4h6v5h8v6h8v5h12v-6h8v-5h6v-5h10v8h7v5h16v-6h6v-8h6v-4h7v8h5v5h8v-6h7v-5h7v9h15v7h8v-5h10v36H0z"/>
+      <path fill="#326e63" d="M0 31h9v-7h7v4h6v9h7v5h9v-5h8v-5h11v4h6v4h9v-6h6v-6h6v7h6v6h10v-3h10v-7h5v-6h5v7h6v4h8v5h10v-7h8v-6h8v-3h7v5h9v3h8v-8h6v-5h6v8h10v9h6v20H0z"/>
+    </g>
+  </defs>
+  <g clip-path="url(#panes)" shape-rendering="crispEdges">
+    <path fill="url(#sky)" d="M365 16H924V164H365z"/>
+    <use href="#cloud" x="358" y="51"/><use href="#cloud" x="480" y="41"/>
+    <use href="#cloud" x="392" y="100"/><use href="#cloud" x="528" y="89"/>
+    <use href="#cloud" x="773" y="88"/><use href="#cloud" x="867" y="52"/>
+    <use href="#cloud" x="846" y="110"/>
+    <path fill="#fff3b7" opacity=".35" d="M466 80h14v4h5v5h4v15h-4v5h-5v4h-14v-4h-5v-5h-4V89h4v-5h5z"/>
+    <path fill="#fff9cf" d="M468 85h10v3h4v4h2v9h-3v4h-4v2h-9v-3h-4v-4h-2v-8h3v-4h3z"/>
+    <use href="#woods" x="361" y="111"/><use href="#woods" x="783" y="114"/>
+    <path fill="#fff" opacity=".14" d="M407 18h14l-61 125v-29zM430 18h5l-66 134v-13zM853 18h17l-71 142v-35z"/>
+  </g>
+  <path fill="url(#light)" d="M360 177h192L380 364H180zM797 177h122l-55 162H704z"/>
+</svg>

@@ -388,6 +388,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/notifications": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listNotifications"];
+    put?: never;
+    post: operations["createNotification"];
+    delete: operations["clearNotifications"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/notifications/read-all": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["markAllNotificationsRead"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/notifications/{id}/read": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["markNotificationRead"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/permission-grants/{id}/revoke": {
     parameters: {
       query?: never;
@@ -1204,6 +1252,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/threads/{id}/unread": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations["setThreadUnread"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/trash": {
     parameters: {
       query?: never;
@@ -1810,6 +1874,7 @@ export interface components {
         task_status?: string;
         task_waiting_reason?: string;
         title: string;
+        unread?: boolean;
         updated_at: string;
         workspace_id: string;
       };
@@ -2461,11 +2526,13 @@ export interface components {
       parse_errors: components["schemas"]["LearningFileDiagnostic"][];
     };
     LearningSettings: {
+      auto_learning_disabled?: boolean;
       daily_token_limit: number;
       embedding: components["schemas"]["EmbeddingConfig"];
       learner_agent_id?: string;
     };
     LearningSettingsPatch: {
+      auto_learning_disabled?: boolean | null;
       daily_token_limit?: number | null;
       embedding?: components["schemas"]["EmbeddingConfigPatch"] | null;
       learner_agent_id?: string | null;
@@ -2641,6 +2708,33 @@ export interface components {
       resolved_model: string;
       thinking_levels: string[];
     };
+    Notification: {
+      action_label?: string;
+      created_at: string;
+      detail: string;
+      id: string;
+      kind: string;
+      read: boolean;
+      source: string;
+      task_id?: string;
+      thread_id?: string;
+      title: string;
+      workspace_id?: string;
+    };
+    NotificationInput: {
+      action_label?: string;
+      detail?: string;
+      kind: string;
+      source?: string;
+      task_id?: string;
+      thread_id?: string;
+      title: string;
+      workspace_id?: string;
+    };
+    NotificationList: {
+      items: components["schemas"]["Notification"][];
+      unread_count: number;
+    };
     OpenDirReply: {
       opened: boolean;
     };
@@ -2809,6 +2903,34 @@ export interface components {
               source_message_id: string;
               task_id: string;
             };
+            revisions?:
+              | {
+                  acceptance:
+                    | {
+                        applicable_when?: string;
+                        criterion_id: string;
+                        evaluation_policy: string;
+                        evidence_requirements: string[] | null;
+                        kind: string;
+                        required: boolean;
+                        statement: string;
+                      }[]
+                    | null;
+                  acceptance_evidence: string;
+                  accepted_by: string;
+                  allowed_actions: string[] | null;
+                  constraint_refs: string[] | null;
+                  created_at: string;
+                  digest: string;
+                  goal: string;
+                  input_refs: string[] | null;
+                  non_goals: string[] | null;
+                  revision: number;
+                  scope: string[] | null;
+                  source_message_id: string;
+                  task_id: string;
+                }[]
+              | null;
             task: {
               budget_account_id: string;
               collaboration_scope_id: string;
@@ -4288,6 +4410,34 @@ export interface components {
               source_message_id: string;
               task_id: string;
             };
+            revisions?:
+              | {
+                  acceptance:
+                    | {
+                        applicable_when?: string;
+                        criterion_id: string;
+                        evaluation_policy: string;
+                        evidence_requirements: string[] | null;
+                        kind: string;
+                        required: boolean;
+                        statement: string;
+                      }[]
+                    | null;
+                  acceptance_evidence: string;
+                  accepted_by: string;
+                  allowed_actions: string[] | null;
+                  constraint_refs: string[] | null;
+                  created_at: string;
+                  digest: string;
+                  goal: string;
+                  input_refs: string[] | null;
+                  non_goals: string[] | null;
+                  revision: number;
+                  scope: string[] | null;
+                  source_message_id: string;
+                  task_id: string;
+                }[]
+              | null;
             task: {
               budget_account_id: string;
               collaboration_scope_id: string;
@@ -4743,6 +4893,34 @@ export interface components {
               source_message_id: string;
               task_id: string;
             };
+            revisions?:
+              | {
+                  acceptance:
+                    | {
+                        applicable_when?: string;
+                        criterion_id: string;
+                        evaluation_policy: string;
+                        evidence_requirements: string[] | null;
+                        kind: string;
+                        required: boolean;
+                        statement: string;
+                      }[]
+                    | null;
+                  acceptance_evidence: string;
+                  accepted_by: string;
+                  allowed_actions: string[] | null;
+                  constraint_refs: string[] | null;
+                  created_at: string;
+                  digest: string;
+                  goal: string;
+                  input_refs: string[] | null;
+                  non_goals: string[] | null;
+                  revision: number;
+                  scope: string[] | null;
+                  source_message_id: string;
+                  task_id: string;
+                }[]
+              | null;
             task: {
               budget_account_id: string;
               collaboration_scope_id: string;
@@ -5026,6 +5204,34 @@ export interface components {
         source_message_id: string;
         task_id: string;
       };
+      revisions?:
+        | {
+            acceptance:
+              | {
+                  applicable_when?: string;
+                  criterion_id: string;
+                  evaluation_policy: string;
+                  evidence_requirements: string[] | null;
+                  kind: string;
+                  required: boolean;
+                  statement: string;
+                }[]
+              | null;
+            acceptance_evidence: string;
+            accepted_by: string;
+            allowed_actions: string[] | null;
+            constraint_refs: string[] | null;
+            created_at: string;
+            digest: string;
+            goal: string;
+            input_refs: string[] | null;
+            non_goals: string[] | null;
+            revision: number;
+            scope: string[] | null;
+            source_message_id: string;
+            task_id: string;
+          }[]
+        | null;
       task: {
         budget_account_id: string;
         collaboration_scope_id: string;
@@ -5124,6 +5330,7 @@ export interface components {
       task_status?: string;
       task_waiting_reason?: string;
       title: string;
+      unread?: boolean;
       updated_at: string;
       workspace_id: string;
     };
@@ -5164,6 +5371,7 @@ export interface components {
       task_status?: string;
       task_waiting_reason?: string;
       title: string;
+      unread?: boolean;
       updated_at?: string;
       workspace_id?: string;
     };
@@ -5174,6 +5382,9 @@ export interface components {
     ThreadList: {
       items: components["schemas"]["Thread"][] | null;
       next_cursor?: string;
+    };
+    ThreadUnreadInput: {
+      unread: boolean;
     };
     ThreadUpdate: {
       agent_ids?: (string[] | null) | null;
@@ -5437,6 +5648,7 @@ export interface components {
         task_status?: string;
         task_waiting_reason?: string;
         title: string;
+        unread?: boolean;
         updated_at: string;
         workspace_id: string;
       };
@@ -5840,6 +6052,7 @@ export interface components {
         task_status?: string;
         task_waiting_reason?: string;
         title: string;
+        unread?: boolean;
         updated_at: string;
         workspace_id: string;
       };
@@ -5867,12 +6080,16 @@ export interface components {
               task_status?: string;
               task_waiting_reason?: string;
               title: string;
+              unread?: boolean;
               updated_at: string;
               workspace_id: string;
             };
             workspace_name: string;
           }[]
         | null;
+    };
+    UnreadCountReply: {
+      unread_count: number;
     };
     UpdateLearningEntryInput: {
       body?: string | null;
@@ -7202,6 +7419,175 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["MemoryPage"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  listNotifications: {
+    parameters: {
+      query?: {
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NotificationList"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  createNotification: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NotificationInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Notification"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  clearNotifications: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UnreadCountReply"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  markAllNotificationsRead: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EmptyInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UnreadCountReply"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  markNotificationRead: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EmptyInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Notification"];
         };
       };
       /** @description Structured error */
@@ -9130,6 +9516,43 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SourceImport"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  setThreadUnread: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ThreadUnreadInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Thread"];
         };
       };
       /** @description Structured error */

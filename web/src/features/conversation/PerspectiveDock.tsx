@@ -55,7 +55,6 @@ export function PerspectiveDock({
   onScrollTop,
   onScrollBottom,
   suppressOpen = false,
-  variant = "dock",
 }: {
   perspective?: Perspective;
   members: Agent[];
@@ -65,13 +64,11 @@ export function PerspectiveDock({
   onScrollBottom: () => void;
   /** Closes the dock popover whenever a modal or slide-over drawer opens. */
   suppressOpen?: boolean;
-  variant?: "dock" | "topbar";
 }) {
-  const topbar = variant === "topbar";
   const [hoverOpen, setHoverOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const open = !suppressOpen && (hoverOpen || pinned);
-  const [maxPanelHeight, setMaxPanelHeight] = useState<number>(320);
+  const panelRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -128,43 +125,27 @@ export function PerspectiveDock({
     };
   }, [open, closeImmediately]);
 
-  // Clamp upward popover height against the live `.timeline-wrap` container via
-  // both ResizeObserver and window resize so PermissionQueue / QuestionPromptCard
-  // / Composer growth while open never clips the menu under the topbar.
+  // The trigger follows the title. Keep the popover inside the viewport
+  // even when a long conversation name leaves it against the right edge.
   useLayoutEffect(() => {
-    if (!open || topbar || !rootRef.current) return;
-    const host = rootRef.current.parentElement;
-    if (!host) return;
-    const measure = () => {
-      const available = host.clientHeight - 68;
-      if (available > 0) {
-        setMaxPanelHeight(Math.max(120, Math.min(340, available)));
-      }
+    const panel = panelRef.current;
+    const trigger = rootRef.current;
+    if (!open || !panel || !trigger) return;
+    const place = () => {
+      const { left, bottom } = trigger.getBoundingClientRect();
+      panel.style.left =
+        Math.min(0, window.innerWidth - left - panel.offsetWidth - 12) + "px";
+      panel.style.maxHeight =
+        Math.max(100, Math.min(320, window.innerHeight - bottom - 18)) + "px";
     };
-    measure();
-    window.addEventListener("resize", measure);
-    let observer: ResizeObserver | undefined;
-    if (typeof ResizeObserver === "function") {
-      observer = new ResizeObserver(measure);
-      observer.observe(host);
-    }
-    return () => {
-      window.removeEventListener("resize", measure);
-      observer?.disconnect();
-    };
-  }, [open]);
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open, perspective]);
 
   const currentKey = perspectiveKey(perspective);
   const filtered = perspective.kind !== "god";
   const activeLabel = perspectiveLabel(perspective, members);
-  const shortLabel =
-    perspective.kind === "god"
-      ? t("全部", "All")
-      : perspective.kind === "public"
-        ? t("仅看公开", "Public")
-        : members.find((m) => m.id === perspective.memberId)?.display_name ||
-          activeLabel;
-
   const options: Array<{ value: Perspective; key: string; label: string }> = [
     {
       value: GOD_PERSPECTIVE,
@@ -187,13 +168,13 @@ export function PerspectiveDock({
   ];
 
   const handleMouseEnter = () => {
-    if (topbar || !supportsFineHover() || suppressOpen) return;
+    if (!supportsFineHover() || suppressOpen) return;
     clearCloseTimer();
     setHoverOpen(true);
   };
 
   const handleMouseLeave = () => {
-    if (topbar || !supportsFineHover()) return;
+    if (!supportsFineHover()) return;
     clearCloseTimer();
     closeTimer.current = window.setTimeout(() => {
       setHoverOpen(false);
@@ -230,20 +211,19 @@ export function PerspectiveDock({
   return (
     <div
       ref={rootRef}
-      className={cx(`perspective-dock perspective-${variant}`)}
+      className={cx("perspective-dock")}
       data-open={open ? "true" : "false"}
       data-filtered={filtered ? "true" : "false"}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
     >
       {open && (
-        <div className={cx("perspective-dock-popover-wrap")}>
+        <div ref={panelRef} className={cx("perspective-dock-popover-wrap")}>
           <div
             id={panelID}
             className={cx("perspective-dock-panel")}
             role="dialog"
             aria-label={t("视角与定位菜单", "Perspective and scroll menu")}
-            style={{ maxHeight: `${maxPanelHeight}px` }}
           >
             <div className={cx("perspective-dock-header")}>
               <span>{t("查看视角", "View perspective")}</span>
@@ -320,7 +300,8 @@ export function PerspectiveDock({
       )}
       <div
         className={cx(
-          `perspective-dock-pill ${filtered ? "perspective-dock-pill-filtered" : ""} ${topbar ? "perspective-topbar-pill" : ""}`,
+          "perspective-dock-pill",
+          filtered && "perspective-dock-pill-filtered",
         )}
         data-testid="perspective-dock"
       >
@@ -332,9 +313,21 @@ export function PerspectiveDock({
             "切换查看视角或跳转位置",
             "Switch perspective or scroll",
           )}
+          aria-haspopup="dialog"
           aria-expanded={open}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowDown" || suppressOpen) return;
+            event.preventDefault();
+            setPinned(true);
+            requestAnimationFrame(() => {
+              panelRef.current
+                ?.querySelector<HTMLButtonElement>('[tabindex="0"]')
+                ?.focus();
+            });
+          }}
           aria-controls={open ? panelID : undefined}
           onClick={() => {
+            if (suppressOpen) return;
             clearCloseTimer();
             if (pinned) {
               setPinned(false);
@@ -344,16 +337,13 @@ export function PerspectiveDock({
             }
           }}
         >
-          <Icon name="eye" size={14} />
           <span className={cx("perspective-dock-trigger-text")}>
-            {topbar
-              ? t(`视角：${shortLabel}`, `View: ${shortLabel}`)
-              : filtered
-                ? t(
-                    `${activeLabel} · 隐藏 ${hiddenCount} 条`,
-                    `${activeLabel} · ${hiddenCount} hidden`,
-                  )
-                : t("视角", "View")}
+            {filtered
+              ? t(
+                  activeLabel + " · 隐藏 " + hiddenCount + " 条",
+                  activeLabel + " · " + hiddenCount + " hidden",
+                )
+              : t("上帝视角", "All")}
           </span>
         </button>
         {filtered && (

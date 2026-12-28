@@ -45,27 +45,37 @@ export function Avatar({
   executor,
   showBadge = true,
   small,
+  size,
+  transparent = false,
 }: {
   name: string;
   avatar?: string;
   executor?: string;
   showBadge?: boolean;
   small?: boolean;
+  size?: number;
+  transparent?: boolean;
 }) {
   const cat = getCatPreset(avatar);
   const image = cat ? "" : memberImage(avatar);
   const badge = executorBadge(executor);
+  const portraitSize = size ?? (small ? 22 : 30);
 
   return (
     <span
       className={cx(
-        `avatar ${small ? "avatar-sm" : ""} ${cat ? "avatar-cat" : image ? "avatar-image" : `avatar-tone-${nameTone(name)}`}`,
+        `avatar ${small ? "avatar-sm" : ""} ${cat ? "avatar-cat" : image ? "avatar-image" : `avatar-tone-${nameTone(name)}`} ${transparent ? "avatar-transparent" : ""}`,
       )}
+      style={size ? { width: size, height: size } : undefined}
       aria-hidden="true"
       title={badge ? `${name} · ${badge.title}` : undefined}
     >
       {cat ? (
-        <CatPortrait preset={cat} size={small ? 22 : 30} />
+        <CatPortrait
+          preset={cat}
+          size={portraitSize}
+          transparent={transparent}
+        />
       ) : image ? (
         <img src={image} alt="" />
       ) : (

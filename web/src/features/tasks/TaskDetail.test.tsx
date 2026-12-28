@@ -629,11 +629,13 @@ it("opens an on-demand budget modal for exhausted budget tasks and patches with 
     />,
   );
   await screen.findByRole("heading", { name: "完成可追溯研究" });
-  // No inline budget form crowds the page by default.
   expect(screen.queryByText("本任务协作预算")).not.toBeInTheDocument();
-  expect(screen.getByText("续办 2/20")).toBeVisible();
-  expect(screen.getByText("返工 5")).toBeVisible();
-  expect(screen.getByText("交接 50")).toBeVisible();
+  expect(screen.getByRole("slider", { name: "自动续办" })).toHaveValue("20");
+  expect(screen.getByRole("region", { name: "协作预算" })).toHaveTextContent(
+    "2 / 20",
+  );
+  expect(screen.getByRole("slider", { name: "评审返工" })).toHaveValue("5");
+  expect(screen.getByRole("slider", { name: "单轮交接" })).toHaveValue("50");
   expect(requestedPaths().some((path) => path.includes("/budget"))).toBe(false);
 
   await user.click(
@@ -1203,4 +1205,65 @@ it("keeps task deliverables compact without outer media players and opens the ar
   });
   await user.click(openButton);
   expect(onOpenArtifact).toHaveBeenCalledWith(mediaArtifact);
+});
+
+it("renders the immutable goal revision timeline v1..vN and adjusts budget via cg-range slider", async () => {
+  const view = makeView((current) => {
+    current.task.current_revision = 2;
+    current.revision.revision = 2;
+    current.revision.goal = "补齐回归测试与边界验证";
+    current.revisions = [
+      {
+        ...current.revision,
+        revision: 2,
+        goal: "补齐回归测试与边界验证",
+        created_at: "2026-11-04T02:00:00Z",
+      },
+      {
+        ...current.revision,
+        revision: 1,
+        goal: "完成初版研究方案",
+        created_at: "2026-11-04T00:00:00Z",
+      },
+    ];
+  });
+  mockRoutes({ view });
+  const user = userEvent.setup();
+  render(
+    <TaskDetail
+      taskID="task"
+      agents={[]}
+      onOpenThread={() => {}}
+      onOpenArtifact={() => {}}
+    />,
+  );
+  await screen.findByRole("heading", { name: /补齐回归测试与边界验证/ });
+
+  const timeline = screen.getByRole("region", {
+    name: "不可变目标修订时间轴",
+  });
+  expect(timeline).toHaveTextContent("共 2 版");
+  expect(timeline).toHaveTextContent(/v2 · 用户确认/);
+  expect(timeline).toHaveTextContent(/v1 · 用户确认/);
+  expect(timeline).toHaveTextContent("完成初版研究方案");
+
+  await user.click(screen.getByRole("button", { name: "调整预算" }));
+  const handoffSlider = await screen.findByRole("slider", {
+    name: "单轮协作交接总数（次）",
+  });
+  fireEvent.change(handoffSlider, { target: { value: "120" } });
+  await user.click(screen.getByRole("button", { name: "保存任务预算" }));
+
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      "/api/v1/tasks/task/budget",
+      "PATCH",
+      expect.objectContaining({
+        policy: expect.objectContaining({
+          max_handoffs: 120,
+        }),
+      }),
+      { "If-Match": "3" },
+    ),
+  );
 });

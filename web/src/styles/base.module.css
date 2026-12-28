@@ -1,26 +1,26 @@
 :root {
   color-scheme: light dark;
 
-  --canvas: light-dark(#ffffff, #101319);
-  --side: light-dark(#eef0f4, #0d1015);
-  --raise: light-dark(#ffffff, #161a22);
-  --sunk: light-dark(#f1f2f6, #12151c);
-  --sunk-2: light-dark(#e8eaef, #1d222c);
-  --ink: light-dark(#0d111c, #eef0f5);
-  --ink-2: light-dark(#4b5264, #a3aabb);
-  --ink-3: light-dark(#646b7b, #939bae);
-  --ink-4: light-dark(#b4b9c6, #4a5061);
-  --line: light-dark(rgba(13, 17, 28, 0.07), rgba(255, 255, 255, 0.06));
-  --line-2: light-dark(rgba(13, 17, 28, 0.12), rgba(255, 255, 255, 0.11));
+  --canvas: light-dark(#f4f1ec, #05070c);
+  --side: light-dark(#faf8f4, #090d16);
+  --raise: light-dark(#ffffff, #0f1626);
+  --sunk: light-dark(#efebe4, #141c2e);
+  --sunk-2: light-dark(#e6e1d7, #1c2740);
+  --ink: light-dark(#141a24, #f1f5fb);
+  --ink-2: light-dark(#4a576d, #9fb0cb);
+  --ink-3: light-dark(#59657b, #7a8dab);
+  --ink-4: light-dark(#a6afbf, #4a5975);
+  --line: light-dark(rgba(20, 28, 44, 0.09), rgba(162, 185, 226, 0.12));
+  --line-2: light-dark(rgba(20, 28, 44, 0.16), rgba(162, 185, 226, 0.22));
 
-  --accent: light-dark(#2f62f5, #5b86ff);
-  --accent-hover: light-dark(#1f4fdc, #2853cc);
-  --accent-fill: light-dark(#2b5cea, #325dda);
-  --accent-soft: light-dark(rgba(47, 98, 245, 0.08), rgba(91, 134, 255, 0.12));
-  --accent-line: light-dark(rgba(47, 98, 245, 0.22), rgba(91, 134, 255, 0.3));
-  --accent-text: light-dark(#2552d9, #8fb0ff);
-  --teal: light-dark(#14b39c, #14b39c);
-  --coral: light-dark(#f2734f, #f2734f);
+  --accent: light-dark(#2f65c4, #5b8fe8);
+  --accent-hover: light-dark(#2453a8, #4479d6);
+  --accent-fill: light-dark(#0f766e, #0e7469);
+  --accent-soft: light-dark(rgba(47, 101, 196, 0.09), rgba(91, 143, 232, 0.14));
+  --accent-line: light-dark(rgba(47, 101, 196, 0.24), rgba(91, 143, 232, 0.34));
+  --accent-text: light-dark(#2654a6, #8cb4f5);
+  --teal: light-dark(#159985, #38c9b0);
+  --coral: light-dark(#cc5c3d, #ee8a6b);
 
   --info-fg: light-dark(#2552d9, #8fb0ff);
   --info-bg: light-dark(#eef3ff, rgba(91, 134, 255, 0.12));
@@ -65,7 +65,7 @@
   --danger-bg: var(--bad-bg);
   --success-bg: var(--ok-bg);
   --success-text: var(--ok-fg);
-  --focus: var(--accent);
+  --focus: var(--prism-jade);
 
   --radius-xs: 6px;
   --radius-sm: 9px;
@@ -130,13 +130,9 @@
   --control-height: 32px;
   --control-padding: 0 12px;
   --control-font-size: 13px;
-  --font-body:
-    -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Inter",
-    "Segoe UI", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-display: var(--font-body);
-  --font-mono:
-    "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    "Liberation Mono", monospace;
+  --font-body: var(--font-prism-sans);
+  --font-display: var(--font-prism-display);
+  --font-mono: var(--font-prism-mono);
   font-family: var(--font-body);
   font-size: 14px;
   line-height: 1.55;
@@ -202,37 +198,51 @@ a {
 ::selection {
   background: var(--accent-line);
 }
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 174, 224, 0.18);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 174, 224, 0.34);
+}
 :where(button, a.button) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   min-height: var(--control-height);
-  padding: 0 12px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius-md);
-  background: var(--raise);
-  box-shadow: var(--shadow-1);
-  color: var(--ink);
+  padding: 0 13px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: var(--bg-surface);
+  box-shadow: none;
+  color: var(--ink-primary);
   font-size: var(--control-font-size);
   font-weight: 500;
   line-height: 1.25;
   text-decoration: none;
   cursor: pointer;
   transition:
-    background-color var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out),
-    opacity var(--dur-fast) var(--ease-out),
-    transform var(--dur) var(--spring);
+    background-color var(--dur-prism-fast) var(--spring-snappy),
+    border-color var(--dur-prism-fast) var(--spring-snappy),
+    color var(--dur-prism-fast) var(--spring-snappy),
+    box-shadow var(--dur-prism-fast) var(--spring-snappy),
+    filter var(--dur-prism-fast) ease,
+    opacity var(--dur-prism-fast) var(--ease-out),
+    transform var(--dur-prism-fast) var(--spring-snappy);
 }
 :where(button:hover:not(:disabled), a.button:hover) {
-  background: var(--sunk);
-  border-color: var(--line-2);
+  background: var(--bg-elevated);
+  border-color: var(--hairline-strong);
 }
 :where(button:active:not(:disabled), a.button:active) {
-  transform: scale(0.97);
   transition-duration: 80ms;
 }
 :where(button:disabled) {
@@ -244,49 +254,56 @@ a {
   outline-offset: 2px;
 }
 .primary {
-  background: var(--accent-fill);
+  background: light-dark(#0f766e, #38c9b0);
   border-color: transparent;
-  color: #fff;
+  color: light-dark(#ffffff, #041310);
+  font-weight: 600;
   white-space: nowrap;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 4px 12px -4px light-dark(rgba(47, 98, 245, 0.55), rgba(0, 0, 0, 0.6));
+  box-shadow: 0 6px 20px -6px rgba(56, 201, 176, 0.55);
 }
 button.primary:hover:not(:disabled),
 a.button.primary:hover {
-  background: var(--accent-hover);
+  background: light-dark(#0f766e, #38c9b0);
   border-color: transparent;
+  color: light-dark(#ffffff, #041310);
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+button.primary:active:not(:disabled),
+a.button.primary:active {
+  transform: scale(0.96);
 }
 .ghost {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
-  color: var(--ink-2);
+  color: var(--ink-secondary);
 }
 button.ghost:hover:not(:disabled),
 a.button.ghost:hover {
-  background: var(--sunk);
+  background: var(--bg-hover);
   border-color: transparent;
-  color: var(--ink);
+  color: var(--ink-primary);
+  transform: none;
 }
 .soft {
-  background: var(--sunk);
+  background: var(--bg-hover);
   border-color: transparent;
   box-shadow: none;
-  color: var(--ink-2);
+  color: var(--ink-secondary);
 }
 .small {
   min-height: 28px;
-  padding: 0 10px;
-  border-radius: 8px;
-  font-size: 12.5px;
+  padding: 0 11px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
   white-space: nowrap;
 }
 .large {
   min-height: 40px;
-  padding: 0 16px;
-  border-radius: var(--radius);
-  font-size: 14px;
+  padding: 0 18px;
+  border-radius: var(--r-pill);
+  font-size: 13.5px;
 }
 .icon-button {
   display: inline-flex;
@@ -298,38 +315,40 @@ a.button.ghost:hover {
   min-height: 32px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--r-pill);
   background: transparent;
   box-shadow: none;
-  color: var(--ink-2);
+  color: var(--ink-secondary);
   cursor: pointer;
   transition:
-    background-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    transform var(--dur) var(--spring);
+    background-color var(--dur-prism-fast) var(--ease-out),
+    color var(--dur-prism-fast) var(--ease-out),
+    transform var(--dur-prism-fast) var(--spring-bounce);
 }
 .icon-button:hover:not(:disabled) {
-  background: var(--sunk);
+  background: var(--bg-hover);
   border-color: transparent;
-  color: var(--ink);
+  color: var(--ink-primary);
+  transform: none;
 }
 .icon-button.small {
   width: 28px;
   height: 28px;
   min-width: 28px;
   min-height: 28px;
-  border-radius: 8px;
+  border-radius: var(--r-pill);
 }
 .danger {
-  color: var(--bad-fg);
-  border-color: var(--bad-line);
-  background: var(--bad-bg);
+  color: var(--prism-rose);
+  border-color: rgba(240, 109, 125, 0.32);
+  background: rgba(240, 109, 125, 0.12);
   box-shadow: none;
   white-space: nowrap;
 }
 button.danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--bad-bg) 60%, var(--bad-line));
-  border-color: color-mix(in srgb, var(--bad-fg) 40%, var(--bad-line));
+  background: rgba(240, 109, 125, 0.2);
+  border-color: rgba(240, 109, 125, 0.48);
+  color: var(--prism-rose);
 }
 
 .tag {
@@ -386,51 +405,6 @@ button.danger:hover:not(:disabled) {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--line-2);
   color: var(--ink-2);
-}
-
-.callout {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--mute-line);
-  border-radius: var(--radius);
-  background: var(--mute-bg);
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 1.55;
-}
-.callout > svg:first-child {
-  flex: none;
-  margin-top: 2px;
-}
-.callout-info {
-  background: var(--info-bg);
-  border-color: var(--info-line);
-}
-.callout-info > svg:first-child {
-  color: var(--info-fg);
-}
-.callout-ok {
-  background: var(--ok-bg);
-  border-color: var(--ok-line);
-}
-.callout-ok > svg:first-child {
-  color: var(--ok-fg);
-}
-.callout-warn {
-  background: var(--warn-bg);
-  border-color: var(--warn-line);
-}
-.callout-warn > svg:first-child {
-  color: var(--warn-fg);
-}
-.callout-bad {
-  background: var(--bad-bg);
-  border-color: var(--bad-line);
-}
-.callout-bad > svg:first-child {
-  color: var(--bad-fg);
 }
 
 /* Visually hidden, still announced: labels whose control already explains

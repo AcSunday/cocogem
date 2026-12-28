@@ -1,5 +1,6 @@
-import { test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
+import { closeSettings, openSettings } from "./helpers";
 import setup from "./setup";
 
 /**
@@ -23,7 +24,9 @@ test.beforeAll(async () => {
 test.afterAll(async () => await cleanup?.());
 
 async function authenticate(page: Page) {
-  const status = await (await page.request.get(baseURL + "/auth/status")).json();
+  const status = await (
+    await page.request.get(baseURL + "/auth/status")
+  ).json();
   const response = await page.request.post(
     baseURL + (status.initialized ? "/auth/login" : "/auth/setup"),
     { data: { password: "screenshot-password" } },
@@ -76,9 +79,8 @@ test("capture permission, board, acceptance and pending screenshots", async ({
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${baseURL}/w/${workspace.id}`);
   await page.getByLabel("输入问题").waitFor();
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "设置" });
-  await settings.getByRole("tab", { name: "权限", exact: true }).click();
+  const settings = await openSettings(page);
+  await expect(settings.getByRole("radiogroup", {name:"执行权限模式"})).toBeVisible();
   await page.waitForTimeout(300);
   await page.screenshot({
     path: `${SHOTS}/permission-settings-desktop.png`,
@@ -90,12 +92,12 @@ test("capture permission, board, acceptance and pending screenshots", async ({
     path: `${SHOTS}/permission-settings-mobile.png`,
     fullPage: true,
   });
-  await page.getByRole("button", { name: "关闭窗口" }).click();
+  await closeSettings(page, "总览");
 
   // --- Board in light / dark, plus the mobile list ---
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${baseURL}/w/${workspace.id}?view=tasks`);
-  await page.getByRole("button", { name: "看板", exact: true }).click();
+  await page.getByRole("tab", { name: "轨道", exact: true }).click();
   for (const theme of ["light", "dark"]) {
     await setAppearance(page, theme);
     await page.waitForTimeout(250);
@@ -105,7 +107,7 @@ test("capture permission, board, acceptance and pending screenshots", async ({
     });
   }
   await setAppearance(page, "light");
-  await page.getByRole("button", { name: "清单", exact: true }).click();
+  await page.getByRole("tab", { name: "列表", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(250);
   await page.screenshot({ path: `${SHOTS}/list-mobile.png`, fullPage: true });
@@ -115,7 +117,10 @@ test("capture permission, board, acceptance and pending screenshots", async ({
   const goal = "权限审批浏览器验收：读取项目外文件并交付审批结果。";
   const created = await page.request.post(
     `${baseURL}/api/v1/workspaces/${workspace.id}/tasks`,
-    { headers, data: { request_id: crypto.randomUUID(), title: "权限审批", goal } },
+    {
+      headers,
+      data: { request_id: crypto.randomUUID(), title: "权限审批", goal },
+    },
   );
   const task = (await created.json()).task;
   await page.request.post(`${baseURL}/api/v1/tasks/${task.id}/start`, {
@@ -133,10 +138,16 @@ test("capture permission, board, acceptance and pending screenshots", async ({
     timeout: 30000,
   });
   await page.waitForTimeout(400);
-  await page.screenshot({ path: `${SHOTS}/permission-pending.png`, fullPage: true });
+  await page.screenshot({
+    path: `${SHOTS}/permission-pending.png`,
+    fullPage: true,
+  });
   await card.getByRole("button", { name: "仅本次允许" }).click();
   await page.waitForTimeout(3000);
-  await page.screenshot({ path: `${SHOTS}/permission-approved.png`, fullPage: true });
+  await page.screenshot({
+    path: `${SHOTS}/permission-approved.png`,
+    fullPage: true,
+  });
 
   // --- Acceptance dialog ---
   // Use the Task that actually finished the permission journey: it is in the

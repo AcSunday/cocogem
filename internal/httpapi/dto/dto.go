@@ -21,6 +21,7 @@ type (
 	PRDeliveryPolicyOverride = domws.PRDeliveryPolicyOverride
 
 	Thread       = domconv.Thread
+	Notification = domconv.Notification
 	Delivery     = domconv.Delivery
 	Message      = domconv.Message
 	Source       = domconv.Source
@@ -440,4 +441,32 @@ type PermissionDecisionInput struct {
 	Decision   string `json:"decision"`
 	RequestID  string `json:"request_id"`
 	GrantScope string `json:"grant_scope,omitempty"`
+}
+
+// NotificationList returns recent global notifications and unread count.
+type NotificationList struct {
+	Items       []Notification `json:"items"`
+	UnreadCount int            `json:"unread_count"`
+}
+
+// NotificationInput creates a persisted global notification entry.
+type NotificationInput struct {
+	Kind        string `json:"kind"`
+	Title       string `json:"title"`
+	Detail      string `json:"detail,omitempty"`
+	Source      string `json:"source,omitempty"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	ThreadID    string `json:"thread_id,omitempty"`
+	TaskID      string `json:"task_id,omitempty"`
+	ActionLabel string `json:"action_label,omitempty"`
+}
+
+// ThreadUnreadInput updates a thread's read/unread state without changing revision.
+type ThreadUnreadInput struct {
+	Unread bool `json:"unread"`
+}
+
+// UnreadCountReply confirms the remaining unread notification count.
+type UnreadCountReply struct {
+	UnreadCount int `json:"unread_count"`
 }

@@ -1,5 +1,7 @@
+import { roleSummary } from "../../lib/roster";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  updateTaskBudget,
   answerTaskQuestion,
   applyCandidate,
   candidateDiff,
@@ -26,6 +28,7 @@ import {
   taskAcceptance,
   taskFailureText,
   taskFocusMeta,
+  taskPriorityLabel,
   taskTitle,
 } from "../../lib/tasks";
 import {
@@ -40,7 +43,7 @@ import controls from "../../styles/controls.module.css";
 import styles from "../../styles/project.module.css";
 import { CandidateBar } from "../conversation/CandidateBar";
 import { TaskPRPanel } from "./TaskPRPanel";
-import { Avatar } from "../../components/ui/Avatar";
+import { Avatar, executorBadge } from "../../components/ui/Avatar";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { Icon } from "../../components/ui/Icon";
 import { Modal } from "../../components/ui/Modal";
@@ -50,7 +53,7 @@ import {
 } from "./TaskAcceptanceDialog";
 import { TaskBudgetDialog } from "./TaskBudgetDialog";
 import { TaskCreateForm } from "./TaskCreateForm";
-import { normalizeBudgetPolicy } from "../settings/useGlobalSettings";
+import { BudgetSliders } from "../settings/BudgetSliders";
 import { selectRetryableStep } from "../../lib/retry";
 import {
   StatusBadge,
@@ -67,6 +70,7 @@ import {
 import {
   TaskAcceptanceSection,
   TaskDeliverablesSection,
+  TaskRevisionTimelineSection,
   TaskSubtasksSection,
 } from "./TaskDetailSections";
 import { TaskDetailSidebar } from "./TaskDetailSidebar";
@@ -87,6 +91,7 @@ export function TaskDetail({
   onOpenArtifact,
   onOpenTask,
   onBack,
+  onAccepted,
 }: {
   taskID: string;
   origin?: { rect: DOMRect; at: number };
@@ -100,6 +105,7 @@ export function TaskDetail({
   onOpenArtifact: (artifact: Artifact) => void;
   onOpenTask?: (taskID: string) => void;
   onBack?: () => void;
+  onAccepted?: (label: string) => void;
 }) {
   useLanguage();
   const [creatingChild, setCreatingChild] = useState(false);
@@ -289,23 +295,15 @@ export function TaskDetail({
   const focus = taskFocusMeta(view, openQuestions);
   const focusBadge = phaseStatus(focus.phase, focus.tone, focus.label);
   const focusNext = focus.next;
-  const budgetPolicy = normalizeBudgetPolicy(view.budget?.policy);
-  const capText = (n: number) =>
-    n === 0 ? t("不限制", "Unlimited") : String(n);
-  const budgetItems = [
-    t(
-      `续办 ${view.budget?.used_continuations ?? 0}/${capText(budgetPolicy.auto_continuations)}`,
-      `Continuations ${view.budget?.used_continuations ?? 0}/${capText(budgetPolicy.auto_continuations)}`,
-    ),
-    t(
-      `返工 ${capText(budgetPolicy.rework_rounds)}`,
-      `Rework ${capText(budgetPolicy.rework_rounds)}`,
-    ),
-    t(
-      `交接 ${capText(budgetPolicy.max_handoffs)}`,
-      `Handoffs ${capText(budgetPolicy.max_handoffs)}`,
-    ),
-  ];
+  const revisions = [
+    ...(view.revisions && view.revisions.length > 0
+      ? view.revisions
+      : [revision]),
+  ].sort((a, b) => b.revision - a.revision);
+  const ownerAgent = memberAgent(task.owner_member_id);
+  const ownerName = member(task.owner_member_id);
+  const ownerCliBadge = executorBadge(ownerAgent?.executor);
+  const prio = taskPriorityLabel(task.priority);
   const progress = taskAcceptance(view);
   const currentCompletion = [...completions]
     .reverse()
@@ -564,45 +562,84 @@ export function TaskDetail({
     primaryAction?.label !== openThreadLabel;
 
   return (
-    <div
-      className={cx(
-        "task-workspace",
-        "task-detail",
-        "task-brief",
-        (primaryAction || secondaryOpen) && "task-brief-has-actions",
-      )}
-    >
-      {onBack && (
-        <button
-          className={cx("ghost", "small", "task-brief-back")}
-          aria-label={t("返回任务清单", "Back to tasks")}
-          onClick={onBack}
-        >
-          <Icon name="chevronLeft" size={16} />
-          <span>{t("返回任务清单", "Back to tasks")}</span>
-        </button>
-      )}
+    <div className={cx("task-workspace", "task-detail", "task-brief")}>
+      <div className={cx("task-brief-topbar")}>
+        <div className={cx("task-brief-topbar-left")}>
+          {onBack && (
+            <button
+              type="button"
+              className={`${cx("task-brief-back")} cg-pill-btn`}
+              aria-label={t("返回任务列表", "Back to tasks")}
+              onClick={onBack}
+            >
+              <Icon name="arrowLeft" size={14} />
+              <span>{t("返回任务列表", "Back to tasks")}</span>
+            </button>
+          )}
+          <span className={cx("task-brief-crumb-meta")}>
+            {workspaceName ? `${workspaceName} / ` : ""}v
+            {task.current_revision || 1}
+          </span>
+        </div>
+        <StatusBadge label={focusBadge.label} tone={focusBadge.tone} />
+      </div>
 
-      <header className={cx("task-brief-head")}>
+      <header className={`${cx("task-brief-head")} ${styles.taskHero}`}>
         <div className={cx("task-brief-hero-text")}>
           <div className={cx("task-brief-eyebrow")}>
-            <StatusBadge label={focusBadge.label} tone={focusBadge.tone} />
-            {workspaceName && (
-              <>
-                <span>{workspaceName}</span>
-                <span aria-hidden="true">·</span>
-              </>
+            {prio && (
+              <span
+                className={cx("task-priority-pill", prio.urgent && "urgent")}
+              >
+                {prio.label}
+              </span>
             )}
-            <span>{formatRelativeTime(task.updated_at)}</span>
+            {workspaceName && (
+              <span className={cx("task-hero-ws")}>
+                <span className="cg-ws-dot" aria-hidden="true" />
+                {workspaceName}
+              </span>
+            )}
+            <span className={cx("task-hero-rev-time")}>
+              {t(
+                `修订 v${task.current_revision || 1}`,
+                `Rev v${task.current_revision || 1}`,
+              )}{" "}
+              · {t("更新于", "Updated")} {formatRelativeTime(task.updated_at)}
+            </span>
           </div>
           <h1 ref={enterTitle}>{taskTitle(view)}</h1>
-          <p className={cx("task-brief-sub")}>
+          <div className={cx("task-hero-owner")}>
+            <Avatar
+              name={ownerAgent?.display_name ?? ownerName}
+              avatar={ownerAgent?.avatar}
+              executor={ownerAgent?.executor}
+              showBadge={false}
+              size={30}
+            />
+            <span className={cx("task-hero-owner-name")}>{ownerName}</span>
+            {ownerAgent?.role_description && (
+              <span
+                className={cx("task-hero-owner-role")}
+                title={ownerAgent.role_description}
+              >
+                {roleSummary(ownerAgent)}
+              </span>
+            )}
+            {ownerCliBadge && (
+              <span
+                className={cx("task-hero-cli-badge")}
+                data-executor={ownerAgent?.executor?.toLowerCase()}
+              >
+                {ownerCliBadge.title}
+              </span>
+            )}
+          </div>
+          <p className={cx("sr-only")}>
             <span>
               {t("当前", "Current")} <strong>{focus.current}</strong>
             </span>
-            <span className={cx("task-brief-sep")} aria-hidden="true">
-              ·
-            </span>
+            <span aria-hidden="true">·</span>
             <span>
               {t("下一步", "Next")} <strong>{focusNext}</strong>
             </span>
@@ -610,26 +647,27 @@ export function TaskDetail({
         </div>
         {(primaryAction || secondaryOpen) && (
           <div className={cx("task-brief-actions")}>
-            {secondaryOpen && (
-              <button
-                type="button"
-                className={cx(
-                  "large",
-                  "task-brief-action",
-                  "task-brief-secondary",
-                )}
-                onClick={() => onOpenThread(task.thread_id)}
-              >
-                <Icon name="open" size={14} /> {openThreadLabel}
-              </button>
-            )}
             {primaryAction && (
               <button
-                className={cx("primary", "large", "task-brief-action")}
+                type="button"
+                className="cg-pill-btn primary"
                 disabled={!!busy}
                 onClick={primaryAction.run}
               >
-                {primaryAction.label}
+                {(focus.phase === "review" ||
+                  focus.phase === "needs_revalidation") &&
+                  acceptanceAvailable && <Icon name="check" size={14} />}
+                <span>{primaryAction.label}</span>
+              </button>
+            )}
+            {secondaryOpen && (
+              <button
+                type="button"
+                className="cg-pill-btn sapphire"
+                onClick={() => onOpenThread(task.thread_id)}
+              >
+                <span>{openThreadLabel}</span>
+                <Icon name="arrowRight" size={13} />
               </button>
             )}
           </div>
@@ -648,7 +686,7 @@ export function TaskDetail({
         </p>
       )}
 
-      <div className={cx("task-brief-grid")}>
+      <div className={styles.taskDetailGrid}>
         <div className={cx("task-brief-main")}>
           {focus.phase === "waiting_resource" && task.resource_wait && (
             <TaskResourceWait
@@ -665,9 +703,13 @@ export function TaskDetail({
                 const key = (retryKeys.current[sig] ??= crypto.randomUUID());
                 void mutate(
                   sig,
-                  () => retryRunStep(run_id, pending_step_ref, key, replacement),
+                  () =>
+                    retryRunStep(run_id, pending_step_ref, key, replacement),
                   replacement
-                    ? t("已改派并重新开始该步骤。", "Reassigned and restarted step.")
+                    ? t(
+                        "已改派并重新开始该步骤。",
+                        "Reassigned and restarted step.",
+                      )
                     : t("已重新开始原步骤。", "Retried original step."),
                 );
               }}
@@ -870,6 +912,11 @@ export function TaskDetail({
             onOpenThread={onOpenThread}
           />
 
+          <TaskRevisionTimelineSection
+            currentRevision={task.current_revision}
+            revisions={revisions}
+          />
+
           <section
             className={cx("task-brief-section")}
             aria-label={t("最近进展", "Recent progress")}
@@ -975,6 +1022,21 @@ export function TaskDetail({
         </div>
 
         <div className={cx("task-brief-rail")}>
+          {view.budget && (
+            <BudgetSliders
+              account={view.budget}
+              policy={view.budget.policy}
+              onEdit={() => setEditingBudget(true)}
+              onSave={async (policy) => {
+                if (!view.budget) return;
+                try {
+                  await updateTaskBudget(task.id, policy, view.budget.revision);
+                } finally {
+                  await load();
+                }
+              }}
+            />
+          )}
           <TaskDetailSidebar
             view={view}
             workspaceName={workspaceName}
@@ -983,11 +1045,9 @@ export function TaskDetail({
             latestRunBadge={latestRunBadge}
             openThreadLabel={openThreadLabel}
             progress={progress}
-            budgetItems={budgetItems}
             member={member}
             memberAgent={memberAgent}
             onOpenThread={onOpenThread}
-            onEditBudget={() => setEditingBudget(true)}
           />
           <TaskSubtasksSection
             taskStatus={task.status}
@@ -1113,6 +1173,9 @@ export function TaskDetail({
             const delivery = record?.auto_delivery;
             if (delivery?.applied_files || delivery?.worktree_clean) {
               setCodeCandidates([]);
+            }
+            if (!unresolved) {
+              onAccepted?.(taskTitle(view));
             }
             if (unresolved) {
               setNotice(t("验收已记录。", "Review recorded."));

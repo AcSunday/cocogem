@@ -55,6 +55,7 @@ type Service struct {
 	idleCooldown time.Duration
 	nowFn        func() time.Time
 
+	settingsMu  sync.Mutex // Serialize partial updates of learning-settings.json.
 	mu          sync.Mutex
 	onUpdated   func(ctx context.Context, runID, threadID string)
 	learningNow atomic.Bool

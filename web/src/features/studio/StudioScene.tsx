@@ -8,10 +8,7 @@ import {
   type CSSProperties,
   type MouseEvent,
 } from "react";
-import type {
-  StudioArtifact,
-  StudioSnapshot,
-} from "../../api/client";
+import type { StudioArtifact, StudioSnapshot } from "../../api/client";
 import { t } from "../../lib/i18n";
 import { scoped } from "../../styles/classes";
 import studioScene from "../../styles/studio-scene.module.css";
@@ -318,6 +315,11 @@ export function StudioScene({
         className={cx("studio-room-bg")}
       />
 
+      <div
+        aria-hidden="true"
+        className={cx("studio-daylight")}
+        data-testid="studio-daylight"
+      />
       <StudioBackdrop
         lamps={layout.lamps}
         boardActive={boardActive}

@@ -12,7 +12,7 @@ import (
 )
 
 const schemaBaseline = "clean-architecture-v2"
-const learningVersion = "4"
+const learningVersion = "5"
 
 //go:embed learning_v1.sql
 var learningV1 string
@@ -25,6 +25,9 @@ var learningV3 string
 
 //go:embed learning_v4.sql
 var learningV4 string
+
+//go:embed learning_v5.sql
+var learningV5 string
 
 const memorySaltInsert = `INSERT OR IGNORE INTO schema_meta(key,value) VALUES('memory_tombstone_salt', lower(hex(randomblob(32))))`
 
@@ -43,6 +46,7 @@ const (
 	v1Schema
 	v2Schema
 	v3Schema
+	v4Schema
 	currentSchema
 )
 
@@ -65,7 +69,8 @@ var supportedCatalogs = sync.OnceValues(func() (map[schemaState]string, error) {
 		{v1Schema, learningV1 + "\n" + downgradeGuard},
 		{v2Schema, learningV2},
 		{v3Schema, learningV3},
-		{currentSchema, learningV4},
+		{v4Schema, learningV4},
+		{currentSchema, learningV5},
 	} {
 		if _, err := db.ExecContext(ctx, version.ddl); err != nil {
 			return nil, err
@@ -108,6 +113,8 @@ func inspectSchema(ctx context.Context, tx *sql.Tx) (schemaState, error) {
 		state = v2Schema
 	case version == "3":
 		state = v3Schema
+	case version == "4":
+		state = v4Schema
 	case version != learningVersion:
 		return 0, errors.New("unsupported learning version")
 	}
@@ -216,8 +223,13 @@ func initializeSchema(db *sql.DB) error {
 			return fmt.Errorf("install learning schema v3: %w", err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, learningV4); err != nil {
-		return fmt.Errorf("install learning schema v4: %w", err)
+	if state == emptySchema || state == baselineSchema || state == v1Schema || state == v2Schema || state == v3Schema {
+		if _, err := tx.ExecContext(ctx, learningV4); err != nil {
+			return fmt.Errorf("install learning schema v4: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, learningV5); err != nil {
+		return fmt.Errorf("install learning schema v5: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO schema_meta(key,value) VALUES('learning_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", learningVersion); err != nil {
 		return err

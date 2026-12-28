@@ -315,7 +315,8 @@ func (t *Tx) threads(workspaceID string, includeDeleted bool) ([]conversation.Th
 		(SELECT COUNT(*) FROM tool_permission_requests p WHERE p.thread_id=th.id AND p.status='pending'),
 		COALESCE((SELECT COUNT(*) FROM questions q WHERE q.task_id=th.task_id AND th.task_id<>'' AND q.status='open'),0),
 		COALESCE((SELECT t.status FROM tasks t WHERE t.id=th.task_id LIMIT 1),''),
-		COALESCE((SELECT t.waiting_reason FROM tasks t WHERE t.id=th.task_id LIMIT 1),'')
+		COALESCE((SELECT t.waiting_reason FROM tasks t WHERE t.id=th.task_id LIMIT 1),''),
+		COALESCE((SELECT rs.unread FROM thread_read_state rs WHERE rs.thread_id=th.id),0)
 		FROM threads th ` + where + ` ORDER BY th.updated_at DESC,th.id DESC`
 	rows, err := t.tx.QueryContext(t.ctx, query, workspaceID)
 	if err != nil {
@@ -326,9 +327,9 @@ func (t *Tx) threads(workspaceID string, includeDeleted bool) ([]conversation.Th
 	for rows.Next() {
 		var body string
 		var lastStatus, lastID, activeStatus, activeID string
-		var pendingPermissions, openQuestions int
+		var pendingPermissions, openQuestions, unread int
 		var taskStatus, taskWaitingReason string
-		if err := rows.Scan(&body, &lastStatus, &lastID, &activeStatus, &activeID, &pendingPermissions, &openQuestions, &taskStatus, &taskWaitingReason); err != nil {
+		if err := rows.Scan(&body, &lastStatus, &lastID, &activeStatus, &activeID, &pendingPermissions, &openQuestions, &taskStatus, &taskWaitingReason, &unread); err != nil {
 			return nil, err
 		}
 		var value conversation.Thread
@@ -339,6 +340,7 @@ func (t *Tx) threads(workspaceID string, includeDeleted bool) ([]conversation.Th
 		value.ActiveRunID, value.ActiveRunStatus = activeID, activeStatus
 		value.PendingPermissions, value.OpenQuestions = pendingPermissions, openQuestions
 		value.TaskStatus, value.TaskWaitingReason = taskStatus, taskWaitingReason
+		value.Unread = unread != 0
 		values = append(values, value)
 	}
 	return values, rows.Err()
@@ -358,7 +360,23 @@ func (t *Tx) Thread(id string) (conversation.Thread, error) {
 
 // ThreadAny reads a conversation regardless of trash state.
 func (t *Tx) ThreadAny(id string) (conversation.Thread, error) {
-	return get[conversation.Thread](t, "SELECT body FROM threads WHERE id=?", id)
+	var body string
+	var unread int
+	err := t.tx.QueryRowContext(t.ctx, `SELECT th.body, COALESCE(rs.unread, 0)
+		FROM threads th LEFT JOIN thread_read_state rs ON rs.thread_id = th.id
+		WHERE th.id = ?`, id).Scan(&body, &unread)
+	if errors.Is(err, sql.ErrNoRows) {
+		return conversation.Thread{}, ErrNotFound
+	}
+	if err != nil {
+		return conversation.Thread{}, err
+	}
+	var value conversation.Thread
+	if err := json.Unmarshal([]byte(body), &value); err != nil {
+		return conversation.Thread{}, err
+	}
+	value.Unread = unread != 0
+	return value, nil
 }
 
 // DeletedThreads lists the trash in purge order.
@@ -381,6 +399,7 @@ func (t *Tx) SaveThread(v conversation.Thread) error {
 	}
 	v.LastRunID, v.LastRunStatus, v.ActiveRunID, v.ActiveRunStatus = "", "", "", ""
 	v.PendingPermissions, v.OpenQuestions, v.TaskStatus, v.TaskWaitingReason = 0, 0, "", ""
+	v.Unread = false
 	if v.ContinuityScopeID == "" {
 		var existing string
 		if err := t.tx.QueryRowContext(t.ctx, "SELECT continuity_scope_id FROM threads WHERE id=?", v.ID).Scan(&existing); err == nil && existing != "" {

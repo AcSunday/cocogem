@@ -19,6 +19,41 @@ import {
   type BlindBatchUnsealedEvent,
 } from "./merge";
 
+// Consecutive snapshots replace the same text. Retain the latest one for
+// pre-tool narration, without retaining an entire growing body per token.
+// Never cross a tool, attempt, message, or member boundary. The event history
+// API, cursors and message reducer still receive every frame.
+export function appendActivity(
+  events: Event[],
+  incoming: Event,
+  limit: number,
+): Event[] {
+  const last = events.at(-1);
+  if (
+    last?.type === "message_delta" &&
+    incoming.type === "message_delta" &&
+    last.run_id === incoming.run_id &&
+    last.step_id === incoming.step_id &&
+    last.seq < incoming.seq
+  ) {
+    type Snapshot = { mode?: string; message?: Partial<Message> };
+    const a = last.data as Snapshot | null;
+    const b = incoming.data as Snapshot | null;
+    if (
+      a?.mode === "snapshot" &&
+      b?.mode === "snapshot" &&
+      a.message?.id &&
+      a.message.id === b.message?.id &&
+      a.message.attempt_id === b.message.attempt_id &&
+      b.message.content &&
+      b.message.content.length >= (a.message.content?.length ?? 0)
+    ) {
+      return [...events.slice(0, -1), incoming];
+    }
+  }
+  return mergeEvents(events, incoming, limit);
+}
+
 /** One replay window projected into the objects the conversation renders. */
 export type RunWindow = {
   events: Event[];
@@ -48,7 +83,7 @@ export function collectRunWindow(
   let run: Run | undefined;
   for (const event of items) {
     newest = Math.max(newest, event.seq);
-    events = mergeEvents(events, event, limit);
+    events = appendActivity(events, event, limit);
     const unsealed = eventBlindBatchUnsealed(event);
     if (unsealed) unsealedBatches.push(unsealed);
     if (event.run_id !== runID) continue;

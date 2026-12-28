@@ -20,14 +20,23 @@ const paths = {
   ),
   studio: (
     <>
-      <path d="M5 10.5V5.5l3.5 2.5a7.2 7.2 0 0 1 7 0L19 5.5v5a6.5 6.5 0 0 1-14 0Z" />
-      <circle cx="9.5" cy="11.5" r="0.9" fill="currentColor" stroke="none" />
-      <circle cx="14.5" cy="11.5" r="0.9" fill="currentColor" stroke="none" />
-      <path d="M11 14h2" />
+      <path d="M3 12.5C3 11 3.5 9.6 4 8.8L3.7 4a.85.85 0 0 1 1.3-.8L9.4 6a14 14 0 0 1 5.2 0L19 3.2a.85.85 0 0 1 1.3.8L20 8.8c.5.8 1 2.2 1 3.7 0 5-3.8 8-9 8s-9-3-9-8Z" />
+      <g fill="currentColor" stroke="none">
+        <circle cx="8.3" cy="11.8" r="1.25" />
+        <circle cx="15.7" cy="11.8" r="1.25" />
+      </g>
+      <path
+        d="M9.5 15a1.35 1.35 0 0 0 2.5-.4 1.35 1.35 0 0 0 2.5.4M1 13.3l4 .7m14 0 4-.7M1.6 17l3.7-1m13.4 0 3.7 1"
+        strokeWidth="1.55"
+      />
     </>
   ),
   shield: (
-    <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z" />
+    <>
+      <path d="M12 3 4.5 6.5v5.5c0 4.6 3.2 8.2 7.5 9.5 4.3-1.3 7.5-4.9 7.5-9.5V6.5L12 3Z" />
+      <path d="M12 8v4" />
+      <circle cx="12" cy="15.5" r="0.6" fill="currentColor" />
+    </>
   ),
   gear: (
     <>
@@ -48,7 +57,9 @@ const paths = {
   up: <path d="M12 19V5M5 12l7-7 7 7" />,
   down: <path d="M12 5v14M5 12l7 7 7-7" />,
   stop: <rect x="6" y="6" width="12" height="12" rx="2" />,
-  stop_filled: <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />,
+  stop_filled: (
+    <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+  ),
   trash: <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />,
   edit: <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />,
   settings: (
@@ -140,7 +151,9 @@ const paths = {
   ),
   open: <path d="m7 17 10-10M7 7h10v10" />,
   expand: <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />,
-  play: <polygon points="7 5 19 12 7 19 7 5" fill="currentColor" stroke="none" />,
+  play: (
+    <polygon points="7 5 19 12 7 19 7 5" fill="currentColor" stroke="none" />
+  ),
   eye: (
     <>
       <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
@@ -228,6 +241,7 @@ const paths = {
       <path d="M14 3v5h5M9 13h6M9 17h4" />
     </>
   ),
+  arrowLeft: <path d="M19 12H5m6-6-6 6 6 6" />,
   arrowRight: <path d="M5 12h14M13 6l6 6-6 6" />,
   chevronLeft: <path d="m15 6-6 6 6 6" />,
   chevronRight: <path d="m9 6 6 6-6 6" />,
@@ -246,9 +260,125 @@ const paths = {
       <circle cx="4.5" cy="18" r="1" fill="currentColor" />
     </>
   ),
+  bell: (
+    <>
+      <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+    </>
+  ),
+  heart: (
+    <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8Z" />
+  ),
+  heartFilled: (
+    <path
+      d="M12 21s-7.2-4.6-9.4-9C.9 8.6 3.1 4.8 6.8 4.8c2 0 3.7 1.1 5.2 2.9 1.5-1.8 3.2-2.9 5.2-2.9 3.7 0 5.9 3.8 4.2 7.2-2.2 4.4-9.4 9-9.4 9Z"
+      fill="currentColor"
+      stroke="none"
+    />
+  ),
+  brain: (
+    <>
+      <path d="M9 4a3 3 0 0 0-3 3v.5A2.5 2.5 0 0 0 4 10a2.5 2.5 0 0 0 1 2v2a3 3 0 0 0 3 3h1a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3Z" />
+      <path d="M15 4a3 3 0 0 1 3 3v.5a2.5 2.5 0 0 1 2 2.5 2.5 2.5 0 0 1-1 2v2a3 3 0 0 1-3 3h-1a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z" />
+    </>
+  ),
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M5 5l1.5 1.5M17.5 17.5 19 19M2 12h2M20 12h2M5 19l1.5-1.5M17.5 6.5 19 5" />
+    </>
+  ),
+  moon: <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />,
+  chat: <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12Z" />,
+  sparkles: (
+    <>
+      <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6Z" />
+      <path d="M19 16l.7 2 .3.3 2 .7-2 .7-.3.3-.7 2-.7-2-.3-.3-2-.7 2-.7.3-.3Z" />
+    </>
+  ),
+  chevronDown: <path d="m6 9 6 6 6-6" />,
+  sidebar: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M9 4v16" />
+    </>
+  ),
+  folderPlus: (
+    <>
+      <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2h7A2.5 2.5 0 0 1 21 9.5v8A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5Z" />
+      <path d="M12 10.5v6M9 13.5h6" />
+    </>
+  ),
+  checkAll: (
+    <>
+      <path d="m3 12.5 4 4L15 8.5" />
+      <path d="m10 12.5 4 4L22 8.5" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof paths;
+
+export function GemIcon({
+  size = 18,
+  color = "emerald",
+}: {
+  size?: number;
+  color?: "diamond" | "emerald" | "ruby" | "topaz";
+}) {
+  const palette = {
+    diamond: ["#79b8ff", "#cfe5ff", "#366bd6"],
+    emerald: ["#38c9b0", "#a7f3e4", "#0f766e"],
+    ruby: ["#f06d7d", "#fecdd3", "#9f1239"],
+    topaz: ["#f0b64e", "#fef08a", "#b45309"],
+  }[color];
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <polygon points="7,3 17,3 22,9 12,21 2,9" fill={palette[0]} />
+      <polygon points="7,3 12,9 2,9" fill={palette[1]} />
+      <polygon points="17,3 22,9 12,9" fill={palette[1]} opacity="0.7" />
+      <polygon points="12,9 22,9 12,21" fill={palette[2]} opacity="0.78" />
+    </svg>
+  );
+}
+
+export function RunSpinner({
+  size = 13,
+  tone = "jade",
+  slow = false,
+  className = "",
+}: {
+  size?: number;
+  tone?: "jade" | "amber";
+  slow?: boolean;
+  className?: string;
+}) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      className={`cg-run-spinner cg-run-spinner-${tone} ${slow ? "cg-run-spinner-slow" : ""} ${className}`.trim()}
+    >
+      <circle
+        cx="8"
+        cy="8"
+        r="5.75"
+        stroke="currentColor"
+        strokeOpacity="0.22"
+        strokeWidth="1.8"
+      />
+      <path
+        d="M8 2.25A5.75 5.75 0 0 1 13.75 8"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 export function Icon({
   name,

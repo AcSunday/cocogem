@@ -29,13 +29,11 @@ it("defaults to unlimited daily budget, exposes explicit cap switch inline, and 
         },
       });
     }
-    if (
-      url.endsWith("/api/v1/learning/settings") &&
-      init?.method === "PATCH"
-    ) {
+    if (url.endsWith("/api/v1/learning/settings") && init?.method === "PATCH") {
       const body = JSON.parse(String(init.body));
       patches.push(body);
       return Response.json({
+        auto_learning_disabled: body.auto_learning_disabled,
         learner_agent_id: body.learner_agent_id ?? "",
         daily_token_limit: body.daily_token_limit ?? 0,
         embedding: {
@@ -84,6 +82,10 @@ it("defaults to unlimited daily budget, exposes explicit cap switch inline, and 
   expect(screen.queryByLabelText("每日上限（Tokens）")).not.toBeInTheDocument();
   expect(screen.getByLabelText("负责学习的成员")).toBeVisible();
 
+  const automatic = screen.getByRole("switch", { name: "自动学习" });
+  expect(automatic).toBeChecked();
+  await user.click(automatic);
+
   // Switching to explicit cap reveals the inline number input and saves it.
   await user.click(screen.getByRole("radio", { name: /限制每日上限/ }));
   const input = screen.getByLabelText("每日上限（Tokens）");
@@ -92,14 +94,22 @@ it("defaults to unlimited daily budget, exposes explicit cap switch inline, and 
   await user.type(input, "3500000");
   await user.click(screen.getByRole("button", { name: "保存" }));
   await waitFor(() =>
-    expect(patches[0]).toMatchObject({ daily_token_limit: 3_500_000 }),
+    expect(patches[0]).toMatchObject({
+      daily_token_limit: 3_500_000,
+      auto_learning_disabled: true,
+    }),
   );
 
+  expect(automatic).not.toBeChecked();
+  await user.click(automatic);
   // Switching back to Unlimited clears daily_token_limit to 0.
   await user.click(screen.getByRole("radio", { name: /不限制（默认）/ }));
   await user.click(screen.getByRole("button", { name: "保存" }));
   await waitFor(() =>
-    expect(patches[1]).toMatchObject({ daily_token_limit: 0 }),
+    expect(patches[1]).toMatchObject({
+      daily_token_limit: 0,
+      auto_learning_disabled: false,
+    }),
   );
 
   const summary = screen.getByText(/高级（外部语义检索与索引维护）/);

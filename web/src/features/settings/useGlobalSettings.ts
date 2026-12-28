@@ -20,6 +20,8 @@ import { t } from "../../lib/i18n";
  * broadcast can never resurrect an older permission value.
  */
 export const SETTINGS_CHANNEL = "cocogem-settings";
+// Leave room for the request and render inside the two-second cross-window bound.
+const VISIBLE_REFRESH_MS = 1000;
 
 export type PatchSettingsOptions = {
   retry?: boolean;
@@ -96,7 +98,8 @@ function sameFieldChanged(
 ): boolean {
   if (input.execution_mode && base) {
     const decided = fresh.execution_mode ?? "workspace_autonomous";
-    if (decided !== (base.execution_mode ?? "workspace_autonomous")) return true;
+    if (decided !== (base.execution_mode ?? "workspace_autonomous"))
+      return true;
   }
   if (
     input.collaboration_budget &&
@@ -110,11 +113,14 @@ function sameFieldChanged(
     input.runtime_policy &&
     base?.runtime_policy &&
     fresh.runtime_policy &&
-    JSON.stringify(fresh.runtime_policy) !==
-      JSON.stringify(base.runtime_policy)
+    JSON.stringify(fresh.runtime_policy) !== JSON.stringify(base.runtime_policy)
   )
     return true;
-  if (input.retention_days !== undefined && base && fresh.retention_days !== base.retention_days)
+  if (
+    input.retention_days !== undefined &&
+    base &&
+    fresh.retention_days !== base.retention_days
+  )
     return true;
   if (
     input.default_coordinator_id !== undefined &&
@@ -198,7 +204,9 @@ export function useGlobalSettings(
     return value;
   }, []);
 
-  const refreshRef = useRef<() => Promise<Settings | undefined>>(async () => undefined);
+  const refreshRef = useRef<() => Promise<Settings | undefined>>(
+    async () => undefined,
+  );
   const refresh = useCallback(async () => {
     const mine = ++generation.current;
     try {
@@ -355,9 +363,16 @@ export function useGlobalSettings(
     const onVisibility = () => {
       if (document.visibilityState === "visible") maybe(undefined);
     };
+    let polling = false;
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") maybe(undefined);
-    }, 2000);
+      if (document.visibilityState !== "visible" || polling) return;
+      polling = true;
+      void refresh()
+        .catch(() => {})
+        .finally(() => {
+          polling = false;
+        });
+    }, VISIBLE_REFRESH_MS);
     window.addEventListener("storage", onStorage);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibility);
@@ -438,9 +453,7 @@ export function normalizePRDeliveryPolicy(
   policy?: Partial<PRDeliveryPolicy> | null,
 ): PRDeliveryPolicy {
   const onAccept =
-    policy?.on_accept_action === "merge_pr"
-      ? "merge_pr"
-      : "mark_complete_only";
+    policy?.on_accept_action === "merge_pr" ? "merge_pr" : "mark_complete_only";
   const strategy =
     policy?.merge_strategy === "merge" || policy?.merge_strategy === "rebase"
       ? policy.merge_strategy
@@ -470,6 +483,16 @@ export const defaultBudgetPolicy = {
 } as const;
 
 export type BudgetFieldKey = keyof typeof defaultBudgetPolicy;
+
+export const budgetSliderDefaultMax: Record<BudgetFieldKey, number> = {
+  rework_rounds: 20,
+  max_handoffs: 200,
+  auto_continuations: 300,
+  parallel_branches: 24,
+  writer_branches: 12,
+  fix_rounds: 30,
+  no_progress_failures: 16,
+};
 
 export type BudgetFieldConfig = {
   group: "single_run" | "long_task";
@@ -544,7 +567,10 @@ export function normalizeBudgetPolicy(
       return defaultBudgetPolicy[key];
     }
     if (raw === 0) {
-      if (version >= BUDGET_POLICY_VERSION && budgetFieldConfigs[key].allowUnlimited) {
+      if (
+        version >= BUDGET_POLICY_VERSION &&
+        budgetFieldConfigs[key].allowUnlimited
+      ) {
         return 0;
       }
       return defaultBudgetPolicy[key];
@@ -605,7 +631,9 @@ export type RuntimePolicyFormValue = {
 };
 
 export function normalizeRuntimePolicy(
-  policy?: Partial<Omit<RuntimePolicyFormValue, "stall_action"> & { stall_action?: string }>,
+  policy?: Partial<
+    Omit<RuntimePolicyFormValue, "stall_action"> & { stall_action?: string }
+  >,
 ): RuntimePolicyFormValue {
   const num = (value: number | undefined, fallback: number) =>
     typeof value === "number" && !Number.isNaN(value) ? value : fallback;

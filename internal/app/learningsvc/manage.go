@@ -47,9 +47,10 @@ type UpdateEntryPatch struct {
 
 // SettingsPatch updates device-wide learning settings.
 type SettingsPatch struct {
-	LearnerAgentID  *string               `json:"learner_agent_id,omitempty"`
-	DailyTokenLimit *int                  `json:"daily_token_limit,omitempty"`
-	Embedding       *EmbeddingConfigPatch `json:"embedding,omitempty"`
+	AutoLearningDisabled *bool                 `json:"auto_learning_disabled,omitempty"`
+	LearnerAgentID       *string               `json:"learner_agent_id,omitempty"`
+	DailyTokenLimit      *int                  `json:"daily_token_limit,omitempty"`
+	Embedding            *EmbeddingConfigPatch `json:"embedding,omitempty"`
 }
 
 // EmbeddingConfigPatch allows omitting APIKey to preserve the stored secret.
@@ -83,6 +84,9 @@ func (s *Service) Status(ctx context.Context) (domlearn.LearningStatus, error) {
 	case budgetPaused:
 		state = "paused_budget"
 		label = "今日额度已满，明日继续学习"
+	case settings.AutoLearningDisabled && !s.learningNow.Load():
+		state = "manual_only"
+		label = "自动学习已关闭"
 	case s.learningNow.Load() || pending > 0:
 		state = "learning"
 		label = "学习中"
@@ -130,11 +134,17 @@ func (s *Service) Overview(ctx context.Context, workspaceID, query string) (Over
 			domlearn.StatusPullOnly,
 			domlearn.StatusObserving,
 			domlearn.StatusRetired,
+			domlearn.StatusDormant,
 		},
 	})
 	if err != nil {
 		return Overview{}, err
 	}
+	// Keep manually disabled entries manageable, without resurfacing anything
+	// deleted in the editor or dismissed from a chat receipt.
+	all = slices.DeleteFunc(all, func(e domlearn.Entry) bool {
+		return e.Status == domlearn.StatusDormant && e.DormantReason != domlearn.DormantDisabled
+	})
 	titles := make(map[string]string, len(all))
 	for _, e := range all {
 		titles[e.ID] = e.Title
@@ -180,6 +190,14 @@ func (s *Service) Overview(ctx context.Context, workspaceID, query string) (Over
 			filtered := make([]domlearn.Entry, 0, len(hits))
 			for _, h := range hits {
 				filtered = append(filtered, h.Entry)
+			}
+			// Dormant entries never enter the retrieval index. Match their text
+			// only in this management view, so a search can also re-enable them.
+			needle := strings.ToLower(q)
+			for _, e := range ov.Facts {
+				if e.Status == domlearn.StatusDormant && strings.Contains(strings.ToLower(e.Title+" "+e.Body), needle) {
+					filtered = append(filtered, e)
+				}
 			}
 			ov.Facts = filtered
 		}
@@ -381,9 +399,14 @@ func (s *Service) Settings() (domlearn.LearningSettings, error) {
 
 // UpdateSettings validates and persists learning settings to learning-settings.json.
 func (s *Service) UpdateSettings(ctx context.Context, patch SettingsPatch) (domlearn.LearningSettings, error) {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
 	cur, err := s.fs.LoadSettings()
 	if err != nil {
 		return cur, err
+	}
+	if patch.AutoLearningDisabled != nil {
+		cur.AutoLearningDisabled = *patch.AutoLearningDisabled
 	}
 	if patch.LearnerAgentID != nil {
 		cur.LearnerAgentID = strings.TrimSpace(*patch.LearnerAgentID)
@@ -415,7 +438,8 @@ func (s *Service) UpdateSettings(ctx context.Context, patch SettingsPatch) (doml
 	if err := s.fs.SaveSettings(cur); err != nil {
 		return cur, err
 	}
-	if cur.Embedding.Enabled && strings.TrimSpace(cur.Embedding.Endpoint) != "" {
+	resuming := patch.AutoLearningDisabled != nil && !cur.AutoLearningDisabled
+	if resuming || (cur.Embedding.Enabled && strings.TrimSpace(cur.Embedding.Endpoint) != "") {
 		s.Notify()
 	}
 	return cur, nil

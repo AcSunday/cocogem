@@ -375,3 +375,107 @@ func TestSixBoundariesMigrationIsolationDecayQuotaBudgetAndRebuild(t *testing.T)
 		t.Fatalf("rebuild lost migrated unknown-stats entry: %+v err=%v", got, err)
 	}
 }
+
+func TestDisabledMemoryRemainsManageableWithoutReenteringContext(t *testing.T) {
+	svc, db, _ := newTestService(t, stubModel{}, nil)
+	seedWorkspaceAndAgent(t, db, "ws-1", "ag-1", "claude")
+	ctx := t.Context()
+	for _, kind := range []domlearn.EntryType{domlearn.TypeFact, domlearn.TypeHabit} {
+		t.Run(string(kind), func(t *testing.T) {
+			e, err := svc.CreateEntry(ctx, CreateEntryInput{
+				Type: kind, Scope: domlearn.ScopeProject, WorkspaceID: "ws-1", Title: "使用 pnpm",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.RevokeEntry(ctx, e.ID, domlearn.DormantDisabled); err != nil {
+				t.Fatal(err)
+			}
+			list := func(workspace, query string) []domlearn.Entry {
+				t.Helper()
+				ov, err := svc.Overview(ctx, workspace, query)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return append(ov.Habits, ov.Facts...)
+			}
+			for _, q := range []string{"", "PNPM"} {
+				if items := list("ws-1", q); len(items) != 1 || items[0].ID != e.ID || items[0].Status != domlearn.StatusDormant {
+					t.Fatalf("disabled entry missing from management: %+v", items)
+				}
+			}
+			if len(list("other", "")) != 0 {
+				t.Fatal("project entry visible in another workspace")
+			}
+			turn, err := svc.PrepareTurn(ctx, "ws-1", "r", "s", "pnpm")
+			if err != nil || strings.Contains(turn.HabitsText+turn.FactsText, "pnpm") {
+				t.Fatalf("disabled entry in context: %+v err=%v", turn, err)
+			}
+			wire, err := svc.SearchMemory(ctx, "ws-1", "r", "s", "pnpm")
+			if err != nil || strings.Contains(wire, e.ID) {
+				t.Fatalf("disabled entry in retrieval: %s err=%v", wire, err)
+			}
+			if _, err := svc.RestoreEntry(ctx, e.ID); err != nil {
+				t.Fatal(err)
+			}
+			if items := list("ws-1", ""); len(items) != 1 || items[0].Status != domlearn.StatusActive || items[0].DormantReason != "" {
+				t.Fatalf("not restored: %+v", items)
+			}
+			if _, err := svc.RevokeEntry(ctx, e.ID, domlearn.DormantNotNeeded); err != nil {
+				t.Fatal(err)
+			}
+			if len(list("ws-1", "")) != 0 {
+				t.Fatal("deleted entry still visible")
+			}
+		})
+	}
+}
+
+func TestAutomaticLearningOptOutOnlyPausesInferredJobs(t *testing.T) {
+	ctx := t.Context()
+	calls := 0
+	model := stubModel{fn: func(contract.Request) (contract.Response, error) {
+		calls++
+		return contract.Response{Blocks: []contract.Block{{Type: "text", Text: "{\"items\":[]}"}}}, nil
+	}}
+	svc, db, _ := newTestService(t, model, nil)
+	seedWorkspaceAndAgent(t, db, "ws-1", "ag-1", "claude")
+	capture := func(message string) {
+		t.Helper()
+		if err := svc.CaptureImplicitCorrection(ctx, "ws-1", "th-1", message, "", "请给出结论", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	capture("before")
+	off := true
+	if _, err := svc.UpdateSettings(ctx, SettingsPatch{AutoLearningDisabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	cap := 100000
+	if settings, err := svc.UpdateSettings(ctx, SettingsPatch{DailyTokenLimit: &cap}); err != nil || !settings.AutoLearningDisabled {
+		t.Fatalf("unrelated patch lost opt-out: %v", err)
+	}
+	capture("during")
+	if status, err := svc.Status(ctx); err != nil || status.State != "manual_only" || status.PendingJobs != 1 {
+		t.Fatalf("unexpected paused status: %+v err=%v", status, err)
+	}
+	if processed, err := svc.ProcessNext(ctx); err != nil || processed || calls != 0 {
+		t.Fatalf("inferred job ran while off: %d %v", calls, err)
+	}
+	if queued, _, err := svc.CaptureChatMessage(ctx, "ws-1", "th-1", "m-3", "r-3", "以后交付 CSV 都检查 UTF-8 BOM"); err != nil || !queued {
+		t.Fatalf("explicit request not queued: %v", err)
+	}
+	if processed, err := svc.ProcessNext(ctx); err != nil || !processed || calls != 1 {
+		t.Fatalf("explicit request blocked: %d %v", calls, err)
+	}
+	off = false
+	if _, err := svc.UpdateSettings(ctx, SettingsPatch{AutoLearningDisabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if processed, err := svc.ProcessNext(ctx); err != nil || !processed || calls != 2 {
+		t.Fatalf("paused job did not resume: %d %v", calls, err)
+	}
+	if status, err := svc.Status(ctx); err != nil || status.State != "idle" || status.PendingJobs != 0 || status.DailyTokenLimit != cap {
+		t.Fatalf("unexpected restored status: %+v err=%v", status, err)
+	}
+}

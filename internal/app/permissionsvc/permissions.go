@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
@@ -133,6 +134,24 @@ func (s *Service) requestToolPermissionInTx(tx *store.Tx, in CreatePermissionReq
 		Status: domperm.PermissionPending, RequestID: in.RequestID, Revision: 1, CreatedAt: now,
 	}
 	if err := tx.SavePermissionRequest(request); err != nil {
+		return domperm.ToolPermissionRequest{}, err
+	}
+	detail := request.OperationSummary
+	if detail == "" {
+		detail = request.ToolName + " · " + request.NormalizedResourceScope
+	}
+	if err := tx.SaveNotification(domconv.Notification{
+		ID:          domid.NewID(),
+		Kind:        "warn",
+		Title:       "权限申请待审批",
+		Detail:      detail,
+		Source:      "权限",
+		WorkspaceID: request.WorkspaceID,
+		ThreadID:    request.ThreadID,
+		ActionLabel: "去审批",
+		Read:        false,
+		CreatedAt:   now,
+	}); err != nil {
 		return domperm.ToolPermissionRequest{}, err
 	}
 	return request, nil

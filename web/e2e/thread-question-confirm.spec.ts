@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import setup from "./setup";
+import { waitForEntry } from "./helpers";
 
 let baseURL = "";
 let cleanup: (() => Promise<void>) | undefined;
@@ -15,7 +16,9 @@ test("displays task confirmation questions inside the conversation and resumes o
   page,
 }) => {
   test.setTimeout(120000);
-  const status = await (await page.request.get(`${baseURL}/auth/status`)).json();
+  const status = await (
+    await page.request.get(`${baseURL}/auth/status`)
+  ).json();
   const auth = await (
     await page.request.post(
       `${baseURL}${status.initialized ? "/auth/login" : "/auth/setup"}`,
@@ -47,17 +50,25 @@ test("displays task confirmation questions inside the conversation and resumes o
   // Inside the conversation view, the yielded ask_question prompt appears live above the composer.
   const questionPanel = page.getByTestId("conversation-questions");
   await expect(questionPanel).toBeVisible({ timeout: 30000 });
-  await expect(questionPanel).toContainText("是否将修复任务交给本轮名册中的「狸花猫」");
+  await expect(questionPanel).toContainText(
+    "是否将修复任务交给本轮名册中的「狸花猫」",
+  );
   await expect(
-    questionPanel.getByRole("button", { name: /确认继续：交由狸花猫修复.*建议/ }),
+    questionPanel.getByRole("button", {
+      name: /确认继续：交由狸花猫修复.*建议/,
+    }),
   ).toHaveAttribute("aria-pressed", "true");
 
   // Layout parity: matches Composer width on both desktop and mobile and stays compact vertically.
   await page.setViewportSize({ width: 1280, height: 720 });
+  await waitForEntry(questionPanel);
   const desktopBox = await page.evaluate(() => {
     const composer = document.querySelector("form[data-composer]");
-    const question = document.querySelector("[data-testid='conversation-questions']");
-    if (!composer || !question) throw new Error("missing composer or question box");
+    const question = document.querySelector(
+      "[data-testid='conversation-questions']",
+    );
+    if (!composer || !question)
+      throw new Error("missing composer or question box");
     return {
       composerW: composer.getBoundingClientRect().width,
       questionW: question.getBoundingClientRect().width,
@@ -68,10 +79,14 @@ test("displays task confirmation questions inside the conversation and resumes o
   expect(desktopBox.questionH).toBeLessThan(260);
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await waitForEntry(questionPanel);
   const mobileBox = await page.evaluate(() => {
     const composer = document.querySelector("form[data-composer]");
-    const question = document.querySelector("[data-testid='conversation-questions']");
-    if (!composer || !question) throw new Error("missing composer or question box");
+    const question = document.querySelector(
+      "[data-testid='conversation-questions']",
+    );
+    if (!composer || !question)
+      throw new Error("missing composer or question box");
     return {
       composerW: composer.getBoundingClientRect().width,
       questionW: question.getBoundingClientRect().width,
@@ -83,7 +98,10 @@ test("displays task confirmation questions inside the conversation and resumes o
   await questionPanel.getByRole("button", { name: "稍后处理" }).click();
   const collapsed = page.getByTestId("conversation-questions-collapsed");
   await expect(collapsed).toBeVisible();
-  const collapsedW = await collapsed.evaluate((el) => el.getBoundingClientRect().width);
+  await waitForEntry(collapsed);
+  const collapsedW = await collapsed.evaluate(
+    (el) => el.getBoundingClientRect().width,
+  );
   expect(collapsedW).toBeCloseTo(mobileBox.composerW, 1);
   await collapsed.getByRole("button", { name: "重新打开" }).click();
   await expect(questionPanel).toBeVisible();

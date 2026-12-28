@@ -25,6 +25,12 @@ import {
   useMentionMenu,
 } from "../../lib/mention";
 import { revealOption, useAnchoredOverlay } from "../../lib/overlay";
+import {
+  CLI_LABELS,
+  orderedCrew,
+  catAccent,
+  roleSummary,
+} from "../../lib/roster";
 import { Avatar } from "../../components/ui/Avatar";
 import { Icon } from "../../components/ui/Icon";
 
@@ -39,7 +45,13 @@ export type ComposerAttachment = {
   parse_error?: string;
 };
 
+function fitText(textarea: HTMLTextAreaElement) {
+  textarea.style.height = "auto";
+  textarea.style.height = String(textarea.scrollHeight) + "px";
+}
+
 export function Composer({
+  homeName,
   agents,
   allAgents,
   draft,
@@ -73,6 +85,7 @@ export function Composer({
   onSend,
   onStop,
 }: {
+  homeName?: string;
   agents: Agent[];
   allAgents: Agent[];
   draft: string;
@@ -111,12 +124,6 @@ export function Composer({
   useLanguage();
   const input = useRef<HTMLTextAreaElement>(null);
   const [editing, setEditing] = useState(false);
-  useLayoutEffect(() => {
-    const textarea = input.current;
-    if (!textarea) return;
-    textarea.style.height = "auto";
-    textarea.style.height = `${textarea.scrollHeight}px`;
-  }, [draft]);
   const composing = useRef(false);
   const canSend = !busy && !disabled && !!draft.trim();
   const [caret, setCaret] = useState(0);
@@ -126,16 +133,19 @@ export function Composer({
   const mention = mentionAt(draft, caret);
   const matches =
     mention && mention.start !== dismissed
-      ? mentionMatches(agents, mention.query)
+      ? mentionMatches(orderedCrew(agents), mention.query)
       : [];
   const options = matches;
   const menu = useMentionMenu(mention?.query, options.length);
   const { index } = menu;
+  const composerRef = useRef<HTMLFormElement>(null);
   const mentionList = useRef<HTMLUListElement>(null);
-  useAnchoredOverlay(options.length > 0, input, mentionList, {
-    minWidth: 220,
+  useAnchoredOverlay(options.length > 0, composerRef, mentionList, {
+    maxWidth: 320,
+    gap: 10,
+    minWidth: 280,
     preferAbove: true,
-    limitHeight: 240,
+    limitHeight: 280,
   });
   useLayoutEffect(() => {
     const list = mentionList.current;
@@ -246,17 +256,6 @@ export function Composer({
       setModeSaving(false);
     }
   };
-  const [compact, setCompact] = useState(
-    () => window.matchMedia?.("(max-width: 900px)")?.matches ?? false,
-  );
-  useEffect(() => {
-    const media = window.matchMedia?.("(max-width: 900px)");
-    if (!media) return;
-    const update = () => setCompact(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
   const hintButton = useRef<HTMLButtonElement>(null);
   const hintTooltip = useRef<HTMLDivElement>(null);
   const hintPointerFocus = useRef(false);
@@ -348,16 +347,39 @@ export function Composer({
           "补充说明会在当前步骤完成后应用…",
           "Your note will apply after the current step finishes…",
         )
-      : compact
-        ? t("一起构建什么？", "What shall we build together?")
+      : homeName
+        ? t(
+            "向「" + homeName + "」发起一个新目标，输入 @ 可直接点名某只猫猫…",
+            "Start a new goal in " + homeName + ", or type @ to mention a cat…",
+          )
         : t(
-            "一起构建什么？（Enter 发送 · Shift + Enter 换行）",
-            "What shall we build together? (Enter to send · Shift + Enter for new line)",
+            "追问进展、补充约束，或输入 @ 点名猫猫接力…",
+            "Ask for progress, add constraints, or type @ to hand off…",
           );
+  useLayoutEffect(() => {
+    if (input.current) fitText(input.current);
+  }, [draft, placeholder]);
+
+  useLayoutEffect(() => {
+    const textarea = input.current;
+    if (!textarea || typeof ResizeObserver === "undefined") return;
+    let width = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      // A height adjustment must not schedule another adjustment.
+      if (entry.contentRect.width === width) return;
+      width = entry.contentRect.width;
+      fitText(textarea);
+    });
+    observer.observe(textarea);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <form
+      ref={composerRef}
       className={cx("composer")}
       data-composer=""
+      data-plan-only={planOnly || undefined}
       data-idle={
         (!editing && !draft && !active && !busy && !privateMode && !planOnly) ||
         undefined
@@ -483,19 +505,56 @@ export function Composer({
             id="composer-options"
             aria-label={t("选择成员", "Select member")}
           >
-            {matches.map((agent, i) => (
-              <li
-                key={agent.id}
-                id={`composer-option-${agent.id}`}
-                role="option"
-                aria-selected={i === index}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => pickOption(i)}
-              >
-                <Avatar name={agent.display_name} avatar={agent.avatar} small />
-                <span>{memberLabel(agent)}</span>
-              </li>
-            ))}
+            {matches.map((agent, i) => {
+              const cliKey = agent.executor?.trim().toLowerCase() ?? "";
+              const cliName = CLI_LABELS[cliKey] ?? agent.executor ?? "";
+              return (
+                <li
+                  key={agent.id}
+                  id={`composer-option-${agent.id}`}
+                  role="option"
+                  aria-selected={i === index}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => pickOption(i)}
+                >
+                  <span className={cx("mention-avatar")}>
+                    <Avatar
+                      name={agent.display_name || memberLabel(agent)}
+                      avatar={agent.avatar}
+                      executor={agent.executor}
+                      showBadge={false}
+                      size={28}
+                    />
+                  </span>
+                  <span className={cx("mention-meta")}>
+                    <span className={cx("mention-identity")}>
+                      <strong>
+                        {agent.display_name || memberLabel(agent)}
+                      </strong>
+                      <span className={cx("mention-handle")}>
+                        @{agent.handle}
+                      </span>
+                    </span>
+                    {agent.role_description ? (
+                      <span
+                        className={cx("mention-role")}
+                        title={agent.role_description}
+                      >
+                        {roleSummary(agent)}
+                      </span>
+                    ) : null}
+                  </span>
+                  {cliName ? (
+                    <span
+                      className={cx("mention-cli")}
+                      style={{ color: catAccent(agent, i) }}
+                    >
+                      {cliName}
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>,
           document.body,
         )}
@@ -597,7 +656,7 @@ export function Composer({
           placeholder={placeholder}
           value={draft}
           disabled={disabled}
-          rows={2}
+          rows={1}
           aria-controls={options.length ? "composer-options" : undefined}
           aria-autocomplete="list"
           aria-activedescendant={
@@ -660,8 +719,8 @@ export function Composer({
       <div className={cx("composer-bottom")}>
         <div className={cx("composer-meta-chips")}>
           {executionMode && onExecutionModeChange && (
-            <span className={cx("mode-chip")}>
-              <Icon name="shield" size={14} />
+            <span className={cx("mode-chip")} data-mode={executionMode}>
+              <Icon name="shield" size={12} />
               <Select
                 aria-label={t("权限模式", "Permission mode")}
                 className={cx("mode-select")}
@@ -697,6 +756,7 @@ export function Composer({
               }
               onClick={() => onPlanOnlyChange(!planOnly)}
             >
+              <Icon name="lock" size={11} />
               {t("仅规划", "Plan only")}
             </button>
           )}
@@ -784,6 +844,12 @@ export function Composer({
               />
             </label>
           )}
+          <span className={cx("keyboard-hint")}>
+            {t(
+              "Enter 发送 · Shift+Enter 换行",
+              "Enter to send · Shift+Enter for a new line",
+            )}
+          </span>
           {active && !draft.trim() ? (
             <button
               type="button"
@@ -824,7 +890,7 @@ export function Composer({
               }
               disabled={!canSend}
             >
-              <Icon name="send" size={16} />
+              <Icon name="send" size={15} />
             </button>
           )}
         </div>

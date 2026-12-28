@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Settings, System, TaskPRState } from "../../api/client";
-import { SettingsDialog } from "../settings/SettingsDialog";
+import { SettingsPage } from "../settings/SettingsPage";
 import { WorkspaceForm } from "../workspace/WorkspaceForm";
 import { TaskBoardPage } from "./TaskBoardPage";
 import { TaskPRPanel } from "./TaskPRPanel";
@@ -57,10 +57,9 @@ it("patches pr_delivery_policy via field-merge in Settings -> Collaboration", as
     revision: baseSettings.revision + 1,
   }));
   render(
-    <SettingsDialog
+    <SettingsPage
       system={baseSystem}
       setSystem={() => {}}
-      close={() => {}}
       lock={async () => {}}
       settings={baseSettings}
       saveSettings={saveSettings}
@@ -69,7 +68,7 @@ it("patches pr_delivery_policy via field-merge in Settings -> Collaboration", as
   );
   const user = userEvent.setup();
   const autoPushSwitch = screen.getByRole("switch", {
-    name: "QA 通过后自动推送并创建 PR",
+    name: "测试通过后自动推送并创建 PR",
   });
   expect(autoPushSwitch).not.toBeChecked();
   await user.click(autoPushSwitch);

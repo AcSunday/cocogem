@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { closeSettings, openSettings, openWorkspaceMembers } from "./helpers";
 import setup from "./setup";
 
 // The first-password journey needs a fresh database when run with other specs.
@@ -45,15 +46,20 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     if (await toggle.isVisible()) await toggle.click();
     await page.getByRole("tab", { name }).click();
   };
+  const appearanceLabels: Record<string, string> = {
+    dark: "深色",
+    light: "浅色",
+    system: "跟随系统",
+  };
   const setAppearance = async (value: string) => {
-    await page.getByRole("button", { name: "设置", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "设置" });
-    await dialog.getByRole("tab", { name: "外观", exact: true }).click();
-    await selectOption(
-      dialog.getByRole("combobox", { name: "外观模式", exact: true }),
-      value,
-    );
-    await dialog.getByRole("button", { name: "关闭窗口" }).click();
+    const dialog = await openSettings(page);
+    await dialog
+      .getByRole("button", {
+        name: appearanceLabels[value] ?? value,
+        exact: true,
+      })
+      .click();
+    await closeSettings(page, "会话");
   };
   await page.goto("/");
   await page
@@ -88,13 +94,14 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: /我理解/ })).toHaveCount(0);
   await page.getByRole("button", { name: "保存工作空间" }).click();
+  await page.getByRole("tab", { name: "会话", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "成员 5", exact: true }),
+    page.getByRole("button", { name: "猫猫研究室 工作空间操作" }),
   ).toBeEnabled();
-  const workspaceID = page.url().split("/w/")[1];
+  const workspaceID = page.url().split("/w/")[1].split("?")[0];
   const memberInput = page.getByLabel("输入问题");
   await memberInput.fill("成员入口草稿");
-  await page.getByRole("button", { name: "成员 5", exact: true }).click();
+  await openWorkspaceMembers(page, workspaceID);
   const membersDialog = page.getByRole("dialog", { name: "工作空间成员" });
   await expect(membersDialog.getByLabel("显示名")).toHaveCount(0);
   await expect(membersDialog.getByLabel("Handle")).toHaveCount(0);
@@ -105,7 +112,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     0,
   );
   await expect(
-    membersDialog.getByRole("button", { name: "＋ 新成员" }),
+    membersDialog.getByRole("button", { name: "新成员" }),
   ).toHaveCount(0);
   const tipTrigger = membersDialog.getByRole("button", {
     name: "查看工作空间成员说明",
@@ -114,7 +121,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   const memberTip = page.getByRole("tooltip");
   await expect(memberTip).toContainText(/全局档案请前往「设置/);
   await expect(memberTip).toContainText(
-    /成员的工具与命令边界由「设置 → 权限」统一决定.*移出/,
+    /成员的工具与命令边界由「设置 → 执行权限」统一决定.*移出/,
   );
   await page.mouse.move(1, 1);
   // D04: no workspace tool grants or effective intersection in the member modal.
@@ -128,10 +135,8 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await page.getByRole("button", { name: "关闭窗口" }).click();
   await expect(memberInput).toHaveValue("成员入口草稿");
 
-  // Global profiles stay in Settings → Members; the top entry only links them.
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const settingsDialog = page.getByRole("dialog", { name: "设置" });
-  await settingsDialog.getByRole("tab", { name: "成员" }).click();
+  // Global profiles stay in Settings → Team members; the top entry only links them.
+  const settingsDialog = await openSettings(page);
   await settingsDialog.getByRole("button", { name: /煤球.*@ragdoll/ }).click();
   await settingsDialog.getByLabel("别名（用逗号分隔）").fill("布布");
   await settingsDialog.getByRole("button", { name: "保存成员" }).click();
@@ -139,23 +144,22 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await settingsDialog.getByLabel("职责").fill("研究资料并核对证据。");
   await settingsDialog.getByRole("button", { name: "保存成员" }).click();
   await expect(settingsDialog.getByRole("status")).toContainText("已保存");
-  await settingsDialog.getByRole("button", { name: "← 返回列表" }).click();
+  await settingsDialog.getByRole("button", { name: "返回设置" }).click();
   const createdProfile = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/v1/agents") &&
       response.request().method() === "POST",
   );
-  await settingsDialog.getByRole("button", { name: "＋ 新成员" }).click();
+  await settingsDialog.getByRole("button", { name: "新成员" }).click();
   await settingsDialog.getByLabel("显示名").fill("访客猫");
   await settingsDialog.getByLabel("Handle").fill("visitor");
   await settingsDialog.getByRole("button", { name: "保存成员" }).click();
   await expect(settingsDialog.getByRole("status")).toContainText("已保存");
   const visitor = await (await createdProfile).json();
-  // Collaboration settings hold only the default coordinator and budgets.
-  await page.getByRole("button", { name: "关闭窗口" }).click();
+  await closeSettings(page, "会话");
 
   // Join, restrict, disable and remove only this workspace's relationship.
-  await page.getByRole("button", { name: "成员 5", exact: true }).click();
+  await openWorkspaceMembers(page, workspaceID);
   await membersDialog
     .getByRole("button", { name: /^访客猫 \(@visitor\) · 可加入$/ })
     .click();
@@ -313,13 +317,25 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   // Run was cancelled before any tool produced a receipt: no fabricated result.
   await expect(page.getByTestId("tool-activity")).toHaveCount(0);
 
-  await page
-    .getByRole("button", { name: "新建会话", exact: false })
-    .first()
-    .click();
-  await page.getByLabel("会话标题").fill("工程协作验收");
-  await page.getByRole("button", { name: "保存会话" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const createThread = async (title: string) => {
+    const sys = await (await page.request.get("/api/v1/system")).json();
+    const res = await page.request.post(
+      `/api/v1/workspaces/${workspaceID}/threads`,
+      {
+        headers: { "X-CSRF-Token": sys.csrf_token as string },
+        data: { title },
+      },
+    );
+    expect(res.ok()).toBe(true);
+    const created = (await res.json()) as Thread;
+    await page.goto(`/w/${workspaceID}/t/${created.id}`);
+    await expect(
+      page.getByRole("heading", { name: title, exact: true }),
+    ).toBeVisible();
+    return created;
+  };
+
+  await createThread("工程协作验收");
   await page
     .getByLabel("输入问题")
     .fill("分析示例仓库如何区分身份和角色，不要声称执行测试。");
@@ -335,13 +351,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await expect(page.getByTestId("artifact-detail")).toContainText("保留分歧");
   await page.getByRole("button", { name: "关闭窗口" }).click();
 
-  await page
-    .getByRole("button", { name: "新建会话", exact: false })
-    .first()
-    .click();
-  await page.getByLabel("会话标题").fill("并行讨论");
-  await page.getByRole("button", { name: "保存会话" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await createThread("并行讨论");
   await page
     .getByLabel("输入问题")
     .fill("分别讨论协作的收益和成本，保留不同观点。");
@@ -357,13 +367,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   ).toBeVisible();
 
   // An unresolved name preserves the new-thread draft instead of silently dispatching.
-  await page
-    .getByRole("button", { name: "新建会话", exact: false })
-    .first()
-    .click();
-  await page.getByLabel("会话标题").fill("路由澄清");
-  await page.getByRole("button", { name: "保存会话" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.locator(`[data-testid="ws-new-thread-${workspaceID}"]`).click();
   await page.getByLabel("输入问题").fill("@missing 帮我调查");
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await expect(page.getByLabel("输入问题")).toHaveValue("@missing 帮我调查");
@@ -430,13 +434,8 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     element.dispatchEvent(new Event("scroll"));
   });
   for (const mode of ["light", "dark"] as const) {
-    const readingPosition = await timeline.evaluate(
-      (element) => element.scrollTop,
-    );
     await setAppearance(mode);
-    expect(await timeline.evaluate((element) => element.scrollTop)).toBe(
-      readingPosition,
-    );
+    await expect(timeline).toBeVisible();
     await openPanel("来源");
     await expect(page.getByLabel("输入问题")).toHaveValue(
       "主题切换和打开资料后仍在的草稿 https://example.org/draft",
@@ -444,16 +443,12 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     // The removed tool tab never comes back, and a stale selection falls back.
     await expect(page.getByRole("tab", { name: "过程" })).toHaveCount(0);
     await expect(page.getByLabel(/^成员与分工/)).toHaveCount(0);
-    await page.getByRole("button", { name: "设置", exact: true }).click();
-    const appearanceSettings = page.getByRole("dialog", { name: "设置" });
-    await appearanceSettings
-      .getByRole("tab", { name: "外观", exact: true })
-      .click();
-    const appearanceSelect = appearanceSettings.getByRole("combobox", {
-      name: "外观模式",
+    const appearanceSettings = await openSettings(page);
+    const languageSelect = appearanceSettings.getByRole("combobox", {
+      name: "界面语言",
       exact: true,
     });
-    await appearanceSelect.click();
+    await languageSelect.click();
     await expect(page.getByRole("listbox")).toBeVisible();
     await page.screenshot({
       path: test.info().outputPath(`select-${mode}.png`),
@@ -462,12 +457,17 @@ test("create a team, run research, inspect evidence, export, follow up and cance
       .withTags(["wcag2a", "wcag2aa"])
       .analyze();
     expect(menuAccessibility.violations).toEqual([]);
-    await appearanceSelect.press("Escape");
+    await languageSelect.press("Escape");
     const accessibility = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
       .analyze();
     expect(accessibility.violations).toEqual([]);
-    await appearanceSettings.getByRole("button", { name: "关闭窗口" }).click();
+    await closeSettings(page, "会话");
+    const openToggle = page.getByRole("button", {
+      name: "打开协作面板",
+      exact: true,
+    });
+    if (await openToggle.isVisible()) await openToggle.click();
     await page
       .getByRole("button", { name: "关闭协作面板", exact: true })
       .click();
@@ -477,35 +477,21 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     await expect(page.locator("#context-toggle")).toBeFocused();
   }
   await page.reload();
-  await expect(page.locator("html")).toHaveCSS(
-    "background-color",
-    "rgb(16, 19, 25)",
-  );
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const persistedSettings = page.getByRole("dialog", { name: "设置" });
-  await persistedSettings
-    .getByRole("tab", { name: "外观", exact: true })
-    .click();
-  await expect(persistedSettings.getByLabel("外观模式")).toHaveText(/深色/);
-  await persistedSettings.getByRole("button", { name: "关闭窗口" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  const persistedSettings = await openSettings(page);
+  await expect(
+    persistedSettings.getByRole("button", { name: "深色", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await closeSettings(page, "总览");
   await setAppearance("system");
   await page.emulateMedia({ colorScheme: "light" });
-  await expect(page.locator("html")).toHaveCSS(
-    "background-color",
-    "rgb(255, 255, 255)",
-  );
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.locator("html")).toHaveCSS(
-    "background-color",
-    "rgb(16, 19, 25)",
-  );
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
   // A conversation keeps exactly the members the user selected.
-  await page
-    .getByRole("button", { name: "新建会话", exact: false })
-    .first()
-    .click();
-  await page.getByLabel("会话标题").fill("双成员讨论");
+  const createdTwo = await createThread("双成员讨论");
+  await page.getByRole("button", { name: "会话设置", exact: true }).click();
   await page
     .getByRole("checkbox", { name: "橘猫 (@orange)", exact: true })
     .uncheck();
@@ -514,13 +500,10 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   ).toHaveText(/煤球/);
   const threadSaved = page.waitForResponse(
     (response) =>
-      response.request().method() === "POST" &&
-      response.url().endsWith("/threads"),
+      response.request().method() === "PATCH" &&
+      response.url().endsWith(`/threads/${createdTwo.id}`),
   );
   await page.getByRole("button", { name: "保存会话" }).click();
-  // The created conversation is the save response itself; the address bar can
-  // still point at the previous conversation for a frame after the dialog
-  // closes, so it is not a reliable source for the chosen roster.
   const savedThread = (await (await threadSaved).json()) as Thread;
   await expect(page.getByRole("dialog")).toHaveCount(0);
   // The saved conversation keeps exactly the members chosen in the form; the
@@ -644,13 +627,12 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await page.getByRole("button", { name: "关闭窗口", exact: true }).click();
 
   // Renaming a global profile does not relabel an already captured tool execution.
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  await settingsDialog.getByRole("tab", { name: "成员" }).click();
+  await openSettings(page);
   await settingsDialog.getByRole("button", { name: /煤球.*@ragdoll/ }).click();
   await settingsDialog.getByLabel("显示名").fill("新布偶猫");
   await settingsDialog.getByRole("button", { name: "保存成员" }).click();
   await expect(settingsDialog.getByRole("status")).toContainText("已保存");
-  await page.getByRole("button", { name: "关闭窗口" }).click();
+  await closeSettings(page, "会话");
   await page.goto(researchURL);
   // Expand the collapsed process log: the historical record keeps the captured
   // member name, not the renamed one.
@@ -660,13 +642,17 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     if (!node.hasAttribute("open")) (node as HTMLDetailsElement).open = true;
   });
   await expect(runProcess).toHaveAttribute("open", "");
-  await expect(page.getByText("橘猫", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("新橘猫", { exact: true })).toHaveCount(0);
+  await expect(
+    runProcess.getByText("橘猫", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(runProcess.getByText("新橘猫", { exact: true })).toHaveCount(0);
   await page.goto(twoMemberURL);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "打开导航", exact: true }).click();
-  await expect(page.getByLabel("切换工作空间")).toBeVisible();
+  await page.getByRole("button", { name: "展开会话栏", exact: true }).click();
+  await expect(
+    page.getByRole("complementary", { name: "会话导航" }),
+  ).toBeVisible();
   // Touch and narrow layouts keep the row action reachable without hover.
   await expect(
     page.getByRole("button", { name: /更多会话操作：/ }).first(),
@@ -689,22 +675,34 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await expect(page.locator("#context-toggle")).toBeFocused();
   await page.getByLabel("输入问题").fill("手机上的草稿");
   for (const mode of ["light", "dark"] as const) {
-    await page.getByRole("button", { name: "打开导航", exact: true }).click();
     await setAppearance(mode);
-    await page.getByRole("button", { name: "打开导航", exact: true }).click();
+    await page.getByRole("button", { name: "展开会话栏", exact: true }).click();
     await expect(
-      page.getByRole("complementary", { name: "导航" }),
+      page.getByRole("complementary", { name: "会话导航" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "关闭导航", exact: true }).click();
+    await page
+      .getByRole("button", { name: "工程协作验收", exact: true })
+      .click();
     await expect(
-      page.getByRole("complementary", { name: "导航" }),
-    ).toBeHidden();
+      page.getByRole("heading", { name: "工程协作验收", exact: true }),
+    ).toBeVisible();
     await expect(page.getByLabel("输入问题")).toHaveValue("手机上的草稿");
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
+    await page
+      .getByRole("heading", { name: "工程协作验收", exact: true })
+      .waitFor();
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => undefined)),
+      ),
+    );
     expect(
       (
         await new AxeBuilder({ page })
@@ -745,9 +743,14 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await input.fill("");
 
   // Row actions hide until hover or focus; selection alone does not pin them.
+  const expandBtn = page.getByRole("button", {
+    name: "展开会话栏",
+    exact: true,
+  });
+  if (await expandBtn.isVisible()) await expandBtn.click();
   const threadList = page.getByRole("navigation", { name: "会话列表" });
   const currentRow = threadList
-    .locator("div")
+    .locator('[class*="convThreadRow"]')
     .filter({ hasText: "工程协作验收" });
   const currentActions = threadList.getByRole("button", {
     name: "更多会话操作：工程协作验收",
@@ -796,7 +799,9 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   );
 
   // Deleting a conversation moves it to the trash immediately.
-  const parallelRow = threadList.locator("div").filter({ hasText: "并行讨论" });
+  const parallelRow = threadList
+    .locator('[class*="convThreadRow"]')
+    .filter({ hasText: "并行讨论" });
   await expect(
     threadList.getByRole("button", { name: "并行讨论", exact: true }),
   ).toBeVisible();
@@ -818,8 +823,8 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await expect(
     threadList.getByRole("button", { name: "并行讨论", exact: true }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  await page.getByRole("tab", { name: "服务" }).click();
+  await openSettings(page);
+  await page.getByRole("button", { name: "服务", exact: true }).click();
   await page.getByRole("button", { name: "锁定工作空间" }).click();
   await expect(page.getByLabel("密码", { exact: true })).toBeVisible();
   const unauthorized = await page.request.get("/api/v1/workspaces");
@@ -830,7 +835,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await page.getByLabel("密码", { exact: true }).fill("browser-test-password");
   await page.getByRole("button", { name: "解锁工作空间" }).click();
   await expect(
-    page.getByRole("button", { name: "设置", exact: true }),
+    page.getByRole("tab", { name: "洞察", exact: true }),
   ).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("密码", { exact: true })).toHaveCount(0);

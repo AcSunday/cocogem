@@ -233,11 +233,11 @@
         <div class="feature-panel" id="panel-memory" role="tabpanel">
           <div class="feature-copy">
             <h3 data-i18n="feat.memory.title">个性化全局习惯与长期记忆</h3>
-            <p data-i18n="feat.memory.desc">后台安静沉淀你的协作习惯与客观事实，采用 Markdown 原生真相源与可重建独立索引库分离的架构，删库重启可无损还原。</p>
+            <p data-i18n="feat.memory.desc">记忆保存在本地 Markdown 文件中，检索索引可重建。在「洞察 → 设置 → 学习」关闭自动学习后，你仍可明确要求记住新内容。</p>
             <ul class="check-list">
               <li data-i18n="feat.memory.li1">习惯与事实落在本地 Markdown YAML frontmatter（写入前自动密钥脱敏），独立 learning.sqlite 纯 Go 零 CGO 提供 FTS5 trigram 混合检索</li>
               <li data-i18n="feat.memory.li2">个人习惯作为技能外挂层按需注入，绝不改写官方 SKILL.md；支持可选外部 /v1/embeddings 向量增强并 fail-open 降级</li>
-              <li data-i18n="feat.memory.li3">「越用越好」页集中展示来源对话回链、诚实计数与一键撤销（dormant_key 精确屏蔽防复学）</li>
+              <li data-i18n="feat.memory.li3">在「洞察 → 越用越好」查看来源对话和使用次数，随时停用或重新启用一条记忆</li>
             </ul>
           </div>
           <div class="feature-visual">
@@ -272,7 +272,7 @@
             <p data-i18n="feat.skills.desc">按需加载 10 款内置工程与协作技能，同时兼容只读项目技能与用户技能；长任务支持检查点恢复、额度等待替换与事件冷归档。</p>
             <ul class="check-list">
               <li data-i18n="feat.skills.li1">内置技能含任务编排、交接、写方案、TDD、调试、独立复核、交付前自检等，运行启动时冻结版本</li>
-              <li data-i18n="feat.skills.li2">全局配置 7 项根任务协作预算默认值（评审返工、交接次数、自动续办、并行/写分支等），支持在任务运行中实时调整</li>
+              <li data-i18n="feat.skills.li2">在「洞察 → 设置 → 协作」调整返工、交接、并行分支等 7 项默认预算。运行中的任务可在任务详情里单独调额</li>
               <li data-i18n="feat.skills.li3">遇到 CLI 额度等待或进程重启时保留已完成步骤，支持自动恢复与 30 天运行事件冷归档瘦身</li>
             </ul>
           </div>
@@ -292,7 +292,7 @@
         <div class="section-head">
           <span class="section-eyebrow" data-i18n="studio.eyebrow">像素猫猫研发室</span>
           <h2 data-i18n="studio.title">看得见的猫猫团队与工位协作</h2>
-          <p data-i18n="studio.subtitle">最左侧边栏随时切换至工作空间级「猫猫研发室」，与 10 款全局互斥的像素猫猫形象实时联动。</p>
+          <p data-i18n="studio.subtitle">10 款像素猫猫形象与成员实时联动。窗外随主题切换昼夜，打开成员状态卡时，工位保持原位。</p>
         </div>
 
         <div class="studio-banner">
@@ -437,7 +437,7 @@
         </div>
 
         <p class="section-footnote" data-i18n="clis.footnote">
-          提示：「已安装」不等于「连接已验证」。启动后可在「设置 → 服务」中查看协议诊断与验证真实连接。
+          在「洞察 → 设置 → 服务」查看本机 CLI。点击名称可查看版本和协议诊断，也可在「验证连接」中测试指定模型。
         </p>
       </div>
     </section>
@@ -459,7 +459,7 @@
           <div class="arch-arrow" aria-hidden="true">↓</div>
           <div class="arch-layer">
             <div class="arch-layer-title" data-i18n="arch.l2.title">Web 工作空间 · 成员路由 · 猫猫研发室</div>
-            <div class="arch-layer-desc" data-i18n="arch.l2.desc">对话流、持久任务 todo、版本化产物与「越用越好」记忆视图</div>
+            <div class="arch-layer-desc" data-i18n="arch.l2.desc">对话流、持久任务列表与轨道、版本化产物与「越用越好」记忆视图</div>
           </div>
           <div class="arch-arrow" aria-hidden="true">↓</div>
           <div class="arch-layer accent">
@@ -561,14 +561,14 @@ make security        # Secret checks &amp; vulnerability scans</code></pre>
               <span class="step-num">1</span>
               <div>
                 <h3 data-i18n="qs.s1.title">设置本地访问密码</h3>
-                <p data-i18n="qs.s1.desc">首次打开页面时设置 12–128 字符密码，仅用于解锁本地 Web 工作空间。</p>
+                <p data-i18n="qs.s1.desc">首次打开时选择界面语言，设置并确认 12–128 个字符的密码，用于解锁本地工作空间。</p>
               </div>
             </article>
             <article class="step-card">
               <span class="step-num">2</span>
               <div>
                 <h3 data-i18n="qs.s2.title">直接描述你的目标</h3>
-                <p data-i18n="qs.s2.desc">无需向导。首条消息会自动创建「未命名项目」、会话和复用已配置 CLI 的默认成员档案。</p>
+                <p data-i18n="qs.s2.desc">直接输入或点选场景填入草稿。确认发送第一条消息后，自动创建「未命名项目」与会话，并复用已配置的 CLI。</p>
               </div>
             </article>
             <article class="step-card">

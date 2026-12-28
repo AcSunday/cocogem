@@ -19,7 +19,7 @@ const cx = scoped(base, controls, conversation, panels, members, settings);
 
 /**
  * The top member entry manages this workspace's relationships only. Global
- * profile fields and new profiles belong to Settings → Members.
+ * profile fields and new profiles belong to Settings → Team members.
  */
 export function WorkspaceMembersForm({
   agents,
@@ -57,8 +57,8 @@ export function WorkspaceMembersForm({
         <InfoTip
           label={t("查看工作空间成员说明", "Project membership details")}
           content={t(
-            "成员的工具与命令边界由「设置 → 权限」统一决定；编辑全局档案请前往「设置 → 成员」；移出仅撤销本空间访问，保留全局档案和历史记录。",
-            "Tool and command boundaries follow Settings → Permissions. Edit global profiles under Settings → Members. Removing only unlinks this project while preserving the global profile and history.",
+            "成员的工具与命令边界由「设置 → 执行权限」统一决定。编辑全局档案请前往「设置 → 团队成员」。移出仅撤销本空间访问，保留全局档案和历史记录。",
+            "Tool and command boundaries follow Settings → Execution permissions. Edit global profiles under Settings → Team members. Removing only unlinks this project while preserving the global profile and history.",
           )}
         />
       </p>
@@ -82,7 +82,12 @@ export function WorkspaceMembersForm({
               <strong title={profile.display_name}>{profile.display_name}</strong>
               <small title={`@${profile.handle}`}>@{profile.handle}</small>
             </span>
-            <span className={cx("member-picker-status")}>
+            <span
+              className={cx(
+                "member-picker-status",
+                member ? "member-picker-status-joined" : "",
+              )}
+            >
               {member ? t("已加入", "Joined") : t("可加入", "Available")}
             </span>
           </button>
@@ -188,7 +193,7 @@ function MemberGrant({
         {membership && (
           <button
             type="button"
-            className={cx("danger action-left")}
+            className={`${cx("action-left")} cg-pill-btn danger`}
             disabled={busy}
             onClick={() =>
               submit(async () => {
@@ -203,7 +208,7 @@ function MemberGrant({
             {t("移出本工作空间", "Remove from project")}
           </button>
         )}
-        <button className={cx("primary")} disabled={busy}>
+        <button type="submit" className="cg-pill-btn primary" disabled={busy}>
           {busy
             ? t("保存中…", "Saving…")
             : membership

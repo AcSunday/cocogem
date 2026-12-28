@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { closeSettings, openSettings } from "./helpers";
 
 test.use({ baseURL: process.env.COCOGEM_TEST_BASE });
 
@@ -113,22 +114,25 @@ test("shows workspace cats in Cat Studio and enforces unique built-in cat select
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.goto(`/w/${ws.id}?view=studio`);
   await expect(page.getByTestId("studio-page")).toBeVisible();
+  const room = page.getByTestId("studio-scene-scroll");
+  await expect(page.getByTestId("studio-status")).toHaveCount(0);
+  await expect(page.getByTestId("studio-daylight")).toBeHidden();
+  const original = await room.boundingBox();
+  const showStatus = page.getByRole("button", { name: "展开研发室浮窗" });
+  await showStatus.click();
   await expect(page.getByText("研发室成员")).toBeVisible();
+  expect(await room.boundingBox()).toEqual(original);
   for (const name of ["煤球", "缅因猫", "橘猫", "奶牛猫", "三花猫"]) {
-    await expect(
-      page.getByRole("button", { name, exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
   }
-  await expect(
-    page.getByRole("button", { name: /煤球.*待机/ }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /煤球.*待机/ })).toBeVisible();
   const ragdoll = page
     .getByRole("region", { name: "研发室场景" })
     .getByRole("button", { name: "煤球", exact: true });
   await expect(ragdoll).toHaveAttribute("data-seat", "review");
   await expect(ragdoll.locator('[data-pose="work"]')).toBeVisible();
   const mark = page
-    .getByRole("link", { name: "Cocogem", exact: true })
+    .getByRole("button", { name: "Cocogem 首页", exact: true })
     .locator("img");
   await expect(mark).toHaveAttribute("src", "/favicon.svg");
   await expect
@@ -145,20 +149,24 @@ test("shows workspace cats in Cat Studio and enforces unique built-in cat select
     scroll,
     stage,
   );
-  const desktopPanel = await page
-    .getByTestId("studio-overlay-rail")
-    .boundingBox();
+  const desktopPanel = await page.getByTestId("studio-status").boundingBox();
   expect(desktopPanel).not.toBeNull();
-  expect(desktopScene.x + desktopScene.width).toBeLessThanOrEqual(
-    desktopPanel!.x,
+  expect(desktopPanel!.x + desktopPanel!.width).toBeLessThanOrEqual(
+    desktopScene.x + desktopScene.width,
   );
+  expect(desktopPanel!.width).toBeLessThan(300);
+  expect(desktopPanel!.height).toBeLessThan(desktopScene.height);
+  await page.keyboard.press("Escape");
+  await expect(showStatus).toBeFocused();
+  expect(await room.boundingBox()).toEqual(original);
+  await showStatus.click();
   await page.screenshot({ path: testInfo.outputPath("studio-desktop.png") });
 
   await page.setViewportSize({ width: 390, height: 844 });
   const viewport = page.getByTestId("studio-viewport");
   const topbar = page.getByTestId("studio-topbar");
   const command = page.getByTestId("studio-command-bar");
-  const panel = page.getByTestId("studio-overlay-rail");
+  const panel = page.getByTestId("studio-status");
   const [viewportRect, commandRect, panelRect, sceneScrolls, topbarFits] =
     await Promise.all([
       viewport.boundingBox(),
@@ -187,12 +195,14 @@ test("shows workspace cats in Cat Studio and enforces unique built-in cat select
     panelFits: true,
   });
   await page.screenshot({ path: testInfo.outputPath("studio-mobile.png") });
+  await page.getByRole("button", { name: "关闭状态卡片" }).click();
+  expect(await scroll.boundingBox()).toEqual(viewportRect);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await expect(page.getByTestId("studio-daylight")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 540 });
 
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "设置" });
-  await dialog.getByRole("tab", { name: "成员", exact: true }).click();
-  await dialog.getByRole("button", { name: "＋ 新成员" }).click();
+  const dialog = await openSettings(page);
+  await dialog.getByRole("button", { name: "新成员" }).click();
 
   const picker = dialog.getByRole("group", { name: "选择猫猫形象" });
   await expect(picker.getByRole("button")).toHaveCount(10);
@@ -210,12 +220,10 @@ test("shows workspace cats in Cat Studio and enforces unique built-in cat select
   await expect(siamese).toHaveAttribute("aria-pressed", "true");
   await picker.getByRole("button").last().scrollIntoViewIfNeeded();
   await expect(picker.getByRole("button").last()).toBeInViewport();
-  const close = dialog.getByRole("button", { name: "关闭窗口" });
-  await expect(close).toBeInViewport();
   expect(
     await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth),
   ).toBe(true);
-  await close.click();
+  await closeSettings(page, "研发室");
   await expect(dialog).toHaveCount(0);
 });
 
@@ -255,6 +263,8 @@ test("animates Meiqiu walking along corridors, petting hearts, and full-bleed vi
     path: testInfo.outputPath("studio-petting-combo.png"),
   });
 
+  await expect(page.getByTestId("studio-status")).toHaveCount(0);
+  await page.getByRole("button", { name: "展开研发室浮窗" }).click();
   await page.getByRole("button", { name: "玩毛线", exact: true }).click();
   await expect(meiqiu).toHaveAttribute("data-walking", "true");
   await page.waitForTimeout(450);
@@ -263,6 +273,30 @@ test("animates Meiqiu walking along corridors, petting hearts, and full-bleed vi
     timeout: 6000,
   });
   await expect(meiqiu).toHaveAttribute("data-pose", "play");
+  const swatting = meiqiu.locator('canvas[data-pose="play"]');
+  await expect(swatting).toHaveAttribute("data-frame", /^(12|13)$/);
+  // The source sheet includes a second paw on the floor below the lifted one.
+  // Check both cells in the rendered canvas, before any CSS mirror or zoom.
+  for (const cell of [12, 13]) {
+    await expect
+      .poll(
+        () =>
+          swatting.evaluate((element, cell) => {
+            const canvas = element as HTMLCanvasElement;
+            if (canvas.dataset.frame !== String(cell)) return;
+            const ctx = canvas.getContext("2d")!;
+            const visible = (x: number, y: number) =>
+              ctx.getImageData(x, y, 1, 1).data[3] > 128;
+            return {
+              reaching: visible(120, 100),
+              support: visible(88, 127),
+              extra: visible(110, 122),
+            };
+          }, cell),
+        { intervals: [50, 100] },
+      )
+      .toEqual({ reaching: true, support: true, extra: false });
+  }
   await expect(stage.locator('[class*="studio-yarn-ball"]')).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("studio-playing-yarn.png"),
@@ -339,14 +373,15 @@ test("scales cleanly to 10 unique cats in 4 double-sided pods with layered keybo
   });
   const sceneRegion = page.getByRole("region", { name: "研发室场景" });
 
+  await expect(
+    sceneRegion.locator("canvas[data-breed][data-frame]"),
+  ).toHaveCount(10);
   for (const pod of ["podUL", "podUR", "podLR", "podCL"]) {
     await expect(stage.locator(`[data-prop="${pod}Bench"]`)).toBeVisible();
     await expect(stage.locator(`[data-prop="${pod}Front"]`)).toBeVisible();
   }
 
-  const scrollBox = await page
-    .getByTestId("studio-scene-scroll")
-    .boundingBox();
+  const scrollBox = await page.getByTestId("studio-scene-scroll").boundingBox();
   expect(scrollBox).not.toBeNull();
 
   await expectCatsVisibleAndNonOverlapping(
@@ -372,7 +407,9 @@ test("scales cleanly to 10 unique cats in 4 double-sided pods with layered keybo
   expect(benchZ).toBeLessThan(meiqiuZ);
   expect(meiqiuZ).toBeLessThan(frontZ);
 
-  await page.screenshot({ path: testInfo.outputPath("studio-10cats-1440.png") });
+  await page.screenshot({
+    path: testInfo.outputPath("studio-10cats-1440.png"),
+  });
 
   const podURBox = await stage
     .locator('[data-prop="podURBench"]')
@@ -380,14 +417,8 @@ test("scales cleanly to 10 unique cats in 4 double-sided pods with layered keybo
   expect(podURBox).not.toBeNull();
   const clipX = Math.max(0, Math.floor(podURBox!.x - podURBox!.width * 0.08));
   const clipY = Math.max(0, Math.floor(podURBox!.y - podURBox!.height * 0.32));
-  const clipWidth = Math.min(
-    1440 - clipX,
-    Math.ceil(podURBox!.width * 1.16),
-  );
-  const clipHeight = Math.min(
-    900 - clipY,
-    Math.ceil(podURBox!.height * 1.42),
-  );
+  const clipWidth = Math.min(1440 - clipX, Math.ceil(podURBox!.width * 1.16));
+  const clipHeight = Math.min(900 - clipY, Math.ceil(podURBox!.height * 1.42));
   await page.screenshot({
     path: testInfo.outputPath("studio-meiqiu-keyboard-closeup.png"),
     clip: { x: clipX, y: clipY, width: clipWidth, height: clipHeight },
@@ -398,7 +429,11 @@ test("scales cleanly to 10 unique cats in 4 double-sided pods with layered keybo
     { state: "coding", station: "coding", summary: "编写前端布局单测" },
     { state: "planning", station: "whiteboard", summary: "拆解并发调度方案" },
     { state: "coding", station: "coding", summary: "优化通道寻路避障" },
-    { state: "waiting_permission", station: "gate", summary: "等待执行部署审批" },
+    {
+      state: "waiting_permission",
+      station: "gate",
+      summary: "等待执行部署审批",
+    },
     { state: "reviewing", station: "review", summary: "核对键盘像素坐标" },
     { state: "researching", station: "research", summary: "调研并发上限配置" },
     { state: "researching", station: "research", summary: "检查图层遮挡顺序" },

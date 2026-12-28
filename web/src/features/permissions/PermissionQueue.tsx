@@ -221,71 +221,75 @@ export function PermissionQueue({
   prompt.memberName = memberName;
   const reopen = (event: MouseEvent<HTMLButtonElement>) =>
     onReview(current.id, event.currentTarget);
-  const details = (
-    <>
-      <div className={styles.queueHead}>
-        <span className={styles.queueTag}>
-          <Icon name="hand" size={13} />
-          {phone
-            ? t("等待授权", "Awaiting approval")
-            : t("需要你 · 授权", "Needs you · Approval")}
-        </span>
-        {items.length > 1 ? (
-          <button
-            type="button"
-            className={styles.quiet}
-            aria-label={t("下一项授权", "Next approval")}
-            title={t("下一项授权", "Next approval")}
-            onClick={(event) =>
-              onReview(
-                items[position % items.length].id,
-                phone && reviewTrigger ? reviewTrigger : event.currentTarget,
-              )
-            }
-          >
-            <span aria-live="polite">
-              {position}/{items.length}
-            </span>
-            <Icon name="chevronRight" size={14} />
-          </button>
-        ) : (
-          <span className={styles.srOnly}>
-            {t("等待授权", "Awaiting approval")}
-          </span>
-        )}
-        <span className={styles.queueSpacer} />
+  const queueHeader = (
+    <div className={styles.queueHead}>
+      <span className={styles.queueTag}>
+        <Icon name="shield" size={13} />
+        {phone
+          ? t("等待授权", "Awaiting approval")
+          : t("待你拍板 · 高风险门禁", "Needs you · Security gate")}
+      </span>
+      <span className={styles.srOnly}>
+        {t("等待授权", "Awaiting approval")}
+      </span>
+      {items.length > 1 && (
         <button
           type="button"
           className={styles.quiet}
-          title={t("请求保持待处理", "The request remains pending")}
-          onClick={(event) => {
-            focusOnCollapse.current =
-              document.activeElement === event.currentTarget;
-            onDismiss();
-          }}
+          aria-label={t("下一项授权", "Next approval")}
+          title={t("下一项授权", "Next approval")}
+          onClick={(event) =>
+            onReview(
+              items[position % items.length].id,
+              phone && reviewTrigger ? reviewTrigger : event.currentTarget,
+            )
+          }
         >
-          {t("稍后处理", "Decide later")}
+          <span aria-live="polite" className="tabular">
+            {position}/{items.length}
+          </span>
+          <Icon name="chevronRight" size={14} />
         </button>
-      </div>
-      <PermissionDecision
-        key={current.id}
-        prompt={prompt}
-        request={current}
-        sheet={phone}
-        leading={
-          <Avatar
-            name={memberName}
-            avatar={member?.avatar}
-            executor={current.adapter || member?.executor}
-          />
-        }
-        onDecide={(decision, grantScope) =>
-          grantScope
-            ? onDecide(current.id, decision, grantScope)
-            : onDecide(current.id, decision)
-        }
+      )}
+      <span className={styles.queueSpacer} />
+      <span
+        className={`cg-pulse-dot live ${styles.queuePulse}`}
+        aria-hidden="true"
       />
-    </>
+      <button
+        type="button"
+        className={styles.quiet}
+        title={t("请求保持待处理", "The request remains pending")}
+        onClick={(event) => {
+          focusOnCollapse.current =
+            document.activeElement === event.currentTarget;
+          onDismiss();
+        }}
+      >
+        {t("稍后处理", "Decide later")}
+      </button>
+    </div>
+  );
+  const details = (
+    <PermissionDecision
+      key={current.id}
+      prompt={prompt}
+      request={current}
+      sheet={phone}
+      headerExtra={queueHeader}
+      leading={
+        <Avatar
+          name={memberName}
+          avatar={member?.avatar}
+          executor={current.adapter || member?.executor}
+        />
+      }
+      onDecide={(decision, grantScope) =>
+        grantScope
+          ? onDecide(current.id, decision, grantScope)
+          : onDecide(current.id, decision)
+      }
+    />
   );
 
   if (phone) {
