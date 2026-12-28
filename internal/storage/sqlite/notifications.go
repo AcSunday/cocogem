@@ -102,6 +102,8 @@ func (t *Tx) notifications(limit int, id string) ([]conversation.Notification, i
 				AND q.status='open' AND q.task_revision=t.current_revision)
 			WHEN 'permission_requested' THEN EXISTS(
 				SELECT 1 FROM tool_permission_requests p WHERE p.id=json_extract(e.body,'$.target.permission_id') AND p.status='pending')
+			WHEN 'task_limit' THEN t.status='waiting' AND t.waiting_reason IN ('budget','fix_limit','no_progress')
+				AND t.current_revision=json_extract(e.body,'$.task_revision')
 			WHEN 'task_blocked' THEN t.status IN ('waiting','ready') AND t.current_revision=json_extract(e.body,'$.task_revision')
 				AND json_extract(e.body,'$.target.run_id')=(SELECT id FROM runs WHERE task_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1)
 			WHEN 'conversation_blocked' THEN EXISTS(

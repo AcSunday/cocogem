@@ -38,10 +38,13 @@ func (s *Service) AskQuestion(ctx context.Context, taskID, blockingScope, body s
 		if err := tx.SaveQuestion(question); err != nil {
 			return err
 		}
+		if task.Status == "paused" || task.Status == "canceled" || task.Status == "completed" {
+			return nil
+		}
 		// A task-blocking question is an attention state on the task itself, in
 		// the same transaction that records the question. The board, the capsule
 		// and the detail page therefore cannot disagree about who is waiting.
-		if blockingScope == "task" && task.Status != "paused" && task.Status != "canceled" && task.Status != "completed" {
+		if blockingScope == "task" {
 			task.Status = "waiting"
 			task.WaitingReason = "question"
 			task.UpdatedAt = s.now()
@@ -49,7 +52,7 @@ func (s *Service) AskQuestion(ctx context.Context, taskID, blockingScope, body s
 				return err
 			}
 		}
-		return nil
+		return recordQuestionNotification(tx, task, question)
 	})
 	return question, err
 }
@@ -625,12 +628,11 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *domtask.Wakeup, satisfiedB
 	if err := tx.SaveWakeup(*wakeup); err != nil {
 		return continuation, err
 	}
+	if budgetExhausted {
+		return continuation, s.WaitForTaskLimitInTx(tx, task, "budget")
+	}
 	task.Status = "ready"
 	task.WaitingReason = ""
-	if budgetExhausted {
-		task.Status = "waiting"
-		task.WaitingReason = "budget"
-	}
 	task.UpdatedAt = now
 	return continuation, tx.SaveTask(task, task.CurrentRevision)
 }

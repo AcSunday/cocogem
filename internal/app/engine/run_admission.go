@@ -111,10 +111,7 @@ func (e *Engine) admitRun(ctx context.Context, run domexec.Run) (runAdmission, e
 					return taskErr
 				}
 				if task.Status != "paused" && task.Status != "canceled" {
-					task.Status = "waiting"
-					task.WaitingReason = "budget"
-					task.UpdatedAt = domid.Now()
-					if err := tx.SaveTask(task, task.CurrentRevision); err != nil {
+					if err := e.tasks().WaitForTaskLimitInTx(tx, task, "budget"); err != nil {
 						return err
 					}
 				}

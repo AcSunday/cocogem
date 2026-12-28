@@ -199,7 +199,8 @@ func (s *Service) SetArtifactFeedback(ctx context.Context, id string, version in
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Thread(a.ThreadID); err != nil {
+		thread, err := tx.Thread(a.ThreadID)
+		if err != nil {
 			return err
 		}
 		if err := checkIfMatch(ifMatch, a.Revision); err != nil {
@@ -208,10 +209,17 @@ func (s *Service) SetArtifactFeedback(ctx context.Context, id string, version in
 		if !slices.Contains([]string{"unreviewed", "accepted", "dismissed"}, feedback) {
 			return errors.New("无效的人工标记")
 		}
+		wasAccepted := a.Feedback == "accepted"
 		a.Feedback = feedback
 		a.FeedbackAt = domid.Now()
 		a.Revision++
-		return tx.SaveArtifact(a)
+		if err := tx.SaveArtifact(a); err != nil {
+			return err
+		}
+		if wasAccepted == (feedback == "accepted") {
+			return nil
+		}
+		return recordArtifactFeedbackInTx(tx, thread, a)
 	})
 	return a, err
 }

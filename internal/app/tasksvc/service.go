@@ -850,31 +850,13 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 		if err := tx.SaveTask(task, view.Task.CurrentRevision); err != nil {
 			return err
 		}
-		if task.Status == "completed" {
-			if task.ParentID != "" {
-				if _, err := s.onChildTaskSettledInTx(tx, task.ID, "completed:"+record.ID); err != nil {
-					return err
-				}
-			}
-			label := strings.TrimSpace(task.Title)
-			if label == "" {
-				label = strings.TrimSpace(view.Revision.Goal)
-			}
-			if err := tx.SaveNotification(domconv.Notification{
-				ID:          domid.NewID(),
-				Kind:        "gem",
-				Title:       "任务验收已通过",
-				Detail:      label,
-				Source:      "任务",
-				WorkspaceID: task.WorkspaceID,
-				ThreadID:    task.ThreadID,
-				TaskID:      task.ID,
-				ActionLabel: "查看任务",
-				Read:        false,
-				CreatedAt:   task.UpdatedAt,
-			}); err != nil {
+		if task.Status == "completed" && task.ParentID != "" {
+			if _, err := s.onChildTaskSettledInTx(tx, task.ID, "completed:"+record.ID); err != nil {
 				return err
 			}
+		}
+		if err := RecordCompletionNotificationInTx(tx, task, record); err != nil {
+			return err
 		}
 		if in.EvidenceProducer == "human_confirmed" && !record.Accepted(task, view.Revision) {
 			hasFailed := false
@@ -1170,10 +1152,7 @@ func (s *Service) AdjustBudget(ctx context.Context, taskID string, expected int,
 					}
 				}
 			} else if currentTask.Status != "active" && currentTask.Status != "completed" {
-				currentTask.Status = "waiting"
-				currentTask.WaitingReason = "budget"
-				currentTask.UpdatedAt = s.now()
-				if err := tx.SaveTask(currentTask, currentTask.CurrentRevision); err != nil {
+				if err := s.WaitForTaskLimitInTx(tx, currentTask, "budget"); err != nil {
 					return err
 				}
 			}
@@ -1215,13 +1194,7 @@ func (s *Service) ReserveRun(ctx context.Context, taskID string, automatic bool)
 		}
 		if automatic && !account.HasContinuationCapacity() {
 			exhausted = true
-			if task.Status != "waiting" || task.WaitingReason != "budget" {
-				task.Status = "waiting"
-				task.WaitingReason = "budget"
-				task.UpdatedAt = s.now()
-				return tx.SaveTask(task, task.CurrentRevision)
-			}
-			return nil
+			return s.WaitForTaskLimitInTx(tx, task, "budget")
 		}
 		if automatic {
 			account.ReservedRuns++

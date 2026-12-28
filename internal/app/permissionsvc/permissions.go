@@ -136,22 +136,30 @@ func (s *Service) requestToolPermissionInTx(tx *store.Tx, in CreatePermissionReq
 	if err := tx.SavePermissionRequest(request); err != nil {
 		return domperm.ToolPermissionRequest{}, err
 	}
-	detail := request.OperationSummary
-	if detail == "" {
-		detail = request.ToolName + " · " + request.NormalizedResourceScope
+	event := domconv.ResultEvent{
+		ID: request.ID, Type: "permission_requested", WorkspaceID: request.WorkspaceID, ThreadID: request.ThreadID,
+		Summary: "需要你确认权限", Action: "review_permission", CreatedAt: now,
+		Target: domconv.NotificationTarget{Type: "permission", RunID: request.RunID, PermissionID: request.ID},
 	}
-	if err := tx.SaveNotification(domconv.Notification{
-		ID:          domid.NewID(),
-		Kind:        "warn",
-		Title:       "权限申请待审批",
-		Detail:      detail,
-		Source:      "权限",
-		WorkspaceID: request.WorkspaceID,
-		ThreadID:    request.ThreadID,
-		ActionLabel: "去审批",
-		Read:        false,
-		CreatedAt:   now,
-	}); err != nil {
+	run, err := tx.Run(request.RunID)
+	if err != nil {
+		return domperm.ToolPermissionRequest{}, err
+	}
+	if run.TaskID != "" {
+		task, err := tx.Task(run.TaskID)
+		if err != nil {
+			return domperm.ToolPermissionRequest{}, err
+		}
+		event.TaskID, event.RootTaskID = task.ID, task.RootTaskID
+		event.TaskRevision, event.EvaluationGeneration = task.CurrentRevision, task.EvaluationGeneration
+	}
+	detail := "请核对本次操作和访问范围"
+	if request.Risk == "sensitive_path" {
+		detail = "涉及敏感位置，请确认是否允许本次访问"
+	}
+	if _, err := tx.PublishResult(event, domconv.Notification{
+		ID: request.ID, Kind: "warn", Title: event.Summary, Detail: detail, Source: "权限", ActionLabel: "查看请求",
+	}, false); err != nil {
 		return domperm.ToolPermissionRequest{}, err
 	}
 	return request, nil

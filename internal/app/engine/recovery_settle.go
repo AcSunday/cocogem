@@ -85,10 +85,7 @@ func (r *recoveryTransaction) finishCanceled() error {
 			}
 		}
 	}
-	if err := r.tx.SaveRun(*r.run); err != nil {
-		return err
-	}
-	if err := r.tx.TaskRunFinished(*r.run); err != nil {
+	if err := r.e.saveSettledRun(r.tx, *r.run); err != nil {
 		return err
 	}
 	return r.tx.AppendEvent(r.id, "", "", "run_finished", *r.run)
@@ -119,10 +116,7 @@ func (r *recoveryTransaction) block(reason string) error {
 	r.run.Status = "interrupted"
 	r.run.Error = reason
 	r.run.FinishedAt = domid.Now()
-	if err := r.tx.SaveRun(*r.run); err != nil {
-		return err
-	}
-	if err := r.tx.TaskRunFinished(*r.run); err != nil {
+	if err := r.e.saveSettledRun(r.tx, *r.run); err != nil {
 		return err
 	}
 	return r.tx.AppendEvent(r.id, "", "", "run_finished", *r.run)
@@ -195,10 +189,7 @@ func (r *recoveryTransaction) settle() (bool, bool, error) {
 	r.run.Status = status
 	r.run.Error = cause
 	r.run.FinishedAt = domid.Now()
-	if err := r.tx.SaveRun(*r.run); err != nil {
-		return false, false, err
-	}
-	if err := r.tx.TaskRunFinished(*r.run); err != nil {
+	if err := r.e.saveSettledRun(r.tx, *r.run); err != nil {
 		return false, false, err
 	}
 	return false, true, r.tx.AppendEvent(r.id, "", "", "run_finished", *r.run)
@@ -216,10 +207,7 @@ func (r *recoveryTransaction) succeed() error {
 			r.run.FailureKind = failureArtifactContract
 			r.run.Error = "final delivery is incomplete: " + err.Error()
 			r.run.FinishedAt = domid.Now()
-			if err := r.tx.SaveRun(*r.run); err != nil {
-				return err
-			}
-			if err := r.tx.TaskRunFinished(*r.run); err != nil {
+			if err := r.e.saveSettledRun(r.tx, *r.run); err != nil {
 				return err
 			}
 			return r.tx.AppendEvent(r.id, "", "", "run_finished", *r.run)
@@ -230,10 +218,7 @@ func (r *recoveryTransaction) succeed() error {
 	r.run.Status = "succeeded"
 	r.run.Error = ""
 	r.run.FinishedAt = domid.Now()
-	if err := r.tx.SaveRun(*r.run); err != nil {
-		return err
-	}
-	if err := r.tx.TaskRunFinished(*r.run); err != nil {
+	if err := r.e.saveSettledRun(r.tx, *r.run); err != nil {
 		return err
 	}
 	if r.run.Delivery != nil {
