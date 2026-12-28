@@ -24,6 +24,8 @@ import {
   runUsageSummary,
   runUsageTokens,
   seedLiveness,
+  skillLabel,
+  skillSummary,
   sourceKindLabel,
   threadTitle,
   usageSummary,
@@ -42,6 +44,13 @@ const agent = (id: string, extra: Partial<Agent> = {}): Agent => ({
   disabled: false,
   revision: 1,
   ...extra,
+});
+
+it("explains both built-in delivery methods in the user’s language", () => {
+  expect(skillLabel("verified-delivery")).toBe("工程交付验证");
+  expect(skillLabel("research-verification")).toBe("调研与论文核验");
+  expect(skillSummary("verified-delivery")).toContain("非作者");
+  expect(skillSummary("research-verification")).toContain("原文");
 });
 
 it("explains native protocol mismatches without proposing new credentials", () => {
@@ -179,7 +188,9 @@ it("explains a native CLI failure by the cause the CLI recorded", () => {
         "result=success, status=502, category=connection",
       ),
     ),
-  ).toBe("上游模型服务暂时出错（HTTP 502），本次回复未完成；可以稍后重试该成员。");
+  ).toBe(
+    "上游模型服务暂时出错（HTTP 502），本次回复未完成；可以稍后重试该成员。",
+  );
   expect(
     runErrorText(
       reason("provider_transient", "result=success, category=connection"),
@@ -212,7 +223,9 @@ it("explains a native CLI failure by the cause the CLI recorded", () => {
   // The reason older runs stored for every Claude endpoint failure.
   expect(
     runErrorText(reason("unknown", "result=success, category=execution")),
-  ).toBe("CLI 没有确认回复成功，也没有给出可归类的失败原因，本次回复未完成；可以重试该成员。");
+  ).toBe(
+    "CLI 没有确认回复成功，也没有给出可归类的失败原因，本次回复未完成；可以重试该成员。",
+  );
   // A run that failed in several steps still explains the first cause.
   expect(
     runErrorText(
@@ -553,7 +566,9 @@ it("formats live liveness silence and blocks stale snapshots from reviving clear
       observed_at: observedAt,
     },
   } as Attempt;
-  const clearedAfter = new Map([["step-a", Date.parse("2026-12-21T03:00:10Z")]]);
+  const clearedAfter = new Map([
+    ["step-a", Date.parse("2026-12-21T03:00:10Z")],
+  ]);
   expect(mergeAttemptLiveness([], [staleAttempt], "run", clearedAfter)).toEqual(
     [],
   );
@@ -783,7 +798,8 @@ it("labels search result pages as unread leads", () => {
 });
 
 it("labels the persisted run method without preset workflows", () => {
-  const run = (extra: Record<string, unknown>): Run => ({ ...extra }) as unknown as Run;
+  const run = (extra: Record<string, unknown>): Run =>
+    ({ ...extra }) as unknown as Run;
   expect(runMethod(run({}))).toEqual({
     method: "",
     label: "协作会话",
