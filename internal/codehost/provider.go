@@ -93,6 +93,7 @@ type MergeRequest struct {
 	ExpectedHeadSHA string `json:"expected_head_sha"`
 	ExpectedBaseSHA string `json:"expected_base_sha,omitempty"`
 	Automatic       bool   `json:"automatic,omitempty"`
+	CheckAcceptance bool   `json:"-"`
 	TaskID          string `json:"task_id,omitempty"`
 }
 

@@ -90,6 +90,8 @@ func (p *GitHubProvider) Inspect(ctx context.Context, req MergeRequest) (MergeIn
 	var rule, checks string
 	if req.Automatic {
 		rule, checks = githubProtection, githubChecks
+	} else if req.CheckAcceptance {
+		rule, checks = "branchProtectionRule { requiredStatusCheckContexts }", githubChecks
 	}
 	query := fmt.Sprintf(githubPull, rule, checks)
 	out, err := p.runGH(ctx, req.WorkDir, "api", "graphql", "--hostname", host, "-f", "query="+query,
@@ -114,7 +116,20 @@ func (p *GitHubProvider) Inspect(ctx context.Context, req MergeRequest) (MergeIn
 		HeadBranch:    pr.HeadRefName, BaseBranch: pr.BaseRefName,
 		HeadSHA: pr.HeadRefOID, BaseSHA: pr.BaseRefOID,
 	}
-	if result.State == domtask.PRStatusOpen {
+	if req.CheckAcceptance && !req.Automatic && (result.State == domtask.PRStatusOpen || result.State == domtask.PRStatusDraft) {
+		// Accepting a pushed draft does not require permission to merge.
+		// It does require checks on the exact published commit.
+		result.Reason = pr.checkReason()
+		if result.Reason == "" {
+			switch string(pr.ReviewDecision) {
+			case `"REVIEW_REQUIRED"`, `"CHANGES_REQUESTED"`:
+				result.Reason = MergeReviewRequired
+			case "null", `"APPROVED"`:
+			default:
+				result.Reason = MergePolicyUnavailable
+			}
+		}
+	} else if result.State == domtask.PRStatusOpen {
 		result.Reason = pr.reason(req.Automatic)
 		result.AutoMergeReady = req.Automatic && result.Reason == ""
 	} else if result.State != domtask.PRStatusMerged {
@@ -141,10 +156,7 @@ func (pr ghPull) reason(automatic bool) MergeReason {
 		if *rule.RequiresApprovingReviews && string(pr.ReviewDecision) != `"APPROVED"` {
 			return MergeReviewRequired
 		}
-		if len(pr.Commits.Nodes) != 1 || pr.Commits.Nodes[0].Commit.OID != pr.HeadRefOID {
-			return MergePolicyUnavailable
-		}
-		if reason := pr.Commits.Nodes[0].Commit.StatusCheckRollup.reason(rule.RequiredStatusCheckContexts); reason != "" {
+		if reason := pr.checkReason(); reason != "" {
 			return reason
 		}
 	}
@@ -152,6 +164,13 @@ func (pr ghPull) reason(automatic bool) MergeReason {
 		return MergePolicyUnavailable
 	}
 	return ""
+}
+
+func (pr ghPull) checkReason() MergeReason {
+	if len(pr.Commits.Nodes) != 1 || pr.Commits.Nodes[0].Commit.OID != pr.HeadRefOID {
+		return MergePolicyUnavailable
+	}
+	return pr.Commits.Nodes[0].Commit.StatusCheckRollup.reason(pr.BaseRef.BranchProtectionRule.RequiredStatusCheckContexts)
 }
 
 func (checks ghRollup) reason(required []string) MergeReason {

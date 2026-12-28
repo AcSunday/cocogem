@@ -24,12 +24,13 @@ func (p *GitLabProvider) Inspect(ctx context.Context, req MergeRequest) (MergeIn
 	out, err := p.runGLab(ctx, req.WorkDir, "api", "--hostname", host, remote)
 	var mr struct {
 		glabMRItem
-		SHA           string `json:"sha"`
-		SourceBranch  string `json:"source_branch"`
-		TargetBranch  string `json:"target_branch"`
-		SourceProject int    `json:"source_project_id"`
-		TargetProject int    `json:"target_project_id"`
-		MergeStatus   string `json:"detailed_merge_status"`
+		SHA           string                       `json:"sha"`
+		SourceBranch  string                       `json:"source_branch"`
+		TargetBranch  string                       `json:"target_branch"`
+		SourceProject int                          `json:"source_project_id"`
+		TargetProject int                          `json:"target_project_id"`
+		MergeStatus   string                       `json:"detailed_merge_status"`
+		Pipeline      struct{ SHA, Status string } `json:"head_pipeline"`
 	}
 	if err != nil || json.Unmarshal([]byte(out), &mr) != nil || mr.SourceProject <= 0 || mr.SourceProject != mr.TargetProject ||
 		(mr.State != "opened" && mr.State != "closed" && mr.State != "merged") ||
@@ -49,6 +50,18 @@ func (p *GitLabProvider) Inspect(ctx context.Context, req MergeRequest) (MergeIn
 	}
 	if mr.State == "opened" && mr.MergeStatus != "mergeable" {
 		result.Reason = MergePolicyUnavailable
+	}
+	if req.CheckAcceptance && mr.State == "opened" {
+		switch {
+		case mr.Pipeline.SHA != mr.SHA:
+			result.Reason = MergePolicyUnavailable
+		case mr.Pipeline.Status == "failed" || mr.Pipeline.Status == "canceled":
+			result.Reason = MergeCIFailed
+		case mr.Pipeline.Status == "running" || mr.Pipeline.Status == "pending":
+			result.Reason = MergeCIPending
+		case mr.Pipeline.Status != "success":
+			result.Reason = MergePolicyUnavailable
+		}
 	}
 	return result, nil
 }

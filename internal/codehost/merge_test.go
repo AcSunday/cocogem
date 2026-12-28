@@ -217,3 +217,20 @@ func TestGitLabManualMergeRequiresExpectedSHA(t *testing.T) {
 		t.Fatalf("merge result %+v, %v: %s", result, err, log())
 	}
 }
+
+func TestDraftAcceptanceInspectsExactChecksWithoutMerge(t *testing.T) {
+	for _, variant := range []struct {
+		change string
+		reason MergeReason
+	}{{"SUCCESS", ""}, {"FAILURE", MergeCIFailed}, {"PENDING", MergeCIPending}, {"", MergePolicyUnavailable}} {
+		pr := strings.Replace(ghGreen, `"isDraft":false`, `"isDraft":true`, 1)
+		pr = strings.Replace(pr, "SUCCESS", variant.change, 1)
+		bin, log := stubMergeCLI(t, pr, ghGreen, false)
+		req := githubMergeRequest()
+		req.Automatic, req.CheckAcceptance = false, true
+		got, err := Inspect(t.Context(), &GitHubProvider{Binary: bin}, req)
+		if err != nil || got.Reason != variant.reason || got.AutoMergeReady || !strings.Contains(log(), "statusCheckRollup") || strings.Contains(log(), "--method PUT") {
+			t.Fatalf("draft acceptance: %+v %v", got, err)
+		}
+	}
+}
