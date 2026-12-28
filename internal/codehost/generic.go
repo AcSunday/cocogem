@@ -62,18 +62,17 @@ func (p *CustomHookProvider) Kind() Kind         { return KindCustom }
 func (p *CustomHookProvider) Detect(string) bool { return strings.TrimSpace(p.Command) != "" }
 
 type hookPayload struct {
-	Action        string `json:"action"`
-	RepoURL       string `json:"repo_url,omitempty"`
-	BaseBranch    string `json:"base_branch,omitempty"`
-	HeadBranch    string `json:"head_branch,omitempty"`
-	Number        int    `json:"pr_number,omitempty"`
-	URL           string `json:"pr_url,omitempty"`
-	Title         string `json:"title,omitempty"`
-	Body          string `json:"body,omitempty"`
-	Draft         bool   `json:"draft,omitempty"`
-	Comment       string `json:"comment,omitempty"`
-	MergeStrategy string `json:"merge_strategy,omitempty"`
-	TaskID        string `json:"task_id,omitempty"`
+	Action     string `json:"action"`
+	RepoURL    string `json:"repo_url,omitempty"`
+	BaseBranch string `json:"base_branch,omitempty"`
+	HeadBranch string `json:"head_branch,omitempty"`
+	Number     int    `json:"pr_number,omitempty"`
+	URL        string `json:"pr_url,omitempty"`
+	Title      string `json:"title,omitempty"`
+	Body       string `json:"body,omitempty"`
+	Draft      bool   `json:"draft,omitempty"`
+	Comment    string `json:"comment,omitempty"`
+	TaskID     string `json:"task_id,omitempty"`
 }
 
 type hookResponse struct {
@@ -84,7 +83,6 @@ type hookResponse struct {
 	Title         string `json:"title,omitempty"`
 	Authenticated *bool  `json:"authenticated,omitempty"`
 	Detail        string `json:"detail,omitempty"`
-	AlreadyMerged bool   `json:"already_merged,omitempty"`
 }
 
 func (p *CustomHookProvider) runHook(ctx context.Context, workDir string, payload hookPayload) (hookResponse, string, error) {
@@ -112,7 +110,6 @@ func (p *CustomHookProvider) runHook(ctx context.Context, workDir string, payloa
 		"COCOGEM_PR_URL="+payload.URL,
 		"COCOGEM_PR_TITLE="+payload.Title,
 		"COCOGEM_PR_DRAFT="+strconv.FormatBool(payload.Draft),
-		"COCOGEM_MERGE_STRATEGY="+payload.MergeStrategy,
 		"COCOGEM_TASK_ID="+payload.TaskID,
 	)
 	cmd.Env = env
@@ -227,23 +224,5 @@ func (p *CustomHookProvider) Comment(ctx context.Context, req CommentRequest) er
 }
 
 func (p *CustomHookProvider) Merge(ctx context.Context, req MergeRequest) (ChangeRequest, error) {
-	resp, raw, err := p.runHook(ctx, req.WorkDir, hookPayload{
-		Action: "merge", RepoURL: req.RepoURL, BaseBranch: req.BaseBranch, HeadBranch: req.HeadBranch,
-		Number: req.Number, URL: req.URL, MergeStrategy: req.Strategy, TaskID: req.TaskID,
-	})
-	if err != nil {
-		if strings.Contains(strings.ToLower(raw+" "+err.Error()), "already merged") {
-			return ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
-		}
-		return ChangeRequest{}, err
-	}
-	num := resp.Number
-	if num == 0 {
-		num = req.Number
-	}
-	url := resp.URL
-	if url == "" {
-		url = req.URL
-	}
-	return ChangeRequest{Number: num, URL: url, State: domtask.PRStatusMerged}, nil
+	return MergeExact(ctx, p, req)
 }

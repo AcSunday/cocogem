@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
-	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -224,31 +223,5 @@ func (p *GitHubProvider) Comment(ctx context.Context, req CommentRequest) error 
 }
 
 func (p *GitHubProvider) Merge(ctx context.Context, req MergeRequest) (ChangeRequest, error) {
-	target := ghTarget(req.Number, req.URL, req.HeadBranch)
-	if target == "" {
-		return ChangeRequest{}, errors.New("PR merge requires an existing PR number or URL")
-	}
-	strategyFlag := "--squash"
-	switch req.Strategy {
-	case domws.PRMergeStrategyMerge:
-		strategyFlag = "--merge"
-	case domws.PRMergeStrategyRebase:
-		strategyFlag = "--rebase"
-	}
-	out, err := p.runGH(ctx, req.WorkDir, "pr", "merge", target, strategyFlag)
-	if err != nil {
-		lower := strings.ToLower(out + " " + err.Error())
-		if strings.Contains(lower, "already merged") || strings.Contains(lower, "was already merged") {
-			return ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
-		}
-		// Double-check live PR state: if merged manually in browser, treat as success.
-		if viewOut, viewErr := p.runGH(ctx, req.WorkDir, "pr", "view", target, "--json", "number,url,state,isDraft,title"); viewErr == nil {
-			var item ghPRItem
-			if json.Unmarshal([]byte(viewOut), &item) == nil && strings.EqualFold(item.State, "MERGED") {
-				return item.toChangeRequest(), nil
-			}
-		}
-		return ChangeRequest{}, err
-	}
-	return ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
+	return MergeExact(ctx, p, req)
 }

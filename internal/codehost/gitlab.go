@@ -3,10 +3,8 @@ package codehost
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
-	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -275,33 +273,5 @@ func (p *GitLabProvider) Comment(ctx context.Context, req CommentRequest) error 
 }
 
 func (p *GitLabProvider) Merge(ctx context.Context, req MergeRequest) (ChangeRequest, error) {
-	if !p.hasGLab() {
-		if req.URL != "" {
-			return ChangeRequest{}, fmt.Errorf("glab CLI is not installed; please merge MR in GitLab: %s", req.URL)
-		}
-		return ChangeRequest{}, errors.New("glab CLI is not installed; please merge MR manually in GitLab")
-	}
-	target := req.HeadBranch
-	if req.Number > 0 {
-		target = strconv.Itoa(req.Number)
-	}
-	if target == "" {
-		return ChangeRequest{}, errors.New("MR merge requires an existing MR number or branch")
-	}
-	args := []string{"mr", "merge", target, "--yes"}
-	switch req.Strategy {
-	case domws.PRMergeStrategySquash:
-		args = append(args, "--squash")
-	case domws.PRMergeStrategyRebase:
-		args = append(args, "--rebase")
-	}
-	out, err := p.runGLab(ctx, req.WorkDir, args...)
-	if err != nil {
-		lower := strings.ToLower(out + " " + err.Error())
-		if strings.Contains(lower, "already merged") || strings.Contains(lower, "already been merged") {
-			return ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
-		}
-		return ChangeRequest{}, err
-	}
-	return ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
+	return MergeExact(ctx, p, req)
 }

@@ -137,14 +137,6 @@ case "$cmd $sub" in
     echo "ok"
     exit 0
     ;;
-  "pr merge")
-    if [ "${MERGE_MODE:-ok}" = "already" ]; then
-      echo "Pull request #42 was already merged" >&2
-      exit 1
-    fi
-    echo "Merged pull request #42"
-    exit 0
-    ;;
   *)
     echo "unexpected gh args: $*" >&2
     exit 2
@@ -199,24 +191,8 @@ esac
 		t.Fatalf("Comment failed: %v", err)
 	}
 
-	merged, err := p.Merge(ctx, MergeRequest{
-		WorkDir: t.TempDir(), Number: 42, URL: cr.URL, Strategy: domws.PRMergeStrategySquash,
-	})
-	if err != nil || merged.State != domtask.PRStatusMerged {
-		t.Fatalf("Merge failed: %+v, err=%v", merged, err)
-	}
-
-	// Verify already-merged is treated as success.
-	t.Setenv("MERGE_MODE", "already")
-	alreadyProvider := &GitHubProvider{Binary: writeStubScript(t, "gh-already", `
-echo "Pull request #42 was already merged" >&2
-exit 1
-`)}
-	merged2, err := alreadyProvider.Merge(ctx, MergeRequest{
-		WorkDir: t.TempDir(), Number: 42, URL: cr.URL, Strategy: domws.PRMergeStrategyRebase,
-	})
-	if err != nil || merged2.State != domtask.PRStatusMerged {
-		t.Fatalf("already-merged should succeed: %+v, err=%v", merged2, err)
+	if _, err := p.Merge(ctx, MergeRequest{Number: 42, URL: cr.URL}); err == nil {
+		t.Fatal("unpinned GitHub merge was accepted")
 	}
 
 	logBytes, err := os.ReadFile(logFile)
@@ -230,8 +206,8 @@ exit 1
 	if strings.Count(logged, "pr create ") != 1 {
 		t.Errorf("expected exactly 1 pr create call (idempotent reuse), got:\n%s", logged)
 	}
-	if !strings.Contains(logged, "pr merge 42 --squash") {
-		t.Errorf("expected squash merge call, got:\n%s", logged)
+	if strings.Contains(logged, "pr merge") {
+		t.Errorf("unpinned merge attempted, got:\n%s", logged)
 	}
 	if !strings.Contains(logged, "pr comment 42 --body Updated with follow-up commit") {
 		t.Errorf("expected pr comment call, got:\n%s", logged)
@@ -286,7 +262,7 @@ func TestGitLabPushOptionsAndProvider(t *testing.T) {
 		t.Fatalf("expected error when merging GitLab MR without glab CLI")
 	}
 
-	// With stub glab installed, Update / Comment / Merge all succeed.
+	// Installing glab alone never enables an unpinned merge.
 	glabLog := filepath.Join(t.TempDir(), "glab.log")
 	glabStub := writeStubScript(t, "glab", `
 echo "$*" >> "`+glabLog+`"
@@ -299,13 +275,12 @@ echo "ok"
 	if err := withGLab.Comment(ctx, CommentRequest{WorkDir: t.TempDir(), Number: 19, Body: "rework pushed"}); err != nil {
 		t.Fatalf("GitLab Comment with glab failed: %v", err)
 	}
-	merged, err := withGLab.Merge(ctx, MergeRequest{WorkDir: t.TempDir(), Number: 19, URL: cr.URL, Strategy: domws.PRMergeStrategySquash})
-	if err != nil || merged.State != domtask.PRStatusMerged {
-		t.Fatalf("GitLab Merge with glab failed: %+v, err=%v", merged, err)
+	if _, err := withGLab.Merge(ctx, MergeRequest{WorkDir: t.TempDir(), Number: 19, URL: cr.URL}); err == nil {
+		t.Fatal("unpinned GitLab merge was accepted")
 	}
 	rawLog, _ := os.ReadFile(glabLog)
-	if !strings.Contains(string(rawLog), "mr merge 19 --yes --squash") {
-		t.Errorf("expected glab mr merge --squash, got:\n%s", string(rawLog))
+	if strings.Contains(string(rawLog), "mr merge") {
+		t.Errorf("unpinned merge attempted, got:\n%s", rawLog)
 	}
 }
 
@@ -379,14 +354,13 @@ esac
 	}); err != nil {
 		t.Fatalf("CustomHook Comment failed: %v", err)
 	}
-	merged, err := custom.Merge(ctx, MergeRequest{
+	if _, err := custom.Merge(ctx, MergeRequest{
 		WorkDir: t.TempDir(), Number: 77, URL: created.URL, HeadBranch: "cocogem/task-custom1", Strategy: domws.PRMergeStrategySquash,
-	})
-	if err != nil || merged.State != domtask.PRStatusMerged {
-		t.Fatalf("CustomHook Merge failed: %+v, err=%v", merged, err)
+	}); err == nil {
+		t.Fatal("unverifiable custom merge was accepted")
 	}
 	seen, _ := os.ReadFile(seenFile)
-	if !strings.Contains(string(seen), `"task_id":"task-custom1"`) || !strings.Contains(string(seen), `"merge_strategy":"squash"`) {
-		t.Errorf("expected JSON payload on stdin to custom hook, got:\n%s", string(seen))
+	if !strings.Contains(string(seen), `"task_id":"task-custom1"`) || strings.Contains(string(seen), "merge|merge|") {
+		t.Errorf("expected hook payloads without an unverifiable merge, got:\n%s", string(seen))
 	}
 }
