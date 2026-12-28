@@ -151,7 +151,7 @@ it("accepts a local directory path even when no startup directories are configur
     expect.objectContaining({ root: "/Users/example/中文 项目" }),
   );
   await user.click(screen.getByRole("combobox", { name: "本地资料目录" }));
-  await user.click(screen.getByRole("option", { name: "暂不绑定" }));
+  await user.click(screen.getByRole("option", { name: "暂不选择" }));
   await user.click(screen.getByRole("button", { name: "保存工作空间" }));
   expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ root: "" }));
 });

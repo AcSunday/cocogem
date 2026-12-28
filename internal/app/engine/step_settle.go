@@ -220,6 +220,12 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 		for _, final := range finalSteps(current.Input, steps) {
 			formal[final.ID] = true
 		}
+		if current.ChangeStepID == step.ID {
+			message.Content = "已定位修改目标，正在准备隔离工作目录。"
+			message.ContentFormat = ""
+			message.ContentBytes = len(message.Content)
+			message.ContentTruncated = false
+		}
 		if current.TaskPromotionStepID == step.ID {
 			step.Role = "task_intake"
 			dispatchedInPlace := slices.ContainsFunc(steps, func(s domexec.Step) bool {

@@ -237,6 +237,7 @@ func InitializeMembersInTx(tx *store.Tx, workspaceID string, executors []Executo
 
 // CreateWorkspace persists a new workspace and links initial members atomically.
 func (s *Service) CreateWorkspace(ctx context.Context, ws domws.Workspace, executors []ExecutorOption, models []string) (domws.Workspace, error) {
+	ws = ws.ForChange(nil)
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -248,14 +249,9 @@ func (s *Service) CreateWorkspace(ctx context.Context, ws domws.Workspace, execu
 
 // UpdateWorkspaceInput carries already-validated workspace fields for CAS update.
 type UpdateWorkspaceInput struct {
-	Name               string
-	Description        string
-	Root               string
-	RepoURL            string
-	BaseBranch         string
-	PRProvider         string
-	PRCustomCommand    string
-	PRDeliveryOverride *domws.PRDeliveryPolicyOverride
+	Name        string
+	Description string
+	Root        string
 }
 
 // UpdateWorkspace updates a workspace under CAS and seals native sessions if
@@ -273,6 +269,8 @@ func (s *Service) UpdateWorkspace(ctx context.Context, id, ifMatch string, in Up
 		}
 		var sealedThreads []string
 		if ws.Root != in.Root {
+			// Keep legacy bindings for in-flight deliveries on their original root only.
+			ws = ws.ForChange(nil)
 			active, err := tx.Active()
 			if err != nil {
 				return err
@@ -303,11 +301,6 @@ func (s *Service) UpdateWorkspace(ctx context.Context, id, ifMatch string, in Up
 		ws.Name = in.Name
 		ws.Description = in.Description
 		ws.Root = in.Root
-		ws.RepoURL = in.RepoURL
-		ws.BaseBranch = in.BaseBranch
-		ws.PRProvider = in.PRProvider
-		ws.PRCustomCommand = in.PRCustomCommand
-		ws.PRDeliveryOverride = in.PRDeliveryOverride
 		ws.Revision++
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err

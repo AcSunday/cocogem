@@ -95,6 +95,11 @@ func (t *Tx) TaskChildren(parentID string) ([]task.Task, error) {
 	return list[task.Task](t, "SELECT body FROM tasks WHERE parent_id=? ORDER BY updated_at DESC,id", parentID)
 }
 
+// TaskFamily reads the whole objective in one query, never unrelated work.
+func (t *Tx) TaskFamily(rootID string) ([]task.Task, error) {
+	return list[task.Task](t, "SELECT body FROM tasks WHERE root_task_id=? ORDER BY id", rootID)
+}
+
 // AllTasks returns the global task board across workspaces.
 func (t *Tx) AllTasks() ([]task.Task, error) {
 	return list[task.Task](t, "SELECT body FROM tasks ORDER BY updated_at DESC,id")

@@ -21,15 +21,6 @@ import (
 
 const defaultFetchWindow = 30 * time.Second
 
-// GitRepoInfo describes the auto-detected Git metadata of a local directory.
-type GitRepoInfo struct {
-	IsGit      bool   `json:"is_git"`
-	HasCommits bool   `json:"has_commits"`
-	RepoURL    string `json:"repo_url,omitempty"`
-	BaseBranch string `json:"base_branch,omitempty"`
-	Provider   string `json:"provider,omitempty"`
-}
-
 // CommitPRResult records the outcome of lazily creating/updating the task's
 // branch and committing net changes relative to the baseline or prior push.
 type CommitPRResult struct {
@@ -155,42 +146,6 @@ func runUserGitHermeticHooks(ctx context.Context, dir string, args ...string) (s
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(output)))
 	}
 	return strings.TrimSpace(string(output)), nil
-}
-
-// InspectGitRepo detects whether root is a Git repository, its origin URL, and
-// its default base branch (preferring origin/HEAD).
-func InspectGitRepo(ctx context.Context, root string) GitRepoInfo {
-	if strings.TrimSpace(root) == "" {
-		return GitRepoInfo{}
-	}
-	resolved, err := canonical(root)
-	if err != nil {
-		return GitRepoInfo{}
-	}
-	run := func(args ...string) (string, error) {
-		full := append([]string{"-c", "core.hooksPath=/dev/null"}, args...)
-		cmd := exec.CommandContext(ctx, "git", full...)
-		cmd.Dir = resolved
-		cmd.Env = gitEnvironment()
-		out, cmdErr := cmd.Output()
-		if cmdErr != nil {
-			return "", cmdErr
-		}
-		return strings.TrimSpace(string(out)), nil
-	}
-	inside, err := run("rev-parse", "--is-inside-work-tree")
-	if err != nil || inside != "true" {
-		return GitRepoInfo{}
-	}
-	info := GitRepoInfo{IsGit: true}
-	if _, headErr := run("rev-parse", "--verify", "--quiet", "HEAD"); headErr == nil {
-		info.HasCommits = true
-	}
-	if remote, remoteErr := run("remote", "get-url", "origin"); remoteErr == nil {
-		info.RepoURL = remote
-	}
-	info.BaseBranch = detectBaseBranch(run)
-	return info
 }
 
 func detectBaseBranch(run func(args ...string) (string, error)) string {

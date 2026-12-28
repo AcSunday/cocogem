@@ -86,8 +86,27 @@ type Workspace struct {
 	SkillIDs []string `json:"skill_ids"`
 }
 
-// PRModeConfigured reports whether this workspace is configured for remote PR
-// delivery (a bound local Git root plus a non-empty remote repository URL).
+// ForChange returns a run-local snapshot. A legacy workspace's provider,
+// command and overrides never grant a new task access to another repository.
+func (ws Workspace) ForChange(target *task.ChangeTarget) Workspace {
+	ws.RepoURL, ws.BaseBranch, ws.PRProvider, ws.PRCustomCommand = "", "", "", ""
+	ws.PRDeliveryOverride = nil
+	if target != nil {
+		ws.RepoURL, ws.BaseBranch = target.RepoURL, target.BaseBranch
+	}
+	return ws
+}
+
+// DeliveryFor confines legacy delivery settings to tasks with an existing
+// PR. The repository for a new edit comes exclusively from its resolved target.
+func (ws Workspace) DeliveryFor(t task.Task) Workspace {
+	if t.ChangeTarget == nil && t.PR != nil && t.PR.RepoURL != "" && t.PR.RepoURL == ws.RepoURL {
+		return ws
+	}
+	return ws.ForChange(t.ChangeTarget)
+}
+
+// PRModeConfigured reports whether this run snapshot has a remote destination.
 func (ws Workspace) PRModeConfigured() bool {
 	return strings.TrimSpace(ws.Root) != "" && strings.TrimSpace(ws.RepoURL) != ""
 }

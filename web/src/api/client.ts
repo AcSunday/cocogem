@@ -57,7 +57,6 @@ export type PRDeliveryPolicy = components["schemas"]["PRDeliveryPolicy"];
 export type PRDeliveryPolicyOverride =
   components["schemas"]["PRDeliveryPolicyOverride"];
 export type TaskPRState = components["schemas"]["TaskPRState"];
-export type GitRepoInfo = components["schemas"]["GitRepoInfo"];
 type TaskPRPushInput = components["schemas"]["TaskPRPushInput"];
 type UpdateTaskPRDraftInput = components["schemas"]["UpdateTaskPRDraftInput"];
 export type BootstrapReply = components["schemas"]["BootstrapReply"];
@@ -466,12 +465,6 @@ export async function exportCandidateBranch(
     {},
   );
   return reply.branch ?? "";
-}
-
-/** Detects whether a local directory is a Git repo and its origin/base branch. */
-export function directoryGitInfo(path: string): Promise<GitRepoInfo> {
-  const query = new URLSearchParams({ path });
-  return api<GitRepoInfo>(`/api/v1/directories/git-info?${query}`);
 }
 
 /** Updates a task's persisted PR draft (title/body/draft flag) with CAS protection. */

@@ -39,21 +39,8 @@ func (s *Server) createWorkspace(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, err)
 		return
 	}
-	repoURL := strings.TrimSpace(in.RepoURL)
-	baseBranch := strings.TrimSpace(in.BaseBranch)
-	prProvider := strings.TrimSpace(in.PRProvider)
-	prCustomCmd := strings.TrimSpace(in.PRCustomCommand)
-	if err := domws.ValidateWorkspacePRConfig(repoURL, baseBranch, prProvider, prCustomCmd, in.PRDeliveryOverride); err != nil {
-		respond(rw, r, nil, err)
-		return
-	}
-	if repoURL != "" && prProvider == "" {
-		prProvider = domws.PRProviderAuto
-	}
 	ws := domws.Workspace{
 		ID: domid.NewID(), Name: in.Name, Description: in.Description, Root: root,
-		RepoURL: repoURL, BaseBranch: baseBranch, PRProvider: prProvider,
-		PRCustomCommand: prCustomCmd, PRDeliveryOverride: in.PRDeliveryOverride,
 		Revision: 1, CreatedAt: domid.Now(),
 	}
 	created, err := s.tasks.CreateWorkspace(r.Context(), ws, s.executorOptions(), s.config.Models)
@@ -88,21 +75,8 @@ func (s *Server) updateWorkspace(rw http.ResponseWriter, r *http.Request) {
 		respond(rw, r, nil, err)
 		return
 	}
-	repoURL := strings.TrimSpace(in.RepoURL)
-	baseBranch := strings.TrimSpace(in.BaseBranch)
-	prProvider := strings.TrimSpace(in.PRProvider)
-	prCustomCmd := strings.TrimSpace(in.PRCustomCommand)
-	if err := domws.ValidateWorkspacePRConfig(repoURL, baseBranch, prProvider, prCustomCmd, in.PRDeliveryOverride); err != nil {
-		respond(rw, r, nil, err)
-		return
-	}
-	if repoURL != "" && prProvider == "" {
-		prProvider = domws.PRProviderAuto
-	}
 	updated, err := s.tasks.UpdateWorkspace(r.Context(), id, r.Header.Get("If-Match"), tasksvc.UpdateWorkspaceInput{
 		Name: in.Name, Description: in.Description, Root: root,
-		RepoURL: repoURL, BaseBranch: baseBranch, PRProvider: prProvider,
-		PRCustomCommand: prCustomCmd, PRDeliveryOverride: in.PRDeliveryOverride,
 	})
 	respond(rw, r, updated, err)
 }

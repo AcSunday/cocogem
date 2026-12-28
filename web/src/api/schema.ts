@@ -132,22 +132,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/v1/directories/git-info": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["directoryGitInfo"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/v1/eval/batches/{id}": {
     parameters: {
       query?: never;
@@ -2428,13 +2412,6 @@ export interface components {
       status: string;
       title: string;
     };
-    GitRepoInfo: {
-      base_branch?: string;
-      has_commits: boolean;
-      is_git: boolean;
-      provider?: string;
-      repo_url?: string;
-    };
     GlobalSkillItem: {
       backup_at?: string;
       category?: string;
@@ -2933,6 +2910,13 @@ export interface components {
               | null;
             task: {
               budget_account_id: string;
+              change_target?: {
+                base_branch?: string;
+                git: boolean;
+                identity: string;
+                repo_url?: string;
+                root: string;
+              } | null;
               collaboration_scope_id: string;
               continuity_scope_id?: string;
               created_at: string;
@@ -3247,6 +3231,14 @@ export interface components {
       budget_started?: boolean;
       bundle_digest?: string;
       chain_root_run_id?: string;
+      change_step_id?: string;
+      change_target?: {
+        base_branch?: string;
+        git: boolean;
+        identity: string;
+        repo_url?: string;
+        root: string;
+      } | null;
       collaboration_policy?: {
         auto_continuations: number;
         fix_rounds: number;
@@ -3536,6 +3528,14 @@ export interface components {
         budget_started?: boolean;
         bundle_digest?: string;
         chain_root_run_id?: string;
+        change_step_id?: string;
+        change_target?: {
+          base_branch?: string;
+          git: boolean;
+          identity: string;
+          repo_url?: string;
+          root: string;
+        } | null;
         collaboration_policy?: {
           auto_continuations: number;
           fix_rounds: number;
@@ -4217,6 +4217,13 @@ export interface components {
     };
     Task: {
       budget_account_id: string;
+      change_target?: {
+        base_branch?: string;
+        git: boolean;
+        identity: string;
+        repo_url?: string;
+        root: string;
+      } | null;
       collaboration_scope_id: string;
       continuity_scope_id?: string;
       created_at: string;
@@ -4484,6 +4491,13 @@ export interface components {
               | null;
             task: {
               budget_account_id: string;
+              change_target?: {
+                base_branch?: string;
+                git: boolean;
+                identity: string;
+                repo_url?: string;
+                root: string;
+              } | null;
               collaboration_scope_id: string;
               continuity_scope_id?: string;
               created_at: string;
@@ -4698,6 +4712,14 @@ export interface components {
             budget_started?: boolean;
             bundle_digest?: string;
             chain_root_run_id?: string;
+            change_step_id?: string;
+            change_target?: {
+              base_branch?: string;
+              git: boolean;
+              identity: string;
+              repo_url?: string;
+              root: string;
+            } | null;
             collaboration_policy?: {
               auto_continuations: number;
               fix_rounds: number;
@@ -4974,6 +4996,13 @@ export interface components {
               | null;
             task: {
               budget_account_id: string;
+              change_target?: {
+                base_branch?: string;
+                git: boolean;
+                identity: string;
+                repo_url?: string;
+                root: string;
+              } | null;
               collaboration_scope_id: string;
               continuity_scope_id?: string;
               created_at: string;
@@ -5299,6 +5328,13 @@ export interface components {
         | null;
       task: {
         budget_account_id: string;
+        change_target?: {
+          base_branch?: string;
+          git: boolean;
+          identity: string;
+          repo_url?: string;
+          root: string;
+        } | null;
         collaboration_scope_id: string;
         continuity_scope_id?: string;
         created_at: string;
@@ -5546,6 +5582,14 @@ export interface components {
         budget_started?: boolean;
         bundle_digest?: string;
         chain_root_run_id?: string;
+        change_step_id?: string;
+        change_target?: {
+          base_branch?: string;
+          git: boolean;
+          identity: string;
+          repo_url?: string;
+          root: string;
+        } | null;
         collaboration_policy?: {
           auto_continuations: number;
           fix_rounds: number;
@@ -6504,18 +6548,8 @@ export interface components {
       workspace_id: string;
     };
     WorkspaceInput: {
-      base_branch?: string;
       description?: string;
       name: string;
-      pr_custom_command?: string;
-      pr_delivery_override?: {
-        auto_push_on_qa_pass?: boolean | null;
-        merge_strategy?: string | null;
-        on_accept_action?: string | null;
-        pr_draft?: boolean | null;
-      } | null;
-      pr_provider?: string;
-      repo_url?: string;
       root?: string;
     };
     WorkspaceList: {
@@ -6873,38 +6907,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DirectoryListing"];
-        };
-      };
-      /** @description Structured error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Error"];
-        };
-      };
-    };
-  };
-  directoryGitInfo: {
-    parameters: {
-      query?: {
-        /** @description Existing local directory; empty starts at allowed roots or the home directory. Does not bind a workspace. */
-        path?: string;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["GitRepoInfo"];
         };
       };
       /** @description Structured error */

@@ -3641,31 +3641,6 @@
         ],
         "type": "object"
       },
-      "GitRepoInfo": {
-        "additionalProperties": false,
-        "properties": {
-          "base_branch": {
-            "type": "string"
-          },
-          "has_commits": {
-            "type": "boolean"
-          },
-          "is_git": {
-            "type": "boolean"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "repo_url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "is_git",
-          "has_commits"
-        ],
-        "type": "object"
-      },
       "GlobalSkillItem": {
         "additionalProperties": false,
         "properties": {
@@ -5747,6 +5722,39 @@
                     "budget_account_id": {
                       "type": "string"
                     },
+                    "change_target": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "base_branch": {
+                              "type": "string"
+                            },
+                            "git": {
+                              "type": "boolean"
+                            },
+                            "identity": {
+                              "type": "string"
+                            },
+                            "repo_url": {
+                              "type": "string"
+                            },
+                            "root": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "root",
+                            "git",
+                            "identity"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "collaboration_scope_id": {
                       "type": "string"
                     },
@@ -7123,6 +7131,42 @@
           "chain_root_run_id": {
             "type": "string"
           },
+          "change_step_id": {
+            "type": "string"
+          },
+          "change_target": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "base_branch": {
+                    "type": "string"
+                  },
+                  "git": {
+                    "type": "boolean"
+                  },
+                  "identity": {
+                    "type": "string"
+                  },
+                  "repo_url": {
+                    "type": "string"
+                  },
+                  "root": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "root",
+                  "git",
+                  "identity"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "collaboration_policy": {
             "anyOf": [
               {
@@ -8382,6 +8426,42 @@
               },
               "chain_root_run_id": {
                 "type": "string"
+              },
+              "change_step_id": {
+                "type": "string"
+              },
+              "change_target": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "base_branch": {
+                        "type": "string"
+                      },
+                      "git": {
+                        "type": "boolean"
+                      },
+                      "identity": {
+                        "type": "string"
+                      },
+                      "repo_url": {
+                        "type": "string"
+                      },
+                      "root": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "root",
+                      "git",
+                      "identity"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "collaboration_policy": {
                 "anyOf": [
@@ -11340,6 +11420,39 @@
           "budget_account_id": {
             "type": "string"
           },
+          "change_target": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "base_branch": {
+                    "type": "string"
+                  },
+                  "git": {
+                    "type": "boolean"
+                  },
+                  "identity": {
+                    "type": "string"
+                  },
+                  "repo_url": {
+                    "type": "string"
+                  },
+                  "root": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "root",
+                  "git",
+                  "identity"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "collaboration_scope_id": {
             "type": "string"
           },
@@ -12508,6 +12621,39 @@
                     "budget_account_id": {
                       "type": "string"
                     },
+                    "change_target": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "base_branch": {
+                              "type": "string"
+                            },
+                            "git": {
+                              "type": "boolean"
+                            },
+                            "identity": {
+                              "type": "string"
+                            },
+                            "repo_url": {
+                              "type": "string"
+                            },
+                            "root": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "root",
+                            "git",
+                            "identity"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "collaboration_scope_id": {
                       "type": "string"
                     },
@@ -13421,6 +13567,42 @@
                 },
                 "chain_root_run_id": {
                   "type": "string"
+                },
+                "change_step_id": {
+                  "type": "string"
+                },
+                "change_target": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "base_branch": {
+                          "type": "string"
+                        },
+                        "git": {
+                          "type": "boolean"
+                        },
+                        "identity": {
+                          "type": "string"
+                        },
+                        "repo_url": {
+                          "type": "string"
+                        },
+                        "root": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "root",
+                        "git",
+                        "identity"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "collaboration_policy": {
                   "anyOf": [
@@ -14679,6 +14861,39 @@
                   "properties": {
                     "budget_account_id": {
                       "type": "string"
+                    },
+                    "change_target": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "base_branch": {
+                              "type": "string"
+                            },
+                            "git": {
+                              "type": "boolean"
+                            },
+                            "identity": {
+                              "type": "string"
+                            },
+                            "repo_url": {
+                              "type": "string"
+                            },
+                            "root": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "root",
+                            "git",
+                            "identity"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "collaboration_scope_id": {
                       "type": "string"
@@ -16166,6 +16381,39 @@
               "budget_account_id": {
                 "type": "string"
               },
+              "change_target": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "base_branch": {
+                        "type": "string"
+                      },
+                      "git": {
+                        "type": "boolean"
+                      },
+                      "identity": {
+                        "type": "string"
+                      },
+                      "repo_url": {
+                        "type": "string"
+                      },
+                      "root": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "root",
+                      "git",
+                      "identity"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "collaboration_scope_id": {
                 "type": "string"
               },
@@ -17179,6 +17427,42 @@
                 },
                 "chain_root_run_id": {
                   "type": "string"
+                },
+                "change_step_id": {
+                  "type": "string"
+                },
+                "change_target": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "base_branch": {
+                          "type": "string"
+                        },
+                        "git": {
+                          "type": "boolean"
+                        },
+                        "identity": {
+                          "type": "string"
+                        },
+                        "repo_url": {
+                          "type": "string"
+                        },
+                        "root": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "root",
+                        "git",
+                        "identity"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "collaboration_policy": {
                   "anyOf": [
@@ -21055,76 +21339,10 @@
       "WorkspaceInput": {
         "additionalProperties": false,
         "properties": {
-          "base_branch": {
-            "type": "string"
-          },
           "description": {
             "type": "string"
           },
           "name": {
-            "type": "string"
-          },
-          "pr_custom_command": {
-            "type": "string"
-          },
-          "pr_delivery_override": {
-            "anyOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "auto_push_on_qa_pass": {
-                    "anyOf": [
-                      {
-                        "type": "boolean"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "merge_strategy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "on_accept_action": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "pr_draft": {
-                    "anyOf": [
-                      {
-                        "type": "boolean"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [],
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "pr_provider": {
-            "type": "string"
-          },
-          "repo_url": {
             "type": "string"
           },
           "root": {
@@ -21697,44 +21915,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DirectoryListing"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Structured error"
-          }
-        }
-      }
-    },
-    "/api/v1/directories/git-info": {
-      "get": {
-        "operationId": "directoryGitInfo",
-        "parameters": [
-          {
-            "description": "Existing local directory; empty starts at allowed roots or the home directory. Does not bind a workspace.",
-            "in": "query",
-            "name": "path",
-            "schema": {
-              "maxLength": 4096,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GitRepoInfo"
                 }
               }
             },

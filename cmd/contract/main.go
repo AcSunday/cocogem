@@ -74,7 +74,7 @@ func main() {
 		dto.TaskPRPushInput{}, dto.ThreadUpdate{}, dto.AuthStatus{}, dto.PasswordInput{},
 		dto.SessionReply{}, dto.FeedbackInput{}, dto.VerifyReply{}, dto.VerifyInput{},
 		dto.ExecutorInfo{}, dto.DeleteReply{}, dto.TrashItem{}, dto.TrashList{},
-		dto.DirectoryListing{}, dto.GitRepoInfo{}, dto.StudioSnapshot{}, dto.StudioThread{},
+		dto.DirectoryListing{}, dto.StudioSnapshot{}, dto.StudioThread{},
 		dto.StudioAgentActivity{}, dto.StudioRelay{}, dto.StudioPermission{}, dto.StudioArtifact{},
 		dto.Routing{}, dto.MessageContentPage{}, dto.EventPage{}, dto.BudgetPolicy{},
 		dto.RuntimePolicy{}, dto.BudgetSources{}, dto.BudgetAccount{}, dto.AcceptanceCriterion{},
@@ -275,7 +275,7 @@ func main() {
 		{"/api/v1/eval/batches/{id}/cancel", "post", "cancelEvalBatch", "EvalBatch", ""},
 		{"/api/v1/eval/compare", "get", "compareEvalBatches", "EvalBatchComparison", ""},
 		{"/api/v1/system/model-options", "get", "modelOptions", "ModelOptions", ""},
-		{"/api/v1/directories", "get", "directories", "DirectoryListing", ""}, {"/api/v1/directories/git-info", "get", "directoryGitInfo", "GitRepoInfo", ""}, {"/api/v1/bootstrap", "post", "bootstrap", "BootstrapReply", "BootstrapInput"},
+		{"/api/v1/directories", "get", "directories", "DirectoryListing", ""}, {"/api/v1/bootstrap", "post", "bootstrap", "BootstrapReply", "BootstrapInput"},
 		{"/auth/status", "get", "authStatus", "AuthStatus", ""}, {"/auth/setup", "post", "setupPassword", "SessionReply", "PasswordInput"}, {"/auth/login", "post", "login", "SessionReply", "PasswordInput"}, {"/api/v1/auth/logout", "post", "logout", "AuthStatus", "EmptyInput"}, {"/api/v1/system", "get", "system", "SystemInfo", ""}, {"/api/v1/system/verify", "post", "verify", "VerifyReply", "VerifyInput"},
 		{"/api/v1/workspaces", "get", "workspaces", "WorkspaceList", ""}, {"/api/v1/workspaces", "post", "createWorkspace", "Workspace", "WorkspaceInput"}, {"/api/v1/workspaces/{id}", "patch", "updateWorkspace", "Workspace", "WorkspaceInput"}, {"/api/v1/workspaces/{id}", "delete", "deleteWorkspace", "DeleteReply", ""},
 		{"/api/v1/workspaces/{id}/agents", "get", "agents", "AgentList", ""}, {"/api/v1/agents/{id}", "patch", "updateAgent", "Agent", "AgentInput"}, {"/api/v1/agents/{id}", "delete", "deleteAgent", "DeleteReply", ""},
@@ -306,7 +306,7 @@ func main() {
 			if path == "/api/v1/system/model-options" {
 				params = append(params, map[string]any{"in": "query", "name": "executor", "required": true, "schema": map[string]any{"type": "string", "enum": []string{"opencode"}}}, map[string]any{"in": "query", "name": "model", "schema": map[string]any{"type": "string", "maxLength": 150}, "description": "OpenCode provider/model, provider/model#variant, or default. Reads the local catalog without an upstream prompt."})
 			}
-			if path == "/api/v1/directories" || path == "/api/v1/directories/git-info" {
+			if path == "/api/v1/directories" {
 				params = append(params, map[string]any{"in": "query", "name": "path", "description": "Existing local directory; empty starts at allowed roots or the home directory. Does not bind a workspace.", "schema": map[string]any{"type": "string", "maxLength": 4096}})
 			}
 			if path == "/api/v1/usage" {

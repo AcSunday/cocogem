@@ -150,7 +150,15 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 	if scope == "" {
 		return domexec.WorkspaceExecution{}, errors.New("execution requires a task or conversation")
 	}
-	root, err := canonical(run.Workspace.Root)
+	source := run.Workspace.Root
+	if run.ChangeTarget != nil {
+		if err := ValidateChangeTarget(ctx, source, run.ChangeTarget); err != nil {
+			return domexec.WorkspaceExecution{}, err
+		}
+		source = run.ChangeTarget.Root
+		run.Workspace = run.Workspace.ForChange(run.ChangeTarget)
+	}
+	root, err := canonical(source)
 	if err != nil {
 		return domexec.WorkspaceExecution{}, err
 	}
@@ -197,6 +205,9 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 			if (item.Status != "active" && item.Status != "completed") || item.CanonicalRoot != root || !sameScope(item, continuityScope) {
 				continue
 			}
+			if run.ChangeTarget != nil && (item.PRMode != run.Workspace.PRModeConfigured() || run.ChangeTarget.Git != (item.Kind == "git_worktree")) {
+				return fmt.Errorf("%w: earlier candidate has a different delivery destination", domid.ErrConflict)
+			}
 			if item.Status == "completed" {
 				candidate = item
 				candidate.Status = "active"
@@ -231,7 +242,7 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 		}
 		return candidate, nil
 	}
-	if err := m.materialize(ctx, root, run.Workspace, existingPRBranch, &candidate); err != nil {
+	if err := m.materialize(ctx, root, run, existingPRBranch, &candidate); err != nil {
 		_ = m.store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
 			candidate.Status = "failed"
 			candidate.UpdatedAt = m.now().UTC().Format(time.RFC3339Nano)
@@ -255,12 +266,16 @@ func sameScope(item domexec.WorkspaceExecution, continuityScope string) bool {
 }
 
 // materialize derives the candidate directory from the current source tree.
-func (m *Manager) materialize(ctx context.Context, root string, ws domws.Workspace, existingPRBranch string, candidate *domexec.WorkspaceExecution) error {
+func (m *Manager) materialize(ctx context.Context, root string, run domexec.Run, existingPRBranch string, candidate *domexec.WorkspaceExecution) error {
 	if _, err := os.Stat(candidate.Path); !os.IsNotExist(err) {
 		return errors.New("candidate path already exists")
 	}
-	if isGitWorktree(ctx, root) {
-		if err := m.materializeWorktree(ctx, root, ws, existingPRBranch, candidate); err != nil {
+	isGit := isGitWorktree(ctx, root)
+	if run.ChangeTarget != nil && isGit != run.ChangeTarget.Git {
+		return errChangeRepo
+	}
+	if isGit {
+		if err := m.materializeWorktree(ctx, root, run.Workspace, existingPRBranch, candidate); err != nil {
 			return err
 		}
 	} else if err := m.materializeCopy(ctx, root, candidate); err != nil {
@@ -1402,8 +1417,7 @@ func (m *Manager) Prune(ctx context.Context) error {
 			return err
 		}
 	}
-	// Prune stale metadata in every repository that still has a live candidate or
-	// bound workspace root.
+	// Prune only repositories known through managed candidates.
 	if err := m.store.Read(ctx, func(tx *store.Tx) error {
 		all, err := tx.ActiveExecutions()
 		if err != nil {
@@ -1412,13 +1426,6 @@ func (m *Manager) Prune(ctx context.Context) error {
 		for _, item := range all {
 			if item.CanonicalRoot != "" {
 				roots[item.CanonicalRoot] = true
-			}
-		}
-		if workspaces, err := tx.Workspaces(); err == nil {
-			for _, ws := range workspaces {
-				if ws.Root != "" {
-					roots[ws.Root] = true
-				}
 			}
 		}
 		return nil

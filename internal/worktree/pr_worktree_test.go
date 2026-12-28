@@ -158,10 +158,9 @@ func TestPRModeConcurrentDeriveCleanBaselineAndThrottledFetch(t *testing.T) {
 	fx := newPRGitFixture(t)
 	ctx := context.Background()
 
-	// InspectGitRepo detects origin remote & origin/HEAD base branch.
-	info := InspectGitRepo(ctx, fx.repoRoot)
-	if !info.IsGit || !info.HasCommits || info.RepoURL != fx.bareDir || info.BaseBranch != "main" {
-		t.Fatalf("unexpected InspectGitRepo: %+v", info)
+	target, err := ResolveChangeTarget(ctx, fx.repoRoot, ".")
+	if err != nil || !target.Git || target.RepoURL != "" || target.BaseBranch != "main" {
+		t.Fatalf("local repository target = %+v, %v", target, err)
 	}
 
 	// Throttled fetch runs once within the window and skips subsequent calls.

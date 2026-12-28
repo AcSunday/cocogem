@@ -129,7 +129,7 @@ func (e *Engine) prepareExecution(ctx context.Context, run domexec.Run) (domexec
 	}
 	candidate, err := e.Executions.Prepare(ctx, run)
 	if err != nil {
-		if errors.Is(err, worktree.ErrSourceTooLarge) || errors.Is(err, toolfs.ErrDigestTooLarge) {
+		if run.ChangeTarget == nil && (errors.Is(err, worktree.ErrSourceTooLarge) || errors.Is(err, toolfs.ErrDigestTooLarge)) {
 			slog.Warn("candidate isolation skipped; source exceeds isolated copy limits",
 				"run_id", run.ID, "workspace_root", run.Workspace.Root, "error", err)
 			if writeErr := e.Store.Write(ctx, func(tx *store.Tx) error {
@@ -162,7 +162,7 @@ func (e *Engine) prepareExecution(ctx context.Context, run domexec.Run) (domexec
 				}
 				return tx.AppendEvent(run.ID, "", run.CoordinatorID, "native_notice", map[string]any{
 					"kind":    "candidate_isolation_skipped",
-					"message": "bound workspace is not a git repository and exceeds isolated copy limits; continuing directly in the workspace root",
+					"message": "bound workspace is not a git repository and exceeds isolated copy limits; continuing with read-only source access",
 				})
 			}); writeErr != nil {
 				return run, writeErr

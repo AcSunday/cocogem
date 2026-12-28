@@ -22,12 +22,15 @@ import (
 )
 
 type DelegateTaskInput struct {
-	ParentTaskID    string   `json:"parent_task_id"`
-	ParentAttemptID string   `json:"parent_attempt_id"`
-	OwnerMemberID   string   `json:"owner_member_id"`
-	Goal            string   `json:"goal"`
-	RequestID       string   `json:"request_id"`
-	ContextRefs     []string `json:"context_refs,omitempty"`
+	// ChangeTarget is only set by the host resolver. HTTP/MCP callers
+	// cannot provide a root, a remote, a branch or a repository identity.
+	ChangeTarget    *domtask.ChangeTarget `json:"-"`
+	ParentTaskID    string                `json:"parent_task_id"`
+	ParentAttemptID string                `json:"parent_attempt_id"`
+	OwnerMemberID   string                `json:"owner_member_id"`
+	Goal            string                `json:"goal"`
+	RequestID       string                `json:"request_id"`
+	ContextRefs     []string              `json:"context_refs,omitempty"`
 }
 
 type DelegationView struct {
@@ -48,7 +51,7 @@ func (s *Service) DelegateTask(ctx context.Context, in DelegateTaskInput) (Deleg
 // Its accepted actions come from the current user-accepted TaskRevision, never
 // from an Attempt or GrantActions supplied by the browser.
 func (s *Service) DelegateTaskFromUser(ctx context.Context, in DelegateTaskInput) (DelegationView, error) {
-	if in.ParentAttemptID != "" {
+	if in.ParentAttemptID != "" || in.ChangeTarget != nil {
 		return DelegationView{}, errorf("invalid_request", "user delegation cannot bind a producer attempt")
 	}
 	return s.delegateTask(ctx, in, true)
@@ -64,6 +67,12 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 	}
 	threadID := "delegation-" + Digest(struct{ Parent, Request string }{in.ParentTaskID, in.RequestID})
 	requestDigest := Digest(in)
+	if in.ChangeTarget != nil {
+		requestDigest = Digest(struct {
+			Input  DelegateTaskInput
+			Target *domtask.ChangeTarget
+		}{in, in.ChangeTarget})
+	}
 	if userSubmitted {
 		requestDigest = Digest(struct {
 			Input DelegateTaskInput
@@ -123,6 +132,9 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 				return err
 			}
 			parentRunID = parentRun.ID
+			if parentRun.Input.PlanOnly {
+				return errorf("authority_revoked", "plan-only work cannot create writable children")
+			}
 			hasParentRun = true
 			actions = intersection(revision.AllowedActions, parentRun.GrantActions)
 			acceptedBy = "task:" + parent.ID
@@ -141,6 +153,26 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 			ID: threadID, WorkspaceID: parent.WorkspaceID, ContinuityScopeID: domid.NewID(), Title: "委派任务", Internal: true,
 			AgentIDs: []string{member.ID}, CoordinatorID: member.ID, Revision: 1, UpdatedAt: now,
 		}
+		agents := []domws.Agent{member}
+		if in.ChangeTarget != nil {
+			if !slices.Contains(actions, "write") || !hasParentRun || parentRun.Workspace.Root == "" {
+				return errorf("authority_revoked", "delegation is not authorized for project changes")
+			}
+			// A child that edits a project must be able to request independent
+			// review. Only inherit eligible members of the caller's roster.
+			memory := memorysvc.New(s.store)
+			for _, a := range parentRun.Agents {
+				if len(agents) >= domws.MaxThreadMembers || slices.Contains(thread.AgentIDs, a.ID) {
+					continue
+				}
+				current, err := tx.WorkspaceAgent(parent.WorkspaceID, a.ID)
+				if err != nil || current.Disabled || memory.CheckThread(tx, parent.WorkspaceID, parent.ThreadID, a.ID) != nil {
+					continue
+				}
+				agents = append(agents, current)
+				thread.AgentIDs = append(thread.AgentIDs, a.ID)
+			}
+		}
 		if err := tx.SaveThread(thread); err != nil {
 			return err
 		}
@@ -157,10 +189,19 @@ func (s *Service) delegateTask(ctx context.Context, in DelegateTaskInput, userSu
 		if err != nil {
 			return err
 		}
+		if in.ChangeTarget != nil {
+			if parentRun.Workspace.Root != workspace.Root {
+				return domid.ErrConflict
+			}
+			if err := BindChangeTarget(tx, &child.Task, in.ChangeTarget); err != nil {
+				return err
+			}
+		}
 		run := domexec.Run{
-			ID: domid.NewID(), WorkspaceID: parent.WorkspaceID, Workspace: workspace,
+			ID: domid.NewID(), WorkspaceID: parent.WorkspaceID, Workspace: workspace.ForChange(in.ChangeTarget),
+			WriteBranch: in.ChangeTarget != nil, ChangeTarget: in.ChangeTarget,
 			ThreadID: thread.ID, TaskID: child.Task.ID, TaskRevision: 1,
-			Status: "queued", CreatedAt: now, Agents: []domws.Agent{member}, CoordinatorID: member.ID,
+			Status: "queued", CreatedAt: now, Agents: agents, CoordinatorID: member.ID,
 			Input:                 domexec.RunInput{Message: in.Goal, ResearchScope: "given_sources"},
 			Delivery:              &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}},
 			AutomaticContinuation: true,

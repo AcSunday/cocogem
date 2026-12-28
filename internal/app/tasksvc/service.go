@@ -533,10 +533,10 @@ func (s *Service) taskInTx(tx *store.Tx, id string) (TaskView, error) {
 		return TaskView{}, err
 	}
 	view := TaskView{Task: task, Revision: revision, Revisions: revisions, Budget: budget, Completions: completions}
-	if ws, wsErr := tx.Workspace(task.WorkspaceID); wsErr == nil && ws.PRModeConfigured() {
+	if ws, wsErr := tx.Workspace(task.WorkspaceID); wsErr == nil && ws.DeliveryFor(task).PRModeConfigured() {
 		view.PRMode = true
 		if settings, setErr := tx.Settings(); setErr == nil {
-			if resolved, resErr := domws.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.PRDeliveryOverride); resErr == nil {
+			if resolved, resErr := domws.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.DeliveryFor(task).PRDeliveryOverride); resErr == nil {
 				view.EffectivePRPolicy = &resolved
 			}
 		}
@@ -1461,9 +1461,9 @@ func assembleTaskViews(
 			PendingPermissions: pendingByTask[task.ID],
 			OpenQuestions:      openQuestions[task.ID],
 		}
-		if ws, ok := workspaceByID[task.WorkspaceID]; ok && ws.PRModeConfigured() {
+		if ws, ok := workspaceByID[task.WorkspaceID]; ok && ws.DeliveryFor(task).PRModeConfigured() {
 			view.PRMode = true
-			if resolved, resErr := domws.ResolvePRDeliveryPolicy(globalPRPolicy, ws.PRDeliveryOverride); resErr == nil {
+			if resolved, resErr := domws.ResolvePRDeliveryPolicy(globalPRPolicy, ws.DeliveryFor(task).PRDeliveryOverride); resErr == nil {
 				view.EffectivePRPolicy = &resolved
 			}
 		}

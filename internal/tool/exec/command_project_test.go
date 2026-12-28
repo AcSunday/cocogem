@@ -166,3 +166,32 @@ func TestProjectCommandReadsIOInputsAndWritesOnlyOutputs(t *testing.T) {
 		t.Fatalf("output was not written: %v", err)
 	}
 }
+
+// Real OS enforcement, including a source under the same temp prefix as the
+// private exchange. Report generation must not imply access to the original.
+func TestAnalysisCommandReadsDatasetWithoutWritingSource(t *testing.T) {
+	if _, err := exec.LookPath("sandbox-exec"); err != nil {
+		if _, err := exec.LookPath("bwrap"); err != nil {
+			t.Skip("requires an installed OS sandbox")
+		}
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	path := filepath.Join(root, "baseline.csv")
+	if err := os.WriteFile(path, []byte("input"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	scope := registry.Scope{Root: root, ReadOnlySource: root, WorkDir: work, ExecutionMode: domperm.ExecutionWorkspaceAutonomous}
+	raw, _ := json.Marshal(map[string]any{"argv": []string{"/bin/sh", "-c", `set -e; IFS= read -r value <"$1" || test -n "$value"; printf %s "$value" >report.txt; printf bad >"$1"`, "analysis", path}})
+	if out, err := ExecuteCommand(t.Context(), raw, scope); err == nil || !strings.Contains(err.Error(), "exit code") {
+		t.Fatalf("expected denied write, got %q, %v", out, err)
+	}
+	for _, name := range []string{path, filepath.Join(work, "report.txt")} {
+		if data, err := os.ReadFile(name); err != nil || string(data) != "input" {
+			t.Errorf("unexpected %s = %q err=%v", name, data, err)
+		}
+	}
+}

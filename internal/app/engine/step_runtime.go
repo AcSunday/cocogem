@@ -60,6 +60,7 @@ type stepRuntime struct {
 	delegated        bool
 	delegatedTaskIDs []string
 	taskPromoted     bool
+	changePrepared   bool
 	closed           bool
 	execWG           sync.WaitGroup
 	mutated          atomic.Bool
@@ -185,6 +186,10 @@ func (x *stepRuntime) executeTool(callCtx context.Context, name string, input js
 		x.mu.Unlock()
 		return "", errors.New("step is no longer accepting tool calls")
 	}
+	if x.changePrepared {
+		x.mu.Unlock()
+		return "", errors.New("finish this invocation after prepare_change; a new isolated step will continue")
+	}
 	if x.yieldRequest != nil {
 		x.mu.Unlock()
 		return "", errors.New("finish the invocation after ask_question; no further tools are admitted")
@@ -247,8 +252,11 @@ func (x *stepRuntime) authorizeCall(callCtx context.Context, callID, name string
 	// Enforce per-turn Plan-Only / parallel-pass read-only lock BEFORE requesting
 	// any permission so a read-only turn never pops an approval card and returns
 	// a deterministic read_only_step refusal immediately.
-	if x.step.ReadOnly && isReadOnlyForbiddenTool(name, input) {
+	if (x.step.ReadOnly || x.run.Input.PlanOnly) && isReadOnlyForbiddenTool(name, input) {
 		return callAuthorization{}, errors.New("read_only_step: this step is analysis-only; file writes, test execution and side-effecting commands are refused, use read evidence and an implementation plan instead")
+	}
+	if discoveringProject(x.run) && (name == "write_file" || name == "patch_file" || name == "run_test" || name == "preview_page" && isReadOnlyForbiddenTool(name, input)) {
+		return callAuthorization{}, errors.New("source workspace is read-only. For project edits use prepare_change in a durable task first")
 	}
 	if !x.toolAllowedForRole(name) {
 		return callAuthorization{}, errors.New("tool is not granted for this step's role and engineering action")
@@ -270,7 +278,7 @@ func isReadOnlyForbiddenTool(name string, input json.RawMessage) bool {
 	switch name {
 	case "propose_memory":
 		return true
-	case "write_file", "patch_file", "run_command", "run_test":
+	case "write_file", "patch_file", "run_command", "run_test", "prepare_change", "delegate_task", "external_publish":
 		return true
 	case "preview_page":
 		var in struct {
@@ -296,6 +304,8 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 	switch name {
 	case "request_tool_access":
 		return x.requestAccess(callCtx, callID, input)
+	case "prepare_change":
+		return x.prepareChange(callCtx, input)
 	case "promote_to_task":
 		x.mutated.Store(true)
 		result, err := x.engine.promoteTask(callCtx, x.run, x.step, input)
@@ -412,6 +422,18 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 					scope.ApprovedRoots = []string{authorization.scope}
 				}
 			}
+		}
+		// Permission to run a command is never permission to replace the
+		// selected source tree in place, including in full-access mode.
+		if discoveringProject(x.run) && name == "run_command" {
+			if x.run.TaskDirectory == "" {
+				return "", errors.New("analysis requires the task exchange directory")
+			}
+			scope.WorkDir, scope.ReadOnlySource = x.run.TaskDirectory, x.run.Workspace.Root
+			scope.ExecutionMode, scope.ApprovedRoots = domperm.ExecutionWorkspaceAutonomous, nil
+		}
+		if x.run.ChangeTarget != nil && (name == "run_command" || name == "run_test" || name == "preview_page") {
+			scope.ExecutionMode, scope.ApprovedRoots = domperm.ExecutionWorkspaceAutonomous, nil
 		}
 		return x.engine.tools().Execute(callCtx, name, input, scope)
 	}

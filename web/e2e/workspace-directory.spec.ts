@@ -147,7 +147,7 @@ test("sets and edits a local directory path with server validation and persisten
   await page
     .getByRole("combobox", { name: "本地资料目录", exact: true })
     .click();
-  await page.getByRole("option", { name: "暂不绑定", exact: true }).click();
+  await page.getByRole("option", { name: "暂不选择", exact: true }).click();
   await page.getByRole("button", { name: "保存工作空间" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(workspaceURL);

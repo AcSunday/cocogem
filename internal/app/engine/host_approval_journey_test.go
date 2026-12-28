@@ -66,7 +66,13 @@ func newHostApprovalJourney(t *testing.T) *hostApprovalJourney {
 		outsideDir = resolved
 	}
 	outside := filepath.Join(outsideDir, "external.txt")
-	ws := domws.Workspace{ID: "ws", Name: "项目", Root: root, Revision: 1, CreatedAt: domid.Now()}
+	// This suite exercises the permission boundary after a project is
+	// prepared. The original source stays separate from the candidate.
+	source, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := domws.Workspace{ID: "ws", Name: "项目", Root: source, Revision: 1, CreatedAt: domid.Now()}
 	member := domws.Agent{ID: "member", WorkspaceID: ws.ID, DisplayName: "成员", Handle: "member", Model: "test", Revision: 1}
 	th := domconv.Thread{ID: "th", WorkspaceID: ws.ID, Title: "任务", CoordinatorID: member.ID, AgentIDs: []string{member.ID}, Revision: 1, UpdatedAt: domid.Now()}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error {
@@ -95,7 +101,8 @@ func newHostApprovalJourney(t *testing.T) *hostApprovalJourney {
 	}
 	run := domexec.Run{
 		ID: "journey-run", WorkspaceID: ws.ID, ThreadID: th.ID, TaskID: created.Task.ID,
-		TaskRevision: created.Task.CurrentRevision, BudgetAccountID: created.Budget.ID,
+		ExecutionRoot: root,
+		TaskRevision:  created.Task.CurrentRevision, BudgetAccountID: created.Budget.ID,
 		Input:  domexec.RunInput{Message: "Write the external report", Targets: []string{member.ID}},
 		Agents: []domws.Agent{member}, CoordinatorID: member.ID, Status: "running", CreatedAt: domid.Now(),
 	}
@@ -129,7 +136,7 @@ func newHostApprovalJourney(t *testing.T) *hostApprovalJourney {
 		t.Fatal(err)
 	}
 	j := &hostApprovalJourney{db: db, service: service, run: run, step: step, attempt: attempt, root: root, outside: outside}
-	j.engine = &Engine{Store: db, Permissions: service.Perms(), Tasks: service, AllowedRoots: []string{root}, AllowedModels: []string{"test"}}
+	j.engine = &Engine{Store: db, Permissions: service.Perms(), Tasks: service, AllowedRoots: []string{root, source}, AllowedModels: []string{"test"}}
 	j.runtime = &stepRuntime{ctx: t.Context(), engine: j.engine, run: run, step: step, agent: member, attempt: attempt,
 		allowed: []string{"read_file", "write_file", "run_test"}, nativeCaptured: map[string]bool{}}
 	return j
@@ -430,6 +437,8 @@ func TestIntakeChatToolsStayReadOnlyWithoutApproval(t *testing.T) {
 	// global policy, effective mode is the deliberate read-only projection.
 	run := j.run
 	run.TaskID, run.TaskRevision, run.TaskIntake = "", 0, true
+	run.ExecutionRoot = ""
+	j.root = run.Workspace.Root
 	run.RequestedExecutionMode = domperm.ExecutionWorkspaceAutonomous
 	run.EffectiveExecutionMode = domperm.ExecutionWorkspaceAutonomous
 	// Intake's ceiling is the read-only catalog the runtime authorization

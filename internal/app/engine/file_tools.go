@@ -25,7 +25,7 @@ import (
 )
 
 func (x *stepRuntime) collectsAutonomousOutputs() bool {
-	if x.run.EffectiveExecutionMode != domperm.ExecutionWorkspaceAutonomous || x.run.TaskDirectory == "" {
+	if x.run.TaskDirectory == "" || x.step.ReadOnly || x.run.Input.PlanOnly || (x.run.EffectiveExecutionMode != domperm.ExecutionWorkspaceAutonomous && x.run.EffectiveExecutionMode != domperm.ExecutionFullAccess) {
 		return false
 	}
 	return slices.Contains(x.allowed, "publish_file") || slices.Contains(x.allowed, "write_file")

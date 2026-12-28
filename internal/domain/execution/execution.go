@@ -180,6 +180,8 @@ type Run struct {
 	ContinuedFromRun         string                 `json:"continued_from_run_id,omitempty"`
 	AutomaticContinuation    bool                   `json:"automatic_continuation,omitempty"`
 	WriteBranch              bool                   `json:"write_branch,omitempty"`
+	ChangeTarget             *task.ChangeTarget     `json:"change_target,omitempty"`
+	ChangeStepID             string                 `json:"change_step_id,omitempty"`
 	BudgetReserved           bool                   `json:"budget_reserved,omitempty"`
 	BudgetStarted            bool                   `json:"budget_started,omitempty"`
 	BudgetIssueID            string                 `json:"budget_issue_id,omitempty"`

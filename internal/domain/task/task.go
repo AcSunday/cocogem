@@ -246,6 +246,16 @@ type TaskPRState struct {
 	Verification *PRVerification `json:"verification,omitempty"`
 }
 
+// ChangeTarget is selected by the host from a path in the current task.
+// Its parent workspace remains the unchanged source authorization boundary.
+type ChangeTarget struct {
+	Root       string `json:"root"`
+	Git        bool   `json:"git"`
+	Identity   string `json:"identity"`
+	RepoURL    string `json:"repo_url,omitempty"`
+	BaseBranch string `json:"base_branch,omitempty"`
+}
+
 // Task is a durable identity whose current revision and evaluation projection
 // may advance without rewriting historical work or completion records.
 type Task struct {
@@ -272,6 +282,7 @@ type Task struct {
 	EvaluationGeneration int           `json:"evaluation_generation"`
 	EvaluationStatus     string        `json:"evaluation_status"`
 	PR                   *TaskPRState  `json:"pr,omitempty"`
+	ChangeTarget         *ChangeTarget `json:"change_target,omitempty"`
 	CreatedAt            string        `json:"created_at"`
 	UpdatedAt            string        `json:"updated_at"`
 }

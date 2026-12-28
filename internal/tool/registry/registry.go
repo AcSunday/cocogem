@@ -45,8 +45,11 @@ type WebClient interface {
 
 // Scope limits one tool call to its workspace, IO exchange area and capture callback.
 type Scope struct {
-	Root            string
-	WorkDir         string
+	Root    string
+	WorkDir string
+	// ReadOnlySource is the original project directory when analysis commands
+	// run in a separate, writable exchange directory.
+	ReadOnlySource  string
 	ExecutionMode   string
 	Web             WebClient
 	Capture         func(domconv.Source) (domconv.Source, error)

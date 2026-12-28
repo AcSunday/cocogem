@@ -135,7 +135,7 @@ func TestEngineExecutionManagerWritesOnlyCandidate(t *testing.T) {
 	}
 }
 
-func TestPromoteToTaskOversizedNonGitRootContinuesDirectly(t *testing.T) {
+func TestPromotedResearchDoesNotPrepareOversizedWorkspace(t *testing.T) {
 	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -174,7 +174,7 @@ func TestPromoteToTaskOversizedNonGitRootContinuesDirectly(t *testing.T) {
 		}
 		current.Workspace = workspace
 		current.TaskIntake = true
-		current.Input.Message = "把工作区里的配置修复一下"
+		current.Input.Message = "分析工作区里的数据并写报告"
 		if err := tx.SaveRun(current); err != nil {
 			return err
 		}
@@ -190,11 +190,14 @@ func TestPromoteToTaskOversizedNonGitRootContinuesDirectly(t *testing.T) {
 	var continuationRoot string
 	runner := &testRunner{run: func(ctx context.Context, request contract.Request, attempt int, execute contract.Execute, observe contract.Observe) error {
 		calls++
+		if !request.ReadOnly || request.TrustedExecution {
+			return errors.New("research gained source write access")
+		}
 		if calls == 1 {
 			raw, _ := json.Marshal(taskPromotionInput{
-				Title:         "修复配置",
-				Goal:          "把工作区里的配置修复一下",
-				EvidenceQuote: "把工作区里的配置修复一下",
+				Title:         "分析数据",
+				Goal:          "分析工作区里的数据并写报告",
+				EvidenceQuote: "分析工作区里的数据并写报告",
 			})
 			if _, err := execute(ctx, "promote_to_task", raw); err != nil {
 				return err
@@ -202,7 +205,7 @@ func TestPromoteToTaskOversizedNonGitRootContinuesDirectly(t *testing.T) {
 			return observe("text", map[string]any{"text": "任务已建立，准备继续执行。"})
 		}
 		continuationRoot = request.WorkspaceRoot
-		return observe("text", map[string]any{"text": "已在绑定目录中完成修复。"})
+		return observe("text", map[string]any{"text": "研究完成。"})
 	}}
 	engine := Engine{
 		Store:      db,
@@ -228,8 +231,8 @@ func TestPromoteToTaskOversizedNonGitRootContinuesDirectly(t *testing.T) {
 	if filepath.Clean(continuationRoot) != filepath.Clean(root) {
 		t.Fatalf("continuation WorkspaceRoot = %q, want direct root %q", continuationRoot, root)
 	}
-	if result.WriteBranch {
-		t.Fatalf("expected WriteBranch=false after degrading oversized non-git isolation")
+	if result.WriteBranch || result.ExecutionRef != "" || result.ChangeTarget != nil {
+		t.Fatalf("research must not start a project edit")
 	}
 	var sawNotice bool
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
@@ -246,8 +249,8 @@ func TestPromoteToTaskOversizedNonGitRootContinuesDirectly(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !sawNotice {
-		t.Fatal("expected candidate_isolation_skipped native_notice event")
+	if sawNotice {
+		t.Fatal("research must not attempt a copy or fall back to direct access")
 	}
 }
 

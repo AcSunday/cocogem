@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -184,12 +183,18 @@ func setupPRHTTPFixture(t *testing.T) *prHTTPFixture {
 
 	var ws domws.Workspace
 	client.call("POST", "/api/v1/workspaces", WorkspaceInput{
-		Name:       "pr-repo",
-		Root:       repoDir,
-		RepoURL:    "https://github.com/org/repo.git",
-		BaseBranch: "main",
-		PRProvider: domws.PRProviderGitHub,
+		Name: "pr-repo",
+		Root: repoDir,
 	}, nil, 200, &ws)
+	if ws.RepoURL != "" || ws.BaseBranch != "" || ws.PRProvider != "" {
+		t.Fatal("workspace creation bound a repository")
+	}
+	// Simulate pre-upgrade data. Only tasks with a recorded PR may use
+	// this legacy configuration. New workspace input cannot set it.
+	ws.RepoURL, ws.BaseBranch, ws.PRProvider = "https://github.com/org/repo.git", "main", domws.PRProviderGitHub
+	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveWorkspace(ws) }); err != nil {
+		t.Fatal(err)
+	}
 
 	return &prHTTPFixture{
 		server:   server,
@@ -292,23 +297,9 @@ func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (tasksv
 	return refreshed, artifact, cand
 }
 
-func TestSettingsFieldMergeGitInfoAndWorkspacePROverride(t *testing.T) {
+func TestSettingsAndLegacyPRSurviveEditingWithoutBindingProjects(t *testing.T) {
 	fx := setupPRHTTPFixture(t)
-
-	// 1. GET /api/v1/directories/git-info detects Git origin & base branch.
-	var gitInfo worktree.GitRepoInfo
-	fx.client.call("GET", "/api/v1/directories/git-info?path="+url.QueryEscape(fx.repoDir), nil, nil, 200, &gitInfo)
-	if !gitInfo.IsGit || !gitInfo.HasCommits || gitInfo.RepoURL != fx.bareDir || gitInfo.BaseBranch != "main" {
-		t.Fatalf("unexpected git-info: %+v", gitInfo)
-	}
-	// Non-git directory returns is_git=false cleanly.
-	nonGit := t.TempDir()
-	var nonGitInfo worktree.GitRepoInfo
-	fx.client.call("GET", "/api/v1/directories/git-info?path="+url.QueryEscape(nonGit), nil, nil, 200, &nonGitInfo)
-	if nonGitInfo.IsGit {
-		t.Fatalf("expected non-git directory to report is_git=false, got: %+v", nonGitInfo)
-	}
-
+	fx.client.call("POST", "/api/v1/workspaces", map[string]string{"name": "should reject", "repo_url": "https://github.com/example/another.git"}, nil, 400, nil)
 	// 2. Settings field-merge PATCH updates pr_delivery_policy without clobbering local-mode fields.
 	var initial domws.Settings
 	fx.client.call("GET", "/api/v1/settings", nil, nil, 200, &initial)
@@ -332,23 +323,17 @@ func TestSettingsFieldMergeGitInfoAndWorkspacePROverride(t *testing.T) {
 		t.Fatalf("PR policy did not persist: %+v", updated.EffectivePRDeliveryPolicy())
 	}
 
-	// 3. Project-level override merges over global defaults, and GET /api/v1/tasks returns batched pr_mode & effective_pr_policy.
+	// Existing in-flight PRs retain their original policy, while new tasks
+	// do not inherit the old workspace's destination.
 	squash := domws.PRMergeStrategySquash
 	markOnly := domws.PROnAcceptMarkCompleteOnly
+	fx.ws.PRDeliveryOverride = &domws.PRDeliveryPolicyOverride{OnAcceptAction: &markOnly, MergeStrategy: &squash}
+	if err := fx.db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveWorkspace(fx.ws) }); err != nil {
+		t.Fatal(err)
+	}
 	var patchedWS domws.Workspace
-	fx.client.call("PATCH", "/api/v1/workspaces/"+fx.ws.ID, WorkspaceInput{
-		Name:       fx.ws.Name,
-		Root:       fx.ws.Root,
-		RepoURL:    fx.ws.RepoURL,
-		BaseBranch: "main",
-		PRProvider: domws.PRProviderGitHub,
-		PRDeliveryOverride: &domws.PRDeliveryPolicyOverride{
-			OnAcceptAction: &markOnly,
-			MergeStrategy:  &squash,
-		},
-	}, map[string]string{"If-Match": fmt.Sprintf("%d", fx.ws.Revision)}, 200, &patchedWS)
+	fx.client.call("PATCH", "/api/v1/workspaces/"+fx.ws.ID, WorkspaceInput{Name: "updated", Root: fx.ws.Root}, map[string]string{"If-Match": fmt.Sprint(fx.ws.Revision)}, 200, &patchedWS)
 	fx.ws = patchedWS
-
 	view, _, _ := fx.seedCommittedPRTask(t, "board1")
 	if !view.PRMode || view.EffectivePRPolicy == nil ||
 		!view.EffectivePRPolicy.AutoPushOnQAPass ||

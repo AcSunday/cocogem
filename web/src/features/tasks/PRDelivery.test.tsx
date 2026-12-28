@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Settings, System, TaskPRState } from "../../api/client";
@@ -82,64 +82,26 @@ it("patches pr_delivery_policy via field-merge in Settings -> Collaboration", as
   });
 });
 
-it("auto-detects Git remote in WorkspaceForm and supports project-level PR override", async () => {
+it("selects a folder without probing or binding a repository", async () => {
   const save = vi.fn().mockResolvedValue(undefined);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (path: string) => {
-      if (path.startsWith("/api/v1/directories/git-info")) {
-        return Response.json({
-          is_git: true,
-          has_commits: true,
-          repo_url: "https://github.com/org/app.git",
-          base_branch: "main",
-          provider: "github",
-        });
-      }
-      return Response.json({ items: [] });
-    }),
-  );
-  render(
-    <WorkspaceForm
-      system={baseSystem}
-      globalPRPolicy={baseSettings.pr_delivery_policy}
-      close={() => {}}
-      save={save}
-    />,
-  );
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  render(<WorkspaceForm system={baseSystem} close={() => {}} save={save} />);
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText("名称"), "远程项目");
+  await user.type(screen.getByLabelText("名称"), "资料与服务");
   await user.click(screen.getByRole("combobox", { name: "本地资料目录" }));
   await user.click(screen.getByRole("option", { name: "/repo/app" }));
-
-  const repoInput = await screen.findByLabelText("远程仓库地址（可选）");
-  await waitFor(() =>
-    expect(repoInput).toHaveValue("https://github.com/org/app.git"),
-  );
-  expect(screen.getByLabelText("目标基线分支")).toHaveValue("main");
-
-  await user.click(
-    screen.getByRole("switch", { name: "按项目覆盖全局 PR 交付策略" }),
-  );
-  await user.click(
-    screen.getByRole("switch", {
-      name: "项目覆盖：QA 通过后自动推送并创建 PR",
-    }),
-  );
+  expect(screen.queryByLabelText("远程仓库地址（可选）")).toBeNull();
+  expect(screen.queryByLabelText("目标基线分支")).toBeNull();
   await user.click(screen.getByRole("button", { name: "保存工作空间" }));
-  expect(save).toHaveBeenCalledWith(
-    expect.objectContaining({
-      name: "远程项目",
-      root: "/repo/app",
-      repo_url: "https://github.com/org/app.git",
-      base_branch: "main",
-      pr_provider: "auto",
-      pr_delivery_override: expect.objectContaining({
-        auto_push_on_qa_pass: true,
-        pr_draft: true,
-      }),
-    }),
-  );
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(save).toHaveBeenCalledWith({
+    name: "资料与服务",
+    root: "/repo/app",
+    description: "",
+    id: "",
+    revision: 1,
+  });
 });
 
 it("renders batched PR status badges with direct links on TaskBoardPage", async () => {

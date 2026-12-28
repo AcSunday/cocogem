@@ -309,6 +309,14 @@ func truncateRef(value string) string {
 // boundary.
 func (x *stepRuntime) toolScope(name string, input json.RawMessage) string {
 	root := x.run.ProjectRoot()
+	if name == "prepare_change" {
+		// The resolver rejects outside targets outright. Never prompt to
+		// widen a workspace in response to an invalid project selection.
+		return pathscope.NormalizeScope(root, root)
+	}
+	if name == "run_command" && discoveringProject(x.run) {
+		root = x.run.TaskDirectory
+	}
 	var args map[string]any
 	_ = json.Unmarshal(input, &args)
 	pick := func(keys ...string) string {

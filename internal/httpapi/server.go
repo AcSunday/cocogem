@@ -153,7 +153,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/system", s.system)
 	mux.HandleFunc("GET /api/v1/system/model-options", s.modelOptions)
 	mux.HandleFunc("GET /api/v1/directories", s.directories)
-	mux.HandleFunc("GET /api/v1/directories/git-info", s.directoryGitInfo)
 	mux.HandleFunc("POST /api/v1/system/verify", s.verify)
 	mux.HandleFunc("POST /api/v1/bootstrap", s.bootstrap)
 	mux.HandleFunc("GET /api/v1/workspaces", s.workspaces)

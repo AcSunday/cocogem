@@ -182,14 +182,9 @@ type RetryInput struct {
 // WorkspaceInput contains only user-editable fields.
 // skill_ids is intentionally absent: shared-skill control is global in Settings.
 type WorkspaceInput struct {
-	Name               string                    `json:"name"`
-	Description        string                    `json:"description"`
-	Root               string                    `json:"root"`
-	RepoURL            string                    `json:"repo_url,omitempty"`
-	BaseBranch         string                    `json:"base_branch,omitempty"`
-	PRProvider         string                    `json:"pr_provider,omitempty"`
-	PRCustomCommand    string                    `json:"pr_custom_command,omitempty"`
-	PRDeliveryOverride *PRDeliveryPolicyOverride `json:"pr_delivery_override,omitempty"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Root        string `json:"root"`
 }
 
 // TaskPRPushInput optionally supplies inline draft edits while pushing a task's branch.
@@ -275,15 +270,6 @@ type DirectoryListing struct {
 	Parent    string      `json:"parent"`
 	Items     []Directory `json:"items"`
 	Truncated bool        `json:"truncated"`
-}
-
-// GitRepoInfo describes Git remote/branch detection for a local directory.
-type GitRepoInfo struct {
-	IsGit      bool   `json:"is_git"`
-	HasCommits bool   `json:"has_commits"`
-	RepoURL    string `json:"repo_url,omitempty"`
-	BaseBranch string `json:"base_branch,omitempty"`
-	Provider   string `json:"provider,omitempty"`
 }
 
 // BootstrapInput starts the first workspace/conversation atomically.
