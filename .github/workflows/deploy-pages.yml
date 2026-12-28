@@ -8,6 +8,8 @@ on:
       - 'scripts/build-site.mjs'
       - 'scripts/site.test.mjs'
       - 'docs/product.md'
+      - 'docs/web-deployment.md'
+      - 'docs/web-deployment.zh-CN.md'
       - 'docs/screenshots/**'
       - 'web/public/favicon.svg'
       - 'web/src/assets/cats/**'

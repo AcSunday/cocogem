@@ -5,6 +5,8 @@ import { pathToFileURL } from 'node:url';
 const SINGLE_SOURCE_DOCS = [
   ['README.md', 'README.md'],
   ['README.zh-CN.md', 'README.zh-CN.md'],
+  [join('docs', 'web-deployment.md'), 'web-deployment.md'],
+  [join('docs', 'web-deployment.zh-CN.md'), 'web-deployment.zh-CN.md'],
   [join('docs', 'product.md'), 'product.md'],
   ['SECURITY.md', 'SECURITY.md'],
   ['CONTRIBUTING.md', 'CONTRIBUTING.md'],
