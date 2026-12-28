@@ -154,6 +154,10 @@ func (e *Engine) worker(ctx context.Context) {
 		go func(run domexec.Run) {
 			defer executing.Done()
 			e.executeRun(ctx, run)
+			select {
+			case e.deliveryWake <- struct{}{}:
+			default:
+			}
 			e.release(context.WithoutCancel(ctx), run.ID)
 			finished <- dispatchedRun{id: run.ID, threadID: run.ThreadID}
 		}(*next)

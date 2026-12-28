@@ -118,7 +118,11 @@ func (e *Engine) finalizeAcceptedPR(ctx context.Context, taskID string, opts prA
 			merged = observed.ChangeRequest
 		} else {
 			var err error
-			merged, err = codehost.MergeExact(ctx, provider, req)
+			var authorized func() error
+			if opts.automatic {
+				authorized = func() error { return e.recheckAutomaticMerge(ctx, task) }
+			}
+			merged, err = codehost.MergeExactIf(ctx, provider, req, authorized)
 			if err != nil {
 				return fail(err)
 			}

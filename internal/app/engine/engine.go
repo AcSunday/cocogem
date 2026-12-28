@@ -76,6 +76,8 @@ type Engine struct {
 	Errors       chan error
 
 	deliveryLocks     [64]sync.Mutex
+	deliveryWake      chan struct{}
+	deliveryDone      chan struct{}
 	runtimeMu         sync.RWMutex
 	runtimeConfigured bool
 	runtime           domws.RuntimePolicy
@@ -251,6 +253,8 @@ func (e *Engine) runtimeWakeChannel() <-chan struct{} {
 func (e *Engine) Start(ctx context.Context) error {
 	e.active = map[string]context.CancelFunc{}
 	e.done = make(chan struct{})
+	e.deliveryDone = make(chan struct{})
+	e.deliveryWake = make(chan struct{}, 1)
 	e.Errors = make(chan error, 1)
 	_ = e.runtimeWakeChannel()
 	if e.InstanceID == "" {
@@ -271,12 +275,8 @@ func (e *Engine) Start(ctx context.Context) error {
 	if err := e.recoverActive(ctx); err != nil {
 		return err
 	}
-	go func() {
-		if err := e.RecoverDeliveries(ctx); err != nil && ctx.Err() == nil {
-			e.report(err)
-		}
-		e.worker(ctx)
-	}()
+	go e.deliveryWorker(ctx)
+	go e.worker(ctx)
 	return nil
 }
 
@@ -284,6 +284,9 @@ func (e *Engine) Start(ctx context.Context) error {
 func (e *Engine) Wait() {
 	if e.done != nil {
 		<-e.done
+	}
+	if e.deliveryDone != nil {
+		<-e.deliveryDone
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

@@ -101,7 +101,7 @@ func positiveTestReport(source conversation.Source) bool {
 	case strings.HasPrefix(source.Title, "pytest"):
 		return pytestPass.MatchString(source.Content)
 	}
-	return false
+	return positiveJSReport(source)
 }
 
 func testObservation(source conversation.Source, attemptID, callID, agentID string) execution.Outcome {

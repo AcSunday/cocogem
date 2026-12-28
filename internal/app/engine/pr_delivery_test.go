@@ -23,6 +23,9 @@ import (
 
 type stubPRProvider struct {
 	mu          sync.Mutex
+	autoReady   bool
+	mergeReason codehost.MergeReason
+	onInspect   func()
 	remoteHead  string
 	mergedHead  string
 	kind        codehost.Kind
@@ -98,6 +101,9 @@ func (p *stubPRProvider) Comment(_ context.Context, req codehost.CommentRequest)
 func (p *stubPRProvider) Inspect(_ context.Context, req codehost.MergeRequest) (codehost.MergeInspection, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.onInspect != nil {
+		p.onInspect()
+	}
 	head := req.ExpectedHeadSHA
 	if p.remoteHead != "" {
 		head = p.remoteHead
@@ -111,6 +117,7 @@ func (p *stubPRProvider) Inspect(_ context.Context, req codehost.MergeRequest) (
 		state = domtask.PRStatusMerged
 	}
 	return codehost.MergeInspection{
+		AutoMergeReady: p.autoReady, Reason: p.mergeReason,
 		ChangeRequest: codehost.ChangeRequest{Number: req.Number, URL: req.URL, State: state},
 		HeadSHA:       head, BaseSHA: base, HeadBranch: req.HeadBranch, BaseBranch: req.BaseBranch,
 	}, nil

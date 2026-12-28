@@ -61,6 +61,7 @@ type prReviewFacts struct {
 	PassingTests           []string
 	TestsPassed            bool
 	IndependentTestsPassed bool
+	independentAttempts    map[string]bool
 }
 
 func (f prReviewFacts) verification(tree, head string) *domtask.PRVerification {
@@ -145,6 +146,7 @@ func reviewFacts(version prCandidateVersion, steps []domexec.Step, nonIndependen
 	if facts.Approved {
 		facts.Summary = strings.Join(summaries, " / ")
 	}
+	facts.independentAttempts = approvedAttempts
 	facts.collectTests(version, tests, byStep, approvedAttempts)
 	return facts
 }

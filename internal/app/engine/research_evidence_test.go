@@ -29,13 +29,13 @@ func newReportFixture(t *testing.T) reportFixture {
 	f := reportFixture{engine: &Engine{Store: openDeliveryStore(t), AllowedModels: []string{"test"}}}
 	ws := domws.Workspace{ID: "ws", Name: "Research", Revision: 1, CreatedAt: domid.Now()}
 	task := domtask.Task{ID: "task", RootTaskID: "task", WorkspaceID: ws.ID, ThreadID: "thread", CurrentRevision: 1,
-		Title: "Compare the two sources", BudgetAccountID: "budget", CollaborationScopeID: "scope", Status: "active", CreatedAt: domid.Now(), UpdatedAt: domid.Now()}
+		OwnerMemberID: "coordinator", Title: "Compare the two sources", BudgetAccountID: "budget", CollaborationScopeID: "scope", Status: "active", CreatedAt: domid.Now(), UpdatedAt: domid.Now()}
 	var agents []domws.Agent
 	for _, name := range []string{"coordinator", "author", "reviewer", "critic"} {
 		agents = append(agents, domws.Agent{ID: name, WorkspaceID: ws.ID, DisplayName: name, Handle: name, Model: "test", Revision: 1})
 	}
 	origin := domexec.Run{ID: "origin", Workspace: ws, WorkspaceID: ws.ID, ThreadID: task.ThreadID, TaskID: task.ID, TaskRevision: 1, Agents: agents,
-		CreatedAt: "2026-01-01T00:00:00Z", Status: "running", Input: domexec.RunInput{Message: task.Title, Targets: []string{"author"}, SourceIDs: []string{"first", "second"}, ResearchScope: "given_sources"}}
+		CreatedAt: "2026-01-01T00:00:00Z", Status: "running", EffectiveExecutionMode: "workspace_autonomous", PermissionEpoch: 1, Input: domexec.RunInput{Message: task.Title, Targets: []string{"author"}, SourceIDs: []string{"first", "second"}, ResearchScope: "given_sources"}}
 	f.report = domconv.Artifact{ThreadID: origin.ThreadID, RunID: origin.ID, StepID: "draft",
 		Type: "research_report", Title: "Two sources", Body: strings.Repeat("A finding 据原文记载. ", 21), Feedback: "unreviewed", CreatedAt: domid.Now(),
 		SourceIDs: []string{"first", "second"}, Findings: []domconv.Finding{{Title: "Supported", Detail: "Both sources agree", Status: "supported", SourceIDs: []string{"first", "second"}}}}
@@ -56,7 +56,7 @@ func newReportFixture(t *testing.T) reportFixture {
 		if err := tx.InsertTask(task); err != nil {
 			return err
 		}
-		if err := tx.InsertTaskRevision(domtask.TaskRevision{TaskID: task.ID, Revision: 1, Goal: task.Title, Digest: "revision", CreatedAt: domid.Now()}); err != nil {
+		if err := tx.InsertTaskRevision(automationRevision(task)); err != nil {
 			return err
 		}
 		if err := tx.InsertBudgetAccount(domtask.BudgetAccount{ID: task.BudgetAccountID, RootTaskID: task.ID, Revision: 1, Policy: domtask.DefaultBudgetPolicy(), UpdatedAt: domid.Now()}); err != nil {
@@ -134,7 +134,7 @@ func (f *reportFixture) finish(t *testing.T) {
 func (f *reportFixture) nextReview(t *testing.T, member int) domexec.Step {
 	t.Helper()
 	f.run = domexec.Run{ID: domid.NewID(), Workspace: f.run.Workspace, WorkspaceID: f.run.WorkspaceID, ThreadID: f.run.ThreadID, TaskID: f.run.TaskID, TaskRevision: 1, Agents: f.run.Agents,
-		CreatedAt: domid.Now(), Status: "running", Input: domexec.RunInput{Message: "Review the report", Targets: []string{"coordinator"}, ResearchScope: "given_sources",
+		CreatedAt: domid.Now(), Status: "running", EffectiveExecutionMode: "workspace_autonomous", PermissionEpoch: 1, Input: domexec.RunInput{Message: "Review the report", Targets: []string{"coordinator"}, ResearchScope: "given_sources",
 			ArtifactRefs: []domconv.ArtifactRef{{ID: f.report.ID, Version: f.report.Version}}, SourceIDs: f.report.SourceIDs}}
 	root := domexec.Step{ID: domid.NewID(), RunID: f.run.ID, AgentID: "coordinator", AgentName: "coordinator", Role: "responder", Status: "pending", Instruction: f.run.Input.Message}
 	collaborationWrite(t, f.engine.Store, func(tx *store.Tx) error {

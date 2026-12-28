@@ -1,0 +1,387 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"github.com/AcSunday/cocogem/internal/codehost"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+)
+
+func automationRevision(t domtask.Task) domtask.TaskRevision {
+	return domtask.TaskRevision{TaskID: t.ID, Revision: t.CurrentRevision, Goal: t.Title, Digest: "revision", CreatedAt: domid.Now(),
+		AllowedActions: []string{"read", "write", "publish_artifact", "collaborate", "run_test", "external"},
+		Acceptance:     []domtask.AcceptanceCriterion{{CriterionID: "outcome", Statement: t.Title, Kind: "outcome", Required: true, EvaluationPolicy: "all_required", EvidenceRequirements: []string{"exact_candidate", "current_inputs"}}},
+	}
+}
+
+func setAutomation(t *testing.T, e *Engine, p *domws.DeliveryAutomationPolicy) {
+	t.Helper()
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	collaborationWrite(t, e.Store, func(tx *store.Tx) error {
+		settings, err := tx.Settings()
+		if err != nil {
+			return err
+		}
+		settings.DeliveryAutomation = p
+		settings.Revision++
+		return tx.SaveSettings(settings)
+	})
+}
+
+func autoPRFixture(t *testing.T, mutate func(*domws.RepositoryGrant, *domexec.Run)) (*Engine, domexec.Run, *stubPRProvider) {
+	t.Helper()
+	ctx := t.Context()
+	e, run, p, _ := nestedDeliveryFixture(t, true)
+	p.autoReady = true
+	if err := os.WriteFile(filepath.Join(run.ExecutionRoot, "README.md"), []byte("Current information.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run.StructuredDelivery = &domexec.StructuredDelivery{SubmittedBy: "dev", StepID: "run-dev", CommitSubject: "docs(app): correct the introduction", SummaryBullets: []string{"Correct a spelling error."}}
+	collaborationWrite(t, e.Store, func(tx *store.Tx) error { return tx.SaveRun(run) })
+	review := startPRReview(t, e, run, "qa")
+	capturePRTest(t, review, "go test -count=1 -v ./...", 0)
+	finishPRReview(t, review, "approved", "Checked the rendered introduction and ran the project tests.")
+	e.finalizePRDelivery(ctx, run)
+	pr := readTaskPR(t, e, run)
+	if pr == nil || pr.Assessment == nil || pr.Assessment.Category != domtask.ScopeDocumentation || pr.Verification == nil || !pr.Verification.IndependentTestsPassed {
+		t.Fatalf("not classified or verified: %+v", pr)
+	}
+	grant := domws.RepositoryGrant{RepoURL: pr.RepoURL, BaseBranch: pr.BaseBranch, WorkflowDigest: pr.Assessment.WorkflowDigest,
+		AutoPush: true, AutoAccept: true, AutoMerge: true, EffectsConfirmed: true, Categories: []string{domtask.ScopeDocumentation}}
+	run.Status = "succeeded"
+	run.FinishedAt = domid.Now()
+	run.Delivery = &domconv.Delivery{MessageIDs: []string{"delivery"}}
+	if mutate != nil {
+		mutate(&grant, &run)
+	}
+	setAutomation(t, e, &domws.DeliveryAutomationPolicy{Repositories: []domws.RepositoryGrant{grant}})
+	collaborationWrite(t, e.Store, func(tx *store.Tx) error {
+		if err := tx.SaveMessage(domconv.Message{ID: "delivery", ThreadID: run.ThreadID, RunID: run.ID, StepID: "run-dev", Role: "assistant", Content: "Corrected the introduction", Status: "completed", CreatedAt: domid.Now()}); err != nil {
+			return err
+		}
+		return e.saveSettledRun(tx, run)
+	})
+	if err := e.Executions.Finish(ctx, run.ExecutionRef); err != nil {
+		t.Fatal(err)
+	}
+	return e, run, p
+}
+
+type deliveryRead struct {
+	t       domtask.Task
+	records []domtask.CompletionRecord
+	cards   []domconv.Notification
+	due     []domtask.Task
+}
+
+func readDelivery(t *testing.T, e *Engine, r domexec.Run) deliveryRead {
+	t.Helper()
+	var read deliveryRead
+	if err := e.Store.Read(t.Context(), func(tx *store.Tx) error {
+		var err error
+		if read.t, err = tx.Task(r.TaskID); err != nil {
+			return err
+		}
+		if read.records, err = tx.Completions(r.TaskID); err != nil {
+			return err
+		}
+		if read.cards, _, err = tx.ListNotifications(10); err != nil {
+			return err
+		}
+		read.due, err = tx.DueDeliveries(domid.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return read
+}
+
+func advanceAll(t *testing.T, e *Engine) {
+	t.Helper()
+	if err := e.processDeliveries(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAutomaticDeliveryProtectedPR(t *testing.T) {
+	e, run, p := autoPRFixture(t, nil)
+	first := readDelivery(t, e, run)
+	if len(first.due) != 1 || len(first.cards) != 0 {
+		t.Fatalf("want quiet scheduled delivery, got status=%s due=%d cards=%d %+v, pr=%+v draft=%+v", first.t.Status, len(first.due), len(first.cards), first.t.Automation, first.t.PR, first.t.PR.Draft)
+	}
+	advanceAll(t, e)
+	advanceAll(t, e)
+	last := readDelivery(t, e, run)
+	if len(last.records) != 1 || last.t.Status != "completed" || last.t.PR.Status != domtask.PRStatusMerged || !last.t.PR.WorktreeCleaned || len(last.due) != 0 {
+		t.Fatalf("status=%s, auto=%+v PR=%+v records=%+v", last.t.Status, last.t.Automation, last.t.PR, last.records)
+	}
+	if len(p.createCalls) != 1 || p.createCalls[0].Draft || len(p.mergeCalls) != 1 || !p.mergeCalls[0].Automatic || p.mergeCalls[0].ExpectedHeadSHA != first.t.PR.HeadCommitSHA || p.mergeCalls[0].ExpectedBaseSHA != first.t.PR.BaseSHA {
+		t.Fatal("wrong remote effects")
+	}
+	if len(last.cards) != 1 || !strings.Contains(last.cards[0].Title, "合并") || last.cards[0].Target == nil || last.cards[0].Target.PRNumber != 42 {
+		t.Fatalf("notifications %+v", last.cards)
+	}
+	rec := last.records[0]
+	if rec.EvidenceProducer != "host_observed" || !rec.AutoDelivery.Automatic || rec.AutoDelivery.Pending || !rec.AutoDelivery.PRMerged || rec.SubjectDigest == "" {
+		t.Fatalf("incomplete record: %+v", rec)
+	}
+	if _, err := os.Stat(run.ExecutionRoot); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("clean candidate not reclaimed")
+	}
+}
+
+func TestAutomaticReportDelivery(t *testing.T) {
+	e, r, a := verifiedReportFixture(t)
+	setAutomation(t, e, &domws.DeliveryAutomationPolicy{AcceptReports: true})
+	settleReportFixture(t, e, r)
+	read := readDelivery(t, e, r)
+	if len(read.cards) != 0 || len(read.due) != 1 {
+		t.Fatalf("blocked: %+v %s", read.t.Automation, read.t.Status)
+	}
+	advanceAll(t, e)
+	read = readDelivery(t, e, r)
+	if read.t.Status != "completed" || len(read.records) != 1 || len(read.cards) != 1 || len(read.records[0].CandidateRefs) != 1 || read.cards[0].Target == nil || read.cards[0].Target.Artifact == nil || read.cards[0].Target.Artifact.ID != a.ID || read.cards[0].Target.Artifact.Version != a.Version {
+		t.Fatalf("report: %s auto=%+v records=%+v cards=%+v", read.t.Status, read.t.Automation, read.records, read.cards)
+	}
+}
+
+func settleReportFixture(t *testing.T, e *Engine, r domexec.Run) {
+	t.Helper()
+	collaborationWrite(t, e.Store, func(tx *store.Tx) error {
+		v, err := tx.Task(r.TaskID)
+		if err != nil {
+			return err
+		}
+		v.Status, v.CurrentRunID = "active", r.ID
+		if err := tx.SaveTask(v, v.CurrentRevision); err != nil {
+			return err
+		}
+		if err := tx.TaskRunFinished(r); err != nil {
+			return err
+		}
+		_, err = e.scheduleDelivery(tx, r)
+		return err
+	})
+}
+
+func TestAutomaticReportRoutesExactlyOneReadOnlyCheck(t *testing.T) {
+	f := newReportFixture(t)
+	setAutomation(t, f.engine, &domws.DeliveryAutomationPolicy{AcceptReports: true})
+	settleReportFixture(t, f.engine, f.run)
+	advanceAll(t, f.engine)
+	advanceAll(t, f.engine)
+	read := readDelivery(t, f.engine, f.run)
+	if read.t.Automation == nil || read.t.Automation.Phase != domtask.AutomationReview || len(read.cards) > 0 || len(read.due) > 0 {
+		t.Fatalf("report review not queued: %+v", read.t.Automation)
+	}
+	if err := f.engine.Store.Read(t.Context(), func(tx *store.Tx) error {
+		runs, err := tx.TaskRuns(f.run.TaskID)
+		if err != nil {
+			return err
+		}
+		if len(runs) != 2 {
+			t.Fatalf("unexpected runs: %d", len(runs))
+		}
+		r := runs[1]
+		steps, err := tx.Steps(r.ID)
+		if err != nil {
+			return err
+		}
+		if len(steps) != 1 || !steps[0].ReadOnly || !r.AutomaticContinuation || r.Status != "queued" || !r.BudgetReserved || r.WriteBranch || r.ExecutionRef != "" ||
+			!slices.Equal(r.Input.SourceIDs, f.report.SourceIDs) || len(r.Input.ArtifactRefs) != 1 || r.Input.ArtifactRefs[0].ID != f.report.ID || r.Input.ArtifactRefs[0].Version != f.report.Version {
+			t.Fatalf("incorrect continuation %+v", steps)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAutomaticChecksRequireRealRegression(t *testing.T) {
+	before := domconv.Source{Title: "go test -count=1 -v ./...", Content: "=== RUN   TestSum\n--- FAIL: TestSum (0.00s)\nFAIL\n", ExitCode: 1}
+	after := domconv.Source{Title: before.Title, Content: passingGoReport}
+	if !reproduced(before, after) {
+		t.Fatal("matched red to green case ignored")
+	}
+	for _, bad := range []domconv.Source{
+		{Title: before.Title, Content: "compile error", ExitCode: 1},
+		{Title: before.Title, Content: before.Content, ExitCode: 1, TimedOut: true},
+		{Title: before.Title, Content: strings.ReplaceAll(before.Content, "TestSum", "TestOther"), ExitCode: 1},
+		{Title: before.Title, Content: before.Content, ExitCode: 1, Path: "other"},
+	} {
+		if reproduced(bad, after) {
+			t.Fatal("different or missing case accepted")
+		}
+	}
+	js := domconv.Source{Title: "npm run test -- src/long-title.test.ts", Content: " ✓ src/long-title.test.ts (1 test) 12ms\n Test Files  1 passed (1)\n      Tests  1 passed (1)\n"}
+	if !positiveTestReport(js) || !reproduced(domconv.Source{Title: js.Title, Content: "Tests 1 failed (1)", ExitCode: 1}, js) {
+		t.Fatal("filtered vitest case not observed")
+	}
+	js.Content = "Tests 1 passed (1)"
+	if positiveTestReport(js) {
+		t.Fatal("missing test file summary accepted")
+	}
+}
+
+func expireCheck(t *testing.T, e *Engine, r domexec.Run) {
+	t.Helper()
+	collaborationWrite(t, e.Store, func(tx *store.Tx) error {
+		v, err := tx.Task(r.TaskID)
+		if err != nil {
+			return err
+		}
+		v.Automation.NextCheckAt = time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)
+		return tx.SaveTask(v, v.CurrentRevision)
+	})
+}
+
+func TestAutomaticDeliveryWaitsWithoutReplaying(t *testing.T) {
+	e, run, p := autoPRFixture(t, nil)
+	p.mergeReason = codehost.MergeCIPending
+	p.autoReady = false
+	advanceAll(t, e)
+	s := readDelivery(t, e, run)
+	if s.t.Status != "ready" || len(s.cards) != 0 || s.t.Automation.Phase != domtask.AutomationWaiting || s.t.Automation.Checks != 1 || len(s.due) != 0 || len(p.mergeCalls) != 0 || len(p.createCalls) != 1 {
+		t.Fatalf("pending: %+v cards %+v", s.t.Automation, s.cards)
+	}
+	advanceAll(t, e)
+	p.mergeReason = ""
+	p.autoReady = true
+	expireCheck(t, e, run)
+	advanceAll(t, e)
+	if readDelivery(t, e, run).t.Status != "completed" || len(p.createCalls) != 1 || len(p.mergeCalls) != 1 {
+		t.Fatal("did not converge exactly once")
+	}
+}
+
+func TestDeliveryAutomationDoesNotExpandUserScope(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		setup      func(*domws.RepositoryGrant, *domexec.Run)
+		before     func(*testing.T, *Engine, domexec.Run, *stubPRProvider)
+		wantReason string
+		wantPush   int
+	}{
+		{name: "wrong branch", setup: func(g *domws.RepositoryGrant, _ *domexec.Run) { g.BaseBranch = "next" }, wantReason: "permission"},
+		{name: "workflow changed", setup: func(g *domws.RepositoryGrant, _ *domexec.Run) { g.WorkflowDigest = strings.Repeat("b", 64) }, wantReason: "permission"},
+		{name: "user reserved acceptance", setup: func(_ *domws.RepositoryGrant, r *domexec.Run) { r.Input.Message = "这次等我验收后再合并" }, wantReason: "reserved"},
+		{name: "author names a risk", setup: func(_ *domws.RepositoryGrant, r *domexec.Run) {
+			r.StructuredDelivery.Risks = []string{"involves another service"}
+		}, wantReason: "scope"},
+		{name: "grant revoked", before: func(t *testing.T, e *Engine, _ domexec.Run, _ *stubPRProvider) { setAutomation(t, e, nil) }, wantReason: "permission"},
+		{name: "push only", setup: func(g *domws.RepositoryGrant, _ *domexec.Run) { g.AutoAccept = false; g.AutoMerge = false }, wantPush: 1, wantReason: "review"},
+		{name: "CI failed", before: func(t *testing.T, e *Engine, _ domexec.Run, p *stubPRProvider) {
+			p.mergeReason = codehost.MergeCIFailed
+		}, wantPush: 1, wantReason: "ci_failed"},
+		{name: "CI unknown", before: func(t *testing.T, e *Engine, _ domexec.Run, p *stubPRProvider) { p.autoReady = false }, wantPush: 1, wantReason: "policy_unavailable"},
+		{name: "new remote revision", before: func(t *testing.T, e *Engine, _ domexec.Run, p *stubPRProvider) {
+			p.remoteHead = strings.Repeat("b", 40)
+		}, wantPush: 1, wantReason: "remote"},
+		{name: "ambiguous publish", before: func(t *testing.T, e *Engine, _ domexec.Run, p *stubPRProvider) {
+			p.createErr = errors.New("network interrupted")
+		}, wantPush: 1, wantReason: "push_failed"},
+		{name: "interrupted publish", before: func(t *testing.T, e *Engine, r domexec.Run, p *stubPRProvider) {
+			if _, err := e.updateAutomation(t.Context(), readDelivery(t, e, r).t, domtask.AutomationPublishing, "", 0); err != nil {
+				t.Fatal(err)
+			}
+		}, wantReason: "publish_uncertain"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, r, p := autoPRFixture(t, tc.setup)
+			if tc.before != nil {
+				tc.before(t, e, r, p)
+			}
+			advanceAll(t, e)
+			advanceAll(t, e)
+			state := readDelivery(t, e, r)
+			if state.t.Status != "ready" || len(state.due) != 0 || state.t.Automation == nil || state.t.Automation.Reason != tc.wantReason || len(p.mergeCalls) != 0 || len(p.createCalls) != tc.wantPush || len(state.records) != 0 || len(state.cards) != 1 {
+				t.Fatalf("state %+v, created=%d, merged=%d, cards=%d", state.t.Automation, len(p.createCalls), len(p.mergeCalls), len(state.cards))
+			}
+			if _, err := os.Stat(r.ExecutionRoot); err != nil {
+				t.Error("undelivered work was lost", err)
+			}
+		})
+	}
+}
+
+func TestDeliveryAutomationAcceptanceAndMergeHaveSeparateAuthority(t *testing.T) {
+	t.Run("accept but never merge", func(t *testing.T) {
+		e, r, p := autoPRFixture(t, func(g *domws.RepositoryGrant, _ *domexec.Run) { g.AutoMerge = false })
+		advanceAll(t, e)
+		s := readDelivery(t, e, r)
+		if len(s.records) != 1 || !s.records[0].AutoDelivery.Automatic || s.t.Status != "completed" || s.t.PR.Status == domtask.PRStatusMerged || len(p.mergeCalls) != 0 || len(p.createCalls) != 1 {
+			t.Fatalf("did not stop at acceptance: %+v, records %d", s.t.Automation, len(s.records))
+		}
+	})
+	t.Run("withdraw during preflight", func(t *testing.T) {
+		e, r, p := autoPRFixture(t, nil)
+		count := 0
+		p.onInspect = func() {
+			count++
+			if count == 2 {
+				setAutomation(t, e, nil)
+			}
+		}
+		advanceAll(t, e)
+		s := readDelivery(t, e, r)
+		if count < 2 || len(s.records) != 1 || !s.records[0].AutoDelivery.Incomplete() || len(p.mergeCalls) != 0 || s.t.PR.WorktreeCleaned || len(s.cards) != 1 || s.cards[0].EventType != "task_merge_failed" {
+			t.Fatalf("post-inspection revocation ignored: %d %+v %+v", count, s.records, s.cards)
+		}
+	})
+}
+
+func TestDeliveryAutomationInternalReviewThroughDispatcher(t *testing.T) {
+	f := newReportFixture(t)
+	setAutomation(t, f.engine, &domws.DeliveryAutomationPolicy{AcceptReports: true})
+	settleReportFixture(t, f.engine, f.run)
+	advanceAll(t, f.engine)
+	state := readDelivery(t, f.engine, f.run)
+	if state.t.Automation == nil || state.t.Automation.Phase != domtask.AutomationReview {
+		t.Fatalf("missing continuation %+v", state.t.Automation)
+	}
+	if err := f.engine.Store.Read(t.Context(), func(tx *store.Tx) error {
+		var err error
+		f.run, err = tx.Run(state.t.Automation.RunID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.engine.Runners = map[string]contract.Runner{"": nativeRunnerFunc(func(ctx context.Context, req contract.Request, execute contract.Execute, observe contract.Observe) error {
+		if !strings.Contains(req.StepTail, "For a research report review") {
+			_, err := execute(ctx, "handoff_task", collaborationJSON(t, handoffInput{Mode: "relay", RequestID: "report-verify", Role: "reviewer", TargetAgentID: "reviewer", Task: "Read the original evidence", ContextRefs: []string{fmt.Sprintf("%s@%d", f.report.ID, f.report.Version)}}))
+			return err
+		}
+		for _, id := range []string{"report", "first", "second"} {
+			f.readPages(t, execute, id, false)
+		}
+		_, err := execute(ctx, "submit_review_verdict", collaborationJSON(t, verdictInput{Verdict: "approved", Summary: "Checked both originals"}))
+		if err != nil {
+			return err
+		}
+		return observe("text", map[string]any{"text": "Both original sources support the finding."})
+	})}
+	f.engine.active = map[string]context.CancelFunc{}
+	f.engine.executeRun(t.Context(), f.run)
+	advanceAll(t, f.engine)
+	s := readDelivery(t, f.engine, f.run)
+	if s.t.Status != "completed" || len(s.records) != 1 || len(s.cards) != 1 || s.cards[0].Target == nil || s.cards[0].Target.Artifact == nil || s.cards[0].Target.Artifact.ID != f.report.ID {
+		last, err := f.engine.currentRun(t.Context(), f.run.ID)
+		t.Fatalf("auto review: %+v task=%s run=%s err=%v %s steps=%+v", s.t.Automation, s.t.Status, last.Status, err, last.Error, deliverySteps(t, f.engine.Store, f.run.ID))
+	}
+}

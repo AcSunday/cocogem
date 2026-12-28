@@ -818,12 +818,19 @@ func (s *Service) validateCompletionInTx(tx *store.Tx, taskID string, in RecordC
 			return TaskView{}, domtask.CompletionRecord{}, errorf("evidence_stale", "交付内容有更新，请查看最新版本")
 		}
 	}
-	if !allowHost {
+	if !allowHost || delivery != nil && delivery.Automatic {
 		digest, err := externalSubjectDigest(tx, view, in)
 		if err != nil {
 			return TaskView{}, domtask.CompletionRecord{}, err
 		}
-		in.SubjectDigest = digest
+		if allowHost {
+			if digest == "" || in.SubjectDigest == "" {
+				return TaskView{}, domtask.CompletionRecord{}, domid.ErrConflict
+			}
+			in.SubjectDigest = Digest([]string{digest, in.SubjectDigest})
+		} else {
+			in.SubjectDigest = digest
+		}
 	}
 	record := domtask.CompletionRecord{
 		ID: domid.NewID(), TaskID: taskID, TaskRevision: view.Task.CurrentRevision,
@@ -865,9 +872,16 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 		}
 		task := view.Task
 		if record.Accepted(task, view.Revision) {
+			if delivery != nil && delivery.Automatic && task.Automation != nil {
+				task.Automation.Phase = domtask.AutomationDone
+				task.Automation.NextCheckAt = ""
+			} else {
+				task.Automation = nil
+			}
 			task.Status = "completed"
 			task.EvaluationStatus = "current"
 		} else {
+			task.Automation = nil
 			task.Status = "ready"
 			task.EvaluationStatus = "incomplete"
 		}

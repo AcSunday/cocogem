@@ -21,8 +21,21 @@ import (
 // host must discover the nested project and never send anything to a sibling.
 func nestedDelivery(t *testing.T) (*Engine, domexec.Run, *stubPRProvider, string) {
 	t.Helper()
+	return nestedDeliveryFixture(t, false)
+}
+
+func nestedDeliveryFixture(t *testing.T, automation bool) (*Engine, domexec.Run, *stubPRProvider, string) {
+	t.Helper()
 	ctx := t.Context()
 	bare, root := seedPRRemoteRepo(t)
+	if automation {
+		if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("Current infomation.\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		runGitWorkflowTest(t, root, "add", "README.md")
+		runGitWorkflowTest(t, root, "commit", "-m", "docs(app): add description")
+		runGitWorkflowTest(t, root, "push", "origin", "main")
+	}
 	remote := "git@github.com:org/repo.git"
 	proxy := filepath.Join(t.TempDir(), "transport")
 	if err := os.WriteFile(proxy, []byte("#!/bin/sh\nfor arg do last=$arg; done\ncase \"$last\" in\n git-upload-pack*) exec git upload-pack '"+bare+"' ;;\n git-receive-pack*) exec git receive-pack '"+bare+"' ;;\n *) exit 1 ;;\nesac\n"), 0700); err != nil {
@@ -39,6 +52,12 @@ func nestedDelivery(t *testing.T) (*Engine, domexec.Run, *stubPRProvider, string
 	}
 	task := domtask.Task{ID: "task-service", RootTaskID: "task-service", CollaborationScopeID: "scope", WorkspaceID: ws.ID, ThreadID: "thread", CurrentRevision: 1, Status: "active", BudgetAccountID: "budget", Title: "service", ChangeTarget: target, CreatedAt: domid.Now(), UpdatedAt: domid.Now()}
 	run := domexec.Run{ID: "run", TaskID: task.ID, ThreadID: task.ThreadID, TaskRevision: 1, WorkspaceID: ws.ID, Workspace: ws.ForChange(target), ChangeTarget: target, WriteBranch: true, Status: "running", CreatedAt: domid.Now()}
+	if automation {
+		task.CurrentRunID = run.ID
+		run.PermissionEpoch = 1
+		run.EffectiveExecutionMode = "workspace_autonomous"
+		run.Input.Message = "Correct a typo in the readme"
+	}
 	if err := db.Write(ctx, func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
@@ -49,7 +68,11 @@ func nestedDelivery(t *testing.T) (*Engine, domexec.Run, *stubPRProvider, string
 		if err := tx.InsertTask(task); err != nil {
 			return err
 		}
-		if err := tx.InsertTaskRevision(domtask.TaskRevision{TaskID: task.ID, Revision: 1, Goal: task.Title, Digest: "revision", CreatedAt: domid.Now()}); err != nil {
+		rev := domtask.TaskRevision{TaskID: task.ID, Revision: 1, Goal: task.Title, Digest: "revision", CreatedAt: domid.Now()}
+		if automation {
+			rev = automationRevision(task)
+		}
+		if err := tx.InsertTaskRevision(rev); err != nil {
 			return err
 		}
 		return tx.InsertBudgetAccount(domtask.BudgetAccount{ID: task.BudgetAccountID, RootTaskID: task.ID, Revision: 1, Policy: domtask.DefaultBudgetPolicy(), UpdatedAt: domid.Now()})

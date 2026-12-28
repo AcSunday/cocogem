@@ -224,6 +224,9 @@ func (e *Engine) saveSettledRun(tx *store.Tx, run domexec.Run) error {
 	if err := tx.TaskRunFinished(run); err != nil {
 		return err
 	}
+	if pending, err := e.scheduleDelivery(tx, run); err != nil || pending {
+		return err
+	}
 	return e.tasks().RecordRunNotificationInTx(tx, run)
 }
 

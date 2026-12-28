@@ -103,6 +103,12 @@ func Inspect(ctx context.Context, provider ChangeRequestProvider, req MergeReque
 // MergeExact never infers success from a CLI exit status. A lost response can
 // be reconciled by inspecting the same PR, without replaying the mutation.
 func MergeExact(ctx context.Context, provider ChangeRequestProvider, req MergeRequest) (ChangeRequest, error) {
+	return MergeExactIf(ctx, provider, req, nil)
+}
+
+// MergeExactIf rechecks the caller's durable authorization after the slow
+// provider inspection, immediately before the exact-head merge command.
+func MergeExactIf(ctx context.Context, provider ChangeRequestProvider, req MergeRequest, authorized func() error) (ChangeRequest, error) {
 	before, err := Inspect(ctx, provider, req)
 	if err != nil {
 		return ChangeRequest{}, err
@@ -118,6 +124,11 @@ func MergeExact(ctx context.Context, provider ChangeRequestProvider, req MergeRe
 	}
 	if !domws.ValidPRMergeStrategy(req.Strategy) {
 		return ChangeRequest{}, errors.New("无法确认合并方式")
+	}
+	if authorized != nil {
+		if err := authorized(); err != nil {
+			return ChangeRequest{}, err
+		}
 	}
 	req.Number, req.URL = before.Number, before.URL
 	if constrained, ok := provider.(interface {

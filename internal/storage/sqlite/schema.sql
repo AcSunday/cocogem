@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS run_claims(run_id TEXT PRIMARY KEY REFERENCES runs(id
 
 -- Collaboration kernel tables (clean-architecture-v2).
 CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), parent_id TEXT, thread_id TEXT REFERENCES threads(id), continuity_scope_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', waiting_reason TEXT NOT NULL DEFAULT '', evaluation_generation INTEGER NOT NULL DEFAULT 0, current_revision INTEGER NOT NULL CHECK(current_revision>0), root_task_id TEXT NOT NULL, budget_account_id TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('draft','ready','active','waiting','paused','completed','canceled')), updated_at TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)));
+CREATE INDEX IF NOT EXISTS task_automation_due ON tasks(updated_at,id) WHERE status='ready'
+ AND json_extract(body,'$.automation.phase') IN ('checking','waiting_checks','publishing','verifying');
 CREATE INDEX IF NOT EXISTS task_family ON tasks(root_task_id,id);
 CREATE INDEX IF NOT EXISTS task_workspace ON tasks(workspace_id,updated_at DESC,id);
 CREATE INDEX IF NOT EXISTS task_children ON tasks(parent_id,status);

@@ -309,9 +309,8 @@ func AssemblePRDraft(
 //   - Skips branch creation when net diff is 0 (lazy branch invariant)
 //   - Commits 1 clean commit (first time) or appends a follow-up commit (after push)
 //   - Assembles & persists TaskPRDraft on Task.PR
-//   - After unanimous approval and independent tests, auto_push_on_qa_pass creates/updates
-//     the PR (gracefully degrading to push_failed on network/auth failure without
-//     blocking task review)
+//   - Legacy candidates keep their prior push policy. New targets require an
+//     exact repository grant after the actual run and delivery settle.
 func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 	if !e.canSnapshotPR(run) {
 		return
@@ -505,16 +504,21 @@ func (e *Engine) pushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 	lock := e.deliveryLock(taskID)
 	lock.Lock()
 	defer lock.Unlock()
+	return e.pushTaskPRLocked(ctx, taskID, opts, automaticRunID)
+}
+
+func (e *Engine) pushTaskPRLocked(ctx context.Context, taskID string, opts *PushTaskPROptions, automaticRunID string) (domtask.TaskPRState, error) {
 	if e.Executions == nil {
 		return domtask.TaskPRState{}, errors.New("execution manager is unavailable")
 	}
 	var (
 		task domtask.Task
 
-		ws         domws.Workspace
-		policy     domws.PRDeliveryPolicy
-		execRecord domexec.WorkspaceExecution
-		running    bool
+		ws          domws.Workspace
+		policy      domws.PRDeliveryPolicy
+		execRecord  domexec.WorkspaceExecution
+		running     bool
+		publishOpen bool
 	)
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var err error
@@ -544,7 +548,7 @@ func (e *Engine) pushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 			}
 		}
 		if automaticRunID != "" {
-			if !policy.AutoPushOnQAPass || task.PR == nil || task.PR.RunID != automaticRunID || task.PR.Verification == nil || task.PR.Verification.VerifiedHeadSHA != task.PR.HeadCommitSHA {
+			if (task.ChangeTarget == nil && !policy.AutoPushOnQAPass) || task.PR == nil || task.PR.RunID != automaticRunID || task.PR.Verification == nil || task.PR.Verification.VerifiedHeadSHA != task.PR.HeadCommitSHA {
 				return errDeliveryChanged
 			}
 			producer, err := tx.Run(automaticRunID)
@@ -553,6 +557,17 @@ func (e *Engine) pushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 			}
 			if !e.canSnapshotPR(producer) || !matchesPREvaluation(producer, task) || producer.ExecutionRef != execRecord.ID {
 				return errDeliveryChanged
+			}
+			if task.ChangeTarget != nil {
+				d, err := e.decideDelivery(tx, task, producer)
+				if err != nil {
+					return err
+				}
+				if task.Status != "ready" || !d.matches(task) || !d.grant.AutoPush || task.Automation.Phase != domtask.AutomationPublishing || task.Automation.RunID != producer.ID {
+					return errDeliveryChanged
+				}
+				publishOpen = d.grant.AutoMerge
+				return nil
 			}
 			facts, err := collectRunPRFacts(tx, producer, task.PR.Verification.TreeOID)
 			if err != nil || !facts.Approved || !facts.IndependentTestsPassed {
@@ -595,6 +610,9 @@ func (e *Engine) pushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 	if state.Draft == nil {
 		d := AssemblePRDraft(task, domtask.TaskRevision{}, nil, nil, "", "", nil, nil, policy.PRDraft, nil)
 		state.Draft = &d
+	}
+	if publishOpen && !state.Draft.UserEdited && state.PRNumber == 0 && state.PRURL == "" {
+		state.Draft.Draft = false
 	}
 	if opts != nil {
 		if strings.TrimSpace(opts.Title) != "" {

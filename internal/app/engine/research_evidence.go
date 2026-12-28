@@ -150,7 +150,7 @@ type reportSubject struct {
 }
 
 func (s reportSubject) digest(run domexec.Run) string {
-	return domid.ContentDigestJSON([]any{run.TaskID, run.TaskRevision, s.author, s.digests})
+	return domid.ContentDigestJSON([]any{run.TaskID, run.TaskRevision, run.EvaluationGeneration, s.author, s.digests})
 }
 
 func reviewedReportSubject(tx *store.Tx, run domexec.Run, ref domconv.ArtifactRef) (reportSubject, error) {
@@ -163,7 +163,7 @@ func reviewedReportSubject(tx *store.Tx, run domexec.Run, ref domconv.ArtifactRe
 		return reportSubject{}, nil
 	}
 	origin, err := tx.Run(a.RunID)
-	if err != nil || origin.TaskID != run.TaskID || origin.TaskRevision != run.TaskRevision || origin.WorkspaceID != run.WorkspaceID || origin.ThreadID != run.ThreadID {
+	if err != nil || origin.TaskID != run.TaskID || origin.TaskRevision != run.TaskRevision || origin.EvaluationGeneration != run.EvaluationGeneration || origin.WorkspaceID != run.WorkspaceID || origin.ThreadID != run.ThreadID {
 		return reportSubject{}, err
 	}
 	steps, err := tx.Steps(a.RunID)
@@ -244,12 +244,18 @@ func bindReportReview(tx *store.Tx, run domexec.Run, step domexec.Step, reads ma
 // exact delivery in the same task revision. The ordinary review tool remains
 // usable even when a report cannot be verified automatically.
 func verifiedReport(tx *store.Tx, run domexec.Run) (domconv.ArtifactRef, bool, error) {
+	return reportEvidence(tx, run, false)
+}
+
+// In discovery mode return the verified subject before its first independent
+// check. A previous rejection or a partial review must not start a second loop.
+func reportEvidence(tx *store.Tx, run domexec.Run, allowFirstCheck bool) (domconv.ArtifactRef, bool, error) {
 	var none domconv.ArtifactRef
 	if !reportTask(run) || run.Status != "succeeded" {
 		return none, false, nil
 	}
 	task, err := tx.Task(run.TaskID)
-	if err != nil || task.CurrentRevision != run.TaskRevision || task.ThreadID != run.ThreadID || task.WorkspaceID != run.WorkspaceID || task.PR != nil {
+	if err != nil || !matchesPREvaluation(run, task) || task.ThreadID != run.ThreadID || task.WorkspaceID != run.WorkspaceID || task.PR != nil {
 		return none, false, err
 	}
 	effects, err := tx.Effects(run.TaskID)
@@ -261,7 +267,9 @@ func verifiedReport(tx *store.Tx, run domexec.Run) (domconv.ArtifactRef, bool, e
 		return none, false, err
 	}
 	run = runs[len(runs)-1]
-	runs = slices.DeleteFunc(runs, func(r domexec.Run) bool { return r.TaskRevision != run.TaskRevision })
+	runs = slices.DeleteFunc(runs, func(r domexec.Run) bool {
+		return r.TaskRevision != run.TaskRevision || r.EvaluationGeneration != run.EvaluationGeneration
+	})
 	ref, err := reportDelivery(tx, run, runs)
 	if err != nil || ref.ID == "" {
 		return none, false, err
@@ -270,7 +278,7 @@ func verifiedReport(tx *store.Tx, run domexec.Run) (domconv.ArtifactRef, bool, e
 	if err != nil || subject.author == "" {
 		return none, false, err
 	}
-	steps, err := tx.TaskRevisionSteps(run.TaskID, run.TaskRevision)
+	steps, err := tx.TaskEvaluationSteps(run)
 	if err != nil {
 		return none, false, err
 	}
@@ -293,6 +301,9 @@ func verifiedReport(tx *store.Tx, run domexec.Run) (domconv.ArtifactRef, bool, e
 		reviewedNow = reviewedNow || step.RunID == run.ID
 	}
 	if !reviewedNow {
+		if allowFirstCheck && len(domexec.RequiredReviews(steps)) == 0 {
+			return ref, false, nil
+		}
 		return none, false, nil
 	}
 	return ref, true, nil
