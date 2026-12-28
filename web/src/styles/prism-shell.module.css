@@ -91,7 +91,11 @@
 }
 
 :global([data-desktop-platform="macos"]) .topbar {
-  padding-left: 84px;
+  padding-left: 72px;
+}
+
+:global([data-desktop-platform="macos"]) .brandBtn {
+  padding-left: 6px;
 }
 
 .topbarLeft {
@@ -935,7 +939,7 @@
     gap: 8px;
   }
   :global([data-desktop-platform="macos"]) .topbar {
-    padding-left: 78px;
+    padding-left: 72px;
   }
   .wsPill {
     max-width: 132px;
