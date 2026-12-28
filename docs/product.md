@@ -319,8 +319,12 @@ make build
 | 参数 | 默认与用途 |
 | --- | --- |
 | --listen | 127.0.0.1:8741，只接受回环 IP |
+| --fallback-port | 可选；首选端口被占用时自动回退至空闲回环端口（桌面端默认启用） |
+| --exit-on-stdin-eof | 可选；stdin 到达 EOF 时优雅退出（供桌面宿主防孤儿进程） |
 | --web-dir | 优先可执行文件同目录的 web/，否则使用 web/dist |
 | --allow-root | 可重复；限制可绑定目录及其子目录 |
+
+macOS 桌面应用（`desktop/`，Tauri v2，要求 macOS 14+ / Apple Silicon）通过 `externalBin` 内嵌 `cocogem-server` 与构建好的 `web/` 静态资源，启动前读取用户 login shell 环境以保留 Homebrew/nvm/cargo/go 等 `PATH`，监听首选端口 `127.0.0.1:8741`（冲突自动回退）并在就绪行 `COCOGEM_READY` 后导航至同源页面。安装包使用免费 ad-hoc 签名（`signingIdentity: "-"`），自动更新通过 Minisign 验签并从 GitHub Releases `latest.json` 获取（更新前先优雅停止 `cocogem-server`）。
 
 环境变量必须在启动时传入，程序不自动加载 `.env`；示例见 [`.env.example`](../.env.example)。
 

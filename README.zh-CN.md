@@ -72,6 +72,14 @@ make build
 
 可用 `COCOGEM_DATA_DIR` 指定数据目录，用 `--allow-root /absolute/project` 限制可绑定的工程范围。代理、搜索、超时与备份配置见[产品文档](docs/product.md#配置与启动)。
 
+### macOS 桌面应用
+
+基于 Tauri v2 的轻量 macOS 桌面端（支持 **macOS 14+** / Apple Silicon），内嵌 `cocogem-server` 作为本地 sidecar，保留原生融合标题栏、标准编辑快捷键、Finder 启动时自动继承 login shell `PATH`，并通过 GitHub Releases 免费托管基于 Minisign 验签的自动更新（`latest.json`）。
+
+- **下载安装**：从 [GitHub Releases](https://github.com/AcSunday/cocogem/releases/latest) 下载最新 `.dmg`，将 `Cocogem.app` 拖入「应用程序」。
+- **首次打开（免费 ad-hoc 签名）**：未使用付费 Apple 公证，首次打开执行一次 `xattr -dr com.apple.quarantine /Applications/Cocogem.app`，或在「系统设置 → 隐私与安全性」点击「仍要打开」。
+- **本地构建**：执行 `make desktop-setup && make desktop-build`（需 Rust stable）。仍依赖本机已安装并登录的 Agent CLI。
+
 ## 能做什么
 
 | 能力 | 使用方式 |
