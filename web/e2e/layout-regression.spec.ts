@@ -800,7 +800,7 @@ for (const locale of ["zh", "en"] as const) {
             1,
             "running",
             "open_execution",
-            { activity: "researching" },
+            { activity: "researching", captured_sources: i === 0 ? 6 : 0 },
           ),
         ),
         sample(
@@ -944,6 +944,9 @@ for (const locale of ["zh", "en"] as const) {
       await expect(
         review.getByRole("button", { name: /(?:报告|Report).*v2/ }),
       ).toBeVisible();
+      await expect(page.locator('article[data-task-id="batch-0"]')).toContainText(
+        label("本轮已获取 6 份资料", "6 sources collected this run"),
+      );
       const active = page.locator('article[data-task-id="layout"]');
       await expect(active).toContainText("P0");
       await expect(active).toContainText(

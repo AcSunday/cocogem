@@ -1271,6 +1271,36 @@ it("renders the immutable goal revision timeline v1..vN and adjusts budget via c
   );
 });
 
+it("keeps the leading research finding next to its limitation", async () => {
+  const view = makeView();
+  view.progress = {
+    phase: "review",
+    action: { kind: "review", task_id: "task" },
+    outcome: "召回率有所提高",
+    limitation: "仅验证了短文本",
+    results: [
+      {
+        kind: "research_report",
+        task_id: "task",
+        status: "delivered",
+        artifact_id: "report",
+        version: 2,
+      },
+    ],
+  };
+  mockRoutes({ view });
+  render(
+    <TaskDetail
+      taskID="task"
+      agents={[]}
+      onOpenThread={vi.fn()}
+      onOpenArtifact={vi.fn()}
+    />,
+  );
+  expect(await screen.findByText("召回率有所提高")).toBeVisible();
+  expect(screen.getByText("仅验证了短文本")).toBeVisible();
+});
+
 it("shows one concise issue, keeps each reviewer's evidence and folds resolved comments", async () => {
   const view = makeView();
   view.progress = {

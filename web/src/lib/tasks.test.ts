@@ -410,3 +410,16 @@ it("maps budget, fix_limit and no_progress waiting reasons to waiting_budget wit
   expect(noProgressMeta.label).toBe("等待新进展");
   expect(noProgressMeta.current).toContain("连续失败且无新进展");
 });
+
+it("counts material collected without implying papers were screened", () => {
+  const item = view({ status: "active" }, "running");
+  item.progress = {
+    phase: "running",
+    activity: "researching",
+    captured_sources: 6,
+    action: { task_id: "task", kind: "open_execution" },
+  };
+  expect(taskPhaseMeta(item).current).toBe("正在调研 · 本轮已获取 6 份资料");
+  item.progress.captured_sources = 0;
+  expect(taskPhaseMeta(item).current).toBe("正在调研");
+});

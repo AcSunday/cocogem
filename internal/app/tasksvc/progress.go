@@ -65,16 +65,22 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 			deliveredArtifacts++
 			if p.Outcome == "" {
 				p.Outcome = progressText(a.Finding)
+				if detail && p.Outcome != "" {
+					p.Limitation = progressText(a.Limitation)
+				}
 			}
 		}
 		p.Results = append(p.Results, task.TaskResult{TaskID: t.ID, Kind: a.Type, Status: state, Title: progressText(a.Title), ArtifactID: a.ID, Version: a.Version})
 	}
 	hasDelivery := current && run.Status == "succeeded" && deliveredArtifacts+snapshot.Replies > 0 &&
 		snapshot.ExpectedArtifacts == deliveredArtifacts && snapshot.ExpectedReplies == snapshot.Replies
-	if hasDelivery && run.StructuredDelivery != nil && len(run.StructuredDelivery.SummaryBullets) > 0 {
+	if hasDelivery && p.Outcome == "" && run.StructuredDelivery != nil && len(run.StructuredDelivery.SummaryBullets) > 0 {
 		p.Outcome = progressText(run.StructuredDelivery.SummaryBullets[0])
 	}
 	reviewsReady := projectReviews(p, t, snapshot, steps, detail)
+	if current && t.ChangeTarget == nil && run.Status == "running" && snapshot.CapturedSources > 0 && (p.Activity == "researching" || p.Activity == "") {
+		p.Activity, p.CapturedSources = "researching", snapshot.CapturedSources
+	}
 	if detail && current {
 		p.Milestones = progressMilestones(view, snapshot, steps, hasDelivery && reviewsReady)
 	}

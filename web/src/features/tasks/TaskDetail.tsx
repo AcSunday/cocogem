@@ -742,6 +742,14 @@ export function TaskDetail({
               {t("当前", "Current")} <strong>{focus.current}</strong>
             </span>
 
+            {view.progress?.limitation &&
+              view.progress.outcome === focus.current &&
+              (focus.phase === "review" || focus.phase === "completed") && (
+                <span>
+                  {t("局限", "Limitation")}{" "}
+                  <strong>{view.progress.limitation}</strong>
+                </span>
+              )}
             <span>
               {t("下一步", "Next")} <strong>{focusNext}</strong>
             </span>

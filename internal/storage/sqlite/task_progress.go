@@ -25,6 +25,7 @@ type TaskSettlement struct {
 }
 
 type TaskSnapshot struct {
+	CapturedSources   int               `json:"captured_sources"`
 	Settlement        TaskSettlement    `json:"settlement"`
 	ExpectedArtifacts int               `json:"expected_artifacts"`
 	ExpectedReplies   int               `json:"expected_replies"`
@@ -42,14 +43,15 @@ type TaskStep struct {
 }
 
 type TaskArtifact struct {
-	TaskID  string `json:"task_id"`
-	RunID   string `json:"run_id"`
-	ID      string `json:"id"`
-	Version int    `json:"version"`
-	Type    string `json:"type"`
-	Title   string `json:"title"`
-	Status  string `json:"status"`
-	Finding string `json:"finding"`
+	TaskID     string `json:"task_id"`
+	RunID      string `json:"run_id"`
+	ID         string `json:"id"`
+	Version    int    `json:"version"`
+	Type       string `json:"type"`
+	Title      string `json:"title"`
+	Status     string `json:"status"`
+	Finding    string `json:"finding"`
+	Limitation string `json:"limitation"`
 }
 
 type TaskPermission struct {
@@ -158,6 +160,17 @@ SELECT json_object(
 		'started_at',json_extract(r.body,'$.started_at'),'finished_at',json_extract(r.body,'$.finished_at'),
 		'execution_ref',json_extract(r.body,'$.execution_ref'),'structured_delivery',json_extract(r.body,'$.structured_delivery')),
 	'base_oid',json_extract(e.body,'$.base_revision'),
+	'captured_sources',CASE WHEN r.status='running' AND json_extract(t.body,'$.change_target') IS NULL
+	AND (json_extract(r.body,'$.input.research_scope') IN ('given_sources','web_discovery')
+		OR EXISTS (SELECT 1 FROM steps step WHERE step.run_id=r.id AND step.status='running'
+			AND json_extract(step.body,'$.role')='researcher')) THEN (
+		SELECT count(DISTINCT nullif(json_extract(s.body,'$.content_digest'),''))
+		FROM sources s WHERE s.run_id=r.id AND s.thread_id=t.thread_id AND s.workspace_id=t.workspace_id
+		AND json_extract(s.body,'$.kind') IN ('web','html','csv','tsv','pdf','docx','xlsx','pptx','doc','rtf','odt','wordml','webarchive','file','native_file')
+		AND coalesce(json_extract(s.body,'$.audience'),'') IN ('','public')
+		AND NOT coalesce(json_extract(s.body,'$.timed_out'),0) AND NOT coalesce(json_extract(s.body,'$.truncated'),0)
+		AND coalesce(json_extract(s.body,'$.parse_error'),'')='' AND trim(json_extract(s.body,'$.content'))<>''
+	) END,
 	'expected_replies',json_array_length(r.body,'$.delivery.message_ids'),
 	'expected_artifacts',json_array_length(r.body,'$.delivery.artifact_refs'),
 	'replies',(
@@ -191,17 +204,26 @@ WITH ` + deliveryOriginsCTE + `, current_runs AS (
 	AND json_extract(r.body,'$.task_revision')=t.current_revision
 	AND json_extract(r.body,'$.evaluation_generation')=t.evaluation_generation
 ), results AS (
-	SELECT r.task_id,r.id AS run_id,r.created_at,a.id,a.version,a.body,'delivered' AS state
+	SELECT r.task_id,r.id AS run_id,r.created_at,a.id,a.version,a.body,'delivered' AS state,a.thread_id
 	FROM current_runs r JOIN json_each(r.body,'$.delivery.artifact_refs') d
 	JOIN artifacts a ON a.id=json_extract(d.value,'$.id') AND a.version=json_extract(d.value,'$.version')
 	WHERE r.status='succeeded' AND ` + deliveryArtifactOrigin + ` AND a.thread_id=r.thread_id
 	UNION ALL
-	SELECT r.task_id,r.id,r.created_at,a.id,a.version,a.body,'draft'
+	SELECT r.task_id,r.id,r.created_at,a.id,a.version,a.body,'draft',a.thread_id
 	FROM current_runs r JOIN artifacts a ON a.run_id=r.id AND a.thread_id=r.thread_id
 	WHERE r.status='running'
 )
 SELECT json_object('task_id',task_id,'run_id',run_id,'id',id,'version',version,'status',state,
 	'type',json_extract(body,'$.type'),'title',json_extract(body,'$.title'),
+	'limitation',CASE WHEN state='delivered' AND json_extract(body,'$.type')='research_report'
+		THEN substr(json_extract(body,'$.limitations[0]'),1,200) END,
 	'finding',CASE WHEN state='delivered' AND json_extract(body,'$.findings[0].status') IN ('supported','confirmed')
-		AND json_array_length(body,'$.findings[0].source_ids')>0 THEN substr(json_extract(body,'$.findings[0].title'),1,200) END)
+		AND json_array_length(body,'$.findings[0].source_ids')>0
+		AND NOT EXISTS (
+			SELECT 1 FROM json_each(results.body,'$.findings[0].source_ids') ref
+			LEFT JOIN sources s ON s.id=ref.value AND s.thread_id=results.thread_id
+			WHERE s.id IS NULL OR json_extract(s.body,'$.kind') IN ('search_snippet','native_web')
+				OR coalesce(json_extract(s.body,'$.parse_error'),'')<>'' OR coalesce(json_extract(s.body,'$.timed_out'),0)
+				OR trim(coalesce(json_extract(s.body,'$.content'),''))=''
+		) THEN substr(json_extract(body,'$.findings[0].title'),1,200) END)
 FROM results ORDER BY task_id,rtrim(created_at,'Z') DESC,run_id DESC,version DESC,id`

@@ -870,6 +870,16 @@ function progressLine(p: TaskProgress, fallback: string) {
     const stage =
       activity[p.activity ?? ""] ||
       (p.open_issues ? t("仍有问题待处理", "Issues remain open") : "");
+    if (p.activity === "researching" && p.captured_sources && !check) {
+      const n = p.captured_sources;
+      return [
+        stage,
+        t(
+          `本轮已获取 ${n} 份资料`,
+          `${n} ${n === 1 ? "source" : "sources"} collected this run`,
+        ),
+      ].join(" · ");
+    }
     if (stage || check) return [stage, check].filter(Boolean).join(" · ");
   }
   if (

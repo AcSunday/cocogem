@@ -57,6 +57,9 @@ func TestProgressOnlyShowsDeliveredEvidenceForCurrentVersion(t *testing.T) {
 		if err := saveReply(tx, run); err != nil {
 			return err
 		}
+		if err := tx.SaveSource(conversation.Source{ID: "source", Kind: "pdf", WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, RunID: run.ID, Content: "measured result"}); err != nil {
+			return err
+		}
 		for _, v := range []int{1, 2, 3} {
 			if err := tx.SaveArtifact(conversation.Artifact{
 				ID: "paper", Version: v, Revision: 1, Type: "research_report", RunID: run.ID, ThreadID: thread.ID,
@@ -69,7 +72,7 @@ func TestProgressOnlyShowsDeliveredEvidenceForCurrentVersion(t *testing.T) {
 		return nil
 	})
 	p := readProgress(t, service, view.Task.ID)
-	if p.Phase != "review" || p.Outcome != "No measurable effect v2" || len(p.Results) != 1 || p.Results[0].Version != 2 {
+	if p.Phase != "review" || p.Outcome != "No measurable effect v2" || p.Limitation != "Small sample" || len(p.Results) != 1 || p.Results[0].Version != 2 {
 		t.Fatalf("wrong delivery: %+v", p)
 	}
 	board, err := service.TaskBoard(t.Context())
@@ -439,5 +442,72 @@ func TestUnattendedDeliveryStaysOutOfManualReview(t *testing.T) {
 	p = projectTaskProgress(v, s, nil, nil, nil, artifacts, true)
 	if p.Phase != "completed" || p.Outcome != "Confirmed" || p.Results[0].Status != "delivered" {
 		t.Fatalf("accepted report marked stale: %+v", p)
+	}
+}
+
+func TestProgressCountsOriginalResearchCapturesOnceInCurrentWork(t *testing.T) {
+	db, s, thread := setup(t)
+	v := create(t, s, thread)
+	run := progressRun(v, "research")
+	run.Status, run.FinishedAt, run.Delivery = "running", "", nil
+	writeProgress(t, db, func(tx *store.Tx) error {
+		if err := tx.InsertRun(run, run.ID, run.ID); err != nil {
+			return err
+		}
+		if err := tx.SaveStep(execution.Step{ID: "collect", AgentID: "author", Role: "researcher", Status: "running", RunID: run.ID}); err != nil {
+			return err
+		}
+		for i, row := range []conversation.Source{
+			{Kind: "pdf", Content: "original"},
+			{Kind: "web", Content: "original"},
+			{Kind: "csv", Content: "data"},
+			{Kind: "search_snippet", Content: "lead"},
+			{Kind: "command", Content: "output"},
+			{Kind: "web", Content: "partial", Truncated: true},
+			{Kind: "pdf", Content: "unparsed", ParseError: "unreadable"},
+			{Kind: "html", Content: "private", Audience: "private"},
+			{Kind: "pdf", Content: "blind", Audience: "blind"},
+			{Kind: "pdf", Content: ""},
+		} {
+			row.ID, row.WorkspaceID, row.ThreadID, row.RunID = fmt.Sprint(i), run.WorkspaceID, run.ThreadID, run.ID
+			row.ContentDigest = id.ContentDigestString(row.Content)
+			if err := tx.SaveSource(row); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	p := readProgress(t, s, v.Task.ID)
+	if p.Phase != "running" || p.CapturedSources != 2 || p.Activity != "researching" || p.Outcome != "" {
+		t.Fatalf("counted hints, duplicates or hidden evidence: %+v", p)
+	}
+	board, err := s.TaskBoard(t.Context())
+	if err != nil || len(board.Tasks) != 1 || board.Tasks[0].Progress.CapturedSources != 2 {
+		t.Fatalf("different board snapshot %+v %v", board, err)
+	}
+	writeProgress(t, db, func(tx *store.Tx) error {
+		v.Task.EvaluationGeneration++
+		return tx.SaveTask(v.Task, v.Task.CurrentRevision)
+	})
+	if p = readProgress(t, s, v.Task.ID); p.CapturedSources != 0 {
+		t.Fatalf("inherited old research captures %+v", p)
+	}
+}
+
+func TestProgressDoesNotShowFindingWithMissingSource(t *testing.T) {
+	db, s, thread := setup(t)
+	v := create(t, s, thread)
+	run := progressRun(v, "unverified-finding")
+	run.Delivery.ArtifactRefs = []conversation.ArtifactRef{{ID: "paper", Version: 1}}
+	writeProgress(t, db, func(tx *store.Tx) error {
+		if err := saveReply(tx, run); err != nil {
+			return err
+		}
+		return tx.SaveArtifact(conversation.Artifact{ID: "paper", Version: 1, Revision: 1, Type: "research_report", RunID: run.ID, ThreadID: thread.ID,
+			Title: "Comparison", Body: "Draft", Findings: []conversation.Finding{{Title: "Missing support", Status: "supported", SourceIDs: []string{"gone"}}},
+		})
+	})
+	if p := readProgress(t, s, v.Task.ID); p.Outcome != "" || len(p.Results) != 1 {
+		t.Fatalf("a missing citation became a headline: %+v", p)
 	}
 }

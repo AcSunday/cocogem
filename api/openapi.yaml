@@ -13328,6 +13328,9 @@
           "approved": {
             "type": "integer"
           },
+          "captured_sources": {
+            "type": "integer"
+          },
           "children": {
             "$ref": "#/components/schemas/TaskChildProgress"
           },
@@ -13345,6 +13348,9 @@
               "array",
               "null"
             ]
+          },
+          "limitation": {
+            "type": "string"
           },
           "milestones": {
             "items": {

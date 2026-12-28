@@ -1,3 +1,6 @@
+-- Only current research runs need a count. Never scan source bodies
+-- belonging to other workspaces or earlier runs to render the board.
+CREATE INDEX sources_run ON sources(run_id, thread_id);
 CREATE TABLE result_events(
     cursor INTEGER PRIMARY KEY AUTOINCREMENT,
     event_id TEXT NOT NULL UNIQUE,

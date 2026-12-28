@@ -4708,10 +4708,12 @@ export interface components {
       actor_id?: string;
       actor_name?: string;
       approved?: number;
+      captured_sources?: number;
       children?: components["schemas"]["TaskChildProgress"];
       decisions?: number;
       issue_task_id?: string;
       issues?: components["schemas"]["TaskIssue"][] | null;
+      limitation?: string;
       milestones?: components["schemas"]["TaskMilestone"][] | null;
       open_issues?: number;
       outcome?: string;
