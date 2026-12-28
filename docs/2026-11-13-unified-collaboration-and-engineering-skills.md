@@ -2,6 +2,12 @@
 
 日期：2026-11-13
 
+> **2026-12-28 生效的契约修订**。下文中关于普通会话直接改源目录、空间绑定仓库、每次复核派生一次性副本、固定十项技能和验收后无条件清理的旧条款由以下约定取代。已实现的界面与验收条件见[产品说明](product.md)。
+>
+> - 目录只界定工作范围。会话与任务先只读定位，写前使用 `promote_to_task`、`prepare_change` 或带 `change_path` 的 `delegate_task`。每个目标仓库使用隔离候选，工作空间不推断写入目的地。
+> - 非作者直接复核共享候选。复核修改会使先前证据失效。技能按实际收益增减，`verified-delivery` 与 `research-verification` 只传递验证方法。
+> - 验收与外部动作分别记账。仓库授权、独立证据和平台检查都须匹配实际版本，按依赖确认每一仓的结果。只回收已确认安全、属于本任务的候选。
+
 状态：**需求已确认，待实施合同（已完成独立自审修订）。** 本文件是设计与实现契约，不能单凭本文宣称相关功能已交付或已完成真实平台验证。按 `AGENTS.md` 规定，各工作包完成实现并通过对应检查后，再同步更新 `docs/product.md`、`AGENTS.md` 及标注 `docs/redesign.md` / `docs/2026-11-08-permissions-and-ui-redesign.md` 中的替代关系。
 
 适用仓库：Cocogem（核对基线：`4b8a2cf`，分支：`feat/unified-collaboration-and-engineering-skills`；工程方法论、权限减负与任务注意力交互参考：`clowder-ai`）。
