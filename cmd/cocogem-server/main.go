@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/AcSunday/cocogem/internal/adapter"
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -246,20 +247,36 @@ func loadRuntimePolicy() (domws.RuntimePolicy, engine.Limits, engine.HistoryLimi
 	return rp, limits, historyLimits, nil
 }
 
-func run() error {
-	var roots rootsFlag
-	listen := flag.String("listen", "127.0.0.1:8741", "Loopback listener")
-	webDir := flag.String("web-dir", "", "Built frontend directory")
-	flag.Var(&roots, "allow-root", "Restrict workspace directories to this root or its descendants (repeatable; optional)")
-	flag.Parse()
-	host, _, err := net.SplitHostPort(*listen)
+func listenLoopback(addr string, fallback bool) (net.Listener, error) {
+	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ip := net.ParseIP(host)
 	if ip == nil || !ip.IsLoopback() {
-		return errors.New("v0.1 only permits loopback listeners")
+		return nil, errors.New("v0.1 only permits loopback listeners")
 	}
+	listener, err := net.Listen("tcp", addr)
+	if err != nil && fallback && port != "0" {
+		return net.Listen("tcp", net.JoinHostPort(host, "0"))
+	}
+	return listener, err
+}
+
+func run() error {
+	var roots rootsFlag
+	listen := flag.String("listen", "127.0.0.1:8741", "Loopback listener")
+	fallbackPort := flag.Bool("fallback-port", false, "Fall back to an ephemeral loopback port if the requested port is in use")
+	exitOnStdinEOF := flag.Bool("exit-on-stdin-eof", false, "Shut down gracefully when stdin reaches EOF (for desktop host lifecycle management)")
+	webDir := flag.String("web-dir", "", "Built frontend directory")
+	flag.Var(&roots, "allow-root", "Restrict workspace directories to this root or its descendants (repeatable; optional)")
+	flag.Parse()
+	listener, err := listenLoopback(*listen, *fallbackPort)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	actualAddr := listener.Addr().String()
 	if *webDir == "" {
 		exe, _ := os.Executable()
 		candidate := filepath.Join(filepath.Dir(exe), "web")
@@ -342,6 +359,12 @@ func run() error {
 	defer db.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *exitOnStdinEOF {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			stop()
+		}()
+	}
 	skillRegistry, err := skill.New(builtinassets.BuiltinFS, skill.WithDataDir(filepath.Join(dataDir, "skills")))
 	if err != nil {
 		return err
@@ -397,7 +420,7 @@ func run() error {
 		return fmt.Errorf("recover interrupted evaluation batches: %w", err)
 	}
 	server, err := httpapi.New(httpapi.Config{
-		Host: *listen, AuthFile: filepath.Join(dataDir, "auth.json"), WebDir: *webDir,
+		Host: actualAddr, AuthFile: filepath.Join(dataDir, "auth.json"), WebDir: *webDir,
 		Models: models, Roots: roots, ModelConfigured: configured,
 		SearchConfigured: web.SearchEnabled(), SearchProvider: web.SearchProvider(),
 		Model: native, Executors: executors, Discover: discover,
@@ -434,14 +457,15 @@ func run() error {
 		_ = learnSvc.Close()
 		<-evalDone
 	}()
-	httpServer := &http.Server{Addr: *listen, Handler: server.Handler(), BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
-	fmt.Printf("Cocogem: http://%s/\n", *listen)
+	httpServer := &http.Server{Addr: actualAddr, Handler: server.Handler(), BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+	fmt.Printf("Cocogem: http://%s/\n", actualAddr)
 	fmt.Printf("Data: %s\n", dataDir)
 	if web.ProxyURL() != "" {
 		fmt.Printf("Proxy: %s\n", web.ProxyURL())
 	}
 	errCh := make(chan error, 1)
-	go func() { errCh <- httpServer.ListenAndServe() }()
+	go func() { errCh <- httpServer.Serve(listener) }()
+	fmt.Printf("COCOGEM_READY http://%s/\n", actualAddr)
 	select {
 	case err := <-eng.Errors:
 		stop()
