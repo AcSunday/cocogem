@@ -169,9 +169,15 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   const properties = page.getByText("任务属性", { exact: true });
   await waitForEntry(properties);
   await properties.click();
-  await expect(
-    page.getByRole("region", { name: "协作预算" }).getByRole("slider"),
-  ).toHaveCount(7);
+  const budget = page.getByText("协作预算与限制", { exact: true });
+  const sliders = page
+    .getByRole("region", { name: "协作预算" })
+    .getByRole("slider");
+  await expect(sliders).toHaveCount(0);
+  await budget.click();
+  await expect(sliders).toHaveCount(7);
+  await budget.click();
+  await expect(sliders).toHaveCount(0);
   for (const name of ["关联会话", "验收"]) {
     const fact = page
       .locator("dl > div")
