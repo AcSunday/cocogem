@@ -91,7 +91,7 @@ func (t *Tx) TaskDeliveryEvidence(row task.Task) ([]conversation.Artifact, []con
 		return nil, nil, err
 	}
 	messages, err := list[conversation.Message](t, `WITH `+deliveryOriginsCTE+`
-	SELECT m.body FROM runs r JOIN json_each(r.body,'$.delivery.message_ids') d JOIN messages m ON m.id=d.value
+	SELECT m.body FROM runs r JOIN json_each(r.body,'$.delivery.message_ids') d CROSS JOIN messages m ON m.id=d.value
 	WHERE r.task_id=? AND r.status='succeeded' AND m.thread_id=? AND m.thread_id=r.thread_id AND `+deliveryReplyOrigin+`
 	GROUP BY m.id ORDER BY min(rtrim(r.created_at,'Z')),r.id,d.key`, origins, row.ID, row.ThreadID)
 	return artifacts, messages, err

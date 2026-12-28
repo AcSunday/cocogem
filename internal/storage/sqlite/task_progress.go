@@ -151,6 +151,8 @@ func (t *Tx) TaskSettlements(ids []string) ([]TaskSettlement, error) {
 		WHERE t.id IN (SELECT value FROM json_each(?))`, body(ids))
 }
 
+// Keep the delivered IDs on the outside of the join. Otherwise SQLite
+// can walk the entire thread once per task, even for an empty delivery.
 const taskSnapshotQuery = `WITH ` + deliveryOriginsCTE + `
 SELECT json_object(
 	'revision',json(v.body),'settlement',` + settlementFields + `,
@@ -174,7 +176,7 @@ SELECT json_object(
 	'expected_replies',json_array_length(r.body,'$.delivery.message_ids'),
 	'expected_artifacts',json_array_length(r.body,'$.delivery.artifact_refs'),
 	'replies',(
-		SELECT count(*) FROM json_each(r.body,'$.delivery.message_ids') d JOIN messages m ON m.id=d.value
+		SELECT count(*) FROM json_each(r.body,'$.delivery.message_ids') d CROSS JOIN messages m ON m.id=d.value
 		WHERE m.thread_id=t.thread_id AND ` + deliveryReplyOrigin + ` AND json_extract(m.body,'$.status')='completed'
 		AND json_extract(m.body,'$.role')='assistant'
 	))
