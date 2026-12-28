@@ -6,13 +6,16 @@ import (
 )
 
 func TestRedactSecrets(t *testing.T) {
+	// Construct the synthetic PEM marker at run time so the tracked-file
+	// credential scan stays useful without exempting any test source.
+	keyType := "RSA PRIVATE KEY"
 	in := strings.Join([]string{
 		"Use key sk-proj-abcdefghijklmnopqrstuvwxyz123456",
 		"GitHub ghp_1234567890abcdefghij12345",
 		"Header Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abcdef123456.signature789012",
 		"aws AKIAIOSFODNN7EXAMPLE",
 		"api_key=super_secret_value_12345",
-		"-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----",
+		"-----BEGIN " + keyType + "-----\nMIIE...\n-----END " + keyType + "-----",
 		"normal text: 导出 CSV 检查 UTF-8 BOM",
 	}, "\n")
 
