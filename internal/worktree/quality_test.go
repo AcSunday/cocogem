@@ -47,3 +47,33 @@ func TestCandidateProofMatchesCommittedFilesAndSurvivesLaterEdits(t *testing.T) 
 		}
 	}
 }
+
+func TestCandidateProofIncludesTrackedFilesNowIgnored(t *testing.T) {
+	f := newPRGitFixture(t)
+	run := f.seedTaskRun(t, "tracked", "initial", nil)
+	m, ctx := f.manager, t.Context()
+	candidate, err := m.Prepare(ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(candidate.Path, ".gitignore"), []byte("*.tmp\napp.go\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := m.CandidateTreeOID(ctx, candidate.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(candidate.Path, "app.go"), []byte("package app\n// revised\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	after, err := m.CandidateTreeOID(ctx, candidate.ID)
+	if err != nil || after == before {
+		t.Fatalf("tracked edit was hidden from reviewers by .gitignore: %q -> %q, %v", before, after, err)
+	}
+	if staged := runGitCmd(t, candidate.Path, "diff", "--cached", "--name-only"); staged != "" {
+		t.Fatalf("snapshot changed the real index: %s", staged)
+	}
+	if names := runGitCmd(t, candidate.Path, "ls-tree", "--name-only", after, "--", "app.go"); names != "app.go" {
+		t.Fatalf("snapshot dropped tracked file: %q", names)
+	}
+}

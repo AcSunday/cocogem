@@ -488,6 +488,10 @@ func (m *Manager) snapshotWorktreeTree(ctx context.Context, dir string) (string,
 		}
 		return strings.TrimSpace(string(out)), nil
 	}
+	// An empty index lets .gitignore hide edits to files already in HEAD.
+	if _, err := runWithIndex("--no-replace-objects", "read-tree", "HEAD"); err != nil {
+		return "", err
+	}
 	if _, err := runWithIndex("add", "-A"); err != nil {
 		return "", err
 	}
