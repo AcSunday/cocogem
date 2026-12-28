@@ -215,6 +215,14 @@ type TaskPRDraft struct {
 	UpdatedAt      string   `json:"updated_at,omitempty"`
 }
 
+type PRVerification struct {
+	VerifiedHeadSHA        string   `json:"verified_head_sha,omitempty"`
+	TreeOID                string   `json:"tree_oid"`
+	ReviewerIDs            []string `json:"reviewer_ids,omitempty"`
+	TestsPassed            bool     `json:"tests_passed"`
+	IndependentTestsPassed bool     `json:"independent_tests_passed"`
+}
+
 // TaskPRState tracks the task's lazy branch, commit, push, and cross-platform PR
 // lifecycle directly on Task so TaskBoard and TaskDetail load it in one read.
 type TaskPRState struct {
@@ -234,6 +242,8 @@ type TaskPRState struct {
 	BranchDeleted   bool         `json:"branch_deleted,omitempty"`
 	Draft           *TaskPRDraft `json:"draft,omitempty"`
 	UpdatedAt       string       `json:"updated_at,omitempty"`
+
+	Verification *PRVerification `json:"verification,omitempty"`
 }
 
 // Task is a durable identity whose current revision and evaluation projection

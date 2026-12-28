@@ -5914,6 +5914,45 @@
                             "updated_at": {
                               "type": "string"
                             },
+                            "verification": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "independent_tests_passed": {
+                                      "type": "boolean"
+                                    },
+                                    "reviewer_ids": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": [
+                                        "array",
+                                        "null"
+                                      ]
+                                    },
+                                    "tests_passed": {
+                                      "type": "boolean"
+                                    },
+                                    "tree_oid": {
+                                      "type": "string"
+                                    },
+                                    "verified_head_sha": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "tree_oid",
+                                    "tests_passed",
+                                    "independent_tests_passed"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "worktree_cleaned": {
                               "type": "boolean"
                             }
@@ -9107,6 +9146,66 @@
                 "retry_of_step_id": {
                   "type": "string"
                 },
+                "review_evidence": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "attempt_id": {
+                          "type": "string"
+                        },
+                        "attempt_number": {
+                          "type": "integer"
+                        },
+                        "base_oid": {
+                          "type": "string"
+                        },
+                        "blocking_issues": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "category": {
+                                "type": "string"
+                              },
+                              "evidence": {
+                                "type": "string"
+                              },
+                              "location": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "category",
+                              "location",
+                              "evidence"
+                            ],
+                            "type": "object"
+                          },
+                          "type": [
+                            "array",
+                            "null"
+                          ]
+                        },
+                        "execution_ref": {
+                          "type": "string"
+                        },
+                        "summary": {
+                          "type": "string"
+                        },
+                        "tree_oid": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "summary"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "review_verdict": {
                   "type": "string"
                 },
@@ -10289,6 +10388,66 @@
           "retry_of_step_id": {
             "type": "string"
           },
+          "review_evidence": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "attempt_id": {
+                    "type": "string"
+                  },
+                  "attempt_number": {
+                    "type": "integer"
+                  },
+                  "base_oid": {
+                    "type": "string"
+                  },
+                  "blocking_issues": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "category": {
+                          "type": "string"
+                        },
+                        "evidence": {
+                          "type": "string"
+                        },
+                        "location": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "location",
+                        "evidence"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "execution_ref": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string"
+                  },
+                  "tree_oid": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "summary"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "review_verdict": {
             "type": "string"
           },
@@ -11347,6 +11506,45 @@
                   },
                   "updated_at": {
                     "type": "string"
+                  },
+                  "verification": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "independent_tests_passed": {
+                            "type": "boolean"
+                          },
+                          "reviewer_ids": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": [
+                              "array",
+                              "null"
+                            ]
+                          },
+                          "tests_passed": {
+                            "type": "boolean"
+                          },
+                          "tree_oid": {
+                            "type": "string"
+                          },
+                          "verified_head_sha": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "tree_oid",
+                          "tests_passed",
+                          "independent_tests_passed"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "worktree_cleaned": {
                     "type": "boolean"
@@ -12476,6 +12674,45 @@
                             },
                             "updated_at": {
                               "type": "string"
+                            },
+                            "verification": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "independent_tests_passed": {
+                                      "type": "boolean"
+                                    },
+                                    "reviewer_ids": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": [
+                                        "array",
+                                        "null"
+                                      ]
+                                    },
+                                    "tests_passed": {
+                                      "type": "boolean"
+                                    },
+                                    "tree_oid": {
+                                      "type": "string"
+                                    },
+                                    "verified_head_sha": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "tree_oid",
+                                    "tests_passed",
+                                    "independent_tests_passed"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "worktree_cleaned": {
                               "type": "boolean"
@@ -14610,6 +14847,45 @@
                             "updated_at": {
                               "type": "string"
                             },
+                            "verification": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "independent_tests_passed": {
+                                      "type": "boolean"
+                                    },
+                                    "reviewer_ids": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": [
+                                        "array",
+                                        "null"
+                                      ]
+                                    },
+                                    "tests_passed": {
+                                      "type": "boolean"
+                                    },
+                                    "tree_oid": {
+                                      "type": "string"
+                                    },
+                                    "verified_head_sha": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "tree_oid",
+                                    "tests_passed",
+                                    "independent_tests_passed"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "worktree_cleaned": {
                               "type": "boolean"
                             }
@@ -15020,6 +15296,45 @@
           },
           "updated_at": {
             "type": "string"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "independent_tests_passed": {
+                    "type": "boolean"
+                  },
+                  "reviewer_ids": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "tests_passed": {
+                    "type": "boolean"
+                  },
+                  "tree_oid": {
+                    "type": "string"
+                  },
+                  "verified_head_sha": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tree_oid",
+                  "tests_passed",
+                  "independent_tests_passed"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "worktree_cleaned": {
             "type": "boolean"
@@ -16017,6 +16332,45 @@
                       },
                       "updated_at": {
                         "type": "string"
+                      },
+                      "verification": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "independent_tests_passed": {
+                                "type": "boolean"
+                              },
+                              "reviewer_ids": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": [
+                                  "array",
+                                  "null"
+                                ]
+                              },
+                              "tests_passed": {
+                                "type": "boolean"
+                              },
+                              "tree_oid": {
+                                "type": "string"
+                              },
+                              "verified_head_sha": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "tree_oid",
+                              "tests_passed",
+                              "independent_tests_passed"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "worktree_cleaned": {
                         "type": "boolean"

@@ -2976,6 +2976,13 @@ export interface components {
                 repo_url?: string;
                 status: string;
                 updated_at?: string;
+                verification?: {
+                  independent_tests_passed: boolean;
+                  reviewer_ids?: string[] | null;
+                  tests_passed: boolean;
+                  tree_oid: string;
+                  verified_head_sha?: string;
+                } | null;
                 worktree_cleaned?: boolean;
               } | null;
               priority: number;
@@ -3698,6 +3705,21 @@ export interface components {
             } | null;
             retry_connection_id?: string;
             retry_of_step_id?: string;
+            review_evidence?: {
+              attempt_id?: string;
+              attempt_number?: number;
+              base_oid?: string;
+              blocking_issues?:
+                | {
+                    category: string;
+                    evidence: string;
+                    location: string;
+                  }[]
+                | null;
+              execution_ref?: string;
+              summary: string;
+              tree_oid?: string;
+            } | null;
             review_verdict?: string;
             role: string;
             run_id: string;
@@ -3957,6 +3979,21 @@ export interface components {
       } | null;
       retry_connection_id?: string;
       retry_of_step_id?: string;
+      review_evidence?: {
+        attempt_id?: string;
+        attempt_number?: number;
+        base_oid?: string;
+        blocking_issues?:
+          | {
+              category: string;
+              evidence: string;
+              location: string;
+            }[]
+          | null;
+        execution_ref?: string;
+        summary: string;
+        tree_oid?: string;
+      } | null;
       review_verdict?: string;
       role: string;
       run_id: string;
@@ -4223,6 +4260,13 @@ export interface components {
         repo_url?: string;
         status: string;
         updated_at?: string;
+        verification?: {
+          independent_tests_passed: boolean;
+          reviewer_ids?: string[] | null;
+          tests_passed: boolean;
+          tree_oid: string;
+          verified_head_sha?: string;
+        } | null;
         worktree_cleaned?: boolean;
       } | null;
       priority: number;
@@ -4483,6 +4527,13 @@ export interface components {
                 repo_url?: string;
                 status: string;
                 updated_at?: string;
+                verification?: {
+                  independent_tests_passed: boolean;
+                  reviewer_ids?: string[] | null;
+                  tests_passed: boolean;
+                  tree_oid: string;
+                  verified_head_sha?: string;
+                } | null;
                 worktree_cleaned?: boolean;
               } | null;
               priority: number;
@@ -4966,6 +5017,13 @@ export interface components {
                 repo_url?: string;
                 status: string;
                 updated_at?: string;
+                verification?: {
+                  independent_tests_passed: boolean;
+                  reviewer_ids?: string[] | null;
+                  tests_passed: boolean;
+                  tree_oid: string;
+                  verified_head_sha?: string;
+                } | null;
                 worktree_cleaned?: boolean;
               } | null;
               priority: number;
@@ -5054,6 +5112,13 @@ export interface components {
       repo_url?: string;
       status: string;
       updated_at?: string;
+      verification?: {
+        independent_tests_passed: boolean;
+        reviewer_ids?: string[] | null;
+        tests_passed: boolean;
+        tree_oid: string;
+        verified_head_sha?: string;
+      } | null;
       worktree_cleaned?: boolean;
     };
     TaskRevision: {
@@ -5277,6 +5342,13 @@ export interface components {
           repo_url?: string;
           status: string;
           updated_at?: string;
+          verification?: {
+            independent_tests_passed: boolean;
+            reviewer_ids?: string[] | null;
+            tests_passed: boolean;
+            tree_oid: string;
+            verified_head_sha?: string;
+          } | null;
           worktree_cleaned?: boolean;
         } | null;
         priority: number;

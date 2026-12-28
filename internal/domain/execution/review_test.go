@@ -1,0 +1,59 @@
+package execution
+
+import "testing"
+
+func TestRequiredReviewsKeepEachReviewerAcrossRuns(t *testing.T) {
+	steps := []Step{
+		{ID: "author", Role: "engineer", AgentID: "dev"},
+		{ID: "rejected", Role: "qa", AgentID: "alice", ReviewVerdict: "changes_requested"},
+		{ID: "approved", Role: "critic", AgentID: "bob", ReviewVerdict: "approved"},
+	}
+	got := RequiredReviews(steps)
+	if len(got) != 2 || got[0].ID != "rejected" || got[1].ID != "approved" {
+		t.Fatalf("a second reviewer hid a rejection: %+v", got)
+	}
+	steps = append(steps,
+		Step{ID: "fixed", RunID: "retry", Role: "reviewer", AgentID: "alice", ReviewVerdict: "approved"},
+		Step{ID: "interrupted", RunID: "retry", Role: "critic", AgentID: "bob", Status: "interrupted"},
+	)
+	got = RequiredReviews(steps)
+	if len(got) != 2 || got[0].ID != "fixed" || got[1].ID != "interrupted" {
+		t.Fatalf("recheck obligations: %+v", got)
+	}
+}
+
+func TestApprovalRequiresAnIndependentReviewOfThisAttemptAndTree(t *testing.T) {
+	step := Step{
+		AgentID: "alice", FromAgentID: "dev", FromStepID: "author", Role: "qa",
+		Status: "succeeded", ReviewVerdict: "approved", AttemptCount: 2,
+		ReviewEvidence: &ReviewEvidence{
+			AttemptID: "second", AttemptNumber: 2, Summary: "Covered retry behavior",
+			ExecutionRef: "candidate", TreeOID: "tree", BaseOID: "base",
+		},
+	}
+	if !step.ApprovedFor("candidate", "tree", "base") {
+		t.Fatal("fresh approval was lost")
+	}
+	if step.ApprovedFor("other", "tree", "base") || step.ApprovedFor("candidate", "new", "base") || step.ApprovedFor("candidate", "tree", "new") {
+		t.Fatal("approval survived a version change")
+	}
+	for name, change := range map[string]func(*Step){
+		"legacy":      func(s *Step) { s.ReviewEvidence = nil },
+		"author":      func(s *Step) { s.AgentID = "dev" },
+		"no author":   func(s *Step) { s.FromAgentID = "" },
+		"wrong role":  func(s *Step) { s.Role = "engineer" },
+		"failed":      func(s *Step) { s.Status = "failed" },
+		"retried":     func(s *Step) { s.AttemptCount++ },
+		"no verdict":  func(s *Step) { s.ReviewVerdict = "" },
+		"has blocker": func(s *Step) { s.ReviewEvidence.BlockingIssues = []BlockingIssue{{Category: "bug"}} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, e := step, *step.ReviewEvidence
+			s.ReviewEvidence = &e
+			change(&s)
+			if s.ApprovedFor("candidate", "tree", "base") {
+				t.Fatal("invalid review counted as approval")
+			}
+		})
+	}
+}

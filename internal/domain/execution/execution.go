@@ -286,6 +286,7 @@ type Step struct {
 	Converged         bool               `json:"converged,omitempty"`
 	ReadOnly          bool               `json:"read_only,omitempty"`
 	ReviewVerdict     string             `json:"review_verdict,omitempty"`
+	ReviewEvidence    *ReviewEvidence    `json:"review_evidence,omitempty"`
 	Depth             int                `json:"depth,omitempty"`
 	AttemptCount      int                `json:"attempt_count,omitempty"`
 	StartedAt         string             `json:"started_at,omitempty"`
