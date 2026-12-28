@@ -1998,6 +1998,13 @@ export interface components {
       test_source_ids?: string[] | null;
       tree_digest?: string;
     };
+    ChangeAssessment: {
+      added_test?: string;
+      base_tree_oid?: string;
+      category?: string;
+      reason?: string;
+      workflow_digest?: string;
+    };
     ChatReceipt: {
       action: string;
       entry_id: string;
@@ -2209,6 +2216,32 @@ export interface components {
         version: number;
       }[];
       message_ids: string[];
+    };
+    DeliveryAutomation: {
+      category: string;
+      checks?: number;
+      grant_digest?: string;
+      next_check_at?: string;
+      phase: string;
+      reason?: string;
+      run_id: string;
+    };
+    DeliveryAutomationPolicy: {
+      accept_reports: boolean;
+      paused?: boolean;
+      repositories?:
+        | {
+            auto_accept: boolean;
+            auto_merge: boolean;
+            auto_push: boolean;
+            base_branch: string;
+            categories: string[] | null;
+            effects_confirmed: boolean;
+            paused?: boolean;
+            repo_url: string;
+            workflow_digest: string;
+          }[]
+        | null;
     };
     DeliveryTarget: {
       action: string;
@@ -3044,6 +3077,17 @@ export interface components {
       thread_id?: string;
       workspace_id: string;
     };
+    RepositoryGrant: {
+      auto_accept: boolean;
+      auto_merge: boolean;
+      auto_push: boolean;
+      base_branch: string;
+      categories: string[] | null;
+      effects_confirmed: boolean;
+      paused?: boolean;
+      repo_url: string;
+      workflow_digest: string;
+    };
     RetryInput: {
       replacement_agent_id?: string;
       step_id: string;
@@ -3622,6 +3666,23 @@ export interface components {
         writer_branches: number;
       };
       default_coordinator_id: string;
+      delivery_automation?: {
+        accept_reports: boolean;
+        paused?: boolean;
+        repositories?:
+          | {
+              auto_accept: boolean;
+              auto_merge: boolean;
+              auto_push: boolean;
+              base_branch: string;
+              categories: string[] | null;
+              effects_confirmed: boolean;
+              paused?: boolean;
+              repo_url: string;
+              workflow_digest: string;
+            }[]
+          | null;
+      } | null;
       execution_mode?: string;
       permission_epoch?: number;
       pr_delivery_policy?: {
@@ -3660,6 +3721,23 @@ export interface components {
         writer_branches: number;
       } | null;
       default_coordinator_id?: string | null;
+      delivery_automation?: {
+        accept_reports: boolean;
+        paused?: boolean;
+        repositories?:
+          | {
+              auto_accept: boolean;
+              auto_merge: boolean;
+              auto_push: boolean;
+              base_branch: string;
+              categories: string[] | null;
+              effects_confirmed: boolean;
+              paused?: boolean;
+              repo_url: string;
+              workflow_digest: string;
+            }[]
+          | null;
+      } | null;
       execution_mode?: string | null;
       permission_epoch?: number | null;
       pr_delivery_policy?: {
@@ -3697,6 +3775,23 @@ export interface components {
         writer_branches: number;
       } | null;
       default_coordinator_id?: string | null;
+      delivery_automation?: {
+        accept_reports: boolean;
+        paused?: boolean;
+        repositories?:
+          | {
+              auto_accept: boolean;
+              auto_merge: boolean;
+              auto_push: boolean;
+              base_branch: string;
+              categories: string[] | null;
+              effects_confirmed: boolean;
+              paused?: boolean;
+              repo_url: string;
+              workflow_digest: string;
+            }[]
+          | null;
+      } | null;
       execution_mode?: string | null;
       pr_delivery_policy?: {
         auto_push_on_qa_pass: boolean;
@@ -4077,6 +4172,15 @@ export interface components {
       };
     };
     Task: {
+      automation?: {
+        category: string;
+        checks?: number;
+        grant_digest?: string;
+        next_check_at?: string;
+        phase: string;
+        reason?: string;
+        run_id: string;
+      } | null;
       budget_account_id: string;
       change_target?: {
         base_branch?: string;
@@ -4098,6 +4202,13 @@ export interface components {
       owner_revision: number;
       parent_id?: string;
       pr?: {
+        assessment?: {
+          added_test?: string;
+          base_tree_oid?: string;
+          category?: string;
+          reason?: string;
+          workflow_digest?: string;
+        } | null;
         base_branch?: string;
         base_sha?: string;
         branch_deleted?: boolean;
@@ -4520,6 +4631,13 @@ export interface components {
       title?: string;
     };
     TaskPRState: {
+      assessment?: {
+        added_test?: string;
+        base_tree_oid?: string;
+        category?: string;
+        reason?: string;
+        workflow_digest?: string;
+      } | null;
       base_branch?: string;
       base_sha?: string;
       branch_deleted?: boolean;
@@ -4833,6 +4951,15 @@ export interface components {
           }[]
         | null;
       task: {
+        automation?: {
+          category: string;
+          checks?: number;
+          grant_digest?: string;
+          next_check_at?: string;
+          phase: string;
+          reason?: string;
+          run_id: string;
+        } | null;
         budget_account_id: string;
         change_target?: {
           base_branch?: string;
@@ -4854,6 +4981,13 @@ export interface components {
         owner_revision: number;
         parent_id?: string;
         pr?: {
+          assessment?: {
+            added_test?: string;
+            base_tree_oid?: string;
+            category?: string;
+            reason?: string;
+            workflow_digest?: string;
+          } | null;
           base_branch?: string;
           base_sha?: string;
           branch_deleted?: boolean;

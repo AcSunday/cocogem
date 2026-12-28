@@ -10,6 +10,7 @@ import (
 
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
 // PushRequest binds the transport to the work and destination the user saw.
@@ -74,7 +75,7 @@ func (m *Manager) VerifyPRVersion(ctx context.Context, item domexec.WorkspaceExe
 // CheckPRDestination also protects historical tasks created with a configured
 // repository. Never silently retarget a pull request after a remote edit.
 func CheckPRDestination(ctx context.Context, root, repoURL string) error {
-	if root == "" || repoURL == "" || (!filepath.IsAbs(repoURL) && !safeRepoURL(repoURL)) {
+	if root == "" || repoURL == "" || (!filepath.IsAbs(repoURL) && !domws.SafeDeliveryRemote(repoURL)) {
 		return errRemoteChanged
 	}
 	for _, args := range [][]string{{"remote", "get-url", "--all", "origin"}, {"remote", "get-url", "--push", "--all", "origin"}} {

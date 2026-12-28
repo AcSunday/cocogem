@@ -411,16 +411,17 @@ func ValidateWorkspacePRConfig(repoURL, baseBranch, provider, customCommand stri
 // collaboration defaults, runtime limits and the single global execution
 // permission policy shared by every workspace and by the Composer.
 type Settings struct {
-	Revision             int               `json:"revision"`
-	DefaultCoordinatorID string            `json:"default_coordinator_id"`
-	RetentionDays        int               `json:"retention_days,omitempty"`
-	CollaborationBudget  task.BudgetPolicy `json:"collaboration_budget,omitempty"`
-	RuntimePolicy        RuntimePolicy     `json:"runtime_policy,omitempty"`
-	ExecutionMode        string            `json:"execution_mode,omitempty"`
-	PermissionEpoch      int               `json:"permission_epoch,omitempty"`
-	AutoApplyOnAccept    *bool             `json:"auto_apply_on_accept,omitempty"`
-	AutoCommitOnAccept   *bool             `json:"auto_commit_on_accept,omitempty"`
-	PRDeliveryPolicy     *PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
+	DeliveryAutomation   *DeliveryAutomationPolicy `json:"delivery_automation,omitempty"`
+	Revision             int                       `json:"revision"`
+	DefaultCoordinatorID string                    `json:"default_coordinator_id"`
+	RetentionDays        int                       `json:"retention_days,omitempty"`
+	CollaborationBudget  task.BudgetPolicy         `json:"collaboration_budget,omitempty"`
+	RuntimePolicy        RuntimePolicy             `json:"runtime_policy,omitempty"`
+	ExecutionMode        string                    `json:"execution_mode,omitempty"`
+	PermissionEpoch      int                       `json:"permission_epoch,omitempty"`
+	AutoApplyOnAccept    *bool                     `json:"auto_apply_on_accept,omitempty"`
+	AutoCommitOnAccept   *bool                     `json:"auto_commit_on_accept,omitempty"`
+	PRDeliveryPolicy     *PRDeliveryPolicy         `json:"pr_delivery_policy,omitempty"`
 	// SkillIDs is the global enablement of the built-in shared skill library.
 	// nil enables every built-in skill (product default), an empty slice
 	// disables all of them, and a non-nil list enables exactly those IDs.
@@ -593,6 +594,9 @@ func ValidateAgent(a Agent, peers []Agent, models []string) error {
 
 // ValidateSettings rejects an unavailable default coordinator.
 func ValidateSettings(s Settings, agents []Agent) error {
+	if err := s.DeliveryAutomation.Validate(); err != nil {
+		return err
+	}
 	byID := map[string]Agent{}
 	for _, a := range agents {
 		byID[a.ID] = a

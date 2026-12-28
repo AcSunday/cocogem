@@ -85,16 +85,17 @@ type UpdateTaskPRDraftInput struct {
 
 // SettingsPatch carries validated field updates for global Settings.
 type SettingsPatch struct {
-	DefaultCoordinatorID *string           `json:"default_coordinator_id,omitempty"`
-	RetentionDays        *int              `json:"retention_days,omitempty"`
-	CollaborationBudget  *BudgetPolicy     `json:"collaboration_budget,omitempty"`
-	RuntimePolicy        *RuntimePolicy    `json:"runtime_policy,omitempty"`
-	ExecutionMode        *string           `json:"execution_mode,omitempty"`
-	AutoApplyOnAccept    *bool             `json:"auto_apply_on_accept,omitempty"`
-	AutoCommitOnAccept   *bool             `json:"auto_commit_on_accept,omitempty"`
-	PRDeliveryPolicy     *PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
-	SkillIDs             *[]string         `json:"skill_ids,omitempty"`
-	RejectEpoch          bool              `json:"-"`
+	DeliveryAutomation   *DeliveryAutomationPolicy `json:"delivery_automation,omitempty"`
+	DefaultCoordinatorID *string                   `json:"default_coordinator_id,omitempty"`
+	RetentionDays        *int                      `json:"retention_days,omitempty"`
+	CollaborationBudget  *BudgetPolicy             `json:"collaboration_budget,omitempty"`
+	RuntimePolicy        *RuntimePolicy            `json:"runtime_policy,omitempty"`
+	ExecutionMode        *string                   `json:"execution_mode,omitempty"`
+	AutoApplyOnAccept    *bool                     `json:"auto_apply_on_accept,omitempty"`
+	AutoCommitOnAccept   *bool                     `json:"auto_commit_on_accept,omitempty"`
+	PRDeliveryPolicy     *PRDeliveryPolicy         `json:"pr_delivery_policy,omitempty"`
+	SkillIDs             *[]string                 `json:"skill_ids,omitempty"`
+	RejectEpoch          bool                      `json:"-"`
 }
 
 // TaskDeletion reports the IDs removed by a batch task delete.

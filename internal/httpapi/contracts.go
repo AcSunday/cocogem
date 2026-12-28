@@ -62,6 +62,7 @@ func settingsInputPatch(in SettingsInput) permissionsvc.SettingsPatch {
 		AutoApplyOnAccept:    in.AutoApplyOnAccept,
 		AutoCommitOnAccept:   in.AutoCommitOnAccept,
 		PRDeliveryPolicy:     in.PRDeliveryPolicy,
+		DeliveryAutomation:   in.DeliveryAutomation,
 		SkillIDs:             in.SkillIDs,
 	}
 }

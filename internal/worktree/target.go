@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
+
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -161,31 +161,10 @@ func changeOrigin(ctx context.Context, root string) (string, error) {
 	if filepath.IsAbs(fetch) || strings.HasPrefix(fetch, "file://") {
 		return "", nil
 	}
-	if !safeRepoURL(fetch) {
+	if !domws.SafeDeliveryRemote(fetch) {
 		return "", errChangeRepo
 	}
 	return fetch, nil
-}
-
-func safeRepoURL(value string) bool {
-	if len(value) > 2048 || strings.ContainsAny(value, " \t\r\n\x00?#\\") {
-		return false
-	}
-	if strings.HasPrefix(value, "git@") {
-		host, path, ok := strings.Cut(strings.TrimPrefix(value, "git@"), ":")
-		return ok && host != "" && !strings.ContainsAny(host, "/@") && strings.Contains(path, "/") && !strings.ContainsAny(path, "@:")
-	}
-	endpoint, err := url.Parse(value)
-	if err != nil || endpoint.Hostname() == "" || endpoint.Path == "" {
-		return false
-	}
-	switch endpoint.Scheme {
-	case "https", "http":
-		return endpoint.User == nil
-	case "ssh":
-		return endpoint.User == nil || endpoint.User.String() == "git"
-	}
-	return false
 }
 
 func checkLocalDirectory(ctx context.Context, root string) error {

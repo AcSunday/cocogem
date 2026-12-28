@@ -226,26 +226,27 @@ type PRVerification struct {
 // TaskPRState tracks the task's lazy branch, commit, push, and cross-platform PR
 // lifecycle directly on Task so TaskBoard and TaskDetail load it in one read.
 type TaskPRState struct {
-	ExecutionID     string       `json:"execution_id,omitempty"`
-	RunID           string       `json:"run_id,omitempty"`
-	TaskRevision    int          `json:"task_revision,omitempty"`
-	BaseSHA         string       `json:"base_sha,omitempty"`
-	Status          string       `json:"status"`
-	Provider        string       `json:"provider,omitempty"`
-	RepoURL         string       `json:"repo_url,omitempty"`
-	BaseBranch      string       `json:"base_branch,omitempty"`
-	BranchName      string       `json:"branch_name,omitempty"`
-	HeadCommitSHA   string       `json:"head_commit_sha,omitempty"`
-	PushedCommitSHA string       `json:"pushed_commit_sha,omitempty"`
-	PRNumber        int          `json:"pr_number,omitempty"`
-	PRURL           string       `json:"pr_url,omitempty"`
-	CreateURL       string       `json:"create_url,omitempty"`
-	LastError       string       `json:"last_error,omitempty"`
-	CommitCount     int          `json:"commit_count,omitempty"`
-	WorktreeCleaned bool         `json:"worktree_cleaned,omitempty"`
-	BranchDeleted   bool         `json:"branch_deleted,omitempty"`
-	Draft           *TaskPRDraft `json:"draft,omitempty"`
-	UpdatedAt       string       `json:"updated_at,omitempty"`
+	Assessment      *ChangeAssessment `json:"assessment,omitempty"`
+	ExecutionID     string            `json:"execution_id,omitempty"`
+	RunID           string            `json:"run_id,omitempty"`
+	TaskRevision    int               `json:"task_revision,omitempty"`
+	BaseSHA         string            `json:"base_sha,omitempty"`
+	Status          string            `json:"status"`
+	Provider        string            `json:"provider,omitempty"`
+	RepoURL         string            `json:"repo_url,omitempty"`
+	BaseBranch      string            `json:"base_branch,omitempty"`
+	BranchName      string            `json:"branch_name,omitempty"`
+	HeadCommitSHA   string            `json:"head_commit_sha,omitempty"`
+	PushedCommitSHA string            `json:"pushed_commit_sha,omitempty"`
+	PRNumber        int               `json:"pr_number,omitempty"`
+	PRURL           string            `json:"pr_url,omitempty"`
+	CreateURL       string            `json:"create_url,omitempty"`
+	LastError       string            `json:"last_error,omitempty"`
+	CommitCount     int               `json:"commit_count,omitempty"`
+	WorktreeCleaned bool              `json:"worktree_cleaned,omitempty"`
+	BranchDeleted   bool              `json:"branch_deleted,omitempty"`
+	Draft           *TaskPRDraft      `json:"draft,omitempty"`
+	UpdatedAt       string            `json:"updated_at,omitempty"`
 
 	Verification *PRVerification `json:"verification,omitempty"`
 }
@@ -263,32 +264,33 @@ type ChangeTarget struct {
 // Task is a durable identity whose current revision and evaluation projection
 // may advance without rewriting historical work or completion records.
 type Task struct {
-	ResourceWait         *ResourceWait `json:"resource_wait,omitempty"`
-	ID                   string        `json:"id"`
-	WorkspaceID          string        `json:"workspace_id"`
-	ParentID             string        `json:"parent_id,omitempty"`
-	ThreadID             string        `json:"thread_id"`
-	ContinuityScopeID    string        `json:"continuity_scope_id,omitempty"`
-	Title                string        `json:"title,omitempty"`
-	CurrentRevision      int           `json:"current_revision"`
-	OwnerMemberID        string        `json:"owner_member_id"`
-	OwnerRevision        int           `json:"owner_revision"`
-	RootTaskID           string        `json:"root_task_id"`
-	RootControlEpoch     int           `json:"root_control_epoch"`
-	BudgetAccountID      string        `json:"budget_account_id"`
-	CollaborationScopeID string        `json:"collaboration_scope_id"`
-	Status               string        `json:"status"`
-	Kind                 string        `json:"kind,omitempty"`
-	WaitGeneration       int           `json:"wait_generation,omitempty"`
-	Priority             int           `json:"priority"`
-	WaitingReason        string        `json:"waiting_reason,omitempty"`
-	CurrentRunID         string        `json:"current_run_id,omitempty"`
-	EvaluationGeneration int           `json:"evaluation_generation"`
-	EvaluationStatus     string        `json:"evaluation_status"`
-	PR                   *TaskPRState  `json:"pr,omitempty"`
-	ChangeTarget         *ChangeTarget `json:"change_target,omitempty"`
-	CreatedAt            string        `json:"created_at"`
-	UpdatedAt            string        `json:"updated_at"`
+	Automation           *DeliveryAutomation `json:"automation,omitempty"`
+	ResourceWait         *ResourceWait       `json:"resource_wait,omitempty"`
+	ID                   string              `json:"id"`
+	WorkspaceID          string              `json:"workspace_id"`
+	ParentID             string              `json:"parent_id,omitempty"`
+	ThreadID             string              `json:"thread_id"`
+	ContinuityScopeID    string              `json:"continuity_scope_id,omitempty"`
+	Title                string              `json:"title,omitempty"`
+	CurrentRevision      int                 `json:"current_revision"`
+	OwnerMemberID        string              `json:"owner_member_id"`
+	OwnerRevision        int                 `json:"owner_revision"`
+	RootTaskID           string              `json:"root_task_id"`
+	RootControlEpoch     int                 `json:"root_control_epoch"`
+	BudgetAccountID      string              `json:"budget_account_id"`
+	CollaborationScopeID string              `json:"collaboration_scope_id"`
+	Status               string              `json:"status"`
+	Kind                 string              `json:"kind,omitempty"`
+	WaitGeneration       int                 `json:"wait_generation,omitempty"`
+	Priority             int                 `json:"priority"`
+	WaitingReason        string              `json:"waiting_reason,omitempty"`
+	CurrentRunID         string              `json:"current_run_id,omitempty"`
+	EvaluationGeneration int                 `json:"evaluation_generation"`
+	EvaluationStatus     string              `json:"evaluation_status"`
+	PR                   *TaskPRState        `json:"pr,omitempty"`
+	ChangeTarget         *ChangeTarget       `json:"change_target,omitempty"`
+	CreatedAt            string              `json:"created_at"`
+	UpdatedAt            string              `json:"updated_at"`
 }
 
 // CanTransitionTask is the control-plane state machine.

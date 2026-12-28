@@ -424,8 +424,10 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		commitRes.HygieneHints, policy.PRDraft, existingDraft,
 	)
 	provider := e.resolvePRProvider(ws)
+	assessment := e.Executions.AssessChange(ctx, execRecord.CanonicalRoot, commitRes.BaseOID, commitRes.CommitOID)
 	now := domid.Now()
 	prState := domtask.TaskPRState{
+		Assessment:  &assessment,
 		ExecutionID: execRecord.ID, RunID: run.ID, TaskRevision: task.CurrentRevision, BaseSHA: execRecord.BaseRevision,
 		Status:        domtask.PRStatusDraftReady,
 		Provider:      string(provider.Kind()),
@@ -472,7 +474,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		slog.Warn("failed to persist PR draft state", "task_id", task.ID, "error", err)
 		return
 	}
-	if policy.AutoPushOnQAPass && facts.Approved && facts.IndependentTestsPassed {
+	if task.ChangeTarget == nil && policy.AutoPushOnQAPass && facts.Approved && facts.IndependentTestsPassed {
 		if _, pushErr := e.pushTaskPR(ctx, task.ID, nil, run.ID); pushErr != nil {
 			// Graceful degradation: PushTaskPR already persisted push_failed and
 			// preserved the local branch & worktree; never fail the task run.
