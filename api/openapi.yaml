@@ -5310,6 +5310,9 @@
               }
             ]
           },
+          "local_only": {
+            "type": "boolean"
+          },
           "message_id": {
             "type": "string"
           },

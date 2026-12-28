@@ -423,3 +423,16 @@ it("counts material collected without implying papers were screened", () => {
   item.progress.captured_sources = 0;
   expect(taskPhaseMeta(item).current).toBe("正在调研");
 });
+
+it("keeps the delivered outcome visible when only human acceptance remains", () => {
+  const item = view({ status: "ready" }, "succeeded");
+  item.progress = {
+    phase: "review",
+    waiting_reason: "scope",
+    outcome: "跨服务联调通过，先库存后订单",
+    action: { task_id: "task", kind: "review" },
+  };
+  expect(taskPhaseMeta(item).current).toBe(item.progress.outcome);
+  item.progress.waiting_reason = "policy_unavailable";
+  expect(taskPhaseMeta(item).current).toContain("分支保护");
+});

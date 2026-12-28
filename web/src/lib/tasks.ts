@@ -898,8 +898,14 @@ function progressLine(p: TaskProgress, fallback: string) {
         : fallback,
     ].join(" · ");
   }
-  if (p.phase === "review" && deliveryReason(p.waiting_reason))
+  if (p.phase === "review" && deliveryReason(p.waiting_reason)) {
+    if (
+      p.outcome &&
+      ["scope", "criteria", "reserved"].includes(p.waiting_reason ?? "")
+    )
+      return p.outcome;
     return deliveryReason(p.waiting_reason);
+  }
   if (p.phase === "completed" || p.phase === "review")
     return p.outcome || check || fallback;
   return fallback;

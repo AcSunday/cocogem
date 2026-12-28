@@ -38,6 +38,7 @@ type NotificationTarget struct {
 	QuestionID   string       `json:"question_id,omitempty"`
 	PermissionID string       `json:"permission_id,omitempty"`
 	PRNumber     int          `json:"pr_number,omitempty"`
+	LocalOnly    bool         `json:"local_only,omitempty"`
 }
 
 // ResultEvent is independent of the bounded inbox and never carries raw run input or output.

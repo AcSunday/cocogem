@@ -187,6 +187,10 @@ func verifyLocalDiscoveryAcceptance(t *testing.T, e *Engine, run domexec.Run) {
 	if err != nil || rec.AutoDelivery == nil || rec.AutoDelivery.Incomplete() || len(rec.AutoDelivery.Targets) != 1 {
 		t.Fatalf("missing local receipt %+v %v", rec.AutoDelivery, err)
 	}
+	state := readDelivery(t, e, run)
+	if len(state.cards) != 1 || state.cards[0].Target == nil || !state.cards[0].Target.LocalOnly || state.cards[0].Target.PRNumber != 0 {
+		t.Fatalf("local acceptance should replace the one local notification: %+v", state.cards)
+	}
 	result := rec.AutoDelivery.Targets[0]
 	if !result.WorktreeClean || result.CommitSHA == "" || result.PRMerged || result.AppliedFiles != 1 {
 		t.Fatalf("invalid local acceptance: %+v", result)

@@ -25,6 +25,7 @@ const translations: Record<string, string> = {
   "必要检查未通过，已保留改动":
     "Required checks failed. Changes are preserved.",
   暂时无法安排独立复核: "An independent review could not be scheduled.",
+  独立验证的证据还不完整: "Independent verification is incomplete.",
   "推送结果不明，请先核对远端分支":
     "Push unconfirmed. Check the remote branch first.",
   "检查等待超时，请核对 PR": "Checks timed out. Review the PR.",
@@ -326,7 +327,7 @@ export function NotificationDrawer({
                         {formatShortTime(item.created_at)}
                       </span>
                     </div>
-                    {item.detail && (
+                    {(item.detail || item.target?.local_only) && (
                       <div
                         style={{
                           fontSize: 12,
@@ -335,7 +336,13 @@ export function NotificationDrawer({
                           overflowWrap: "anywhere",
                         }}
                       >
-                        {notificationDetail(item)}
+                        {[
+                          notificationDetail(item),
+                          item.target?.local_only &&
+                            t("仅本地，未提 PR", "Local only, no PR"),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </div>
                     )}
                     {(item.source || hasAction) && (

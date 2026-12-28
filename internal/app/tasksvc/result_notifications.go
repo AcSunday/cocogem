@@ -50,6 +50,8 @@ func taskResult(task domtask.Task) domconv.ResultEvent {
 	target := domconv.NotificationTarget{Type: "task"}
 	if task.PR != nil {
 		target.PRNumber = task.PR.PRNumber
+	} else if change := task.ChangeTarget; change != nil && change.Git && change.RepoURL == "" {
+		target.LocalOnly = true
 	}
 	return domconv.ResultEvent{
 		WorkspaceID: task.WorkspaceID, ThreadID: task.ThreadID, TaskID: task.ID,
@@ -65,8 +67,6 @@ func taskResultLabel(task domtask.Task, fallback string, prNumber int) string {
 	label := notificationPreview(fallback, 48)
 	if prNumber > 0 {
 		label = resultDetail(label, fmt.Sprintf("PR #%d", prNumber))
-	} else if target := task.ChangeTarget; target != nil && target.Git && target.RepoURL == "" {
-		label = resultDetail(label, "仅本地，未提 PR")
 	}
 	return label
 }

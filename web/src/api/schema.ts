@@ -2855,6 +2855,7 @@ export interface components {
         id: string;
         version: number;
       } | null;
+      local_only?: boolean;
       message_id?: string;
       permission_id?: string;
       pr_number?: number;

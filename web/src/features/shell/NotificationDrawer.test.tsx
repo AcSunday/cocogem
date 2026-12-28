@@ -151,3 +151,32 @@ it("localizes the decision and advice while preserving its project label", () =>
   ).toBeVisible();
   expect(screen.getByRole("button", { name: "View reason" })).toBeVisible();
 });
+
+it("translates only system advice and the structured local delivery marker", () => {
+  setLanguage("en");
+  const local: Notification = {
+    ...items[0],
+    kind: "warn",
+    title: "交付需要核对",
+    event_type: "task_blocked",
+    detail: "论文试验 · 独立验证的证据还不完整",
+    target: { type: "task", local_only: true },
+  };
+  render(
+    <NotificationDrawer
+      open
+      items={[local]}
+      unreadCount={1}
+      onClose={vi.fn()}
+      onMarkRead={vi.fn()}
+      onMarkAllRead={vi.fn()}
+      onClearAll={vi.fn()}
+      onAction={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByText(
+      "论文试验 · Independent verification is incomplete. · Local only, no PR",
+    ),
+  ).toBeVisible();
+});
