@@ -5,7 +5,9 @@ import (
 	"go/parser"
 	"go/token"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode"
 )
 
 var (
@@ -55,6 +57,52 @@ func pureReturn(fn *ast.FuncDecl) (ast.Expr, bool) {
 	return ret.Results[0], ok && primitiveType.MatchString(output.Name) && simpleExpression(ret.Results[0], params)
 }
 
+// Preserve all displayed values in their original order. A display-like
+// function name is not evidence that a calculation or predicate is safe.
+// Permit only changes in spacing and punctuation between unmodified words.
+func displayShape(fn *ast.FuncDecl, expr ast.Expr) (string, bool) {
+	if fn.Type.Results.List[0].Type.(*ast.Ident).Name != "string" {
+		return "", false
+	}
+	for _, p := range fn.Type.Params.List {
+		if p.Type.(*ast.Ident).Name != "string" {
+			return "", false
+		}
+	}
+	var shape strings.Builder
+	var walk func(ast.Expr) bool
+	walk = func(x ast.Expr) bool {
+		switch e := x.(type) {
+		case *ast.ParenExpr:
+			return walk(e.X)
+		case *ast.BinaryExpr:
+			return e.Op == token.ADD && walk(e.X) && walk(e.Y)
+		case *ast.Ident:
+			shape.WriteString("\x00arg:" + e.Name)
+			return true
+		case *ast.BasicLit:
+			value, err := strconv.Unquote(e.Value)
+			if e.Kind != token.STRING || err != nil || strings.Contains(e.Value, "\\") || materialText.MatchString(value) ||
+				activeText.MatchString(value) || protectedChange.MatchString(value) {
+				return false
+			}
+			shape.WriteString("\x00text:")
+			for _, ch := range value {
+				switch {
+				case unicode.IsLetter(ch):
+					shape.WriteRune(ch)
+				case !strings.ContainsRune(" .,!?;:()，。！？；：（）、…·", ch):
+					return false
+				}
+			}
+			return true
+		}
+		return false
+	}
+	ok := walk(expr)
+	return shape.String(), ok
+}
+
 // A local defect fix can only replace one expression of a private, pure
 // display helper in a UI package. The signature and every caller stay intact.
 func safeDisplayFix(before, after string) bool {
@@ -77,7 +125,9 @@ func safeDisplayFix(before, after string) bool {
 			if len(src[a:b]) > 240 || strings.ContainsAny(src[a:b], "\n/") || protectedChange.MatchString(src[a:b]) {
 				continue
 			}
-			return src[:a] + "\x00" + src[b:]
+			if shape, ok := displayShape(fn, expr); ok {
+				return src[:a] + shape + "\x00" + src[b:]
+			}
 		}
 		return ""
 	}
