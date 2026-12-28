@@ -6,21 +6,26 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
+	"github.com/AcSunday/cocogem/internal/codehost"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
+	toolexec "github.com/AcSunday/cocogem/internal/tool/exec"
 	"github.com/AcSunday/cocogem/internal/worktree"
-	"strings"
-	"time"
 )
 
 // Exercise both entry points through the scheduler, native catalog and scoped
@@ -182,11 +187,24 @@ func TestReadOnlyOrRestrictedStepsCannotSelectProject(t *testing.T) {
 }
 
 func TestDelegateDistinctRepositoriesKeepsOneCandidatePerService(t *testing.T) {
+	twoServiceTask(t, false)
+}
+
+type serviceTask struct {
+	engine    *Engine
+	root      domexec.Run
+	children  map[string]domexec.Run
+	providers map[string]*stubPRProvider
+}
+
+func twoServiceTask(t *testing.T, withRemotes bool) serviceTask {
+	t.Helper()
+	result := serviceTask{children: map[string]domexec.Run{}, providers: map[string]*stubPRProvider{}}
 	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -198,8 +216,27 @@ func TestDelegateDistinctRepositoriesKeepsOneCandidatePerService(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte(name), 0600); err != nil {
 			t.Fatal(err)
 		}
+		if withRemotes {
+			for file, content := range map[string]string{
+				"go.mod":            "module example.test/" + name + "\n\ngo 1.20\n",
+				"candidate_test.go": "package service\nimport (\"testing\"; \"os\")\nfunc TestService(t *testing.T) { b,err:=os.ReadFile(\"candidate.txt\"); if err != nil || string(b)!=\"test\" {t.Fatal(err)} }\n",
+			} {
+				if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			runGitWorkflowTest(t, dir, "config", "user.name", "Team")
+			runGitWorkflowTest(t, dir, "config", "user.email", "team@example.invalid")
+		}
 		runGitWorkflowTest(t, dir, "add", ".")
 		runGitWorkflowTest(t, dir, "commit", "-qm", "initial")
+		if withRemotes {
+			bare := filepath.Join(t.TempDir(), name+".git")
+			runGitWorkflowTest(t, dir, "clone", "--bare", ".", bare)
+			runGitWorkflowTest(t, dir, "remote", "add", "origin", bare)
+			serveTestGit(t, dir, bare, "git@github.invalid:org/"+name+".git")
+			result.providers[name] = &stubPRProvider{}
+		}
 	}
 	run := seedCustomRun(t, db, []customStepSpec{{Agent: 0, Role: "coordinator", Instruction: "update both services"}})
 	service := tasksvc.New(db, nil)
@@ -227,6 +264,7 @@ func TestDelegateDistinctRepositoriesKeepsOneCandidatePerService(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	var noSandbox atomic.Bool
 	runner := nativeRunnerFunc(func(ctx context.Context, req contract.Request, execute contract.Execute, observe contract.Observe) error {
 		if req.WorkspaceRoot == root {
 			if !req.ReadOnly {
@@ -260,33 +298,70 @@ func TestDelegateDistinctRepositoriesKeepsOneCandidatePerService(t *testing.T) {
 			}
 			return observe("text", map[string]any{"text": "已分派。"})
 		}
+		if withRemotes && strings.Contains(req.System, "Current role=qa") {
+			if _, err := execute(ctx, "run_test", reviewTestJSON(t, map[string]any{"toolchain": "go", "filter": "TestService"})); err != nil {
+				if runtime.GOOS != "darwin" && errors.Is(err, toolexec.ErrSandboxUnavailable) {
+					noSandbox.Store(true)
+				}
+				return err
+			}
+			if _, err := execute(ctx, "submit_review_verdict", collaborationJSON(t, verdictInput{Verdict: "approved", Summary: "Verified the service in its own worktree."})); err != nil {
+				return err
+			}
+			return observe("text", map[string]any{"text": "Verified candidate."})
+		}
 		if !hasRequestTool(req, "handoff_task") || !hasRequestTool(req, "write_file") {
 			return errors.New("child lost handoff or write tools")
 		}
 		if _, err := execute(ctx, "write_file", json.RawMessage(`{"path":"candidate.txt","content":"test"}`)); err != nil {
 			return err
 		}
+		if withRemotes {
+			if _, err := execute(ctx, "submit_delivery", reviewTestJSON(t, map[string]any{"commit_subject": "feat(service): include the service marker", "summary_bullets": []string{"Add a service marker."}})); err != nil {
+				return err
+			}
+			if _, err := execute(ctx, "handoff_task", collaborationJSON(t, handoffInput{Mode: "relay", Role: "qa", RequestID: "qa-service", TargetAgentID: run.CoordinatorID, Task: "Verify the marker with TestService."})); err != nil {
+				return err
+			}
+		}
 		return observe("text", map[string]any{"text": "已在工作树中修改。"})
 	})
 	e := &Engine{Store: db, Executions: worktree.New(db, filepath.Join(t.TempDir(), "executions"), "owner"), Runners: map[string]contract.Runner{"claude": runner}, Web: testutil.Web{}}
+	result.engine = e
+	e.PRProviderFactory = func(w domws.Workspace) codehost.ChangeRequestProvider {
+		for name, provider := range result.providers {
+			if w.RepoURL == "git@github.invalid:org/"+name+".git" {
+				return provider
+			}
+		}
+		t.Errorf("unexpected delivery destination %q", w.RepoURL)
+		return &stubPRProvider{}
+	}
 	_, wait := startEngine(t, e)
 	defer wait()
 	got := awaitRun(t, db, run.ID)
 	if got.Status != "yielded" || got.ExecutionRef != "" {
 		t.Fatalf("root run %s error %s", got.Status, got.Error)
 	}
-	waitForCondition(t, 10*time.Second, func() (bool, error) {
+	limit := 10 * time.Second
+	if withRemotes {
+		limit = 100 * time.Second
+	}
+	waitForCondition(t, limit, func() (bool, error) {
 		ready := false
 		err := db.Read(t.Context(), func(tx *store.Tx) error {
 			latest, err := tx.LatestTaskRun(run.TaskID)
 			if err != nil {
 				return err
 			}
-			ready = latest.ID != run.ID && domexec.Terminal(latest.Status)
+			ready = noSandbox.Load() || latest.ID != run.ID && domexec.Terminal(latest.Status)
 			return nil
 		})
 		return ready, err
 	})
+	if noSandbox.Load() {
+		t.Skip("run_test sandbox unavailable")
+	}
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		family, err := tx.TaskFamily(run.TaskID)
 		if err != nil {
@@ -304,6 +379,7 @@ func TestDelegateDistinctRepositoriesKeepsOneCandidatePerService(t *testing.T) {
 				t.Fatalf("task %s failed: %s %s", item.ID, latest.Status, latest.Error)
 			}
 			if item.ID == run.TaskID {
+				result.root = latest
 				if item.ChangeTarget != nil || latest.ExecutionRoot != "" {
 					t.Error("parent received a candidate")
 				}
@@ -312,6 +388,7 @@ func TestDelegateDistinctRepositoriesKeepsOneCandidatePerService(t *testing.T) {
 			if item.ChangeTarget == nil {
 				t.Fatal("missing child target")
 			}
+			result.children[filepath.Base(item.ChangeTarget.Root)] = latest
 			if _, err := os.Stat(filepath.Join(latest.ExecutionRoot, "candidate.txt")); err != nil {
 				t.Fatal(err)
 			}
@@ -323,6 +400,7 @@ func TestDelegateDistinctRepositoriesKeepsOneCandidatePerService(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	return result
 }
 
 func TestManagedWritesStayInCandidateBeforeGrant(t *testing.T) {
@@ -346,5 +424,78 @@ func TestManagedWritesStayInCandidateBeforeGrant(t *testing.T) {
 		if _, err := os.Stat(src); !os.IsNotExist(err) {
 			t.Fatal("original file changed")
 		}
+	}
+}
+
+// The provider is synthetic. Both transports, isolated candidates, tests,
+// worktree cleanup and the complete reservation protocol run for real.
+func TestPartialServiceDeliveryResumesOnlyOutstandingMerge(t *testing.T) {
+	ctx := t.Context()
+	f := twoServiceTask(t, true)
+	e := f.engine
+	service := e.tasks()
+	stock, orders := f.children["stock"], f.children["orders"]
+	first, second := f.providers["stock"], f.providers["orders"]
+	first.nextNumber, second.nextNumber = 47, 128
+	for _, name := range []string{"orders", "stock"} {
+		child := f.children[name]
+		pr := readTaskPR(t, e, child)
+		if pr == nil || pr.Verification == nil || !pr.Verification.IndependentTestsPassed || pr.Verification.VerifiedHeadSHA != pr.HeadCommitSHA {
+			t.Fatalf("missing verified %s child PR: %+v", name, pr)
+		}
+		draft := false
+		pushed, err := e.PushTaskPR(ctx, child.TaskID, &PushTaskPROptions{ExpectedHead: pr.HeadCommitSHA, Draft: &draft})
+		if err != nil || pushed.PRNumber != f.providers[name].nextNumber || pushed.PushedCommitSHA != pr.HeadCommitSHA {
+			t.Fatalf("could not push %s child PR: %d %v", name, pushed.PRNumber, err)
+		}
+	}
+	collaborationWrite(t, e.Store, func(tx *store.Tx) error {
+		return tx.SaveDependency(domtask.TaskDependency{ID: domid.NewID(), ProducerTaskID: stock.TaskID, ConsumerTaskID: orders.TaskID, Mode: "consume", Valid: true, ConsumedTaskRevision: stock.TaskRevision, CreatedAt: domid.Now()})
+	})
+	view := func() tasksvc.TaskView {
+		v, err := service.Task(ctx, f.root.TaskID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	ready := view()
+	if ready.Progress == nil || ready.Progress.Phase != "review" || !ready.PRMode || len(ready.Progress.Results) != 2 {
+		t.Fatalf("expected one decision for both repositories: %+v", ready.Progress)
+	}
+	refs := tasksvc.DeliveredRefs(f.root)
+	in := tasksvc.RecordCompletionInput{DeliveryVersion: ready.DeliveryVersion, EvaluationGeneration: ready.Task.EvaluationGeneration, InputSnapshotDigest: ready.Revision.Digest, CandidateRefs: refs, Results: tasksvc.PassedCriteria(ready.Revision, refs), JudgeMemberID: "user", EvidenceProducer: "human_confirmed", AcceptAction: domws.PROnAcceptMergePR}
+	second.mergeErr = errors.New("protected branch check rejected the merge")
+	rec, err := e.CompleteTask(ctx, f.root.TaskID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := rec.AutoDelivery
+	if d == nil || d.Pending || !d.Incomplete() || d.PRMerged || len(d.Targets) != 2 || !d.Targets[0].PRMerged || d.Targets[0].PRNumber != 47 || d.Targets[1].PRNumber != 128 || d.Targets[1].Status != domtask.DeliveryFailed || len(first.mergeCalls) != 1 || len(second.mergeCalls) != 1 {
+		t.Fatalf("incorrect partial receipt: %+v", d)
+	}
+	if _, err := os.Stat(stock.ExecutionRoot); !os.IsNotExist(err) {
+		t.Fatalf("confirmed tree still present: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(orders.ExecutionRoot, "candidate.txt")); err != nil {
+		t.Fatalf("lost pending service worktree: %v", err)
+	}
+	partial := view()
+	if partial.Progress == nil || partial.Progress.Phase != "delivery_issue" || partial.Progress.Decisions != 1 {
+		t.Fatalf("partial merge disappeared: %+v", partial.Progress)
+	}
+	second.mergeErr = nil
+	rec, err = e.RetryDelivery(ctx, f.root.TaskID, rec.ID, partial.DeliveryVersion, d.Sequence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.AutoDelivery.Incomplete() || !rec.AutoDelivery.PRMerged || len(first.mergeCalls) != 1 || len(second.mergeCalls) != 2 || view().Progress.Phase != "completed" {
+		t.Fatalf("unexpected retry outcome: %+v", rec.AutoDelivery)
+	}
+	if _, err := os.Stat(orders.ExecutionRoot); !os.IsNotExist(err) {
+		t.Fatalf("retry left candidate behind: %v", err)
+	}
+	if result := readDelivery(t, e, f.root); len(result.cards) != 1 || len(result.records) != 1 {
+		t.Fatalf("got %d notifications and %d root receipts", len(result.cards), len(result.records))
 	}
 }

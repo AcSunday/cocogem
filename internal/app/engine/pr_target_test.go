@@ -40,13 +40,7 @@ func nestedDeliveryFixture(t *testing.T, automation bool) (*Engine, domexec.Run,
 		runGitWorkflowTest(t, root, "push", "origin", "main")
 	}
 	remote := "git@github.invalid:org/repo.git"
-	proxy := filepath.Join(t.TempDir(), "transport")
-	if err := os.WriteFile(proxy, []byte("#!/bin/sh\nfor arg do last=$arg; done\ncase \"$last\" in\n git-upload-pack*) exec git upload-pack '"+bare+"' ;;\n git-receive-pack*) exec git receive-pack '"+bare+"' ;;\n *) exit 1 ;;\nesac\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	runGitWorkflowTest(t, root, "config", "core.sshCommand", "'"+proxy+"'")
-	runGitWorkflowTest(t, root, "config", "ssh.variant", "ssh")
-	runGitWorkflowTest(t, root, "remote", "set-url", "origin", remote)
+	serveTestGit(t, root, bare, remote)
 	db := openDeliveryStore(t)
 	ws := domws.Workspace{ID: "ws", Root: filepath.Dir(root), Name: "Services", Revision: 1, CreatedAt: domid.Now()}
 	target, err := worktree.ResolveChangeTarget(ctx, ws.Root, "repo/service.go")
@@ -194,4 +188,15 @@ func TestPRStalePushCannotAllocateOrCommit(t *testing.T) {
 	if branches := runGitWorkflowTest(t, run.ChangeTarget.Root, "branch", "--list", "cocogem/*"); branches != "" || len(p.createCalls) != 0 || readTaskPR(t, e, run) != nil {
 		t.Fatalf("created stale branch %s", branches)
 	}
+}
+
+func serveTestGit(t *testing.T, root, bare, remote string) {
+	t.Helper()
+	proxy := filepath.Join(t.TempDir(), "transport")
+	if err := os.WriteFile(proxy, []byte("#!/bin/sh\nfor arg do last=$arg; done\ncase \"$last\" in\n git-upload-pack*) exec git upload-pack '"+bare+"' ;;\n git-receive-pack*) exec git receive-pack '"+bare+"' ;;\n *) exit 1 ;;\nesac\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	runGitWorkflowTest(t, root, "config", "core.sshCommand", "'"+proxy+"'")
+	runGitWorkflowTest(t, root, "config", "ssh.variant", "ssh")
+	runGitWorkflowTest(t, root, "remote", "set-url", "origin", remote)
 }
