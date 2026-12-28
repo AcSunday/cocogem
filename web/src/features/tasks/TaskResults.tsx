@@ -7,7 +7,7 @@ import {
 } from "../../api/client";
 import { Icon } from "../../components/ui/Icon";
 import { t } from "../../lib/i18n";
-import { taskPRBadge } from "../../lib/pr";
+import { taskPRBadge, externalPRLink } from "../../lib/pr";
 import styles from "../../styles/task-results.module.css";
 
 function resultLabel(result: TaskResult) {
@@ -168,9 +168,9 @@ export function TaskResults({
             {suffix && <b>{suffix}</b>}
           </>
         );
-        return result.kind === "pr" && result.url ? (
+        return result.kind === "pr" && externalPRLink(result.url) ? (
           <a
-            href={result.url}
+            href={externalPRLink(result.url)}
             title={result.title}
             aria-label={label}
             key={key}

@@ -52,8 +52,8 @@ func (r RepositoryGrant) validate() error {
 		strings.Trim(r.WorkflowDigest, "0123456789abcdef") != "" {
 		return errors.New("需要准确的远端仓库、目标分支和交付流程版本")
 	}
-	if !r.EffectsConfirmed || !r.AutoAccept && !r.AutoPush || r.AutoMerge && !r.AutoAccept {
-		return errors.New("请确认推送和合并的影响，并在自动合并前允许自动验收")
+	if !r.EffectsConfirmed || !r.AutoAccept && !r.AutoPush || r.AutoMerge && (!r.AutoAccept || !r.AutoPush) {
+		return errors.New("请确认推送和合并的影响，自动合并还需允许推送和验收")
 	}
 	if len(r.Categories) == 0 || len(r.Categories) > 4 {
 		return errors.New("请选择允许自动交付的改动类型")
@@ -75,16 +75,18 @@ func (p *DeliveryAutomationPolicy) Validate() error {
 	if len(p.Repositories) > 256 {
 		return errors.New("自动交付授权过多")
 	}
-	seen := map[[2]string]bool{}
+	seen := map[[3]string]bool{}
 	for _, r := range p.Repositories {
 		if err := r.validate(); err != nil {
 			return err
 		}
-		key := [2]string{r.RepoURL, r.BaseBranch}
-		if seen[key] {
-			return errors.New("同一仓库和目标分支只能设置一份授权")
+		for _, category := range r.Categories {
+			key := [3]string{r.RepoURL, r.BaseBranch, category}
+			if seen[key] {
+				return errors.New("同一仓库和目标分支的同类改动不能重复授权")
+			}
+			seen[key] = true
 		}
-		seen[key] = true
 	}
 	return nil
 }

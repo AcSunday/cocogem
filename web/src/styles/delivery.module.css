@@ -1,0 +1,100 @@
+.grant,
+.options,
+.switches,
+.permissionList,
+.receipt {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.options,
+.receipt {
+  padding: 14px 16px;
+  background: var(--bg-hover);
+  border-radius: var(--r-md);
+}
+.grant p,
+.hint,
+.receipt p {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.disclose {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+.disclose::before {
+  content: "";
+  border: 4px solid transparent;
+  border-left: 5px solid currentColor;
+}
+.disclose[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+.switches > label {
+  justify-content: space-between;
+  min-height: 34px;
+  white-space: normal;
+}
+.confirm,
+.permission,
+.buttons,
+.target {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.confirm {
+  align-items: flex-start;
+  font-size: 12px;
+  cursor: pointer;
+}
+.confirm input {
+  margin: 3px 0 0;
+  flex: none;
+}
+.buttons,
+.permission,
+.target {
+  flex-wrap: wrap;
+}
+.permission,
+.target {
+  justify-content: space-between;
+  border-top: 1px solid var(--hairline);
+  padding-top: 12px;
+}
+.permission > div:first-child {
+  flex: 1 1 165px;
+  min-width: 0;
+}
+.permissionList {
+  margin-block: 14px 6px;
+}
+.options [role="alert"],
+.problem {
+  color: var(--prism-rose);
+}
+.receipt {
+  scroll-margin-top: 16px;
+}
+.receipt:focus-visible {
+  outline: 2px solid var(--prism-sapphire);
+}
+.target a {
+  color: var(--prism-sapphire);
+}

@@ -548,7 +548,7 @@ func (e *Engine) pushTaskPRLocked(ctx context.Context, taskID string, opts *Push
 			}
 		}
 		if automaticRunID != "" {
-			if (task.ChangeTarget == nil && !policy.AutoPushOnQAPass) || task.PR == nil || task.PR.RunID != automaticRunID || task.PR.Verification == nil || task.PR.Verification.VerifiedHeadSHA != task.PR.HeadCommitSHA {
+			if (settings.DeliveryAutomation != nil && settings.DeliveryAutomation.Paused) || (task.ChangeTarget == nil && !policy.AutoPushOnQAPass) || task.PR == nil || task.PR.RunID != automaticRunID || task.PR.Verification == nil || task.PR.Verification.VerifiedHeadSHA != task.PR.HeadCommitSHA {
 				return errDeliveryChanged
 			}
 			producer, err := tx.Run(automaticRunID)

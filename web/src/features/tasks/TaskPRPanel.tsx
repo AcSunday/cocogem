@@ -7,6 +7,7 @@ import {
 import { t, useLanguage } from "../../lib/i18n";
 import { errorText } from "../../lib/presentation";
 import {
+  externalPRLink,
   hasUnpushedPRCommit,
   prProviderLabel,
   taskPRBadge,
@@ -16,6 +17,7 @@ import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import styles from "../../styles/project.module.css";
 import { ToggleSwitch } from "../../components/ui/ToggleSwitch";
+import { RepositoryAutomation } from "./RepositoryAutomation";
 import { Collapse } from "../shell/MotionPrimitives";
 
 const cx = scoped(base, controls, styles);
@@ -57,9 +59,7 @@ export function TaskPRPanel({
   const unpushed = hasUnpushedPRCommit(pr);
   const terminalPR = pr.status === "merged" || pr.status === "closed";
   const hasExistingPR = Boolean(pr.pr_number || pr.pr_url);
-  const defaultOpenEditor =
-    !terminalPR &&
-    (pr.status === "draft_ready" || pr.status === "push_failed" || unpushed);
+  const defaultOpenEditor = pr.status === "push_failed";
 
   const [title, setTitle] = useState(pr.draft?.title ?? "");
   const [body, setBody] = useState(pr.draft?.body ?? "");
@@ -79,16 +79,23 @@ export function TaskPRPanel({
     setTitle(pr.draft?.title ?? "");
     setBody(pr.draft?.body ?? "");
     setDraft(pr.draft?.draft ?? true);
-  }, [dirty, serverDraftKey, pr.head_commit_sha, pr.draft?.title, pr.draft?.body, pr.draft?.draft]);
+  }, [
+    dirty,
+    serverDraftKey,
+    pr.head_commit_sha,
+    pr.draft?.title,
+    pr.draft?.body,
+    pr.draft?.draft,
+  ]);
 
   useEffect(() => {
-    if (pr.status === "draft_ready" || pr.status === "push_failed" || unpushed) {
+    if (pr.status === "push_failed") {
       setEditorOpen(true);
     }
-  }, [pr.status, unpushed]);
+  }, [pr.status]);
 
   const shortSHA = pr.head_commit_sha ? pr.head_commit_sha.slice(0, 7) : "";
-  const externalLink = pr.pr_url || pr.create_url || "";
+  const externalLink = externalPRLink(pr.pr_url || pr.create_url);
 
   const pushButtonLabel =
     busy === "push"
@@ -97,7 +104,10 @@ export function TaskPRPanel({
         ? t("重试推送 / 创建 PR", "Retry push / create PR")
         : hasExistingPR
           ? pr.pr_number
-            ? t(`推送更新到 PR #${pr.pr_number}`, `Push update to PR #${pr.pr_number}`)
+            ? t(
+                `推送更新到 PR #${pr.pr_number}`,
+                `Push update to PR #${pr.pr_number}`,
+              )
             : t("推送更新到 PR", "Push update to PR")
           : t("推送 PR", "Push PR");
 
@@ -192,7 +202,10 @@ export function TaskPRPanel({
             >
               {pr.pr_url
                 ? pr.pr_number
-                  ? t(`查看 PR #${pr.pr_number} ↗`, `Open PR #${pr.pr_number} ↗`)
+                  ? t(
+                      `查看 PR #${pr.pr_number} ↗`,
+                      `Open PR #${pr.pr_number} ↗`,
+                    )
                   : t("查看 PR ↗", "Open PR ↗")
                 : t("前往创建 PR/MR ↗", "Create PR/MR ↗")}
             </a>
@@ -212,26 +225,34 @@ export function TaskPRPanel({
         </div>
       </div>
 
-      <div className={cx("task-pr-meta")}>
-        {pr.branch_name && (
-          <span>
-            <code>{pr.branch_name}</code>
-            {pr.base_branch ? ` → ${pr.base_branch}` : ""}
-          </span>
-        )}
-        {shortSHA && (
-          <span>
-            {t("提交", "Commit")} <code>{shortSHA}</code>
-            {pr.commit_count && pr.commit_count > 1
-              ? t(`（共 ${pr.commit_count} 条）`, ` (${pr.commit_count} commits)`)
-              : ""}
-          </span>
-        )}
-        {pr.provider && <span>{prProviderLabel(pr.provider)}</span>}
-        {pr.draft?.fallback_used && (
-          <span>{t("使用客观摘要兜底模板", "Objective fallback template")}</span>
-        )}
-      </div>
+      <details className={cx("task-brief-records")}>
+        <summary>{t("分支和提交信息", "Branch and commit details")}</summary>
+        <div className={cx("task-pr-meta")}>
+          {pr.branch_name && (
+            <span>
+              <code>{pr.branch_name}</code>
+              {pr.base_branch ? ` → ${pr.base_branch}` : ""}
+            </span>
+          )}
+          {shortSHA && (
+            <span>
+              {t("提交", "Commit")} <code>{shortSHA}</code>
+              {pr.commit_count && pr.commit_count > 1
+                ? t(
+                    `（共 ${pr.commit_count} 条）`,
+                    ` (${pr.commit_count} commits)`,
+                  )
+                : ""}
+            </span>
+          )}
+          {pr.provider && <span>{prProviderLabel(pr.provider)}</span>}
+          {pr.draft?.fallback_used && (
+            <span>
+              {t("使用客观摘要兜底模板", "Objective fallback template")}
+            </span>
+          )}
+        </div>
+      </details>
 
       {(localError || pr.last_error) && (
         <div className={cx("task-pr-error")} role="alert">
@@ -241,7 +262,10 @@ export function TaskPRPanel({
               "Remote PR operation failed (local branch & worktree preserved)",
             )}
           </strong>
-          <p>{localError || pr.last_error}</p>
+          <details>
+            <summary>{t("查看原因", "Show details")}</summary>
+            <p>{localError || pr.last_error}</p>
+          </details>
         </div>
       )}
 
@@ -254,7 +278,10 @@ export function TaskPRPanel({
               maxLength={200}
               disabled={Boolean(busy) || locked}
               value={title}
-              placeholder={t("单行标题（≤ 200 字）", "Single-line title (≤ 200 chars)")}
+              placeholder={t(
+                "单行标题（≤ 200 字）",
+                "Single-line title (≤ 200 chars)",
+              )}
               onChange={(event) => {
                 setDirty(true);
                 setTitle(event.target.value);
@@ -317,27 +344,33 @@ export function TaskPRPanel({
         </div>
       </Collapse>
 
-      {!terminalPR && !editorOpen && (
-        <div className={cx("task-pr-compact-actions")}>
-          <button
-            type="button"
-            className={`${cx(
-              unpushed || pr.status === "push_failed" || !hasExistingPR
-                ? "primary"
-                : "ghost",
-              "small",
-            )} cg-pill-btn ${
-              unpushed || pr.status === "push_failed" || !hasExistingPR
-                ? "primary"
-                : ""
-            }`}
-            disabled={Boolean(busy) || locked}
-            onClick={() => void handlePushPR()}
-          >
-            {pushButtonLabel}
-          </button>
-        </div>
-      )}
+      {!terminalPR &&
+        !editorOpen &&
+        (unpushed ||
+          !hasExistingPR ||
+          pr.status === "push_failed" ||
+          dirty) && (
+          <div className={cx("task-pr-compact-actions")}>
+            <button
+              type="button"
+              className={`${cx(
+                unpushed || pr.status === "push_failed" || !hasExistingPR
+                  ? "primary"
+                  : "ghost",
+                "small",
+              )} cg-pill-btn ${
+                unpushed || pr.status === "push_failed" || !hasExistingPR
+                  ? "primary"
+                  : ""
+              }`}
+              disabled={Boolean(busy) || locked}
+              onClick={() => void handlePushPR()}
+            >
+              {pushButtonLabel}
+            </button>
+          </div>
+        )}
+      <RepositoryAutomation pr={pr} />
     </section>
   );
 }

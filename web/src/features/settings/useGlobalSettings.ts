@@ -142,6 +142,13 @@ function sameFieldChanged(
   )
     return true;
   if (
+    input.delivery_automation !== undefined &&
+    base &&
+    JSON.stringify(fresh.delivery_automation) !==
+      JSON.stringify(base.delivery_automation)
+  )
+    return true;
+  if (
     input.pr_delivery_policy &&
     base &&
     JSON.stringify(normalizePRDeliveryPolicy(fresh.pr_delivery_policy)) !==

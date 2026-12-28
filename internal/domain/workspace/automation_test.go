@@ -48,6 +48,17 @@ func TestAutomaticDeliveryNeverInheritsWorkspaceOrSiblingGrants(t *testing.T) {
 	if _, ok := p.Grant(g.RepoURL, g.BaseBranch, a); ok || !p.ReportsEnabled() {
 		t.Fatal("repository pause changed unrelated permissions")
 	}
+	different := g
+	different.Categories = []string{task.ScopePresentation}
+	different.AutoMerge = false
+	p.Repositories = []RepositoryGrant{g, different}
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	presentation := &task.ChangeAssessment{Category: task.ScopePresentation, WorkflowDigest: hash}
+	if v, ok := p.Grant(g.RepoURL, g.BaseBranch, presentation); !ok || v.AutoMerge {
+		t.Fatal("action spilled to another category")
+	}
 	p.Repositories = []RepositoryGrant{g, g}
 	if p.Validate() == nil {
 		t.Fatal("ambiguous duplicate allowed")
@@ -59,6 +70,7 @@ func TestAutomaticDeliveryNeverInheritsWorkspaceOrSiblingGrants(t *testing.T) {
 		func(r *RepositoryGrant) { r.Categories = []string{"*"} },
 		func(r *RepositoryGrant) { r.Categories = []string{task.ScopeReport} },
 		func(r *RepositoryGrant) { r.AutoAccept = false },
+		func(r *RepositoryGrant) { r.AutoPush = false },
 		func(r *RepositoryGrant) { r.EffectsConfirmed = false },
 		func(r *RepositoryGrant) { r.WorkflowDigest = "" },
 	} {
