@@ -167,9 +167,44 @@ func TestConversationLocatesTargetBeforeFirstProjectWrite(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
+			verifyLocalDiscoveryAcceptance(t, e, got)
 		})
 	}
 }
+
+func verifyLocalDiscoveryAcceptance(t *testing.T, e *Engine, run domexec.Run) {
+	t.Helper()
+	v, err := e.tasks().Task(t.Context(), run.TaskID)
+	if err != nil || v.PRMode || v.Progress == nil || v.Progress.Phase != "review" {
+		t.Fatalf("local acceptance missing: %+v %v", v.Progress, err)
+	}
+	if len(v.Progress.Results) != 1 || v.Progress.Results[0].Kind != "local_git" || v.Progress.Results[0].Title != "orders" || v.Progress.Results[0].URL != "" || !v.Progress.Results[0].PendingAcceptance {
+		t.Errorf("local branch not identified: %+v", v.Progress.Results)
+	}
+	refs := tasksvc.DeliveredRefs(run)
+	in := tasksvc.RecordCompletionInput{DeliveryVersion: v.DeliveryVersion, EvaluationGeneration: v.Task.EvaluationGeneration, InputSnapshotDigest: v.Revision.Digest, CandidateRefs: refs, Results: tasksvc.PassedCriteria(v.Revision, refs), JudgeMemberID: "user", EvidenceProducer: "human_confirmed"}
+	rec, err := e.CompleteTask(t.Context(), run.TaskID, in)
+	if err != nil || rec.AutoDelivery == nil || rec.AutoDelivery.Incomplete() || len(rec.AutoDelivery.Targets) != 1 {
+		t.Fatalf("missing local receipt %+v %v", rec.AutoDelivery, err)
+	}
+	result := rec.AutoDelivery.Targets[0]
+	if !result.WorktreeClean || result.CommitSHA == "" || result.PRMerged || result.AppliedFiles != 1 {
+		t.Fatalf("invalid local acceptance: %+v", result)
+	}
+	if _, err := os.Stat(run.ExecutionRoot); !os.IsNotExist(err) {
+		t.Fatal("accepted local worktree remained")
+	}
+	if b, err := os.ReadFile(filepath.Join(run.ChangeTarget.Root, "addition.txt")); err != nil || string(b) != "changes" {
+		t.Fatalf("missing local delivery %s: %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(run.Workspace.Root, "stock", "addition.txt")); !os.IsNotExist(err) {
+		t.Fatal("local delivery modified another service")
+	}
+	if runGitWorkflowTest(t, run.ChangeTarget.Root, "remote") != "" || runGitWorkflowTest(t, run.ChangeTarget.Root, "status", "--porcelain") != "" {
+		t.Fatal("local delivery changed the remote or left uncommitted changes")
+	}
+}
+
 func TestReadOnlyOrRestrictedStepsCannotSelectProject(t *testing.T) {
 	var r domexec.Run
 	r.Workspace.Root = "source"

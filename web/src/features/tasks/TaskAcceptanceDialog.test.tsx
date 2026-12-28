@@ -373,3 +373,21 @@ it("quick-accepts all criteria in 1 click with the selected candidate and PR act
   );
   expect(close).toHaveBeenCalledOnce();
 });
+
+it("discloses local-only delivery before quick acceptance", () => {
+  render(
+    <TaskAcceptanceDialog
+      goal="调整订单服务"
+      criteria={criteria}
+      candidates={candidates}
+      localTargets={[
+        { task_id: "orders", kind: "local_git", status: "local_only", title: "orders" },
+      ]}
+      close={vi.fn()}
+      submit={vi.fn()}
+    />,
+  );
+  expect(screen.getByText(/orders 没有可用远端，本次不提 PR/)).toBeVisible();
+  expect(screen.getByText(/验收后应用并提交到本地仓库/)).toBeVisible();
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+});

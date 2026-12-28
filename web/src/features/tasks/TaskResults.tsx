@@ -13,6 +13,11 @@ import styles from "../../styles/task-results.module.css";
 function resultLabel(result: TaskResult) {
   const previous =
     result.status === "previous" ? t("旧版 · ", "Previous · ") : "";
+  if (result.kind === "local_git")
+    return {
+      name: result.title || t("代码改动", "Code change"),
+      suffix: t("仅本地 · 未提 PR", "Local only · No PR"),
+    };
   if (result.kind === "pr") {
     const number = result.pr_number;
     const name = result.title || "PR";
@@ -163,7 +168,14 @@ export function TaskResults({
         const label = [name, suffix].filter(Boolean).join(" ");
         const content = (
           <>
-            <Icon name={result.kind === "pr" ? "branch" : "report"} size={13} />
+            <Icon
+              name={
+                result.kind === "pr" || result.kind === "local_git"
+                  ? "branch"
+                  : "report"
+              }
+              size={13}
+            />
             <span>{name}</span>
             {suffix && <b>{suffix}</b>}
           </>

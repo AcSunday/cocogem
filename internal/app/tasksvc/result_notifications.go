@@ -65,6 +65,8 @@ func taskResultLabel(task domtask.Task, fallback string, prNumber int) string {
 	label := notificationPreview(fallback, 48)
 	if prNumber > 0 {
 		label = resultDetail(label, fmt.Sprintf("PR #%d", prNumber))
+	} else if target := task.ChangeTarget; target != nil && target.Git && target.RepoURL == "" {
+		label = resultDetail(label, "仅本地，未提 PR")
 	}
 	return label
 }

@@ -71,6 +71,7 @@ export function TaskAcceptanceDialog({
   prMode = false,
   taskPR,
   prTargets = [],
+  localTargets = [],
   effectivePRPolicy,
   onApplyCandidate,
   onDiscardCandidate,
@@ -95,6 +96,7 @@ export function TaskAcceptanceDialog({
   prMode?: boolean;
   taskPR?: TaskPRState | null;
   prTargets?: TaskResult[];
+  localTargets?: TaskResult[];
   effectivePRPolicy?: PRDeliveryPolicy | null;
   onApplyCandidate?: (item: CandidateView) => Promise<void>;
   onDiscardCandidate?: (item: CandidateView) => Promise<void>;
@@ -258,6 +260,34 @@ export function TaskAcceptanceDialog({
               </button>
             )}
           </div>
+        )}
+        {!expired && localTargets.length > 0 && (
+          <p className={cx("acceptance-note")}>
+            <strong>
+              {localTargets
+                .map((item) => item.title)
+                .filter(Boolean)
+                .join(" · ")}{" "}
+              {t(
+                "没有可用远端，本次不提 PR。",
+                "No usable remote. No PR will be opened.",
+              )}
+            </strong>{" "}
+            {autoApplyOnAccept
+              ? autoCommitOnAccept
+                ? t(
+                    "验收后应用并提交到本地仓库。",
+                    "Acceptance applies and commits changes locally.",
+                  )
+                : t(
+                    "验收后只应用到本地目录。",
+                    "Acceptance applies changes locally.",
+                  )
+              : t(
+                  "验收后改动保留在工作副本。",
+                  "Acceptance leaves changes in the worktree.",
+                )}
+          </p>
         )}
         {Boolean(candidate) && !expired && (
           <div className={cx("acceptance-quick-banner")}>
@@ -531,6 +561,7 @@ export function TaskAcceptanceDialog({
         {!missingEvidence &&
           unresolved === 0 &&
           !prMode &&
+          localTargets.length === 0 &&
           autoApplyOnAccept &&
           codeCandidates &&
           codeCandidates.length > 0 && (

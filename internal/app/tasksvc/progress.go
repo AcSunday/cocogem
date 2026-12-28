@@ -48,6 +48,12 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 			result.PendingAcceptance = true
 		}
 		p.Results = append(p.Results, result)
+	} else if target := t.ChangeTarget; current && target != nil && target.Git && target.RepoURL == "" && run.ExecutionRef != "" {
+		// A real worktree without a usable host must not imply an open
+		// pull request. Show only its project name, never its root path.
+		pending := t.Status == "ready" && view.CandidateVerification != nil && view.CandidateVerification.ExecutionID == run.ExecutionRef
+		name := path.Base(strings.ReplaceAll(target.Root, `\`, "/"))
+		p.Results = append(p.Results, task.TaskResult{TaskID: t.ID, Kind: "local_git", Status: "local_only", Title: progressText(name), PendingAcceptance: pending})
 	}
 	deliveredArtifacts := 0
 	seen := make(map[string]bool)

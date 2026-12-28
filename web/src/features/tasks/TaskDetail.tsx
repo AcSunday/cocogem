@@ -1300,6 +1300,9 @@ export function TaskDetail({
           autoCommitOnAccept={autoCommitOnAccept}
           prMode={Boolean(view.pr_mode)}
           taskPR={task.pr}
+          localTargets={view.progress?.results?.filter(
+            (row) => row.kind === "local_git" && row.pending_acceptance,
+          )}
           prTargets={view.progress?.results?.filter(
             (row) => row.kind === "pr" && row.pending_acceptance,
           )}
