@@ -177,6 +177,7 @@ export function PermissionQueue({
   current,
   deferred = false,
   reviewTrigger,
+  reviewRequested = false,
   phone = false,
   agents = [],
   onDecide,
@@ -187,6 +188,7 @@ export function PermissionQueue({
   current: ToolPermissionRequest;
   deferred?: boolean;
   reviewTrigger?: HTMLButtonElement | null;
+  reviewRequested?: boolean;
   phone?: boolean;
   agents?: Agent[];
   onDecide: (
@@ -203,16 +205,23 @@ export function PermissionQueue({
   const focusOnCollapse = useRef(false);
   const isDeferred = !phone && deferred;
 
+  // Reuse the phone bar as the sheet trigger so Escape restores focus to
+  // the still-mounted Review button after the notification drawer closes.
+  useLayoutEffect(() => {
+    if (phone && reviewRequested && barAction.current)
+      onReview(current.id, barAction.current);
+  }, [current.id, phone, reviewRequested, onReview]);
+
   useLayoutEffect(() => {
     if (phone) return;
     if (isDeferred && focusOnCollapse.current) {
       barAction.current?.focus({ preventScroll: true });
-    } else if (reviewTrigger && heading.current) {
+    } else if ((reviewTrigger || reviewRequested) && heading.current) {
       heading.current.scrollIntoView?.({ block: "nearest" });
       heading.current.focus({ preventScroll: true });
     }
     focusOnCollapse.current = false;
-  }, [current.id, isDeferred, phone, reviewTrigger]);
+  }, [current.id, isDeferred, phone, reviewTrigger, reviewRequested]);
 
   const position = items.findIndex((item) => item.id === current.id) + 1;
   const member = agents.find((agent) => agent.id === current.member_id);
@@ -316,7 +325,12 @@ export function PermissionQueue({
                 .join(" · ")}
             </span>
           </div>
-          <button type="button" className={styles.primary} onClick={reopen}>
+          <button
+            ref={barAction}
+            type="button"
+            className={styles.primary}
+            onClick={reopen}
+          >
             {t("处理", "Review")}
           </button>
         </section>

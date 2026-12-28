@@ -211,3 +211,30 @@ it("renders a sensitive-path request as a one-shot risk acknowledgement", () => 
   expect(screen.getByRole("button", { name: "本会话持续允许" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "仅本次允许" })).toBeEnabled();
 });
+
+it("pins an exact permission opened from Notify without deciding it", async () => {
+  const fetch = stubServer({
+    "thread-a": async () => [permission("one"), permission("two")],
+  });
+  const focus = { id: "two" };
+  const { result, rerender } = renderHook(
+    ({ target }) => usePermissionRequests("thread-a", undefined, target),
+    { initialProps: { target: focus } },
+  );
+  await waitFor(() => expect(result.current.current?.id).toBe("two"));
+  expect(result.current.deferred).toBe(false);
+  expect(result.current.reviewRequested).toBe(true);
+  act(() => result.current.dismiss());
+  expect(result.current.deferred).toBe(true);
+  rerender({ target: { id: "two" } });
+  await waitFor(() => expect(result.current.current?.id).toBe("two"));
+  expect(result.current.deferred).toBe(false);
+  expect(result.current.pending).toHaveLength(2);
+  rerender({ target: { id: "expired" } });
+  await waitFor(() => expect(result.current.pending).toHaveLength(2));
+  expect(result.current.reviewRequested).toBe(false);
+  expect(result.current.deferred).toBe(true);
+  expect(
+    fetch.mock.calls.every(([url]) => url.includes("permission-requests")),
+  ).toBe(true);
+});

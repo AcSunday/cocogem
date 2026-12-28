@@ -493,7 +493,19 @@ test.describe("phone approval sheet", () => {
       "pending",
     );
     await expect(input).toHaveValue(draft);
-    await review.tap();
+
+    // A notification pins this request and opens its details, never a decision.
+    await page.getByTestId("notif-bell-btn").tap();
+    const drawer = page.getByTestId("notification-drawer");
+    await expect(drawer).not.toContainText("permission-outside.txt");
+    await drawer.getByRole("button", { name: "查看请求" }).first().tap();
+    expect(new URL(page.url()).hash).toBe("#permission-" + request.id);
+    await expect(dialog.getByRole("heading")).toBeFocused();
+    await expect(input).toHaveValue(draft);
+    await page.keyboard.press("Enter");
+    expect(await decidedStatus(page, task.thread_id, String(request.id))).toBe(
+      "pending",
+    );
     await allow.tap();
     await expect
       .poll(() => decidedStatus(page, task.thread_id, String(request.id)))

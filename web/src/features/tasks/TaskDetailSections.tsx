@@ -280,6 +280,8 @@ export function TaskDeliverablesSection({
   return (
     <section
       ref={sectionRef}
+      id="deliverables"
+      tabIndex={-1}
       className={cx("task-brief-section")}
       aria-label={t("成果", "Deliverables")}
     >

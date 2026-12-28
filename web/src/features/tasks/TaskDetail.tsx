@@ -83,6 +83,7 @@ const cx = scoped(base, controls, styles);
 /** A durable task brief: the decision, the goal, the evidence and the record. */
 export function TaskDetail({
   taskID,
+  notificationFocus,
   origin,
   agents,
   globalAgents,
@@ -96,6 +97,7 @@ export function TaskDetail({
   onAccepted,
 }: {
   taskID: string;
+  notificationFocus?: { anchor: string };
   origin?: { rect: DOMRect; at: number };
   agents: Agent[];
   /** Full /api/v1/agents roster; used as fallback when a member has left the workspace. */
@@ -201,6 +203,23 @@ export function TaskDetail({
       loadSerial.current++;
     };
   }, [load]);
+
+  const focused = useRef<typeof notificationFocus>(undefined);
+  useEffect(() => {
+    if (
+      !notificationFocus ||
+      focused.current === notificationFocus ||
+      snapshot?.view.task.id !== taskID
+    )
+      return;
+    const target =
+      document.getElementById(notificationFocus.anchor) ??
+      (notificationFocus.anchor === "task-pr" ? deliverablesRef.current : null);
+    if (!target) return;
+    focused.current = notificationFocus;
+    target.scrollIntoView?.({ block: "start" });
+    target.focus({ preventScroll: true });
+  }, [notificationFocus, snapshot, taskID]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -310,7 +329,7 @@ export function TaskDetail({
   const memberAgent = (id: string) =>
     agents.find((agent) => agent.id === id) ||
     globalAgents?.find((agent) => agent.id === id);
-  const questionAnchor = window.location.hash.slice(1);
+  const questionAnchor = notificationFocus?.anchor || window.location.hash.slice(1);
   const openQuestions = questions
     .filter(
       (question) =>
@@ -613,7 +632,11 @@ export function TaskDetail({
     primaryAction?.label !== openThreadLabel;
 
   return (
-    <div className={cx("task-workspace", "task-detail", "task-brief")}>
+    <div
+      id="task-summary"
+      tabIndex={-1}
+      className={cx("task-workspace", "task-detail", "task-brief")}
+    >
       <div className={cx("task-brief-topbar")}>
         <div className={cx("task-brief-topbar-left")}>
           {onBack && (
@@ -787,7 +810,12 @@ export function TaskDetail({
                   const answer =
                     answers[question.id] ?? question.recommended ?? "";
                   return (
-                    <article className={cx("task-brief-ask")} key={question.id}>
+                    <article
+                      id={"question-" + question.id}
+                      tabIndex={-1}
+                      className={cx("task-brief-ask")}
+                      key={question.id}
+                    >
                       <div className={cx("task-brief-ask-label")}>
                         <span
                           className={cx(

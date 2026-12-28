@@ -31,7 +31,6 @@ import {
   saveWorkspace,
   listGlobalAgents,
   listNotifications,
-  createNotification,
   markNotificationRead,
   markAllNotificationsRead,
   clearNotifications,
@@ -89,6 +88,11 @@ import { QuestionPromptCard } from "../features/conversation/QuestionPromptCard"
 import { ProjectHome } from "../features/workspace/ProjectHome";
 import { AppTopbar, type PrismDeck } from "../features/shell/AppTopbar";
 import { CommandPalette } from "../features/shell/CommandPalette";
+import {
+  notificationDestination,
+  readNotificationFocus,
+  type NotificationFocus,
+} from "../features/shell/notificationLinks";
 import { NotificationDrawer } from "../features/shell/NotificationDrawer";
 import {
   GemBurstOverlay,
@@ -220,6 +224,7 @@ const pathSelection = () => {
                   : "home";
   return {
     workspace: match?.[1] ?? "",
+    focus: readNotificationFocus(location.hash, location.search),
     thread: match?.[2] === "t" ? (match?.[3] ?? "") : "",
     task: match?.[2] === "tasks" ? (match?.[3] ?? "") : "",
     view,
@@ -455,7 +460,12 @@ function WorkspaceApp({
   const [livenessByRun, setLivenessByRun] = useState<Record<string, Event[]>>(
     {},
   );
-  const [messageCursor, setMessageCursor] = useState("");
+  const [notificationFocus, setNotificationFocus] = useState(
+    () => pathSelection().focus,
+  );
+  const [messageCursor, setMessageCursor] = useState(
+    notificationFocus?.cursor ?? "",
+  );
   const [messagePaging, setMessagePaging] = useState(false);
   const [sourceID, setSourceID] = useState("");
   const [sourceLoading, setSourceLoading] = useState(false);
@@ -599,7 +609,8 @@ function WorkspaceApp({
   const refreshGeneration = useRef(0);
   const sourceGeneration = useRef(0);
   // Page browsing replaces the page instead of accumulating all history.
-  const messageCursorRef = useRef("");
+  const openedSource = useRef("");
+  const messageCursorRef = useRef(messageCursor);
   const viewCursor = useRef("");
   // These stay outside the bounded event window so reconnect/eviction cannot
   // reorder SSE or erase a liveness warning.
@@ -697,7 +708,18 @@ function WorkspaceApp({
     : undefined;
   // Pending tool authorizations are read from the server, never inferred from
   // the bounded live event window (a refresh must still find the blocked call).
-  const permissions = usePermissionRequests(threadID, currentRun);
+  const permissionFocus = useMemo(
+    () =>
+      notificationFocus?.anchor.startsWith("permission-")
+        ? { id: notificationFocus.anchor.slice("permission-".length) }
+        : undefined,
+    [notificationFocus],
+  );
+  const permissions = usePermissionRequests(
+    threadID,
+    currentRun,
+    permissionFocus,
+  );
   const pendingStepIDs = useMemo(
     () =>
       permissions.pending.length
@@ -842,23 +864,61 @@ function WorkspaceApp({
 
   const [taskOrigin, setTaskOrigin] = useState<{ rect: DOMRect; at: number }>();
   const navigate = useCallback(
-    (ws: string, th = "", push = true, task = "", view?: ProjectView) => {
+    (
+      ws: string,
+      th = "",
+      push = true,
+      task = "",
+      view?: ProjectView,
+      focus?: NotificationFocus,
+    ) => {
       const nextView = view ?? (task ? "tasks" : "home");
       // Re-selecting the current destination must not clear the loaded view:
       // none of the thread effects would rerun for the same thread id.
-      if (
+      const sameDestination =
         ws === currentWorkspace.current &&
         th === currentThread.current &&
         task === currentTask.current &&
         (nextView === currentProjectView.current ||
-          (Boolean(th) && !task && nextView === "conversation"))
-      ) {
+          (Boolean(th) && !task && nextView === "conversation"));
+      if (sameDestination && !focus && push) {
         if (nextView !== currentProjectView.current) {
           currentProjectView.current = nextView;
           setProjectView(nextView);
         }
         return;
       }
+      if (push) {
+        const hash = focus?.anchor
+          ? "#" + encodeURIComponent(focus.anchor)
+          : "";
+        const query = focus?.cursor
+          ? "?" + new URLSearchParams({ cursor: focus.cursor })
+          : !task &&
+              !th &&
+              (nextView === "conversation" ||
+                nextView === "tasks" ||
+                nextView === "studio" ||
+                nextView === "insights" ||
+                nextView === "usage" ||
+                nextView === "learning" ||
+                nextView === "settings")
+            ? `?view=${nextView}`
+            : "";
+        history.pushState(
+          {},
+          "",
+          ws
+            ? `/w/${ws}${task ? `/tasks/${task}` : th ? `/t/${th}` : ""}${query}${hash}`
+            : `/${query}`,
+        );
+      }
+      setNotificationFocus(focus);
+      openedSource.current = "";
+      messageCursorRef.current = focus?.cursor ?? "";
+      setMessageCursor(messageCursorRef.current);
+      follows.current = !focus?.anchor.startsWith("message-");
+      if (sameDestination) return;
       if (
         nextView === "usage" ||
         nextView === "learning" ||
@@ -897,37 +957,13 @@ function WorkspaceApp({
       setSourceLoading(false);
       sourceGeneration.current++;
       setArtifactRef(undefined);
-      messageCursorRef.current = "";
       viewCursor.current = "";
-      setMessageCursor("");
       setMessagePaging(false);
-      follows.current = true;
       confirmedSeq.current = {};
       appliedDelta.current = {};
       snapshotSeq.current = {};
       messageWatermark.current = {};
       livenessClearedAt.current = {};
-      if (push) {
-        const query =
-          !task &&
-          !th &&
-          (nextView === "conversation" ||
-            nextView === "tasks" ||
-            nextView === "studio" ||
-            nextView === "insights" ||
-            nextView === "usage" ||
-            nextView === "learning" ||
-            nextView === "settings")
-            ? `?view=${nextView}`
-            : "";
-        history.pushState(
-          {},
-          "",
-          ws
-            ? `/w/${ws}${task ? `/tasks/${task}` : th ? `/t/${th}` : ""}${query}`
-            : `/${query}`,
-        );
-      }
     },
     [],
   );
@@ -983,9 +1019,12 @@ function WorkspaceApp({
       setThreads(map[currentWorkspace.current]);
     }
   }, []);
+  const notificationRequest = useRef(0);
   const loadNotifications = useCallback(async () => {
+    const generation = ++notificationRequest.current;
     try {
-      const data = await listNotifications(80);
+      const data = await listNotifications(200);
+      if (generation !== notificationRequest.current) return;
       setNotifications(data.items ?? []);
       setUnreadNotifCount(data.unread_count ?? 0);
     } catch {
@@ -993,10 +1032,13 @@ function WorkspaceApp({
     }
   }, []);
   useEffect(() => {
-    if (currentRun?.status === "succeeded") {
-      void refreshTaskIndex();
-    }
-  }, [currentRun?.id, currentRun?.status, refreshTaskIndex]);
+    if (currentRun?.status === "succeeded") void refreshTaskIndex();
+    if (currentRun?.status && terminal(currentRun.status))
+      void loadNotifications();
+  }, [currentRun?.id, currentRun?.status, refreshTaskIndex, loadNotifications]);
+  useEffect(() => {
+    if (notifOpen) void loadNotifications();
+  }, [notifOpen, loadNotifications]);
   const toastTimersRef = useRef(new Set<number>());
   useEffect(() => {
     return () => {
@@ -1020,38 +1062,6 @@ function WorkspaceApp({
       toastTimersRef.current.add(timer);
     },
     [],
-  );
-  const pushToastAndNotification = useCallback(
-    (item: {
-      kind: ToastItem["kind"];
-      title: string;
-      detail?: string;
-      source?: string;
-      workspace_id?: string;
-      thread_id?: string;
-      task_id?: string;
-      action_label?: string;
-    }) => {
-      pushToast({
-        kind: item.kind,
-        title: item.title,
-        detail: item.detail,
-        openDrawerOnClick: true,
-      });
-      void createNotification({
-        kind: item.kind,
-        title: item.title,
-        detail: item.detail,
-        source: item.source,
-        workspace_id: item.workspace_id,
-        thread_id: item.thread_id,
-        task_id: item.task_id,
-        action_label: item.action_label,
-      })
-        .then(() => loadNotifications())
-        .catch(() => {});
-    },
-    [loadNotifications, pushToast],
   );
   const petCatToast = useCallback(
     (agent: { display_name: string }) => {
@@ -1271,7 +1281,14 @@ function WorkspaceApp({
   useEffect(() => {
     const pop = () => {
       const next = pathSelection();
-      navigate(next.workspace, next.thread, false, next.task, next.view);
+      navigate(
+        next.workspace,
+        next.thread,
+        false,
+        next.task,
+        next.view,
+        next.focus,
+      );
     };
     addEventListener("popstate", pop);
     return () => removeEventListener("popstate", pop);
@@ -1380,7 +1397,7 @@ function WorkspaceApp({
           .catch(() => {});
       }
     }
-  }, [ready, threadID, refreshThread]);
+  }, [ready, threadID, refreshThread, notificationFocus]);
   useRunStream({
     inspectedRun,
     messages: view?.messages.items,
@@ -1426,7 +1443,6 @@ function WorkspaceApp({
     observer.observe(content);
     return () => observer.disconnect();
   }, [active, threadID]);
-  const openedSource = useRef("");
   const previousMessages = useRef(view?.messages.items);
   useEffect(() => {
     const element = timeline.current;
@@ -1439,7 +1455,8 @@ function WorkspaceApp({
       if (source && element.contains(source)) {
         openedSource.current = target;
         follows.current = false;
-        source.scrollIntoView({ block: "center" });
+        source.scrollIntoView?.({ block: "center" });
+        source.focus({ preventScroll: true });
         return;
       }
     }
@@ -1822,18 +1839,25 @@ function WorkspaceApp({
         artifact.revision,
       );
       setArtifact(updated);
+      const inSourceThread = !!threadID && updated.thread_id === threadID;
       if (value === "accepted" && !wasAlreadyAccepted) {
         triggerGemBurst(artifact.title, "emerald");
-        pushToastAndNotification({
-          kind: "gem",
-          title: t("已验收并凝结宝石", "Accepted & crystallized gem"),
-          detail: artifact.title,
-          source: t("交付验收", "Deliverable acceptance"),
-          workspace_id: workspaceID,
-          thread_id: threadID,
-        });
+        if (
+          inSourceThread &&
+          !taskID &&
+          !view?.thread.task_id &&
+          !currentRun?.task_id &&
+          (!updated.audience || updated.audience === "public")
+        )
+          pushToast({
+            kind: "gem",
+            title: t("已验收并凝结宝石", "Accepted & crystallized gem"),
+            detail: artifact.title,
+            openDrawerOnClick: true,
+          });
       }
-      await refreshThread(threadID);
+      void loadNotifications();
+      if (inSourceThread) await refreshThread(threadID);
     } catch (error) {
       setError(errorText(error));
     }
@@ -1932,6 +1956,21 @@ function WorkspaceApp({
     },
     [],
   );
+  useEffect(() => {
+    const anchor = notificationFocus?.anchor;
+    if (!anchor?.startsWith("artifact-") || openedSource.current === anchor)
+      return;
+    const selected = artifacts.find(
+      (item) =>
+        item.thread_id === threadID &&
+        "artifact-" + item.id + "-v" + item.version === anchor,
+    );
+    if (selected) {
+      openedSource.current = anchor;
+      openArtifact(selected);
+    }
+  }, [artifacts, notificationFocus, openArtifact, threadID]);
+
   const close = () => setModal(null);
 
   if (!ready)
@@ -2282,6 +2321,7 @@ function WorkspaceApp({
                         key={taskID}
                         taskID={taskID}
                         origin={taskOrigin}
+                        notificationFocus={notificationFocus}
                         agents={agents}
                         globalAgents={globalAgents}
                         workspaceName={workspace?.name}
@@ -2616,6 +2656,7 @@ function WorkspaceApp({
                       current={permissions.current}
                       deferred={permissions.deferred}
                       reviewTrigger={permissions.reviewTrigger}
+                      reviewRequested={permissions.reviewRequested}
                       phone={phone}
                       agents={agents}
                       onDecide={decidePermission}
@@ -2857,19 +2898,15 @@ function WorkspaceApp({
               .catch(() => {});
           }
           setNotifOpen(false);
-          if (item.thread_id) {
-            navigate(
-              item.workspace_id || workspaceID,
-              item.thread_id,
-              true,
-              "",
-              "conversation",
-            );
-          } else if (item.task_id) {
-            navigate(item.workspace_id || workspaceID, "", true, item.task_id);
-          } else if (item.workspace_id) {
-            navigate(item.workspace_id, "", true, "", "home");
-          }
+          const { thread, task, focus } = notificationDestination(item);
+          navigate(
+            item.workspace_id || workspaceID,
+            thread,
+            true,
+            task,
+            thread ? "conversation" : undefined,
+            focus,
+          );
         }}
       />
       <GemBurstOverlay event={gemBurst} />

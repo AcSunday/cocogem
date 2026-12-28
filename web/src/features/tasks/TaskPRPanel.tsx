@@ -163,6 +163,8 @@ export function TaskPRPanel({
 
   return (
     <section
+      id="task-pr"
+      tabIndex={-1}
       className={cx("task-brief-section", "task-pr-panel")}
       aria-label={t("PR 交付", "PR delivery")}
     >

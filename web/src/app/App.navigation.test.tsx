@@ -212,12 +212,25 @@ it("keeps cat petting and workspace switching ephemeral while persisting deliver
         });
       if (path === "/api/v1/threads/thread-1/artifacts")
         return Response.json({ items: [artifact] });
-      if (
-        path === "/api/v1/artifacts/art-1/versions/1/feedback" &&
-        method === "PATCH"
-      ) {
+      if (path === "/api/v1/artifacts/art-1/versions/1" && method === "PATCH") {
         artifact.feedback = "accepted";
         artifact.revision += 1;
+        // The feedback write updates Notify. Posting a second copy from
+        // the browser would produce a duplicate in this fixture.
+        createdNotifications.push({
+          kind: "gem",
+          event_type: "conversation_accepted",
+          title: "已验收并凝结宝石",
+          detail: artifact.title,
+          source: "会话",
+          workspace_id: "ws1",
+          thread_id: "thread-1",
+          action_label: "查看成果",
+          target: {
+            type: "conversation",
+            artifact: { id: artifact.id, version: artifact.version },
+          },
+        });
         return Response.json(artifact);
       }
       return Response.json({ items: [] });
@@ -275,13 +288,21 @@ it("keeps cat petting and workspace switching ephemeral while persisting deliver
   expect(createdNotifications).toHaveLength(1);
   expect(createdNotifications[0]).toMatchObject({
     kind: "gem",
+    event_type: "conversation_accepted",
     title: "已验收并凝结宝石",
     detail: "架构复核报告",
   });
+  await user.click(screen.getByRole("button", { name: "关闭窗口" }));
+  expect(screen.queryByRole("dialog", { name: artifact.title })).toBeNull();
   const gemToast = screen.getByTestId("toast-stack");
   expect(gemToast).toHaveTextContent("已验收并凝结宝石");
   await user.click(within(gemToast).getByText("已验收并凝结宝石"));
   expect(await screen.findByTestId("notification-drawer")).toHaveTextContent(
     "已验收并凝结宝石",
   );
+  await user.click(screen.getByRole("button", { name: "查看成果" }));
+  expect(location.hash).toBe("#artifact-art-1-v1");
+  expect(
+    await screen.findByRole("dialog", { name: artifact.title }),
+  ).toBeVisible();
 });
