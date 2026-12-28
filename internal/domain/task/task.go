@@ -334,6 +334,7 @@ type CriterionResult struct {
 // CompletionDelivery records automatic candidate apply, scoped Git commit, or
 // PR delivery outcomes triggered when a passing human acceptance completed the task.
 type CompletionDelivery struct {
+	Pending       bool   `json:"pending,omitempty"`
 	AppliedFiles  int    `json:"applied_files,omitempty"`
 	CommitSHA     string `json:"commit_sha,omitempty"`
 	CommitError   string `json:"commit_error,omitempty"`

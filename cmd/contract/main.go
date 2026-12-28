@@ -55,7 +55,7 @@ func main() {
 	for _, value := range []any{
 		dto.Workspace{}, dto.Agent{}, dto.WorkspaceMember{}, dto.Settings{},
 		dto.PRDeliveryPolicy{}, dto.PRDeliveryPolicyOverride{}, dto.StructuredDelivery{},
-		dto.TaskPRDraft{}, dto.TaskPRState{}, dto.Thread{}, dto.Notification{}, dto.NotificationList{}, dto.NotificationInput{}, dto.ThreadUnreadInput{}, dto.UnreadCountReply{}, dto.RunInput{}, dto.Run{},
+		dto.TaskPRDraft{}, dto.TaskPRState{}, dto.Thread{}, dto.Notification{}, dto.NotificationTarget{}, dto.NotificationList{}, dto.NotificationInput{}, dto.ThreadUnreadInput{}, dto.UnreadCountReply{}, dto.RunInput{}, dto.Run{},
 		dto.Delivery{}, dto.Step{}, dto.Attempt{}, dto.ProcessRef{}, dto.Message{},
 		dto.Source{}, dto.SourceImport{}, dto.Artifact{}, dto.Event{}, dto.Finding{},
 		dto.ArtifactRef{}, dto.ArtifactFile{}, dto.Info{}, dto.SystemInfo{}, dto.ThreadView{},
@@ -181,6 +181,8 @@ func main() {
 	for _, value := range schemas {
 		normalizeDelivery(value)
 	}
+	props("NotificationTarget")["type"].(map[string]any)["enum"] = []string{"conversation", "task", "question", "permission"}
+	props("Notification")["target"] = map[string]any{"anyOf": []any{ref("NotificationTarget"), map[string]any{"type": "null"}}}
 	props("NotificationList")["items"] = map[string]any{"type": "array", "items": ref("Notification")}
 	props("ThreadView")["messages"].(map[string]any)["properties"].(map[string]any)["items"].(map[string]any)["type"] = "array"
 	props("EventPage")["items"].(map[string]any)["type"] = "array"

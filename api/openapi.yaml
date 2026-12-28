@@ -1987,6 +1987,9 @@
           "commit_sha": {
             "type": "string"
           },
+          "pending": {
+            "type": "boolean"
+          },
           "pr_merge_error": {
             "type": "string"
           },
@@ -2031,6 +2034,9 @@
                   },
                   "commit_sha": {
                     "type": "string"
+                  },
+                  "pending": {
+                    "type": "boolean"
                   },
                   "pr_merge_error": {
                     "type": "string"
@@ -4770,17 +4776,36 @@
           "detail": {
             "type": "string"
           },
+          "event_type": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
           "kind": {
             "type": "string"
           },
+          "message_cursor": {
+            "type": "string"
+          },
+          "previous": {
+            "type": "boolean"
+          },
           "read": {
             "type": "boolean"
           },
           "source": {
             "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotificationTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "task_id": {
             "type": "string"
@@ -4856,6 +4881,62 @@
         "required": [
           "items",
           "unread_count"
+        ],
+        "type": "object"
+      },
+      "NotificationTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "id",
+                  "version"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message_id": {
+            "type": "string"
+          },
+          "permission_id": {
+            "type": "string"
+          },
+          "pr_number": {
+            "type": "integer"
+          },
+          "question_id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "conversation",
+              "task",
+              "question",
+              "permission"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
         ],
         "type": "object"
       },
@@ -5238,6 +5319,9 @@
                               },
                               "commit_sha": {
                                 "type": "string"
+                              },
+                              "pending": {
+                                "type": "boolean"
                               },
                               "pr_merge_error": {
                                 "type": "string"
@@ -12168,6 +12252,9 @@
                               "commit_sha": {
                                 "type": "string"
                               },
+                              "pending": {
+                                "type": "boolean"
+                              },
                               "pr_merge_error": {
                                 "type": "string"
                               },
@@ -14421,6 +14508,9 @@
                               "commit_sha": {
                                 "type": "string"
                               },
+                              "pending": {
+                                "type": "boolean"
+                              },
                               "pr_merge_error": {
                                 "type": "string"
                               },
@@ -15966,6 +16056,9 @@
                         },
                         "commit_sha": {
                           "type": "string"
+                        },
+                        "pending": {
+                          "type": "boolean"
                         },
                         "pr_merge_error": {
                           "type": "string"

@@ -32,6 +32,8 @@ type (
 	Finding      = domconv.Finding
 	Event        = domconv.Event
 
+	NotificationTarget = domconv.NotificationTarget
+
 	RunInput           = domexec.RunInput
 	Trajectory         = domexec.Trajectory
 	SkillReadReceipt   = domexec.SkillReadReceipt

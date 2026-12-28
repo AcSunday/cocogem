@@ -2018,6 +2018,7 @@ export interface components {
       branch_name?: string;
       commit_error?: string;
       commit_sha?: string;
+      pending?: boolean;
       pr_merge_error?: string;
       pr_merged?: boolean;
       pr_number?: number;
@@ -2032,6 +2033,7 @@ export interface components {
         branch_name?: string;
         commit_error?: string;
         commit_sha?: string;
+        pending?: boolean;
         pr_merge_error?: string;
         pr_merged?: boolean;
         pr_number?: number;
@@ -2689,10 +2691,14 @@ export interface components {
       action_label?: string;
       created_at: string;
       detail: string;
+      event_type?: string;
       id: string;
       kind: string;
+      message_cursor?: string;
+      previous?: boolean;
       read: boolean;
       source: string;
+      target?: components["schemas"]["NotificationTarget"] | null;
       task_id?: string;
       thread_id?: string;
       title: string;
@@ -2711,6 +2717,19 @@ export interface components {
     NotificationList: {
       items: components["schemas"]["Notification"][];
       unread_count: number;
+    };
+    NotificationTarget: {
+      artifact?: {
+        id: string;
+        version: number;
+      } | null;
+      message_id?: string;
+      permission_id?: string;
+      pr_number?: number;
+      question_id?: string;
+      run_id?: string;
+      /** @enum {string} */
+      type: "conversation" | "task" | "question" | "permission";
     };
     OpenDirReply: {
       opened: boolean;
@@ -2811,6 +2830,7 @@ export interface components {
                     branch_name?: string;
                     commit_error?: string;
                     commit_sha?: string;
+                    pending?: boolean;
                     pr_merge_error?: string;
                     pr_merged?: boolean;
                     pr_number?: number;
@@ -4402,6 +4422,7 @@ export interface components {
                     branch_name?: string;
                     commit_error?: string;
                     commit_sha?: string;
+                    pending?: boolean;
                     pr_merge_error?: string;
                     pr_merged?: boolean;
                     pr_number?: number;
@@ -4911,6 +4932,7 @@ export interface components {
                     branch_name?: string;
                     commit_error?: string;
                     commit_sha?: string;
+                    pending?: boolean;
                     pr_merge_error?: string;
                     pr_merged?: boolean;
                     pr_number?: number;
@@ -5252,6 +5274,7 @@ export interface components {
               branch_name?: string;
               commit_error?: string;
               commit_sha?: string;
+              pending?: boolean;
               pr_merge_error?: string;
               pr_merged?: boolean;
               pr_number?: number;
