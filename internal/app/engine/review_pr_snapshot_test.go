@@ -308,9 +308,9 @@ func TestPRModeEndToEndReviewSnapshotIncrementalDiffAndRetryIdempotency(t *testi
 	}
 	finalTree := runGitWorkflowTest(t, result.ExecutionRoot, "rev-parse", taskRec.PR.HeadCommitSHA+"^{tree}")
 	proof := taskRec.PR.Verification
-	if proof == nil || proof.TreeOID != finalTree || proof.VerifiedHeadSHA != taskRec.PR.HeadCommitSHA ||
-		proof.IndependentTestsPassed != (runtime.GOOS == "darwin") {
-		t.Fatalf("verification lost or inferred a test run: %+v", proof)
+	if proof == nil || proof.TreeOID != finalTree || proof.VerifiedHeadSHA != "" ||
+		proof.TestsPassed != (runtime.GOOS == "darwin") || proof.IndependentTestsPassed {
+		t.Fatalf("test author counted as an independent verifier or test evidence lost: %+v", proof)
 	}
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		steps, err := tx.Steps(result.ID)

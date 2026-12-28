@@ -310,3 +310,35 @@ func TestPRRetryKeepsReviewScopeAndReworkLimit(t *testing.T) {
 		t.Fatalf("retry bypassed the rework limit: %v", err)
 	}
 }
+
+func TestPRReviewerWhoEditedNeedsAnotherMemberToVerify(t *testing.T) {
+	e, run, provider := prEvidenceFixture(t)
+	ctx := t.Context()
+	writer := startPRReview(t, e, run, "alice")
+	if err := os.WriteFile(filepath.Join(run.ExecutionRoot, "service_test.go"), []byte("package service\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.capture(domconv.Source{Kind: "diff", Title: "service_test.go", Path: "service_test.go", CapturedAt: domid.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	finishPRReview(t, writer, "changes_requested", "added regression test")
+	recheck := startPRReview(t, e, run, "alice")
+	capturePRTest(t, recheck, "go test ./...", 0)
+	finishPRReview(t, recheck, "approved", "writer's own check")
+	e.finalizePRDelivery(ctx, run)
+	if pr := readTaskPR(t, e, run); pr == nil || len(provider.createCalls) != 0 || pr.Verification.IndependentTestsPassed || pr.Draft.QAVerdict != "" {
+		t.Fatalf("writer counted as independent after a new attempt: %+v", pr)
+	}
+	finishPRReview(t, startPRReview(t, e, run, "bob"), "approved", "another opinion")
+	e.finalizePRDelivery(ctx, run)
+	if pr := readTaskPR(t, e, run); pr == nil || len(provider.createCalls) != 0 || pr.Verification.IndependentTestsPassed {
+		t.Fatalf("verdict alone converted the writer's test: %+v", pr)
+	}
+	independent := startPRReview(t, e, run, "bob")
+	capturePRTest(t, independent, "go test ./...", 0)
+	finishPRReview(t, independent, "approved", "independent retest")
+	e.finalizePRDelivery(ctx, run)
+	if pr := readTaskPR(t, e, run); pr == nil || len(provider.createCalls) != 1 || !pr.Verification.IndependentTestsPassed || pr.Draft.QAVerdict != "independent retest" {
+		t.Fatalf("independent retest failed to unblock the PR: %+v", pr)
+	}
+}

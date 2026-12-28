@@ -31,3 +31,14 @@ func (t *Tx) PRTestFacts(run execution.Run) ([]PRTestFact, error) {
 			AND json_extract(r.body,'$.execution_ref')=? AND json_extract(s.body,'$.kind')='test'
 		ORDER BY s.rowid`, run.TaskID, run.TaskRevision, run.ExecutionRef)
 }
+
+// PRWriters includes observed writes from earlier attempts, even if a member
+// subsequently joined a review under a different role.
+func (t *Tx) PRWriters(run execution.Run) ([]string, error) {
+	return list[string](t, `SELECT DISTINCT json_quote(step.agent_id)
+		FROM runs r JOIN sources s ON s.run_id=r.id
+		JOIN steps step ON step.run_id=r.id AND step.id=json_extract(s.body,'$.capture_step_id')
+		WHERE r.task_id=? AND COALESCE(json_extract(r.body,'$.task_revision'),0)=?
+			AND json_extract(r.body,'$.execution_ref')=? AND json_extract(s.body,'$.kind')='diff'`,
+		run.TaskID, run.TaskRevision, run.ExecutionRef)
+}
