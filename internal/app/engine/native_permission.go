@@ -40,6 +40,9 @@ func (x *stepRuntime) nativeAuthorizer() func(context.Context, contract.NativePe
 		if action == "" {
 			action = domperm.ActionForNativeTool(name)
 		}
+		if !reportNativeAction(name) || (action != "read" && action != "network") {
+			x.nonReportAction.Store(true)
+		}
 		// A read-only turn (Plan-Only or parallel blind pass) never writes or runs
 		// commands and never pops an approval card.
 		if (x.step.ReadOnly || x.run.Input.PlanOnly || discoveringProject(x.run)) && (action == "write" || action == "execute") {

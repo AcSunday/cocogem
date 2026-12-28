@@ -224,6 +224,7 @@ func (e *Engine) executeStepWith(ctx context.Context, run domexec.Run, step dome
 		checkpoint:      checkpoint,
 		internalFailure: rt.internalFailed.Load(),
 		replaySafe:      replaySafe,
+		reportReadOnly:  rt.reportReadOnly(request),
 		retryLimit:      retryLimit,
 		cause:           err,
 	})

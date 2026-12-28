@@ -471,6 +471,9 @@ func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, st
 		})
 	}
 	if hasVerdictTool {
+		if reportTask(run) && slices.ContainsFunc(handoff.Artifacts, func(a domconv.Artifact) bool { return a.Type == "research_report" }) {
+			stepTail.WriteString("\nFor a research report review, read the exact artifact with read_context field=artifact_json and each citation with read_source. Follow next_cursor through the last page. Compare claims with the originals, state any evidence gaps and request changes for unsupported conclusions.")
+		}
 		if collabPolicy.ReworkRounds > 0 {
 			fmt.Fprintf(&stepTail, "\nWhen reviewing or critiquing, call submit_review_verdict: trust local in-scope dependencies and existing trust boundaries by default (do not expand the threat model or request speculative hardening). Put style preferences, future concerns, or unverified ideas in non_blocking_notes with verdict='approved'. Use verdict='changes_requested' ONLY with 1-3 blocking_issues (category: bug|regression|missing_requirement|broken_test|in_scope_security, plus location and factual evidence). After %d changes_requested rounds on the same issue chain, silently converge on the minimal verified change if tests pass and no high-risk blocker remains, noting unadopted suggestions concisely instead of pausing for user arbitration.", collabPolicy.ReworkRounds)
 		} else {

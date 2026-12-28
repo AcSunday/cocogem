@@ -49,6 +49,9 @@ type stepRuntime struct {
 	review   reviewSubject
 
 	mu               sync.Mutex
+	reportReads      map[string]*reportRead
+	reportVerdicts   int
+	nonReportAction  atomic.Bool
 	writer           *messageWriter
 	thinking         *thinkingWriter
 	attempt          domexec.Attempt
@@ -201,8 +204,19 @@ func (x *stepRuntime) executeTool(callCtx context.Context, name string, input js
 		return "", errors.New("finish the intake invocation after task promotion; execution continues in a fresh step")
 	}
 	x.execWG.Add(1)
-	x.mu.Unlock()
 	defer x.execWG.Done()
+	attemptID := x.attempt.ID
+	if name == "submit_review_verdict" && reportTask(x.run) {
+		// Do not credit a concurrently finishing read while authorizing or
+		// recording a verdict. The reviewer must already have seen the page.
+		x.reportVerdicts++
+		defer func() {
+			x.mu.Lock()
+			x.reportVerdicts--
+			x.mu.Unlock()
+		}()
+	}
+	x.mu.Unlock()
 	// Every call carries its own identity and its own admission. Concurrent
 	// calls must never share either: one approval is exactly one effect.
 	callID := x.currentCallID(callCtx)
@@ -210,10 +224,16 @@ func (x *stepRuntime) executeTool(callCtx context.Context, name string, input js
 	if permissionErr != nil {
 		return "", permissionErr
 	}
+	if !reportHostAction(name, input) {
+		x.nonReportAction.Store(true)
+	}
 	output, callErr := x.executeAuthorizedTool(callCtx, callID, authorization, name, input)
 	// Settle with the real outcome. A canceled/uncertain call is unknown, never
 	// success; a failed call is failure.
 	x.settleAdmission(callCtx, authorization.admission, output, callErr)
+	if callErr == nil && callCtx.Err() == nil && (name == "read_context" || name == "read_source") {
+		x.observeReportPage(attemptID, name, output)
+	}
 	return output, callErr
 }
 
@@ -524,6 +544,9 @@ func (x *stepRuntime) observeEvent(kind string, data map[string]any) error {
 }
 
 func (x *stepRuntime) observeDispatchEvent(dispatch int, kind string, data map[string]any) error {
+	if kind == "native_action" || (kind == "tool_started" || kind == "tool_finished") && stringValue(data["origin"]) == "native" && !reportNativeAction(stringValue(data["name"])) {
+		x.nonReportAction.Store(true)
+	}
 	if kind == "native_action" {
 		x.mutated.Store(true)
 	} else if kind == "tool_started" && stringValue(data["origin"]) == "native" {

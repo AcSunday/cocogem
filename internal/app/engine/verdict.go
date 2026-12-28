@@ -293,6 +293,10 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 		version = prCandidateVersion{}
 	}
 
+	var reportReads map[string]string
+	if in.Verdict == "approved" && attempt.ID != "" {
+		reportReads = x.completedReportReads(attempt.ID)
+	}
 	reachedLimit := false
 	redBrakeActive := false
 	reworkLimit := 0
@@ -370,6 +374,11 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 		}
 		if attempt.ID != "" {
 			fact := x.review.observation(run, step, attempt.ID, callID, in)
+			if len(reportReads) > 0 {
+				if err := bindReportReview(tx, current, step, reportReads, &fact); err != nil {
+					e.report(err)
+				}
+			}
 			if err := tx.InsertOutcome(run.ID, fact); err != nil {
 				e.report(err)
 			}

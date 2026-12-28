@@ -5,6 +5,9 @@ import (
 	"time"
 )
 
+// ToolScopeOutcome is an internal receipt used to verify report eligibility.
+const ToolScopeOutcome = "tool_scope"
+
 type BlockingIssue struct {
 	Category string `json:"category"`
 	Location string `json:"location"`
