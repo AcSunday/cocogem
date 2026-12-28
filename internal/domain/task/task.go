@@ -334,18 +334,22 @@ type CriterionResult struct {
 // CompletionDelivery records automatic candidate apply, scoped Git commit, or
 // PR delivery outcomes triggered when a passing human acceptance completed the task.
 type CompletionDelivery struct {
-	Pending       bool   `json:"pending,omitempty"`
-	AppliedFiles  int    `json:"applied_files,omitempty"`
-	CommitSHA     string `json:"commit_sha,omitempty"`
-	CommitError   string `json:"commit_error,omitempty"`
-	Action        string `json:"action,omitempty"`
-	PRNumber      int    `json:"pr_number,omitempty"`
-	PRURL         string `json:"pr_url,omitempty"`
-	PRMerged      bool   `json:"pr_merged,omitempty"`
-	PRMergeError  string `json:"pr_merge_error,omitempty"`
-	BranchName    string `json:"branch_name,omitempty"`
-	WorktreeClean bool   `json:"worktree_clean,omitempty"`
-	BranchDeleted bool   `json:"branch_deleted,omitempty"`
+	Version       string           `json:"version,omitempty"`
+	Automatic     bool             `json:"automatic,omitempty"`
+	Targets       []DeliveryTarget `json:"targets,omitempty"`
+	Sequence      int              `json:"sequence,omitempty"`
+	Pending       bool             `json:"pending,omitempty"`
+	AppliedFiles  int              `json:"applied_files,omitempty"`
+	CommitSHA     string           `json:"commit_sha,omitempty"`
+	CommitError   string           `json:"commit_error,omitempty"`
+	Action        string           `json:"action,omitempty"`
+	PRNumber      int              `json:"pr_number,omitempty"`
+	PRURL         string           `json:"pr_url,omitempty"`
+	PRMerged      bool             `json:"pr_merged,omitempty"`
+	PRMergeError  string           `json:"pr_merge_error,omitempty"`
+	BranchName    string           `json:"branch_name,omitempty"`
+	WorktreeClean bool             `json:"worktree_clean,omitempty"`
+	BranchDeleted bool             `json:"branch_deleted,omitempty"`
 }
 
 // CompletionRecord is bound to exact inputs and an evaluation generation.
@@ -369,7 +373,7 @@ type CompletionRecord struct {
 // Accepted reports whether every required criterion passed under the current
 // revision/generation and no unresolved effect invalidates the judgment.
 func (c CompletionRecord) Accepted(task Task, revision TaskRevision) bool {
-	if c.TaskID != task.ID || c.TaskRevision != task.CurrentRevision ||
+	if len(c.Unresolved) != 0 || c.TaskID != task.ID || c.TaskRevision != task.CurrentRevision ||
 		c.EvaluationGeneration != task.EvaluationGeneration || c.Validity != "current" ||
 		c.InputSnapshotDigest != revision.Digest {
 		return false

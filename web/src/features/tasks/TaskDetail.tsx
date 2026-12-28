@@ -401,11 +401,13 @@ export function TaskDetail({
       acceptance.revision !== task.current_revision ||
       acceptance.evaluationGeneration !== task.evaluation_generation ||
       acceptance.digest !== revision.digest ||
+      acceptance.deliveryVersion !== view.delivery_version ||
       JSON.stringify(acceptance.criteria) !== JSON.stringify(frozenCriteria) ||
       acceptance.candidates.map((item) => item.ref).join("\n") !==
         candidateOptions.map((item) => item.ref).join("\n"));
   const freezeAcceptance = (): AcceptanceSession => ({
     id: nextAcceptanceID(),
+    deliveryVersion: view.delivery_version,
     taskID: task.id,
     goal: revision.goal,
     revision: task.current_revision,
@@ -1308,6 +1310,7 @@ export function TaskDetail({
                 required.has(item.criterion_id) && item.result !== "passed",
             );
             const record = await recordTaskCompletion(acceptance.taskID, {
+              delivery_version: acceptance.deliveryVersion,
               evaluation_generation: acceptance.evaluationGeneration,
               input_snapshot_digest: acceptance.digest,
               candidate_refs: submission.candidate_refs,
@@ -1338,8 +1341,8 @@ export function TaskDetail({
             } else if (delivery?.pr_merge_error) {
               setNotice(
                 t(
-                  `验收已记录，任务已完成；但 PR 合并失败，已保留本地分支与工作区：${delivery.pr_merge_error}`,
-                  `Review recorded and task accepted; PR merge failed (local branch & worktree preserved): ${delivery.pr_merge_error}`,
+                  `验收已记录，PR 合并待处理。${delivery.pr_merge_error}`,
+                  `Review recorded. Merge requires attention. ${delivery.pr_merge_error}`,
                 ),
               );
             } else if (delivery?.pr_merged) {

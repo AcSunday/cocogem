@@ -22,6 +22,16 @@ func TestAcceptanceTraceIsBoundToDeliveredVersionAndGeneration(t *testing.T) {
 				Results:       []task.CriterionResult{{CriterionID: "outcome", Result: "passed", Evidence: []string{"artifact:report@v2"}}},
 				JudgeMemberID: "user", EvidenceProducer: "human_confirmed",
 			})
+			if tc.revision > 1 || tc.generation > 1 {
+				if !IsCode(err, "invalid_request") && !IsCode(err, "evidence_stale") {
+					t.Fatalf("accepted a different revision or evaluation: %+v %v", record, err)
+				}
+				current, err := service.Task(t.Context(), created.Task.ID)
+				if err != nil || current.Task.Status == "completed" || len(current.Completions) != 0 {
+					t.Fatalf("stale acceptance changed task: %v, %v", current.Task.Status, err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("observation changed acceptance: %v", err)
 			}

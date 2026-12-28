@@ -108,13 +108,14 @@ type CreateTaskInput struct {
 
 // TaskView joins the current objective with its exact acceptance projection.
 type TaskView struct {
-	Progress      *domtask.TaskProgress      `json:"progress,omitempty"`
-	Task          domtask.Task               `json:"task"`
-	Revision      domtask.TaskRevision       `json:"revision"`
-	Revisions     []domtask.TaskRevision     `json:"revisions,omitempty"`
-	Budget        domtask.BudgetAccount      `json:"budget"`
-	Completions   []domtask.CompletionRecord `json:"completions"`
-	LastRunStatus string                     `json:"last_run_status,omitempty"`
+	DeliveryVersion string                     `json:"delivery_version,omitempty"`
+	Progress        *domtask.TaskProgress      `json:"progress,omitempty"`
+	Task            domtask.Task               `json:"task"`
+	Revision        domtask.TaskRevision       `json:"revision"`
+	Revisions       []domtask.TaskRevision     `json:"revisions,omitempty"`
+	Budget          domtask.BudgetAccount      `json:"budget"`
+	Completions     []domtask.CompletionRecord `json:"completions"`
+	LastRunStatus   string                     `json:"last_run_status,omitempty"`
 	// LastRunFailureKind and LastRunError expose the latest run's failure
 	// classification so the task board can explain a blocked task without a
 	// second request.
@@ -516,6 +517,12 @@ func (s *Service) Task(ctx context.Context, id string) (TaskView, error) {
 			return err
 		}
 		view = views[0]
+		view.DeliveryVersion = DeliveryVersion(tasks)
+		for _, child := range views[1:] {
+			if child.PRMode && child.Task.PR != nil && child.Task.Status != "completed" && child.Task.Status != "canceled" {
+				view.PRMode = true
+			}
+		}
 		view.Revisions, err = tx.TaskRevisions(id)
 		return err
 	})
@@ -706,6 +713,7 @@ func (s *Service) reviseTaskInTx(tx *store.Tx, task domtask.Task, in ReviseTaskI
 
 // RecordCompletionInput is a candidate judgment; host fields are assigned by the service.
 type RecordCompletionInput struct {
+	DeliveryVersion      string                    `json:"delivery_version,omitempty"`
 	EvaluationGeneration int                       `json:"evaluation_generation"`
 	InputSnapshotDigest  string                    `json:"input_snapshot_digest"`
 	SubjectDigest        string                    `json:"subject_digest"`
@@ -737,13 +745,13 @@ func (s *Service) ValidateCompletion(ctx context.Context, taskID string, in Reco
 // RecordCompletion records a user, runner, provider or model candidate judgment.
 // Host-observed evidence cannot be asserted through this externally reachable path.
 func (s *Service) RecordCompletion(ctx context.Context, taskID string, in RecordCompletionInput) (domtask.CompletionRecord, error) {
-	return s.recordCompletion(ctx, taskID, in, false, nil)
+	return s.recordCompletion(ctx, taskID, in, false, nil, nil)
 }
 
 // RecordCompletionWithDelivery records a completion judgment together with
 // host-observed auto-apply / auto-commit delivery metadata.
 func (s *Service) RecordCompletionWithDelivery(ctx context.Context, taskID string, in RecordCompletionInput, delivery *domtask.CompletionDelivery) (domtask.CompletionRecord, error) {
-	return s.recordCompletion(ctx, taskID, in, false, delivery)
+	return s.recordCompletion(ctx, taskID, in, false, delivery, nil)
 }
 
 // RecordHostCompletion is reserved for a host observation made by the execution
@@ -752,7 +760,7 @@ func (s *Service) RecordHostCompletion(ctx context.Context, taskID string, in Re
 	if in.EvidenceProducer != "host_observed" {
 		return domtask.CompletionRecord{}, errorf("invalid_request", "host completion requires a host observation")
 	}
-	return s.recordCompletion(ctx, taskID, in, true, nil)
+	return s.recordCompletion(ctx, taskID, in, true, nil, nil)
 }
 
 func (s *Service) validateCompletionInTx(tx *store.Tx, taskID string, in RecordCompletionInput, allowHost bool, delivery *domtask.CompletionDelivery) (TaskView, domtask.CompletionRecord, error) {
@@ -801,6 +809,15 @@ func (s *Service) validateCompletionInTx(tx *store.Tx, taskID string, in RecordC
 			return TaskView{}, domtask.CompletionRecord{}, errorf("invalid_request", "a passed criterion requires exact evidence references")
 		}
 	}
+	if in.DeliveryVersion != "" {
+		rows, err := tx.TaskTree(taskID)
+		if err != nil {
+			return TaskView{}, domtask.CompletionRecord{}, err
+		}
+		if DeliveryVersion(rows) != in.DeliveryVersion {
+			return TaskView{}, domtask.CompletionRecord{}, errorf("evidence_stale", "交付内容有更新，请查看最新版本")
+		}
+	}
 	if !allowHost {
 		digest, err := externalSubjectDigest(tx, view, in)
 		if err != nil {
@@ -824,7 +841,7 @@ func (s *Service) validateCompletionInTx(tx *store.Tx, taskID string, in RecordC
 
 // recordCompletion validates exact versions and pending effects before projecting
 // task completion. Run success alone never calls this method.
-func (s *Service) recordCompletion(ctx context.Context, taskID string, in RecordCompletionInput, allowHost bool, delivery *domtask.CompletionDelivery) (domtask.CompletionRecord, error) {
+func (s *Service) recordCompletion(ctx context.Context, taskID string, in RecordCompletionInput, allowHost bool, delivery *domtask.CompletionDelivery, guard CompletionGuard) (domtask.CompletionRecord, error) {
 	var record domtask.CompletionRecord
 	var failSignal *struct {
 		wsID, threadID, taskID, summary, note string
@@ -833,6 +850,14 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 		view, validated, err := s.validateCompletionInTx(tx, taskID, in, allowHost, delivery)
 		if err != nil {
 			return err
+		}
+		if guard != nil {
+			if !validated.Accepted(view.Task, view.Revision) || view.Task.Status == "completed" || view.Task.Status == "canceled" || view.Task.CurrentRunID != "" {
+				return domid.ErrConflict
+			}
+			if err := guard(tx, view); err != nil {
+				return err
+			}
 		}
 		record = validated
 		if err := tx.InsertCompletion(record); err != nil {

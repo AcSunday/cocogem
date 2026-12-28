@@ -271,7 +271,12 @@ func (e *Engine) Start(ctx context.Context) error {
 	if err := e.recoverActive(ctx); err != nil {
 		return err
 	}
-	go e.worker(ctx)
+	go func() {
+		if err := e.RecoverDeliveries(ctx); err != nil && ctx.Err() == nil {
+			e.report(err)
+		}
+		e.worker(ctx)
+	}()
 	return nil
 }
 

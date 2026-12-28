@@ -61,6 +61,7 @@ type (
 	TaskPRDraft         = domtask.TaskPRDraft
 	TaskPRState         = domtask.TaskPRState
 	CriterionResult     = domtask.CriterionResult
+	DeliveryTarget      = domtask.DeliveryTarget
 	CompletionDelivery  = domtask.CompletionDelivery
 	CompletionRecord    = domtask.CompletionRecord
 	InboxItem           = domtask.InboxItem

@@ -78,7 +78,7 @@ func main() {
 		dto.StudioAgentActivity{}, dto.StudioRelay{}, dto.StudioPermission{}, dto.StudioArtifact{},
 		dto.Routing{}, dto.MessageContentPage{}, dto.EventPage{}, dto.BudgetPolicy{},
 		dto.RuntimePolicy{}, dto.BudgetSources{}, dto.BudgetAccount{}, dto.AcceptanceCriterion{},
-		dto.TaskRevision{}, dto.Task{}, dto.CriterionResult{}, dto.CompletionDelivery{},
+		dto.TaskRevision{}, dto.Task{}, dto.CriterionResult{}, dto.CompletionDelivery{}, dto.DeliveryTarget{},
 		dto.CompletionRecord{}, dto.ToolPermissionRequest{}, dto.ConversationGrant{},
 		dto.ToolInvocationAdmission{}, dto.TaskDeliveries{}, dto.UpdateTaskPRDraftInput{},
 		dto.PermissionRequestList{}, dto.ConversationGrantList{}, dto.PermissionDecisionInput{},

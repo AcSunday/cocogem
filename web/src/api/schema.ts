@@ -2014,6 +2014,7 @@ export interface components {
     CompletionDelivery: {
       action?: string;
       applied_files?: number;
+      automatic?: boolean;
       branch_deleted?: boolean;
       branch_name?: string;
       commit_error?: string;
@@ -2023,12 +2024,39 @@ export interface components {
       pr_merged?: boolean;
       pr_number?: number;
       pr_url?: string;
+      sequence?: number;
+      targets?:
+        | {
+            action: string;
+            applied_files?: number;
+            base_sha?: string;
+            branch_deleted?: boolean;
+            branch_name?: string;
+            commit?: boolean;
+            commit_sha?: string;
+            error?: string;
+            evaluation_generation: number;
+            execution_id?: string;
+            head_sha?: string;
+            merge_strategy?: string;
+            pr_merged?: boolean;
+            pr_number?: number;
+            pr_url?: string;
+            status: string;
+            task_id: string;
+            task_revision: number;
+            version?: string;
+            worktree_clean?: boolean;
+          }[]
+        | null;
+      version?: string;
       worktree_clean?: boolean;
     };
     CompletionRecord: {
       auto_delivery?: {
         action?: string;
         applied_files?: number;
+        automatic?: boolean;
         branch_deleted?: boolean;
         branch_name?: string;
         commit_error?: string;
@@ -2038,6 +2066,32 @@ export interface components {
         pr_merged?: boolean;
         pr_number?: number;
         pr_url?: string;
+        sequence?: number;
+        targets?:
+          | {
+              action: string;
+              applied_files?: number;
+              base_sha?: string;
+              branch_deleted?: boolean;
+              branch_name?: string;
+              commit?: boolean;
+              commit_sha?: string;
+              error?: string;
+              evaluation_generation: number;
+              execution_id?: string;
+              head_sha?: string;
+              merge_strategy?: string;
+              pr_merged?: boolean;
+              pr_number?: number;
+              pr_url?: string;
+              status: string;
+              task_id: string;
+              task_revision: number;
+              version?: string;
+              worktree_clean?: boolean;
+            }[]
+          | null;
+        version?: string;
         worktree_clean?: boolean;
       } | null;
       candidate_refs: string[] | null;
@@ -2155,6 +2209,28 @@ export interface components {
         version: number;
       }[];
       message_ids: string[];
+    };
+    DeliveryTarget: {
+      action: string;
+      applied_files?: number;
+      base_sha?: string;
+      branch_deleted?: boolean;
+      branch_name?: string;
+      commit?: boolean;
+      commit_sha?: string;
+      error?: string;
+      evaluation_generation: number;
+      execution_id?: string;
+      head_sha?: string;
+      merge_strategy?: string;
+      pr_merged?: boolean;
+      pr_number?: number;
+      pr_url?: string;
+      status: string;
+      task_id: string;
+      task_revision: number;
+      version?: string;
+      worktree_clean?: boolean;
     };
     DirectoryListing: {
       items: {
@@ -2915,6 +2991,7 @@ export interface components {
     RecordCompletionInput: {
       accept_action?: string;
       candidate_refs: string[] | null;
+      delivery_version?: string;
       evaluation_generation: number;
       evidence_producer: string;
       input_snapshot_digest: string;
@@ -4624,6 +4701,7 @@ export interface components {
             auto_delivery?: {
               action?: string;
               applied_files?: number;
+              automatic?: boolean;
               branch_deleted?: boolean;
               branch_name?: string;
               commit_error?: string;
@@ -4633,6 +4711,32 @@ export interface components {
               pr_merged?: boolean;
               pr_number?: number;
               pr_url?: string;
+              sequence?: number;
+              targets?:
+                | {
+                    action: string;
+                    applied_files?: number;
+                    base_sha?: string;
+                    branch_deleted?: boolean;
+                    branch_name?: string;
+                    commit?: boolean;
+                    commit_sha?: string;
+                    error?: string;
+                    evaluation_generation: number;
+                    execution_id?: string;
+                    head_sha?: string;
+                    merge_strategy?: string;
+                    pr_merged?: boolean;
+                    pr_number?: number;
+                    pr_url?: string;
+                    status: string;
+                    task_id: string;
+                    task_revision: number;
+                    version?: string;
+                    worktree_clean?: boolean;
+                  }[]
+                | null;
+              version?: string;
               worktree_clean?: boolean;
             } | null;
             candidate_refs: string[] | null;
@@ -4657,6 +4761,7 @@ export interface components {
             validity: string;
           }[]
         | null;
+      delivery_version?: string;
       effective_pr_policy?: {
         auto_push_on_qa_pass: boolean;
         merge_strategy: string;

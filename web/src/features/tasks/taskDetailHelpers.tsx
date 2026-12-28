@@ -43,6 +43,7 @@ export type Snapshot = {
  * judgements must never be submitted against the new basis.
  */
 export type AcceptanceSession = {
+  deliveryVersion?: string;
   id: string;
   taskID: string;
   goal: string;

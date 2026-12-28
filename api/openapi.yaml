@@ -1975,6 +1975,9 @@
           "applied_files": {
             "type": "integer"
           },
+          "automatic": {
+            "type": "boolean"
+          },
           "branch_deleted": {
             "type": "boolean"
           },
@@ -2002,6 +2005,91 @@
           "pr_url": {
             "type": "string"
           },
+          "sequence": {
+            "type": "integer"
+          },
+          "targets": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "applied_files": {
+                  "type": "integer"
+                },
+                "base_sha": {
+                  "type": "string"
+                },
+                "branch_deleted": {
+                  "type": "boolean"
+                },
+                "branch_name": {
+                  "type": "string"
+                },
+                "commit": {
+                  "type": "boolean"
+                },
+                "commit_sha": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                },
+                "evaluation_generation": {
+                  "type": "integer"
+                },
+                "execution_id": {
+                  "type": "string"
+                },
+                "head_sha": {
+                  "type": "string"
+                },
+                "merge_strategy": {
+                  "type": "string"
+                },
+                "pr_merged": {
+                  "type": "boolean"
+                },
+                "pr_number": {
+                  "type": "integer"
+                },
+                "pr_url": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "task_id": {
+                  "type": "string"
+                },
+                "task_revision": {
+                  "type": "integer"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "worktree_clean": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "task_id",
+                "task_revision",
+                "evaluation_generation",
+                "action",
+                "status"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
           "worktree_clean": {
             "type": "boolean"
           }
@@ -2022,6 +2110,9 @@
                   },
                   "applied_files": {
                     "type": "integer"
+                  },
+                  "automatic": {
+                    "type": "boolean"
                   },
                   "branch_deleted": {
                     "type": "boolean"
@@ -2048,6 +2139,91 @@
                     "type": "integer"
                   },
                   "pr_url": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "integer"
+                  },
+                  "targets": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "action": {
+                          "type": "string"
+                        },
+                        "applied_files": {
+                          "type": "integer"
+                        },
+                        "base_sha": {
+                          "type": "string"
+                        },
+                        "branch_deleted": {
+                          "type": "boolean"
+                        },
+                        "branch_name": {
+                          "type": "string"
+                        },
+                        "commit": {
+                          "type": "boolean"
+                        },
+                        "commit_sha": {
+                          "type": "string"
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "evaluation_generation": {
+                          "type": "integer"
+                        },
+                        "execution_id": {
+                          "type": "string"
+                        },
+                        "head_sha": {
+                          "type": "string"
+                        },
+                        "merge_strategy": {
+                          "type": "string"
+                        },
+                        "pr_merged": {
+                          "type": "boolean"
+                        },
+                        "pr_number": {
+                          "type": "integer"
+                        },
+                        "pr_url": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "task_id": {
+                          "type": "string"
+                        },
+                        "task_revision": {
+                          "type": "integer"
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "worktree_clean": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "task_id",
+                        "task_revision",
+                        "evaluation_generation",
+                        "action",
+                        "status"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "version": {
                     "type": "string"
                   },
                   "worktree_clean": {
@@ -2575,6 +2751,79 @@
         "required": [
           "message_ids",
           "artifact_refs"
+        ],
+        "type": "object"
+      },
+      "DeliveryTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "applied_files": {
+            "type": "integer"
+          },
+          "base_sha": {
+            "type": "string"
+          },
+          "branch_deleted": {
+            "type": "boolean"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "boolean"
+          },
+          "commit_sha": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "evaluation_generation": {
+            "type": "integer"
+          },
+          "execution_id": {
+            "type": "string"
+          },
+          "head_sha": {
+            "type": "string"
+          },
+          "merge_strategy": {
+            "type": "string"
+          },
+          "pr_merged": {
+            "type": "boolean"
+          },
+          "pr_number": {
+            "type": "integer"
+          },
+          "pr_url": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "task_revision": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          },
+          "worktree_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "task_revision",
+          "evaluation_generation",
+          "action",
+          "status"
         ],
         "type": "object"
       },
@@ -5727,6 +5976,9 @@
               "array",
               "null"
             ]
+          },
+          "delivery_version": {
+            "type": "string"
           },
           "evaluation_generation": {
             "type": "integer"
@@ -13033,6 +13285,9 @@
                         "applied_files": {
                           "type": "integer"
                         },
+                        "automatic": {
+                          "type": "boolean"
+                        },
                         "branch_deleted": {
                           "type": "boolean"
                         },
@@ -13058,6 +13313,91 @@
                           "type": "integer"
                         },
                         "pr_url": {
+                          "type": "string"
+                        },
+                        "sequence": {
+                          "type": "integer"
+                        },
+                        "targets": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "action": {
+                                "type": "string"
+                              },
+                              "applied_files": {
+                                "type": "integer"
+                              },
+                              "base_sha": {
+                                "type": "string"
+                              },
+                              "branch_deleted": {
+                                "type": "boolean"
+                              },
+                              "branch_name": {
+                                "type": "string"
+                              },
+                              "commit": {
+                                "type": "boolean"
+                              },
+                              "commit_sha": {
+                                "type": "string"
+                              },
+                              "error": {
+                                "type": "string"
+                              },
+                              "evaluation_generation": {
+                                "type": "integer"
+                              },
+                              "execution_id": {
+                                "type": "string"
+                              },
+                              "head_sha": {
+                                "type": "string"
+                              },
+                              "merge_strategy": {
+                                "type": "string"
+                              },
+                              "pr_merged": {
+                                "type": "boolean"
+                              },
+                              "pr_number": {
+                                "type": "integer"
+                              },
+                              "pr_url": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string"
+                              },
+                              "task_id": {
+                                "type": "string"
+                              },
+                              "task_revision": {
+                                "type": "integer"
+                              },
+                              "version": {
+                                "type": "string"
+                              },
+                              "worktree_clean": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "task_id",
+                              "task_revision",
+                              "evaluation_generation",
+                              "action",
+                              "status"
+                            ],
+                            "type": "object"
+                          },
+                          "type": [
+                            "array",
+                            "null"
+                          ]
+                        },
+                        "version": {
                           "type": "string"
                         },
                         "worktree_clean": {
@@ -13184,6 +13524,9 @@
               "array",
               "null"
             ]
+          },
+          "delivery_version": {
+            "type": "string"
           },
           "effective_pr_policy": {
             "anyOf": [

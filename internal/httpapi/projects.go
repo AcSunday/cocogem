@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/AcSunday/cocogem/internal/app/engine"
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
@@ -16,7 +15,6 @@ import (
 	// TaskList and the other list contracts remain stable as project views grow.
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
-	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 )
 
 type TaskList struct {
@@ -110,100 +108,23 @@ func (s *Server) deleteProjectTasks(rw http.ResponseWriter, r *http.Request) {
 	respond(rw, r, value, err)
 }
 
-func acceptanceCommitMessage(view tasksvc.TaskView) string {
-	subject := strings.TrimSpace(view.Task.Title)
-	if subject == "" {
-		subject = strings.TrimSpace(view.Revision.Goal)
-	}
-	if nl := strings.IndexAny(subject, "\r\n"); nl >= 0 {
-		subject = strings.TrimSpace(subject[:nl])
-	}
-	if runes := []rune(subject); len(runes) > 72 {
-		subject = strings.TrimSpace(string(runes[:72]))
-	}
-	if subject == "" {
-		shortID := view.Task.ID
-		if len(shortID) > 8 {
-			shortID = shortID[:8]
-		}
-		subject = "Apply accepted task " + shortID
-	}
-	return subject + "\n\nCocogem-Task: " + view.Task.ID
-}
-
 func (s *Server) completeProjectTask(rw http.ResponseWriter, r *http.Request) {
 	var in tasksvc.RecordCompletionInput
 	if !decode(rw, r, &in) {
 		return
 	}
 	taskID := r.PathValue("id")
-	willAccept, view, err := s.tasks.ValidateCompletion(r.Context(), taskID, in)
-	if err != nil {
-		respond(rw, r, nil, err)
+	var value domtask.CompletionRecord
+	var err error
+	if s.engine != nil {
+		value, err = s.engine.CompleteTask(r.Context(), taskID, in)
+	} else {
+		value, err = s.tasks.RecordCompletion(r.Context(), taskID, in)
+	}
+	if errors.Is(err, worktree.ErrApplyConflict) {
+		writeError(rw, r, http.StatusConflict, "candidate_conflict", "文件已变化，已保留本地工作。请核对后再验收。")
 		return
 	}
-	var delivery *domtask.CompletionDelivery
-	if willAccept && in.EvidenceProducer == "human_confirmed" && s.engine != nil {
-		settings, settingsErr := s.tasks.Settings(r.Context())
-		if settingsErr != nil {
-			respond(rw, r, nil, settingsErr)
-			return
-		}
-		var ws domws.Workspace
-		if wsErr := s.store.Read(r.Context(), func(tx *store.Tx) error {
-			var err error
-			ws, err = tx.Workspace(view.Task.WorkspaceID)
-			return err
-		}); wsErr != nil {
-			respond(rw, r, nil, wsErr)
-			return
-		}
-		if ws.PRModeConfigured() {
-			effectivePolicy, polErr := domws.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.PRDeliveryOverride)
-			if polErr != nil {
-				effectivePolicy = domws.DefaultPRDeliveryPolicy()
-			}
-			action := effectivePolicy.OnAcceptAction
-			if in.AcceptAction != "" {
-				action = in.AcceptAction
-			}
-			prDelivery, prErr := s.engine.FinalizeAcceptedPR(r.Context(), taskID, action, effectivePolicy.MergeStrategy)
-			if prErr != nil {
-				slog.Warn("PR post-acceptance action returned error (acceptance preserved)", "task_id", taskID, "action", action, "error", prErr)
-				if prDelivery == nil {
-					prDelivery = &domtask.CompletionDelivery{Action: action, PRMergeError: prErr.Error()}
-				}
-			}
-			delivery = prDelivery
-		} else if view.Task.ThreadID != "" && settings.EffectiveAutoApplyOnAccept() {
-			batch, applyErr := s.engine.ApplyThreadCandidates(r.Context(), view.Task.ThreadID)
-			if applyErr != nil {
-				if errors.Is(applyErr, worktree.ErrApplyConflict) {
-					writeError(rw, r, 409, "candidate_conflict", "验收前自动应用变更失败：项目目录中的相关文件已被外部修改，请先处理冲突或导出分支后再验收："+applyErr.Error())
-					return
-				}
-				if errors.Is(applyErr, domid.ErrConflict) {
-					writeError(rw, r, 409, "candidate_locked", "验收前自动应用变更失败：当前仍有运行中的执行占用工作区，请等待结束后再验收："+applyErr.Error())
-					return
-				}
-				respond(rw, r, nil, applyErr)
-				return
-			}
-			if batch.TotalFiles > 0 {
-				delivery = &domtask.CompletionDelivery{AppliedFiles: batch.TotalFiles}
-				if settings.EffectiveAutoCommitOnAccept() {
-					sha, commitErr := s.engine.CommitAppliedBatch(r.Context(), batch, acceptanceCommitMessage(view))
-					if commitErr != nil {
-						slog.Warn("auto-commit after task acceptance failed", "task_id", taskID, "error", commitErr)
-						delivery.CommitError = commitErr.Error()
-					} else if sha != "" {
-						delivery.CommitSHA = sha
-					}
-				}
-			}
-		}
-	}
-	value, err := s.tasks.RecordCompletionWithDelivery(r.Context(), taskID, in, delivery)
 	respond(rw, r, value, err)
 }
 

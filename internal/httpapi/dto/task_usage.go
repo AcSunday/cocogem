@@ -22,6 +22,7 @@ type (
 
 // TaskView joins the current objective with its exact acceptance projection.
 type TaskView struct {
+	DeliveryVersion       string             `json:"delivery_version,omitempty"`
 	Progress              *TaskProgress      `json:"progress,omitempty"`
 	Task                  Task               `json:"task"`
 	Revision              TaskRevision       `json:"revision"`
@@ -126,6 +127,7 @@ type CreateTaskInput struct {
 
 // RecordCompletionInput submits a completion judgment for one task revision.
 type RecordCompletionInput struct {
+	DeliveryVersion      string            `json:"delivery_version,omitempty"`
 	EvaluationGeneration int               `json:"evaluation_generation"`
 	InputSnapshotDigest  string            `json:"input_snapshot_digest"`
 	SubjectDigest        string            `json:"subject_digest"`
