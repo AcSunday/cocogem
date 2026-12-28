@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,7 +27,10 @@ import (
 )
 
 type httpPRStubProvider struct {
+	beforeMerge func(codehost.MergeRequest)
 	mu          sync.Mutex
+	remoteHead  string
+	mergedHead  string
 	createErr   error
 	mergeErr    error
 	createCount int
@@ -80,14 +82,39 @@ func (p *httpPRStubProvider) Comment(context.Context, codehost.CommentRequest) e
 	p.commentCnt++
 	return nil
 }
+func (p *httpPRStubProvider) Inspect(_ context.Context, req codehost.MergeRequest) (codehost.MergeInspection, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	head := req.ExpectedHeadSHA
+	if p.remoteHead != "" {
+		head = p.remoteHead
+	}
+	base := req.ExpectedBaseSHA
+	if base == "" {
+		base = strings.Repeat("b", 40)
+	}
+	state := domtask.PRStatusOpen
+	if p.mergedHead == head {
+		state = domtask.PRStatusMerged
+	}
+	return codehost.MergeInspection{
+		ChangeRequest: codehost.ChangeRequest{Number: req.Number, URL: req.URL, State: state},
+		HeadSHA:       head, BaseSHA: base, HeadBranch: req.HeadBranch, BaseBranch: req.BaseBranch,
+	}, nil
+}
+
 func (p *httpPRStubProvider) Merge(_ context.Context, req codehost.MergeRequest) (codehost.ChangeRequest, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.beforeMerge != nil {
+		p.beforeMerge(req)
+	}
 	p.mergeCount++
 	p.lastMerge = req
 	if p.mergeErr != nil {
 		return codehost.ChangeRequest{}, p.mergeErr
 	}
+	p.mergedHead = req.ExpectedHeadSHA
 	return codehost.ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
 }
 
@@ -184,12 +211,18 @@ func setupPRHTTPFixture(t *testing.T) *prHTTPFixture {
 
 	var ws domws.Workspace
 	client.call("POST", "/api/v1/workspaces", WorkspaceInput{
-		Name:       "pr-repo",
-		Root:       repoDir,
-		RepoURL:    "https://github.com/org/repo.git",
-		BaseBranch: "main",
-		PRProvider: domws.PRProviderGitHub,
+		Name: "pr-repo",
+		Root: repoDir,
 	}, nil, 200, &ws)
+	if ws.RepoURL != "" || ws.BaseBranch != "" || ws.PRProvider != "" {
+		t.Fatal("workspace creation bound a repository")
+	}
+	// Simulate pre-upgrade data. Only tasks with a recorded PR may use
+	// this legacy configuration. New workspace input cannot set it.
+	ws.RepoURL, ws.BaseBranch, ws.PRProvider = bareDir, "main", domws.PRProviderGitHub
+	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveWorkspace(ws) }); err != nil {
+		t.Fatal(err)
+	}
 
 	return &prHTTPFixture{
 		server:   server,
@@ -239,11 +272,6 @@ func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (tasksv
 		Delivery:  &domconv.Delivery{ArtifactRefs: []domconv.ArtifactRef{{ID: artID, Version: 1}}},
 		CreatedAt: domid.Now(),
 	}
-	if err := f.db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.InsertRun(run, "idem-"+suffix, "hash-"+suffix)
-	}); err != nil {
-		t.Fatal(err)
-	}
 	cand, err := f.engine.Executions.Prepare(t.Context(), run)
 	if err != nil {
 		t.Fatal(err)
@@ -253,6 +281,13 @@ func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (tasksv
 	}
 	commitRes, err := f.engine.Executions.CommitPRCandidate(t.Context(), cand.ID, created.Task.ID, "feat: add "+suffix, false)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.engine.Executions.Finish(t.Context(), cand.ID); err != nil {
+		t.Fatal(err)
+	}
+	run.ExecutionRef, run.ExecutionRoot = cand.ID, cand.Path
+	if err := f.db.Write(t.Context(), func(tx *store.Tx) error { return tx.InsertRun(run, "idem-"+suffix, "hash-"+suffix) }); err != nil {
 		t.Fatal(err)
 	}
 	draft := appengine.AssemblePRDraft(created.Task, created.Revision, &domexec.StructuredDelivery{
@@ -292,23 +327,9 @@ func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (tasksv
 	return refreshed, artifact, cand
 }
 
-func TestSettingsFieldMergeGitInfoAndWorkspacePROverride(t *testing.T) {
+func TestSettingsAndLegacyPRSurviveEditingWithoutBindingProjects(t *testing.T) {
 	fx := setupPRHTTPFixture(t)
-
-	// 1. GET /api/v1/directories/git-info detects Git origin & base branch.
-	var gitInfo worktree.GitRepoInfo
-	fx.client.call("GET", "/api/v1/directories/git-info?path="+url.QueryEscape(fx.repoDir), nil, nil, 200, &gitInfo)
-	if !gitInfo.IsGit || !gitInfo.HasCommits || gitInfo.RepoURL != fx.bareDir || gitInfo.BaseBranch != "main" {
-		t.Fatalf("unexpected git-info: %+v", gitInfo)
-	}
-	// Non-git directory returns is_git=false cleanly.
-	nonGit := t.TempDir()
-	var nonGitInfo worktree.GitRepoInfo
-	fx.client.call("GET", "/api/v1/directories/git-info?path="+url.QueryEscape(nonGit), nil, nil, 200, &nonGitInfo)
-	if nonGitInfo.IsGit {
-		t.Fatalf("expected non-git directory to report is_git=false, got: %+v", nonGitInfo)
-	}
-
+	fx.client.call("POST", "/api/v1/workspaces", map[string]string{"name": "should reject", "repo_url": "https://github.com/example/another.git"}, nil, 400, nil)
 	// 2. Settings field-merge PATCH updates pr_delivery_policy without clobbering local-mode fields.
 	var initial domws.Settings
 	fx.client.call("GET", "/api/v1/settings", nil, nil, 200, &initial)
@@ -332,23 +353,17 @@ func TestSettingsFieldMergeGitInfoAndWorkspacePROverride(t *testing.T) {
 		t.Fatalf("PR policy did not persist: %+v", updated.EffectivePRDeliveryPolicy())
 	}
 
-	// 3. Project-level override merges over global defaults, and GET /api/v1/tasks returns batched pr_mode & effective_pr_policy.
+	// Existing in-flight PRs retain their original policy, while new tasks
+	// do not inherit the old workspace's destination.
 	squash := domws.PRMergeStrategySquash
 	markOnly := domws.PROnAcceptMarkCompleteOnly
+	fx.ws.PRDeliveryOverride = &domws.PRDeliveryPolicyOverride{OnAcceptAction: &markOnly, MergeStrategy: &squash}
+	if err := fx.db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveWorkspace(fx.ws) }); err != nil {
+		t.Fatal(err)
+	}
 	var patchedWS domws.Workspace
-	fx.client.call("PATCH", "/api/v1/workspaces/"+fx.ws.ID, WorkspaceInput{
-		Name:       fx.ws.Name,
-		Root:       fx.ws.Root,
-		RepoURL:    fx.ws.RepoURL,
-		BaseBranch: "main",
-		PRProvider: domws.PRProviderGitHub,
-		PRDeliveryOverride: &domws.PRDeliveryPolicyOverride{
-			OnAcceptAction: &markOnly,
-			MergeStrategy:  &squash,
-		},
-	}, map[string]string{"If-Match": fmt.Sprintf("%d", fx.ws.Revision)}, 200, &patchedWS)
+	fx.client.call("PATCH", "/api/v1/workspaces/"+fx.ws.ID, WorkspaceInput{Name: "updated", Root: fx.ws.Root}, map[string]string{"If-Match": fmt.Sprint(fx.ws.Revision)}, 200, &patchedWS)
 	fx.ws = patchedWS
-
 	view, _, _ := fx.seedCommittedPRTask(t, "board1")
 	if !view.PRMode || view.EffectivePRPolicy == nil ||
 		!view.EffectivePRPolicy.AutoPushOnQAPass ||
@@ -456,5 +471,147 @@ func TestPRDraftEditPushAndAcceptanceCleanupBoundaries(t *testing.T) {
 	}
 	if out := runGitHTTPTest(t, fx.repoDir, "branch", "--list", pushed4.BranchName); out != "" {
 		t.Fatalf("merged local branch should be deleted, still found %q", out)
+	}
+}
+
+func TestAcceptanceReservesExactVersionBeforeAnyMerge(t *testing.T) {
+	fx := setupPRHTTPFixture(t)
+	view, art, _ := fx.seedCommittedPRTask(t, "stale")
+	url := "/api/v1/tasks/" + view.Task.ID
+	var old, fresh tasksvc.TaskView
+	fx.client.call("GET", url, nil, nil, 200, &old)
+	if old.DeliveryVersion == "" {
+		t.Fatal("review has no version")
+	}
+	var pushed domtask.TaskPRState
+	fx.client.call("POST", url+"/pr/push", TaskPRPushInput{}, nil, 200, &pushed)
+	input := makePassCompletion(view, art)
+	input.DeliveryVersion = old.DeliveryVersion
+	input.AcceptAction = domws.PROnAcceptMergePR
+	fx.client.call("POST", url+"/completions", input, nil, 409, nil)
+	fx.client.call("GET", url, nil, nil, 200, &fresh)
+	if len(fresh.Completions) != 0 || fresh.DeliveryVersion == old.DeliveryVersion || fx.provider.mergeCount != 0 {
+		t.Fatal("accepted a stale action")
+	}
+	input.DeliveryVersion = fresh.DeliveryVersion
+	fx.provider.beforeMerge = func(req codehost.MergeRequest) {
+		if err := fx.db.Read(t.Context(), func(tx *store.Tx) error {
+			pending, err := tx.PendingDeliveries()
+			if err != nil {
+				return err
+			}
+			if len(pending) != 1 || pending[0].TaskID != view.Task.ID || len(pending[0].AutoDelivery.Targets) != 1 {
+				return errors.New("no durable reservation before merge")
+			}
+			target := pending[0].AutoDelivery.Targets[0]
+			if target.HeadSHA != pushed.HeadCommitSHA || target.BaseSHA != req.ExpectedBaseSHA || target.ExecutionID != pushed.ExecutionID || req.ExpectedHeadSHA != target.HeadSHA {
+				return errors.New("merge not pinned to reservation")
+			}
+			return nil
+		}); err != nil {
+			t.Error(err)
+		}
+	}
+	var rec domtask.CompletionRecord
+	fx.client.call("POST", url+"/completions", input, nil, 200, &rec)
+	if rec.AutoDelivery == nil || !rec.AutoDelivery.PRMerged || rec.AutoDelivery.Pending || rec.AutoDelivery.Sequence != 1 {
+		t.Fatalf("receipt: %+v", rec.AutoDelivery)
+	}
+	fx.client.call("POST", url+"/completions", input, nil, 409, nil)
+	fx.client.call("GET", url, nil, nil, 200, &fresh)
+	if fx.provider.mergeCount != 1 || len(fresh.Completions) != 1 || !fresh.Completions[0].AutoDelivery.PRMerged {
+		t.Fatal("double acceptance or lost result")
+	}
+}
+
+func TestInterruptedMergeReconcilesWithoutRepeating(t *testing.T) {
+	for _, merged := range []bool{true, false} {
+		fx := setupPRHTTPFixture(t)
+		view, art, execution := fx.seedCommittedPRTask(t, "interrupt")
+		url := "/api/v1/tasks/" + view.Task.ID
+		var pr domtask.TaskPRState
+		fx.client.call("POST", url+"/pr/push", TaskPRPushInput{}, nil, 200, &pr)
+		fx.client.call("GET", url, nil, nil, 200, &view)
+		input := makePassCompletion(view, art)
+		input.DeliveryVersion = view.DeliveryVersion
+		input.AcceptAction = domws.PROnAcceptMergePR
+		var item domexec.WorkspaceExecution
+		if err := fx.db.Read(t.Context(), func(tx *store.Tx) error { var err error; item, err = tx.Execution(execution.ID); return err }); err != nil {
+			t.Fatal(err)
+		}
+		target := domtask.DeliveryTarget{TaskID: view.Task.ID, TaskRevision: view.Task.CurrentRevision, EvaluationGeneration: view.Task.EvaluationGeneration, ExecutionID: item.ID, Version: item.TreeDigest, BaseSHA: item.BaseRevision, HeadSHA: pr.HeadCommitSHA, PRURL: pr.PRURL, PRNumber: pr.PRNumber, BranchName: pr.BranchName, Action: input.AcceptAction, Status: domtask.DeliveryPending}
+		_, err := fx.engine.Tasks.ReserveDelivery(t.Context(), view.Task.ID, input, &domtask.CompletionDelivery{Pending: true, Version: view.DeliveryVersion, Targets: []domtask.DeliveryTarget{target}}, func(*store.Tx, tasksvc.TaskView) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if merged {
+			fx.provider.mergedHead = pr.HeadCommitSHA
+		}
+		for range 2 {
+			if err := fx.engine.RecoverDeliveries(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fx.client.call("GET", url, nil, nil, 200, &view)
+		result := view.Completions[0].AutoDelivery
+		if fx.provider.mergeCount != 0 || result.PRMerged != merged || result.WorktreeClean != merged || result.Pending || result.Incomplete() == merged {
+			t.Fatalf("reconcile merged=%v outcome=%+v", merged, result)
+		}
+		_, err = os.Stat(item.Path)
+		if os.IsNotExist(err) != merged {
+			t.Fatalf("wrong worktree after reconcile %v", err)
+		}
+	}
+}
+
+func TestOnlyExplicitCurrentReceiptCanRetryAnUnconfirmedMerge(t *testing.T) {
+	for _, mergedWhileAway := range []bool{false, true} {
+		fx := setupPRHTTPFixture(t)
+		view, art, item := fx.seedCommittedPRTask(t, "retry")
+		url := "/api/v1/tasks/" + view.Task.ID
+		var pr domtask.TaskPRState
+		fx.client.call("POST", url+"/pr/push", TaskPRPushInput{}, nil, 200, &pr)
+		fx.client.call("GET", url, nil, nil, 200, &view)
+		input := makePassCompletion(view, art)
+		input.DeliveryVersion = view.DeliveryVersion
+		input.AcceptAction = domws.PROnAcceptMergePR
+		fx.provider.mergeErr = errors.New("network failure")
+		var rec domtask.CompletionRecord
+		fx.client.call("POST", url+"/completions", input, nil, 200, &rec)
+		if fx.provider.mergeCount != 1 || !rec.AutoDelivery.Incomplete() {
+			t.Fatal("missing uncertain delivery")
+		}
+		fx.client.call("GET", url, nil, nil, 200, &view)
+		if view.Progress.Phase != "delivery_issue" || view.Progress.Decisions != 1 {
+			t.Fatalf("incomplete result hidden: %+v", view.Progress)
+		}
+		fx.provider.mergeErr = nil
+		if mergedWhileAway {
+			fx.provider.mergedHead = pr.HeadCommitSHA
+		}
+		retry := RetryDeliveryInput{CompletionID: rec.ID, DeliveryVersion: "stale", Sequence: rec.AutoDelivery.Sequence}
+		fx.client.call("POST", url+"/retry-delivery", retry, nil, 409, nil)
+		retry.DeliveryVersion = view.DeliveryVersion
+		retry.Sequence++
+		fx.client.call("POST", url+"/retry-delivery", retry, nil, 409, nil)
+		if fx.provider.mergeCount != 1 {
+			t.Fatal("stale action caused a mutation")
+		}
+		retry.Sequence--
+		rec = domtask.CompletionRecord{}
+		fx.client.call("POST", url+"/retry-delivery", retry, nil, 200, &rec)
+		fx.client.call("POST", url+"/retry-delivery", retry, nil, 409, nil)
+		view = tasksvc.TaskView{}
+		fx.client.call("GET", url, nil, nil, 200, &view)
+		want := 2
+		if mergedWhileAway {
+			want = 1
+		}
+		if fx.provider.mergeCount != want || len(view.Completions) != 1 || !rec.AutoDelivery.PRMerged || rec.AutoDelivery.Incomplete() || view.Progress.Phase != "completed" {
+			t.Fatalf("remote merged=%t, count=%d, result=%+v", mergedWhileAway, fx.provider.mergeCount, rec.AutoDelivery)
+		}
+		if _, err := os.Stat(item.Path); !os.IsNotExist(err) {
+			t.Fatal("completed clean worktree was not removed")
+		}
 	}
 }

@@ -244,6 +244,7 @@ func (e *Engine) RetryStepAs(ctx context.Context, id, stepID, requestKey, replac
 			// the host starts by itself.
 			AutomaticContinuation: false,
 			WriteBranch:           current.WriteBranch,
+			ChangeTarget:          current.ChangeTarget,
 			Delivery:              &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}},
 			ExecutionPolicy: &domexec.ExecutionPolicy{
 				RunTimeout:    policy.RunTimeout,
@@ -253,6 +254,9 @@ func (e *Engine) RetryStepAs(ctx context.Context, id, stepID, requestKey, replac
 				StallAction:   policy.StallAction,
 			},
 			CollaborationPolicy: collabPolicy,
+		}
+		if current.ChangeTarget != nil || !current.WriteBranch {
+			run.Workspace = workspace.ForChange(current.ChangeTarget)
 		}
 		run.Routing.Explanation = "重试指定失败成员，保留已完成的工作"
 		// Only the coordinator's own planning step keeps the routing that

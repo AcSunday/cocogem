@@ -310,6 +310,13 @@ func TestThreadArtifactsFollowRunDelivery(t *testing.T) {
 		}
 	}
 	// Drafts and superseded versions remain reachable by exact id/version.
+	var exact domconv.Artifact
+	raw := api.call("GET", "/api/v1/artifacts/artifact-final/versions/1", nil, nil, 200, &exact)
+	validateResponse(t, "/api/v1/artifacts/{id}/versions/{version}", "get", 200, raw)
+	if exact.Version != 1 || exact.Body != "superseded version" {
+		t.Fatalf("wrong version %+v", exact)
+	}
+	api.call("GET", "/api/v1/artifacts/artifact-final/versions/95", nil, nil, 404, nil)
 	supersededExport := api.call("GET", "/api/v1/artifacts/artifact-final/versions/1/export", nil, nil, 200, nil)
 	if !bytes.Contains(supersededExport, []byte("superseded version")) {
 		t.Fatalf("exact version endpoint = %s", supersededExport)

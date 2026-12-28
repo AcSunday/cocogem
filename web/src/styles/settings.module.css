@@ -631,42 +631,6 @@ button.budget-quick-btn:hover:not(:disabled) {
   }
 }
 
-.workspace-pr-config {
-  display: grid;
-  gap: 10px;
-  margin: 12px 0 0;
-  padding: 14px 16px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
-  background: var(--bg-surface);
-  box-shadow: var(--prism-rim-md);
-}
-.workspace-pr-config > legend {
-  padding: 0 6px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink-primary);
-}
-.workspace-pr-config > small {
-  color: var(--ink-muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-.workspace-pr-fields {
-  display: grid;
-  gap: 10px;
-  padding-top: 4px;
-}
-.workspace-pr-override {
-  display: grid;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--r-md);
-  background: var(--bg-surface);
-  box-shadow: var(--prism-rim-md);
-}
-
 .skills-toolbar {
   display: flex;
   flex-wrap: wrap;

@@ -744,12 +744,16 @@ export function PermissionDecision({
  * Reads pending requests for the current thread. Explicit review pins an exact
  * request. Otherwise the oldest request stays at the head of the queue.
  */
-export function usePermissionRequests(threadID: string, activeRun?: Run) {
+export function usePermissionRequests(
+  threadID: string,
+  activeRun?: Run,
+  focus?: { id: string },
+) {
   const [items, setItems] = useState<ToolPermissionRequest[]>([]);
   const [error, setError] = useState("");
   const [selection, setSelection] = useState<{
     id: string;
-    trigger: HTMLButtonElement | null;
+    trigger?: HTMLButtonElement | null;
   }>();
   const generation = useRef(0);
   // The thread that produced the current `items`. A response for another thread
@@ -778,7 +782,7 @@ export function usePermissionRequests(threadID: string, activeRun?: Run) {
     generation.current++;
     loadedThread.current = threadID;
     setItems([]);
-    setSelection(undefined);
+    setSelection(focus);
     setError("");
     const mine = ++generation.current;
     const target = threadID;
@@ -793,7 +797,7 @@ export function usePermissionRequests(threadID: string, activeRun?: Run) {
       .catch((failure) => {
         if (mine === generation.current) setError(errorText(failure));
       });
-  }, [threadID]);
+  }, [threadID, focus]);
   // An in-flight run can create a request at any moment; a bounded poll keeps
   // the card reachable without holding a long-lived connection.
   useEffect(() => {
@@ -823,10 +827,15 @@ export function usePermissionRequests(threadID: string, activeRun?: Run) {
   );
   const selected = pending.find((item) => item.id === selection?.id);
   const current = selected ?? pending[0];
+  const fromNotification = !!selection && selection.trigger === undefined;
   return {
     pending,
     current,
-    deferred: !!selected && selection?.trigger === null,
+    reviewRequested: fromNotification && !!selected,
+    // An expired link must not expand another operation in its place.
+    deferred: fromNotification
+      ? !selected
+      : !!selected && selection?.trigger === null,
     reviewTrigger: selected ? selection?.trigger : undefined,
     error,
     request,

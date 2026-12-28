@@ -44,6 +44,16 @@ func (e *Engine) admitRun(ctx context.Context, run domexec.Run) (runAdmission, e
 		if current.Status != "queued" {
 			return domid.ErrConflict
 		}
+		if current.AutomaticContinuation && !current.BudgetStarted && current.TaskID != "" {
+			skipped, err := e.cancelWithdrawnReview(tx, current)
+			if err != nil {
+				return err
+			}
+			if skipped {
+				admissionErr = domid.ErrConflict
+				return nil
+			}
+		}
 		currentAttempts, err := tx.Attempts(run.ID)
 		if err != nil {
 			return err
@@ -111,10 +121,7 @@ func (e *Engine) admitRun(ctx context.Context, run domexec.Run) (runAdmission, e
 					return taskErr
 				}
 				if task.Status != "paused" && task.Status != "canceled" {
-					task.Status = "waiting"
-					task.WaitingReason = "budget"
-					task.UpdatedAt = domid.Now()
-					if err := tx.SaveTask(task, task.CurrentRevision); err != nil {
+					if err := e.tasks().WaitForTaskLimitInTx(tx, task, "budget"); err != nil {
 						return err
 					}
 				}

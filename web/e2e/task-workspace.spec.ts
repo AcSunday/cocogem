@@ -54,7 +54,7 @@ test("tasks create conversations, chat promotes in place and navigation stays co
   });
   await page.goto(`${baseURL}/w/${workspace.id}?view=tasks`);
   await expect(
-    page.getByRole("heading", { name: "持久任务", exact: true }),
+    page.getByRole("heading", { name: "任务清单", exact: true }),
   ).toBeVisible();
   const nav = page.getByRole("navigation", { name: "主视图导航" });
   await expect(
@@ -110,16 +110,66 @@ test("tasks create conversations, chat promotes in place and navigation stays co
   await expect(page.getByRole("region", { name: "待验收任务" })).toContainText(
     "改造任务工作区",
   );
+  await waitForEntry(
+    page.getByRole("article").filter({ hasText: "改造任务工作区" }),
+  );
   await page.screenshot({
     path: "/tmp/cocogem-task-redesign/task-board-view.png",
     fullPage: true,
   });
   await page.getByRole("tab", { name: "列表", exact: true }).click();
+  const delivered = page
+    .getByRole("article")
+    .filter({ hasText: "改造任务工作区" });
+  await waitForEntry(delivered);
   await mkdir("/tmp/cocogem-task-redesign", { recursive: true });
   await page.screenshot({
     path: "/tmp/cocogem-task-redesign/task-board.png",
     fullPage: true,
   });
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 812 });
+  const report = delivered.getByRole("button", { name: /讨论纪要.*v1/ });
+  const reviewAction = delivered.getByRole("button", {
+    name: "去验收",
+    exact: true,
+  });
+  await expect(reviewAction).toBeInViewport();
+  await expect(report).toBeInViewport();
+  await expect(report.getByText("v1", { exact: true })).toBeVisible();
+  expect(
+    await delivered.evaluate((row) => row.scrollWidth <= row.clientWidth + 1),
+  ).toBe(true);
+  await page.screenshot({
+    path: "/tmp/cocogem-task-redesign/task-mobile.png",
+    fullPage: true,
+  });
+  const boardURL = page.url();
+  const otherWorkspace = await (
+    await page.request.post(baseURL + "/api/v1/workspaces", {
+      headers,
+      data: { name: "跨项目交付检查" },
+    })
+  ).json();
+  await page.goto(`${baseURL}/w/${otherWorkspace.id}?view=tasks`);
+  await expect(report).toBeVisible();
+  const exactVersion = page.waitForResponse((response) =>
+    /\/api\/v1\/artifacts\/[^/]+\/versions\/1$/.test(response.url()),
+  );
+  await report.focus();
+  await report.press("Enter");
+  expect((await exactVersion).ok()).toBe(true);
+  await expect(page.getByTestId("artifact-detail")).toContainText("已交付");
+  await expect(page.getByTestId("artifact-detail")).toContainText("保留分歧");
+  await page.getByRole("button", { name: "引用后追问" }).click();
+  await expect(page).toHaveURL(threadURL);
+  await expect(
+    page.getByRole("button", { name: "移除产物引用" }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(delivered).toBeVisible();
+  await page.goto(boardURL);
+  await page.setViewportSize(desktop);
   await page
     .getByTestId("conversation-timeline")
     .getByRole("button", { name: /改造任务工作区/ })
@@ -295,7 +345,7 @@ test("tasks create conversations, chat promotes in place and navigation stays co
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("tab", { name: "任务", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "持久任务", exact: true }),
+    page.getByRole("heading", { name: "任务清单", exact: true }),
   ).toBeVisible();
   const mobileSearch = page.getByRole("searchbox", { name: "搜索任务" });
   if (!(await mobileSearch.isVisible()))

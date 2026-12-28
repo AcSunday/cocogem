@@ -57,6 +57,15 @@ export function listThreadArtifacts(
   return api<{ items: Artifact[] }>(`/api/v1/threads/${threadID}/artifacts`);
 }
 
+export function getArtifactVersion(
+  id: string,
+  version: number,
+): Promise<Artifact> {
+  return api<Artifact>(
+    `/api/v1/artifacts/${encodeURIComponent(id)}/versions/${version}`,
+  );
+}
+
 export function updateArtifactFeedback(
   artifactID: string,
   version: number,

@@ -9,6 +9,7 @@ import (
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
@@ -40,7 +41,8 @@ func projectTools(run domexec.Run) []contract.Tool {
 				"options":        map[string]any{"type": "array", "maxItems": 16, "uniqueItems": true, "items": text(1000)},
 				"recommended":    text(1000),
 			}, "blocking_scope", "body")},
-			contract.Tool{Name: "delegate_task", Description: "Create one durable child task with its own candidate worktree, multi-round lifecycle, and Task Board entry (NEVER use for code review, QA, or simple Q&A relay — use handoff_task instead). You may call delegate_task multiple times in the same turn to spawn parallel child tasks; do not call any suspend tool afterward — when this turn returns normally, the host automatically yields the parent run and wakes you once all delegated children settle.", Schema: object(map[string]any{
+			contract.Tool{Name: "delegate_task", Description: "Delegate one independent deliverable. Include change_path only for a requested edit to a located project. Use one child per repository, not per file or package. For review or QA use handoff_task instead. Independent children may run in parallel. Finish this turn normally to wait for them, then check each actual result before delivery.", Schema: object(map[string]any{
+				"change_path":     changePathSchema(),
 				"owner_member_id": text(120), "goal": text(16000), "request_id": text(120), "context_refs": refs,
 			}, "owner_member_id", "goal", "request_id")},
 		)
@@ -107,6 +109,7 @@ func (x *stepRuntime) executeProjectTool(ctx context.Context, name string, input
 			return "", true, errors.New("restricted private or blind steps cannot delegate shared project tasks")
 		}
 		var in struct {
+			ChangePath    string   `json:"change_path,omitempty"`
 			OwnerMemberID string   `json:"owner_member_id"`
 			Goal          string   `json:"goal"`
 			RequestID     string   `json:"request_id"`
@@ -122,7 +125,16 @@ func (x *stepRuntime) executeProjectTool(ctx context.Context, name string, input
 				return "", true, err
 			}
 		}
+		var target *domtask.ChangeTarget
+		if in.ChangePath != "" {
+			resolved, err := x.engine.resolveChange(ctx, x.run, x.step, in.ChangePath)
+			if err != nil {
+				return "", true, err
+			}
+			target = resolved
+		}
 		view, err := service.DelegateTask(ctx, tasksvc.DelegateTaskInput{
+			ChangeTarget: target,
 			ParentTaskID: x.run.TaskID, ParentAttemptID: x.attempt.ID, OwnerMemberID: in.OwnerMemberID,
 			Goal: in.Goal, RequestID: in.RequestID, ContextRefs: in.ContextRefs,
 		})

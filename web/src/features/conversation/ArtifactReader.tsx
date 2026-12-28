@@ -1,3 +1,4 @@
+import type { TaskArtifactState } from "../../lib/tasks";
 import { useEffect, useMemo, useState } from "react";
 import {
   artifactFileURL,
@@ -38,6 +39,7 @@ const cx = scoped(base, controls, layout, panels);
 /** Reports read best at full width, so they open in a wide dialog rather than the side panel. */
 export function ArtifactReader({
   artifact,
+  state,
   sources,
   members,
   artifacts,
@@ -53,6 +55,7 @@ export function ArtifactReader({
   onError,
 }: {
   artifact: Artifact;
+  state?: TaskArtifactState;
   sources: Source[];
   members?: MentionMember[];
   artifacts?: Artifact[];
@@ -163,6 +166,58 @@ export function ArtifactReader({
         ))}
       </div>
     );
+  const report = artifact.type === "research_report";
+  const evidence = (
+    <>
+      {(artifact.findings ?? []).length > 0 && (
+        <section className={cx("reader-section")}>
+          <h3>{t("结构化发现", "Structured findings")}</h3>
+          {(artifact.findings ?? []).map((finding, index) => (
+            <article className={cx("finding")} key={index}>
+              <h4>
+                {finding.title}
+                <span className={cx("role-chip")}>
+                  {findingStatusLabel(finding.status)}
+                </span>
+                {finding.severity && (
+                  <span className={cx("role-chip")}>
+                    {t("影响：", "Impact: ")}
+                    {severityLabel(finding.severity)}
+                  </span>
+                )}
+              </h4>
+              <Markdown
+                text={finding.detail}
+                members={members}
+                threadID={artifact.thread_id}
+                sources={mediaContext.mediaSources}
+                visualSources={mediaContext.visualSources}
+                mediaUrls={mediaContext.mediaUrls}
+                artifacts={knownArtifacts}
+                messages={messages}
+                steps={steps}
+                onOpenFile={onOpenFile}
+                onOpenMedia={onOpenMedia}
+                onOpenSource={onSource}
+                onOpenArtifact={onArtifact}
+              />
+              {sourceButtons(finding.source_ids)}
+            </article>
+          ))}
+        </section>
+      )}
+      {(artifact.limitations ?? []).length > 0 && (
+        <section className={cx("reader-section")}>
+          <h3>{t("限制", "Limitations")}</h3>
+          <ul>
+            {(artifact.limitations ?? []).map((limit, index) => (
+              <li key={index}>{limit}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
   return (
     <Modal title={artifact.title} close={close} wide>
       <div data-testid="artifact-detail">
@@ -170,6 +225,17 @@ export function ArtifactReader({
           <span className={cx("role-chip")}>
             {artifactTypeLabel(artifact.type)} · v{artifact.version}
           </span>
+          {state && (
+            <span className={cx("role-chip")}>
+              {
+                {
+                  draft: t("初稿", "Draft"),
+                  delivered: t("已交付", "Delivered"),
+                  previous: t("历史版本", "Previous version"),
+                }[state]
+              }
+            </span>
+          )}
           <small>{formatDateTime(artifact.created_at)}</small>
         </div>
         <div className={cx("artifact-actions")}>
@@ -226,7 +292,8 @@ export function ArtifactReader({
             {t("下载 Markdown", "Download Markdown")}
           </a>
         </div>
-        {mediaContext.downloadFiles.length > 0 && (
+        {report && evidence}
+        {state !== "draft" && mediaContext.downloadFiles.length > 0 && (
           <section
             className={cx("reader-section")}
             aria-label={t("交付文件", "Delivered files")}
@@ -288,53 +355,7 @@ export function ArtifactReader({
             />
           </section>
         )}
-        {(artifact.findings ?? []).length > 0 && (
-          <section className={cx("reader-section")}>
-            <h3>{t("结构化发现", "Structured findings")}</h3>
-            {(artifact.findings ?? []).map((finding, index) => (
-              <article className={cx("finding")} key={index}>
-                <h4>
-                  {finding.title}
-                  <span className={cx("role-chip")}>
-                    {findingStatusLabel(finding.status)}
-                  </span>
-                  {finding.severity && (
-                    <span className={cx("role-chip")}>
-                      {t("影响：", "Impact: ")}
-                      {severityLabel(finding.severity)}
-                    </span>
-                  )}
-                </h4>
-                <Markdown
-                  text={finding.detail}
-                  members={members}
-                  threadID={artifact.thread_id}
-                  sources={mediaContext.mediaSources}
-                  visualSources={mediaContext.visualSources}
-                  mediaUrls={mediaContext.mediaUrls}
-                  artifacts={knownArtifacts}
-                  messages={messages}
-                  steps={steps}
-                  onOpenFile={onOpenFile}
-                  onOpenMedia={onOpenMedia}
-                  onOpenSource={onSource}
-                  onOpenArtifact={onArtifact}
-                />
-                {sourceButtons(finding.source_ids)}
-              </article>
-            ))}
-          </section>
-        )}
-        {(artifact.limitations ?? []).length > 0 && (
-          <section className={cx("reader-section")}>
-            <h3>{t("限制", "Limitations")}</h3>
-            <ul>
-              {(artifact.limitations ?? []).map((limit, index) => (
-                <li key={index}>{limit}</li>
-              ))}
-            </ul>
-          </section>
-        )}
+        {!report && evidence}
         <section className={cx("reader-section")}>
           <h3>{t("捕获来源", "Captured sources")}</h3>
           {sourceButtons(artifact.source_ids) || (

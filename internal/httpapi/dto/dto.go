@@ -16,6 +16,10 @@ type (
 	Agent                    = domws.Agent
 	WorkspaceMember          = domws.WorkspaceMember
 	Settings                 = domws.Settings
+	RepositoryGrant          = domws.RepositoryGrant
+	DeliveryAutomationPolicy = domws.DeliveryAutomationPolicy
+	DeliveryAutomation       = domtask.DeliveryAutomation
+	ChangeAssessment         = domtask.ChangeAssessment
 	RuntimePolicy            = domws.RuntimePolicy
 	PRDeliveryPolicy         = domws.PRDeliveryPolicy
 	PRDeliveryPolicyOverride = domws.PRDeliveryPolicyOverride
@@ -31,6 +35,8 @@ type (
 	ArtifactFile = domconv.ArtifactFile
 	Finding      = domconv.Finding
 	Event        = domconv.Event
+
+	NotificationTarget = domconv.NotificationTarget
 
 	RunInput           = domexec.RunInput
 	Trajectory         = domexec.Trajectory
@@ -59,6 +65,7 @@ type (
 	TaskPRDraft         = domtask.TaskPRDraft
 	TaskPRState         = domtask.TaskPRState
 	CriterionResult     = domtask.CriterionResult
+	DeliveryTarget      = domtask.DeliveryTarget
 	CompletionDelivery  = domtask.CompletionDelivery
 	CompletionRecord    = domtask.CompletionRecord
 	InboxItem           = domtask.InboxItem
@@ -182,37 +189,40 @@ type RetryInput struct {
 // WorkspaceInput contains only user-editable fields.
 // skill_ids is intentionally absent: shared-skill control is global in Settings.
 type WorkspaceInput struct {
-	Name               string                    `json:"name"`
-	Description        string                    `json:"description"`
-	Root               string                    `json:"root"`
-	RepoURL            string                    `json:"repo_url,omitempty"`
-	BaseBranch         string                    `json:"base_branch,omitempty"`
-	PRProvider         string                    `json:"pr_provider,omitempty"`
-	PRCustomCommand    string                    `json:"pr_custom_command,omitempty"`
-	PRDeliveryOverride *PRDeliveryPolicyOverride `json:"pr_delivery_override,omitempty"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Root        string `json:"root"`
+}
+
+type RetryDeliveryInput struct {
+	CompletionID    string `json:"completion_id"`
+	DeliveryVersion string `json:"delivery_version"`
+	Sequence        int    `json:"sequence"`
 }
 
 // TaskPRPushInput optionally supplies inline draft edits while pushing a task's branch.
 type TaskPRPushInput struct {
-	Title string `json:"title,omitempty"`
-	Body  string `json:"body,omitempty"`
-	Draft *bool  `json:"draft,omitempty"`
+	ExpectedHead string `json:"expected_head,omitempty"`
+	Title        string `json:"title,omitempty"`
+	Body         string `json:"body,omitempty"`
+	Draft        *bool  `json:"draft,omitempty"`
 }
 
 // SettingsInput is the field-merge body of PATCH /api/v1/settings.
 // An omitted or explicit null skill_ids preserves the stored selection; []
 // disables all built-in skills; submitting every built-in ID normalizes to null.
 type SettingsInput struct {
-	DefaultCoordinatorID *string           `json:"default_coordinator_id,omitempty"`
-	RetentionDays        *int              `json:"retention_days,omitempty"`
-	CollaborationBudget  *BudgetPolicy     `json:"collaboration_budget,omitempty"`
-	RuntimePolicy        *RuntimePolicy    `json:"runtime_policy,omitempty"`
-	ExecutionMode        *string           `json:"execution_mode,omitempty"`
-	PermissionEpoch      *int              `json:"permission_epoch,omitempty"`
-	AutoApplyOnAccept    *bool             `json:"auto_apply_on_accept,omitempty"`
-	AutoCommitOnAccept   *bool             `json:"auto_commit_on_accept,omitempty"`
-	PRDeliveryPolicy     *PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
-	SkillIDs             *[]string         `json:"skill_ids,omitempty"`
+	DeliveryAutomation   *DeliveryAutomationPolicy `json:"delivery_automation,omitempty"`
+	DefaultCoordinatorID *string                   `json:"default_coordinator_id,omitempty"`
+	RetentionDays        *int                      `json:"retention_days,omitempty"`
+	CollaborationBudget  *BudgetPolicy             `json:"collaboration_budget,omitempty"`
+	RuntimePolicy        *RuntimePolicy            `json:"runtime_policy,omitempty"`
+	ExecutionMode        *string                   `json:"execution_mode,omitempty"`
+	PermissionEpoch      *int                      `json:"permission_epoch,omitempty"`
+	AutoApplyOnAccept    *bool                     `json:"auto_apply_on_accept,omitempty"`
+	AutoCommitOnAccept   *bool                     `json:"auto_commit_on_accept,omitempty"`
+	PRDeliveryPolicy     *PRDeliveryPolicy         `json:"pr_delivery_policy,omitempty"`
+	SkillIDs             *[]string                 `json:"skill_ids,omitempty"`
 }
 
 // ThreadUpdate edits the supplied fields; omitted settings keep their stored values.
@@ -275,15 +285,6 @@ type DirectoryListing struct {
 	Parent    string      `json:"parent"`
 	Items     []Directory `json:"items"`
 	Truncated bool        `json:"truncated"`
-}
-
-// GitRepoInfo describes Git remote/branch detection for a local directory.
-type GitRepoInfo struct {
-	IsGit      bool   `json:"is_git"`
-	HasCommits bool   `json:"has_commits"`
-	RepoURL    string `json:"repo_url,omitempty"`
-	BaseBranch string `json:"base_branch,omitempty"`
-	Provider   string `json:"provider,omitempty"`
 }
 
 // BootstrapInput starts the first workspace/conversation atomically.

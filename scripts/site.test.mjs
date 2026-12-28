@@ -29,6 +29,7 @@ const EXPECTED_SCREENSHOTS = [
   'conversation-light.png',
   'conversation-mobile.png',
   'studio-dark.png',
+  'tasks.png',
 ];
 
 function extractAttrValues(html, attr) {
@@ -45,7 +46,7 @@ test('buildSite stages all pages, scripts, assets, and single-source docs', () =
   const outDir = mkdtempSync(join(tmpdir(), 'cocogem-site-build-'));
   try {
     const result = buildSite({ rootDir: ROOT_DIR, outDir });
-    assert.equal(result.screenshots, 8);
+    assert.equal(result.screenshots, EXPECTED_SCREENSHOTS.length * 2);
     assert.equal(result.cats, 10);
     assert.equal(result.docs, 7);
 

@@ -33,7 +33,7 @@ test("an empty task list keeps a single new-task action in the header", async ({
   ).json();
   await page.goto(`${baseURL}/w/${workspace.id}?view=tasks`);
   await expect(
-    page.getByRole("heading", { name: "持久任务", exact: true }),
+    page.getByRole("heading", { name: "任务清单", exact: true }),
   ).toBeVisible();
 
   // The empty state points at the header action instead of repeating a second
@@ -51,7 +51,7 @@ test("an empty task list keeps a single new-task action in the header", async ({
   });
 
   await create.click();
-  await expect(page.getByText("新建持久任务")).toBeVisible();
+  await expect(page.getByText("创建任务")).toBeVisible();
 });
 
 test("exits selection mode and restores header new-task action when external deletion empties the list", async ({
@@ -89,7 +89,7 @@ test("exits selection mode and restores header new-task action when external del
 
   await page.goto(`${baseURL}/w/${workspace.id}?view=tasks`);
   await expect(
-    page.getByRole("heading", { name: "持久任务", exact: true }),
+    page.getByRole("heading", { name: "任务清单", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "选择", exact: true }).click();
   await page

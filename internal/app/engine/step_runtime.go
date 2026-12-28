@@ -49,6 +49,9 @@ type stepRuntime struct {
 	review   reviewSubject
 
 	mu               sync.Mutex
+	reportReads      map[string]*reportRead
+	reportVerdicts   int
+	nonReportAction  atomic.Bool
 	writer           *messageWriter
 	thinking         *thinkingWriter
 	attempt          domexec.Attempt
@@ -60,6 +63,7 @@ type stepRuntime struct {
 	delegated        bool
 	delegatedTaskIDs []string
 	taskPromoted     bool
+	changePrepared   bool
 	closed           bool
 	execWG           sync.WaitGroup
 	mutated          atomic.Bool
@@ -88,10 +92,10 @@ type stepRuntime struct {
 }
 
 func (x *stepRuntime) capture(source domconv.Source) (domconv.Source, error) {
-	return x.captureForCall(source, "")
+	return x.captureForCall(source, "", prCandidateVersion{})
 }
 
-func (x *stepRuntime) captureForCall(source domconv.Source, callID string) (domconv.Source, error) {
+func (x *stepRuntime) captureForCall(source domconv.Source, callID string, version prCandidateVersion) (domconv.Source, error) {
 	var attemptID string
 	if source.Kind == "test" {
 		attemptID = x.attemptSnapshot().ID
@@ -124,7 +128,9 @@ func (x *stepRuntime) captureForCall(source domconv.Source, callID string) (domc
 			return err
 		}
 		if source.Kind == "test" {
-			if err := tx.InsertOutcome(x.run.ID, testObservation(source, attemptID, callID, x.agent.ID)); err != nil {
+			fact := testObservation(source, attemptID, callID, x.agent.ID)
+			fact.SubjectRefs = version.refs()
+			if err := tx.InsertOutcome(x.run.ID, fact); err != nil {
 				x.engine.report(err)
 			}
 		}
@@ -185,6 +191,10 @@ func (x *stepRuntime) executeTool(callCtx context.Context, name string, input js
 		x.mu.Unlock()
 		return "", errors.New("step is no longer accepting tool calls")
 	}
+	if x.changePrepared {
+		x.mu.Unlock()
+		return "", errors.New("finish this invocation after prepare_change; a new isolated step will continue")
+	}
 	if x.yieldRequest != nil {
 		x.mu.Unlock()
 		return "", errors.New("finish the invocation after ask_question; no further tools are admitted")
@@ -194,8 +204,19 @@ func (x *stepRuntime) executeTool(callCtx context.Context, name string, input js
 		return "", errors.New("finish the intake invocation after task promotion; execution continues in a fresh step")
 	}
 	x.execWG.Add(1)
-	x.mu.Unlock()
 	defer x.execWG.Done()
+	attemptID := x.attempt.ID
+	if name == "submit_review_verdict" && reportTask(x.run) {
+		// Do not credit a concurrently finishing read while authorizing or
+		// recording a verdict. The reviewer must already have seen the page.
+		x.reportVerdicts++
+		defer func() {
+			x.mu.Lock()
+			x.reportVerdicts--
+			x.mu.Unlock()
+		}()
+	}
+	x.mu.Unlock()
 	// Every call carries its own identity and its own admission. Concurrent
 	// calls must never share either: one approval is exactly one effect.
 	callID := x.currentCallID(callCtx)
@@ -203,10 +224,16 @@ func (x *stepRuntime) executeTool(callCtx context.Context, name string, input js
 	if permissionErr != nil {
 		return "", permissionErr
 	}
+	if !reportHostAction(name, input) {
+		x.nonReportAction.Store(true)
+	}
 	output, callErr := x.executeAuthorizedTool(callCtx, callID, authorization, name, input)
 	// Settle with the real outcome. A canceled/uncertain call is unknown, never
 	// success; a failed call is failure.
 	x.settleAdmission(callCtx, authorization.admission, output, callErr)
+	if callErr == nil && callCtx.Err() == nil && (name == "read_context" || name == "read_source") {
+		x.observeReportPage(attemptID, name, output)
+	}
 	return output, callErr
 }
 
@@ -247,8 +274,11 @@ func (x *stepRuntime) authorizeCall(callCtx context.Context, callID, name string
 	// Enforce per-turn Plan-Only / parallel-pass read-only lock BEFORE requesting
 	// any permission so a read-only turn never pops an approval card and returns
 	// a deterministic read_only_step refusal immediately.
-	if x.step.ReadOnly && isReadOnlyForbiddenTool(name, input) {
+	if (x.step.ReadOnly || x.run.Input.PlanOnly) && isReadOnlyForbiddenTool(name, input) {
 		return callAuthorization{}, errors.New("read_only_step: this step is analysis-only; file writes, test execution and side-effecting commands are refused, use read evidence and an implementation plan instead")
+	}
+	if discoveringProject(x.run) && (name == "write_file" || name == "patch_file" || name == "run_test" || name == "preview_page" && isReadOnlyForbiddenTool(name, input)) {
+		return callAuthorization{}, errors.New("source workspace is read-only. For project edits use prepare_change in a durable task first")
 	}
 	if !x.toolAllowedForRole(name) {
 		return callAuthorization{}, errors.New("tool is not granted for this step's role and engineering action")
@@ -270,7 +300,7 @@ func isReadOnlyForbiddenTool(name string, input json.RawMessage) bool {
 	switch name {
 	case "propose_memory":
 		return true
-	case "write_file", "patch_file", "run_command", "run_test":
+	case "write_file", "patch_file", "run_command", "run_test", "prepare_change", "delegate_task", "external_publish":
 		return true
 	case "preview_page":
 		var in struct {
@@ -296,6 +326,8 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 	switch name {
 	case "request_tool_access":
 		return x.requestAccess(callCtx, callID, input)
+	case "prepare_change":
+		return x.prepareChange(callCtx, input)
 	case "promote_to_task":
 		x.mutated.Store(true)
 		result, err := x.engine.promoteTask(callCtx, x.run, x.step, input)
@@ -395,8 +427,13 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 			ResolveAuthorizedImage: x.resolveAuthorizedImage,
 		}
 		if name == "run_test" {
+			before := x.engine.prCandidateVersion(callCtx, x.run)
 			scope.Capture = func(source domconv.Source) (domconv.Source, error) {
-				return x.captureForCall(source, callID)
+				version := x.engine.prCandidateVersion(callCtx, x.run)
+				if version != before {
+					version = prCandidateVersion{}
+				}
+				return x.captureForCall(source, callID, version)
 			}
 		}
 		if authorization.approved {
@@ -412,6 +449,20 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 					scope.ApprovedRoots = []string{authorization.scope}
 				}
 			}
+		}
+		// Permission to run a command is never permission to replace the
+		// selected source tree in place, including in full-access mode.
+		if discoveringProject(x.run) && name == "run_command" {
+			if x.run.TaskDirectory == "" {
+				return "", errors.New("analysis requires the task exchange directory")
+			}
+			scope.WorkDir, scope.ReadOnlySource = x.run.TaskDirectory, x.run.Workspace.Root
+			scope.ExecutionMode, scope.ApprovedRoots = domperm.ExecutionWorkspaceAutonomous, nil
+			scope.PrivateTemp = privateProjectTemp(x.run)
+		}
+		if managedProject(x.run) && (name == "run_command" || name == "run_test" || name == "preview_page" || name == "write_file" || name == "patch_file") {
+			scope.ExecutionMode, scope.ApprovedRoots = domperm.ExecutionWorkspaceAutonomous, nil
+			scope.PrivateTemp = privateProjectTemp(x.run)
 		}
 		return x.engine.tools().Execute(callCtx, name, input, scope)
 	}
@@ -495,6 +546,9 @@ func (x *stepRuntime) observeEvent(kind string, data map[string]any) error {
 }
 
 func (x *stepRuntime) observeDispatchEvent(dispatch int, kind string, data map[string]any) error {
+	if kind == "native_action" || (kind == "tool_started" || kind == "tool_finished") && stringValue(data["origin"]) == "native" && !reportNativeAction(stringValue(data["name"])) {
+		x.nonReportAction.Store(true)
+	}
 	if kind == "native_action" {
 		x.mutated.Store(true)
 	} else if kind == "tool_started" && stringValue(data["origin"]) == "native" {

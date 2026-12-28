@@ -10,8 +10,20 @@ type CandidateSummary struct {
 	Reason      string `json:"reason,omitempty"`
 }
 
+type (
+	TaskProgress       = task.TaskProgress
+	TaskMilestone      = task.TaskMilestone
+	TaskProgressAction = task.TaskProgressAction
+	TaskResult         = task.TaskResult
+	TaskIssue          = task.TaskIssue
+	TaskChildProgress  = task.TaskChildProgress
+	IssueEvidence      = task.IssueEvidence
+)
+
 // TaskView joins the current objective with its exact acceptance projection.
 type TaskView struct {
+	DeliveryVersion       string             `json:"delivery_version,omitempty"`
+	Progress              *TaskProgress      `json:"progress,omitempty"`
 	Task                  Task               `json:"task"`
 	Revision              TaskRevision       `json:"revision"`
 	Revisions             []TaskRevision     `json:"revisions,omitempty"`
@@ -65,23 +77,25 @@ type TaskDeliveries struct {
 
 // UpdateTaskPRDraftInput updates a task's editable PR title, body and draft state.
 type UpdateTaskPRDraftInput struct {
-	Title string `json:"title"`
-	Body  string `json:"body"`
-	Draft *bool  `json:"draft,omitempty"`
+	ExpectedHead string `json:"expected_head,omitempty"`
+	Title        string `json:"title"`
+	Body         string `json:"body"`
+	Draft        *bool  `json:"draft,omitempty"`
 }
 
 // SettingsPatch carries validated field updates for global Settings.
 type SettingsPatch struct {
-	DefaultCoordinatorID *string           `json:"default_coordinator_id,omitempty"`
-	RetentionDays        *int              `json:"retention_days,omitempty"`
-	CollaborationBudget  *BudgetPolicy     `json:"collaboration_budget,omitempty"`
-	RuntimePolicy        *RuntimePolicy    `json:"runtime_policy,omitempty"`
-	ExecutionMode        *string           `json:"execution_mode,omitempty"`
-	AutoApplyOnAccept    *bool             `json:"auto_apply_on_accept,omitempty"`
-	AutoCommitOnAccept   *bool             `json:"auto_commit_on_accept,omitempty"`
-	PRDeliveryPolicy     *PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
-	SkillIDs             *[]string         `json:"skill_ids,omitempty"`
-	RejectEpoch          bool              `json:"-"`
+	DeliveryAutomation   *DeliveryAutomationPolicy `json:"delivery_automation,omitempty"`
+	DefaultCoordinatorID *string                   `json:"default_coordinator_id,omitempty"`
+	RetentionDays        *int                      `json:"retention_days,omitempty"`
+	CollaborationBudget  *BudgetPolicy             `json:"collaboration_budget,omitempty"`
+	RuntimePolicy        *RuntimePolicy            `json:"runtime_policy,omitempty"`
+	ExecutionMode        *string                   `json:"execution_mode,omitempty"`
+	AutoApplyOnAccept    *bool                     `json:"auto_apply_on_accept,omitempty"`
+	AutoCommitOnAccept   *bool                     `json:"auto_commit_on_accept,omitempty"`
+	PRDeliveryPolicy     *PRDeliveryPolicy         `json:"pr_delivery_policy,omitempty"`
+	SkillIDs             *[]string                 `json:"skill_ids,omitempty"`
+	RejectEpoch          bool                      `json:"-"`
 }
 
 // TaskDeletion reports the IDs removed by a batch task delete.
@@ -114,6 +128,7 @@ type CreateTaskInput struct {
 
 // RecordCompletionInput submits a completion judgment for one task revision.
 type RecordCompletionInput struct {
+	DeliveryVersion      string            `json:"delivery_version,omitempty"`
 	EvaluationGeneration int               `json:"evaluation_generation"`
 	InputSnapshotDigest  string            `json:"input_snapshot_digest"`
 	SubjectDigest        string            `json:"subject_digest"`

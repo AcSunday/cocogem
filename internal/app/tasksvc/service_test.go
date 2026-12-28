@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-func setup(t *testing.T) (*store.Store, *Service, domconv.Thread) {
+func setup(t testing.TB) (*store.Store, *Service, domconv.Thread) {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {

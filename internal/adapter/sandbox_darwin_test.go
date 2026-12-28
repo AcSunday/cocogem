@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
+	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"github.com/AcSunday/cocogem/internal/security/sandbox"
 )
 
@@ -23,6 +24,32 @@ func runWrapped(t *testing.T, sb *sandbox.Native, profile, root, command string)
 	wrapped := sb.Wrap(profile, root, command)
 	out, err := exec.Command("/bin/bash", "--noprofile", "--norc", "-c", wrapped).CombinedOutput()
 	return string(out), err
+}
+
+func TestWorkspaceSandboxRestrictsLocalNetworkToSelectedGateways(t *testing.T) {
+	root := t.TempDir()
+	sb, err := bridge.NewWorkspaceSandbox(t.TempDir(), contract.Request{WorkspaceRoot: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { count.Add(1); fmt.Fprint(w, "gateway") }))
+	defer srv.Close()
+	command := "/usr/bin/curl --noproxy '*' -sS --max-time 3 " + bridge.ShellQuote(srv.URL)
+	run := func(id string) (string, error) {
+		profile, err := sb.Profile(id, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return runWrapped(t, sb, profile, root, command)
+	}
+	if _, err := run("ordinary"); err == nil || count.Load() != 0 {
+		t.Fatal("native project shell could contact an unrelated local service")
+	}
+	sb.SetAllowedAddrs([]string{srv.Listener.Addr().String()})
+	if result, err := run("scoped"); err != nil || result != "gateway" || count.Load() != 1 {
+		t.Fatalf("selected gateway did not work: %q %v", result, err)
+	}
 }
 
 func TestNativeSandboxRealBoundary(t *testing.T) {
@@ -463,5 +490,34 @@ func TestNativeSandboxAllowsReadingOutsideReadOnlyRoot(t *testing.T) {
 	}
 	if content, err := os.ReadFile(configFile); err != nil || !strings.Contains(string(content), "repositoryformatversion") {
 		t.Fatalf("read-only git config was mutated: %q %v", content, err)
+	}
+}
+
+func TestNativeWorkspaceDoesNotGrantSiblingProjectsUnderTmp(t *testing.T) {
+	source, err := os.MkdirTemp("/tmp", "cocogem-native-source-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(source)
+	root := t.TempDir()
+	sb, err := bridge.NewWorkspaceSandbox(t.TempDir(), contract.Request{WorkspaceRoot: root, PrivateTemp: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := sb.Profile("scoped", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(source, "source")
+	local := filepath.Join(root, "candidate")
+	script := "set -e; printf candidate > " + bridge.ShellQuote(local) + "; printf source > " + bridge.ShellQuote(target)
+	if _, err := runWrapped(t, sb, profile, root, script); err == nil {
+		t.Fatal("managed native process wrote to the source")
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatal("modified the source")
+	}
+	if b, err := os.ReadFile(local); err != nil || string(b) != "candidate" {
+		t.Fatal("managed worktree not writable")
 	}
 }

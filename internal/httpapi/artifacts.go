@@ -116,6 +116,25 @@ func artifactVersion(r *http.Request) (int, error) {
 	return v, nil
 }
 
+func (s *Server) artifact(rw http.ResponseWriter, r *http.Request) {
+	version, err := artifactVersion(r)
+	var result domconv.Artifact
+	if err == nil {
+		err = s.store.Read(r.Context(), func(tx *store.Tx) error {
+			a, err := tx.Artifact(r.PathValue("id"), version)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Thread(a.ThreadID); err != nil {
+				return err
+			}
+			result = a
+			return nil
+		})
+	}
+	respond(rw, r, result, err)
+}
+
 func (s *Server) feedback(rw http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Feedback string `json:"feedback"`

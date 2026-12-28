@@ -6,12 +6,14 @@ import (
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	appengine "github.com/AcSunday/cocogem/internal/app/engine"
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	"github.com/AcSunday/cocogem/internal/worktree"
 
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 
@@ -28,6 +30,10 @@ type memberRetryWriter struct {
 }
 
 func (r memberRetryWriter) Run(ctx context.Context, request contract.Request, execute contract.Execute, observe contract.Observe) error {
+	if slices.ContainsFunc(request.Tools, func(tool contract.Tool) bool { return tool.Name == "prepare_change" }) {
+		_, err := execute(ctx, "prepare_change", json.RawMessage(`{"path":"."}`))
+		return err
+	}
 	payload, _ := json.Marshal(map[string]any{"path": r.target, "content": "retry effect bytes"})
 	if _, err := execute(ctx, "write_file", payload); err != nil {
 		return err
@@ -57,7 +63,7 @@ func TestMemberRetryReauthorizesUnderLivePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	engine := &appengine.Engine{Store: db, AllowedRoots: []string{root}, AllowedModels: []string{"default"}, Limits: appengine.DefaultLimits()}
+	engine := &appengine.Engine{Store: db, AllowedRoots: []string{root}, AllowedModels: []string{"default"}, Limits: appengine.DefaultLimits(), Executions: worktree.New(db, filepath.Join(area, "executions"), "owner")}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	if err := engine.Start(ctx); err != nil {
@@ -164,7 +170,16 @@ func TestMemberRetryReauthorizesUnderLivePolicy(t *testing.T) {
 		t.Fatalf("retry mutated the source run: %+v", oldView.Run)
 	}
 	// The approved host effect really produced its bytes.
-	if data, err := os.ReadFile(filepath.Join(root, "retry-effect.txt")); err != nil || string(data) != "retry effect bytes" {
+	if _, err := os.Stat(filepath.Join(root, "retry-effect.txt")); !os.IsNotExist(err) {
+		t.Fatal("retry wrote through to the original")
+	}
+	if err := db.Read(t.Context(), func(tx *store.Tx) error { var err error; final, err = tx.Run(retried.ID); return err }); err != nil {
+		t.Fatal(err)
+	}
+	if final.ExecutionRoot == "" {
+		t.Fatal("retry did not prepare an isolated project")
+	}
+	if data, err := os.ReadFile(filepath.Join(final.ExecutionRoot, "retry-effect.txt")); err != nil || string(data) != "retry effect bytes" {
 		t.Fatalf("retried effect bytes = %q %v", data, err)
 	}
 }

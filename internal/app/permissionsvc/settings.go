@@ -15,15 +15,16 @@ import (
 )
 
 type SettingsPatch struct {
-	DefaultCoordinatorID *string                 `json:"default_coordinator_id,omitempty"`
-	RetentionDays        *int                    `json:"retention_days,omitempty"`
-	CollaborationBudget  *domtask.BudgetPolicy   `json:"collaboration_budget,omitempty"`
-	RuntimePolicy        *domws.RuntimePolicy    `json:"runtime_policy,omitempty"`
-	ExecutionMode        *string                 `json:"execution_mode,omitempty"`
-	AutoApplyOnAccept    *bool                   `json:"auto_apply_on_accept,omitempty"`
-	AutoCommitOnAccept   *bool                   `json:"auto_commit_on_accept,omitempty"`
-	PRDeliveryPolicy     *domws.PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
-	SkillIDs             *[]string               `json:"skill_ids,omitempty"`
+	DeliveryAutomation   *domws.DeliveryAutomationPolicy `json:"delivery_automation,omitempty"`
+	DefaultCoordinatorID *string                         `json:"default_coordinator_id,omitempty"`
+	RetentionDays        *int                            `json:"retention_days,omitempty"`
+	CollaborationBudget  *domtask.BudgetPolicy           `json:"collaboration_budget,omitempty"`
+	RuntimePolicy        *domws.RuntimePolicy            `json:"runtime_policy,omitempty"`
+	ExecutionMode        *string                         `json:"execution_mode,omitempty"`
+	AutoApplyOnAccept    *bool                           `json:"auto_apply_on_accept,omitempty"`
+	AutoCommitOnAccept   *bool                           `json:"auto_commit_on_accept,omitempty"`
+	PRDeliveryPolicy     *domws.PRDeliveryPolicy         `json:"pr_delivery_policy,omitempty"`
+	SkillIDs             *[]string                       `json:"skill_ids,omitempty"`
 	// RejectEpoch marks a body that tried to set the server-owned epoch.
 	RejectEpoch bool `json:"-"`
 }
@@ -93,6 +94,12 @@ func (s *Service) UpdateSettings(ctx context.Context, expected int, patch Settin
 		if patch.AutoCommitOnAccept != nil {
 			v := *patch.AutoCommitOnAccept
 			next.AutoCommitOnAccept = &v
+		}
+		if patch.DeliveryAutomation != nil {
+			if err := patch.DeliveryAutomation.Validate(); err != nil {
+				return errorf("invalid_request", "%s", err.Error())
+			}
+			next.DeliveryAutomation = patch.DeliveryAutomation
 		}
 		if patch.PRDeliveryPolicy != nil {
 			prPolicy := *patch.PRDeliveryPolicy

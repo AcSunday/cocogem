@@ -171,41 +171,8 @@ func (e *Engine) finish(parent context.Context, run domexec.Run, status string, 
 		if err := e.tasks().RecordRunProgress(tx, &current, status); err != nil {
 			return err
 		}
-		if err := tx.SaveRun(current); err != nil {
+		if err := e.saveSettledRun(tx, current); err != nil {
 			return err
-		}
-		if err := tx.TaskRunFinished(current); err != nil {
-			return err
-		}
-		if status == "succeeded" || status == "failed" {
-			if th, thErr := tx.Thread(run.ThreadID); thErr == nil && !th.Internal {
-				now := domid.Now()
-				if err := tx.SetThreadUnread(run.ThreadID, true, now); err != nil {
-					return err
-				}
-				kind, title, detail := "ok", "会话运行已完成", th.Title
-				if status == "failed" {
-					kind, title = "warn", "会话运行失败"
-					if current.Error != "" {
-						detail = th.Title + " · " + current.Error
-					}
-				}
-				if err := tx.SaveNotification(domconv.Notification{
-					ID:          domid.NewID(),
-					Kind:        kind,
-					Title:       title,
-					Detail:      detail,
-					Source:      "会话",
-					WorkspaceID: run.WorkspaceID,
-					ThreadID:    run.ThreadID,
-					TaskID:      run.TaskID,
-					ActionLabel: "查看会话",
-					Read:        false,
-					CreatedAt:   now,
-				}); err != nil {
-					return err
-				}
-			}
 		}
 		if status == "succeeded" {
 			if err := maybeUnsealBlindBatchesTx(tx, current); err != nil {
@@ -247,6 +214,20 @@ func (e *Engine) finish(parent context.Context, run domexec.Run, status string, 
 			}
 		}
 	}
+}
+
+// Both normal execution and restart recovery project the committed run.
+func (e *Engine) saveSettledRun(tx *store.Tx, run domexec.Run) error {
+	if err := tx.SaveRun(run); err != nil {
+		return err
+	}
+	if err := tx.TaskRunFinished(run); err != nil {
+		return err
+	}
+	if pending, err := e.scheduleDelivery(tx, run); err != nil || pending {
+		return err
+	}
+	return e.tasks().RecordRunNotificationInTx(tx, run)
 }
 
 // transitionMessages changes only lifecycle fields, so a failure cleanup can

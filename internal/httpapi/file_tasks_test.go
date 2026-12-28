@@ -34,8 +34,8 @@ func (runner fileTaskRunner) Run(ctx context.Context, request contract.Request, 
 		_, err := execute(ctx, "promote_to_task", raw)
 		return err
 	}
-	if !request.TrustedExecution || request.WorkingDirectory == "" {
-		return fmt.Errorf("free file task did not receive trusted execution")
+	if request.TrustedExecution || !request.ReadOnly || request.WorkingDirectory == "" || request.WorkingDirectory == request.WorkspaceRoot {
+		return fmt.Errorf("file task requires a separate writable exchange area and read-only source")
 	}
 	if !slices.ContainsFunc(request.Tools, func(tool contract.Tool) bool { return tool.Name == "run_command" }) {
 		return fmt.Errorf("command tool missing")

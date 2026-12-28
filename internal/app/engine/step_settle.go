@@ -22,6 +22,7 @@ import (
 )
 
 type stepSettlement struct {
+	reportReadOnly  bool
 	run             domexec.Run
 	step            domexec.Step
 	agent           domws.Agent
@@ -42,14 +43,15 @@ type stepSettlement struct {
 
 // stepCompletion is the immutable input of the final persistence transaction.
 type stepCompletion struct {
-	run       domexec.Run
-	step      domexec.Step
-	agentID   string
-	required  string
-	attempt   domexec.Attempt
-	message   domconv.Message
-	published *domconv.Artifact
-	sources   []domconv.Source
+	reportReadOnly bool
+	run            domexec.Run
+	step           domexec.Step
+	agentID        string
+	required       string
+	attempt        domexec.Attempt
+	message        domconv.Message
+	published      *domconv.Artifact
+	sources        []domconv.Source
 }
 
 func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (domexec.Step, domexec.Attempt, error) {
@@ -63,6 +65,7 @@ func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (domexec.Step
 		if idx := slices.IndexFunc(steps, func(item domexec.Step) bool { return item.ID == step.ID }); idx >= 0 {
 			step.Role = steps[idx].Role
 			step.ReviewVerdict = steps[idx].ReviewVerdict
+			step.ReviewEvidence = steps[idx].ReviewEvidence
 			s.required = ""
 		}
 		return nil
@@ -160,14 +163,15 @@ func (e *Engine) settleStep(ctx context.Context, s stepSettlement) (domexec.Step
 		}
 	}
 	completion := stepCompletion{
-		run:       s.run,
-		step:      step,
-		agentID:   s.agent.ID,
-		required:  s.required,
-		attempt:   attempt,
-		message:   message,
-		published: published,
-		sources:   s.sources,
+		reportReadOnly: s.reportReadOnly,
+		run:            s.run,
+		step:           step,
+		agentID:        s.agent.ID,
+		required:       s.required,
+		attempt:        attempt,
+		message:        message,
+		published:      published,
+		sources:        s.sources,
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -219,6 +223,12 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 		formal := map[string]bool{}
 		for _, final := range finalSteps(current.Input, steps) {
 			formal[final.ID] = true
+		}
+		if current.ChangeStepID == step.ID {
+			message.Content = "已定位修改目标，正在准备隔离工作目录。"
+			message.ContentFormat = ""
+			message.ContentBytes = len(message.Content)
+			message.ContentTruncated = false
 		}
 		if current.TaskPromotionStepID == step.ID {
 			step.Role = "task_intake"
@@ -291,6 +301,11 @@ func (e *Engine) persistStepCompletion(ctx context.Context, c stepCompletion) (d
 		}
 		if err := tx.SaveAttempt(attempt); err != nil {
 			return err
+		}
+		if attempt.Status == "succeeded" && c.reportReadOnly && reportTask(current) {
+			if err := tx.InsertOutcome(current.ID, reportScopeFact(current, attempt)); err != nil {
+				e.report(err)
+			}
 		}
 		if attempt.Status == "succeeded" && attempt.ExecutionSessionRef != "" {
 			if err := acknowledgeExecutionSessionExposure(tx, attempt.ExecutionSessionRef); err != nil {

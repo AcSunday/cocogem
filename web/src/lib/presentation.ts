@@ -171,6 +171,8 @@ export function runMethod(run: Pick<Run, "method" | "retry_of_step_id">) {
 export const skillLabel = labels(
   {
     "task-orchestration": "任务编排",
+    "verified-delivery": "工程交付验证",
+    "research-verification": "调研与论文核验",
     "task-handoff": "任务交接",
     "independent-review": "独立复核",
     "synthesize-results": "结果汇总",
@@ -184,6 +186,8 @@ export const skillLabel = labels(
   },
   {
     "task-orchestration": "Task orchestration",
+    "verified-delivery": "Verified delivery",
+    "research-verification": "Research verification",
     "task-handoff": "Task handoff",
     "independent-review": "Independent review",
     "synthesize-results": "Result synthesis",
@@ -199,6 +203,8 @@ export const skillLabel = labels(
 
 export const skillSummary = labels(
   {
+    "verified-delivery": "定位项目，由非作者复测真实场景，核对交付版本。",
+    "research-verification": "核对原文与实验对照，交付有据可查的结论和局限。",
     "task-orchestration": "把复杂目标拆给合适成员协同完成，并跟踪推进。",
     "task-handoff": "把上下文与目标清楚地交给下一位成员继续处理。",
     "independent-review": "换个视角挑错与核验结论，不盲信上一位的结果。",
@@ -211,16 +217,25 @@ export const skillSummary = labels(
     "receive-review": "理性核实复核意见，逐条采纳修改或给出依据。",
   },
   {
-    "task-orchestration": "Splits complex goals across members and coordinates progress.",
+    "task-orchestration":
+      "Splits complex goals across members and coordinates progress.",
     "task-handoff": "Hands off clear context and goals to the next member.",
-    "independent-review": "Reviews conclusions independently to catch blind spots.",
-    "synthesize-results": "Combines multiple outputs and disagreements into one summary.",
-    "file-delivery": "Prepares deliverable files with verified formats ready for download.",
+    "verified-delivery":
+      "Locates the project and verifies the delivered version with an independent test.",
+    "research-verification":
+      "Checks original sources and controls, then reports findings and limitations.",
+    "independent-review":
+      "Reviews conclusions independently to catch blind spots.",
+    "synthesize-results":
+      "Combines multiple outputs and disagreements into one summary.",
+    "file-delivery":
+      "Prepares deliverable files with verified formats ready for download.",
     "writing-plans": "Outlines steps, scope, and checks before making changes.",
     debugging: "Finds the root cause with evidence before fixing.",
     tdd: "Writes a failing test first, then implements to pass it.",
     "quality-gate": "Checks results, edge cases, and risks before delivery.",
-    "receive-review": "Verifies review feedback and applies fixes or responds with evidence.",
+    "receive-review":
+      "Verifies review feedback and applies fixes or responds with evidence.",
   },
 );
 
@@ -837,7 +852,10 @@ export const severityLabel = labels(
 );
 
 /** An attempt reports numbers only for the part its provider actually supplied. */
-type AttemptUsage = Pick<Attempt, "input_tokens" | "output_tokens" | "usage_known" | "usage_completeness">;
+type AttemptUsage = Pick<
+  Attempt,
+  "input_tokens" | "output_tokens" | "usage_known" | "usage_completeness"
+>;
 
 function attemptUsage(attempt: AttemptUsage) {
   const number = (value: number | undefined) =>
@@ -1157,37 +1175,37 @@ export const sourceKindLabel = (source: Pick<Source, "kind" | "url">) =>
     : source.kind === "video"
       ? t("视频", "Video")
       : source.kind === "file"
-    ? t("文件", "File")
-    : source.kind === "native_file"
-      ? t("文件 · 原生读取", "File · Native read")
-      : source.kind === "diff"
-        ? t("写文件 diff", "File write diff")
-        : source.kind === "test"
-          ? t("测试记录", "Test log")
-          : source.kind === "search_snippet"
-            ? t("搜索摘要 · 未读原文", "Search snippet · Full page unread")
-            : source.kind === "native_search"
-              ? t(
-                  "原生搜索线索 · 未读原文",
-                  "Native search lead · Full page unread",
-                )
-              : source.kind === "native_web"
-                ? legacySearchResultURL(source.url)
+        ? t("文件", "File")
+        : source.kind === "native_file"
+          ? t("文件 · 原生读取", "File · Native read")
+          : source.kind === "diff"
+            ? t("写文件 diff", "File write diff")
+            : source.kind === "test"
+              ? t("测试记录", "Test log")
+              : source.kind === "search_snippet"
+                ? t("搜索摘要 · 未读原文", "Search snippet · Full page unread")
+                : source.kind === "native_search"
                   ? t(
-                      "原生观察 · 搜索页线索",
-                      "Native observation · Search page lead",
+                      "原生搜索线索 · 未读原文",
+                      "Native search lead · Full page unread",
                     )
-                  : t(
-                      "原生网页观察 · 可能为摘要",
-                      "Native web observation · May be summary",
-                    )
-                : source.kind === "search_results" ||
-                    legacySearchResultURL(source.url)
-                  ? t(
-                      "搜索结果页 · 未读原文",
-                      "Search results · Full page unread",
-                    )
-                  : t("网页 · 已读原文", "Web page · Full text read");
+                  : source.kind === "native_web"
+                    ? legacySearchResultURL(source.url)
+                      ? t(
+                          "原生观察 · 搜索页线索",
+                          "Native observation · Search page lead",
+                        )
+                      : t(
+                          "原生网页观察 · 可能为摘要",
+                          "Native web observation · May be summary",
+                        )
+                    : source.kind === "search_results" ||
+                        legacySearchResultURL(source.url)
+                      ? t(
+                          "搜索结果页 · 未读原文",
+                          "Search results · Full page unread",
+                        )
+                      : t("网页 · 已读原文", "Web page · Full text read");
 
 /** Repeated runs re-capture the same page; list only the latest capture of each. */
 export function latestSources(sources: Source[]) {

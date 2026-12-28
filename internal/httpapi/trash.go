@@ -65,7 +65,7 @@ func (s *Server) permanentDeleteThread(rw http.ResponseWriter, r *http.Request) 
 	id := r.PathValue("id")
 	cleanup, err := s.tasks.PermanentDeleteThread(r.Context(), id, r.Header.Get("If-Match"))
 	if err == nil && s.engine != nil {
-		if releaseErr := s.engine.ReleaseDeletedTaskExecutions(context.WithoutCancel(r.Context()), cleanup.Candidates, cleanup.IOScopes, cleanup.Roots); releaseErr != nil {
+		if releaseErr := s.engine.ReleaseDeletedTaskExecutions(context.WithoutCancel(r.Context()), cleanup.Candidates, cleanup.IOScopes); releaseErr != nil {
 			slog.Error("release thread executions failed", "thread", id, "error", releaseErr)
 		}
 	}
@@ -86,7 +86,7 @@ func (s *Server) PurgeExpiredThreads(ctx context.Context) (int, error) {
 	}
 	if len(purged) > 0 && s.engine != nil {
 		for _, item := range purged {
-			if err := s.engine.ReleaseDeletedTaskExecutions(ctx, item.Candidates, item.IOScopes, item.Roots); err != nil {
+			if err := s.engine.ReleaseDeletedTaskExecutions(ctx, item.Candidates, item.IOScopes); err != nil {
 				slog.Error("release purged thread executions failed", "thread", item.ThreadID, "error", err)
 			}
 		}

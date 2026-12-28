@@ -27,11 +27,13 @@ function renderShowcase() {
   const fileMap = {
     dark: 'conversation-dark.png',
     light: 'conversation-light.png',
+    tasks: 'tasks.png',
     studio: 'studio-dark.png',
   };
   const labelMap = {
     dark: '127.0.0.1:8741 · workspace',
     light: '127.0.0.1:8741 · workspace (light)',
+    tasks: '127.0.0.1:8741 · tasks',
     studio: '127.0.0.1:8741 · studio',
   };
   const file = fileMap[activeShowcase] || fileMap.dark;

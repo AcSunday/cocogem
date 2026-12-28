@@ -168,7 +168,7 @@ func ActionForTool(name string) string {
 		return "write"
 	case "read_file", "view_image", "list_files", "search_content", "git_inspect", "preview_page", "read_source", "list_sources", "list_history", "read_context", "get_task", "read_skill", "read_task":
 		return "read"
-	case "write_file", "patch_file":
+	case "write_file", "patch_file", "prepare_change":
 		return "write"
 	case "run_test":
 		return "run_test"

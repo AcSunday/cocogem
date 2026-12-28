@@ -426,18 +426,17 @@ func (s *Service) queueRunInTx(tx *store.Tx, th domconv.Thread, in domexec.RunIn
 	} else {
 		in.VisibleTo = nil
 	}
-	writeBranch := ws.Root != "" && !in.PlanOnly && len(in.Targets) <= 1 && th.TaskID != ""
 	var policy *domexec.ExecutionPolicy
 	if opts.ExecutionPolicy != nil {
 		copied := *opts.ExecutionPolicy
 		policy = &copied
 	}
 	run = domexec.Run{
-		ID: domid.NewID(), WorkspaceID: ws.ID, Workspace: ws, ThreadID: th.ID,
+		ID: domid.NewID(), WorkspaceID: ws.ID, Workspace: ws.ForChange(nil), ThreadID: th.ID,
 		Input: in, Routing: route, ExecutionPolicy: policy,
 		Status: "queued", CreatedAt: domid.Now(), CoordinatorID: th.CoordinatorID,
-		SkillVersions: map[string]string{}, WriteBranch: writeBranch,
-		Delivery: &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}},
+		SkillVersions: map[string]string{},
+		Delivery:      &domconv.Delivery{MessageIDs: []string{}, ArtifactRefs: []domconv.ArtifactRef{}},
 	}
 	settings, err := tx.Settings()
 	if err != nil {

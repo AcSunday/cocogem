@@ -150,7 +150,7 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   await expect(page.getByRole("button", { name: "仅本次允许" })).toHaveCount(0);
 
   await page.goto(`${baseURL}/w/${ws.id}?view=tasks`);
-  await page.getByRole("heading", { name: "持久任务" }).first().waitFor();
+  await page.getByRole("heading", { name: "任务清单" }).first().waitFor();
   await expect(
     page
       .getByTestId("conversation-timeline")
@@ -169,9 +169,15 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   const properties = page.getByText("任务属性", { exact: true });
   await waitForEntry(properties);
   await properties.click();
-  await expect(
-    page.getByRole("region", { name: "协作预算" }).getByRole("slider"),
-  ).toHaveCount(7);
+  const budget = page.getByText("协作预算与限制", { exact: true });
+  const sliders = page
+    .getByRole("region", { name: "协作预算" })
+    .getByRole("slider");
+  await expect(sliders).toHaveCount(0);
+  await budget.click();
+  await expect(sliders).toHaveCount(7);
+  await budget.click();
+  await expect(sliders).toHaveCount(0);
   for (const name of ["关联会话", "验收"]) {
     const fact = page
       .locator("dl > div")

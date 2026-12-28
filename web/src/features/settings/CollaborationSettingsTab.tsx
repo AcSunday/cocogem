@@ -1,6 +1,13 @@
 import { useState } from "react";
 import type { Settings, SettingsInput } from "../../api/client";
 import { errorText } from "../../lib/presentation";
+import {
+  categoryLabel,
+  grantSummary,
+  repositoryLabel,
+  type DeliveryPolicy,
+} from "../../lib/deliveryPolicy";
+import delivery from "../../styles/delivery.module.css";
 import { t, useLanguage } from "../../lib/i18n";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
@@ -91,6 +98,9 @@ function AcceptanceDeliverySettings({
   const autoApply = settings.auto_apply_on_accept ?? true;
   const autoCommit = settings.auto_commit_on_accept ?? true;
   const prPolicy = normalizePRDeliveryPolicy(settings.pr_delivery_policy);
+  const automation: DeliveryPolicy = settings.delivery_automation ?? {
+    accept_reports: false,
+  };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -149,17 +159,130 @@ function AcceptanceDeliverySettings({
       />
       <DeliveryOption
         label={t(
-          "测试通过后自动推送并创建 PR",
-          "Push and open a PR after tests pass",
+          "自动验收已复核的内部研究报告",
+          "Automatically accept verified internal research reports",
         )}
         description={t(
-          "仅限关联远程仓库的项目。关闭时由你在任务详情手动推送。",
-          "For remote repositories. When off, push manually from the task.",
+          "复核人需独立核对原文。不涉及投稿或对外发布。",
+          "An independent reviewer must verify the originals. This excludes submissions and publication.",
         )}
-        checked={prPolicy.auto_push_on_qa_pass}
+        checked={automation.accept_reports}
         disabled={saving}
-        onChange={(checked) => patchPRPolicy({ auto_push_on_qa_pass: checked })}
+        onChange={(accept_reports) =>
+          patchDelivery({
+            delivery_automation: { ...automation, accept_reports },
+          })
+        }
       />
+      <p className={delivery.hint}>
+        {t(
+          "只验收有原始材料和独立复核的报告。投稿和对外发布仍需你决定。",
+          "Requires original sources and independent review. You decide on submissions and publication.",
+        )}
+      </p>
+      <details className={ui.prOptions}>
+        <summary>{t("管理自动交付", "Manage automatic delivery")}</summary>
+        <DeliveryOption
+          label={t("暂停所有自动交付", "Pause all automatic delivery")}
+          description={t(
+            "同时暂停自动提 PR、验收和合并。",
+            "Pause new automatic PRs, acceptance and merges.",
+          )}
+          disabled={saving}
+          checked={automation.paused ?? false}
+          onChange={(paused) =>
+            patchDelivery({ delivery_automation: { ...automation, paused } })
+          }
+        />
+        <p className={delivery.hint}>
+          {t(
+            "可在符合条件的任务详情中授权。每次授权只对选定仓库、分支和改动类型生效。",
+            "Grant permission from an eligible task. Each permission covers a specific repository, branch and change type.",
+          )}
+        </p>
+        {!!automation.repositories?.length && (
+          <div className={delivery.permissionList}>
+            {automation.repositories.map((rule, index) => (
+              <div
+                key={[rule.repo_url, rule.base_branch, rule.categories].join(
+                  "/",
+                )}
+                className={delivery.permission}
+              >
+                <div>
+                  <strong>
+                    {repositoryLabel(rule.repo_url)} · {rule.base_branch}
+                  </strong>
+                  <p className={delivery.hint}>
+                    {rule.categories?.map(categoryLabel).join("、")} ·{" "}
+                    {grantSummary(rule)}
+                  </p>
+                </div>
+                <div className={delivery.buttons}>
+                  <ToggleSwitch
+                    compact
+                    disabled={saving || !!automation.paused}
+                    checked={!rule.paused}
+                    ariaLabel={
+                      t("启用授权", "Enable rule") +
+                      " " +
+                      repositoryLabel(rule.repo_url) +
+                      " " +
+                      rule.base_branch +
+                      " " +
+                      rule.categories?.map(categoryLabel).join(", ")
+                    }
+                    onChange={(enabled) =>
+                      patchDelivery({
+                        delivery_automation: {
+                          ...automation,
+                          repositories: automation.repositories?.map((r, i) =>
+                            i === index ? { ...r, paused: !enabled } : r,
+                          ),
+                        },
+                      })
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="cg-pill-btn"
+                    disabled={saving}
+                    onClick={() =>
+                      patchDelivery({
+                        delivery_automation: {
+                          ...automation,
+                          repositories: automation.repositories?.filter(
+                            (_, i) => i !== index,
+                          ),
+                        },
+                      })
+                    }
+                  >
+                    {t("撤销", "Revoke")}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {prPolicy.auto_push_on_qa_pass && (
+          <DeliveryOption
+            label={t(
+              "旧任务通过 QA 后自动推送",
+              "Auto-push legacy tasks after QA",
+            )}
+            description={t(
+              "仅用于升级前已关联仓库的任务。新任务需要单独授权。",
+              "Only for tasks bound to a repository before the upgrade. New tasks need a scoped grant.",
+            )}
+            checked={prPolicy.auto_push_on_qa_pass}
+            disabled={saving}
+            onChange={(checked) =>
+              patchPRPolicy({ auto_push_on_qa_pass: checked })
+            }
+          />
+        )}
+      </details>
       <details className={ui.prOptions}>
         <summary>{t("PR 选项", "PR options")}</summary>
         <DeliveryOption

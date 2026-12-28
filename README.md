@@ -84,10 +84,12 @@ A lightweight Tauri v2 desktop app (`macOS 14+`, Apple Silicon) wraps `cocogem-s
 
 | Capability | How it works |
 | --- | --- |
-| Projects and durable tasks | Overview brings together the workspace picker, prompt shortcuts, and project summaries. Open Tasks in the top navigation to search the list or group tasks by status in Orbit. Choose **Create & open** to save a task or **Create & start** to begin work immediately. Goal revisions and human acceptance records stay with the task |
+| Tasks and notifications | Decisions come first, followed by results ready for review and work in progress. Each goal shows priority, progress across subtasks, reviews and concise issue notes. Notifications link to the corresponding task or conversation. |
 | Dynamic collaboration | Use `@` or natural language; a single dynamic kernel routes explicit `@` recipients directly or hands unaddressed turns to the coordinator, which answers directly, organizes intra-run `handoff_task` collaboration (`delegate` or peer-to-peer `relay`), or spawns durable child tasks with `delegate_task` and automatic convergence wakeup |
 | Research and analysis | Search and read sources, run deterministic `analyze_csv` statistics and SVG charts on captured CSVs, challenge findings via independent critique, and converge to cited research reports |
-| Engineering and PR delivery | Authorized members read, edit, and test across three execution tracks (direct sandboxed edits in taskless chats, isolated candidate worktrees for local tasks, or clean detached worktrees and lazy `cocogem/task-*` PRs for remote Git repos), followed by independent review and QA testing in the shared working tree with bounded rework rounds (default 2) |
+| Engineering and PR delivery | Choose a parent folder with several repositories. Members locate the file to change and test in a separate worktree for each repository. Task rows link to each PR. Cleanup after acceptance preserves unconfirmed work. |
+| Automatic acceptance | On an eligible PR, grant publishing, acceptance and merging separately by repository, base branch and change type. Only independently verified, low-risk GitHub PRs on protected branches can merge automatically. In Insights → Settings → Collaboration, opt in separately for reviewed internal reports or pause automation. New grants are off by default. |
+| Shared skills | Load 12 built-in skills on demand. Delivery verification covers reproduction, checks and cleanup. Research verification asks for original sources, counterexamples and limitations. |
 | Reusable members | Share global profiles across workspaces with roles, models, execution options, and 10 unique built-in pixel cat personas (Ragdoll, Siamese, Maine Coon, Orange Tabby, Dragon Li, Tuxedo, Calico, British Blue, Silver Shaded, Black Cat); workspace membership manages links and enablement |
 | Pixel Cat R&D Studio | Open Studio in the top navigation for a workspace-level live pixel workshop synced with every member's cat persona, A2A relay flow, inline gatekeeper approvals, deliverable gem shelf, and quick command dispatch. The windows follow your theme and the floating crew card keeps the room in place |
 | Global permissions | Choose sandboxed (`workspace_autonomous`) or full-access (`full_access`) mode plus per-turn `Plan only`; extra operations offer once, conversation-wide (by action tier and directory subtree) or deny |
@@ -98,6 +100,8 @@ A lightweight Tauri v2 desktop app (`macOS 14+`, Apple Silicon) wraps `cocogem-s
 | Everyday workspace tools | Copy or re-edit your prompts, choose a perspective from the stacked avatars, expand completed runs, search, rename and restore conversations, and choose light, dark or system appearance |
 
 Sandboxed (`workspace_autonomous`) command execution uses macOS Seatbelt or a probed Linux `bwrap` boundary, failing closed on unsupported or unverified hosts (`linux_bwrap_userns_unavailable`). Unpromoted single-member chats write directly to the bound directory inside the OS sandbox, pure-local tasks write to isolated candidate worktrees, and remote-connected Git projects use clean detached worktrees from `origin/<base_branch>` with lazy task branches; restart recovery can requeue a step whose process stopped without a committed result. See the [product guide (Chinese)](docs/product.md#工具与执行边界) and [historical acceptance record](docs/archive/2026-11-08-permissions-and-ui-acceptance.md) for tested versions, paths and remaining limits.
+
+![Task list with sample decisions, reviews and progress](docs/screenshots/en/tasks.png)
 
 ### Supported CLIs
 
@@ -148,5 +152,7 @@ By default, `make test` and `make e2e` use temporary processes and synthetic dat
 ## Acknowledgments and License
 
 Thanks to [Clowder AI](https://github.com/zts212653/clowder-ai) for inspiration on multi-agent collaboration, shared skills, and project presentation, and to [Cat Cafe Tutorials](https://github.com/zts212653/cat-cafe-tutorials) for the introductory CLI examples.
+
+The delivery and research skills draw on [pstack](https://github.com/cursor/plugins/tree/main/pstack) for testing real outcomes and looking for counterexamples.
 
 Licensed under the [MIT License](LICENSE). Dependency licenses are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).

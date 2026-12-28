@@ -3,6 +3,7 @@ package usagesvc
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -296,6 +297,8 @@ func traceUsage(run execution.Run, steps []execution.TraceStep) execution.TraceU
 }
 
 func traceOutcomes(run execution.Run, steps []execution.Step, attempts []execution.Attempt, facts []execution.Outcome) []execution.Outcome {
+	// Keep internal proof of tool activity out of the visible review results.
+	facts = slices.DeleteFunc(facts, func(f execution.Outcome) bool { return f.Kind == execution.ToolScopeOutcome })
 	statuses := make(map[string]string, len(attempts))
 	byStep := make(map[string][]execution.Attempt)
 	for _, a := range attempts {

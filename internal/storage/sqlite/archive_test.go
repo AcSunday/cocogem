@@ -364,9 +364,7 @@ func TestArchiveLegacyAutoVacuumZeroUpgradesOnIdle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := raw.ExecContext(t.Context(), schema+"\n"+learningV1+"\n"+downgradeGuard+"\n"+learningV2+"\n"+memorySaltInsert+";\n"+learningV3+"\n"+learningV4+"\n"+learningV5+`
-		INSERT INTO schema_meta(key,value) VALUES('schema_baseline','`+schemaBaseline+`');
-		INSERT INTO schema_meta(key,value) VALUES('learning_version','`+learningVersion+`');`); err != nil {
+	if err := initializeSchema(raw); err != nil {
 		raw.Close()
 		t.Fatal(err)
 	}

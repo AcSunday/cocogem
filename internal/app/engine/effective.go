@@ -11,7 +11,7 @@ func planningRoot(run domexec.Run, step domexec.Step) bool {
 	if len(run.Input.Targets) > 0 {
 		return false
 	}
-	planning := step.Kind == "" || step.Kind == kindRetryRoot || step.Kind == "continuation" && step.FromStepID == run.TaskPromotionStepID
+	planning := step.Kind == "" || step.Kind == kindRetryRoot || step.Kind == "continuation" && (step.FromStepID == run.TaskPromotionStepID || run.ChangeStepID != "" && step.FromStepID == run.ChangeStepID)
 	return planning && step.ID != "" && step.AgentID == run.CoordinatorID
 }
 

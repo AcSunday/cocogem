@@ -5,7 +5,6 @@ import type {
   CompletionRecord,
   Message,
   ProjectTaskView,
-  Question,
 } from "../../api/client";
 import {
   taskFocusMeta,
@@ -205,8 +204,8 @@ export function TaskAcceptanceSection({
                               "No delivered artifacts or replies were found for this task yet; open the conversation to inspect or continue execution before reviewing.",
                             )
                           : t(
-                              "执行已完成，但没有可展示的确切交付；请打开会话查看最终回复。",
-                              "Execution finished without a standalone deliverable; open the conversation to view the final reply.",
+                              "正在核对当前版本的交付与复核记录。",
+                              "Checking delivery and review records for the current version.",
                             )}
             </p>
           )}
@@ -281,6 +280,8 @@ export function TaskDeliverablesSection({
   return (
     <section
       ref={sectionRef}
+      id="deliverables"
+      tabIndex={-1}
       className={cx("task-brief-section")}
       aria-label={t("成果", "Deliverables")}
     >
@@ -481,7 +482,6 @@ export function TaskSubtasksSection({
   taskStatus,
   children,
   completedChildren,
-  childQuestions,
   member,
   memberAgent,
   onCreateChild,
@@ -490,7 +490,6 @@ export function TaskSubtasksSection({
   taskStatus: string;
   children: ProjectTaskView[];
   completedChildren: number;
-  childQuestions: Record<string, Question[]>;
   member: (id: string) => string;
   memberAgent: (id: string) => Agent | undefined;
   onCreateChild: () => void;
@@ -522,17 +521,16 @@ export function TaskSubtasksSection({
       {children.length ? (
         <div className={cx("task-brief-subtasks")}>
           {children.map((child) => {
-            const childMeta = taskFocusMeta(
-              child,
-              childQuestions[child.task.id] ?? [],
-            );
+            const childMeta = taskFocusMeta(child);
             const agent = memberAgent(child.task.owner_member_id);
             return (
               <button
                 type="button"
                 className={cx("task-brief-subtask")}
                 key={child.task.id}
-                onClick={() => onOpenTask?.(child.task.id)}
+                onClick={() =>
+                  onOpenTask?.(child.progress?.action.task_id || child.task.id)
+                }
               >
                 <span
                   className={cx(

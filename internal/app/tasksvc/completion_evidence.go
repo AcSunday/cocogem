@@ -113,7 +113,7 @@ func completionMessage(tx *store.Tx, task domtask.Task, ref string) (any, error)
 		return nil, errorf("invalid_request", "candidate is not a completed task reply")
 	}
 	run, err := tx.Run(message.RunID)
-	if err != nil || run.TaskID != task.ID {
+	if err != nil || run.TaskID != task.ID || run.TaskRevision > 0 && run.TaskRevision != task.CurrentRevision || run.EvaluationGeneration > 0 && run.EvaluationGeneration != task.EvaluationGeneration {
 		return nil, errorf("invalid_request", "candidate is not an exact final delivery of this task")
 	}
 	direct := run.Status == "succeeded" && run.Delivery != nil && slices.Contains(run.Delivery.MessageIDs, id)
@@ -149,7 +149,7 @@ func completionArtifact(tx *store.Tx, task domtask.Task, ref string) (domconv.Ar
 		return domconv.Artifact{}, errorf("invalid_request", "candidate artifact does not belong to the task thread")
 	}
 	run, err := tx.Run(artifact.RunID)
-	if err != nil || run.TaskID != task.ID {
+	if err != nil || run.TaskID != task.ID || run.TaskRevision > 0 && run.TaskRevision != task.CurrentRevision || run.EvaluationGeneration > 0 && run.EvaluationGeneration != task.EvaluationGeneration {
 		return domconv.Artifact{}, errorf("invalid_request", "candidate artifact was not produced by this task")
 	}
 	target := domconv.ArtifactRef{ID: artifact.ID, Version: artifact.Version}

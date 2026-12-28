@@ -93,6 +93,9 @@ func TestBeta(t *testing.T) { t.Log("beta ran") }
 	if result.Filter != "TestAlpha" || !strings.Contains(result.Command, "-run") {
 		t.Fatalf("filter was not applied to the command: %+v", result)
 	}
+	if !strings.Contains(result.Output, "--- PASS: TestAlpha ") {
+		t.Fatalf("missing evidence that TestAlpha ran:\n%s", result.Output)
+	}
 	if strings.Contains(result.Output, "beta ran") {
 		t.Fatalf("the filter ran an unrelated test:\n%s", result.Output)
 	}

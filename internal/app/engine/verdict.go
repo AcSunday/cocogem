@@ -29,11 +29,7 @@ const (
 
 var allowedBlockingCategories = []string{"bug", "regression", "missing_requirement", "broken_test", "in_scope_security"}
 
-type blockingIssue struct {
-	Category string `json:"category"`
-	Location string `json:"location"`
-	Evidence string `json:"evidence"`
-}
+type blockingIssue = domexec.BlockingIssue
 
 type verdictInput struct {
 	Verdict          string          `json:"verdict"`
@@ -43,6 +39,10 @@ type verdictInput struct {
 }
 
 type reviewVerdictRecord struct {
+	ExecutionRef      string          `json:"execution_ref,omitempty"`
+	TreeOID           string          `json:"tree_oid,omitempty"`
+	BaseOID           string          `json:"base_oid,omitempty"`
+	AttemptID         string          `json:"attempt_id,omitempty"`
 	Verdict           string          `json:"verdict"`
 	Summary           string          `json:"summary"`
 	NonBlockingNotes  []string        `json:"non_blocking_notes,omitempty"`
@@ -207,14 +207,20 @@ func (e *Engine) verdictTools(ctx context.Context, run domexec.Run, step domexec
 }
 
 func canSubmitReviewVerdict(step domexec.Step, steps []domexec.Step) bool {
-	if !isIndependentReview(step) {
+	if !isIndependentReview(step) || step.AgentID == "" || step.AgentID == step.FromAgentID {
 		return false
 	}
 	return slices.ContainsFunc(steps, func(s domexec.Step) bool { return s.ID == step.ID })
 }
 
-// reviewRoundCount counts the changes_requested verdicts one reviewer already
-// issued against one author in this run.
+// A retry of the same PR work keeps the original reviewers and rework limit.
+func reviewHistory(tx *store.Tx, run domexec.Run) ([]domexec.Step, error) {
+	if run.TaskID != "" && run.TaskRevision > 0 && run.Workspace.PRModeConfigured() {
+		return tx.TaskEvaluationSteps(run)
+	}
+	return tx.Steps(run.ID)
+}
+
 func reviewRoundCount(steps []domexec.Step, reviewerID, authorID string) int {
 	rounds := 0
 	for _, s := range steps {
@@ -229,7 +235,7 @@ func reviewRoundCount(steps []domexec.Step, reviewerID, authorID string) int {
 // reviewer already issued against this author, plus the latest blocking_issues
 // and summary so round 2+ reviews lock scope to verifying those items only.
 func reviewConvergenceContext(tx *store.Tx, run domexec.Run, step domexec.Step) (priorRounds int, priorIssues []blockingIssue, priorSummary string) {
-	steps, err := tx.Steps(run.ID)
+	steps, err := reviewHistory(tx, run)
 	if err != nil {
 		return 0, nil, ""
 	}
@@ -237,21 +243,25 @@ func reviewConvergenceContext(tx *store.Tx, run domexec.Run, step domexec.Step) 
 	if priorRounds == 0 {
 		return 0, nil, ""
 	}
-	var priorStepID string
+	var prior domexec.Step
 	for _, s := range steps {
-		if s.ID != step.ID && s.AgentID == step.AgentID && s.FromAgentID == step.FromAgentID && s.ReviewVerdict == "changes_requested" {
-			priorStepID = s.ID
+		if s.ID != step.ID && s.ReviewScope() == step.ReviewScope() && s.ReviewVerdict == "changes_requested" &&
+			(prior.ID == "" || s.SupersedesRejection(prior)) {
+			prior = s
 		}
 	}
-	if priorStepID == "" {
+	if prior.ID == "" || !prior.AudienceMeta().CanFlowTo(step.AudienceMeta()) {
 		return priorRounds, nil, ""
 	}
-	events, err := tx.EventsByType(run.ID, "review_verdict_submitted")
+	if prior.ReviewEvidence != nil {
+		return priorRounds, prior.ReviewEvidence.BlockingIssues, prior.ReviewEvidence.Summary
+	}
+	events, err := tx.EventsByType(prior.RunID, "review_verdict_submitted")
 	if err != nil {
 		return priorRounds, nil, ""
 	}
 	for i := len(events) - 1; i >= 0; i-- {
-		if events[i].StepID != priorStepID {
+		if events[i].StepID != prior.ID {
 			continue
 		}
 		var rec reviewVerdictRecord
@@ -279,7 +289,16 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 	if err != nil {
 		return "", err
 	}
+	version := e.prCandidateVersion(ctx, run)
+	uncertainReview := !sender.ReadOnly && e.canSnapshotPR(run) && (x.review.version.executionRef == "" || version != x.review.version)
+	if in.Verdict == "approved" && (version != x.review.version || !x.review.authorBound) {
+		version = prCandidateVersion{}
+	}
 
+	var reportReads map[string]string
+	if in.Verdict == "approved" && attempt.ID != "" {
+		reportReads = x.completedReportReads(attempt.ID)
+	}
 	reachedLimit := false
 	redBrakeActive := false
 	reworkLimit := 0
@@ -297,16 +316,22 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 		}
 		policy := e.effectiveCollaborationPolicy(tx, current)
 		reworkLimit = policy.ReworkRounds
-		steps, err := tx.Steps(run.ID)
+		steps, err := reviewHistory(tx, current)
 		if err != nil {
 			return err
 		}
-		idx := slices.IndexFunc(steps, func(s domexec.Step) bool { return s.ID == sender.ID })
+		idx := slices.IndexFunc(steps, func(s domexec.Step) bool { return s.RunID == run.ID && s.ID == sender.ID })
 		if idx < 0 || steps[idx].Status != "running" {
 			return errors.New("reviewing step is no longer running")
 		}
 		step := steps[idx]
-		if step.ReviewVerdict != "" {
+		if step.AgentID != sender.AgentID || !canSubmitReviewVerdict(step, steps) {
+			return errors.New("only an independent reviewer may submit a verdict")
+		}
+		if attempt.ID != "" && (attempt.Number != step.AttemptCount || attempt.StepID != step.ID) {
+			return errors.New("the review attempt has been superseded")
+		}
+		if step.ReviewVerdict != "" && (step.ReviewEvidence == nil || step.ReviewEvidence.AttemptID == attempt.ID) {
 			if step.ReviewVerdict == in.Verdict {
 				return nil
 			}
@@ -340,13 +365,33 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 			}
 		}
 		step.ReviewVerdict = in.Verdict
+		step.ReviewEvidence = &domexec.ReviewEvidence{
+			RecordedAt: domid.Now(),
+			AttemptID:  attempt.ID, AttemptNumber: attempt.Number, Summary: in.Summary, BlockingIssues: in.BlockingIssues,
+			ExecutionRef: version.executionRef, TreeOID: version.treeOID, BaseOID: version.baseOID,
+		}
 		steps[idx] = step
 		if err := tx.SaveStep(step); err != nil {
 			return err
 		}
 		if attempt.ID != "" {
 			fact := x.review.observation(run, step, attempt.ID, callID, in)
+			if len(reportReads) > 0 {
+				if err := bindReportReview(tx, current, step, reportReads, &fact); err != nil {
+					e.report(err)
+				}
+			}
+			if uncertainReview {
+				// Commands and native edits may leave no per-file diff source.
+				// Keep the verdict, but never infer independence from a later
+				// review of this same shared candidate by the same person.
+				fact.State, fact.Link, fact.Independence = "unknown", "unlinked", "unknown"
+				fact.Reason = domexec.ReviewCandidateUnverified
+			}
 			if err := tx.InsertOutcome(run.ID, fact); err != nil {
+				if uncertainReview {
+					return err
+				}
 				e.report(err)
 			}
 		}
@@ -390,6 +435,10 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 			}
 		}
 		return tx.AppendEvent(run.ID, step.ID, step.AgentID, "review_verdict_submitted", reviewVerdictRecord{
+			ExecutionRef:      version.executionRef,
+			TreeOID:           version.treeOID,
+			BaseOID:           version.baseOID,
+			AttemptID:         attempt.ID,
 			Verdict:           in.Verdict,
 			Summary:           in.Summary,
 			NonBlockingNotes:  in.NonBlockingNotes,

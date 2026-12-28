@@ -3,12 +3,13 @@ import type {
   CandidateView,
   PRDeliveryPolicy,
   TaskPRState,
+  TaskResult,
 } from "../../api/client";
 import { t, useLanguage } from "../../lib/i18n";
 import {
   hasUnpushedPRCommit,
   mergeStrategyLabel,
-  onAcceptActionLabel,
+  externalPRLink,
   taskPRBadge,
 } from "../../lib/pr";
 import { errorText } from "../../lib/presentation";
@@ -69,6 +70,8 @@ export function TaskAcceptanceDialog({
   autoCommitOnAccept = true,
   prMode = false,
   taskPR,
+  prTargets = [],
+  localTargets = [],
   effectivePRPolicy,
   onApplyCandidate,
   onDiscardCandidate,
@@ -92,6 +95,8 @@ export function TaskAcceptanceDialog({
   autoCommitOnAccept?: boolean;
   prMode?: boolean;
   taskPR?: TaskPRState | null;
+  prTargets?: TaskResult[];
+  localTargets?: TaskResult[];
   effectivePRPolicy?: PRDeliveryPolicy | null;
   onApplyCandidate?: (item: CandidateView) => Promise<void>;
   onDiscardCandidate?: (item: CandidateView) => Promise<void>;
@@ -112,7 +117,19 @@ export function TaskAcceptanceDialog({
   ];
   const initialCandidate = candidates[0]?.ref ?? "";
   const [candidate, setCandidate] = useState(initialCandidate);
+  const needsPush =
+    prTargets.some((row) => row.needs_push || !row.pr_number || !row.url) ||
+    Boolean(
+      taskPR &&
+      (!taskPR.pr_number || !taskPR.pr_url || hasUnpushedPRCommit(taskPR)),
+    );
+  const hasDraft =
+    prTargets.some((row) => row.status === "draft") ||
+    taskPR?.status === "draft";
   const defaultAcceptAction: "mark_complete_only" | "merge_pr" =
+    !needsPush &&
+    !hasDraft &&
+    prTargets.length <= 1 &&
     effectivePRPolicy?.on_accept_action === "merge_pr"
       ? "merge_pr"
       : "mark_complete_only";
@@ -243,6 +260,34 @@ export function TaskAcceptanceDialog({
               </button>
             )}
           </div>
+        )}
+        {!expired && localTargets.length > 0 && (
+          <p className={cx("acceptance-note")}>
+            <strong>
+              {localTargets
+                .map((item) => item.title)
+                .filter(Boolean)
+                .join(" · ")}{" "}
+              {t(
+                "没有可用远端，本次不提 PR。",
+                "No usable remote. No PR will be opened.",
+              )}
+            </strong>{" "}
+            {autoApplyOnAccept
+              ? autoCommitOnAccept
+                ? t(
+                    "验收后应用并提交到本地仓库。",
+                    "Acceptance applies and commits changes locally.",
+                  )
+                : t(
+                    "验收后只应用到本地目录。",
+                    "Acceptance applies changes locally.",
+                  )
+              : t(
+                  "验收后改动保留在工作副本。",
+                  "Acceptance leaves changes in the worktree.",
+                )}
+          </p>
         )}
         {Boolean(candidate) && !expired && (
           <div className={cx("acceptance-quick-banner")}>
@@ -403,23 +448,52 @@ export function TaskAcceptanceDialog({
         )}
         {prMode && !expired && (
           <fieldset className={cx("acceptance-pr-action")}>
-            <legend>
-              {t("本次验收通过后的收尾动作", "Post-acceptance action (PR mode)")}
-            </legend>
-            <p className={cx("acceptance-note")}>
-              {t(
-                `当前默认策略：${onAcceptActionLabel(defaultAcceptAction)}${
-                  defaultAcceptAction === "merge_pr"
-                    ? `（${mergeStrategyLabel(effectivePRPolicy?.merge_strategy)}）`
-                    : ""
-                }${taskPR ? ` · PR 状态：${taskPRBadge(taskPR)?.label ?? taskPR.status}` : ""}`,
-                `Current default: ${onAcceptActionLabel(defaultAcceptAction)}${
-                  defaultAcceptAction === "merge_pr"
-                    ? ` (${mergeStrategyLabel(effectivePRPolicy?.merge_strategy)})`
-                    : ""
-                }${taskPR ? ` · PR: ${taskPRBadge(taskPR)?.label ?? taskPR.status}` : ""}`,
-              )}
-            </p>
+            <legend>{t("验收后如何处理 PR", "After acceptance")}</legend>
+            {prTargets.length > 0 ? (
+              <div className={cx("acceptance-note")}>
+                {prTargets.map((row) => {
+                  const href = externalPRLink(row.url);
+                  const name =
+                    (row.title || "PR") +
+                    (row.pr_number ? " #" + row.pr_number : "");
+                  return (
+                    <div key={row.task_id}>
+                      {href ? (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {name} ↗
+                        </a>
+                      ) : (
+                        <strong>{name}</strong>
+                      )}
+                      {row.base_branch && " → " + row.base_branch}
+                      {row.needs_push
+                        ? t(" · 待推送", " · Push needed")
+                        : row.status === "draft"
+                          ? t(" · 草稿", " · Draft")
+                          : ""}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              taskPR && (
+                <p className={cx("acceptance-note")}>
+                  {taskPRBadge(taskPR)?.label}
+                </p>
+              )
+            )}
+            {prTargets.length > 1 && (
+              <p className={cx("acceptance-note")}>
+                {t(
+                  "按依赖顺序合并。遇到问题会停止，保留尚未合并的改动。",
+                  "Merges follow dependency order and stop on failure. Remaining changes are kept.",
+                )}
+              </p>
+            )}
             <label
               className={cx(
                 "acceptance-candidate",
@@ -437,8 +511,8 @@ export function TaskAcceptanceDialog({
                 <strong>{t("仅标记完成", "Mark complete only")}</strong>
                 <small className={cx("acceptance-pr-desc")}>
                   {t(
-                    "保留远端 PR 与本地分支；分支已推送且工作区干净时自动安全清理临时工作区。",
-                    "Keeps remote PR and local branch; safely cleans temporary worktree if branch is pushed and clean.",
+                    "保留 PR 和分支。确认已推送后，清理没有额外修改的工作副本。",
+                    "Keep the PR and branch. Clean worktrees are removed after a confirmed push.",
                   )}
                 </small>
               </span>
@@ -453,6 +527,7 @@ export function TaskAcceptanceDialog({
                 type="radio"
                 name="acceptance-pr-action"
                 value="merge_pr"
+                disabled={needsPush}
                 checked={acceptAction === "merge_pr"}
                 onChange={() => setAcceptAction("merge_pr")}
               />
@@ -464,22 +539,20 @@ export function TaskAcceptanceDialog({
                   )}
                 </strong>
                 <small className={cx("acceptance-pr-desc")}>
-                  {t(
-                    "合并远端 PR 并在合并成功后清理临时工作区与本地临时分支；若合并失败仍保留验收记录与本地分支。",
-                    "Merges remote PR and cleans temporary worktree & local branch on success; preserves acceptance & local branch if merge fails.",
-                  )}
-                  {taskPR &&
-                    (!taskPR.pr_url && !taskPR.pr_number
+                  {needsPush
+                    ? t(
+                        "请先推送所有待验收仓库的最新改动。",
+                        "Push the latest changes for all repositories first.",
+                      )
+                    : hasDraft
                       ? t(
-                          "（提示：当前尚未创建远端 PR，请先推送 PR 后再合并）",
-                          " (Note: no remote PR exists yet; push PR first)",
+                          "先在代码平台上将草稿标为可审阅。合并前会重新核对远端状态。",
+                          "Mark drafts ready for review on the code host first. Remote status is checked again before merging.",
                         )
-                      : hasUnpushedPRCommit(taskPR)
-                        ? t(
-                            "（提示：本地有未推送的新提交，请先推送更新）",
-                            " (Note: unpushed local commits exist; push update first)",
-                          )
-                        : "")}
+                      : t(
+                          "只合并本次验收的版本。合并成功后清理干净的工作副本和本地临时分支。",
+                          "Merge only this version. Clean worktrees and local task branches are removed after the merge.",
+                        )}
                 </small>
               </span>
             </label>
@@ -488,6 +561,7 @@ export function TaskAcceptanceDialog({
         {!missingEvidence &&
           unresolved === 0 &&
           !prMode &&
+          localTargets.length === 0 &&
           autoApplyOnAccept &&
           codeCandidates &&
           codeCandidates.length > 0 && (

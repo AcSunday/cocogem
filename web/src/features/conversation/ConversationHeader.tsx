@@ -1,3 +1,4 @@
+import type { OpenTaskArtifact } from "../../lib/tasks";
 import {
   statusText,
   type Agent,
@@ -40,6 +41,7 @@ export function ConversationHeader({
   onScrollTop,
   onScrollBottom,
   onOpenTask,
+  onOpenArtifact,
   onConvertToTask,
   onRefreshThread,
   onAdjustBudget,
@@ -68,7 +70,8 @@ export function ConversationHeader({
   onRefreshThread: (threadID: string) => void;
   onAdjustBudget: (taskID: string) => void;
   pendingPermissionCount: number;
-  onOpenTask: (taskID: string) => void;
+  onOpenTask: (taskID: string, anchor?: "issues") => void;
+  onOpenArtifact?: OpenTaskArtifact;
   onEditThread: () => void;
   onToggleChanges: () => void;
   onTogglePanel: () => void;
@@ -237,6 +240,7 @@ export function ConversationHeader({
             onRefreshThread={onRefreshThread}
             onAdjustBudget={onAdjustBudget}
             onOpen={onOpenTask}
+            onOpenArtifact={onOpenArtifact}
           />
         ) : view && (view.messages.items.length > 0 || view.runs.length > 0) ? (
           <button

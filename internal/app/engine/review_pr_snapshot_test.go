@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -221,6 +222,11 @@ func TestPRModeEndToEndReviewSnapshotIncrementalDiffAndRetryIdempotency(t *testi
 			return &cliadapter.Failure{Kind: cliadapter.FailureProviderTransient, Reason: "transient upstream blip"}
 		}
 		qaRound2Req = request
+		if runtime.GOOS == "darwin" {
+			if _, err := execute(ctx, "run_test", reviewTestJSON(t, map[string]any{"toolchain": "go", "filter": "TestName"})); err != nil {
+				return err
+			}
+		}
 		if _, err := execute(ctx, "submit_review_verdict", reviewTestJSON(t, map[string]any{
 			"verdict": "approved",
 			"summary": "Name() returns v2-fixed and service_test.go is in place.",
@@ -299,6 +305,34 @@ func TestPRModeEndToEndReviewSnapshotIncrementalDiffAndRetryIdempotency(t *testi
 
 	if taskRec.PR == nil || taskRec.PR.HeadCommitSHA == "" {
 		t.Fatalf("expected finalized PR draft with committed SHA, got %+v", taskRec.PR)
+	}
+	finalTree := runGitWorkflowTest(t, result.ExecutionRoot, "rev-parse", taskRec.PR.HeadCommitSHA+"^{tree}")
+	proof := taskRec.PR.Verification
+	if proof == nil || proof.TreeOID != finalTree || proof.VerifiedHeadSHA != "" ||
+		proof.TestsPassed != (runtime.GOOS == "darwin") || proof.IndependentTestsPassed {
+		t.Fatalf("test author counted as an independent verifier or test evidence lost: %+v", proof)
+	}
+	if err := db.Read(t.Context(), func(tx *store.Tx) error {
+		steps, err := tx.Steps(result.ID)
+		if err != nil {
+			return err
+		}
+		reviews := domexec.RequiredReviews(steps)
+		if len(reviews) != 1 || !reviews[0].ApprovedFor(result.ExecutionRef, finalTree, execRec.BaseRevision) {
+			t.Fatalf("review of final commit lost after retry: %+v", reviews)
+		}
+		events, err := tx.EventsByType(result.ID, "review_verdict_submitted")
+		if err != nil {
+			return err
+		}
+		var verdict reviewVerdictRecord
+		if len(events) != 2 || json.Unmarshal(events[1].Data, &verdict) != nil || verdict.TreeOID != finalTree ||
+			verdict.AttemptID != reviews[0].ReviewEvidence.AttemptID || verdict.BaseOID != execRec.BaseRevision {
+			t.Fatalf("review history does not match the verified candidate: %+v", verdict)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	committedFiles := runGitWorkflowTest(t, result.ExecutionRoot, "show", "--name-only", "--format=", taskRec.PR.HeadCommitSHA)
 	if !strings.Contains(committedFiles, "service.go") || !strings.Contains(committedFiles, "service_test.go") {

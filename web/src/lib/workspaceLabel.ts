@@ -1,17 +1,12 @@
 import type { Workspace } from "../api/client";
 
-// Only present the repository and branch. Local directories stay in the editor.
+// A workspace may be a reading room or the parent of many repositories.
 export function workspaceLabel(workspace: Workspace): string {
-  const repo = workspace.repo_url
-    ?.replace(/\/$/, "")
-    .replace(/\.git$/, "")
-    .split(/[/:]/)
-    .slice(-2)
-    .join("/");
-  const project = repo || workspace.root?.split(/[\\/]/).filter(Boolean).pop();
-  return [project || workspace.description, workspace.base_branch]
-    .filter(Boolean)
-    .join(" · ");
+  return (
+    workspace.description ||
+    workspace.root?.split(/[\\/]/).filter(Boolean).pop() ||
+    ""
+  );
 }
 
 const workspaceColors = [

@@ -24,6 +24,7 @@ func (s *Service) PrepareRepairStart(tx *store.Tx, run *domexec.Run) (bool, erro
 		return false, err
 	}
 	limited := task.Status == "waiting" && (task.WaitingReason == "fix_limit" || task.WaitingReason == "no_progress")
+	reason := task.WaitingReason
 	account, err := tx.BudgetAccount(task.BudgetAccountID)
 	if err != nil {
 		return false, err
@@ -34,7 +35,7 @@ func (s *Service) PrepareRepairStart(tx *store.Tx, run *domexec.Run) (bool, erro
 		}
 		if account.Policy.FixRounds > 0 && account.FixRoundsByIssue[run.BudgetIssueID] >= account.Policy.FixRounds {
 			limited = true
-			task.WaitingReason = "fix_limit"
+			reason = "fix_limit"
 		} else {
 			account.FixRoundsByIssue[run.BudgetIssueID]++
 			account.Revision++
@@ -48,12 +49,7 @@ func (s *Service) PrepareRepairStart(tx *store.Tx, run *domexec.Run) (bool, erro
 		return false, nil
 	}
 	if task.Status != "paused" && task.Status != "canceled" {
-		task.Status = "waiting"
-		if task.WaitingReason == "" {
-			task.WaitingReason = "no_progress"
-		}
-		task.UpdatedAt = s.now()
-		if err := tx.SaveTask(task, task.CurrentRevision); err != nil {
+		if err := s.WaitForTaskLimitInTx(tx, task, reason); err != nil {
 			return false, err
 		}
 	}
@@ -135,12 +131,7 @@ func (s *Service) RecordRunProgress(tx *store.Tx, run *domexec.Run, status strin
 		account.Policy.NoProgressFailures > 0 &&
 		account.NoProgressByBranch[run.BudgetIssueID] >= account.Policy.NoProgressFailures &&
 		task.Status != "paused" && task.Status != "canceled" {
-		task.Status = "waiting"
-		task.WaitingReason = "no_progress"
-		task.UpdatedAt = s.now()
-		if err := tx.SaveTask(task, task.CurrentRevision); err != nil {
-			return err
-		}
+		return s.WaitForTaskLimitInTx(tx, task, "no_progress")
 	}
 	return nil
 }

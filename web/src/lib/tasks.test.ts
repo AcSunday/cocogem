@@ -368,6 +368,21 @@ it("treats a pending authorization as the same needs-you state", () => {
   expect(meta.action.label).toBe("去审批");
 });
 
+it("does not invite acceptance after required checks fail", () => {
+  const item = view({}, "succeeded");
+  item.progress = {
+    phase: "verification",
+    decisions: 1,
+    waiting_reason: "ci_failed",
+    action: { kind: "view", task_id: "task", thread_id: "thread" },
+  };
+  const meta = taskPhaseMeta(item);
+  expect(meta.group).toBe("attention");
+  expect(meta.current).toContain("必要检查未通过");
+  expect(meta.next).toContain("复测");
+  expect(meta.action.kind).toBe("view");
+});
+
 it("keeps a task with active children out of review", () => {
   const parent = view({ status: "active" }, "succeeded");
   parent.active_children_count = 1;
@@ -394,4 +409,30 @@ it("maps budget, fix_limit and no_progress waiting reasons to waiting_budget wit
   expect(noProgressMeta.action.kind).toBe("budget");
   expect(noProgressMeta.label).toBe("等待新进展");
   expect(noProgressMeta.current).toContain("连续失败且无新进展");
+});
+
+it("counts material collected without implying papers were screened", () => {
+  const item = view({ status: "active" }, "running");
+  item.progress = {
+    phase: "running",
+    activity: "researching",
+    captured_sources: 6,
+    action: { task_id: "task", kind: "open_execution" },
+  };
+  expect(taskPhaseMeta(item).current).toBe("正在调研 · 本轮已获取 6 份资料");
+  item.progress.captured_sources = 0;
+  expect(taskPhaseMeta(item).current).toBe("正在调研");
+});
+
+it("keeps the delivered outcome visible when only human acceptance remains", () => {
+  const item = view({ status: "ready" }, "succeeded");
+  item.progress = {
+    phase: "review",
+    waiting_reason: "scope",
+    outcome: "跨服务联调通过，先库存后订单",
+    action: { task_id: "task", kind: "review" },
+  };
+  expect(taskPhaseMeta(item).current).toBe(item.progress.outcome);
+  item.progress.waiting_reason = "policy_unavailable";
+  expect(taskPhaseMeta(item).current).toContain("分支保护");
 });

@@ -86,3 +86,13 @@ func TestFixtureChecksReturnStructuredCorrections(t *testing.T) {
 		}
 	}
 }
+
+func TestResearchDeliversThroughHostInDiscoveryOnly(t *testing.T) {
+	for _, discovery := range []bool{true, false} {
+		r := contract.Request{ReadOnly: true, ProjectDiscovery: discovery, Tools: []contract.Tool{{Name: "publish_artifact"}}}
+		out, err := Model{Delay: 1}.Complete(t.Context(), r, func(string) error { return nil })
+		if err != nil || (out.Blocks[0].Name == "publish_artifact") != discovery {
+			t.Fatalf("discovery=%t: %v %+v", discovery, err, out)
+		}
+	}
+}

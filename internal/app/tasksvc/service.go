@@ -108,12 +108,14 @@ type CreateTaskInput struct {
 
 // TaskView joins the current objective with its exact acceptance projection.
 type TaskView struct {
-	Task          domtask.Task               `json:"task"`
-	Revision      domtask.TaskRevision       `json:"revision"`
-	Revisions     []domtask.TaskRevision     `json:"revisions,omitempty"`
-	Budget        domtask.BudgetAccount      `json:"budget"`
-	Completions   []domtask.CompletionRecord `json:"completions"`
-	LastRunStatus string                     `json:"last_run_status,omitempty"`
+	DeliveryVersion string                     `json:"delivery_version,omitempty"`
+	Progress        *domtask.TaskProgress      `json:"progress,omitempty"`
+	Task            domtask.Task               `json:"task"`
+	Revision        domtask.TaskRevision       `json:"revision"`
+	Revisions       []domtask.TaskRevision     `json:"revisions,omitempty"`
+	Budget          domtask.BudgetAccount      `json:"budget"`
+	Completions     []domtask.CompletionRecord `json:"completions"`
+	LastRunStatus   string                     `json:"last_run_status,omitempty"`
 	// LastRunFailureKind and LastRunError expose the latest run's failure
 	// classification so the task board can explain a blocked task without a
 	// second request.
@@ -499,8 +501,29 @@ func (s *Service) EnsureThreadTask(tx *store.Tx, th domconv.Thread, in domexec.R
 func (s *Service) Task(ctx context.Context, id string) (TaskView, error) {
 	var view TaskView
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
-		var err error
-		view, err = s.taskInTx(tx, id)
+		tasks, err := tx.TaskTree(id)
+		if err != nil {
+			return err
+		}
+		if len(tasks) == 0 {
+			return store.ErrNotFound
+		}
+		ws, err := tx.Workspace(tasks[0].WorkspaceID)
+		if err != nil {
+			return err
+		}
+		views, _, err := batchTaskViews(tx, tasks, []domws.Workspace{ws}, true)
+		if err != nil {
+			return err
+		}
+		view = views[0]
+		view.DeliveryVersion = DeliveryVersion(tasks)
+		for _, child := range views[1:] {
+			if child.PRMode && child.Task.PR != nil && child.Task.Status != "completed" && child.Task.Status != "canceled" {
+				view.PRMode = true
+			}
+		}
+		view.Revisions, err = tx.TaskRevisions(id)
 		return err
 	})
 	return view, err
@@ -533,10 +556,10 @@ func (s *Service) taskInTx(tx *store.Tx, id string) (TaskView, error) {
 		return TaskView{}, err
 	}
 	view := TaskView{Task: task, Revision: revision, Revisions: revisions, Budget: budget, Completions: completions}
-	if ws, wsErr := tx.Workspace(task.WorkspaceID); wsErr == nil && ws.PRModeConfigured() {
+	if ws, wsErr := tx.Workspace(task.WorkspaceID); wsErr == nil && ws.DeliveryFor(task).PRModeConfigured() {
 		view.PRMode = true
 		if settings, setErr := tx.Settings(); setErr == nil {
-			if resolved, resErr := domws.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.PRDeliveryOverride); resErr == nil {
+			if resolved, resErr := domws.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.DeliveryFor(task).PRDeliveryOverride); resErr == nil {
 				view.EffectivePRPolicy = &resolved
 			}
 		}
@@ -690,6 +713,7 @@ func (s *Service) reviseTaskInTx(tx *store.Tx, task domtask.Task, in ReviseTaskI
 
 // RecordCompletionInput is a candidate judgment; host fields are assigned by the service.
 type RecordCompletionInput struct {
+	DeliveryVersion      string                    `json:"delivery_version,omitempty"`
 	EvaluationGeneration int                       `json:"evaluation_generation"`
 	InputSnapshotDigest  string                    `json:"input_snapshot_digest"`
 	SubjectDigest        string                    `json:"subject_digest"`
@@ -721,13 +745,13 @@ func (s *Service) ValidateCompletion(ctx context.Context, taskID string, in Reco
 // RecordCompletion records a user, runner, provider or model candidate judgment.
 // Host-observed evidence cannot be asserted through this externally reachable path.
 func (s *Service) RecordCompletion(ctx context.Context, taskID string, in RecordCompletionInput) (domtask.CompletionRecord, error) {
-	return s.recordCompletion(ctx, taskID, in, false, nil)
+	return s.recordCompletion(ctx, taskID, in, false, nil, nil)
 }
 
 // RecordCompletionWithDelivery records a completion judgment together with
 // host-observed auto-apply / auto-commit delivery metadata.
 func (s *Service) RecordCompletionWithDelivery(ctx context.Context, taskID string, in RecordCompletionInput, delivery *domtask.CompletionDelivery) (domtask.CompletionRecord, error) {
-	return s.recordCompletion(ctx, taskID, in, false, delivery)
+	return s.recordCompletion(ctx, taskID, in, false, delivery, nil)
 }
 
 // RecordHostCompletion is reserved for a host observation made by the execution
@@ -736,7 +760,7 @@ func (s *Service) RecordHostCompletion(ctx context.Context, taskID string, in Re
 	if in.EvidenceProducer != "host_observed" {
 		return domtask.CompletionRecord{}, errorf("invalid_request", "host completion requires a host observation")
 	}
-	return s.recordCompletion(ctx, taskID, in, true, nil)
+	return s.recordCompletion(ctx, taskID, in, true, nil, nil)
 }
 
 func (s *Service) validateCompletionInTx(tx *store.Tx, taskID string, in RecordCompletionInput, allowHost bool, delivery *domtask.CompletionDelivery) (TaskView, domtask.CompletionRecord, error) {
@@ -785,12 +809,28 @@ func (s *Service) validateCompletionInTx(tx *store.Tx, taskID string, in RecordC
 			return TaskView{}, domtask.CompletionRecord{}, errorf("invalid_request", "a passed criterion requires exact evidence references")
 		}
 	}
-	if !allowHost {
+	if in.DeliveryVersion != "" {
+		rows, err := tx.TaskTree(taskID)
+		if err != nil {
+			return TaskView{}, domtask.CompletionRecord{}, err
+		}
+		if DeliveryVersion(rows) != in.DeliveryVersion {
+			return TaskView{}, domtask.CompletionRecord{}, errorf("evidence_stale", "交付内容有更新，请查看最新版本")
+		}
+	}
+	if !allowHost || delivery != nil && delivery.Automatic {
 		digest, err := externalSubjectDigest(tx, view, in)
 		if err != nil {
 			return TaskView{}, domtask.CompletionRecord{}, err
 		}
-		in.SubjectDigest = digest
+		if allowHost {
+			if digest == "" || in.SubjectDigest == "" {
+				return TaskView{}, domtask.CompletionRecord{}, domid.ErrConflict
+			}
+			in.SubjectDigest = Digest([]string{digest, in.SubjectDigest})
+		} else {
+			in.SubjectDigest = digest
+		}
 	}
 	record := domtask.CompletionRecord{
 		ID: domid.NewID(), TaskID: taskID, TaskRevision: view.Task.CurrentRevision,
@@ -800,6 +840,11 @@ func (s *Service) validateCompletionInTx(tx *store.Tx, taskID string, in RecordC
 		Validity: "current", Unresolved: nonNil(in.Unresolved), CreatedAt: s.now(),
 		AutoDelivery: delivery,
 	}
+	// Member observations can document a failure, but only an explicit
+	// human decision or the host's verified policy can accept a task.
+	if record.Accepted(view.Task, view.Revision) && !allowHost && in.EvidenceProducer != "human_confirmed" {
+		return TaskView{}, domtask.CompletionRecord{}, errorf("invalid_request", "成员自评不能替代验收")
+	}
 	if record.Accepted(view.Task, view.Revision) && (record.SubjectDigest == "" || len(record.CandidateRefs) == 0) {
 		return TaskView{}, domtask.CompletionRecord{}, errorf("invalid_request", "accepted completion requires an exact candidate and subject digest")
 	}
@@ -808,7 +853,7 @@ func (s *Service) validateCompletionInTx(tx *store.Tx, taskID string, in RecordC
 
 // recordCompletion validates exact versions and pending effects before projecting
 // task completion. Run success alone never calls this method.
-func (s *Service) recordCompletion(ctx context.Context, taskID string, in RecordCompletionInput, allowHost bool, delivery *domtask.CompletionDelivery) (domtask.CompletionRecord, error) {
+func (s *Service) recordCompletion(ctx context.Context, taskID string, in RecordCompletionInput, allowHost bool, delivery *domtask.CompletionDelivery, guard CompletionGuard) (domtask.CompletionRecord, error) {
 	var record domtask.CompletionRecord
 	var failSignal *struct {
 		wsID, threadID, taskID, summary, note string
@@ -818,15 +863,30 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 		if err != nil {
 			return err
 		}
+		if guard != nil {
+			if !validated.Accepted(view.Task, view.Revision) || view.Task.Status == "completed" || view.Task.Status == "canceled" || view.Task.CurrentRunID != "" {
+				return domid.ErrConflict
+			}
+			if err := guard(tx, view); err != nil {
+				return err
+			}
+		}
 		record = validated
 		if err := tx.InsertCompletion(record); err != nil {
 			return err
 		}
 		task := view.Task
 		if record.Accepted(task, view.Revision) {
+			if delivery != nil && delivery.Automatic && task.Automation != nil {
+				task.Automation.Phase = domtask.AutomationDone
+				task.Automation.NextCheckAt = ""
+			} else {
+				task.Automation = nil
+			}
 			task.Status = "completed"
 			task.EvaluationStatus = "current"
 		} else {
+			task.Automation = nil
 			task.Status = "ready"
 			task.EvaluationStatus = "incomplete"
 		}
@@ -834,31 +894,13 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 		if err := tx.SaveTask(task, view.Task.CurrentRevision); err != nil {
 			return err
 		}
-		if task.Status == "completed" {
-			if task.ParentID != "" {
-				if _, err := s.onChildTaskSettledInTx(tx, task.ID, "completed:"+record.ID); err != nil {
-					return err
-				}
-			}
-			label := strings.TrimSpace(task.Title)
-			if label == "" {
-				label = strings.TrimSpace(view.Revision.Goal)
-			}
-			if err := tx.SaveNotification(domconv.Notification{
-				ID:          domid.NewID(),
-				Kind:        "gem",
-				Title:       "任务验收已通过",
-				Detail:      label,
-				Source:      "任务",
-				WorkspaceID: task.WorkspaceID,
-				ThreadID:    task.ThreadID,
-				TaskID:      task.ID,
-				ActionLabel: "查看任务",
-				Read:        false,
-				CreatedAt:   task.UpdatedAt,
-			}); err != nil {
+		if task.Status == "completed" && task.ParentID != "" {
+			if _, err := s.onChildTaskSettledInTx(tx, task.ID, "completed:"+record.ID); err != nil {
 				return err
 			}
+		}
+		if err := RecordCompletionNotificationInTx(tx, task, record); err != nil {
+			return err
 		}
 		if in.EvidenceProducer == "human_confirmed" && !record.Accepted(task, view.Revision) {
 			hasFailed := false
@@ -1154,10 +1196,7 @@ func (s *Service) AdjustBudget(ctx context.Context, taskID string, expected int,
 					}
 				}
 			} else if currentTask.Status != "active" && currentTask.Status != "completed" {
-				currentTask.Status = "waiting"
-				currentTask.WaitingReason = "budget"
-				currentTask.UpdatedAt = s.now()
-				if err := tx.SaveTask(currentTask, currentTask.CurrentRevision); err != nil {
+				if err := s.WaitForTaskLimitInTx(tx, currentTask, "budget"); err != nil {
 					return err
 				}
 			}
@@ -1199,13 +1238,7 @@ func (s *Service) ReserveRun(ctx context.Context, taskID string, automatic bool)
 		}
 		if automatic && !account.HasContinuationCapacity() {
 			exhausted = true
-			if task.Status != "waiting" || task.WaitingReason != "budget" {
-				task.Status = "waiting"
-				task.WaitingReason = "budget"
-				task.UpdatedAt = s.now()
-				return tx.SaveTask(task, task.CurrentRevision)
-			}
-			return nil
+			return s.WaitForTaskLimitInTx(tx, task, "budget")
 		}
 		if automatic {
 			account.ReservedRuns++
@@ -1222,11 +1255,6 @@ func (s *Service) ReserveRun(ctx context.Context, taskID string, automatic bool)
 }
 
 // TaskBoard returns durable work from every workspace for the global todo view.
-//
-// Everything below is assembled from one read transaction with a constant
-// number of queries: workspaces, members, tasks, latest revisions, ledgers,
-// completions, latest runs, open questions, pending permission requests and
-// unapplied candidates. No task issues its own per-row query.
 func (s *Service) TaskBoard(ctx context.Context) (TaskBoard, error) {
 	out := TaskBoard{Tasks: []TaskView{}, Workspaces: map[string]string{}, Members: map[string]string{}, MemberProfiles: map[string]TaskBoardMember{}}
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
@@ -1239,7 +1267,11 @@ func (s *Service) TaskBoard(ctx context.Context) (TaskBoard, error) {
 			return err
 		}
 		out.Workspaces, out.Members, out.MemberProfiles = names, members, profiles
-		views, questions, err := batchTaskViews(tx)
+		tasks, err := tx.AllTasks()
+		if err != nil {
+			return err
+		}
+		views, questions, err := batchTaskViews(tx, tasks, workspaces, false)
 		if err != nil {
 			return err
 		}
@@ -1275,42 +1307,8 @@ func batchWorkspaceMetadata(tx *store.Tx, workspaces []domws.Workspace) (map[str
 	return names, members, profiles, nil
 }
 
-// batchTaskViews builds every TaskView from bulk reads. Callers may reuse it in
-// any read transaction; it never calls a per-task reader.
-func batchTaskViews(tx *store.Tx) ([]TaskView, []domtask.Question, error) {
-	tasks, err := tx.AllTasks()
-	if err != nil {
-		return nil, nil, err
-	}
-	revisions, err := tx.AllTaskRevisions()
-	if err != nil {
-		return nil, nil, err
-	}
-	ledgers, err := tx.AllBudgetAccounts()
-	if err != nil {
-		return nil, nil, err
-	}
-	completions, err := tx.AllCompletions()
-	if err != nil {
-		return nil, nil, err
-	}
-	runs, err := tx.LatestTaskRuns()
-	if err != nil {
-		return nil, nil, err
-	}
-	questions, err := tx.OpenQuestions()
-	if err != nil {
-		return nil, nil, err
-	}
-	requests, err := tx.PendingPermissionRequests()
-	if err != nil {
-		return nil, nil, err
-	}
-	executions, err := tx.UnappliedExecutions()
-	if err != nil {
-		return nil, nil, err
-	}
-	workspaces, err := tx.Workspaces()
+func batchTaskViews(tx *store.Tx, tasks []domtask.Task, workspaces []domws.Workspace, detail bool) ([]TaskView, []domtask.Question, error) {
+	data, err := tx.TaskBoardData(tasks, detail)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1318,120 +1316,42 @@ func batchTaskViews(tx *store.Tx) ([]TaskView, []domtask.Question, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return assembleTaskViews(tasks, revisions, ledgers, completions, runs, questions, requests, executions, workspaces, settings)
-}
-
-func nonNilCompletion(values []domtask.CompletionRecord) []domtask.CompletionRecord {
-	if values == nil {
-		return []domtask.CompletionRecord{}
-	}
-	return values
-}
-
-func batchTaskViewsForWorkspace(tx *store.Tx, workspaceID string) ([]TaskView, []domtask.Question, error) {
-	tasks, err := tx.Tasks(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	revisions, err := tx.WorkspaceTaskRevisions(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	ledgers, err := tx.WorkspaceBudgetAccounts(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	completions, err := tx.WorkspaceCompletions(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	runs, err := tx.WorkspaceLatestTaskRuns(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	questions, err := tx.WorkspaceOpenQuestions(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	requests, err := tx.WorkspacePendingPermissionRequests(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	executions, err := tx.WorkspaceUnappliedExecutions(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	ws, err := tx.Workspace(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	settings, err := tx.Settings()
-	if err != nil {
-		return nil, nil, err
-	}
-	return assembleTaskViews(tasks, revisions, ledgers, completions, runs, questions, requests, executions, []domws.Workspace{ws}, settings)
-}
-
-func assembleTaskViews(
-	tasks []domtask.Task,
-	revisions []domtask.TaskRevision,
-	ledgers []domtask.BudgetAccount,
-	completions []domtask.CompletionRecord,
-	runs []domexec.Run,
-	questions []domtask.Question,
-	requests []domperm.ToolPermissionRequest,
-	executions []domexec.WorkspaceExecution,
-	workspaces []domws.Workspace,
-	settings domws.Settings,
-) ([]TaskView, []domtask.Question, error) {
 	globalPRPolicy := settings.EffectivePRDeliveryPolicy()
 	workspaceByID := map[string]domws.Workspace{}
 	for _, ws := range workspaces {
 		workspaceByID[ws.ID] = ws
 	}
-	currentRevision := map[string]domtask.TaskRevision{}
-	for _, revision := range revisions {
-		if previous, ok := currentRevision[revision.TaskID]; !ok || revision.Revision > previous.Revision {
-			currentRevision[revision.TaskID] = revision
-		}
+	snapshots := map[string]store.TaskSnapshot{}
+	for _, snapshot := range data.Snapshots {
+		snapshots[snapshot.Revision.TaskID] = snapshot
 	}
 	ledgerByID := map[string]domtask.BudgetAccount{}
-	for _, ledger := range ledgers {
+	for _, ledger := range data.Budgets {
 		ledgerByID[ledger.ID] = ledger
 	}
 	completionByTask := map[string][]domtask.CompletionRecord{}
-	for _, completion := range completions {
+	for _, completion := range data.Completions {
 		completionByTask[completion.TaskID] = append(completionByTask[completion.TaskID], completion)
 	}
-	runByTask := map[string]domexec.Run{}
-	runByID := map[string]domexec.Run{}
-	for _, run := range runs {
-		runByTask[run.TaskID] = run
-		runByID[run.ID] = run
+	questions := map[string][]domtask.Question{}
+	for _, question := range data.Questions {
+		questions[question.TaskID] = append(questions[question.TaskID], question)
 	}
-	openQuestions := map[string]int{}
-	threadTasks := map[string]string{}
-	for _, task := range tasks {
-		if task.ThreadID != "" {
-			threadTasks[task.ThreadID] = task.ID
-		}
+	requests := map[string][]store.TaskPermission{}
+	for _, request := range data.Requests {
+		requests[request.TaskID] = append(requests[request.TaskID], request)
 	}
-	for _, question := range questions {
-		openQuestions[question.TaskID]++
+	steps := map[string][]store.TaskStep{}
+	for _, step := range data.Steps {
+		steps[step.TaskID] = append(steps[step.TaskID], step)
 	}
-	pendingByTask := map[string]int{}
-	for _, request := range requests {
-		if taskID := runByID[request.RunID].TaskID; taskID != "" {
-			pendingByTask[taskID]++
-			continue
-		}
-		if taskID := threadTasks[request.ThreadID]; taskID != "" {
-			pendingByTask[taskID]++
-		}
+	artifacts := map[string][]store.TaskArtifact{}
+	for _, a := range data.Artifacts {
+		artifacts[a.TaskID] = append(artifacts[a.TaskID], a)
 	}
 	executionByTask := map[string]domexec.WorkspaceExecution{}
 	executionByScope := map[string]domexec.WorkspaceExecution{}
-	for _, execution := range executions {
+	for _, execution := range data.Executions {
 		if execution.TaskID != "" {
 			executionByTask[execution.TaskID] = execution
 		}
@@ -1439,15 +1359,9 @@ func assembleTaskViews(
 			executionByScope[execution.ContinuityScopeID] = execution
 		}
 	}
-	children := map[string][]domtask.Task{}
-	for _, task := range tasks {
-		if task.ParentID != "" {
-			children[task.ParentID] = append(children[task.ParentID], task)
-		}
-	}
 	views := make([]TaskView, 0, len(tasks))
 	for _, task := range tasks {
-		revision, ok := currentRevision[task.ID]
+		snapshot, ok := snapshots[task.ID]
 		if !ok {
 			return nil, nil, fmt.Errorf("task %s has no accepted revision", task.ID)
 		}
@@ -1456,18 +1370,18 @@ func assembleTaskViews(
 			return nil, nil, fmt.Errorf("task %s has no budget ledger", task.ID)
 		}
 		view := TaskView{
-			Task: task, Revision: revision, Budget: ledger,
-			Completions:        nonNilCompletion(completionByTask[task.ID]),
-			PendingPermissions: pendingByTask[task.ID],
-			OpenQuestions:      openQuestions[task.ID],
+			Task: task, Revision: snapshot.Revision, Budget: ledger,
+			Completions:        append([]domtask.CompletionRecord{}, completionByTask[task.ID]...),
+			PendingPermissions: len(requests[task.ID]),
+			OpenQuestions:      len(questions[task.ID]),
 		}
-		if ws, ok := workspaceByID[task.WorkspaceID]; ok && ws.PRModeConfigured() {
+		if ws, ok := workspaceByID[task.WorkspaceID]; ok && ws.DeliveryFor(task).PRModeConfigured() {
 			view.PRMode = true
-			if resolved, resErr := domws.ResolvePRDeliveryPolicy(globalPRPolicy, ws.PRDeliveryOverride); resErr == nil {
+			if resolved, resErr := domws.ResolvePRDeliveryPolicy(globalPRPolicy, ws.DeliveryFor(task).PRDeliveryOverride); resErr == nil {
 				view.EffectivePRPolicy = &resolved
 			}
 		}
-		if run, ok := runByTask[task.ID]; ok {
+		if run := snapshot.Run; run.ID != "" {
 			view.LastRunID = run.ID
 			view.LastRunStatus = run.Status
 			view.LastRunFailureKind = run.FailureKind
@@ -1485,18 +1399,11 @@ func assembleTaskViews(
 				Reason: "候选变更尚未应用；精确验证状态见会话",
 			}
 		}
-		for _, child := range children[task.ID] {
-			if child.Status == "completed" || child.Status == "canceled" {
-				continue
-			}
-			view.ActiveChildren++
-			if openQuestions[child.ID] > 0 || pendingByTask[child.ID] > 0 {
-				view.AttentionChildren++
-			}
-		}
+		view.Progress = projectTaskProgress(view, snapshot, questions[task.ID], requests[task.ID], steps[task.ID], artifacts[task.ID], detail)
 		views = append(views, view)
 	}
-	return views, questions, nil
+	rollUpTaskProgress(views, snapshots)
+	return views, data.Questions, nil
 }
 
 func (s *Service) ProjectOverview(ctx context.Context, workspaceID string) (Overview, error) {
@@ -1506,7 +1413,11 @@ func (s *Service) ProjectOverview(ctx context.Context, workspaceID string) (Over
 		if err != nil {
 			return err
 		}
-		views, questions, err := batchTaskViewsForWorkspace(tx, workspaceID)
+		tasks, err := tx.Tasks(workspaceID)
+		if err != nil {
+			return err
+		}
+		views, questions, err := batchTaskViews(tx, tasks, []domws.Workspace{ws}, false)
 		if err != nil {
 			return err
 		}

@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	domtask "github.com/AcSunday/cocogem/internal/domain/task"
-	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	"os/exec"
 	"strconv"
 	"strings"
+
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 )
 
 // GitHubProvider delegates PR lifecycle actions to the user's already-logged-in
@@ -53,7 +53,7 @@ func (p *GitHubProvider) runGH(ctx context.Context, workDir string, args ...stri
 
 func (p *GitHubProvider) CheckAuth(ctx context.Context, workDir, repoURL string) (AuthStatus, error) {
 	args := []string{"auth", "status"}
-	if host := ParseRepoHost(repoURL); host != "" && host != "github.com" {
+	if host := ParseRepoHost(repoURL); host != "" {
 		args = append(args, "--hostname", host)
 	}
 	out, err := p.runGH(ctx, workDir, args...)
@@ -97,50 +97,76 @@ func (item ghPRItem) toChangeRequest() ChangeRequest {
 	}
 }
 
-func (p *GitHubProvider) FindOpen(ctx context.Context, workDir, repoURL, headBranch string) (*ChangeRequest, error) {
-	if strings.TrimSpace(headBranch) == "" {
-		return nil, nil
+func githubRepository(repoURL string) (string, error) {
+	host, repo, err := mergeRepository(repoURL)
+	if err != nil {
+		return "", err
 	}
-	out, err := p.runGH(ctx, workDir, "pr", "list", "--head", headBranch, "--state", "open", "--json", "number,url,state,isDraft,title", "--limit", "1")
+	if strings.Count(repo, "/") != 1 {
+		return "", errors.New("无法核实 GitHub 仓库路径")
+	}
+	return host + "/" + repo, nil
+}
+
+func githubPullURL(repo string, number int) string {
+	return fmt.Sprintf("https://%s/pull/%d", repo, number)
+}
+
+func (p *GitHubProvider) FindOpen(ctx context.Context, workDir, repoURL, headBranch string) (*ChangeRequest, error) {
+	repo, err := githubRepository(repoURL)
 	if err != nil {
 		return nil, err
 	}
-	var items []ghPRItem
-	if err := json.Unmarshal([]byte(out), &items); err != nil {
-		return nil, fmt.Errorf("parse gh pr list output: %w", err)
+	return p.findOpen(ctx, workDir, repo, "", headBranch)
+}
+
+func (p *GitHubProvider) findOpen(ctx context.Context, workDir, repo, base, head string) (*ChangeRequest, error) {
+	if strings.TrimSpace(head) == "" || strings.Contains(head, ":") {
+		return nil, errors.New("无法核实 GitHub 来源分支")
+	}
+	out, err := p.runGH(ctx, workDir, "pr", "list", "--repo", repo, "--head", head, "--state", "open",
+		"--json", "number,url,state,isDraft,title,headRefName,baseRefName,isCrossRepository", "--limit", "2")
+	if err != nil {
+		return nil, err
+	}
+	var items []struct {
+		ghPRItem
+		HeadRefName, BaseRefName string
+		IsCrossRepository        *bool
+	}
+	if err := json.Unmarshal([]byte(out), &items); err != nil || items == nil {
+		return nil, errors.New("无法确认 GitHub 上是否有已创建的 PR")
 	}
 	if len(items) == 0 {
 		return nil, nil
 	}
-	cr := items[0].toChangeRequest()
+	item := items[0]
+	if len(items) != 1 || item.Number <= 0 || item.State != "OPEN" ||
+		!strings.EqualFold(item.URL, githubPullURL(repo, item.Number)) ||
+		item.IsCrossRepository == nil || *item.IsCrossRepository ||
+		item.HeadRefName != head || base != "" && item.BaseRefName != base {
+		return nil, errors.New("无法确定对应的 GitHub PR，请检查远端仓库和分支")
+	}
+	cr := item.toChangeRequest()
 	return &cr, nil
 }
 
 func (p *GitHubProvider) Create(ctx context.Context, req CreateRequest) (ChangeRequest, error) {
-	if existing, err := p.FindOpen(ctx, req.WorkDir, req.RepoURL, req.HeadBranch); err == nil && existing != nil {
-		updated, updErr := p.Update(ctx, UpdateRequest{
-			WorkDir:    req.WorkDir,
-			RepoURL:    req.RepoURL,
-			BaseBranch: req.BaseBranch,
-			HeadBranch: req.HeadBranch,
-			Number:     existing.Number,
-			URL:        existing.URL,
-			Title:      req.Title,
-			Body:       req.Body,
-			Draft:      req.Draft,
-			TaskID:     req.TaskID,
-		})
-		if updErr == nil {
-			return updated, nil
-		}
-		return *existing, nil
+	repo, err := githubRepository(req.RepoURL)
+	if err != nil {
+		return ChangeRequest{}, err
+	}
+	existing, err := p.findOpen(ctx, req.WorkDir, repo, req.BaseBranch, req.HeadBranch)
+	if err != nil {
+		return ChangeRequest{}, err
+	}
+	if existing != nil {
+		return p.updateOpen(ctx, req.WorkDir, repo, *existing, req.Title, req.Body, req.Draft)
 	}
 	args := []string{
-		"pr", "create",
-		"--base", req.BaseBranch,
-		"--head", req.HeadBranch,
-		"--title", req.Title,
-		"--body", req.Body,
+		"pr", "create", "--repo", repo,
+		"--base", req.BaseBranch, "--head", req.HeadBranch,
+		"--title", req.Title, "--body", req.Body,
 	}
 	if req.Draft {
 		args = append(args, "--draft")
@@ -150,105 +176,81 @@ func (p *GitHubProvider) Create(ctx context.Context, req CreateRequest) (ChangeR
 		return ChangeRequest{}, err
 	}
 	prURL := ParseRemoteCreateURL(out)
-	if prURL == "" {
-		if matches := urlPattern.FindString(out); matches != "" {
-			prURL = strings.TrimRight(matches, ".,;:)")
-		}
-	}
 	prNum := ParsePRNumberFromURL(prURL)
+	if prNum == 0 || !strings.EqualFold(prURL, githubPullURL(repo, prNum)) {
+		found, err := p.findOpen(ctx, req.WorkDir, repo, req.BaseBranch, req.HeadBranch)
+		if err != nil || found == nil {
+			return ChangeRequest{}, errors.New("GitHub 尚未确认在目标仓库创建 PR")
+		}
+		return *found, nil
+	}
 	state := domtask.PRStatusOpen
 	if req.Draft {
 		state = domtask.PRStatusDraft
 	}
-	if prNum == 0 || prURL == "" {
-		if found, findErr := p.FindOpen(ctx, req.WorkDir, req.RepoURL, req.HeadBranch); findErr == nil && found != nil {
-			return *found, nil
-		}
-	}
-	return ChangeRequest{
-		Number: prNum,
-		URL:    prURL,
-		State:  state,
-		Title:  req.Title,
-	}, nil
-}
-
-func ghTarget(number int, prURL, headBranch string) string {
-	if number > 0 {
-		return strconv.Itoa(number)
-	}
-	if strings.TrimSpace(prURL) != "" {
-		return strings.TrimSpace(prURL)
-	}
-	return strings.TrimSpace(headBranch)
+	return ChangeRequest{Number: prNum, URL: prURL, State: state, Title: req.Title}, nil
 }
 
 func (p *GitHubProvider) Update(ctx context.Context, req UpdateRequest) (ChangeRequest, error) {
-	target := ghTarget(req.Number, req.URL, req.HeadBranch)
-	if target == "" {
-		return ChangeRequest{}, errors.New("gh pr edit requires a PR number, URL or head branch")
-	}
-	args := []string{"pr", "edit", target}
-	if strings.TrimSpace(req.Title) != "" {
-		args = append(args, "--title", req.Title)
-	}
-	if req.Body != "" {
-		args = append(args, "--body", req.Body)
-	}
-	if _, err := p.runGH(ctx, req.WorkDir, args...); err != nil {
+	repo, err := githubRepository(req.RepoURL)
+	if err != nil {
 		return ChangeRequest{}, err
 	}
-	if !req.Draft {
-		// Best-effort mark ready if transitioning out of draft; ignored if already open.
-		_, _ = p.runGH(ctx, req.WorkDir, "pr", "ready", target)
+	existing, err := p.findOpen(ctx, req.WorkDir, repo, req.BaseBranch, req.HeadBranch)
+	if err != nil {
+		return ChangeRequest{}, err
 	}
-	state := domtask.PRStatusOpen
-	if req.Draft {
-		state = domtask.PRStatusDraft
+	if existing == nil || req.Number != 0 && req.Number != existing.Number || req.URL != "" && req.URL != existing.URL {
+		return ChangeRequest{}, errors.New("原 GitHub PR 已变化，未更新其他 PR")
 	}
-	return ChangeRequest{
-		Number: req.Number,
-		URL:    req.URL,
-		State:  state,
-		Title:  req.Title,
-	}, nil
+	return p.updateOpen(ctx, req.WorkDir, repo, *existing, req.Title, req.Body, req.Draft)
+}
+
+func (p *GitHubProvider) updateOpen(ctx context.Context, workDir, repo string, pr ChangeRequest, title, body string, draft bool) (ChangeRequest, error) {
+	target := strconv.Itoa(pr.Number)
+	args := []string{"pr", "edit", target, "--repo", repo}
+	if strings.TrimSpace(title) != "" {
+		args = append(args, "--title", title)
+		pr.Title = title
+	}
+	if body != "" {
+		args = append(args, "--body", body)
+	}
+	if _, err := p.runGH(ctx, workDir, args...); err != nil {
+		return ChangeRequest{}, err
+	}
+	if draft != (pr.State == domtask.PRStatusDraft) {
+		args := []string{"pr", "ready", target, "--repo", repo}
+		pr.State = domtask.PRStatusOpen
+		if draft {
+			args = append(args, "--undo")
+			pr.State = domtask.PRStatusDraft
+		}
+		if _, err := p.runGH(ctx, workDir, args...); err != nil {
+			return ChangeRequest{}, err
+		}
+	}
+	return pr, nil
 }
 
 func (p *GitHubProvider) Comment(ctx context.Context, req CommentRequest) error {
-	target := ghTarget(req.Number, req.URL, req.HeadBranch)
-	if target == "" || strings.TrimSpace(req.Body) == "" {
+	if strings.TrimSpace(req.Body) == "" {
 		return nil
 	}
-	_, err := p.runGH(ctx, req.WorkDir, "pr", "comment", target, "--body", req.Body)
+	repo, err := githubRepository(req.RepoURL)
+	if err != nil {
+		return err
+	}
+	if req.Number == 0 {
+		req.Number = ParsePRNumberFromURL(req.URL)
+	}
+	if req.Number <= 0 || req.URL != "" && !strings.EqualFold(req.URL, githubPullURL(repo, req.Number)) {
+		return errors.New("无法确认 GitHub PR，未发布评论")
+	}
+	_, err = p.runGH(ctx, req.WorkDir, "pr", "comment", strconv.Itoa(req.Number), "--body", req.Body, "--repo", repo)
 	return err
 }
 
 func (p *GitHubProvider) Merge(ctx context.Context, req MergeRequest) (ChangeRequest, error) {
-	target := ghTarget(req.Number, req.URL, req.HeadBranch)
-	if target == "" {
-		return ChangeRequest{}, errors.New("PR merge requires an existing PR number or URL")
-	}
-	strategyFlag := "--squash"
-	switch req.Strategy {
-	case domws.PRMergeStrategyMerge:
-		strategyFlag = "--merge"
-	case domws.PRMergeStrategyRebase:
-		strategyFlag = "--rebase"
-	}
-	out, err := p.runGH(ctx, req.WorkDir, "pr", "merge", target, strategyFlag)
-	if err != nil {
-		lower := strings.ToLower(out + " " + err.Error())
-		if strings.Contains(lower, "already merged") || strings.Contains(lower, "was already merged") {
-			return ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
-		}
-		// Double-check live PR state: if merged manually in browser, treat as success.
-		if viewOut, viewErr := p.runGH(ctx, req.WorkDir, "pr", "view", target, "--json", "number,url,state,isDraft,title"); viewErr == nil {
-			var item ghPRItem
-			if json.Unmarshal([]byte(viewOut), &item) == nil && strings.EqualFold(item.State, "MERGED") {
-				return item.toChangeRequest(), nil
-			}
-		}
-		return ChangeRequest{}, err
-	}
-	return ChangeRequest{Number: req.Number, URL: req.URL, State: domtask.PRStatusMerged}, nil
+	return MergeExact(ctx, p, req)
 }

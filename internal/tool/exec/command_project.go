@@ -99,9 +99,18 @@ func executeProjectCommand(ctx context.Context, raw json.RawMessage, scope regis
 		Temp:                temp,
 		ReadOnly:            scope.ReadOnly,
 		AllowLoopback:       true,
-		AllowTmp:            true,
+		AllowTmp:            !scope.PrivateTemp,
 		AllowUserToolchains: true,
 		Toolchain:           PreviewCommandToolchain(in.Argv, env),
+	}
+	if scope.ReadOnlySource != "" {
+		source, err := filepath.EvalSymlinks(scope.ReadOnlySource)
+		if err != nil || !filepath.IsAbs(source) || pathscope.ScopeContains(source, absWork) {
+			return "", errors.New("analysis requires a separate exchange directory")
+		}
+		spec.ExtraReads = append(spec.ExtraReads, source)
+		spec.DenyWrites = append(spec.DenyWrites, source)
+		spec.AllowTmp = false
 	}
 	// A linked worktree's per-worktree git dir and shared object store must be
 	// writable so git status/add/diff can lock the index and write objects, while

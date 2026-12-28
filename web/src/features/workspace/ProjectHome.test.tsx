@@ -101,3 +101,80 @@ it("keeps the welcome surface, mounts workspace selector above composer, and lin
   await user.click(screen.getByRole("menuitem", { name: "编辑项目" }));
   expect(edit).toHaveBeenCalled();
 });
+
+it("counts a decision once, opens its child permission, and keeps result links separate", async () => {
+  const { indexTasks } = await import("../shell/useTaskIndex");
+  const root = {
+    task: {
+      id: "root",
+      title: "改善库存",
+      workspace_id: "project",
+      priority: 3,
+    },
+    revision: { goal: "改善库存" },
+    progress: {
+      phase: "needs_answer",
+      decisions: 2,
+      action: { kind: "authorize", task_id: "sub", thread_id: "thread" },
+      results: [
+        {
+          task_id: "sub",
+          kind: "pr",
+          status: "open",
+          title: "stock",
+          url: "https://example.org/stock/pull/3",
+          pr_number: 3,
+        },
+      ],
+    },
+  };
+  const child = {
+    task: {
+      id: "sub",
+      root_task_id: "root",
+      parent_id: "root",
+      thread_id: "thread",
+      workspace_id: "project",
+    },
+    pending_permissions: 1,
+  };
+  const { decisions, reviews, taskGateThreads } = indexTasks({
+    tasks: [root, child],
+  } as unknown as Parameters<typeof indexTasks>[0]);
+  expect(decisions).toHaveLength(1);
+  expect(reviews).toHaveLength(0);
+  expect(taskGateThreads.has("thread")).toBe(true);
+  const onOpenThread = vi.fn();
+  render(
+    <ProjectHome
+      workspace={workspace}
+      workspaces={[workspace]}
+      crew={crew}
+      threads={[]}
+      pending={[]}
+      decisions={decisions}
+      reviews={reviews}
+      activeCount={0}
+      onSelectWorkspace={vi.fn()}
+      onCreate={vi.fn()}
+      onQuickCreate={vi.fn()}
+      onPick={vi.fn()}
+      onOpenTasks={vi.fn()}
+      onOpenThread={onOpenThread}
+      onOpenTask={vi.fn()}
+      onEditWorkspace={vi.fn()}
+      onPetCat={vi.fn()}
+    >
+      <textarea />
+    </ProjectHome>,
+  );
+  const button = screen.getByRole("button", { name: /需要你决定/ });
+  expect(button).toHaveTextContent("P0 · 改善库存");
+  expect(button).toHaveTextContent("另 1 项");
+  expect(button).toHaveTextContent("去审批");
+  expect(
+    screen.getByRole("link", { name: "stock #3" }).closest("button"),
+  ).toBeNull();
+  await userEvent.setup().click(button);
+  expect(onOpenThread).toHaveBeenCalledWith("project", "thread");
+});

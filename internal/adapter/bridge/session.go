@@ -176,24 +176,19 @@ func (s *Session) Close() {
 	}
 }
 
-// SetupWorkspaceSandbox configures the OS sandbox, git metadata denies, MITM
-// egress proxy and CA cert for workspace_autonomous native executions (used by
-// claude, agy, opencode). Returns ok=false when the host lacks a proven OS
-// boundary (recording a structured notice instead of failing the step).
-func (s *Session) SetupWorkspaceSandbox(req contract.Request, opts contract.RunOptions) (ok bool, err error) {
+// NewWorkspaceSandbox is shared by the per-command adapters and Pi.
+// Native processes get only explicitly selected gateway and proxy ports.
+// Local servers and browser previews run through dedicated host tools.
+func NewWorkspaceSandbox(base string, req contract.Request) (*sandbox.Native, error) {
 	if req.WorkspaceRoot == "" {
-		return false, errors.New("project-autonomous native execution requires a bound project root")
+		return nil, errors.New("missing workspace for native execution")
 	}
-	created, sandboxErr := sandbox.NewNative(s.BaseDir)
-	if sandboxErr != nil {
-		if err := s.Gate.notice("native_boundary_unavailable", sandboxErr.Error()+"; native file/command tools are disabled for this step"); err != nil {
-			return false, err
-		}
-		return false, nil
+	created, err := sandbox.NewNative(base)
+	if err != nil {
+		return nil, err
 	}
 	created.ReadOnly = req.ReadOnly
-	created.AllowLoopback = true
-	created.AllowTmp = true
+	created.AllowTmp = !req.PrivateTemp
 	created.AddProjectRoots(req.WorkspaceRoot, req.WorkingDirectory)
 	created.AddReadOnlyRoot(req.IOInputs)
 	if gitDir, commonGit := toolexec.WorktreeMeta(req.WorkspaceRoot); gitDir != "" {
@@ -205,6 +200,24 @@ func (s *Session) SetupWorkspaceSandbox(req contract.Request, opts contract.RunO
 		created.AddDenyWrites(toolexec.GitMetadataDenies(req.WorkspaceRoot)...)
 	} else if denies := toolexec.GitMetadataDenies(req.WorkspaceRoot); len(denies) > 0 {
 		created.AddDenyWrites(denies...)
+	}
+	return created, nil
+}
+
+// SetupWorkspaceSandbox configures the OS sandbox, git metadata denies, MITM
+// egress proxy and CA cert for workspace_autonomous native executions (used by
+// claude, agy, opencode). Returns ok=false when the host lacks a proven OS
+// boundary (recording a structured notice instead of failing the step).
+func (s *Session) SetupWorkspaceSandbox(req contract.Request, opts contract.RunOptions) (ok bool, err error) {
+	if req.WorkspaceRoot == "" {
+		return false, errors.New("project-autonomous native execution requires a bound project root")
+	}
+	created, sandboxErr := NewWorkspaceSandbox(s.BaseDir, req)
+	if sandboxErr != nil {
+		if err := s.Gate.notice("native_boundary_unavailable", sandboxErr.Error()+"; native file/command tools are disabled for this step"); err != nil {
+			return false, err
+		}
+		return false, nil
 	}
 	proxy, proxyErr := newEgressProxy(func(host, method string) {
 		_ = s.Gate.notice("native_egress_blocked", "sandboxed command attempted "+method+" "+host+"; arbitrary external writes are not authorized")

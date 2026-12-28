@@ -104,7 +104,7 @@ func toolchainCommand(kind, toolchain, filter string) ([]string, error) {
 	if toolchain == ToolchainGo {
 		switch kind {
 		case TestKindTest:
-			args := []string{"test", "-count=1"}
+			args := []string{"test", "-count=1", "-v"}
 			if filter != "" {
 				// Standard Go subtest filters (TestFoo/SubTest, BenchmarkFoo/Sub)
 				// must go to `-run`, while an explicit relative package path

@@ -122,7 +122,7 @@ case "$cmd $sub" in
     ;;
   "pr list")
     if [ -f "`+stateFile+`" ]; then
-      echo '[{"number":42,"url":"https://github.corp.example/org/repo/pull/42","state":"OPEN","isDraft":true,"title":"feat: init"}]'
+      echo '[{"number":42,"url":"https://github.corp.example/org/repo/pull/42","state":"OPEN","isDraft":true,"title":"feat: init","baseRefName":"main","headRefName":"cocogem/task-abc12345","isCrossRepository":false}]'
     else
       echo '[]'
     fi
@@ -135,14 +135,6 @@ case "$cmd $sub" in
     ;;
   "pr edit"|"pr ready"|"pr comment")
     echo "ok"
-    exit 0
-    ;;
-  "pr merge")
-    if [ "${MERGE_MODE:-ok}" = "already" ]; then
-      echo "Pull request #42 was already merged" >&2
-      exit 1
-    fi
-    echo "Merged pull request #42"
     exit 0
     ;;
   *)
@@ -194,29 +186,13 @@ esac
 	}
 
 	if err := p.Comment(ctx, CommentRequest{
-		WorkDir: t.TempDir(), Number: 42, Body: "Updated with follow-up commit",
+		WorkDir: t.TempDir(), RepoURL: "https://github.corp.example/org/repo.git", Number: 42, Body: "Updated with follow-up commit",
 	}); err != nil {
 		t.Fatalf("Comment failed: %v", err)
 	}
 
-	merged, err := p.Merge(ctx, MergeRequest{
-		WorkDir: t.TempDir(), Number: 42, URL: cr.URL, Strategy: domws.PRMergeStrategySquash,
-	})
-	if err != nil || merged.State != domtask.PRStatusMerged {
-		t.Fatalf("Merge failed: %+v, err=%v", merged, err)
-	}
-
-	// Verify already-merged is treated as success.
-	t.Setenv("MERGE_MODE", "already")
-	alreadyProvider := &GitHubProvider{Binary: writeStubScript(t, "gh-already", `
-echo "Pull request #42 was already merged" >&2
-exit 1
-`)}
-	merged2, err := alreadyProvider.Merge(ctx, MergeRequest{
-		WorkDir: t.TempDir(), Number: 42, URL: cr.URL, Strategy: domws.PRMergeStrategyRebase,
-	})
-	if err != nil || merged2.State != domtask.PRStatusMerged {
-		t.Fatalf("already-merged should succeed: %+v, err=%v", merged2, err)
+	if _, err := p.Merge(ctx, MergeRequest{Number: 42, URL: cr.URL}); err == nil {
+		t.Fatal("unpinned GitHub merge was accepted")
 	}
 
 	logBytes, err := os.ReadFile(logFile)
@@ -230,8 +206,13 @@ exit 1
 	if strings.Count(logged, "pr create ") != 1 {
 		t.Errorf("expected exactly 1 pr create call (idempotent reuse), got:\n%s", logged)
 	}
-	if !strings.Contains(logged, "pr merge 42 --squash") {
-		t.Errorf("expected squash merge call, got:\n%s", logged)
+	for _, line := range strings.Split(logged, "\n") {
+		if strings.HasPrefix(line, "pr ") && !strings.Contains(line, "--repo github.corp.example/org/repo") {
+			t.Errorf("using the checkout's default repo: %s", line)
+		}
+	}
+	if strings.Contains(logged, "pr merge") {
+		t.Errorf("unpinned merge attempted, got:\n%s", logged)
 	}
 	if !strings.Contains(logged, "pr comment 42 --body Updated with follow-up commit") {
 		t.Errorf("expected pr comment call, got:\n%s", logged)
@@ -286,7 +267,7 @@ func TestGitLabPushOptionsAndProvider(t *testing.T) {
 		t.Fatalf("expected error when merging GitLab MR without glab CLI")
 	}
 
-	// With stub glab installed, Update / Comment / Merge all succeed.
+	// Installing glab alone never enables an unpinned merge.
 	glabLog := filepath.Join(t.TempDir(), "glab.log")
 	glabStub := writeStubScript(t, "glab", `
 echo "$*" >> "`+glabLog+`"
@@ -299,13 +280,12 @@ echo "ok"
 	if err := withGLab.Comment(ctx, CommentRequest{WorkDir: t.TempDir(), Number: 19, Body: "rework pushed"}); err != nil {
 		t.Fatalf("GitLab Comment with glab failed: %v", err)
 	}
-	merged, err := withGLab.Merge(ctx, MergeRequest{WorkDir: t.TempDir(), Number: 19, URL: cr.URL, Strategy: domws.PRMergeStrategySquash})
-	if err != nil || merged.State != domtask.PRStatusMerged {
-		t.Fatalf("GitLab Merge with glab failed: %+v, err=%v", merged, err)
+	if _, err := withGLab.Merge(ctx, MergeRequest{WorkDir: t.TempDir(), Number: 19, URL: cr.URL}); err == nil {
+		t.Fatal("unpinned GitLab merge was accepted")
 	}
 	rawLog, _ := os.ReadFile(glabLog)
-	if !strings.Contains(string(rawLog), "mr merge 19 --yes --squash") {
-		t.Errorf("expected glab mr merge --squash, got:\n%s", string(rawLog))
+	if strings.Contains(string(rawLog), "mr merge") {
+		t.Errorf("unpinned merge attempted, got:\n%s", rawLog)
 	}
 }
 
@@ -379,14 +359,40 @@ esac
 	}); err != nil {
 		t.Fatalf("CustomHook Comment failed: %v", err)
 	}
-	merged, err := custom.Merge(ctx, MergeRequest{
+	if _, err := custom.Merge(ctx, MergeRequest{
 		WorkDir: t.TempDir(), Number: 77, URL: created.URL, HeadBranch: "cocogem/task-custom1", Strategy: domws.PRMergeStrategySquash,
-	})
-	if err != nil || merged.State != domtask.PRStatusMerged {
-		t.Fatalf("CustomHook Merge failed: %+v, err=%v", merged, err)
+	}); err == nil {
+		t.Fatal("unverifiable custom merge was accepted")
 	}
 	seen, _ := os.ReadFile(seenFile)
-	if !strings.Contains(string(seen), `"task_id":"task-custom1"`) || !strings.Contains(string(seen), `"merge_strategy":"squash"`) {
-		t.Errorf("expected JSON payload on stdin to custom hook, got:\n%s", string(seen))
+	if !strings.Contains(string(seen), `"task_id":"task-custom1"`) || strings.Contains(string(seen), "merge|merge|") {
+		t.Errorf("expected hook payloads without an unverifiable merge, got:\n%s", string(seen))
+	}
+}
+
+func TestGitHubNeverUpdatesUnverifiedPullRequests(t *testing.T) {
+	const item = `{"number":42,"url":"https://github.com/org/repo/pull/42","state":"OPEN","isDraft":false,"baseRefName":"main","headRefName":"task","isCrossRepository":false}`
+	for name, output := range map[string]string{
+		"ambiguous":        "[" + item + "," + item + "]",
+		"fork":             "[" + strings.Replace(item, `"isCrossRepository":false`, `"isCrossRepository":true`, 1) + "]",
+		"different base":   "[" + strings.Replace(item, `"main"`, `"other"`, 1) + "]",
+		"different head":   "[" + strings.Replace(item, `"task"`, `"other"`, 1) + "]",
+		"wrong repository": "[" + strings.Replace(item, "org/repo", "other/repo", 1) + "]",
+		"invalid response": "unavailable",
+	} {
+		t.Run(name, func(t *testing.T) {
+			log := filepath.Join(t.TempDir(), "calls")
+			p := &GitHubProvider{Binary: writeStubScript(t, "gh", `
+echo "$*" >> "`+log+`"
+echo '`+output+`'
+`)}
+			if _, err := p.Create(t.Context(), CreateRequest{RepoURL: "https://github.com/org/repo.git", BaseBranch: "main", HeadBranch: "task", Title: "hello"}); err == nil {
+				t.Fatal("accepted an unverifiable existing pull request")
+			}
+			calls, err := os.ReadFile(log)
+			if err != nil || strings.Count(string(calls), "pr ") != 1 || !strings.Contains(string(calls), "pr list") {
+				t.Fatalf("unexpected write after failed lookup: %s, %v", calls, err)
+			}
+		})
 	}
 }

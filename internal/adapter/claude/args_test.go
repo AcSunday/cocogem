@@ -187,3 +187,18 @@ func TestClaudeTrustedFullAccessAuditsNotebookEditAndToolSearch(t *testing.T) {
 		t.Errorf("launched args missing expanded --disallowedTools: %v", seenArgs)
 	}
 }
+
+func TestDiscoveryAllowsOnlyHostToolsWithoutEnteringPlanMode(t *testing.T) {
+	for _, launch := range []func(string, string, []string, contract.Request) []string{ExecutionArgs, BidirectionalArgs} {
+		for _, discovery := range []bool{false, true} {
+			req := contract.Request{ReadOnly: true, ProjectDiscovery: discovery, ExecutionMode: "workspace_autonomous"}
+			args := launch("mcp.json", "settings.json", []string{"Read", "Bash", "Edit", "Write"}, req)
+			mode := args[slices.Index(args, "--permission-mode")+1]
+			tools := args[slices.Index(args, "--tools")+1]
+			allowed := args[slices.Index(args, "--allowedTools")+1]
+			if (mode == "plan") == discovery || mode == "bypassPermissions" || tools != "Read" || !strings.Contains(allowed, "mcp__cocogem__*") || strings.Contains(allowed, "Write") {
+				t.Fatalf("native tool boundary changed: %v", args)
+			}
+		}
+	}
+}

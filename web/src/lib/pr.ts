@@ -2,12 +2,7 @@ import type { TaskPRState } from "../api/client";
 import { t } from "./i18n";
 
 export type PRBadgeTone =
-  | "running"
-  | "done"
-  | "review"
-  | "waiting"
-  | "failed"
-  | "canceled";
+  "running" | "done" | "review" | "waiting" | "failed" | "canceled";
 
 export type TaskPRBadge = {
   label: string;
@@ -53,6 +48,22 @@ export function onAcceptActionLabel(action?: string): string {
     : t("仅标记完成", "Mark complete only");
 }
 
+export function externalPRLink(raw?: string | null) {
+  if (!raw) return undefined;
+  try {
+    const url = new URL(raw);
+    if (
+      (url.protocol === "https:" || url.protocol === "http:") &&
+      !url.username &&
+      !url.password
+    )
+      return raw;
+  } catch {
+    // Older tasks may have only a branch or a malformed URL.
+  }
+  return undefined;
+}
+
 export function taskPRBadge(pr?: TaskPRState | null): TaskPRBadge | null {
   if (!pr?.status) return null;
   const num = pr.pr_number ? ` #${pr.pr_number}` : "";
@@ -70,44 +81,52 @@ export function taskPRBadge(pr?: TaskPRState | null): TaskPRBadge | null {
       return {
         label: t("PR 推送失败", "PR push failed"),
         tone: "failed",
-        href: pr.pr_url || pr.create_url || undefined,
-        title: pr.last_error || t("推送或创建 PR 失败，可在详情页重试", "Push or PR creation failed; retry in task detail"),
+        href: externalPRLink(pr.pr_url || pr.create_url),
+        title:
+          pr.last_error ||
+          t(
+            "推送或创建 PR 失败，可在详情页重试",
+            "Push or PR creation failed; retry in task detail",
+          ),
       };
     case "pushed":
       return {
         label: t("已推送分支", "Branch pushed"),
         tone: "running",
-        href: pr.create_url || pr.pr_url || undefined,
+        href: externalPRLink(pr.create_url || pr.pr_url),
         title: pr.create_url
-          ? t("分支已推送，点击前往远端创建 PR/MR", "Branch pushed; click to create PR/MR")
+          ? t(
+              "分支已推送，点击前往远端创建 PR/MR",
+              "Branch pushed; click to create PR/MR",
+            )
           : t("分支已推送至远端", "Branch pushed to remote"),
       };
     case "draft":
       return {
         label: `Draft PR${num}`,
         tone: "review",
-        href: pr.pr_url || undefined,
+        href: externalPRLink(pr.pr_url),
         title: pr.pr_url || `Draft PR${num}`,
       };
     case "open":
       return {
         label: `PR${num || " Open"}`,
         tone: "running",
-        href: pr.pr_url || undefined,
+        href: externalPRLink(pr.pr_url),
         title: pr.pr_url || `PR${num}`,
       };
     case "merged":
       return {
         label: t(`已合并 PR${num}`, `Merged PR${num}`),
         tone: "done",
-        href: pr.pr_url || undefined,
+        href: externalPRLink(pr.pr_url),
         title: pr.pr_url || t("PR 已合并", "PR merged"),
       };
     case "closed":
       return {
         label: t(`已关闭 PR${num}`, `Closed PR${num}`),
         tone: "canceled",
-        href: pr.pr_url || undefined,
+        href: externalPRLink(pr.pr_url),
         title: pr.pr_url || t("PR 已关闭", "PR closed"),
       };
     default:

@@ -280,6 +280,7 @@ export function MessageCard({
   return (
     <article
       id={"message-" + message.id}
+      tabIndex={-1}
       data-source-message={
         location.hash === "#message-" + encodeURIComponent(message.id)
           ? "true"

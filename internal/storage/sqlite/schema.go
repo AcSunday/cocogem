@@ -12,7 +12,7 @@ import (
 )
 
 const schemaBaseline = "clean-architecture-v2"
-const learningVersion = "5"
+const learningVersion = "6"
 
 //go:embed learning_v1.sql
 var learningV1 string
@@ -28,6 +28,9 @@ var learningV4 string
 
 //go:embed learning_v5.sql
 var learningV5 string
+
+//go:embed delivery_events.sql
+var deliveryEvents string
 
 const memorySaltInsert = `INSERT OR IGNORE INTO schema_meta(key,value) VALUES('memory_tombstone_salt', lower(hex(randomblob(32))))`
 
@@ -47,6 +50,7 @@ const (
 	v2Schema
 	v3Schema
 	v4Schema
+	v5Schema
 	currentSchema
 )
 
@@ -70,7 +74,8 @@ var supportedCatalogs = sync.OnceValues(func() (map[schemaState]string, error) {
 		{v2Schema, learningV2},
 		{v3Schema, learningV3},
 		{v4Schema, learningV4},
-		{currentSchema, learningV5},
+		{v5Schema, learningV5},
+		{currentSchema, deliveryEvents},
 	} {
 		if _, err := db.ExecContext(ctx, version.ddl); err != nil {
 			return nil, err
@@ -115,6 +120,8 @@ func inspectSchema(ctx context.Context, tx *sql.Tx) (schemaState, error) {
 		state = v3Schema
 	case version == "4":
 		state = v4Schema
+	case version == "5":
+		state = v5Schema
 	case version != learningVersion:
 		return 0, errors.New("unsupported learning version")
 	}
@@ -228,8 +235,13 @@ func initializeSchema(db *sql.DB) error {
 			return fmt.Errorf("install learning schema v4: %w", err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, learningV5); err != nil {
-		return fmt.Errorf("install learning schema v5: %w", err)
+	if state < v5Schema {
+		if _, err := tx.ExecContext(ctx, learningV5); err != nil {
+			return fmt.Errorf("install learning schema v5: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, deliveryEvents); err != nil {
+		return fmt.Errorf("install result event schema: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO schema_meta(key,value) VALUES('learning_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", learningVersion); err != nil {
 		return err

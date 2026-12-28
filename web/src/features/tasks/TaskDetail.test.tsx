@@ -9,6 +9,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import type { ProjectTaskView } from "../../api/client";
+import { TaskDeliveryReceipt } from "./TaskDeliveryReceipt";
+import { taskFocusMeta } from "../../lib/tasks";
 import { TaskDetail } from "./TaskDetail";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
@@ -932,6 +934,7 @@ it("opens the real delivered artifact without listing attachment rows outside th
       version: 2,
       files: artifact.files,
     }),
+    "delivered",
   );
 });
 
@@ -1136,9 +1139,7 @@ it("shows auto-apply and git commit summary in the acceptance notice when return
   await choosePassed();
   await user.click(screen.getByRole("button", { name: "提交验收" }));
   expect(
-    await screen.findByText(
-      "验收已记录，任务已完成；已自动应用 3 个文件并提交到 Git（abc1234）。",
-    ),
+    await screen.findByText("已验收，已应用并提交 3 个文件。"),
   ).toBeVisible();
 });
 
@@ -1204,7 +1205,7 @@ it("keeps task deliverables compact without outer media players and opens the ar
     name: /UI 验收报告/,
   });
   await user.click(openButton);
-  expect(onOpenArtifact).toHaveBeenCalledWith(mediaArtifact);
+  expect(onOpenArtifact).toHaveBeenCalledWith(mediaArtifact, "delivered");
 });
 
 it("renders the immutable goal revision timeline v1..vN and adjusts budget via cg-range slider", async () => {
@@ -1239,6 +1240,7 @@ it("renders the immutable goal revision timeline v1..vN and adjusts budget via c
   );
   await screen.findByRole("heading", { name: /补齐回归测试与边界验证/ });
 
+  await user.click(screen.getByText("历史目标 · 2 版"));
   const timeline = screen.getByRole("region", {
     name: "不可变目标修订时间轴",
   });
@@ -1247,6 +1249,7 @@ it("renders the immutable goal revision timeline v1..vN and adjusts budget via c
   expect(timeline).toHaveTextContent(/v1 · 用户确认/);
   expect(timeline).toHaveTextContent("完成初版研究方案");
 
+  await user.click(screen.getByText("协作预算与限制"));
   await user.click(screen.getByRole("button", { name: "调整预算" }));
   const handoffSlider = await screen.findByRole("slider", {
     name: "单轮协作交接总数（次）",
@@ -1266,4 +1269,279 @@ it("renders the immutable goal revision timeline v1..vN and adjusts budget via c
       { "If-Match": "3" },
     ),
   );
+});
+
+it("keeps the leading research finding next to its limitation", async () => {
+  const view = makeView();
+  view.progress = {
+    phase: "review",
+    action: { kind: "review", task_id: "task" },
+    outcome: "召回率有所提高",
+    limitation: "仅验证了短文本",
+    results: [
+      {
+        kind: "research_report",
+        task_id: "task",
+        status: "delivered",
+        artifact_id: "report",
+        version: 2,
+      },
+    ],
+  };
+  mockRoutes({ view });
+  render(
+    <TaskDetail
+      taskID="task"
+      agents={[]}
+      onOpenThread={vi.fn()}
+      onOpenArtifact={vi.fn()}
+    />,
+  );
+  expect(await screen.findByText("召回率有所提高")).toBeVisible();
+  expect(screen.getByText("仅验证了短文本")).toBeVisible();
+});
+
+it("shows one concise issue, keeps each reviewer's evidence and folds resolved comments", async () => {
+  const view = makeView();
+  view.progress = {
+    phase: "verification",
+    action: { kind: "view", task_id: "task" },
+    open_issues: 1,
+    issues: [
+      {
+        id: "a",
+        task_id: "trial",
+        revision: 1,
+        status: "retest",
+        summary: "样本口径不一致",
+        category: "bug",
+        evidence: [
+          {
+            reviewer_id: "alice",
+            reviewer_name: "复核甲",
+            location: "table 1",
+            evidence: "时间范围重叠",
+            resolved: false,
+          },
+          {
+            reviewer_id: "bob",
+            reviewer_name: "复核乙",
+            location: "table 2",
+            evidence: "重复样本已移除",
+            resolved: true,
+          },
+        ],
+      },
+      {
+        id: "b",
+        task_id: "task",
+        revision: 1,
+        status: "resolved",
+        summary: "引用缺少页码",
+        category: "missing_requirement",
+        evidence: [],
+      },
+    ],
+    milestones: [
+      { kind: "started" },
+      { kind: "returned", actor_name: "复核甲" },
+    ],
+  };
+  const child = makeView((v) => {
+    v.task.parent_id = "task";
+    v.task.id = "trial";
+    v.revision.goal = "核对样本";
+  });
+  history.replaceState({}, "", "#issues");
+  mockRoutes({ view, tasks: [child] });
+  const user = userEvent.setup(),
+    open = vi.fn();
+  render(
+    <TaskDetail
+      taskID="task"
+      agents={[]}
+      onOpenArtifact={vi.fn()}
+      onOpenThread={vi.fn()}
+      onOpenTask={open}
+    />,
+  );
+  const issues = await screen.findByRole("region", { name: "复核问题" });
+  history.replaceState({}, "", window.location.pathname);
+  expect(issues).toHaveFocus();
+  expect(within(issues).getByText("已修改，待复测")).toBeVisible();
+  expect(screen.getByText("时间范围重叠")).not.toBeVisible();
+  expect(screen.getByText("引用缺少页码")).not.toBeVisible();
+  await user.click(screen.getByText("样本口径不一致"));
+  expect(screen.getByText("复核乙")).toBeVisible();
+  expect(screen.getByText("时间范围重叠")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "打开相关子任务" }));
+  expect(open).toHaveBeenCalledWith("trial");
+  expect(requestedPaths()).not.toContain("/api/v1/tasks/trial/questions");
+  await user.click(screen.getByText("历史问题 · 1"));
+  expect(screen.getByText("引用缺少页码")).toBeVisible();
+  expect(screen.getByText("提出阻塞问题")).toBeVisible();
+});
+
+it("prioritizes a blocking choice, hides stale options, and never offers an old result for review", async () => {
+  const view = makeView();
+  view.task.current_revision = 2;
+  view.progress = {
+    phase: "needs_answer",
+    action: {
+      kind: "answer",
+      task_id: "task",
+      question_id: "scope",
+      prompt: "保留对照组吗？",
+    },
+    decisions: 2,
+  };
+  view.last_run_id = "run";
+  const question = {
+    status: "open",
+    task_id: "task",
+    task_revision: 2,
+    blocking_scope: "branch",
+    options: ["是"],
+    recommended: "是",
+  };
+  mockRoutes({
+    view,
+    questions: [
+      { ...question, id: "expired", task_revision: 1, body: "已失效的选项" },
+      { ...question, id: "format", body: "需要附件吗？" },
+      {
+        ...question,
+        id: "scope",
+        blocking_scope: "task",
+        body: "保留对照组吗？",
+      },
+    ],
+    delivery: deliveries({
+      runs: [{ ...succeededRun, task_revision: 1, evaluation_generation: 1 }],
+      artifacts: [artifact],
+    }),
+  });
+  const user = userEvent.setup();
+  render(
+    <TaskDetail
+      taskID="task"
+      agents={[]}
+      onOpenArtifact={vi.fn()}
+      onOpenThread={vi.fn()}
+    />,
+  );
+  expect(
+    await screen.findByRole("heading", { name: "保留对照组吗？" }),
+  ).toBeVisible();
+  expect(screen.queryByText("已失效的选项")).not.toBeInTheDocument();
+  expect(screen.queryByText("需要附件吗？")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "另 1 项决定" }));
+  expect(screen.getByText("需要附件吗？")).toBeVisible();
+  expect(screen.getByText("历史成果 · 1")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "去验收" }),
+  ).not.toBeInTheDocument();
+});
+
+it("keeps CI quiet and offers a versioned retry only for outstanding PRs", async () => {
+  const waiting: ProjectTaskView = {
+    ...baseView,
+    progress: {
+      phase: "delivering",
+      activity: "waiting_checks",
+      waiting_reason: "ci_pending",
+      action: { task_id: "task", kind: "wait" },
+    },
+  };
+  expect(taskFocusMeta(waiting)).toMatchObject({
+    focus: "running",
+    current: "等待必要检查通过",
+  });
+  const view: ProjectTaskView = {
+    ...baseView,
+    delivery_version: "frozen-subtree",
+    progress: {
+      phase: "delivery_issue",
+      decisions: 1,
+      action: { task_id: "task", kind: "view" },
+      results: [
+        { kind: "pr", task_id: "billing", title: "Billing", status: "merged" },
+        { kind: "pr", task_id: "orders", title: "Orders", status: "open" },
+      ],
+    },
+  };
+  expect(taskFocusMeta(view)).toMatchObject({
+    focus: "attention",
+    label: "交付待确认",
+  });
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  request.mockResolvedValue({});
+  const target = {
+    task_id: "orders",
+    task_revision: 1,
+    evaluation_generation: 1,
+    pr_number: 11,
+    pr_url: "https://github.com/org/orders/pull/11",
+    head_sha: "current-head",
+    base_sha: "base",
+    action: "merge_pr",
+    status: "failed",
+    error: "unfiltered internal path",
+  };
+  render(
+    <TaskDeliveryReceipt
+      item={view}
+      refresh={refresh}
+      record={{
+        id: "decision",
+        candidate_refs: ["message:reply"],
+        created_at: "2026-12-01T09:00:00Z",
+        task_id: "task",
+        task_revision: 1,
+        evaluation_generation: 1,
+        evidence_producer: "human_confirmed",
+        input_snapshot_digest: "revision",
+        judge_member_id: "user",
+        results: [],
+        subject_digest: "result",
+        unresolved: [],
+        validity: "current",
+        auto_delivery: {
+          sequence: 2,
+          version: "reviewed",
+          targets: [
+            {
+              ...target,
+              task_id: "billing",
+              pr_number: 10,
+              status: "confirmed",
+              pr_merged: true,
+              worktree_clean: true,
+              pr_url: "https://github.com/org/billing/pull/10",
+            },
+            target,
+          ],
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText(/1\/2 个 PR 已合并/)).toBeVisible();
+  expect(screen.getByRole("link", { name: /Orders #11/ })).toHaveAttribute(
+    "href",
+    target.pr_url,
+  );
+  expect(screen.queryByText(/unfiltered|current-head/)).toBeNull();
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "核对并继续合并" }));
+  expect(request).toHaveBeenCalledWith(
+    "/api/v1/tasks/task/retry-delivery",
+    "POST",
+    {
+      completion_id: "decision",
+      sequence: 2,
+      delivery_version: "frozen-subtree",
+    },
+  );
+  expect(refresh).toHaveBeenCalledOnce();
 });

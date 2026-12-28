@@ -16,13 +16,13 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	toolexec "github.com/AcSunday/cocogem/internal/tool/exec"
 	toolfs "github.com/AcSunday/cocogem/internal/tool/fs"
 
 	// gitEnvironment keeps every worktree command hermetic: no system or global
@@ -150,7 +150,15 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 	if scope == "" {
 		return domexec.WorkspaceExecution{}, errors.New("execution requires a task or conversation")
 	}
-	root, err := canonical(run.Workspace.Root)
+	source := run.Workspace.Root
+	if run.ChangeTarget != nil {
+		if err := ValidateChangeTarget(ctx, source, run.ChangeTarget); err != nil {
+			return domexec.WorkspaceExecution{}, err
+		}
+		source = run.ChangeTarget.Root
+		run.Workspace = run.Workspace.ForChange(run.ChangeTarget)
+	}
+	root, err := canonical(source)
 	if err != nil {
 		return domexec.WorkspaceExecution{}, err
 	}
@@ -166,7 +174,8 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 	}
 	now := m.now().UTC()
 	var candidate domexec.WorkspaceExecution
-	var existingPRBranch string
+	var existingPR *domtask.TaskPRState
+	var closedBranch string
 	err = m.store.Write(ctx, func(tx *store.Tx) error {
 		continuityScope := tx.ResolveContinuityScope(run.ThreadID, run.TaskID)
 		if continuityScope == "" {
@@ -182,9 +191,15 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 			CreatedAt:   now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano),
 		}
 		if run.TaskID != "" {
-			if task, taskErr := tx.Task(run.TaskID); taskErr == nil && task.PR != nil && task.PR.BranchName != "" &&
-				task.PR.Status != domtask.PRStatusMerged && task.PR.Status != domtask.PRStatusClosed {
-				existingPRBranch = task.PR.BranchName
+			if task, taskErr := tx.Task(run.TaskID); taskErr == nil && task.PR != nil && task.PR.BranchName != "" {
+				if task.PR.Status == domtask.PRStatusMerged || task.PR.Status == domtask.PRStatusClosed {
+					closedBranch = task.PR.BranchName
+				} else {
+					if task.PR.RepoURL != "" && task.PR.RepoURL != run.Workspace.RepoURL || task.PR.HeadCommitSHA == "" {
+						return errCandidateOwnership
+					}
+					existingPR = task.PR
+				}
 			}
 		}
 		existing, err := tx.Executions(run.WorkspaceID)
@@ -196,6 +211,15 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 			// evolving it. Only applied/discarded/delivered records end continuity.
 			if (item.Status != "active" && item.Status != "completed") || item.CanonicalRoot != root || !sameScope(item, continuityScope) {
 				continue
+			}
+			if run.ChangeTarget != nil && (item.PRMode != run.Workspace.PRModeConfigured() || run.ChangeTarget.Git != (item.Kind == "git_worktree")) {
+				return fmt.Errorf("%w: earlier candidate has a different delivery destination", domid.ErrConflict)
+			}
+			if closedBranch != "" && item.BranchName == closedBranch {
+				return fmt.Errorf("%w: an earlier closed PR has retained local work", domid.ErrConflict)
+			}
+			if existingPR != nil && (existingPR.BranchName != item.BranchName || existingPR.HeadCommitSHA != item.LastCommittedOID) {
+				return errCandidateOwnership
 			}
 			if item.Status == "completed" {
 				candidate = item
@@ -224,6 +248,11 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 		return candidate, err
 	}
 	if candidate.TreeDigest != "" {
+		if err := m.ValidateCandidate(ctx, candidate); err != nil {
+			candidate.Status = "quarantined"
+			_ = m.store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error { return tx.SaveExecutionEpoch(candidate, candidate.LeaseEpoch) })
+			return candidate, err
+		}
 		if candidate.Kind == "git_worktree" {
 			// Ensure reused worktrees have cloned local dependencies (e.g.
 			// node_modules) if they were added or missing from earlier runs.
@@ -231,7 +260,7 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 		}
 		return candidate, nil
 	}
-	if err := m.materialize(ctx, root, run.Workspace, existingPRBranch, &candidate); err != nil {
+	if err := m.materialize(ctx, root, run, existingPR, &candidate); err != nil {
 		_ = m.store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
 			candidate.Status = "failed"
 			candidate.UpdatedAt = m.now().UTC().Format(time.RFC3339Nano)
@@ -255,12 +284,16 @@ func sameScope(item domexec.WorkspaceExecution, continuityScope string) bool {
 }
 
 // materialize derives the candidate directory from the current source tree.
-func (m *Manager) materialize(ctx context.Context, root string, ws domws.Workspace, existingPRBranch string, candidate *domexec.WorkspaceExecution) error {
+func (m *Manager) materialize(ctx context.Context, root string, run domexec.Run, existingPR *domtask.TaskPRState, candidate *domexec.WorkspaceExecution) error {
 	if _, err := os.Stat(candidate.Path); !os.IsNotExist(err) {
 		return errors.New("candidate path already exists")
 	}
-	if isGitWorktree(ctx, root) {
-		if err := m.materializeWorktree(ctx, root, ws, existingPRBranch, candidate); err != nil {
+	isGit := isGitWorktree(ctx, root)
+	if run.ChangeTarget != nil && isGit != run.ChangeTarget.Git {
+		return errChangeRepo
+	}
+	if isGit {
+		if err := m.materializeWorktree(ctx, root, run.Workspace, existingPR, candidate); err != nil {
 			return err
 		}
 	} else if err := m.materializeCopy(ctx, root, candidate); err != nil {
@@ -295,9 +328,9 @@ func (m *Manager) materialize(ctx context.Context, root string, ws domws.Workspa
 // In local mode (no remote repo_url configured), it synchronizes the user's
 // uncommitted tracked and untracked changes so the candidate sees the live tree.
 // In PR mode (remote repo_url configured), it fetches origin (throttled per repo),
-// derives cleanly from origin/<base_branch> (falling back to <base_branch>/HEAD)
+// derives cleanly from origin/<base_branch>
 // without syncing local dirty files, and stays detached until net changes commit.
-func (m *Manager) materializeWorktree(ctx context.Context, root string, ws domws.Workspace, existingPRBranch string, candidate *domexec.WorkspaceExecution) error {
+func (m *Manager) materializeWorktree(ctx context.Context, root string, ws domws.Workspace, existingPR *domtask.TaskPRState, candidate *domexec.WorkspaceExecution) error {
 	candidate.Kind = "git_worktree"
 	if err := os.MkdirAll(filepath.Dir(candidate.Path), 0700); err != nil {
 		return err
@@ -306,22 +339,29 @@ func (m *Manager) materializeWorktree(ctx context.Context, root string, ws domws
 	if prMode {
 		candidate.PRMode = true
 		// Best-effort throttled fetch: offline or unreachable remotes degrade
-		// cleanly to local origin/<base> or <base> refs instead of blocking work.
+		// to a known remote-tracking ref. Local HEAD is never a remote base.
 		_, _ = m.fetchOriginThrottled(ctx, root)
 		baseBranch := m.resolveBaseBranch(ctx, root, ws.BaseBranch)
-		baseOID, err := m.resolveCleanBaseOID(ctx, root, baseBranch)
+		baseOID, err := m.remoteBase(ctx, root, baseBranch)
 		if err != nil {
 			return fmt.Errorf("read clean base commit: %w", err)
 		}
 		checkoutOID := baseOID
-		if existingPRBranch != "" {
-			if branchOID := m.resolveExistingBranchOID(ctx, root, existingPRBranch); branchOID != "" {
+		if existingPR != nil {
+			if existingPR.BaseBranch != "" && existingPR.BaseBranch != baseBranch {
+				return errCandidateOwnership
+			}
+			if branchOID := m.resolveExistingBranchOID(ctx, root, existingPR.BranchName); branchOID == existingPR.HeadCommitSHA && fullGitOID.MatchString(branchOID) {
 				checkoutOID = branchOID
-				candidate.BranchName = existingPRBranch
+				candidate.BranchName = existingPR.BranchName
 				candidate.LastCommittedOID = branchOID
 				if mb, mbErr := m.git(ctx, root, "merge-base", baseOID, branchOID); mbErr == nil && mb != "" {
 					baseOID = mb
+				} else {
+					return errCandidateOwnership
 				}
+			} else {
+				return errCandidateOwnership
 			}
 		}
 		candidate.BaseBranch = baseBranch
@@ -460,6 +500,10 @@ func (m *Manager) snapshotWorktreeTree(ctx context.Context, dir string) (string,
 			return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 		}
 		return strings.TrimSpace(string(out)), nil
+	}
+	// An empty index lets .gitignore hide edits to files already in HEAD.
+	if _, err := runWithIndex("--no-replace-objects", "read-tree", "HEAD"); err != nil {
+		return "", err
 	}
 	if _, err := runWithIndex("add", "-A"); err != nil {
 		return "", err
@@ -773,10 +817,16 @@ func (m *Manager) ApplyWithDetails(ctx context.Context, id string) (ApplyResult,
 	if candidate.Status != "completed" && candidate.Status != "active" && candidate.Status != "uncertain" {
 		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: candidate is not applicable", domid.ErrConflict)
 	}
-	if candidate.Kind == "git_worktree" {
-		return m.applyWorktree(ctx, candidate)
+	if candidate.PRMode {
+		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: a remote candidate must be delivered through its PR", domid.ErrConflict)
 	}
-	return m.applyCopy(ctx, candidate)
+	if err := m.validateLocalTarget(ctx, candidate); err != nil {
+		return ApplyResult{Execution: candidate}, err
+	}
+	if candidate.Kind == "git_worktree" {
+		return m.applyWorktree(ctx, candidate, false)
+	}
+	return m.applyCopy(ctx, candidate, false)
 }
 
 // candidateBaseRef returns the authoritative baseline commit for diffing and
@@ -800,7 +850,7 @@ func (m *Manager) worktreeChangedPaths(ctx context.Context, candidate domexec.Wo
 	if err != nil {
 		return nil, fmt.Errorf("snapshot candidate tree: %w", err)
 	}
-	changed, err := m.gitBinary(ctx, candidate.Path, "diff", "--name-only", "--no-ext-diff", "-z", baseRef, currentOID)
+	changed, err := m.gitBinary(ctx, candidate.Path, "diff", "--no-renames", "--name-only", "--no-ext-diff", "-z", baseRef, currentOID)
 	if err != nil {
 		return nil, fmt.Errorf("list candidate changes: %w", err)
 	}
@@ -894,7 +944,7 @@ func (m *Manager) ExportBranch(ctx context.Context, id string) (string, error) {
 	return branch, nil
 }
 
-func (m *Manager) applyWorktree(ctx context.Context, candidate domexec.WorkspaceExecution) (ApplyResult, error) {
+func (m *Manager) applyWorktree(ctx context.Context, candidate domexec.WorkspaceExecution, preview bool) (ApplyResult, error) {
 	names, err := m.worktreeChangedPaths(ctx, candidate)
 	if err != nil {
 		return ApplyResult{Execution: candidate}, err
@@ -903,8 +953,8 @@ func (m *Manager) applyWorktree(ctx context.Context, candidate domexec.Workspace
 	conflicts := []string{}
 	applied := make([]string, 0, len(names))
 	for _, name := range names {
-		if !filepath.IsLocal(name) {
-			continue
+		if !safeLocalTarget(candidate, name) {
+			return ApplyResult{Execution: candidate}, errCandidateOwnership
 		}
 		applied = append(applied, name)
 		if !m.worktreeTargetUnchanged(ctx, candidate, baseRef, name) {
@@ -913,6 +963,9 @@ func (m *Manager) applyWorktree(ctx context.Context, candidate domexec.Workspace
 	}
 	if len(conflicts) > 0 {
 		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: %s", ErrApplyConflict, strings.Join(conflicts, ", "))
+	}
+	if preview {
+		return ApplyResult{Execution: candidate, AppliedPaths: applied}, nil
 	}
 	if err := m.copyCandidateFilesAtomic(candidate, applied); err != nil {
 		return ApplyResult{Execution: candidate}, err
@@ -962,8 +1015,8 @@ func (m *Manager) copyCandidateFilesAtomic(candidate domexec.WorkspaceExecution,
 	}
 	plan := make([]plannedWrite, 0, len(names))
 	for _, name := range names {
-		if !filepath.IsLocal(name) {
-			continue
+		if !safeLocalTarget(candidate, name) {
+			return errCandidateOwnership
 		}
 		source := filepath.Join(candidate.Path, name)
 		target := filepath.Join(candidate.CanonicalRoot, name)
@@ -1058,7 +1111,7 @@ func (m *Manager) copyChangedPaths(candidate domexec.WorkspaceExecution) ([]stri
 }
 
 // applyCopy writes a bounded file-copy candidate back to a non-git directory.
-func (m *Manager) applyCopy(ctx context.Context, candidate domexec.WorkspaceExecution) (ApplyResult, error) {
+func (m *Manager) applyCopy(ctx context.Context, candidate domexec.WorkspaceExecution, preview bool) (ApplyResult, error) {
 	changed, err := m.copyChangedPaths(candidate)
 	if err != nil {
 		return ApplyResult{Execution: candidate}, err
@@ -1066,8 +1119,8 @@ func (m *Manager) applyCopy(ctx context.Context, candidate domexec.WorkspaceExec
 	conflicts := []string{}
 	applied := make([]string, 0, len(changed))
 	for _, name := range changed {
-		if !filepath.IsLocal(name) {
-			continue
+		if !safeLocalTarget(candidate, name) {
+			return ApplyResult{Execution: candidate}, errCandidateOwnership
 		}
 		applied = append(applied, name)
 		base, tracked := candidate.BaseFiles[name]
@@ -1092,6 +1145,9 @@ func (m *Manager) applyCopy(ctx context.Context, candidate domexec.WorkspaceExec
 	}
 	if len(conflicts) > 0 {
 		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: %s", ErrApplyConflict, strings.Join(conflicts, ", "))
+	}
+	if preview {
+		return ApplyResult{Execution: candidate, AppliedPaths: applied}, nil
 	}
 	if err := m.copyCandidateFilesAtomic(candidate, applied); err != nil {
 		return ApplyResult{Execution: candidate}, err
@@ -1176,7 +1232,7 @@ func (m *Manager) CommitAppliedPaths(ctx context.Context, root string, paths []s
 		return "", nil
 	}
 	// Query git status from the repository top-level scoped strictly to cleanPaths.
-	statusArgs := append([]string{"status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--"}, cleanPaths...)
+	statusArgs := append([]string{"--literal-pathspecs", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--"}, cleanPaths...)
 	rawStatus, err := runUserGitBytes(ctx, topLevel, statusArgs...)
 	if err != nil {
 		return "", err
@@ -1213,7 +1269,7 @@ func (m *Manager) CommitAppliedPaths(ctx context.Context, root string, paths []s
 	}
 	// Resolve commit author identity from the user's git config, falling back
 	// only when neither repo nor global config provides name/email.
-	identityArgs := []string{}
+	identityArgs := []string{"--literal-pathspecs", "-c", "core.hooksPath=/dev/null"}
 	if name, _ := runUserGit(ctx, topLevel, "config", "--get", "user.name"); name == "" {
 		identityArgs = append(identityArgs, "-c", "user.name=Cocogem")
 	}
@@ -1227,7 +1283,7 @@ func (m *Manager) CommitAppliedPaths(ctx context.Context, root string, paths []s
 	_, headErr := runUserGit(ctx, topLevel, "rev-parse", "--verify", "--quiet", "HEAD")
 	if headErr == nil {
 		if len(untracked) > 0 {
-			addArgs := append([]string{"add", "-N", "--"}, untracked...)
+			addArgs := append([]string{"--literal-pathspecs", "add", "-N", "--"}, untracked...)
 			if _, err := runUserGit(ctx, topLevel, addArgs...); err != nil {
 				return "", err
 			}
@@ -1237,7 +1293,7 @@ func (m *Manager) CommitAppliedPaths(ctx context.Context, root string, paths []s
 		commitArgs = append(commitArgs, commitPaths...)
 		if _, err := runUserGit(ctx, topLevel, commitArgs...); err != nil {
 			if len(untracked) > 0 {
-				resetArgs := append([]string{"reset", "--"}, untracked...)
+				resetArgs := append([]string{"--literal-pathspecs", "reset", "--"}, untracked...)
 				_, _ = runUserGit(ctx, topLevel, resetArgs...)
 			}
 			return "", err
@@ -1248,7 +1304,7 @@ func (m *Manager) CommitAppliedPaths(ctx context.Context, root string, paths []s
 		if stagedOut != "" {
 			return "", errors.New("repository has unborn HEAD with unrelated staged files; please commit manually")
 		}
-		addArgs := append([]string{"add", "--"}, commitPaths...)
+		addArgs := append([]string{"--literal-pathspecs", "add", "--"}, commitPaths...)
 		if _, err := runUserGit(ctx, topLevel, addArgs...); err != nil {
 			return "", err
 		}
@@ -1256,7 +1312,7 @@ func (m *Manager) CommitAppliedPaths(ctx context.Context, root string, paths []s
 		commitArgs = append(commitArgs, "commit", "-m", message, "--")
 		commitArgs = append(commitArgs, commitPaths...)
 		if _, err := runUserGit(ctx, topLevel, commitArgs...); err != nil {
-			resetArgs := append([]string{"reset", "--"}, commitPaths...)
+			resetArgs := append([]string{"--literal-pathspecs", "reset", "--"}, commitPaths...)
 			_, _ = runUserGit(ctx, topLevel, resetArgs...)
 			return "", err
 		}
@@ -1323,115 +1379,66 @@ func (m *Manager) settle(ctx context.Context, candidate domexec.WorkspaceExecuti
 	return candidate, nil
 }
 
-// removeDirectory reclaims the derived directory and prunes the source
-// repository's worktree metadata so no zombie handle survives.
+// removeDirectory is used only after an explicit discard, application,
+// deletion or failed preparation. PR acceptance never force-removes a tree.
 func (m *Manager) removeDirectory(ctx context.Context, candidate domexec.WorkspaceExecution) error {
 	if candidate.Path == "" {
 		return nil
 	}
-	if candidate.Kind == "git_worktree" {
-		return m.withRepoLock(candidate.CanonicalRoot, func() error {
-			if _, err := m.git(ctx, candidate.CanonicalRoot, "worktree", "remove", "--force", "--", candidate.Path); err != nil {
-				// A missing directory is already reclaimed; prune below.
-				if removeErr := os.RemoveAll(candidate.Path); removeErr != nil {
-					return errors.Join(err, removeErr)
-				}
-			}
-			if _, err := m.git(ctx, candidate.CanonicalRoot, "worktree", "prune", "--expire", "now"); err != nil {
-				return err
-			}
+	if err := m.ValidateCandidate(ctx, candidate); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil
-		})
-	}
-	if err := os.RemoveAll(candidate.Path); err != nil {
+		}
 		return err
 	}
-	return nil
+	if candidate.Kind == "git_worktree" {
+		return m.withRepoLock(candidate.CanonicalRoot, func() error {
+			if err := m.ValidateCandidate(ctx, candidate); err != nil {
+				return err
+			}
+			_, err := m.git(ctx, candidate.CanonicalRoot, "worktree", "remove", "--force", "--", candidate.Path)
+			return err
+		})
+	}
+	return os.RemoveAll(candidate.Path)
 }
 
-// Prune removes derived directories for terminal records and every orphan
-// directory that no live record claims.
+// Prune reclaims only empty, unclaimed slots. After a crash an unknown
+// non-empty directory may hold the only copy of a change. Never prune another
+// worktree's metadata or consult an arbitrary workspace root at startup.
 func (m *Manager) Prune(ctx context.Context) error {
-	var known map[string]bool
-	err := m.store.Read(ctx, func(tx *store.Tx) error {
-		all, err := tx.ActiveExecutions()
+	base, err := canonical(m.base)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return err
+	}
+	return m.store.Read(ctx, func(tx *store.Tx) error {
+		active, err := tx.ActiveExecutions()
 		if err != nil {
 			return err
 		}
-		known = make(map[string]bool, len(all))
-		for _, item := range all {
+		known := make(map[string]bool, len(active))
+		for _, item := range active {
 			known[filepath.Clean(item.Path)] = true
+		}
+		for _, entry := range entries {
+			path := filepath.Join(base, entry.Name())
+			if !entry.IsDir() || known[path] {
+				continue
+			}
+			// os.Remove refuses non-empty directories, including worktrees.
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) && !errors.Is(err, syscall.ENOTEMPTY) {
+				return err
+			}
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	resolvedBase, err := canonical(m.base)
-	if err != nil {
-		if os.IsNotExist(err) {
-			// Nothing was ever derived in this data directory.
-			return nil
-		}
-		return err
-	}
-	entries, err := os.ReadDir(resolvedBase)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	roots := map[string]bool{}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		full := filepath.Join(resolvedBase, entry.Name())
-		if known[filepath.Clean(full)] {
-			continue
-		}
-		// Inspect the orphan worktree's .git pointer before deleting it so we can
-		// prune the source repository even when no active candidates remain there.
-		if _, commonGit := toolexec.WorktreeMeta(full); commonGit != "" {
-			if filepath.Base(commonGit) == ".git" {
-				roots[filepath.Dir(commonGit)] = true
-			}
-		}
-		if err := os.RemoveAll(full); err != nil {
-			return err
-		}
-	}
-	// Prune stale metadata in every repository that still has a live candidate or
-	// bound workspace root.
-	if err := m.store.Read(ctx, func(tx *store.Tx) error {
-		all, err := tx.ActiveExecutions()
-		if err != nil {
-			return err
-		}
-		for _, item := range all {
-			if item.CanonicalRoot != "" {
-				roots[item.CanonicalRoot] = true
-			}
-		}
-		if workspaces, err := tx.Workspaces(); err == nil {
-			for _, ws := range workspaces {
-				if ws.Root != "" {
-					roots[ws.Root] = true
-				}
-			}
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	for root := range roots {
-		_ = m.withRepoLock(root, func() error {
-			_, _ = m.git(ctx, root, "worktree", "prune", "--expire", "now")
-			return nil
-		})
-	}
-	return nil
 }
 
 func splitNUL(value []byte) []string {
@@ -1556,17 +1563,6 @@ func (m *Manager) RemoveIO(scopeID string) error {
 		return errors.New("invalid scope identity")
 	}
 	return os.RemoveAll(filepath.Join(filepath.Dir(m.base), "io", scopeID))
-}
-
-// PruneRoot removes stale worktree metadata in one bound repository.
-func (m *Manager) PruneRoot(ctx context.Context, root string) error {
-	if _, err := os.Lstat(filepath.Join(root, ".git")); err != nil {
-		return nil
-	}
-	return m.withRepoLock(root, func() error {
-		_, err := m.git(ctx, root, "worktree", "prune", "--expire", "now")
-		return err
-	})
 }
 
 // RemoveDirectories reclaims derived directories whose durable records are

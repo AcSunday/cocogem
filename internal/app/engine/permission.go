@@ -90,6 +90,9 @@ func (x *stepRuntime) requestAccess(ctx context.Context, callID string, raw json
 	if scope == "" {
 		return "", errors.New("the requested scope could not be normalized against this task")
 	}
+	if (in.ToolName == "write_file" || in.ToolName == "patch_file") && (discoveringProject(x.run) || managedProject(x.run) && (!x.scopeInsideProject(scope) || !x.scopeInsideProject(x.toolScope(in.ToolName, in.Arguments)))) {
+		return "", errManagedProjectWrite
+	}
 	arguments := in.Arguments
 	if len(arguments) == 0 || string(arguments) == "null" {
 		return "", errors.New("request_tool_access requires the exact arguments of the intended call")
@@ -159,12 +162,17 @@ func hostToolAction(name string, input json.RawMessage) string {
 	return domperm.ActionForTool(name)
 }
 
+var errManagedProjectWrite = errors.New("project edits must stay inside the prepared candidate")
+
 func (x *stepRuntime) decideHostAccess(ctx context.Context, callID, name string, input json.RawMessage) (*domperm.ToolInvocationAdmission, string, bool, error) {
 	action := hostToolAction(name, input)
 	if action == "" {
 		return nil, "", false, nil
 	}
 	scope := x.toolScope(name, input)
+	if managedProject(x.run) && (name == "write_file" || name == "patch_file") && !x.scopeInsideProject(scope) {
+		return nil, "", false, errManagedProjectWrite
+	}
 	service := x.engine.perms()
 	run := x.snapshotRun()
 	// A host tool that names a credential path is graded here, not by the
@@ -309,6 +317,14 @@ func truncateRef(value string) string {
 // boundary.
 func (x *stepRuntime) toolScope(name string, input json.RawMessage) string {
 	root := x.run.ProjectRoot()
+	if name == "prepare_change" {
+		// The resolver rejects outside targets outright. Never prompt to
+		// widen a workspace in response to an invalid project selection.
+		return pathscope.NormalizeScope(root, root)
+	}
+	if name == "run_command" && discoveringProject(x.run) {
+		root = x.run.TaskDirectory
+	}
 	var args map[string]any
 	_ = json.Unmarshal(input, &args)
 	pick := func(keys ...string) string {

@@ -11,10 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/AcSunday/cocogem/internal/codehost"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	toolfs "github.com/AcSunday/cocogem/internal/tool/fs"
-	"github.com/AcSunday/cocogem/internal/worktree"
 )
 
 // Directory is a selectable local folder, without file contents or metadata.
@@ -35,24 +33,6 @@ type DirectoryListing struct {
 func (s *Server) directories(rw http.ResponseWriter, r *http.Request) {
 	listing, err := browseDirectories(r.Context(), r.URL.Query().Get("path"), s.config.Roots)
 	respond(rw, r, listing, err)
-}
-
-func (s *Server) directoryGitInfo(rw http.ResponseWriter, r *http.Request) {
-	rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
-	if rawPath == "" {
-		respond(rw, r, worktree.GitRepoInfo{}, nil)
-		return
-	}
-	resolved, err := toolfs.ResolveSourceRoot(rawPath, s.config.Roots)
-	if err != nil {
-		respond(rw, r, nil, err)
-		return
-	}
-	info := worktree.InspectGitRepo(r.Context(), resolved)
-	if info.RepoURL != "" {
-		info.Provider = string(codehost.DetectKind(info.RepoURL, ""))
-	}
-	respond(rw, r, info, nil)
 }
 
 func browseDirectories(ctx context.Context, path string, allowed []string) (DirectoryListing, error) {

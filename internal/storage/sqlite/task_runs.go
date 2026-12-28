@@ -166,6 +166,16 @@ func (t *Tx) RetryPeers(run execution.Run) ([]execution.Step, error) {
 	if err != nil {
 		return nil, err
 	}
+	return resolveRetryPeers(run, all, t.Steps, func() ([]execution.Step, error) {
+		return list[execution.Step](t, `SELECT s.body FROM steps s
+		JOIN runs r ON s.run_id=r.id WHERE r.task_id=? AND r.thread_id=?
+		AND json_extract(s.body,'$.retry_of_step_id') IS NOT NULL
+		ORDER BY r.created_at, r.id`, run.TaskID, run.ThreadID)
+	})
+}
+
+// Share the same predecessor and sibling checks for live retries and bulk delivery reads.
+func resolveRetryPeers(run execution.Run, all []execution.Run, steps func(string) ([]execution.Step, error), retried func() ([]execution.Step, error)) ([]execution.Step, error) {
 	parent := map[string]string{}
 	matching := map[string]bool{}
 	for _, r := range all {
@@ -184,7 +194,7 @@ func (t *Tx) RetryPeers(run execution.Run) ([]execution.Step, error) {
 		}
 		root = prev
 	}
-	peers, err := t.Steps(root)
+	peers, err := steps(root)
 	if err != nil {
 		return nil, err
 	}
@@ -196,10 +206,7 @@ func (t *Tx) RetryPeers(run execution.Run) ([]execution.Step, error) {
 	}
 	// A later failure may itself be retried. Follow the exact predecessor
 	// links, independent of completion order or timestamp ties.
-	retries, err := list[execution.Step](t, `SELECT s.body FROM steps s
-		JOIN runs r ON s.run_id=r.id WHERE r.task_id=? AND r.thread_id=?
-		AND json_extract(s.body,'$.retry_of_step_id') IS NOT NULL
-		ORDER BY r.created_at, r.id`, run.TaskID, run.ThreadID)
+	retries, err := retried()
 	if err != nil {
 		return nil, err
 	}

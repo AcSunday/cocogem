@@ -22,7 +22,7 @@ import (
 	"github.com/AcSunday/cocogem/internal/tool/registry"
 )
 
-func TestFullAccessOrdinaryChatAdmitsRunCommandAndNativeTools(t *testing.T) {
+func TestFullAccessChatKeepsSelectedSourceReadOnlyAndUnboundFileWorkAvailable(t *testing.T) {
 	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestFullAccessOrdinaryChatAdmitsRunCommandAndNativeTools(t *testing.T) {
 		}
 	}
 
-	// Native capabilities are preserved in ordinary full_access chat (unless step.ReadOnly is set).
+	// A selected directory is a source for discovery. Native mutations wait for a candidate.
 	codexMember := member
 	codexMember.Executor = "codex"
 	step := domexec.Step{ID: "step-chat", RunID: run.ID, AgentID: member.ID, AgentName: member.DisplayName, Role: "responder", Instruction: "check", Status: "running"}
@@ -117,8 +117,8 @@ func TestFullAccessOrdinaryChatAdmitsRunCommandAndNativeTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !req.TrustedExecution || len(req.NativeTools) == 0 {
-		t.Fatalf("expected TrustedExecution and native tools in full_access ordinary chat, got trusted=%v native=%v", req.TrustedExecution, req.NativeTools)
+	if req.TrustedExecution || !req.ReadOnly || slices.Contains(req.NativeTools, "Bash") || slices.Contains(req.NativeTools, "Write") {
+		t.Fatalf("expected read-only native tools for an unprepared workspace, got trusted=%v native=%v", req.TrustedExecution, req.NativeTools)
 	}
 
 	// Explicit step.ReadOnly strips write/command access & sets req.ReadOnly even in full_access.

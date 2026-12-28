@@ -50,6 +50,7 @@ func Register(reg *registry.Registry) {
 			if err := registry.Decode(raw, &in); err != nil {
 				return "", err
 			}
+			in.privateTemp = scope.PrivateTemp
 			test, err := RunTest(ctx, scope.Root, in)
 			if err != nil {
 				return "", err

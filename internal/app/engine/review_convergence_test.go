@@ -365,3 +365,31 @@ func TestCodeExpansionParsingAndTwoStageBrake(t *testing.T) {
 		t.Fatal("expected code_expansion_brake event after red brake rejection")
 	}
 }
+
+func TestRetriedReviewerRequiresFreshVerdictAndKeepsAuthor(t *testing.T) {
+	db, source, old := retrySource(t, []customStepSpec{
+		{Agent: 0, Role: "engineer", Instruction: "change"},
+		{Agent: 1, Role: "qa", Instruction: "review", DependsOn: []int{0}},
+	}, []string{"succeeded", "failed"})
+	failed := old[1]
+	failed.FromStepID = old[0].ID
+	failed.FromAgentID = old[0].AgentID
+	failed.ReviewVerdict = "approved"
+	failed.ReviewEvidence = &domexec.ReviewEvidence{Summary: "old attempt", TreeOID: "old tree"}
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.SaveStep(failed); err != nil {
+			return err
+		}
+		plan, err := retryStepPlan(tx, "retry", source, failed.ID)
+		if err != nil {
+			return err
+		}
+		if len(plan) != 1 || plan[0].ReviewVerdict != "" || plan[0].ReviewEvidence != nil ||
+			plan[0].FromStepID != old[0].ID || plan[0].FromAgentID != old[0].AgentID || len(plan[0].ContextRefs) == 0 {
+			t.Fatalf("review retry reused a verdict or lost its subject: %+v", plan)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

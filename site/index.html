@@ -104,6 +104,7 @@
           <div class="showcase-tabs" role="tablist" aria-label="Product screenshots">
             <button type="button" class="seg-btn active" role="tab" aria-selected="true" data-showcase="dark" data-i18n="showcase.tab.dark">深色工作台</button>
             <button type="button" class="seg-btn" role="tab" aria-selected="false" data-showcase="light" data-i18n="showcase.tab.light">浅色工作台</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-showcase="tasks" data-i18n="showcase.tab.tasks">任务清单</button>
             <button type="button" class="seg-btn" role="tab" aria-selected="false" data-showcase="studio" data-i18n="showcase.tab.studio">像素猫猫研发室</button>
             <button type="button" class="seg-btn" role="tab" aria-selected="false" data-showcase="mobile" data-i18n="showcase.tab.mobile">移动端视图</button>
           </div>
@@ -145,7 +146,7 @@
             <div class="stat-label" data-i18n="stats.cats.label">内置像素猫猫形象</div>
           </div>
           <div>
-            <div class="stat-value">10</div>
+            <div class="stat-value">12</div>
             <div class="stat-label" data-i18n="stats.skills.label">内置共享技能</div>
           </div>
           <div>
@@ -196,7 +197,7 @@
 
         <div class="feature-tabs" role="tablist" aria-label="Core capabilities">
           <button type="button" class="feature-tab active" role="tab" aria-selected="true" data-feature="collab" data-i18n="features.tab.collab">动态协作与收敛</button>
-          <button type="button" class="feature-tab" role="tab" aria-selected="false" data-feature="sandbox" data-i18n="features.tab.sandbox">工程轨道与沙箱</button>
+          <button type="button" class="feature-tab" role="tab" aria-selected="false" data-feature="sandbox" data-i18n="features.tab.sandbox">仓库与交付</button>
           <button type="button" class="feature-tab" role="tab" aria-selected="false" data-feature="memory" data-i18n="features.tab.memory">越用越好 · 记忆</button>
           <button type="button" class="feature-tab" role="tab" aria-selected="false" data-feature="research" data-i18n="features.tab.research">研究与交付</button>
           <button type="button" class="feature-tab" role="tab" aria-selected="false" data-feature="skills" data-i18n="features.tab.skills">技能与预算</button>
@@ -204,37 +205,37 @@
 
         <div class="feature-panel active" id="panel-collab" role="tabpanel">
           <div class="feature-copy">
-            <h3 data-i18n="feat.collab.title">单一动态协作内核与复核收敛</h3>
-            <p data-i18n="feat.collab.desc">显式 @ 直接派发给目标成员，未点名时由协调者决定直接作答、本轮 handoff_task（并行委派或点对点接力）或拆出独立持久子任务。</p>
+            <h3 data-i18n="feat.collab.title">打开任务清单，先看需要你决定的事</h3>
+            <p data-i18n="feat.collab.desc">一个目标占一行。子任务的疑问、复核进度和成果汇到同一处，点问题就能找到对应步骤。</p>
             <ul class="check-list">
-              <li data-i18n="feat.collab.li1">复核使用结构化 submit_review_verdict，分离非阻塞建议与证据化阻塞项（1–3 条）</li>
-              <li data-i18n="feat.collab.li2">第 2 轮复核自动进入收敛模式，只核验历史阻塞项与新回归，防止范围膨胀和乒乓返工</li>
-              <li data-i18n="feat.collab.li3">内置剔除测试文件的生产代码膨胀黄/红双档刹车，达到返工上限时静默收口并保留记录</li>
+              <li data-i18n="feat.collab.li1">需要你决定的事排在待验收成果前，组内按优先级排序</li>
+              <li data-i18n="feat.collab.li2">QA 只为有证据的问题留下短评，修复与复测更新原记录</li>
+              <li data-i18n="feat.collab.li3">直接打开 PR 编号或报告版本，任务与会话完成后从通知返回</li>
             </ul>
           </div>
           <div class="feature-visual">
-            <div class="mini-flow-step"><span class="mini-tag" data-i18n="feat.collab.f1.tag">ROUTE</span><span data-i18n="feat.collab.f1.text">显式 @ 直达成员；未点名由协调者按需编排车道</span></div>
-            <div class="mini-flow-step"><span class="mini-tag teal" data-i18n="feat.collab.f2.tag">HANDOFF</span><span data-i18n="feat.collab.f2.text">并行 delegate / 点对点 relay / 持久子任务自动汇总</span></div>
+            <div class="mini-flow-step"><span class="mini-tag" data-i18n="feat.collab.f1.tag">ROUTE</span><span data-i18n="feat.collab.f1.text">说出目标，或用 @ 指定成员</span></div>
+            <div class="mini-flow-step"><span class="mini-tag teal" data-i18n="feat.collab.f2.tag">HANDOFF</span><span data-i18n="feat.collab.f2.text">成员并行处理，子任务结果回到主任务</span></div>
             <div class="mini-flow-step"><span class="mini-tag violet" data-i18n="feat.collab.f3.tag">VERDICT</span><span data-i18n="feat.collab.f3.text">非作者独立复核，阻塞项必须附带位置与可复现证据</span></div>
-            <div class="mini-flow-step"><span class="mini-tag coral" data-i18n="feat.collab.f4.tag">BRAKE</span><span data-i18n="feat.collab.f4.text">收敛锁 + diff 膨胀双档刹车，避免无休止返工</span></div>
+            <div class="mini-flow-step"><span class="mini-tag coral" data-i18n="feat.collab.f4.tag">RECHECK</span><span data-i18n="feat.collab.f4.text">复测聚焦原问题和新回归</span></div>
           </div>
         </div>
 
         <div class="feature-panel" id="panel-sandbox" role="tabpanel">
           <div class="feature-copy">
-            <h3 data-i18n="feat.sandbox.title">三条工程执行轨道与 OS 级沙箱</h3>
-            <p data-i18n="feat.sandbox.desc">针对探索问答、本地项目与远程仓库提供互不干扰的隔离执行路径，权限全局统一两档并辅以单轮「仅规划」只读开关。</p>
+            <h3 data-i18n="feat.sandbox.title">父目录下的多个服务，各自交付</h3>
+            <p data-i18n="feat.sandbox.desc">工作空间可以是研究资料与多个项目的父目录。需要改代码时，成员先定位文件所属仓库，再在独立工作树中修改。</p>
             <ul class="check-list">
-              <li data-i18n="feat.sandbox.li1">普通单人会话沙箱直写绑定目录；纯本地任务使用隔离候选 worktree；远程项目派生干净基线 worktree 并按需建立惰性 cocogem/task-* PR</li>
-              <li data-i18n="feat.sandbox.li2">沙箱自主（workspace_autonomous）采用 macOS Seatbelt 或 Linux bwrap 实测边界，未验证环境明确失败关闭</li>
-              <li data-i18n="feat.sandbox.li3">完全访问（full_access）与单轮只读「仅规划」随时切换，敏感路径需单次明确确认</li>
+              <li data-i18n="feat.sandbox.li1">每个目标仓库单独建工作树，有远端的走 PR，验收后只回收确认安全的工作树</li>
+              <li data-i18n="feat.sandbox.li2">按仓库、目标分支和改动类型分别授权提 PR、验收和合并，默认关闭</li>
+              <li data-i18n="feat.sandbox.li3">自动合并仅限独立验证通过、满足受保护分支要求的低风险 GitHub PR</li>
             </ul>
           </div>
           <div class="feature-visual">
-            <div class="mini-flow-step"><span class="mini-tag" data-i18n="feat.sandbox.f1.tag">DIRECT</span><span data-i18n="feat.sandbox.f1.text">单人会话在 OS 沙箱边界内直接读写绑定目录</span></div>
-            <div class="mini-flow-step"><span class="mini-tag teal" data-i18n="feat.sandbox.f2.tag">LOCAL</span><span data-i18n="feat.sandbox.f2.text">纯本地持久任务运行在独立候选 worktree，验收后合并</span></div>
-            <div class="mini-flow-step"><span class="mini-tag violet" data-i18n="feat.sandbox.f3.tag">PR MODE</span><span data-i18n="feat.sandbox.f3.text">关联远程 Git 仓库自动从 origin/base 派生干净工作树</span></div>
-            <div class="mini-flow-step"><span class="mini-tag coral" data-i18n="feat.sandbox.f4.tag">OS WALL</span><span data-i18n="feat.sandbox.f4.text">macOS Seatbelt / Linux bwrap，失败关闭不放行越界操作</span></div>
+            <div class="mini-flow-step"><span class="mini-tag" data-i18n="feat.sandbox.f1.tag">LOCATE</span><span data-i18n="feat.sandbox.f1.text">先只读定位，调研不建工作树</span></div>
+            <div class="mini-flow-step"><span class="mini-tag teal" data-i18n="feat.sandbox.f2.tag">ISOLATE</span><span data-i18n="feat.sandbox.f2.text">同仓共享候选，多仓拆为独立子任务</span></div>
+            <div class="mini-flow-step"><span class="mini-tag violet" data-i18n="feat.sandbox.f3.tag">VERIFY</span><span data-i18n="feat.sandbox.f3.text">改动后重新核验证据和远端版本</span></div>
+            <div class="mini-flow-step"><span class="mini-tag coral" data-i18n="feat.sandbox.f4.tag">OS WALL</span><span data-i18n="feat.sandbox.f4.text">macOS Seatbelt / Linux bwrap。共享原生沙箱限制本机端口</span></div>
           </div>
         </div>
 
@@ -259,33 +260,33 @@
         <div class="feature-panel" id="panel-research" role="tabpanel">
           <div class="feature-copy">
             <h3 data-i18n="feat.research.title">研究分析、来源留痕与版本化交付</h3>
-            <p data-i18n="feat.research.desc">不仅能写代码，也适合深度调研与数据分析。研究任务无需绑定工程目录，可直接检索资料、做确定性统计并收敛为报告。</p>
+            <p data-i18n="feat.research.desc">比较论文、复现实验、整理报告时，可从任务清单打开对应版本，回看结论、来源和局限。</p>
             <ul class="check-list">
               <li data-i18n="feat.research.li1">捕获一手来源并对 CSV 执行确定性 analyze_csv 统计与 SVG 图表生成</li>
               <li data-i18n="feat.research.li2">独立质疑角色核查原始依据与论证漏洞，区分已验证事实与未决分歧</li>
-              <li data-i18n="feat.research.li3">目标修订保留不可变历史，交付不等于验收；支持下载 Markdown 报告与实际产物文件</li>
+              <li data-i18n="feat.research.li3">可单独开启内部研究报告的自动验收，需独立成员核对原文与该版报告</li>
             </ul>
           </div>
           <div class="feature-visual">
             <div class="mini-flow-step"><span class="mini-tag" data-i18n="feat.research.f1.tag">SOURCE</span><span data-i18n="feat.research.f1.text">抓取网页与文件来源并持久化，随时回查引用出处</span></div>
             <div class="mini-flow-step"><span class="mini-tag teal" data-i18n="feat.research.f2.tag">CSV</span><span data-i18n="feat.research.f2.text">确定性统计计算与 SVG 图表生成，减少模型口算误差</span></div>
             <div class="mini-flow-step"><span class="mini-tag violet" data-i18n="feat.research.f3.tag">CRITIC</span><span data-i18n="feat.research.f3.text">独立成员质疑论证缺口与反例，输出带证据结论</span></div>
-            <div class="mini-flow-step"><span class="mini-tag coral" data-i18n="feat.research.f4.tag">ARCHIVE</span><span data-i18n="feat.research.f4.text">精确报告版本、人工验收记录与可下载产物文件</span></div>
+            <div class="mini-flow-step"><span class="mini-tag coral" data-i18n="feat.research.f4.tag">ARCHIVE</span><span data-i18n="feat.research.f4.text">保留报告版本、验收记录与可下载文件</span></div>
           </div>
         </div>
 
         <div class="feature-panel" id="panel-skills" role="tabpanel">
           <div class="feature-copy">
             <h3 data-i18n="feat.skills.title">共享技能包、协作预算与持久恢复</h3>
-            <p data-i18n="feat.skills.desc">按需加载 10 款内置工程与协作技能，同时兼容只读项目技能与用户技能；长任务支持检查点恢复、额度等待替换与事件冷归档。</p>
+            <p data-i18n="feat.skills.desc">12 款内置技能按需加载，也可读取项目和用户技能。检查点保留长任务的已完成步骤。</p>
             <ul class="check-list">
-              <li data-i18n="feat.skills.li1">内置技能含任务编排、交接、写方案、TDD、调试、独立复核、交付前自检等，运行启动时冻结版本</li>
+              <li data-i18n="feat.skills.li1">新增交付核验和科研复核，分别检查实际改动、复现证据和原始来源</li>
               <li data-i18n="feat.skills.li2">在「洞察 → 设置 → 协作」调整返工、交接、并行分支等 7 项默认预算。运行中的任务可在任务详情里单独调额</li>
               <li data-i18n="feat.skills.li3">遇到 CLI 额度等待或进程重启时保留已完成步骤，支持自动恢复与 30 天运行事件冷归档瘦身</li>
             </ul>
           </div>
           <div class="feature-visual">
-            <div class="mini-flow-step"><span class="mini-tag" data-i18n="feat.skills.f1.tag">SKILLS</span><span data-i18n="feat.skills.f1.text">10 款内置技能 + 只读项目/用户技能，按需注入不塞爆上下文</span></div>
+            <div class="mini-flow-step"><span class="mini-tag" data-i18n="feat.skills.f1.tag">SKILLS</span><span data-i18n="feat.skills.f1.text">12 款内置技能及只读项目和用户技能</span></div>
             <div class="mini-flow-step"><span class="mini-tag teal" data-i18n="feat.skills.f2.tag">BUDGET</span><span data-i18n="feat.skills.f2.text">每根任务独立账本，子任务与重试共享，撞限弹窗可调</span></div>
             <div class="mini-flow-step"><span class="mini-tag violet" data-i18n="feat.skills.f3.tag">RESUME</span><span data-i18n="feat.skills.f3.text">检查点持久化、失败单步重试与额度等待无损续跑</span></div>
             <div class="mini-flow-step"><span class="mini-tag coral" data-i18n="feat.skills.f4.tag">ARCHIVE</span><span data-i18n="feat.skills.f4.text">空闲时定期冷归档历史运行事件，保持本地库轻量快速</span></div>
@@ -467,7 +468,7 @@
           <div class="arch-arrow" aria-hidden="true">↓</div>
           <div class="arch-layer">
             <div class="arch-layer-title" data-i18n="arch.l2.title">Web 工作空间 · 成员路由 · 猫猫研发室</div>
-            <div class="arch-layer-desc" data-i18n="arch.l2.desc">对话流、持久任务列表与轨道、版本化产物与「越用越好」记忆视图</div>
+            <div class="arch-layer-desc" data-i18n="arch.l2.desc">会话、按决策和进度分组的任务清单、通知与「越用越好」</div>
           </div>
           <div class="arch-arrow" aria-hidden="true">↓</div>
           <div class="arch-layer accent">
@@ -482,7 +483,7 @@
           <div class="arch-arrow" aria-hidden="true">↓</div>
           <div class="arch-layer teal">
             <div class="arch-layer-title" data-i18n="arch.l5.title">共享对话 · 独立复核 · 版本化交付物</div>
-            <div class="arch-layer-desc" data-i18n="arch.l5.desc">可回看的证据链、报告下载、PR 或本地 worktree 验收结果</div>
+            <div class="arch-layer-desc" data-i18n="arch.l5.desc">可追溯的报告、各仓库 PR 和逐项验收结果</div>
           </div>
         </div>
 
@@ -561,15 +562,15 @@
             <article class="step-card">
               <span class="step-num">3</span>
               <div>
-                <h3 data-i18n="qs.s3.title">按任务选择目录与权限</h3>
-                <p data-i18n="qs.s3.desc">研究任务无需工程目录；工程任务就地绑定目录。默认「沙箱自主」，支持单轮「仅规划」只读。</p>
+                <h3 data-i18n="qs.s3.title">选择资料或项目目录</h3>
+                <p data-i18n="qs.s3.desc">研究可不选目录。开发可选择多个项目的父目录，改代码前再定位仓库。</p>
               </div>
             </article>
             <article class="step-card">
               <span class="step-num">4</span>
               <div>
-                <h3 data-i18n="qs.s4.title">分工协作与验收交付</h3>
-                <p data-i18n="qs.s4.desc">用 @ 或自然语言召唤成员，持久任务、目标修订、预算与交付物均可跨重启继续。</p>
+                <h3 data-i18n="qs.s4.title">先看需要你决定的事</h3>
+                <p data-i18n="qs.s4.desc">从任务清单回答问题、查看复核进度。完成后，点通知打开报告或 PR。</p>
               </div>
             </article>
           </div>

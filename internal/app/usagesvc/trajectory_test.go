@@ -32,9 +32,15 @@ func TestIndependentChecksHaveSeparateGaps(t *testing.T) {
 		{ID: "pass", StepID: "step1", Status: "succeeded"},
 		{ID: "open", StepID: "step2", Status: "running"},
 	}
-	facts := traceOutcomes(execution.Run{}, steps, attempts, []execution.Outcome{{StepID: "step1", AttemptID: "pass", Kind: "qa", State: "approved"}})
+	facts := traceOutcomes(execution.Run{}, steps, attempts, []execution.Outcome{
+		{StepID: "step1", AttemptID: "pass", Kind: execution.ToolScopeOutcome, State: "read_only"},
+		{StepID: "step1", AttemptID: "pass", Kind: "qa", State: "approved"},
+	})
 	got := map[string]string{}
 	for _, f := range facts {
+		if f.Kind == execution.ToolScopeOutcome {
+			t.Fatalf("internal tool observation became a visible outcome: %+v", f)
+		}
 		if f.Kind == "qa" || f.Kind == "review" {
 			got[f.StepID+"/"+f.AttemptID] = f.State
 		}

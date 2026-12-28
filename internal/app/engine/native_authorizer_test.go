@@ -293,6 +293,10 @@ func TestNativeRiskNeverAutoAllowed(t *testing.T) {
 // ceiling would refuse it.
 func TestFreeFileTaskAutonomousNativeWriteRuns(t *testing.T) {
 	db, service, th, member, root := newFreeTaskFixture(t)
+	candidate, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Select project_autonomous through the real service path.
 	var current domws.Settings
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
@@ -319,7 +323,8 @@ func TestFreeFileTaskAutonomousNativeWriteRuns(t *testing.T) {
 	}
 	run := domexec.Run{
 		ID: "free-file-run", WorkspaceID: th.WorkspaceID, ThreadID: th.ID, TaskID: created.Task.ID,
-		TaskRevision: created.Task.CurrentRevision, BudgetAccountID: created.Budget.ID,
+		ExecutionRoot: candidate,
+		TaskRevision:  created.Task.CurrentRevision, BudgetAccountID: created.Budget.ID,
 		Input:  domexec.RunInput{Message: "写一个文件到项目里", Targets: []string{member.ID}},
 		Agents: []domws.Agent{member}, CoordinatorID: member.ID, Status: "running", CreatedAt: domid.Now(),
 	}
@@ -350,7 +355,7 @@ func TestFreeFileTaskAutonomousNativeWriteRuns(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	target := filepath.Join(root, "generated.txt")
+	target := filepath.Join(candidate, "generated.txt")
 	payload := []byte("native free file task bytes")
 	input, err := json.Marshal(map[string]any{"file_path": target, "content": string(payload)})
 	if err != nil {

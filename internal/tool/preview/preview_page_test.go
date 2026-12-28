@@ -97,7 +97,7 @@ func TestPreviewCommandStopsTheOwnedGroup(t *testing.T) {
 	}
 	root := t.TempDir()
 	script := "printf 'preview up on %s\\n' \"$PORT\"; sleep 60"
-	origin, cmd, cleanup, err := startPreviewCommand(context.Background(), root, []string{"/bin/sh", "-c", "sleep 1; " + script}, false)
+	origin, cmd, cleanup, err := startPreviewCommand(context.Background(), root, PreviewInput{Argv: []string{"/bin/sh", "-c", "sleep 1; " + script}, TrustedCommand: true})
 	if err == nil {
 		stopPreviewCommand(cmd)
 		if cleanup != nil {
@@ -108,7 +108,7 @@ func TestPreviewCommandStopsTheOwnedGroup(t *testing.T) {
 	if !strings.Contains(err.Error(), "did not answer") {
 		t.Fatalf("unexpected preview command error: %v", err)
 	}
-	if _, _, _, err := startPreviewCommand(context.Background(), root, nil, false); err == nil {
+	if _, _, _, err := startPreviewCommand(context.Background(), root, PreviewInput{TrustedCommand: true}); err == nil {
 		t.Fatal("an empty preview command was accepted")
 	}
 }

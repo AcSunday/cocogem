@@ -95,6 +95,11 @@ func (t *Tx) TaskChildren(parentID string) ([]task.Task, error) {
 	return list[task.Task](t, "SELECT body FROM tasks WHERE parent_id=? ORDER BY updated_at DESC,id", parentID)
 }
 
+// TaskFamily reads the whole objective in one query, never unrelated work.
+func (t *Tx) TaskFamily(rootID string) ([]task.Task, error) {
+	return list[task.Task](t, "SELECT body FROM tasks WHERE root_task_id=? ORDER BY id", rootID)
+}
+
 // AllTasks returns the global task board across workspaces.
 func (t *Tx) AllTasks() ([]task.Task, error) {
 	return list[task.Task](t, "SELECT body FROM tasks ORDER BY updated_at DESC,id")
@@ -452,92 +457,6 @@ func (t *Tx) ScopeExecutions(continuityScopeID string) ([]execution.WorkspaceExe
 	return list[execution.WorkspaceExecution](t, "SELECT body FROM workspace_executions WHERE continuity_scope_id=? ORDER BY rowid", continuityScopeID)
 }
 
-// AllTaskRevisions lists current task revisions in one bounded query for the global board.
-func (t *Tx) AllTaskRevisions() ([]task.TaskRevision, error) {
-	return list[task.TaskRevision](t, `SELECT r.body FROM task_revisions r
-		JOIN tasks t ON t.id = r.task_id AND t.current_revision = r.revision
-		ORDER BY r.task_id, r.revision`)
-}
-
-// WorkspaceTaskRevisions lists current revisions only for tasks inside workspaceID.
-func (t *Tx) WorkspaceTaskRevisions(workspaceID string) ([]task.TaskRevision, error) {
-	return list[task.TaskRevision](t, `SELECT r.body FROM task_revisions r
-		JOIN tasks t ON t.id = r.task_id AND t.current_revision = r.revision
-		WHERE t.workspace_id = ?
-		ORDER BY r.task_id, r.revision`, workspaceID)
-}
-
-// AllBudgetAccounts lists every root ledger in one query.
-func (t *Tx) AllBudgetAccounts() ([]task.BudgetAccount, error) {
-	items, err := list[task.BudgetAccount](t, "SELECT body FROM budget_accounts ORDER BY rowid")
-	if err != nil {
-		return nil, err
-	}
-	for i := range items {
-		items[i].Policy = task.NormalizeBudgetPolicy(items[i].Policy)
-	}
-	return items, nil
-}
-
-// WorkspaceBudgetAccounts lists root ledgers scoped to workspaceID.
-func (t *Tx) WorkspaceBudgetAccounts(workspaceID string) ([]task.BudgetAccount, error) {
-	items, err := list[task.BudgetAccount](t, `SELECT b.body FROM budget_accounts b
-		JOIN tasks t ON t.id = b.root_task_id
-		WHERE t.workspace_id = ?
-		ORDER BY b.rowid`, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	for i := range items {
-		items[i].Policy = task.NormalizeBudgetPolicy(items[i].Policy)
-	}
-	return items, nil
-}
-
-// AllCompletions lists every acceptance judgment in one query.
-func (t *Tx) AllCompletions() ([]task.CompletionRecord, error) {
-	return list[task.CompletionRecord](t, "SELECT body FROM completion_records ORDER BY rowid")
-}
-
-// WorkspaceCompletions lists acceptance judgments scoped to workspaceID.
-func (t *Tx) WorkspaceCompletions(workspaceID string) ([]task.CompletionRecord, error) {
-	return list[task.CompletionRecord](t, `SELECT c.body FROM completion_records c
-		JOIN tasks t ON t.id = c.task_id
-		WHERE t.workspace_id = ?
-		ORDER BY c.rowid`, workspaceID)
-}
-
-// LatestTaskRuns returns exactly one newest run per task across workspaces.
-func (t *Tx) LatestTaskRuns() ([]execution.Run, error) {
-	return list[execution.Run](t, `SELECT body FROM runs r1 WHERE r1.task_id<>'' AND NOT EXISTS (
-		SELECT 1 FROM runs r2 WHERE r2.task_id=r1.task_id AND (
-			r2.created_at > r1.created_at OR (r2.created_at = r1.created_at AND r2.id > r1.id)
-		)
-	) ORDER BY r1.task_id`)
-}
-
-// WorkspaceLatestTaskRuns returns the newest run per task scoped to workspaceID.
-func (t *Tx) WorkspaceLatestTaskRuns(workspaceID string) ([]execution.Run, error) {
-	return list[execution.Run](t, `SELECT body FROM runs r1 WHERE r1.workspace_id=? AND r1.task_id<>'' AND NOT EXISTS (
-		SELECT 1 FROM runs r2 WHERE r2.task_id=r1.task_id AND (
-			r2.created_at > r1.created_at OR (r2.created_at = r1.created_at AND r2.id > r1.id)
-		)
-	) ORDER BY r1.task_id`, workspaceID)
-}
-
-// OpenQuestions lists every unresolved question in one query.
-func (t *Tx) OpenQuestions() ([]task.Question, error) {
-	return list[task.Question](t, "SELECT body FROM questions WHERE status='open' ORDER BY task_id,rowid")
-}
-
-// WorkspaceOpenQuestions lists unresolved questions scoped to workspaceID.
-func (t *Tx) WorkspaceOpenQuestions(workspaceID string) ([]task.Question, error) {
-	return list[task.Question](t, `SELECT q.body FROM questions q
-		JOIN tasks t ON t.id = q.task_id
-		WHERE t.workspace_id = ? AND q.status = 'open'
-		ORDER BY q.task_id, q.rowid`, workspaceID)
-}
-
 // OpenQuestionsForTask lists one task's unresolved questions in a bounded query.
 func (t *Tx) OpenQuestionsForTask(taskID string) ([]task.Question, error) {
 	return list[task.Question](t, "SELECT body FROM questions WHERE task_id=? AND status='open' ORDER BY rowid", taskID)
@@ -559,11 +478,6 @@ func (t *Tx) OpenQuestionsForTasks(taskIDs []string) ([]task.Question, error) {
 // PendingPermissionRequests lists every unsettled permission request across workspaces.
 func (t *Tx) PendingPermissionRequests() ([]permission.ToolPermissionRequest, error) {
 	return list[permission.ToolPermissionRequest](t, "SELECT body FROM tool_permission_requests WHERE status='pending' ORDER BY thread_id,created_at")
-}
-
-// WorkspacePendingPermissionRequests lists unsettled permission requests scoped to workspaceID.
-func (t *Tx) WorkspacePendingPermissionRequests(workspaceID string) ([]permission.ToolPermissionRequest, error) {
-	return list[permission.ToolPermissionRequest](t, "SELECT body FROM tool_permission_requests WHERE workspace_id=? AND status='pending' ORDER BY thread_id,created_at", workspaceID)
 }
 
 // PendingPermissionRequestsForTaskScope lists pending permission requests matching
@@ -590,16 +504,6 @@ func (t *Tx) PendingPermissionRequestsForTaskScope(taskIDs, threadIDs []string) 
 	}
 	query := "SELECT body FROM tool_permission_requests WHERE status='pending' AND (" + strings.Join(conds, " OR ") + ") ORDER BY thread_id,created_at"
 	return list[permission.ToolPermissionRequest](t, query, args...)
-}
-
-// UnappliedExecutions lists live candidate directories across tasks (excluding verify_dir).
-func (t *Tx) UnappliedExecutions() ([]execution.WorkspaceExecution, error) {
-	return list[execution.WorkspaceExecution](t, "SELECT body FROM workspace_executions WHERE (task_id IS NOT NULL OR continuity_scope_id IN (SELECT continuity_scope_id FROM tasks WHERE continuity_scope_id<>'')) AND status IN ('active','completed','uncertain') AND kind<>'verify_dir' ORDER BY rowid")
-}
-
-// WorkspaceUnappliedExecutions lists live candidate directories scoped to workspaceID.
-func (t *Tx) WorkspaceUnappliedExecutions(workspaceID string) ([]execution.WorkspaceExecution, error) {
-	return list[execution.WorkspaceExecution](t, "SELECT body FROM workspace_executions WHERE workspace_id=? AND (task_id IS NOT NULL OR continuity_scope_id IN (SELECT continuity_scope_id FROM tasks WHERE workspace_id=? AND continuity_scope_id<>'')) AND status IN ('active','completed','uncertain') AND kind<>'verify_dir' ORDER BY rowid", workspaceID, workspaceID)
 }
 
 // UnappliedExecutionForTask returns the single live candidate directory for taskID, if any.

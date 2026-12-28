@@ -55,7 +55,7 @@ func main() {
 	for _, value := range []any{
 		dto.Workspace{}, dto.Agent{}, dto.WorkspaceMember{}, dto.Settings{},
 		dto.PRDeliveryPolicy{}, dto.PRDeliveryPolicyOverride{}, dto.StructuredDelivery{},
-		dto.TaskPRDraft{}, dto.TaskPRState{}, dto.Thread{}, dto.Notification{}, dto.NotificationList{}, dto.NotificationInput{}, dto.ThreadUnreadInput{}, dto.UnreadCountReply{}, dto.RunInput{}, dto.Run{},
+		dto.TaskPRDraft{}, dto.TaskPRState{}, dto.Thread{}, dto.Notification{}, dto.NotificationTarget{}, dto.NotificationList{}, dto.NotificationInput{}, dto.ThreadUnreadInput{}, dto.UnreadCountReply{}, dto.RunInput{}, dto.Run{},
 		dto.Delivery{}, dto.Step{}, dto.Attempt{}, dto.ProcessRef{}, dto.Message{},
 		dto.Source{}, dto.SourceImport{}, dto.Artifact{}, dto.Event{}, dto.Finding{},
 		dto.ArtifactRef{}, dto.ArtifactFile{}, dto.Info{}, dto.SystemInfo{}, dto.ThreadView{},
@@ -71,18 +71,19 @@ func main() {
 		dto.ReflectionPayload{}, dto.ReflectionJob{}, dto.ManualReflectionInput{}, dto.ReflectionJobList{}, dto.ReflectionEnqueueReply{},
 		dto.EvalGraderSpec{}, dto.EvalCase{}, dto.EvalSuite{}, dto.EvalCheck{}, dto.EvalAssignment{}, dto.EvalBatch{}, dto.EvalCaseComparison{}, dto.EvalBatchComparison{},
 		dto.EvalCreateSuiteInput{}, dto.EvalAddCaseInput{}, dto.EvalStartBatchInput{}, dto.EvalSuiteList{}, dto.EvalBatchList{},
-		dto.TaskPRPushInput{}, dto.ThreadUpdate{}, dto.AuthStatus{}, dto.PasswordInput{},
+		dto.TaskPRPushInput{}, dto.RetryDeliveryInput{}, dto.ThreadUpdate{}, dto.AuthStatus{}, dto.PasswordInput{},
 		dto.SessionReply{}, dto.FeedbackInput{}, dto.VerifyReply{}, dto.VerifyInput{},
 		dto.ExecutorInfo{}, dto.DeleteReply{}, dto.TrashItem{}, dto.TrashList{},
-		dto.DirectoryListing{}, dto.GitRepoInfo{}, dto.StudioSnapshot{}, dto.StudioThread{},
+		dto.DirectoryListing{}, dto.StudioSnapshot{}, dto.StudioThread{},
 		dto.StudioAgentActivity{}, dto.StudioRelay{}, dto.StudioPermission{}, dto.StudioArtifact{},
 		dto.Routing{}, dto.MessageContentPage{}, dto.EventPage{}, dto.BudgetPolicy{},
 		dto.RuntimePolicy{}, dto.BudgetSources{}, dto.BudgetAccount{}, dto.AcceptanceCriterion{},
-		dto.TaskRevision{}, dto.Task{}, dto.CriterionResult{}, dto.CompletionDelivery{},
+		dto.TaskRevision{}, dto.Task{}, dto.CriterionResult{}, dto.CompletionDelivery{}, dto.DeliveryTarget{}, dto.DeliveryAutomation{}, dto.DeliveryAutomationPolicy{}, dto.RepositoryGrant{}, dto.ChangeAssessment{},
 		dto.CompletionRecord{}, dto.ToolPermissionRequest{}, dto.ConversationGrant{},
 		dto.ToolInvocationAdmission{}, dto.TaskDeliveries{}, dto.UpdateTaskPRDraftInput{},
 		dto.PermissionRequestList{}, dto.ConversationGrantList{}, dto.PermissionDecisionInput{},
 		dto.SettingsPatch{}, dto.WorkspaceExecution{}, dto.InboxItem{}, dto.Question{},
+		dto.TaskProgress{}, dto.TaskMilestone{}, dto.TaskProgressAction{}, dto.TaskChildProgress{}, dto.TaskResult{}, dto.TaskIssue{}, dto.IssueEvidence{},
 		dto.TaskView{}, dto.Overview{}, dto.TaskBoardMember{}, dto.TaskBoard{}, dto.TaskDeletion{},
 		dto.UsageTotals{}, dto.UsageBucket{}, dto.UsageBreakdown{}, dto.UsageTarget{},
 		dto.UsageEntry{}, dto.UsageReport{}, dto.CreateTaskInput{}, dto.RecordCompletionInput{},
@@ -100,6 +101,25 @@ func main() {
 	schemas["Event"].(map[string]any)["description"] = "Persisted per-run event. seq is strictly increasing; clients deduplicate (run_id,seq)."
 	props := func(name string) map[string]any { return schemas[name].(map[string]any)["properties"].(map[string]any) }
 	props("MessageContentPage")["message"] = ref("Message")
+	for name, field := range map[string]string{"TaskBoard": "tasks", "TaskList": "items", "Overview": "tasks"} {
+		props(name)[field].(map[string]any)["items"] = ref("TaskView")
+	}
+	props("TaskView")["progress"] = ref("TaskProgress")
+	props("TaskProgress")["phase"].(map[string]any)["enum"] = []string{
+		"needs_answer", "needs_retry", "needs_revalidation", "running", "not_started", "paused", "waiting_budget",
+		"waiting_resource", "waiting_other", "verification", "delivering", "delivery_issue", "review", "completed", "canceled",
+	}
+	props("TaskProgress")["action"] = ref("TaskProgressAction")
+	props("TaskProgress")["milestones"].(map[string]any)["items"] = ref("TaskMilestone")
+	props("TaskMilestone")["kind"].(map[string]any)["enum"] = []string{"started", "handoff", "parallel", "returned", "reviewed", "delivered", "accepted"}
+	props("TaskProgressAction")["kind"].(map[string]any)["enum"] = []string{
+		"authorize", "answer", "retry", "revalidate", "open_execution", "start", "resume", "budget", "wait", "review", "view",
+	}
+	props("TaskProgress")["results"].(map[string]any)["items"] = ref("TaskResult")
+	props("TaskProgress")["issues"].(map[string]any)["items"] = ref("TaskIssue")
+	props("TaskProgress")["children"] = ref("TaskChildProgress")
+	props("TaskIssue")["status"].(map[string]any)["enum"] = []string{"open", "retest", "resolved", "previous"}
+	props("TaskIssue")["evidence"].(map[string]any)["items"] = ref("IssueEvidence")
 	props("LearningOverview")["status"] = ref("LearningStatus")
 	props("LearningOverview")["recent"] = map[string]any{"type": "array", "items": ref("LearningEntry")}
 	props("LearningOverview")["habits"] = map[string]any{"type": "array", "items": ref("LearningEntry")}
@@ -181,6 +201,8 @@ func main() {
 	for _, value := range schemas {
 		normalizeDelivery(value)
 	}
+	props("NotificationTarget")["type"].(map[string]any)["enum"] = []string{"conversation", "task", "question", "permission"}
+	props("Notification")["target"] = map[string]any{"anyOf": []any{ref("NotificationTarget"), map[string]any{"type": "null"}}}
 	props("NotificationList")["items"] = map[string]any{"type": "array", "items": ref("Notification")}
 	props("ThreadView")["messages"].(map[string]any)["properties"].(map[string]any)["items"].(map[string]any)["type"] = "array"
 	props("EventPage")["items"].(map[string]any)["type"] = "array"
@@ -275,7 +297,7 @@ func main() {
 		{"/api/v1/eval/batches/{id}/cancel", "post", "cancelEvalBatch", "EvalBatch", ""},
 		{"/api/v1/eval/compare", "get", "compareEvalBatches", "EvalBatchComparison", ""},
 		{"/api/v1/system/model-options", "get", "modelOptions", "ModelOptions", ""},
-		{"/api/v1/directories", "get", "directories", "DirectoryListing", ""}, {"/api/v1/directories/git-info", "get", "directoryGitInfo", "GitRepoInfo", ""}, {"/api/v1/bootstrap", "post", "bootstrap", "BootstrapReply", "BootstrapInput"},
+		{"/api/v1/directories", "get", "directories", "DirectoryListing", ""}, {"/api/v1/bootstrap", "post", "bootstrap", "BootstrapReply", "BootstrapInput"},
 		{"/auth/status", "get", "authStatus", "AuthStatus", ""}, {"/auth/setup", "post", "setupPassword", "SessionReply", "PasswordInput"}, {"/auth/login", "post", "login", "SessionReply", "PasswordInput"}, {"/api/v1/auth/logout", "post", "logout", "AuthStatus", "EmptyInput"}, {"/api/v1/system", "get", "system", "SystemInfo", ""}, {"/api/v1/system/verify", "post", "verify", "VerifyReply", "VerifyInput"},
 		{"/api/v1/workspaces", "get", "workspaces", "WorkspaceList", ""}, {"/api/v1/workspaces", "post", "createWorkspace", "Workspace", "WorkspaceInput"}, {"/api/v1/workspaces/{id}", "patch", "updateWorkspace", "Workspace", "WorkspaceInput"}, {"/api/v1/workspaces/{id}", "delete", "deleteWorkspace", "DeleteReply", ""},
 		{"/api/v1/workspaces/{id}/agents", "get", "agents", "AgentList", ""}, {"/api/v1/agents/{id}", "patch", "updateAgent", "Agent", "AgentInput"}, {"/api/v1/agents/{id}", "delete", "deleteAgent", "DeleteReply", ""},
@@ -287,6 +309,7 @@ func main() {
 		{"/api/v1/trash", "get", "trash", "TrashList", ""}, {"/api/v1/threads/{id}/restore", "post", "restoreThread", "Thread", "EmptyInput"}, {"/api/v1/threads/{id}/permanent", "delete", "permanentDeleteThread", "DeleteReply", ""},
 		{"/api/v1/threads/{id}/runs", "post", "submitRun", "Run", "RunRequest"}, {"/api/v1/runs/{id}", "get", "run", "RunView", ""}, {"/api/v1/runs/{id}/cancel", "post", "cancelRun", "Run", "EmptyInput"}, {"/api/v1/runs/{id}/resume", "post", "resumeRun", "Run", "EmptyInput"}, {"/api/v1/runs/{id}/retry", "post", "retryRun", "Run", "RetryInput"},
 		{"/api/v1/tasks", "get", "projectTaskBoard", "TaskBoard", ""}, {"/api/v1/usage", "get", "usageReport", "UsageReport", ""}, {"/api/v1/tasks/delete", "post", "deleteProjectTasks", "TaskDeletion", "TaskDeleteInput"}, {"/api/v1/workspaces/{id}/overview", "get", "projectOverview", "Overview", ""}, {"/api/v1/workspaces/{id}/studio", "get", "workspaceStudio", "StudioSnapshot", ""}, {"/api/v1/workspaces/{id}/tasks", "get", "projectTasks", "TaskList", ""}, {"/api/v1/workspaces/{id}/tasks", "post", "createProjectTask", "TaskView", "CreateTaskInput"}, {"/api/v1/tasks/{id}", "get", "projectTask", "TaskView", ""},
+		{"/api/v1/tasks/{id}/retry-delivery", "post", "retryDelivery", "CompletionRecord", "RetryDeliveryInput"},
 		{"/api/v1/tasks/{id}/completions", "post", "completeProjectTask", "CompletionRecord", "RecordCompletionInput"}, {"/api/v1/tasks/{id}/pr-draft", "patch", "updateTaskPRDraft", "TaskPRState", "UpdateTaskPRDraftInput"}, {"/api/v1/tasks/{id}/pr/push", "post", "pushTaskPR", "TaskPRState", "TaskPRPushInput"}, {"/api/v1/tasks/{id}/inbox", "post", "submitTaskInbox", "InboxItem", "SubmitInboxInput"},
 		{"/api/v1/tasks/{id}/actions", "post", "projectTaskAction", "Task", "TaskActionInput"},
 		{"/api/v1/tasks/{id}/start", "post", "startProjectTask", "Run", "EmptyInput"},
@@ -295,7 +318,7 @@ func main() {
 		{"/api/v1/tasks/{id}/budget", "get", "projectTaskBudget", "BudgetAccount", ""}, {"/api/v1/tasks/{id}/budget", "patch", "adjustProjectTaskBudget", "BudgetAccount", "TaskBudgetInput"},
 		{"/api/v1/tasks/{id}/deliveries", "get", "projectTaskDeliveries", "TaskDeliveries", ""},
 		{"/api/v1/threads/{id}/permission-requests", "get", "threadPermissionRequests", "PermissionRequestList", ""}, {"/api/v1/permission-requests/{id}/decisions", "post", "decidePermissionRequest", "ToolPermissionRequest", "PermissionDecisionInput"}, {"/api/v1/threads/{id}/permission-grants", "get", "threadPermissionGrants", "ConversationGrantList", ""}, {"/api/v1/permission-grants/{id}/revoke", "post", "revokePermissionGrant", "ConversationGrant", "EmptyInput"},
-		{"/api/v1/runs/{id}/events", "get", "runEvents", "Event", ""}, {"/api/v1/runs/{id}/event-history", "get", "runEventHistory", "EventPage", ""}, {"/api/v1/runs/{id}/messages/{messageID}/content", "get", "runMessageContent", "MessageContentPage", ""}, {"/api/v1/sources/{id}", "get", "source", "Source", ""}, {"/api/v1/threads/{id}/file", "get", "threadFile", "ThreadFileView", ""}, {"/api/v1/threads/{id}/artifacts", "get", "artifacts", "ArtifactList", ""}, {"/api/v1/threads/{id}/candidates", "get", "threadCandidates", "CandidateList", ""}, {"/api/v1/threads/{id}/candidates/{executionID}/diff", "get", "candidateDiff", "CandidateDiffReply", ""}, {"/api/v1/threads/{id}/candidates/{executionID}/apply", "post", "applyCandidate", "WorkspaceExecution", "EmptyInput"}, {"/api/v1/threads/{id}/candidates/{executionID}/discard", "post", "discardCandidate", "WorkspaceExecution", "EmptyInput"}, {"/api/v1/threads/{id}/candidates/{executionID}/export-branch", "post", "exportCandidateBranch", "CandidateBranchReply", "EmptyInput"}, {"/api/v1/artifacts/{id}/versions/{version}", "patch", "feedback", "Artifact", "FeedbackInput"}, {"/api/v1/artifacts/{id}/versions/{version}/export", "get", "exportArtifact", "Artifact", ""},
+		{"/api/v1/runs/{id}/events", "get", "runEvents", "Event", ""}, {"/api/v1/runs/{id}/event-history", "get", "runEventHistory", "EventPage", ""}, {"/api/v1/runs/{id}/messages/{messageID}/content", "get", "runMessageContent", "MessageContentPage", ""}, {"/api/v1/sources/{id}", "get", "source", "Source", ""}, {"/api/v1/threads/{id}/file", "get", "threadFile", "ThreadFileView", ""}, {"/api/v1/threads/{id}/artifacts", "get", "artifacts", "ArtifactList", ""}, {"/api/v1/threads/{id}/candidates", "get", "threadCandidates", "CandidateList", ""}, {"/api/v1/threads/{id}/candidates/{executionID}/diff", "get", "candidateDiff", "CandidateDiffReply", ""}, {"/api/v1/threads/{id}/candidates/{executionID}/apply", "post", "applyCandidate", "WorkspaceExecution", "EmptyInput"}, {"/api/v1/threads/{id}/candidates/{executionID}/discard", "post", "discardCandidate", "WorkspaceExecution", "EmptyInput"}, {"/api/v1/threads/{id}/candidates/{executionID}/export-branch", "post", "exportCandidateBranch", "CandidateBranchReply", "EmptyInput"}, {"/api/v1/artifacts/{id}/versions/{version}", "get", "artifact", "Artifact", ""}, {"/api/v1/artifacts/{id}/versions/{version}", "patch", "feedback", "Artifact", "FeedbackInput"}, {"/api/v1/artifacts/{id}/versions/{version}/export", "get", "exportArtifact", "Artifact", ""},
 	} {
 		add(endpoint[0], endpoint[1], endpoint[2], endpoint[3], endpoint[4])
 	}
@@ -306,7 +329,7 @@ func main() {
 			if path == "/api/v1/system/model-options" {
 				params = append(params, map[string]any{"in": "query", "name": "executor", "required": true, "schema": map[string]any{"type": "string", "enum": []string{"opencode"}}}, map[string]any{"in": "query", "name": "model", "schema": map[string]any{"type": "string", "maxLength": 150}, "description": "OpenCode provider/model, provider/model#variant, or default. Reads the local catalog without an upstream prompt."})
 			}
-			if path == "/api/v1/directories" || path == "/api/v1/directories/git-info" {
+			if path == "/api/v1/directories" {
 				params = append(params, map[string]any{"in": "query", "name": "path", "description": "Existing local directory; empty starts at allowed roots or the home directory. Does not bind a workspace.", "schema": map[string]any{"type": "string", "maxLength": 4096}})
 			}
 			if path == "/api/v1/usage" {

@@ -38,10 +38,13 @@ func (s *Service) AskQuestion(ctx context.Context, taskID, blockingScope, body s
 		if err := tx.SaveQuestion(question); err != nil {
 			return err
 		}
+		if task.Status == "paused" || task.Status == "canceled" || task.Status == "completed" {
+			return nil
+		}
 		// A task-blocking question is an attention state on the task itself, in
 		// the same transaction that records the question. The board, the capsule
 		// and the detail page therefore cannot disagree about who is waiting.
-		if blockingScope == "task" && task.Status != "paused" && task.Status != "canceled" && task.Status != "completed" {
+		if blockingScope == "task" {
 			task.Status = "waiting"
 			task.WaitingReason = "question"
 			task.UpdatedAt = s.now()
@@ -49,7 +52,7 @@ func (s *Service) AskQuestion(ctx context.Context, taskID, blockingScope, body s
 				return err
 			}
 		}
-		return nil
+		return recordQuestionNotification(tx, task, question)
 	})
 	return question, err
 }
@@ -367,40 +370,26 @@ func normalizeChildTaskIDs(ids []string) []string {
 }
 
 func allSubtasksSettled(tx *store.Tx, childTaskIDs []string) (bool, error) {
-	for _, childID := range childTaskIDs {
-		settled, err := isChildTaskSettled(tx, childID)
-		if err != nil || !settled {
-			return false, err
+	children, err := tx.TaskSettlements(childTaskIDs)
+	if err != nil {
+		return false, err
+	}
+	for _, child := range children {
+		if !canWakeParent(child) {
+			return false, nil
 		}
 	}
 	return true, nil
 }
 
-func isChildTaskSettled(tx *store.Tx, childID string) (bool, error) {
-	child, err := tx.Task(childID)
-	if errors.Is(err, store.ErrNotFound) {
-		return true, nil
-	}
-	if err != nil {
-		return false, err
-	}
+func canWakeParent(child store.TaskSettlement) bool {
 	if child.Status == "completed" || child.Status == "canceled" {
-		return true, nil
+		return true
 	}
-	if child.Status != "ready" || child.CurrentRunID != "" {
-		return false, nil
+	if child.Status != "ready" || child.Running != 0 || child.RunRevision != child.CurrentRevision || child.RunGeneration != child.EvaluationGeneration {
+		return false
 	}
-	runs, err := tx.TaskRuns(childID)
-	if err != nil || len(runs) == 0 {
-		return false, err
-	}
-	for _, run := range runs {
-		if run.Status == "queued" || run.Status == "running" || run.Status == "canceling" {
-			return false, nil
-		}
-	}
-	last := runs[len(runs)-1].Status
-	return last == "succeeded" || last == "failed" || last == "canceled", nil
+	return child.RunStatus == "succeeded" || child.RunStatus == "failed" || child.RunStatus == "canceled"
 }
 
 func (s *Service) WakeTask(ctx context.Context, source, eventID, satisfiedBy string) (domexec.Run, error) {
@@ -520,6 +509,96 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *domtask.Wakeup, satisfiedB
 	if previous.TaskID != task.ID || previous.Status != "yielded" {
 		return continuation, errorf("conflict", "wakeup is not bound to its yielded task run")
 	}
+	return s.queueContinuation(tx, task, previous, continuationRequest{
+		key: "wakeup:" + wakeup.ID, digest: Digest(*wakeup), wakeup: wakeup, satisfiedBy: satisfiedBy,
+		instruction: "continue from the durable work record after predicate: " + wakeup.Predicate,
+	})
+}
+
+type continuationRequest struct {
+	key, digest, instruction, satisfiedBy string
+	wakeup                                *domtask.Wakeup
+	report                                *domconv.Artifact
+	verifyPR                              bool
+}
+
+// QueueReportReview checks one already delivered version. The existing owner
+// routes it to another member through the ordinary handoff kernel. The entire
+// continuation is read-only, with the original provider and skill bundle.
+func (s *Service) QueueReportReview(tx *store.Tx, task domtask.Task, previous domexec.Run, ref domconv.ArtifactRef) (domexec.Run, error) {
+	var none domexec.Run
+	if previous.Status != "succeeded" || previous.TaskID != task.ID || previous.TaskRevision != task.CurrentRevision ||
+		previous.EvaluationGeneration != task.EvaluationGeneration || previous.WriteBranch || previous.ExecutionRef != "" ||
+		previous.Input.PlanOnly || task.Status != "ready" || task.CurrentRunID != "" || task.Automation == nil ||
+		task.Automation.RunID != previous.ID || task.Automation.Phase != domtask.AutomationReview {
+		return none, domid.ErrConflict
+	}
+	a, err := tx.Artifact(ref.ID, ref.Version)
+	if err != nil {
+		return none, err
+	}
+	if a.Type != "research_report" || a.RunID != previous.ID || a.ThreadID != task.ThreadID || len(a.SourceIDs) == 0 || a.AudienceMeta().IsRestricted() {
+		return none, domid.ErrConflict
+	}
+	steps, err := tx.Steps(a.RunID)
+	if err != nil {
+		return none, err
+	}
+	author := ""
+	for _, step := range steps {
+		if step.ID == a.StepID {
+			author = step.AgentID
+		}
+	}
+	available := false
+	for _, candidate := range previous.Agents {
+		if !candidate.Disabled && candidate.ID != task.OwnerMemberID && candidate.ID != author && candidate.ID != "" {
+			available = true
+		}
+	}
+	if !available || author == "" {
+		return none, domid.ErrConflict
+	}
+	req := continuationRequest{
+		key: "report-review:" + previous.ID, digest: Digest(ref), report: &a,
+		instruction: fmt.Sprintf("Use handoff_task in relay mode to assign one independent reviewer (role reviewer, not the report author %s). Pass context_refs=[\"%s@%d\"]. Have them read this exact report and all original sources, check the user's criteria and submit_review_verdict. Do not publish a new version or take any external action. Only report a concrete disagreement or the concise result.", author, ref.ID, ref.Version),
+	}
+	return s.queueContinuation(tx, task, previous, req)
+}
+
+// QueuePRReview routes the exact existing worktree through the ordinary
+// review kernel. Reuse a known member, the original budget and skill bundle.
+// No reviewer or successful test can be invented by a dispatcher.
+func (s *Service) QueuePRReview(tx *store.Tx, task domtask.Task, previous domexec.Run) (domexec.Run, error) {
+	var none domexec.Run
+	if previous.Status != "succeeded" || previous.AutomaticContinuation || previous.Input.PlanOnly || previous.TaskID != task.ID ||
+		previous.TaskRevision != task.CurrentRevision || previous.EvaluationGeneration != task.EvaluationGeneration ||
+		!previous.WriteBranch || previous.ExecutionRef == "" || previous.StructuredDelivery == nil || task.PR == nil || task.PR.ExecutionID != previous.ExecutionRef ||
+		task.PR.RunID != previous.ID || task.Status != "ready" || task.CurrentRunID != "" || task.Automation == nil ||
+		task.Automation.RunID != previous.ID || task.Automation.Phase != domtask.AutomationReview {
+		return none, domid.ErrConflict
+	}
+	steps, err := tx.TaskEvaluationSteps(previous)
+	if err != nil {
+		return none, err
+	}
+	authors := map[string]bool{task.OwnerMemberID: true, previous.StructuredDelivery.SubmittedBy: true}
+	for _, step := range steps {
+		if step.Status == "succeeded" && !step.ReadOnly {
+			authors[step.AgentID] = true
+		}
+	}
+	if !slices.ContainsFunc(previous.Agents, func(a domws.Agent) bool { return !a.Disabled && a.ID != "" && !authors[a.ID] }) {
+		return none, domid.ErrConflict
+	}
+	return s.queueContinuation(tx, task, previous, continuationRequest{
+		key: "code-review:" + previous.ID, digest: Digest(task.PR), verifyPR: true,
+		instruction: fmt.Sprintf("Use handoff_task in relay mode to assign one independent QA member (role qa, never the author %s). Have them check this exact change against the task, run the relevant regression check with run_test, and submit_review_verdict with concrete evidence. Report only a real issue or the concise result. Do not push, merge or replace the delivery.", previous.StructuredDelivery.SubmittedBy),
+	})
+}
+
+func (s *Service) queueContinuation(tx *store.Tx, task domtask.Task, previous domexec.Run, req continuationRequest) (domexec.Run, error) {
+	var continuation domexec.Run
 	member := domws.Agent{}
 	for _, candidate := range previous.Agents {
 		if candidate.ID == task.OwnerMemberID {
@@ -576,6 +655,25 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *domtask.Wakeup, satisfiedB
 		continuation.Agents = []domws.Agent{member}
 	}
 	continuation.CoordinatorID = member.ID
+	if req.report != nil || req.verifyPR {
+		if member.Disabled {
+			return continuation, domid.ErrConflict
+		}
+		continuation.TaskIntake = false
+		continuation.TaskPromotionStepID, continuation.TaskPromotionDigest = "", ""
+		continuation.OutputBaseline = nil
+		continuation.TaskDirectory, continuation.ChangeStepID = "", ""
+	}
+	if req.verifyPR {
+		continuation.Input = domexec.RunInput{Message: "独立复测本次交付", Targets: []string{member.ID}}
+		continuation.StructuredDelivery = previous.StructuredDelivery
+	}
+	if a := req.report; a != nil {
+		continuation.Input = domexec.RunInput{
+			Message: "独立核对报告结论和原始材料", Targets: []string{member.ID}, ResearchScope: "given_sources",
+			ArtifactRefs: []domconv.ArtifactRef{{ID: a.ID, Version: a.Version}}, SourceIDs: slices.Clone(a.SourceIDs),
+		}
+	}
 	var parentBindingFound bool
 	if b, err := tx.RunSkillBinding(previous.ID); err == nil {
 		if previous.SkillBundleDigest != "" && previous.SkillBundleDigest != b.BundleDigest {
@@ -596,7 +694,7 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *domtask.Wakeup, satisfiedB
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return continuation, err
 	}
-	if err := s.perms.EnsureRunAuthorization(tx, &continuation, "wakeup:"+wakeup.ID); err != nil {
+	if err := s.perms.EnsureRunAuthorization(tx, &continuation, req.key); err != nil {
 		return continuation, err
 	}
 	manifest, err := s.PrepareContextInTx(tx, task.ID, task.CurrentRevision, ContextHostInput(continuation))
@@ -608,7 +706,7 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *domtask.Wakeup, satisfiedB
 		return continuation, err
 	}
 	continuation.ContextRef = manifest.ID
-	continuation.InputDigest = ContextInputDigest(taskView, manifest, "wakeup:"+wakeup.ID, continuation.Input)
+	continuation.InputDigest = ContextInputDigest(taskView, manifest, req.key, continuation.Input)
 	budgetExhausted := false
 	if err := tx.ReserveTaskRun(&continuation); errors.Is(err, domid.ErrBudgetExhausted) {
 		// The answer remains authoritative. Keep an unreserved continuation queued
@@ -617,7 +715,7 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *domtask.Wakeup, satisfiedB
 	} else if err != nil {
 		return continuation, err
 	}
-	if err := tx.InsertRun(continuation, "wakeup:"+wakeup.ID, Digest(*wakeup)); err != nil {
+	if err := tx.InsertRun(continuation, req.key, req.digest); err != nil {
 		return continuation, err
 	}
 	if parentBindingFound {
@@ -627,24 +725,28 @@ func (s *Service) queueWakeInTx(tx *store.Tx, wakeup *domtask.Wakeup, satisfiedB
 	}
 	if err := tx.SaveStep(domexec.Step{
 		ID: domid.NewID(), RunID: continuation.ID, AgentID: member.ID, AgentName: member.DisplayName,
-		Role: "responder", Instruction: "continue from the durable work record after predicate: " + wakeup.Predicate,
+		Role: "responder", Instruction: req.instruction, ReadOnly: req.report != nil,
 		Status: "pending",
 	}); err != nil {
 		return continuation, err
 	}
-	wakeup.Status = "consumed"
-	wakeup.SatisfiedBy = satisfiedBy
-	wakeup.ContinuationRunID = continuation.ID
-	wakeup.UpdatedAt = now
-	if err := tx.SaveWakeup(*wakeup); err != nil {
-		return continuation, err
+	if wakeup := req.wakeup; wakeup != nil {
+		wakeup.Status = "consumed"
+		wakeup.SatisfiedBy = req.satisfiedBy
+		wakeup.ContinuationRunID = continuation.ID
+		wakeup.UpdatedAt = now
+		if err := tx.SaveWakeup(*wakeup); err != nil {
+			return continuation, err
+		}
+	} else {
+		task.Automation.RunID = continuation.ID
+		task.Automation.NextCheckAt = ""
+	}
+	if budgetExhausted {
+		return continuation, s.WaitForTaskLimitInTx(tx, task, "budget")
 	}
 	task.Status = "ready"
 	task.WaitingReason = ""
-	if budgetExhausted {
-		task.Status = "waiting"
-		task.WaitingReason = "budget"
-	}
 	task.UpdatedAt = now
 	return continuation, tx.SaveTask(task, task.CurrentRevision)
 }

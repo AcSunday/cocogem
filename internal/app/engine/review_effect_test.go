@@ -57,7 +57,11 @@ func newReviewEffectFixture(t *testing.T, mode string) reviewEffectFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	workspace := domws.Workspace{ID: "review-effect-workspace", Name: "Review fixture", Root: root, Revision: 1}
+	source, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := domws.Workspace{ID: "review-effect-workspace", Name: "Review fixture", Root: source, Revision: 1}
 	member := domws.Agent{
 		ID: "review-effect-member", WorkspaceID: workspace.ID, DisplayName: "Fixture member", Handle: "review-effect-member",
 		Revision: 1,
@@ -95,7 +99,7 @@ func newReviewEffectFixture(t *testing.T, mode string) reviewEffectFixture {
 	run := domexec.Run{
 		ID: "review-effect-run", WorkspaceID: workspace.ID, Workspace: workspace, ThreadID: thread.ID,
 		TaskID: created.Task.ID, TaskRevision: 1, BudgetAccountID: created.Budget.ID,
-		TaskDirectory: root, Status: "running", CreatedAt: domid.Now(),
+		ExecutionRoot: root, TaskDirectory: root, Status: "running", CreatedAt: domid.Now(),
 		Agents: []domws.Agent{member}, CoordinatorID: member.ID,
 		Input: domexec.RunInput{Message: "Perform the authorized fixture operation", ResearchScope: "auto"},
 	}

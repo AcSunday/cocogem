@@ -336,6 +336,7 @@ test("Prism budget sliders persist isolated global and task revisions after keyb
   await collaboration.click();
   await expect(rework).toHaveValue("3");
   await page.goto(home + "/tasks/" + task.task.id);
+  await page.getByText("协作预算与限制", { exact: true }).click();
   const taskCap = caps.getByRole("slider", { name: "评审返工" });
   await expect(taskCap).toHaveValue("2");
   await waitForEntry(taskCap);
@@ -346,6 +347,7 @@ test("Prism budget sliders persist isolated global and task revisions after keyb
   expect(response.ok()).toBe(true);
   expect(response.request().headers()["if-match"]).toBeTruthy();
   await page.reload();
+  await page.getByText("协作预算与限制", { exact: true }).click();
   await expect(taskCap).toHaveValue("10");
   await page.getByRole("tab", { name: "洞察", exact: true }).click();
   await page.getByRole("tab", { name: "设置", exact: true }).click();

@@ -31,6 +31,7 @@ func Register(reg *registry.Registry) {
 				return "", errors.New("read_only_step: a command-mode preview starts project code; use mode=static in a read-only turn")
 			}
 			in.TrustedCommand = scope.ExecutionMode == domperm.ExecutionFullAccess
+			in.privateTemp = scope.PrivateTemp
 			preview, err := RunPreview(ctx, scope.Root, in)
 			if err != nil {
 				return "", err

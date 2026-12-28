@@ -3,11 +3,13 @@ package exec
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	"github.com/AcSunday/cocogem/internal/tool/registry"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -164,5 +166,73 @@ func TestProjectCommandReadsIOInputsAndWritesOnlyOutputs(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(outputs, "report.md")); err != nil {
 		t.Fatalf("output was not written: %v", err)
+	}
+}
+
+// Real OS enforcement, including a source under the same temp prefix as the
+// private exchange. Report generation must not imply access to the original.
+func TestAnalysisCommandReadsDatasetWithoutWritingSource(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		if _, err := exec.LookPath("sandbox-exec"); err != nil {
+			t.Skip("macOS sandbox-exec is unavailable")
+		}
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	path := filepath.Join(root, "baseline.csv")
+	if err := os.WriteFile(path, []byte("input"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	scope := registry.Scope{Root: root, ReadOnlySource: root, WorkDir: work, ExecutionMode: domperm.ExecutionWorkspaceAutonomous}
+	raw, _ := json.Marshal(map[string]any{"argv": []string{"/bin/sh", "-c", `set -e; IFS= read -r value <"$1" || test -n "$value"; printf %s "$value" >report.txt; printf bad >"$1"`, "analysis", path}})
+	out, err := ExecuteCommand(t.Context(), raw, scope)
+	if data, readErr := os.ReadFile(path); readErr != nil || string(data) != "input" {
+		t.Fatalf("source changed: %q, %v", data, readErr)
+	}
+	report := filepath.Join(work, "report.txt")
+	// Linux may have a working bubblewrap probe without a verified
+	// command boundary. In that case even the first write must not run.
+	if runtime.GOOS == "linux" && errors.Is(err, ErrSandboxUnavailable) {
+		if _, statErr := os.Lstat(report); out != "" || !os.IsNotExist(statErr) {
+			t.Fatalf("unavailable sandbox produced a result: output=%q, report error=%v", out, statErr)
+		}
+		return
+	}
+	if err == nil || !strings.Contains(err.Error(), "exit code") {
+		t.Fatalf("expected denied write, got %q, %v", out, err)
+	}
+	if data, readErr := os.ReadFile(report); readErr != nil || string(data) != "input" {
+		t.Fatalf("expected a report in the private directory, got %q, %v", data, readErr)
+	}
+}
+
+func TestManagedCommandCannotTouchSiblingInSharedTemporaryDirectory(t *testing.T) {
+	if _, err := exec.LookPath("sandbox-exec"); err != nil {
+		t.Skip("macOS sandbox-exec is unavailable")
+	}
+	source, err := os.MkdirTemp("/tmp", "cocogem-command-source-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(source)
+	work := t.TempDir()
+	target := filepath.Join(source, "attempt")
+	script := `set -e; printf ok > "$TMPDIR/probe"; printf inside > "./inside.txt"; printf outside > "` + target + `"`
+	raw, err := json.Marshal(map[string]any{"argv": []string{"/bin/sh", "-c", script}, "cwd": ".", "timeout_seconds": 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := registry.Scope{Root: work, WorkDir: work, ExecutionMode: domperm.ExecutionWorkspaceAutonomous, PrivateTemp: true}
+	if _, err = ExecuteCommand(t.Context(), raw, scope); err == nil {
+		t.Fatal("managed command wrote outside its candidate")
+	}
+	if data, err := os.ReadFile(filepath.Join(work, "inside.txt")); err != nil || string(data) != "inside" {
+		t.Fatal("private temp or candidate was unavailable")
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatal("a source outside the candidate was modified")
 	}
 }

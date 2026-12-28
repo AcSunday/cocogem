@@ -165,6 +165,7 @@ func retryStepPlan(tx *store.Tx, runID string, source domexec.Run, stepID string
 		step := old
 		step.ID, step.RunID, step.Status = selected[old.ID], runID, "pending"
 		step.RetryOfStepID = old.ID
+		step.ReviewVerdict, step.ReviewEvidence = "", nil
 		step.ResourceWait, step.Reassignment = nil, nil
 		step.Error, step.FailureKind, step.StartedAt, step.DeadlineAt, step.AttemptCount = "", "", "", "", 0
 		step.ContextRefs, step.DependsOn = slices.Clone(old.ContextRefs), nil
@@ -245,6 +246,16 @@ func retryStepPlan(tx *store.Tx, runID string, source domexec.Run, stepID string
 			if !slices.ContainsFunc(out, func(s domexec.Step) bool { return slices.Contains(s.DependsOn, out[i].ID) }) {
 				out[i].Kind = kindRetryResult
 			}
+		}
+	}
+	for i, step := range out {
+		if !isIndependentReview(step) || step.FromStepID != "" || len(step.ContextRefs) == 0 {
+			continue
+		}
+		old := byID[step.RetryOfStepID]
+		out[i].FromStepID = old.FromStepID
+		if upstream, ok := results[old.FromStepID]; ok && upstream.ID != old.FromStepID {
+			out[i].FromStepID, out[i].FromAgentID, out[i].FromAttemptID = upstream.ID, upstream.AgentID, ""
 		}
 	}
 	return out, nil

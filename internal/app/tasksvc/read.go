@@ -3,6 +3,7 @@ package tasksvc
 import (
 	"context"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
@@ -10,11 +11,15 @@ import (
 func (s *Service) Tasks(ctx context.Context, workspaceID string) ([]TaskView, error) {
 	views := []TaskView{}
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
-		if _, err := tx.Workspace(workspaceID); err != nil {
+		ws, err := tx.Workspace(workspaceID)
+		if err != nil {
 			return err
 		}
-		var err error
-		views, _, err = batchTaskViewsForWorkspace(tx, workspaceID)
+		tasks, err := tx.Tasks(workspaceID)
+		if err != nil {
+			return err
+		}
+		views, _, err = batchTaskViews(tx, tasks, []domws.Workspace{ws}, false)
 		return err
 	})
 	return views, err

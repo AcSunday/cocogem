@@ -40,9 +40,12 @@ func (x *stepRuntime) nativeAuthorizer() func(context.Context, contract.NativePe
 		if action == "" {
 			action = domperm.ActionForNativeTool(name)
 		}
+		if !reportNativeAction(name) || (action != "read" && action != "network") {
+			x.nonReportAction.Store(true)
+		}
 		// A read-only turn (Plan-Only or parallel blind pass) never writes or runs
 		// commands and never pops an approval card.
-		if x.step.ReadOnly && (action == "write" || action == "execute") {
+		if (x.step.ReadOnly || x.run.Input.PlanOnly || discoveringProject(x.run)) && (action == "write" || action == "execute") {
 			return contract.NativePermissionDecision{Allow: false, Scope: contract.NativeScopeDeny, Reason: "read_only_step: this step is analysis-only; file writes and commands are refused"}, nil
 		}
 		// The step role is an independent hard ceiling.
@@ -50,6 +53,9 @@ func (x *stepRuntime) nativeAuthorizer() func(context.Context, contract.NativePe
 			return contract.NativePermissionDecision{Allow: false, Scope: contract.NativeScopeDeny, Reason: "this step's role does not permit that operation"}, nil
 		}
 		scope := x.nativeScope(action, request.Resource, request.Input)
+		if managedProject(x.run) && (action == "write" || action == "execute") && !x.scopeInsideProject(scope) {
+			return contract.NativePermissionDecision{Scope: contract.NativeScopeDeny, Reason: "managed changes must stay inside the prepared candidate"}, nil
+		}
 		run := x.snapshotRun()
 		// The host, not the adapter, grades the target. A sensitive credential
 		// path is never auto-allowed in autonomous mode and never gains a

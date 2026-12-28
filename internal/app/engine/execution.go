@@ -129,7 +129,7 @@ func (e *Engine) prepareExecution(ctx context.Context, run domexec.Run) (domexec
 	}
 	candidate, err := e.Executions.Prepare(ctx, run)
 	if err != nil {
-		if errors.Is(err, worktree.ErrSourceTooLarge) || errors.Is(err, toolfs.ErrDigestTooLarge) {
+		if run.ChangeTarget == nil && (errors.Is(err, worktree.ErrSourceTooLarge) || errors.Is(err, toolfs.ErrDigestTooLarge)) {
 			slog.Warn("candidate isolation skipped; source exceeds isolated copy limits",
 				"run_id", run.ID, "workspace_root", run.Workspace.Root, "error", err)
 			if writeErr := e.Store.Write(ctx, func(tx *store.Tx) error {
@@ -162,7 +162,7 @@ func (e *Engine) prepareExecution(ctx context.Context, run domexec.Run) (domexec
 				}
 				return tx.AppendEvent(run.ID, "", run.CoordinatorID, "native_notice", map[string]any{
 					"kind":    "candidate_isolation_skipped",
-					"message": "bound workspace is not a git repository and exceeds isolated copy limits; continuing directly in the workspace root",
+					"message": "bound workspace is not a git repository and exceeds isolated copy limits; continuing with read-only source access",
 				})
 			}); writeErr != nil {
 				return run, writeErr
@@ -399,7 +399,7 @@ func (e *Engine) PruneExecutions(ctx context.Context) error {
 // ReleaseDeletedTaskExecutions reclaims the directories of tasks whose rows were
 // just deleted. The caller captured the candidate records first, because after
 // the aggregate deletion nothing in the database still names them.
-func (e *Engine) ReleaseDeletedTaskExecutions(ctx context.Context, candidates []domexec.WorkspaceExecution, taskIDs, roots []string) error {
+func (e *Engine) ReleaseDeletedTaskExecutions(ctx context.Context, candidates []domexec.WorkspaceExecution, taskIDs []string) error {
 	if e.Executions == nil {
 		return nil
 	}
@@ -412,14 +412,6 @@ func (e *Engine) ReleaseDeletedTaskExecutions(ctx context.Context, candidates []
 			continue
 		}
 		if err := e.Executions.RemoveIO(taskID); err != nil {
-			releaseErr = errors.Join(releaseErr, err)
-		}
-	}
-	for _, root := range roots {
-		if root == "" {
-			continue
-		}
-		if err := e.Executions.PruneRoot(ctx, root); err != nil {
 			releaseErr = errors.Join(releaseErr, err)
 		}
 	}

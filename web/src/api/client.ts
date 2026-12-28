@@ -36,6 +36,9 @@ export type EventPage = components["schemas"]["EventPage"];
 export type DirectoryListing = components["schemas"]["DirectoryListing"];
 export type ProjectOverview = components["schemas"]["Overview"];
 export type ProjectTaskView = components["schemas"]["TaskView"];
+export type TaskProgress = components["schemas"]["TaskProgress"];
+export type TaskResult = components["schemas"]["TaskResult"];
+export type TaskIssue = components["schemas"]["TaskIssue"];
 export type TaskBoard = components["schemas"]["TaskBoard"];
 export type UsageReport = components["schemas"]["UsageReport"];
 export type UsageBucket = components["schemas"]["UsageBucket"];
@@ -57,7 +60,6 @@ export type PRDeliveryPolicy = components["schemas"]["PRDeliveryPolicy"];
 export type PRDeliveryPolicyOverride =
   components["schemas"]["PRDeliveryPolicyOverride"];
 export type TaskPRState = components["schemas"]["TaskPRState"];
-export type GitRepoInfo = components["schemas"]["GitRepoInfo"];
 type TaskPRPushInput = components["schemas"]["TaskPRPushInput"];
 type UpdateTaskPRDraftInput = components["schemas"]["UpdateTaskPRDraftInput"];
 export type BootstrapReply = components["schemas"]["BootstrapReply"];
@@ -466,12 +468,6 @@ export async function exportCandidateBranch(
     {},
   );
   return reply.branch ?? "";
-}
-
-/** Detects whether a local directory is a Git repo and its origin/base branch. */
-export function directoryGitInfo(path: string): Promise<GitRepoInfo> {
-  const query = new URLSearchParams({ path });
-  return api<GitRepoInfo>(`/api/v1/directories/git-info?${query}`);
 }
 
 /** Updates a task's persisted PR draft (title/body/draft flag) with CAS protection. */

@@ -83,14 +83,18 @@ type CommentRequest struct {
 
 // MergeRequest merges an existing PR/MR with the configured merge strategy.
 type MergeRequest struct {
-	WorkDir    string `json:"work_dir,omitempty"`
-	RepoURL    string `json:"repo_url"`
-	BaseBranch string `json:"base_branch"`
-	HeadBranch string `json:"head_branch"`
-	Number     int    `json:"pr_number,omitempty"`
-	URL        string `json:"pr_url,omitempty"`
-	Strategy   string `json:"merge_strategy"`
-	TaskID     string `json:"task_id,omitempty"`
+	WorkDir         string `json:"work_dir,omitempty"`
+	RepoURL         string `json:"repo_url"`
+	BaseBranch      string `json:"base_branch"`
+	HeadBranch      string `json:"head_branch"`
+	Number          int    `json:"pr_number,omitempty"`
+	URL             string `json:"pr_url,omitempty"`
+	Strategy        string `json:"merge_strategy"`
+	ExpectedHeadSHA string `json:"expected_head_sha"`
+	ExpectedBaseSHA string `json:"expected_base_sha,omitempty"`
+	Automatic       bool   `json:"automatic,omitempty"`
+	CheckAcceptance bool   `json:"-"`
+	TaskID          string `json:"task_id,omitempty"`
 }
 
 // ChangeRequestProvider abstracts PR/MR lifecycle operations across platforms.

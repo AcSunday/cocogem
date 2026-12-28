@@ -86,8 +86,27 @@ type Workspace struct {
 	SkillIDs []string `json:"skill_ids"`
 }
 
-// PRModeConfigured reports whether this workspace is configured for remote PR
-// delivery (a bound local Git root plus a non-empty remote repository URL).
+// ForChange returns a run-local snapshot. A legacy workspace's provider,
+// command and overrides never grant a new task access to another repository.
+func (ws Workspace) ForChange(target *task.ChangeTarget) Workspace {
+	ws.RepoURL, ws.BaseBranch, ws.PRProvider, ws.PRCustomCommand = "", "", "", ""
+	ws.PRDeliveryOverride = nil
+	if target != nil {
+		ws.RepoURL, ws.BaseBranch = target.RepoURL, target.BaseBranch
+	}
+	return ws
+}
+
+// DeliveryFor confines legacy delivery settings to tasks with an existing
+// PR. The repository for a new edit comes exclusively from its resolved target.
+func (ws Workspace) DeliveryFor(t task.Task) Workspace {
+	if t.ChangeTarget == nil && t.PR != nil && t.PR.RepoURL != "" && t.PR.RepoURL == ws.RepoURL {
+		return ws
+	}
+	return ws.ForChange(t.ChangeTarget)
+}
+
+// PRModeConfigured reports whether this run snapshot has a remote destination.
 func (ws Workspace) PRModeConfigured() bool {
 	return strings.TrimSpace(ws.Root) != "" && strings.TrimSpace(ws.RepoURL) != ""
 }
@@ -392,16 +411,17 @@ func ValidateWorkspacePRConfig(repoURL, baseBranch, provider, customCommand stri
 // collaboration defaults, runtime limits and the single global execution
 // permission policy shared by every workspace and by the Composer.
 type Settings struct {
-	Revision             int               `json:"revision"`
-	DefaultCoordinatorID string            `json:"default_coordinator_id"`
-	RetentionDays        int               `json:"retention_days,omitempty"`
-	CollaborationBudget  task.BudgetPolicy `json:"collaboration_budget,omitempty"`
-	RuntimePolicy        RuntimePolicy     `json:"runtime_policy,omitempty"`
-	ExecutionMode        string            `json:"execution_mode,omitempty"`
-	PermissionEpoch      int               `json:"permission_epoch,omitempty"`
-	AutoApplyOnAccept    *bool             `json:"auto_apply_on_accept,omitempty"`
-	AutoCommitOnAccept   *bool             `json:"auto_commit_on_accept,omitempty"`
-	PRDeliveryPolicy     *PRDeliveryPolicy `json:"pr_delivery_policy,omitempty"`
+	DeliveryAutomation   *DeliveryAutomationPolicy `json:"delivery_automation,omitempty"`
+	Revision             int                       `json:"revision"`
+	DefaultCoordinatorID string                    `json:"default_coordinator_id"`
+	RetentionDays        int                       `json:"retention_days,omitempty"`
+	CollaborationBudget  task.BudgetPolicy         `json:"collaboration_budget,omitempty"`
+	RuntimePolicy        RuntimePolicy             `json:"runtime_policy,omitempty"`
+	ExecutionMode        string                    `json:"execution_mode,omitempty"`
+	PermissionEpoch      int                       `json:"permission_epoch,omitempty"`
+	AutoApplyOnAccept    *bool                     `json:"auto_apply_on_accept,omitempty"`
+	AutoCommitOnAccept   *bool                     `json:"auto_commit_on_accept,omitempty"`
+	PRDeliveryPolicy     *PRDeliveryPolicy         `json:"pr_delivery_policy,omitempty"`
 	// SkillIDs is the global enablement of the built-in shared skill library.
 	// nil enables every built-in skill (product default), an empty slice
 	// disables all of them, and a non-nil list enables exactly those IDs.
@@ -574,6 +594,9 @@ func ValidateAgent(a Agent, peers []Agent, models []string) error {
 
 // ValidateSettings rejects an unavailable default coordinator.
 func ValidateSettings(s Settings, agents []Agent) error {
+	if err := s.DeliveryAutomation.Validate(); err != nil {
+		return err
+	}
 	byID := map[string]Agent{}
 	for _, a := range agents {
 		byID[a.ID] = a

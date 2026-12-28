@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/AcSunday/cocogem/internal/domain/id"
 )
 
 const priorHistory = `
@@ -21,6 +23,20 @@ INSERT INTO tasks(id,workspace_id,thread_id,current_revision,root_task_id,budget
 VALUES ('t','w','th',1,'t','b','completed','2026-01-01','{"id":"t"}');
 INSERT INTO budget_accounts VALUES ('b','t',3,'{"id":"b","used_continuations":7}');
 `
+
+// The migration fixtures also consume the embedded baseline. Pin the
+// catalog read from an unmodified v5 database (1fac9e8) so editing that
+// baseline cannot silently make every installed database unrecognizable.
+func TestDeliveryMigrationRecognizesReleasedV5(t *testing.T) {
+	const released = "12f51032f13992a79da5ddc08c72bb3e832e9c473c7047487817798ef9ae9894"
+	catalogs, err := supportedCatalogs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.ContentDigestString(catalogs[v5Schema]) != released {
+		t.Fatal("the released v5 catalog changed: put new objects in the next migration")
+	}
+}
 
 func TestOpenPreservesOrphanedDatabaseFiles(t *testing.T) {
 	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
@@ -73,8 +89,8 @@ func TestOpenRejectsIncompatibleDatabaseWithoutChangingIt(t *testing.T) {
 		{"future baseline", "UPDATE schema_meta SET value='clean-architecture-v3'"},
 		{"missing metadata", "DROP TABLE schema_meta"},
 		{"missing baseline", "DELETE FROM schema_meta"},
-		{"future version", "INSERT INTO schema_meta VALUES ('learning_version','6')"},
-		{"closed WAL database", "PRAGMA journal_mode=WAL; INSERT INTO schema_meta VALUES ('learning_version','6')"},
+		{"future version", "INSERT INTO schema_meta VALUES ('learning_version','99')"},
+		{"closed WAL database", "PRAGMA journal_mode=WAL; INSERT INTO schema_meta VALUES ('learning_version','99')"},
 		{"invalid version", "INSERT INTO schema_meta VALUES ('learning_version','1x')"},
 		{"incomplete migration", "INSERT INTO schema_meta VALUES ('learning_version','2')"},
 		{"missing table", "DROP TABLE attempts"},
@@ -121,7 +137,7 @@ func TestOpenReadsVersionOnlyInWAL(t *testing.T) {
 	}
 	defer db.Close()
 	_, err = db.ExecContext(t.Context(), `PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
-	INSERT INTO schema_meta VALUES ('learning_version','6')`)
+	INSERT INTO schema_meta VALUES ('learning_version','99')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +192,7 @@ func TestOpenUpgradesHistoryOnce(t *testing.T) {
 		(SELECT body FROM workspaces WHERE id='w')`).Scan(&baseline, &version, &body); err != nil {
 			t.Fatal(err)
 		}
-		if baseline != "clean-architecture-v2" || version != "5" || body != `{"id":"w","legacy":true}` {
+		if baseline != "clean-architecture-v2" || version != learningVersion || body != `{"id":"w","legacy":true}` {
 			t.Fatalf("unexpected migration result: %q %q %q", baseline, version, body)
 		}
 		if err := db.Close(); err != nil {
@@ -219,7 +235,7 @@ func TestMigrationFailureRollsBackBeforeRetry(t *testing.T) {
 	defer reopened.Close()
 	var count int
 	if err := reopened.readerDB.QueryRowContext(t.Context(), `SELECT count(*) FROM schema_meta, messages
-	WHERE key='learning_version' AND value='5' AND messages.id='m'`).Scan(&count); err != nil || count != 1 {
+	WHERE key='learning_version' AND value=? AND messages.id='m'`, learningVersion).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("retry lost history or version: %d, %v", count, err)
 	}
 }
@@ -298,8 +314,8 @@ func TestOpenUpgradesV1ToV4(t *testing.T) {
 		(SELECT value FROM schema_meta WHERE key='memory_tombstone_salt')`).Scan(&version, &salt); err != nil {
 		t.Fatal(err)
 	}
-	if version != "5" || len(salt) != 64 {
-		t.Fatalf("unexpected v5 upgrade: version=%q salt_len=%d", version, len(salt))
+	if version != learningVersion || len(salt) != 64 {
+		t.Fatalf("unexpected upgrade: version=%q salt_len=%d", version, len(salt))
 	}
 	if err := db.Write(t.Context(), func(tx *Tx) error {
 		on, err := tx.WorkspaceMemoryEnabled("w")
@@ -340,8 +356,8 @@ func TestOpenUpgradesV2ToV4(t *testing.T) {
 	}
 	defer db.Close()
 	var version string
-	if err := db.readerDB.QueryRowContext(t.Context(), "SELECT value FROM schema_meta WHERE key='learning_version'").Scan(&version); err != nil || version != "5" {
-		t.Fatalf("learning_version = %q, err=%v; want 5", version, err)
+	if err := db.readerDB.QueryRowContext(t.Context(), "SELECT value FROM schema_meta WHERE key='learning_version'").Scan(&version); err != nil || version != learningVersion {
+		t.Fatalf("learning_version = %q, err=%v; want %s", version, err, learningVersion)
 	}
 	if err := db.Read(t.Context(), func(tx *Tx) error {
 		settings, err := tx.WorkspaceLearningSettings("w")
@@ -366,8 +382,8 @@ func TestOpenUpgradesV3ToV4PreservingHistory(t *testing.T) {
 	}
 	defer db.Close()
 	var version string
-	if err := db.readerDB.QueryRowContext(t.Context(), "SELECT value FROM schema_meta WHERE key='learning_version'").Scan(&version); err != nil || version != "5" {
-		t.Fatalf("learning_version = %q, err=%v; want 5", version, err)
+	if err := db.readerDB.QueryRowContext(t.Context(), "SELECT value FROM schema_meta WHERE key='learning_version'").Scan(&version); err != nil || version != learningVersion {
+		t.Fatalf("learning_version = %q, err=%v; want %s", version, err, learningVersion)
 	}
 	if err := db.Read(t.Context(), func(tx *Tx) error {
 		msg, err := tx.Message("m")
@@ -389,8 +405,8 @@ func TestOpenUpgradesV4ToV5PreservingHistory(t *testing.T) {
 	}
 	defer db.Close()
 	var version string
-	if err := db.readerDB.QueryRowContext(t.Context(), "SELECT value FROM schema_meta WHERE key='learning_version'").Scan(&version); err != nil || version != "5" {
-		t.Fatalf("learning_version = %q, err=%v; want 5", version, err)
+	if err := db.readerDB.QueryRowContext(t.Context(), "SELECT value FROM schema_meta WHERE key='learning_version'").Scan(&version); err != nil || version != learningVersion {
+		t.Fatalf("learning_version = %q, err=%v; want %s", version, err, learningVersion)
 	}
 	if err := db.Read(t.Context(), func(tx *Tx) error {
 		items, unread, err := tx.ListNotifications(10)

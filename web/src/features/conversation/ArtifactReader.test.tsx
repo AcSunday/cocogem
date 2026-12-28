@@ -417,3 +417,22 @@ it("resolves directory-prefixed artifact media paths from TaskDetail without thr
     }),
   );
 });
+
+it("puts sourced findings and constraints before a research report body and labels the exact draft", async()=>{
+  const artifact={
+    id:"research", version:2, revision:1, thread_id:"thread", run_id:"run", step_id:"step",
+    type:"research_report", title:"两种方案的对照", body:"实验原始记录",source_ids:["source"],
+    findings:[{title:"没有显著提升",status:"supported",detail:"置信区间重叠",source_ids:["source"]}],
+    limitations:["仅覆盖中文语料"],feedback:"unreviewed",feedback_at:"",created_at:"2026-12-01",
+  } as Artifact;
+  const onSource=vi.fn();
+  render(<ArtifactReader artifact={artifact} state="draft" sources={[{id:"source",title:"对照记录",kind:"file"} as Source]}
+     close={vi.fn()} onFeedback={vi.fn()} onReference={vi.fn()} onSource={onSource} onError={vi.fn()}/>);
+  expect(screen.getByText("初稿")).toBeVisible();
+  expect(screen.getByText(/研究报告 · v2/)).toBeVisible();
+  const body = screen.getByText("实验原始记录");
+  expect(screen.getByRole("heading",{name:/没有显著提升/}).compareDocumentPosition(body)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText("仅覆盖中文语料").compareDocumentPosition(body)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await userEvent.setup().click(screen.getAllByRole("button",{name:/打开来源：对照记录/})[0]);
+  expect(onSource).toHaveBeenCalledWith("source");
+});
