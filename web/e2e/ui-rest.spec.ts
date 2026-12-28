@@ -122,12 +122,18 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
     page.getByRole("heading", { name: "UI 状态验收", exact: true }),
   ).toBeVisible();
   const wsGroup = sidebar.locator(`[data-workspace-group="${workspace.id}"]`);
-  const wsActions = wsGroup.locator(`[data-testid="ws-menu-btn-${workspace.id}"]`);
-  const newThread = wsGroup.locator(`[data-testid="ws-new-thread-${workspace.id}"]`);
+  const wsActions = wsGroup.locator(
+    `[data-testid="ws-menu-btn-${workspace.id}"]`,
+  );
+  const newThread = wsGroup.locator(
+    `[data-testid="ws-new-thread-${workspace.id}"]`,
+  );
   const search = sidebar.getByLabel("搜索会话");
 
   // Workspace group header displays Count -> ··· actions -> + clean draft button.
-  await expect(wsGroup.locator(`[data-testid="ws-thread-count-${workspace.id}"]`)).toHaveText(/^\d+$/);
+  await expect(
+    wsGroup.locator(`[data-testid="ws-thread-count-${workspace.id}"]`),
+  ).toHaveText(/^\d+$/);
   await expect(wsActions).toBeVisible();
   await expect(newThread).toBeEnabled();
   await expect(newThread).toHaveAttribute("title", "新建会话");
@@ -225,7 +231,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
 
   // Service tab restores install/connection diagnostics and the lock entry.
   const settings = await openSettings(page);
-  await settings.getByRole("tab", { name: "服务" }).click();
+  await settings.getByRole("button", { name: "服务", exact: true }).click();
   await settings.getByRole("button", { name: "查看服务运行说明" }).hover();
   await expect(page.getByRole("tooltip")).toContainText(/已安装不代表模型连通/);
   await page.mouse.move(1, 1);
@@ -233,14 +239,26 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await expect(
     settings.getByRole("button", { name: "锁定工作空间" }),
   ).toBeVisible();
+  const verifyControls = [
+    settings.getByRole("combobox", { name: "验证 CLI" }),
+    settings.getByRole("textbox", { name: "验证模型" }),
+    settings.getByRole("button", { name: "验证连接", exact: true }),
+  ];
+  for (const control of verifyControls) await expect(control).toBeVisible();
+  const rects = await Promise.all(
+    verifyControls.map((control) => control.boundingBox()),
+  );
+  for (const rect of rects.slice(1)) {
+    expect(rect!.y).toBeCloseTo(rects[0]!.y, 0);
+    expect(rect!.height).toBeCloseTo(rects[0]!.height, 0);
+  }
   await page.screenshot({
     path: `${SHOTS}/ui-rest-settings-service-light.png`,
   });
   await closeSettings(page, "总览");
   const appearanceSettings = await openSettings(page);
-  await appearanceSettings.getByRole("tab", { name: "外观" }).click();
   await appearanceSettings
-    .getByRole("button", { name: "深邃黑曜", exact: true })
+    .getByRole("button", { name: "深色", exact: true })
     .click();
   await closeSettings(page, "会话");
 
@@ -280,7 +298,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await api(page, csrf, "DELETE", `/api/v1/threads/${batchDoomed.id}`);
   const before = await api(page, csrf, "GET", "/api/v1/settings");
   await openSettings(page);
-  await settings.getByRole("tab", { name: "回收站" }).click();
+  await settings.getByRole("button", { name: "回收站", exact: true }).click();
   await expect(settings.getByText("回收站验收")).toBeVisible();
   await expect(settings.getByText("回收站批量")).toBeVisible();
   await expect(
@@ -334,7 +352,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
 
   // Select all restores every trashed conversation without closing settings.
   await openSettings(page);
-  await settings.getByRole("tab", { name: "回收站" }).click();
+  await settings.getByRole("button", { name: "回收站", exact: true }).click();
   await expect(settings.getByText("回收站验收")).toBeVisible();
   await expect(settings.getByText("回收站批量")).toBeVisible();
   await settings.getByRole("checkbox", { name: "全选" }).check();
@@ -362,7 +380,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
     ).toHaveCount(0);
   }
   await openSettings(page);
-  await settings.getByRole("tab", { name: "回收站" }).click();
+  await settings.getByRole("button", { name: "回收站", exact: true }).click();
   await settings.getByRole("checkbox", { name: "全选" }).check();
   await expect(settings.getByText("已选 2 项")).toBeVisible();
   await settings.getByRole("button", { name: "永久删除所选" }).click();
@@ -372,16 +390,16 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
   await settings.getByRole("button", { name: "确认永久删除" }).click();
   await expect(settings.getByText("回收站为空。")).toBeVisible();
 
-  // Narrow screens keep the tab rail usable without a fixed 200px column.
+  // The shortcut stays reachable without any horizontal rail.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(settings.getByRole("tab", { name: "服务" })).toBeVisible();
-  // The tab rail scrolls horizontally on narrow screens (the new 权限 tab makes
-  // it wider than the viewport). The tab must be reachable after scrolling it
-  // into view, and must not be clipped to zero width.
-  const serviceTab = settings.getByRole("tab", { name: "服务" });
-  await serviceTab.scrollIntoViewIfNeeded();
+  await settings.getByRole("button", { name: "返回设置" }).click();
+  const serviceLink = settings.getByRole("button", {
+    name: "服务",
+    exact: true,
+  });
+  await serviceLink.scrollIntoViewIfNeeded();
   expect(
-    await serviceTab.evaluate((tab) => {
+    await serviceLink.evaluate((tab) => {
       const box = tab.getBoundingClientRect();
       return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
     }),
@@ -391,7 +409,7 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await settings.getByRole("tab", { name: "服务" }).click();
+  await settings.getByRole("button", { name: "服务", exact: true }).click();
   await page.screenshot({ path: `${SHOTS}/ui-rest-settings-mobile.png` });
   const settingsBox = await settings.boundingBox();
   expect(settingsBox).not.toBeNull();
@@ -424,7 +442,9 @@ test("run status, stop control, mentions, trash lifecycle and settings screensho
 
   // Mobile keeps only duration and usage in the summary pill; tapping it
   // reveals the full details.
-  await sidebar.getByRole("button", { name: "收起会话栏", exact: true }).click();
+  await sidebar
+    .getByRole("button", { name: "收起会话栏", exact: true })
+    .click();
   const mobileFooterBadge = page
     .getByRole("button", { name: "查看协作摘要详情" })
     .last();

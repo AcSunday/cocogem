@@ -7,6 +7,8 @@ import {
 } from "../../api/client";
 import type { PanelTab } from "./ContextPanel";
 import type { Perspective } from "../../lib/visibility";
+import { useMedia, SIDEBAR_DRAWER_QUERY } from "../../lib/media";
+import { LinkedTaskButton } from "./LinkedTaskButton";
 import { PerspectiveDock } from "./PerspectiveDock";
 import { t, useLanguage } from "../../lib/i18n";
 import { scoped } from "../../styles/classes";
@@ -15,7 +17,6 @@ import controls from "../../styles/controls.module.css";
 import layout from "../../styles/layout.module.css";
 import conversation from "../../styles/conversation.module.css";
 import panels from "../../styles/panels.module.css";
-import views from "../../styles/prism-views.module.css";
 import { Avatar } from "../../components/ui/Avatar";
 import { Icon, RunSpinner } from "../../components/ui/Icon";
 
@@ -39,8 +40,11 @@ export function ConversationHeader({
   onScrollTop,
   onScrollBottom,
   onOpenTask,
+  onConvertToTask,
+  onRefreshThread,
+  onAdjustBudget,
+  pendingPermissionCount,
   onEditThread,
-  onOpenAgents,
   onToggleChanges,
   onTogglePanel,
 }: {
@@ -60,13 +64,22 @@ export function ConversationHeader({
   activeRunStatus?: string;
   onScrollTop: () => void;
   onScrollBottom: () => void;
+  onConvertToTask?: () => void;
+  onRefreshThread: (threadID: string) => void;
+  onAdjustBudget: (taskID: string) => void;
+  pendingPermissionCount: number;
   onOpenTask: (taskID: string) => void;
   onEditThread: () => void;
-  onOpenAgents: () => void;
   onToggleChanges: () => void;
   onTogglePanel: () => void;
 }) {
   useLanguage();
+  const drawer = useMedia(SIDEBAR_DRAWER_QUERY);
+  // A conversation's roster is independent of the loaded page of messages.
+  const participants = agents.filter((agent) =>
+    view?.thread.agent_ids?.includes(agent.id),
+  );
+  const linkedTaskID = view?.thread.task_id;
   const isRunning = Boolean(activeRunStatus);
   const spinnerTone: "jade" | "amber" =
     activeRunStatus === "queued" || activeRunStatus === "canceling"
@@ -76,10 +89,7 @@ export function ConversationHeader({
     ? (statusText[activeRunStatus] ?? t("执行中", "Running"))
     : "";
   return (
-    <header
-      className={cx("topbar")}
-      data-view="chat"
-    >
+    <header className={cx("topbar")}>
       {!sidebarOpen && (
         <button
           type="button"
@@ -95,7 +105,7 @@ export function ConversationHeader({
       <div className={cx("breadcrumb")}>
         {view ? (
           <>
-            <h1 style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <h1 className={conversation.threadTitle}>
               {isRunning ? (
                 <RunSpinner
                   size={14}
@@ -113,20 +123,16 @@ export function ConversationHeader({
                   aria-hidden="true"
                 />
               )}
-              <span
-                style={{
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                }}
-              >
+              <span className={conversation.threadTitleText}>
                 {view.thread.title}
               </span>
             </h1>
-            {workspace?.name && <span>{workspace.name}</span>}
+            {workspace?.name && (
+              <span className={layout.workspaceName}>{workspace.name}</span>
+            )}
             {isRunning && (
               <span
-                className={`${views.convHeaderRunPill} ${spinnerTone === "amber" ? views.convHeaderRunPillAmber : ""}`}
+                className={`${conversation.convHeaderRunPill} ${spinnerTone === "amber" ? conversation.convHeaderRunPillAmber : ""}`}
                 data-testid="conv-header-running-badge"
               >
                 {runLabel}
@@ -136,34 +142,79 @@ export function ConversationHeader({
         ) : (
           <>
             <h1>{t("新会话", "New conversation")}</h1>
-            {workspace?.name && <span>{workspace.name}</span>}
+            {workspace?.name && (
+              <span className={layout.workspaceName}>{workspace.name}</span>
+            )}
           </>
         )}
       </div>
-      <div className={cx("top-actions")}>
-        {view?.thread.task_id && (
-          <button
-            type="button"
-            className={cx("ghost desktop-only")}
-            aria-label={t("任务详情", "Task details")}
-            onClick={() => onOpenTask(view.thread.task_id!)}
-          >
-            <Icon name="target" size={14} />
-            <span>{t("任务详情", "Task details")}</span>
-          </button>
-        )}
-        {threadID && view?.thread && (
+      {threadID && view?.thread && (
+        <div className={conversation.participants}>
           <PerspectiveDock
-            variant="topbar"
             perspective={perspective}
             members={agents}
             hiddenCount={hiddenMessages}
             onChange={onPerspective}
             onScrollTop={onScrollTop}
             onScrollBottom={onScrollBottom}
-            suppressOpen={panelOpen || !sidebarOpen}
+            suppressOpen={panelOpen || (drawer && sidebarOpen)}
           />
-        )}
+          {participants.length > 0 && (
+            <div
+              className={conversation.memberStack}
+              role="group"
+              aria-label={t("会话成员", "Conversation members")}
+            >
+              {participants.slice(0, 3).map((agent) => {
+                const active =
+                  perspective.kind === "member" &&
+                  perspective.memberId === agent.id;
+                const label = t("只看 ", "Only ") + agent.display_name;
+                return (
+                  <button
+                    key={agent.id}
+                    type="button"
+                    className={conversation.memberFace}
+                    aria-pressed={active}
+                    aria-label={label}
+                    title={label}
+                    onClick={() =>
+                      onPerspective(
+                        active
+                          ? { kind: "god" }
+                          : { kind: "member", memberId: agent.id },
+                      )
+                    }
+                  >
+                    <span className={conversation.memberPortrait}>
+                      <Avatar
+                        name={agent.display_name}
+                        avatar={agent.avatar}
+                        showBadge={false}
+                        size={24}
+                      />
+                    </span>
+                  </button>
+                );
+              })}
+              {participants.length > 3 && (
+                <button
+                  type="button"
+                  className={conversation.memberCount}
+                  onClick={onEditThread}
+                  title={t("查看会话成员", "View conversation members")}
+                >
+                  {t(
+                    participants.length + " 位成员",
+                    participants.length + " members",
+                  )}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      <div className={cx("top-actions")}>
         {threadID && (
           <button
             type="button"
@@ -175,31 +226,31 @@ export function ConversationHeader({
             <Icon name="settings" size={18} />
           </button>
         )}
-        <button
-          type="button"
-          className={cx("ghost desktop-only members-trigger")}
-          onClick={onOpenAgents}
-          disabled={!workspace}
-          aria-label={t(`成员 ${agents.length}`, `Members ${agents.length}`)}
-        >
-          <span className={cx("avatar-stack")}>
-            {agents.slice(0, 4).map((agent) => (
-              <Avatar
-                key={agent.id}
-                name={agent.display_name}
-                avatar={agent.avatar}
-                executor={agent.executor}
-                transparent
-                showBadge={false}
-                small
-              />
-            ))}
-          </span>
-          {t(
-            `${agents.length} 位成员`,
-            `${agents.length} member${agents.length === 1 ? "" : "s"}`,
-          )}
-        </button>
+        {view && linkedTaskID ? (
+          <LinkedTaskButton
+            key={linkedTaskID}
+            taskID={linkedTaskID}
+            threadID={threadID}
+            runs={view.runs}
+            pendingPermissionCount={pendingPermissionCount}
+            openQuestionCount={view.open_questions?.length ?? 0}
+            onRefreshThread={onRefreshThread}
+            onAdjustBudget={onAdjustBudget}
+            onOpen={onOpenTask}
+          />
+        ) : view && (view.messages.items.length > 0 || view.runs.length > 0) ? (
+          <button
+            type="button"
+            className={"cg-pill-btn " + layout.convertAction}
+            title={t("转为任务", "Convert to task")}
+            aria-label={t("转为任务", "Convert to task")}
+            disabled={!onConvertToTask}
+            onClick={onConvertToTask}
+          >
+            <Icon name="tasks" size={13} />
+            <span>{t("转为任务", "Convert to task")}</span>
+          </button>
+        ) : null}
         {activeCandidates.length > 0 && (
           <button
             type="button"
@@ -225,6 +276,7 @@ export function ConversationHeader({
           type="button"
           className={cx("ghost panel-toggle")}
           id="context-toggle"
+          title={t("资料", "Materials")}
           aria-label={
             panelOpen
               ? t("收起协作面板", "Close collaboration panel")
@@ -235,7 +287,7 @@ export function ConversationHeader({
           onClick={onTogglePanel}
         >
           <Icon name="panel" size={16} />
-          <span>{t("协作", "Deliverables")}</span>
+          <span>{t("资料", "Materials")}</span>
         </button>
       </div>
     </header>

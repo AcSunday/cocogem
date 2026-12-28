@@ -1,3 +1,4 @@
+import { waitForEntry } from "./helpers";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import type { Agent } from "../src/api/client";
@@ -92,9 +93,11 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   const home = page.locator("main[data-view=home]");
   await expect(home.locator('img[src*="portrait-"]')).toHaveCount(5);
   await expect(home.locator("[data-cli]")).toHaveCount(0);
+  await waitForEntry(home.locator("[data-composer]"));
   const composerBox = await home.locator("[data-composer]").boundingBox();
   expect(composerBox).not.toBeNull();
-  expect(composerBox!.width).toBeLessThanOrEqual(701);
+  expect(composerBox!.width).toBeCloseTo(740, 0);
+  expect(composerBox!.height).toBeCloseTo(112.7, 0);
   await shot(page, "web-home");
 
   const goal = "权限审批浏览器验收：读取项目外文件并交付审批结果。";
@@ -119,6 +122,7 @@ test("Prism desktop and phone layouts", async ({ page }) => {
     .getByRole("button", { name: "仅本次允许" })
     .first()
     .waitFor({ timeout: 30000 });
+  await shot(page, "web-thread");
   const panelToggle = page.getByRole("button", {
     name: /打开协作面板|收起协作面板/,
   });
@@ -146,11 +150,11 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   await expect(page.getByRole("button", { name: "仅本次允许" })).toHaveCount(0);
 
   await page.goto(`${baseURL}/w/${ws.id}?view=tasks`);
-  await page.getByRole("heading", { name: "任务清单" }).first().waitFor();
+  await page.getByRole("heading", { name: "持久任务" }).first().waitFor();
   await expect(
     page
       .getByTestId("conversation-timeline")
-      .getByText("整理资料与需求", { exact: true }),
+      .getByRole("button", { name: "整理资料与需求", exact: true }),
   ).toBeVisible();
   await shot(page, "web-tasks");
 
@@ -162,7 +166,13 @@ test("Prism desktop and phone layouts", async ({ page }) => {
     .getByRole("button", { name: "去验收", exact: true })
     .first()
     .waitFor({ timeout: 30000 });
-  for (const name of ["关联会话", "预算"]) {
+  const properties = page.getByText("任务属性", { exact: true });
+  await waitForEntry(properties);
+  await properties.click();
+  await expect(
+    page.getByRole("region", { name: "协作预算" }).getByRole("slider"),
+  ).toHaveCount(7);
+  for (const name of ["关联会话", "验收"]) {
     const fact = page
       .locator("dl > div")
       .filter({ has: page.getByText(name, { exact: true }) });
@@ -173,12 +183,17 @@ test("Prism desktop and phone layouts", async ({ page }) => {
     });
     expect(Math.min(...insets)).toBeGreaterThanOrEqual(8);
   }
+  await properties.click();
+  await page
+    .getByTestId("conversation-timeline")
+    .evaluate((node) => (node.scrollTop = 0));
   await shot(page, "web-task-detail");
 
   await page.goto(`${baseURL}/w/${ws.id}?view=usage`);
   await expect(
     page.getByRole("heading", { name: "最近执行明细" }),
   ).toBeVisible();
+  await page.getByRole("tab", { name: "按成员", exact: true }).click();
   const portrait = page
     .getByRole("region", { name: "Tokens 用量统计" })
     .locator("img")
@@ -210,7 +225,7 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   await expect(
     page
       .getByTestId("conversation-timeline")
-      .getByText("整理资料与需求", { exact: true }),
+      .getByRole("button", { name: "整理资料与需求", exact: true }),
   ).toBeVisible();
   await shot(page, "app-tasks");
   const toSelect = page.locator("[data-task-title]").first();
@@ -263,13 +278,18 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   await page.setViewportSize(desktop);
   await page.goto(`${baseURL}/w/${ws.id}`);
   await expect(page.getByRole("region", { name: "项目摘要" })).toBeVisible();
-  const crewBadges = home.locator("[data-cli]");
-  await expect(crewBadges).toHaveCount(5);
-  expect(
-    await crewBadges.evaluateAll((nodes) =>
-      nodes.map((node) => node.getAttribute("data-cli")),
-    ),
-  ).toEqual(examples.map(({ badge }) => badge));
+  await expect(home.locator("[data-cli]")).toHaveCount(0);
+  for (const label of [
+    "Claude Code",
+    "Codex",
+    "Antigravity",
+    "OpenCode",
+    "Pi",
+  ]) {
+    await expect(
+      home.getByTestId("home-cat-stage").getByText(label, { exact: true }),
+    ).toBeVisible();
+  }
   await shot(page, "web-home-mixed");
 
   for (const [index, { title }] of examples.entries()) {

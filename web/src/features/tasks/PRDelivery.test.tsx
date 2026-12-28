@@ -68,7 +68,7 @@ it("patches pr_delivery_policy via field-merge in Settings -> Collaboration", as
   );
   const user = userEvent.setup();
   const autoPushSwitch = screen.getByRole("switch", {
-    name: "QA 通过后自动推送并创建 PR",
+    name: "测试通过后自动推送并创建 PR",
   });
   expect(autoPushSwitch).not.toBeChecked();
   await user.click(autoPushSwitch);

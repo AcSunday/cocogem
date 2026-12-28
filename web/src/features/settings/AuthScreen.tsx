@@ -1,23 +1,12 @@
 import { useEffect, useState } from "react";
-import {
-  APIError,
-  authenticateSession,
-  getAuthStatus,
-} from "../../api/client";
+import { APIError, authenticateSession, getAuthStatus } from "../../api/client";
 import { type Language, t, useLanguage } from "../../lib/i18n";
 import { errorText } from "../../lib/presentation";
-import { scoped } from "../../styles/classes";
-import base from "../../styles/base.module.css";
-import controls from "../../styles/controls.module.css";
-import layout from "../../styles/layout.module.css";
-import conversation from "../../styles/conversation.module.css";
-import panels from "../../styles/panels.module.css";
-import shell from "../../styles/prism-shell.module.css";
+import ui from "../../styles/auth.module.css";
+import { AuthLandscape } from "./AuthLandscape";
 import { BrandLogo } from "../../components/ui/BrandLogo";
-import { Icon } from "../../components/ui/Icon";
+import { Icon, RunSpinner } from "../../components/ui/Icon";
 import { Select } from "../../components/ui/Select";
-
-const cx = scoped(base, controls, layout, conversation, panels);
 
 export function AuthScreen({
   required,
@@ -50,186 +39,218 @@ export function AuthScreen({
     };
   }, [required]);
   const setup = initialized === false;
+  const issue = message || error;
+  const pending = initialized === undefined;
+
   return (
-    <main className={cx("bootstrap")} style={{ position: "relative", background: "transparent" }}>
-      <div className={shell.backdrop} aria-hidden="true">
-        <div className={`${shell.orb} ${shell.orbA}`} />
-        <div className={`${shell.orb} ${shell.orbB}`} />
-        <div className={`${shell.orb} ${shell.orbC}`} />
-        <div className={shell.grid} />
-      </div>
-      <section
-        className={cx("auth-card")}
-        aria-labelledby="auth-title"
-        style={{
-          position: "relative",
-          zIndex: 10,
-          background: "var(--bg-elevated)",
-          borderColor: "var(--hairline-strong)",
-          backdropFilter: "blur(28px) saturate(175%)",
-          WebkitBackdropFilter: "blur(28px) saturate(175%)",
-          boxShadow: "var(--prism-shadow-lg)",
-        }}
-      >
-        <div className={cx("auth-head")}>
-          <span className={cx("brand-mark")}>
-            <BrandLogo size={28} />
-          </span>
-          <p className={cx("auth-brand")}>Cocogem</p>
+    <main className={ui.screen}>
+      <section className={ui.card} aria-labelledby="auth-title">
+        <div className={ui.banner}>
+          <AuthLandscape />
+          <div className={ui.brand}>
+            <BrandLogo size={24} />
+            Cocogem
+          </div>
         </div>
-        <div className={cx("auth-intro")}>
-          <h1 id="auth-title">
-            {setup
-              ? t("设置你的工作空间密码", "Set Your Workspace Password")
-              : required
-                ? t("欢迎回来", "Welcome Back")
-                : t("正在连接工作空间", "Connecting to workspace")}
-          </h1>
-          <p className={cx("muted")}>
-            {setup
-              ? t(
-                  "首次使用，请选择界面语言并设置密码来保护本机工作空间。",
-                  "First time here — choose your language and set a password to protect your local workspace.",
-                )
-              : required
-                ? t("输入密码，继续你的协作。", "Enter your password to continue.")
-                : t("正在连接本地服务…", "Connecting to local service…")}
-          </p>
-          {initialized === undefined && !(message || error) && (
+        <div className={ui.content}>
+          <header className={ui.intro}>
+            <h1 id="auth-title">
+              {pending
+                ? issue
+                  ? t("连接失败", "Connection failed")
+                  : t("正在连接工作空间", "Connecting to workspace")
+                : setup
+                  ? t("设置访问密码", "Set a password")
+                  : t("欢迎回来", "Welcome Back")}
+            </h1>
+            {!pending && (
+              <p>
+                {setup
+                  ? t(
+                      "用于保护这台设备上的工作空间。",
+                      "Protect the workspace on this device.",
+                    )
+                  : t(
+                      "输入密码，继续你的协作。",
+                      "Enter your password to continue.",
+                    )}
+              </p>
+            )}
+          </header>
+          {pending && !issue && (
             <span
-              className={cx("auth-spinner")}
               role="status"
               aria-label={t("正在连接工作空间", "Connecting to workspace")}
-            />
+            >
+              <RunSpinner size={24} />
+            </span>
           )}
-        </div>
-        {initialized !== undefined && (
-          <form
-            onSubmit={async (event) => {
-              event.preventDefault();
-              if (busy) return;
-              if (setup && password !== confirmation) {
-                setMessage(
-                  t("两次输入的密码不一致", "Passwords do not match"),
-                );
-                return;
-              }
-              if (setup) {
-                setLanguage(language);
-              }
-              setBusy(true);
-              setMessage("");
-              try {
-                await authenticateSession(setup, password);
-                setPassword("");
-                setConfirmation("");
-                await connect();
-              } catch (error) {
-                if (error instanceof APIError && error.status === 409) {
-                  const status = await getAuthStatus().catch(() => null);
-                  if (status) setInitialized(status.initialized);
+          {!pending && (
+            <form
+              aria-busy={busy}
+              onSubmit={async (event) => {
+                event.preventDefault();
+                if (busy) return;
+                if (setup && password !== confirmation) {
+                  setMessage(
+                    t("两次输入的密码不一致", "Passwords do not match"),
+                  );
+                  return;
                 }
-                setMessage(errorText(error));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {setup && (
-              <label>
-                {t("界面语言", "Language")}
-                <Select
-                  aria-label={t("界面语言", "Language")}
-                  value={language}
-                  onChange={(selected) => setLanguage(selected as Language)}
-                  disabled={busy}
-                >
-                  <option value="zh-CN">简体中文</option>
-                  <option value="en">English</option>
-                </Select>
-              </label>
-            )}
-            <label>
-              {setup ? t("设置密码", "Set password") : t("密码", "Password")}
-              <span className={cx("password-field")}>
-                <input
-                  type={visible ? "text" : "password"}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  autoComplete={setup ? "new-password" : "current-password"}
-                  minLength={12}
-                  maxLength={128}
-                  required
-                  autoFocus
-                  aria-describedby={setup ? "password-hint" : undefined}
-                  disabled={busy}
-                />
-                <button
-                  type="button"
-                  className={cx("password-toggle")}
-                  aria-label={
-                    visible
-                      ? t("隐藏密码", "Hide password")
-                      : t("显示密码", "Show password")
+                if (setup) {
+                  setLanguage(language);
+                }
+                setBusy(true);
+                setMessage("");
+                try {
+                  await authenticateSession(setup, password);
+                  setPassword("");
+                  setConfirmation("");
+                  setVisible(false);
+                  await connect();
+                } catch (error) {
+                  if (error instanceof APIError && error.status === 409) {
+                    const status = await getAuthStatus().catch(() => null);
+                    if (status) setInitialized(status.initialized);
                   }
-                  aria-pressed={visible}
-                  onClick={() => setVisible((shown) => !shown)}
-                >
-                  <Icon name={visible ? "eyeOff" : "eye"} size={16} />
-                </button>
-              </span>
-            </label>
-            {setup && (
-              <>
-                <p id="password-hint" className={cx("muted")}>
-                  {t(
-                    "12–128 个字符，可以使用好记的短语。",
-                    "12–128 characters. A memorable passphrase works well.",
-                  )}
-                </p>
-                <label>
-                  {t("确认密码", "Confirm password")}
+                  setMessage(errorText(error));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {setup && (
+                <div className={ui.field}>
+                  <label htmlFor="auth-language">
+                    {t("界面语言", "Language")}
+                  </label>
+                  <Select
+                    id="auth-language"
+                    className={ui.language}
+                    value={language}
+                    onChange={(selected) => setLanguage(selected as Language)}
+                    disabled={busy}
+                  >
+                    <option value="zh-CN">简体中文</option>
+                    <option value="en">English</option>
+                  </Select>
+                </div>
+              )}
+              <div className={ui.field}>
+                <label htmlFor="auth-password">
+                  {setup
+                    ? t("设置密码", "Set password")
+                    : t("密码", "Password")}
+                </label>
+                <div className={ui.password}>
+                  <Icon name="lock" size={17} />
                   <input
-                    type="password"
-                    value={confirmation}
-                    onChange={(event) => setConfirmation(event.target.value)}
-                    autoComplete="new-password"
+                    id="auth-password"
+                    type={visible ? "text" : "password"}
+                    value={password}
+                    onChange={(event) => {
+                      setPassword(event.target.value);
+                      setMessage("");
+                    }}
+                    autoComplete={setup ? "new-password" : "current-password"}
                     minLength={12}
                     maxLength={128}
                     required
+                    autoFocus
+                    aria-invalid={(!setup && !!message) || undefined}
+                    aria-describedby={
+                      setup ? "password-hint" : issue ? "auth-error" : undefined
+                    }
                     disabled={busy}
                   />
-                </label>
-              </>
-            )}
-            {(message || error) && (
-              <p role="alert" className={cx("error")}>
-                {message || error}
+                  <button
+                    type="button"
+                    className={ui.visibility}
+                    aria-label={
+                      visible
+                        ? t("隐藏密码", "Hide password")
+                        : t("显示密码", "Show password")
+                    }
+                    aria-pressed={visible}
+                    disabled={busy}
+                    onClick={() => setVisible((shown) => !shown)}
+                  >
+                    <Icon name={visible ? "eyeOff" : "eye"} size={18} />
+                  </button>
+                </div>
+                {setup && (
+                  <p id="password-hint" className={ui.hint}>
+                    {t(
+                      "12–128 个字符，可以使用好记的短语。",
+                      "Use 12–128 characters, such as a memorable phrase.",
+                    )}
+                  </p>
+                )}
+              </div>
+              {setup && (
+                <div className={ui.field}>
+                  <label htmlFor="auth-confirm">
+                    {t("确认密码", "Confirm password")}
+                  </label>
+                  <div className={ui.password}>
+                    <Icon name="lock" size={17} />
+                    <input
+                      id="auth-confirm"
+                      type="password"
+                      value={confirmation}
+                      onChange={(event) => {
+                        setConfirmation(event.target.value);
+                        setMessage("");
+                      }}
+                      autoComplete="new-password"
+                      minLength={12}
+                      maxLength={128}
+                      required
+                      aria-invalid={
+                        (!!message && password !== confirmation) || undefined
+                      }
+                      aria-describedby={issue ? "auth-error" : undefined}
+                      disabled={busy}
+                    />
+                  </div>
+                </div>
+              )}
+              {issue && (
+                <p id="auth-error" role="alert" className={ui.error}>
+                  {issue}
+                </p>
+              )}
+              <button
+                type="submit"
+                className={"cg-pill-btn primary " + ui.submit}
+                disabled={busy}
+              >
+                {busy
+                  ? setup
+                    ? t("正在设置…", "Saving…")
+                    : t("正在解锁…", "Unlocking…")
+                  : setup
+                    ? t("设置密码并进入", "Set Password & Enter")
+                    : t("解锁工作空间", "Unlock Workspace")}
+                {!busy && <Icon name="arrowRight" size={17} />}
+              </button>
+            </form>
+          )}
+          {pending && issue && (
+            <>
+              <p role="alert" className={ui.error}>
+                {issue}
               </p>
-            )}
-            <button type="submit" className="cg-pill-btn primary" disabled={busy}>
-              {busy
-                ? t("正在解锁…", "Unlocking…")
-                : setup
-                  ? t("设置密码并进入", "Set Password & Enter")
-                  : t("解锁工作空间", "Unlock Workspace")}
-            </button>
-          </form>
-        )}
-        {initialized === undefined && (message || error) && (
-          <>
-            <p role="alert" className={cx("error")}>
-              {message || error}
-            </p>
-            <button
-              type="button"
-              className="cg-pill-btn"
-              onClick={() => location.reload()}
-            >
-              {t("重新连接", "Reconnect")}
-            </button>
-          </>
-        )}
+              <button
+                type="button"
+                className="cg-pill-btn"
+                onClick={() => location.reload()}
+              >
+                {t("重新连接", "Reconnect")}
+              </button>
+            </>
+          )}
+        </div>
       </section>
     </main>
   );

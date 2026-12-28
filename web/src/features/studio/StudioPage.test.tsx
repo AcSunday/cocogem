@@ -1,4 +1,11 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CAT_PRESETS } from "../../lib/cats";
@@ -276,15 +283,18 @@ describe("StudioPage", () => {
 
     const user = userEvent.setup();
     const scene = screen.getByRole("region", { name: "研发室场景" });
-    const ragdoll = await within(scene).findByRole("button", { name: "布偶猫" });
+    const ragdoll = await within(scene).findByRole("button", {
+      name: "布偶猫",
+    });
     expect(ragdoll).toHaveAttribute("data-seat", "deskRight");
     expect(ragdoll).toHaveAttribute("data-pose", "work");
 
     const deskProp = scene.querySelector('[data-prop="podULBench"]');
     expect(deskProp).toHaveAttribute("data-monitor", "active");
-    expect(
-      deskProp?.querySelector('[data-seat="deskRight"]'),
-    ).toHaveAttribute("data-monitor", "active");
+    expect(deskProp?.querySelector('[data-seat="deskRight"]')).toHaveAttribute(
+      "data-monitor",
+      "active",
+    );
     expect(deskProp?.querySelector('[data-seat="desk"]')).toBeNull();
 
     await user.click(ragdoll);
@@ -292,6 +302,8 @@ describe("StudioPage", () => {
     expect(ragdoll).toHaveAttribute("data-seat", "deskRight");
     expect(screen.getByTestId("pet-hearts-ag-1").children).toHaveLength(3);
 
+    expect(screen.queryByTestId("studio-status")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "展开研发室浮窗" }));
     await user.click(screen.getByRole("button", { name: "摸一摸" }));
     await user.click(screen.getByRole("button", { name: "摸一摸" }));
     expect(screen.getByTestId("pet-hearts-ag-1").children).toHaveLength(5);
@@ -299,6 +311,7 @@ describe("StudioPage", () => {
 
     const orange = within(scene).getByRole("button", { name: "橘猫" });
     await user.click(orange);
+    await user.click(screen.getByRole("button", { name: "展开研发室浮窗" }));
     await user.click(screen.getByRole("button", { name: "玩毛线" }));
     await waitFor(() => expect(orange).toHaveAttribute("data-pose", "play"));
 

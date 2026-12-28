@@ -15,7 +15,6 @@ import {
   eventMessage,
   getRun,
   getSystem,
-  mergeEvents,
   mergeMessage,
   terminal,
   type Artifact,
@@ -39,7 +38,7 @@ import {
   withRunWarnings,
   type BlindBatchUnsealedEvent,
 } from "../../app/merge";
-import { collectRunWindow } from "../../app/stream";
+import { appendActivity, collectRunWindow } from "../../app/stream";
 import { t } from "../../lib/i18n";
 import {
   errorText,
@@ -456,7 +455,7 @@ export function useRunStream({
         return;
       const contiguous = event.seq === (confirmedSeq.current[id] ?? 0) + 1;
       confirmedSeq.current[id] = event.seq;
-      setEvents((current) => mergeEvents(current, event, EVENT_WINDOW * 5));
+      setEvents((current) => appendActivity(current, event, EVENT_WINDOW * 5));
       setLivenessByRun((current) => {
         const previous = current[event.run_id] ?? [];
         const next = nextLiveness(previous, event);
@@ -466,7 +465,8 @@ export function useRunStream({
             Date.now(),
           );
           const map = (livenessClearedAt.current[event.run_id] ??= new Map());
-          const key = event.type === "run_finished" ? "" : (event.step_id ?? "");
+          const key =
+            event.type === "run_finished" ? "" : (event.step_id ?? "");
           map.set(key, Math.max(map.get(key) ?? 0, clearedMs));
         }
         return withRunWarnings(current, event.run_id, next);

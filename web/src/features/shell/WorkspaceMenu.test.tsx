@@ -30,7 +30,8 @@ const workspaces: Workspace[] = [
 it("renders workspace popover in document.body portal and selects or creates workspaces", async () => {
   const user = userEvent.setup();
   const onSelect = vi.fn();
-  const onCreate = vi.fn();
+  const onCreate = vi.fn(),
+    quick = vi.fn();
   render(
     <div style={{ overflow: "hidden", transform: "translateZ(0)" }}>
       <WorkspaceMenu
@@ -38,6 +39,8 @@ it("renders workspace popover in document.body portal and selects or creates wor
         activeWorkspace={workspaces[0]}
         onSelect={onSelect}
         onCreate={onCreate}
+        onQuickCreate={quick}
+        onEdit={vi.fn()}
       />
     </div>,
   );
@@ -52,5 +55,13 @@ it("renders workspace popover in document.body portal and selects or creates wor
 
   await user.click(screen.getByRole("button", { name: "选择工作空间" }));
   await user.click(screen.getByTestId("home-new-workspace-btn"));
+  await user.type(screen.getByLabelText("工作空间名称"), " App ");
+  await user.type(screen.getByLabelText("仓库或目录标签"), "docs");
+  await user.click(screen.getByRole("button", { name: "创建" }));
+  expect(quick).toHaveBeenCalledWith("App", "docs");
+  expect(onCreate).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "选择工作空间" }));
+  await user.click(screen.getByTestId("home-new-workspace-btn"));
+  await user.click(screen.getByRole("button", { name: "绑定目录" }));
   expect(onCreate).toHaveBeenCalledTimes(1);
 });

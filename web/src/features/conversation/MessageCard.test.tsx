@@ -83,9 +83,7 @@ it("shows the avatar supplied by the run snapshot or the name initial", () => {
 });
 
 it("colors default avatars by the displayed name rather than the member ID", () => {
-  const { container, rerender } = render(
-    <MessageCard message={message()} />,
-  );
+  const { container, rerender } = render(<MessageCard message={message()} />);
   const avatar = container.querySelector('[aria-hidden="true"]');
   const originalClass = avatar?.className;
   expect(originalClass).toContain("avatar-tone-");
@@ -94,9 +92,7 @@ it("colors default avatars by the displayed name rather than the member ID", () 
   expect(container.querySelector('[aria-hidden="true"]')?.className).toBe(
     originalClass,
   );
-  rerender(
-    <MessageCard message={message({ agent_name: "新的称呼" })} />,
-  );
+  rerender(<MessageCard message={message({ agent_name: "新的称呼" })} />);
   expect(container.querySelector('[aria-hidden="true"]')?.className).not.toBe(
     originalClass,
   );
@@ -185,9 +181,7 @@ it("replaces the current page while walking the full text, then keeps its state 
   expect(screen.getByRole("button", { name: "查看下一页全文" })).toBeDisabled();
   expect(fetcher.mock.calls[1][0]).toContain("cursor=cursor-2");
 
-  rerender(
-    <MessageCard message={message({ content: "更新后的预览" })} />,
-  );
+  rerender(<MessageCard message={message({ content: "更新后的预览" })} />);
   expect(screen.getByText("第二页正文")).toBeVisible();
   expect(fetcher).toHaveBeenCalledTimes(2);
 
@@ -254,9 +248,7 @@ it("ignores a page that resolves after the card switched to another message", as
   vi.stubGlobal("fetch", fetcher);
   const user = userEvent.setup();
   const { rerender } = render(
-    <MessageCard
-      message={message({ id: "old-message", content: "旧消息" })}
-    />,
+    <MessageCard message={message({ id: "old-message", content: "旧消息" })} />,
   );
   await user.click(screen.getByRole("button", { name: "展开全文" }));
   rerender(
@@ -352,9 +344,7 @@ it("bounds the retained cursor window while keeping absolute pages", () => {
 it("separates an empty reply still generating from one that ended empty", () => {
   const empty = { content: "", content_truncated: false, content_bytes: 0 };
   const { rerender } = render(
-    <MessageCard
-      message={message({ ...empty, status: "processing" })}
-    />,
+    <MessageCard message={message({ ...empty, status: "processing" })} />,
   );
   expect(screen.getByText("正在准备回复…")).toBeVisible();
   for (const status of ["interrupted", "canceled", "failed", "completed"]) {
@@ -611,7 +601,8 @@ it("shows only unmentioned images in strip when body mentions some without dupli
   const { container } = render(
     <MessageCard
       message={message({
-        content: "见 ![A图](captures/a.png)，再次提及 captures/a.png；B图未提及。",
+        content:
+          "见 ![A图](captures/a.png)，再次提及 captures/a.png；B图未提及。",
         content_truncated: false,
         content_bytes: 40,
       })}
@@ -860,4 +851,75 @@ it("renders unmentioned video sources as playable video cards in the visual evid
     }),
   );
   pauseSpy.mockRestore();
+});
+
+it("reads the full paged user prompt for copy and edit, preserving privacy and plan mode", async () => {
+  const user = userEvent.setup();
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const original = message({
+    role: "user",
+    audience: "private",
+    visible_to: ["a"],
+  });
+  const edit = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      Response.json(
+        url.includes("cursor-2")
+          ? page({ content: "第二页", has_more: false })
+          : page(),
+      ),
+    ),
+  );
+  render(<MessageCard message={original} readOnly onEditMessage={edit} />);
+  await user.click(screen.getByRole("button", { name: "复制消息" }));
+  await waitFor(() => expect(copy).toHaveBeenCalledWith("第一页正文第二页"));
+  await user.click(screen.getByRole("button", { name: "重新编辑" }));
+  await waitFor(() =>
+    expect(edit).toHaveBeenCalledWith(original, "第一页正文第二页", true),
+  );
+});
+
+it("renders the final long response immediately even when a streaming preview is pending", () => {
+  const text = "旧".repeat(4200);
+  const view = (content: string, status: string) => (
+    <MessageCard
+      message={message({ content, content_truncated: false, status })}
+    />
+  );
+  const { rerender } = render(view(text, "processing"));
+  rerender(view(text + "刷新", "processing"));
+  expect(screen.queryByText(/刷新$/)).toBeNull();
+  rerender(view(text + "刷新完成", "completed"));
+  expect(screen.getByText(/刷新完成$/)).toBeVisible();
+});
+
+it("keeps publishing a long preview across uninterrupted bursts", () => {
+  vi.useFakeTimers();
+  try {
+    const text = "草".repeat(4300);
+    const view = (i: number) => (
+      <MessageCard
+        message={message({
+          content: text + i,
+          content_truncated: false,
+          status: "processing",
+        })}
+      />
+    );
+    const { rerender } = render(view(0));
+    for (let i = 1; i <= 32; i++) {
+      rerender(view(i));
+      act(() => {
+        vi.advanceTimersByTime(16);
+      });
+    }
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(screen.getByText(/草32$/)).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });

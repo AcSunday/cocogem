@@ -1,3 +1,4 @@
+import { waitForEntry } from "./helpers";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import setup from "./setup";
 
@@ -139,6 +140,7 @@ test("composer hint button renders 24×24 with a transparent background", async 
       };
     });
 
+  await waitForEntry(hint);
   const normal = await measure();
   expect(normal.width).toBe(24);
   expect(normal.height).toBe(24);
@@ -218,11 +220,24 @@ test("long composer text never runs under the hint button", async ({
   // The long draft still expands the textarea instead of being clipped.
   expect(desktop.height).toBeGreaterThan(60);
 
-  // The reserved inset survives the compact layout too.
+  // Reflow an existing draft when the host column narrows or widens.
+  await input.fill("测试输入框回流".repeat(7));
+  const wideHeight = await input.evaluate((el) => el.clientHeight);
   await page.setViewportSize({ width: 360, height: 780 });
+  await expect
+    .poll(() => input.evaluate((el) => el.clientHeight))
+    .toBeGreaterThan(wideHeight);
+  await expect
+    .poll(() => input.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBe(0);
+  // The reserved inset survives the compact layout too.
   const mobile = await measure();
   expect(mobile.paddingRight).toBeGreaterThanOrEqual(28);
   expect(mobile.contentRight).toBeLessThanOrEqual(mobile.hintLeft - 4);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect
+    .poll(() => input.evaluate((el) => el.clientHeight))
+    .toBe(wideHeight);
 });
 
 test("the permission queue notice is exactly as wide as the composer notice", async ({
@@ -281,9 +296,14 @@ test("the permission queue notice is exactly as wide as the composer notice", as
   await page.setViewportSize({ width: 390, height: 844 });
   const bar = page.getByRole("region", { name: "需要你授权" });
   await expect(bar).toBeVisible();
+  await Promise.all([waitForEntry(composer), waitForEntry(bar)]);
   const measured = await composer.boundingBox();
-  expect(measured!.width).toBeCloseTo(390 - 24, 1);
-  expect((await bar.boundingBox())!.width).toBeCloseTo(measured!.width, 1);
+  // The reference keeps a 24px gutter on each side of the conversation.
+  expect(measured!.x).toBeCloseTo(24, 1);
+  expect(measured!.width).toBeCloseTo(390 - 2 * 24, 1);
+  const barBox = await bar.boundingBox();
+  expect(barBox!.x).toBeCloseTo(measured!.x, 1);
+  expect(barBox!.width).toBeCloseTo(measured!.width, 1);
   await bar.getByRole("button", { name: "处理", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "待处理授权" });
   await expect(sheet).toBeVisible();
@@ -322,13 +342,14 @@ test("board controls stay inside a 360px viewport", async ({ page }) => {
   const workspace = await seedTasks(page, headers);
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto(`${baseURL}/w/${workspace.id}?view=tasks`);
-  await page.getByRole("button", { name: "看板", exact: true }).click();
+  await page.getByRole("tab", { name: "轨道", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "清单", exact: true }),
+    page.getByRole("tab", { name: "列表", exact: true }),
   ).toBeVisible();
 
-  const switchGroup = page.getByRole("group", { name: "任务视图" });
+  const switchGroup = page.getByRole("tablist", { name: "任务视图切换" });
   const topbar = switchGroup.locator("xpath=ancestor::header");
+  await waitForEntry(switchGroup);
   const switchBox = await switchGroup.boundingBox();
   const topbarBox = await topbar.boundingBox();
   expect(switchBox).not.toBeNull();
@@ -344,14 +365,17 @@ test("board controls stay inside a 360px viewport", async ({ page }) => {
     topbarBox!.y + topbarBox!.height + 1,
   );
 
-  for (const name of ["清单", "看板", "新建任务"]) {
-    const control = page.getByRole("button", { name, exact: true });
+  for (const name of ["列表", "轨道", "新建任务"]) {
+    const control = page.getByRole(name === "新建任务" ? "button" : "tab", {
+      name,
+      exact: true,
+    });
     const rect = await control.boundingBox();
     expect(rect).not.toBeNull();
     expect(rect!.x).toBeGreaterThanOrEqual(-0.5);
     expect(rect!.x + rect!.width).toBeLessThanOrEqual(360 + 0.5);
     expect(Math.round(rect!.height)).toBeGreaterThanOrEqual(
-      name === "新建任务" ? 40 : 26,
+      name === "新建任务" ? 35 : 26,
     );
   }
 
@@ -422,8 +446,8 @@ test.describe("phone touch controls", () => {
     await release();
     await expect(selection).not.toBeAttached();
 
-    for (const view of ["清单", "看板"]) {
-      await page.getByRole("button", { name: view, exact: true }).tap();
+    for (const view of ["列表", "轨道"]) {
+      await page.getByRole("tab", { name: view, exact: true }).tap();
       const title = await first.innerText();
       await down();
       await expect(selection).toHaveText(/已选 1 项/);
@@ -437,15 +461,15 @@ test.describe("phone touch controls", () => {
       await page.getByRole("button", { name: "退出选择" }).tap();
       await expect(page.getByRole("checkbox")).toHaveCount(0);
       await expect(
-        page.getByRole("button", { name: view, exact: true }),
-      ).toHaveAttribute("aria-pressed", "true");
+        page.getByRole("tab", { name: view, exact: true }),
+      ).toHaveAttribute("aria-selected", "true");
     }
     await first.press("Shift+Space");
     await expect(selection).toHaveText(/已选 1 项/);
     await page.getByRole("button", { name: "退出选择" }).tap();
     await first.tap();
     await expect(
-      page.getByRole("button", { name: /返回任务清单/ }),
+      page.getByRole("button", { name: /返回任务列表/ }),
     ).toBeVisible();
   });
 });
@@ -458,8 +482,9 @@ test("the switch stays at the top right and the board is compact on wide screens
   await page.setViewportSize({ width: 1920, height: 1200 });
   await page.goto(`${baseURL}/w/${workspace.id}?view=tasks`);
 
-  const switchGroup = page.getByRole("group", { name: "任务视图" });
+  const switchGroup = page.getByRole("tablist", { name: "任务视图切换" });
   const topbar = switchGroup.locator("xpath=ancestor::header");
+  await waitForEntry(switchGroup);
   const switchBox = await switchGroup.boundingBox();
   const topbarBox = await topbar.boundingBox();
   expect(switchBox).not.toBeNull();
@@ -473,7 +498,7 @@ test("the switch stays at the top right and the board is compact on wide screens
     topbarBox!.y + topbarBox!.height + 1,
   );
 
-  await page.getByRole("button", { name: "看板", exact: true }).click();
+  await page.getByRole("tab", { name: "轨道", exact: true }).click();
   const columns = page
     .getByRole("region", { name: "待办任务" })
     .locator("xpath=..");
@@ -491,8 +516,8 @@ test("the switch stays at the top right and the board is compact on wide screens
 
   await page.reload();
   await expect(
-    page.getByRole("button", { name: "看板", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+    page.getByRole("tab", { name: "轨道", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
   await page.setViewportSize({ width: 1247, height: 1219 });
   const fit = await columns.evaluate((node) => ({
     clientWidth: node.clientWidth,
@@ -503,7 +528,7 @@ test("the switch stays at the top right and the board is compact on wide screens
     page.getByRole("region", { name: "已验收任务" }),
   ).toBeInViewport();
 
-  await page.getByRole("button", { name: "清单", exact: true }).click();
+  await page.getByRole("tab", { name: "列表", exact: true }).click();
   const listSwitchBox = await switchGroup.boundingBox();
   const listTopbarBox = await topbar.boundingBox();
   expect(listSwitchBox!.y).toBeCloseTo(switchBox!.y, 0);
@@ -523,7 +548,7 @@ test("a long board column scrolls internally and keeps card height", async ({
   // Short viewport: 12 cards cannot fit in the lane.
   await page.setViewportSize({ width: 1440, height: 620 });
   await page.goto(`${baseURL}/w/${workspace.id}?view=tasks`);
-  await page.getByRole("button", { name: "看板", exact: true }).click();
+  await page.getByRole("tab", { name: "轨道", exact: true }).click();
 
   // CSS modules hash class names, so select the lane structurally: the column's
   // card area is its only scrollable child div.
@@ -638,11 +663,17 @@ test("task detail header action buttons match in size and alignment", async ({
       };
     });
 
+  await waitForEntry(primary);
   const primaryBox = await measureButton(primary);
   const secondaryBox = await measureButton(secondary);
 
-  expect(primaryBox.height).toBe(40);
-  expect(secondaryBox.height).toBe(40);
+  // Prism pill: 12.5px text at 1.55 line height, 7px padding and 1px border.
+  const pillHeight = 12.5 * 1.55 + 2 * (7 + 1);
+  expect(primaryBox.height).toBeCloseTo(pillHeight, 1);
+  expect(secondaryBox.height).toBeCloseTo(pillHeight, 1);
+  expect(primaryBox.fontSize).toBe("12.5px");
+  expect(primaryBox.paddingLeft).toBe("14px");
+  expect(primaryBox.paddingRight).toBe("14px");
   expect(Math.abs(secondaryBox.top - primaryBox.top)).toBeLessThanOrEqual(0.5);
   expect(Math.abs(secondaryBox.bottom - primaryBox.bottom)).toBeLessThanOrEqual(
     0.5,
@@ -654,6 +685,7 @@ test("task detail header action buttons match in size and alignment", async ({
   expect(secondaryBox.whiteSpace).toBe("nowrap");
   expect(primaryBox.whiteSpace).toBe("nowrap");
 
+  await page.getByText("任务属性", { exact: true }).click();
   const sidebarOpen = page
     .getByRole("complementary", { name: "任务属性" })
     .getByRole("button", { name: "打开会话", exact: true });
@@ -673,8 +705,8 @@ test("task detail header action buttons match in size and alignment", async ({
   await expect(secondary).toBeVisible();
   const mobilePrimary = await measureButton(primary);
   const mobileSecondary = await measureButton(secondary);
-  expect(mobilePrimary.height).toBeGreaterThanOrEqual(50);
-  expect(mobileSecondary.height).toBeGreaterThanOrEqual(50);
+  expect(mobilePrimary.height).toBeCloseTo(pillHeight, 1);
+  expect(mobileSecondary.height).toBeCloseTo(pillHeight, 1);
   expect(
     Math.abs(mobileSecondary.height - mobilePrimary.height),
   ).toBeLessThanOrEqual(0.5);
@@ -684,6 +716,9 @@ test("task detail header action buttons match in size and alignment", async ({
   expect(
     Math.abs(mobileSecondary.bottom - mobilePrimary.bottom),
   ).toBeLessThanOrEqual(0.5);
-  expect(mobilePrimary.bottom).toBeGreaterThan(900);
-  expect(mobileSecondary.bottom).toBeGreaterThan(900);
+  const header = await primary.locator("xpath=ancestor::header").boundingBox();
+  expect(mobilePrimary.bottom).toBeLessThanOrEqual(header!.y + header!.height);
+  expect(mobileSecondary.bottom).toBeLessThanOrEqual(
+    header!.y + header!.height,
+  );
 });

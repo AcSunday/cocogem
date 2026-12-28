@@ -136,12 +136,13 @@ export function mergeThreadView(
     }
     return src;
   });
+  const previousRuns = new Map(current.runs.map((run) => [run.id, run]));
   return {
     ...loaded,
     messages: { ...loaded.messages, items },
     sources,
     runs: loaded.runs.map((run) => {
-      const previous = current.runs.find((item) => item.id === run.id);
+      const previous = previousRuns.get(run.id);
       return previous ? mergeRun(previous, run) : run;
     }),
   };
@@ -182,7 +183,9 @@ export function eventBlindBatchUnsealed(
     typeof data.unsealed_at === "string" ? data.unsealed_at : "";
   if (!blindBatchID || !unsealedAt) return undefined;
   const messageIDs = Array.isArray(data.message_ids)
-    ? data.message_ids.filter((item): item is string => typeof item === "string")
+    ? data.message_ids.filter(
+        (item): item is string => typeof item === "string",
+      )
     : [];
   return { blindBatchID, unsealedAt, messageIDs };
 }

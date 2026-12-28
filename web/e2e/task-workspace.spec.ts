@@ -1,3 +1,4 @@
+import { waitForEntry } from "./helpers";
 import { expect, test } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import setup from "./setup";
@@ -53,47 +54,58 @@ test("tasks create conversations, chat promotes in place and navigation stays co
   });
   await page.goto(`${baseURL}/w/${workspace.id}?view=tasks`);
   await expect(
-    page.getByRole("heading", { name: "任务清单", exact: true }),
+    page.getByRole("heading", { name: "持久任务", exact: true }),
   ).toBeVisible();
   const nav = page.getByRole("navigation", { name: "主视图导航" });
-  await expect(nav.getByRole("tab", { name: "任务", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  await expect(
+    nav.getByRole("tab", { name: "任务", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: /新建任务/ }).click();
   await page.getByLabel("任务标题", { exact: true }).fill("改造任务工作区");
   await page
     .getByLabel("目标与交付要求")
     .fill("整理任务驱动会话的交互方案，交付可以核对的设计记录。");
-  await page.getByRole("button", { name: "保存任务", exact: true }).click();
+  await page.getByRole("button", { name: "创建并打开", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "改造任务工作区", exact: true }),
   ).toBeVisible();
+  await page.getByText("任务属性", { exact: true }).click();
   await expect(page.getByText("开始执行时创建")).toBeVisible();
   await page.getByRole("button", { name: "开始执行", exact: true }).click();
   await expect(page).toHaveURL(/\/t\//);
   const threadURL = page.url();
-  await expect(nav.getByRole("tab", { name: "会话", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  await expect(
+    nav.getByRole("tab", { name: "会话", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("run-status")).toHaveText("已完成", {
     timeout: 30000,
   });
-  await page.getByRole("button", { name: /查看任务 →/ }).click();
+  const linkedTask = page.getByRole("button", {
+    name: "查看关联任务",
+    exact: true,
+  });
+  await expect(linkedTask).toHaveCount(1);
+  const summary = page.getByRole("button", { name: "展开关联任务摘要" });
+  await summary.click();
+  const details = page.getByRole("dialog", { name: "关联任务摘要" });
+  await expect(details).toContainText("改造任务工作区");
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
+  await linkedTask.click();
   await expect(
     page.getByRole("heading", { name: "改造任务工作区", exact: true }),
   ).toBeVisible();
   await expect(page.getByLabel("任务属性")).toContainText("待验收");
-  await page.getByRole("button", { name: /返回任务清单/ }).click();
+  await page.getByRole("button", { name: /返回任务列表/ }).click();
+  await page.getByRole("button", { name: "搜索任务" }).click();
   await page.getByRole("combobox", { name: "筛选项目" }).click();
   await page.getByRole("option", { name: workspace.name }).click();
-  await expect(page.getByRole("region", { name: "待验收任务" })).toContainText(
-    "改造任务工作区",
-  );
-  await page.getByRole("button", { name: "看板", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "清单", exact: true }),
+    page.getByRole("article").filter({ hasText: "改造任务工作区" }),
+  ).toContainText("改造任务工作区");
+  await page.getByRole("tab", { name: "轨道", exact: true }).click();
+  await expect(
+    page.getByRole("tab", { name: "列表", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("region", { name: "待验收任务" })).toContainText(
     "改造任务工作区",
@@ -102,7 +114,7 @@ test("tasks create conversations, chat promotes in place and navigation stays co
     path: "/tmp/cocogem-task-redesign/task-board-view.png",
     fullPage: true,
   });
-  await page.getByRole("button", { name: "清单", exact: true }).click();
+  await page.getByRole("tab", { name: "列表", exact: true }).click();
   await mkdir("/tmp/cocogem-task-redesign", { recursive: true });
   await page.screenshot({
     path: "/tmp/cocogem-task-redesign/task-board.png",
@@ -130,9 +142,32 @@ test("tasks create conversations, chat promotes in place and navigation stays co
   await expect(
     page.getByRole("button", { name: "打开会话", exact: true }).first(),
   ).toBeVisible();
+  await waitForEntry(review);
   const reviewBox = await review.boundingBox();
-  expect(reviewBox!.height).toBeGreaterThanOrEqual(50);
-  expect(reviewBox!.y + reviewBox!.height).toBeGreaterThan(900);
+  const heading = page.getByRole("heading", {
+    name: "改造任务工作区",
+    exact: true,
+  });
+  const hero = await heading.locator("xpath=ancestor::header").boundingBox();
+  const owner = await heading
+    .locator("xpath=following-sibling::div[1]")
+    .boundingBox();
+  expect(reviewBox!.height).toBeCloseTo(35.375, 1);
+  const hitArea = await review.evaluate((button) => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return [-20, 20].every(
+      (offset) =>
+        document
+          .elementFromPoint(x + width / 2, y + height / 2 + offset)
+          ?.closest("button") === button,
+    );
+  });
+  expect(hitArea).toBe(true);
+  expect(reviewBox!.y).toBeGreaterThanOrEqual(owner!.y + owner!.height);
+  expect(reviewBox!.y + reviewBox!.height).toBeLessThanOrEqual(
+    hero!.y + hero!.height,
+  );
+  await expect(review).toBeInViewport();
   await review.click();
   const acceptance = page.getByRole("dialog", { name: "人工验收" });
   await expect(acceptance).toBeVisible();
@@ -154,11 +189,16 @@ test("tasks create conversations, chat promotes in place and navigation stays co
   await expect(page.getByLabel("任务属性")).toContainText("已验收");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goBack();
+  await page.getByRole("button", { name: "搜索任务" }).click();
   await expect(page.getByRole("combobox", { name: "筛选项目" })).toContainText(
     workspace.name,
   );
   await page.getByRole("button", { name: "选择", exact: true }).click();
   await page.getByRole("button", { name: "全选当前", exact: true }).click();
+  await expect(page.getByText("已选 3 项")).toBeVisible();
+  await page
+    .getByRole("checkbox", { name: "选择任务：改造任务工作区" })
+    .uncheck();
   await expect(page.getByText("已选 2 项")).toBeVisible();
   await page.screenshot({
     path: "/tmp/cocogem-task-redesign/task-selection.png",
@@ -183,48 +223,21 @@ test("tasks create conversations, chat promotes in place and navigation stays co
   await expect(page.getByRole("button", { name: /验证原生执行/ })).toHaveCount(
     0,
   );
-  // Only the accepted task is left. With the project filter cleared, the list
-  // must describe the archive instead of claiming the board is new or pointing
-  // at an action the header hides.
-  await page.getByRole("combobox", { name: "筛选项目" }).click();
-  await page.getByRole("option", { name: "全部项目" }).click();
-  await expect(
-    page.getByText("当前没有待推进的任务，已归档的任务可在下方查看。"),
-  ).toBeVisible();
   await expect(page.getByText(/创建第一个任务/)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /已归档 1 项/ })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "选择", exact: true }),
-  ).toHaveCount(0);
-  await mkdir("/tmp/cocogem-task-redesign", { recursive: true });
-  await page.screenshot({
-    path: "/tmp/cocogem-task-redesign/task-archived-only.png",
-    fullPage: true,
-  });
-  await page.getByRole("button", { name: /已归档 1 项/ }).click();
-  await expect(
-    page
-      .getByTestId("conversation-timeline")
-      .getByRole("button", { name: "改造任务工作区", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "选择", exact: true }),
+    page.getByRole("button", { name: "改造任务工作区" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "选择", exact: true }).click();
   await page
     .getByRole("checkbox", { name: "选择任务：改造任务工作区" })
     .check();
   await expect(page.getByText("已选 1 项")).toBeVisible();
-  await page.getByRole("button", { name: /已归档 1 项/ }).click();
+  await page.getByRole("button", { name: "退出选择" }).click();
   await expect(page.getByText("已选 1 项")).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "选择", exact: true }),
-  ).toHaveCount(0);
   await page.goto(threadURL);
-  await expect(nav.getByRole("tab", { name: "会话", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  await expect(
+    nav.getByRole("tab", { name: "会话", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
   const members = await (
     await page.request.get(
       `${baseURL}/api/v1/workspaces/${workspace.id}/agents`,
@@ -254,11 +267,22 @@ test("tasks create conversations, chat promotes in place and navigation stays co
     await page.request.get(`${baseURL}/api/v1/threads/${chat.id}`)
   ).json();
   expect(current.thread.task_id).toBeFalsy();
+  const convert = page.getByRole("button", { name: "转为任务", exact: true });
+  await expect(convert).toHaveCount(1);
+  await expect(convert).toBeEnabled();
+  await convert.click();
+  const conversion = page.getByRole("dialog", {
+    name: "转为任务",
+    exact: true,
+  });
+  await expect(conversion).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(conversion).toBeHidden();
   await page
     .getByLabel("输入问题")
     .fill("任务触发浏览器验收：按照讨论结果交付一份方案报告。");
   await page.getByRole("button", { name: "发送", exact: true }).click();
-  await expect(page.getByRole("button", { name: /查看任务 →/ })).toBeVisible({
+  await expect(linkedTask).toBeVisible({
     timeout: 30000,
   });
   expect(page.url()).toContain(`/t/${chat.id}`);
@@ -266,13 +290,16 @@ test("tasks create conversations, chat promotes in place and navigation stays co
     await page.request.get(`${baseURL}/api/v1/threads/${chat.id}`)
   ).json();
   expect(current.thread.task_id).toBeTruthy();
+  await expect(convert).toHaveCount(0);
   expect(current.runs[0].task_id).toBeFalsy();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("tab", { name: "任务", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "任务清单", exact: true }),
+    page.getByRole("heading", { name: "持久任务", exact: true }),
   ).toBeVisible();
   const mobileSearch = page.getByRole("searchbox", { name: "搜索任务" });
+  if (!(await mobileSearch.isVisible()))
+    await page.getByRole("button", { name: "搜索任务" }).click();
   await expect(mobileSearch).toBeVisible();
   await mobileSearch.fill("无匹配的手机测试任务");
   await expect(page.getByText("没有匹配的任务。")).toBeVisible();

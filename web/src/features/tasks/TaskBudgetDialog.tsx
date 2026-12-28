@@ -4,9 +4,10 @@ import {
   updateTaskBudget,
   type BudgetAccount,
 } from "../../api/client";
-import { budgetSliderDefaultMax } from "../permissions/PermissionSettings";
+
 import {
   BUDGET_POLICY_VERSION,
+  budgetSliderDefaultMax,
   budgetFieldConfigs,
   budgetFields,
   defaultBudgetPolicy,
@@ -22,6 +23,7 @@ import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import panels from "../../styles/panels.module.css";
 import settingsStyles from "../../styles/settings.module.css";
+import { usedBudget } from "../settings/BudgetSliders";
 import { Modal } from "../../components/ui/Modal";
 import { ToggleSwitch } from "../../components/ui/ToggleSwitch";
 import { AnimatedNumber } from "../shell/MotionPrimitives";
@@ -114,29 +116,8 @@ export function TaskBudgetDialog({
     });
   };
 
-  const maxIssueFixRounds = Object.values(
-    account?.fix_rounds_by_issue ?? {},
-  ).reduce((acc, n) => Math.max(acc, n), 0);
-  const maxBranchNoProgress = Object.values(
-    account?.no_progress_by_branch ?? {},
-  ).reduce((acc, n) => Math.max(acc, n), 0);
-
-  const usedFor = (key: BudgetFieldKey): number => {
-    switch (key) {
-      case "auto_continuations":
-        return account?.used_continuations ?? 0;
-      case "parallel_branches":
-        return account?.active_branches ?? 0;
-      case "writer_branches":
-        return account?.active_writers ?? 0;
-      case "fix_rounds":
-        return maxIssueFixRounds;
-      case "no_progress_failures":
-        return maxBranchNoProgress;
-      default:
-        return 0;
-    }
-  };
+  const usedFor = (key: BudgetFieldKey) =>
+    account ? (usedBudget(account, key) ?? 0) : 0;
 
   const singleRunFields = budgetFields.filter(
     ([key]) => budgetFieldConfigs[key].group === "single_run",
@@ -175,8 +156,7 @@ export function TaskBudgetDialog({
             ),
           );
     const used = usedFor(key);
-    const warn =
-      !unlimited && value[key] > 0 && used / value[key] >= 0.8;
+    const warn = !unlimited && value[key] > 0 && used / value[key] >= 0.8;
     const inputID = `task-budget-${key}`;
 
     return (
@@ -315,19 +295,19 @@ export function TaskBudgetDialog({
                   `Active branches ${account.active_branches}/${account.policy.parallel_branches} (writers ${account.active_writers}/${account.policy.writer_branches})`,
                 )}
               </span>
-              {maxIssueFixRounds > 0 && (
+              {usedFor("fix_rounds") > 0 && (
                 <span className={cx("budget-usage-chip")}>
                   {t(
-                    `单问题已修复 ${maxIssueFixRounds}/${formatCap(account.policy.fix_rounds)} 轮`,
-                    `Max fix rounds ${maxIssueFixRounds}/${formatCap(account.policy.fix_rounds)}`,
+                    `单问题已修复 ${usedFor("fix_rounds")}/${formatCap(account.policy.fix_rounds)} 轮`,
+                    `Max fix rounds ${usedFor("fix_rounds")}/${formatCap(account.policy.fix_rounds)}`,
                   )}
                 </span>
               )}
-              {maxBranchNoProgress > 0 && (
+              {usedFor("no_progress_failures") > 0 && (
                 <span className={cx("budget-usage-chip")}>
                   {t(
-                    `连续无进展 ${maxBranchNoProgress}/${formatCap(account.policy.no_progress_failures)} 次`,
-                    `No-progress streak ${maxBranchNoProgress}/${formatCap(account.policy.no_progress_failures)}`,
+                    `连续无进展 ${usedFor("no_progress_failures")}/${formatCap(account.policy.no_progress_failures)} 次`,
+                    `No-progress streak ${usedFor("no_progress_failures")}/${formatCap(account.policy.no_progress_failures)}`,
                   )}
                 </span>
               )}
@@ -361,21 +341,22 @@ export function TaskBudgetDialog({
             >
               {t("+20 交接", "+20 handoffs")}
             </button>
-            {highlightKey && budgetFieldConfigs[highlightKey].allowUnlimited && (
-              <button
-                type="button"
-                className={`${cx("budget-quick-btn")} cg-pill-btn amber`}
-                onClick={() =>
-                  setValue((prev) => ({
-                    ...prev,
-                    policy_version: BUDGET_POLICY_VERSION,
-                    [highlightKey]: 0,
-                  }))
-                }
-              >
-                {t("当前阻塞项设为不限制", "Set blocking limit to unlimited")}
-              </button>
-            )}
+            {highlightKey &&
+              budgetFieldConfigs[highlightKey].allowUnlimited && (
+                <button
+                  type="button"
+                  className={`${cx("budget-quick-btn")} cg-pill-btn amber`}
+                  onClick={() =>
+                    setValue((prev) => ({
+                      ...prev,
+                      policy_version: BUDGET_POLICY_VERSION,
+                      [highlightKey]: 0,
+                    }))
+                  }
+                >
+                  {t("当前阻塞项设为不限制", "Set blocking limit to unlimited")}
+                </button>
+              )}
           </div>
           <div className={cx("budget-modal-scroll")}>
             <div className={cx("budget-groups")}>

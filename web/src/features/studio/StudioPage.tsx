@@ -60,7 +60,34 @@ export function StudioPage({
   const [approval, setApproval] = useState<Permission>();
   const [commandError, setCommandError] = useState("");
   const [sending, setSending] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const panelRef = useRef<HTMLElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const closePanel = useCallback(() => {
+    setPanelOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (!panelOpen || approval) return;
+    panelRef.current?.focus({ preventScroll: true });
+    const dismiss = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !panelRef.current?.contains(event.target) &&
+        !triggerRef.current?.contains(event.target)
+      )
+        setPanelOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) closePanel();
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [panelOpen, approval, closePanel]);
   const [reducedMotion, setReducedMotion] = useState(
     () =>
       window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false,
@@ -111,6 +138,7 @@ export function StudioPage({
 
   useEffect(() => {
     setFocusedThreadID("");
+    setPanelOpen(false);
     setSelectedAgentID("");
     setSelectedArtifact(null);
     setApproval(undefined);
@@ -154,7 +182,8 @@ export function StudioPage({
   const visiblePermissions = useMemo(
     () =>
       (snapshot?.pending_permissions ?? []).filter(
-        (item) => !focusedThreadID || item.request.thread_id === focusedThreadID,
+        (item) =>
+          !focusedThreadID || item.request.thread_id === focusedThreadID,
       ),
     [snapshot, focusedThreadID],
   );
@@ -178,7 +207,6 @@ export function StudioPage({
   const pick = (agentID: string) => {
     setSelectedArtifact(null);
     setSelectedAgentID(agentID);
-    setPanelOpen(true);
     petAgent(agentID);
     const agent = visibleAgents.find((item) => item.agent_id === agentID);
     if (agent) onPetCat?.(agent);
@@ -327,10 +355,13 @@ export function StudioPage({
                 ? t("收起研发室浮窗", "Hide studio overlay")
                 : t("展开研发室浮窗", "Show studio overlay")
             }
+            ref={triggerRef}
+            title={t("成员状态", "Team status")}
+            aria-controls={panelOpen ? "studio-status" : undefined}
             aria-expanded={panelOpen}
             onClick={() => setPanelOpen((open) => !open)}
           >
-            <Icon name="panel" size={14} />
+            <Icon name="users" size={16} />
           </button>
         </div>
       </header>
@@ -341,11 +372,7 @@ export function StudioPage({
         </p>
       )}
 
-      <div
-        className={cx("studio-viewport")}
-        data-testid="studio-viewport"
-        data-panel-open={panelOpen}
-      >
+      <div className={cx("studio-viewport")} data-testid="studio-viewport">
         <div
           className={cx("studio-scene-scroll")}
           data-testid="studio-scene-scroll"
@@ -379,69 +406,88 @@ export function StudioPage({
 
         {panelOpen && (
           <aside
-            className={cx("studio-overlay-rail")}
-            data-testid="studio-overlay-rail"
+            id="studio-status"
+            tabIndex={-1}
+            ref={panelRef}
+            className={cx("studio-status")}
+            aria-label={t("成员状态", "Team status")}
+            data-testid="studio-status"
           >
             <section className={cx("studio-card")}>
               <div className={cx("studio-card-head")}>
+                {(selectedAgent || selectedArtifact) && (
+                  <button
+                    type="button"
+                    aria-label={t("返回成员列表", "Back to crew")}
+                    className={cx("studio-top-icon")}
+                    onClick={() => {
+                      setSelectedArtifact(null);
+                      setSelectedAgentID("");
+                    }}
+                  >
+                    <Icon name="chevronLeft" size={15} />
+                  </button>
+                )}
                 <h3>{t("研发室成员", "Crew")}</h3>
                 <span className={cx("studio-card-sub")}>
                   {visibleAgents.length}
                 </span>
+                <button
+                  type="button"
+                  className={cx("studio-top-icon")}
+                  aria-label={t("关闭状态卡片", "Close status card")}
+                  onClick={closePanel}
+                >
+                  <Icon name="close" size={14} />
+                </button>
               </div>
-              <div className={cx("studio-crew-list")}>
-                {visibleAgents.map((agent) => (
-                  <button
-                    key={agent.agent_id}
-                    type="button"
-                    className={cx("studio-crew-row")}
-                    aria-pressed={selectedAgent?.agent_id === agent.agent_id}
-                    onClick={() => pick(agent.agent_id)}
-                  >
-                    <Avatar
-                      name={agent.display_name}
-                      avatar={
-                        agent.avatar ||
-                        resolveStudioCat(
-                          agent.avatar,
-                          agent.handle || agent.display_name,
-                        ).value
-                      }
-                      executor={agent.executor}
-                    />
-                    <span className={cx("studio-crew-info")}>
-                      <span className={cx("studio-crew-name")}>
-                        {agent.display_name}
+              {!selectedAgent && !selectedArtifact && (
+                <div className={cx("studio-crew-list")}>
+                  {visibleAgents.map((agent) => (
+                    <button
+                      key={agent.agent_id}
+                      type="button"
+                      className={cx("studio-crew-row")}
+                      onClick={() => setSelectedAgentID(agent.agent_id)}
+                    >
+                      <Avatar
+                        name={agent.display_name}
+                        avatar={
+                          agent.avatar ||
+                          resolveStudioCat(
+                            agent.avatar,
+                            agent.handle || agent.display_name,
+                          ).value
+                        }
+                        executor={agent.executor}
+                      />
+                      <span className={cx("studio-crew-info")}>
+                        <span className={cx("studio-crew-name")}>
+                          {agent.display_name}
+                        </span>
+                        <span
+                          className={cx(
+                            `studio-state-tag ${stateKind(agent.state)}`,
+                          )}
+                        >
+                          {stateLabel(agent.state)}
+                        </span>
                       </span>
-                      <span
-                        className={cx(
-                          `studio-state-tag ${stateKind(agent.state)}`,
-                        )}
-                      >
-                        {stateLabel(agent.state)}
-                      </span>
-                    </span>
-                  </button>
-                ))}
-              </div>
+                    </button>
+                  ))}
+                </div>
+              )}
             </section>
             {selectedArtifact ? (
               <section className={cx("studio-card")}>
                 <div className={cx("studio-card-head")}>
                   <h3>{t("宝石交付物", "Deliverable Gem")}</h3>
-                  <button
-                    type="button"
-                    className={cx("studio-top-icon")}
-                    aria-label={t("关闭宝石详情", "Close deliverable")}
-                    onClick={() => setSelectedArtifact(null)}
-                  >
-                    <Icon name="close" size={13} />
-                  </button>
                 </div>
                 <div className={cx("studio-inspector-meta")}>
                   <strong>{selectedArtifact.title}</strong>
                   <span className={cx("studio-card-sub")}>
-                    v{selectedArtifact.version} · {selectedArtifact.thread_title}
+                    v{selectedArtifact.version} ·{" "}
+                    {selectedArtifact.thread_title}
                   </span>
                   <button
                     type="button"

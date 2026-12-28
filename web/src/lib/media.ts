@@ -23,3 +23,6 @@ export function useMedia(query: string): boolean {
 }
 
 export const PHONE_QUERY = "(max-width: 700px)";
+
+/** Matches the off-canvas layout in sidebar.module.css. */
+export const SIDEBAR_DRAWER_QUERY = "(max-width: 859px)";

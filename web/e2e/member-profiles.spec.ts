@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { closeSettings, openSettings } from "./helpers";
+import { closeSettings, openSettings, openWorkspaceMembers } from "./helpers";
 import setup from "./setup";
 
 const PASSWORD = "member-profiles-password";
@@ -54,15 +54,18 @@ function pngFixture(width: number, height: number) {
 }
 
 async function authenticate(page: Page) {
-  const status = await (await page.request.get(`${baseURL}/auth/status`)).json();
+  const status = await (
+    await page.request.get(`${baseURL}/auth/status`)
+  ).json();
   const path = status.initialized ? "/auth/login" : "/auth/setup";
   const response = await page.request.post(`${baseURL}${path}`, {
     data: { password: PASSWORD },
   });
   if (!response.ok())
     throw new Error(`authentication failed: ${response.status()}`);
-  const system = await (await page.request.get(`${baseURL}/api/v1/system`)).json();
-  await page.goto(baseURL);
+  const system = await (
+    await page.request.get(`${baseURL}/api/v1/system`)
+  ).json();
   return system as { csrf_token: string; models: string[] };
 }
 
@@ -126,14 +129,27 @@ test("member profiles: name-colored initials, image avatars and stable identity"
     page.getByRole("heading", { name: "成员档案验收会话", exact: true }),
   ).toBeVisible();
 
-  const headerAvatar = page.locator('[class*="avatar-stack"] > span').first();
-  const defaultColor = await headerAvatar.evaluate(
+  await expect(page.getByRole("button", { name: /^成员 \d+$/ })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "会话成员" })).toBeVisible();
+  await openWorkspaceMembers(page, workspace.id);
+  const grants = page.getByRole("dialog", { name: "工作空间成员" });
+  const memberAvatar = grants
+    .getByRole("button", { name: /@ragdoll/ })
+    .locator("span")
+    .first();
+  await expect(memberAvatar).toBeVisible();
+  await expect(memberAvatar).toHaveClass(/avatar-cat/);
+  const defaultColor = await memberAvatar.evaluate(
     (element) => getComputedStyle(element).backgroundColor,
   );
-  await expect(headerAvatar).toHaveClass(/avatar-cat/);
+  await grants.getByRole("button", { name: "关闭窗口" }).click();
+
   await page.getByLabel("输入问题").fill("@ragdoll");
   await expect(
-    page.getByRole("option", { name: /@ragdoll/ }).locator("span").first(),
+    page
+      .getByRole("option", { name: /@ragdoll/ })
+      .locator("span")
+      .first(),
   ).toHaveCSS("background-color", defaultColor);
   await page.getByLabel("输入问题").fill("");
   await page.getByLabel("输入问题").fill("请 @ragdoll 介绍一下自己。");
@@ -150,27 +166,22 @@ test("member profiles: name-colored initials, image avatars and stable identity"
     defaultColor,
   );
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "成员 5", exact: true }).click();
-  const grants = page.getByRole("dialog", { name: "工作空间成员" });
-  await expect(
-    grants.getByRole("button", { name: /@ragdoll/ }).locator("span").first(),
-  ).toHaveCSS("background-color", defaultColor);
-  await grants.getByRole("button", { name: "关闭窗口" }).click();
 
   const openMembers = async () => {
     const dialog = await openSettings(page);
-    await dialog.getByRole("tab", { name: "成员", exact: true }).click();
     const list = dialog.getByLabel("成员列表");
     await expect(list).toBeVisible();
     return { dialog, list };
   };
-  const cards = (list: Locator) =>
-    list.getByRole("button").filter({ hasText: "@" });
+  const cards = (list: Locator) => list.getByRole("button", { name: /@/ });
 
   const { dialog, list } = await openMembers();
   await expect(cards(list)).toHaveCount(5);
   await expect(
-    list.getByRole("button", { name: /@ragdoll/ }).locator("span").first(),
+    list
+      .getByRole("button", { name: /@ragdoll/ })
+      .locator("span")
+      .first(),
   ).toHaveCSS("background-color", defaultColor);
   await list.getByRole("button", { name: /@ragdoll/ }).click();
   await expect(
@@ -259,15 +270,21 @@ test("member profiles: name-colored initials, image avatars and stable identity"
   await expect(preview).toHaveAttribute("src", /^data:image\/png;base64,/);
   await expect(preview.locator("..")).not.toHaveClass(/avatar-tone-/);
   await expect
-    .poll(() => preview.evaluate((image) => (image as HTMLImageElement).naturalWidth))
+    .poll(() =>
+      preview.evaluate((image) => (image as HTMLImageElement).naturalWidth),
+    )
     .toBe(PNG_WIDTH);
   await expect
-    .poll(() => preview.evaluate((image) => (image as HTMLImageElement).naturalHeight))
+    .poll(() =>
+      preview.evaluate((image) => (image as HTMLImageElement).naturalHeight),
+    )
     .toBe(PNG_HEIGHT);
   await expect(preview.locator("..")).toHaveText("");
 
   await dialog.getByLabel("显示名").fill("布偶猫验收");
-  await dialog.getByLabel("职责").fill("研究资料，整理证据与不确定性。验收归档。");
+  await dialog
+    .getByLabel("职责")
+    .fill("研究资料，整理证据与不确定性。验收归档。");
   await dialog.getByLabel("能力标签（用逗号分隔）").fill("avatar-verify");
   await expect(dialog.getByLabel("专属颜色")).toHaveCount(0);
   await expect(dialog.locator('input[type="color"]')).toHaveCount(0);
@@ -296,14 +313,12 @@ test("member profiles: name-colored initials, image avatars and stable identity"
     thinking_level: "high",
     avatar: expect.stringMatching(/^data:image\/png;base64,/),
   });
-  await expect(
-    dialog.getByText("已保存，可以继续编辑此成员。"),
-  ).toBeVisible();
+  await expect(dialog.getByText("已保存，可以继续编辑此成员。")).toBeVisible();
   await expect(dialog.getByLabel("上传头像")).toBeAttached();
   await page.screenshot({ path: `${SHOTS}/member-editor-desktop.png` });
 
   // Member cards render in the narrow viewport with the saved identity.
-  await dialog.getByRole("button", { name: "← 返回列表" }).click();
+  await dialog.getByRole("button", { name: "返回设置" }).click();
   await expect(list).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(250);
@@ -327,9 +342,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
   await expect(dialog.getByLabel("模型（留空使用 CLI 默认）")).toHaveValue(
     "public-model",
   );
-  await expect(
-    dialog.getByLabel("上下文预算（tokens）"),
-  ).toHaveValue("90000");
+  await expect(dialog.getByLabel("上下文预算（tokens）")).toHaveValue("90000");
   await expect(
     thinkingGroup.getByRole("button", { name: "high", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -337,18 +350,22 @@ test("member profiles: name-colored initials, image avatars and stable identity"
   await expect(reopenedAvatar).toBeVisible();
   await expect
     .poll(() =>
-      reopenedAvatar.evaluate((image) => (image as HTMLImageElement).naturalWidth),
+      reopenedAvatar.evaluate(
+        (image) => (image as HTMLImageElement).naturalWidth,
+      ),
     )
     .toBe(PNG_WIDTH);
   await expect
     .poll(() =>
-      reopenedAvatar.evaluate((image) => (image as HTMLImageElement).naturalHeight),
+      reopenedAvatar.evaluate(
+        (image) => (image as HTMLImageElement).naturalHeight,
+      ),
     )
     .toBe(PNG_HEIGHT);
   await expect(reopenedAvatar.locator("..")).toHaveText("");
 
   // Closing and reloading keeps the avatar without restoring color data.
-  await dialog.getByRole("button", { name: "← 返回列表" }).click();
+  await dialog.getByRole("button", { name: "返回设置" }).click();
   await closeSettings(page, "会话");
   await page.reload();
   await expect(
@@ -360,9 +377,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
   {
     const reopened = await openMembers();
     await reopened.list.getByRole("button", { name: /@ragdoll/ }).click();
-    await expect(
-      reopened.dialog.getByLabel("专属颜色"),
-    ).toHaveCount(0);
+    await expect(reopened.dialog.getByLabel("专属颜色")).toHaveCount(0);
     const reloadedAvatar = reopened.dialog
       .locator('span[aria-hidden="true"] img')
       .first();
@@ -396,7 +411,10 @@ test("member profiles: name-colored initials, image avatars and stable identity"
   await expect(page.getByTestId("run-status").last()).toHaveText("已完成", {
     timeout: 60000,
   });
-  const reply = page.locator("article").filter({ hasText: "布偶猫验收" }).last();
+  const reply = page
+    .locator("article")
+    .filter({ hasText: "布偶猫验收" })
+    .last();
   await expect(reply).toBeVisible({ timeout: 30000 });
   const replyAvatar = reply.locator('span[aria-hidden="true"]').first();
   await expect(replyAvatar).toHaveCSS("box-shadow", "none");
@@ -431,7 +449,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
     await expect(
       reopened.dialog.getByText("已保存，可以继续编辑此成员。"),
     ).toBeVisible();
-    await reopened.dialog.getByRole("button", { name: "← 返回列表" }).click();
+    await reopened.dialog.getByRole("button", { name: "返回设置" }).click();
     await reopened.list.getByRole("button", { name: /@ragdoll/ }).click();
     const fallback = reopened.dialog
       .locator('span[aria-hidden="true"][class*="avatar"]')
@@ -444,9 +462,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
       profiles.items.find((agent: { id: string }) => agent.id === target.id)
         .avatar,
     ).toBeFalsy();
-    await reopened.dialog
-      .getByRole("button", { name: "← 返回列表" })
-      .click();
+    await reopened.dialog.getByRole("button", { name: "返回设置" }).click();
   }
 
   // Creating a profile and renaming it keeps one stable identity and does not
@@ -461,7 +477,9 @@ test("member profiles: name-colored initials, image avatars and stable identity"
   const createDialog = dialog;
   const createList = list;
   await expect(createList).toBeVisible();
-  await createList.getByRole("button", { name: /新成员/ }).click();
+  await createDialog
+    .getByRole("button", { name: "新成员", exact: true })
+    .click();
   await expect(
     createDialog.getByRole("heading", { name: "新建成员", exact: true }),
   ).toBeVisible();
@@ -519,13 +537,13 @@ test("member profiles: name-colored initials, image avatars and stable identity"
     createDialog.getByText("已保存，可以继续编辑此成员。"),
   ).toBeVisible();
 
-  await createDialog.getByRole("button", { name: "← 返回列表" }).click();
+  await createDialog.getByRole("button", { name: "返回设置" }).click();
   await expect(createList).toBeVisible();
   await expect(
     createList.getByRole("button", { name: /@acceptance-member/ }),
   ).toHaveCount(1);
   await expect(
-    createList.getByText("@acceptance-member", { exact: true }),
+    createList.getByText("验收新成员改名", { exact: true }),
   ).toHaveCount(1);
   const profilesAfter = await api(page, csrf, "GET", "/api/v1/agents");
   expect(profilesAfter.items).toHaveLength(profilesBefore.items.length + 1);
@@ -561,7 +579,7 @@ test("member profiles: name-colored initials, image avatars and stable identity"
   await expect(createDialog.getByLabel("职责")).toHaveValue(
     "负责成员档案验收。",
   );
-  await createDialog.getByRole("button", { name: "← 返回列表" }).click();
+  await createDialog.getByRole("button", { name: "返回设置" }).click();
   await expect(createList).toBeVisible();
 });
 
@@ -570,7 +588,14 @@ test("default avatar colors remain readable in every appearance without storage"
 }) => {
   const { csrf_token: csrf } = await authenticate(page);
   const names = [
-    "木槿", "缅因猫", "狸花", "云朵", "橘猫", "布偶猫", "月白", "三花",
+    "木槿",
+    "缅因猫",
+    "狸花",
+    "云朵",
+    "橘猫",
+    "布偶猫",
+    "月白",
+    "三花",
   ];
   for (const [index, name] of names.entries()) {
     await api(page, csrf, "POST", "/api/v1/agents", {
@@ -582,31 +607,34 @@ test("default avatar colors remain readable in every appearance without storage"
       model: "default",
     });
   }
+  // Load the roster only after the last test member has been created.
+  await page.goto(baseURL);
   const luminance = (rgb: string) =>
-    rgb.match(/\d+/g)!.slice(0, 3).reduce((sum, channel, index) => {
-      const value = Number(channel) / 255;
-      const linear = value <= 0.04045
-        ? value / 12.92
-        : ((value + 0.055) / 1.055) ** 2.4;
-      return sum + linear * [0.2126, 0.7152, 0.0722][index];
-    }, 0);
+    rgb
+      .match(/\d+/g)!
+      .slice(0, 3)
+      .reduce((sum, channel, index) => {
+        const value = Number(channel) / 255;
+        const linear =
+          value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        return sum + linear * [0.2126, 0.7152, 0.0722][index];
+      }, 0);
   const appearancePills = {
-    light: "清透石英",
-    dark: "深邃黑曜",
+    light: "浅色",
+    dark: "深色",
     system: "跟随系统",
   } as const;
   for (const appearance of ["light", "dark", "system"] as const) {
     const dialog = await openSettings(page);
-    await dialog.getByRole("tab", { name: "外观", exact: true }).click();
     await dialog
       .getByRole("button", { name: appearancePills[appearance], exact: true })
       .click();
-    await dialog.getByRole("tab", { name: "成员", exact: true }).click();
     const backgrounds = new Set<string>();
     for (const index of names.keys()) {
       const avatar = dialog
         .getByRole("button", { name: new RegExp(`@palette-${index}\\b`) })
-        .locator("span").first();
+        .locator("span")
+        .first();
       await expect(avatar).toHaveClass(/avatar-tone-/);
       const colors = await avatar.evaluate((element) => ({
         background: getComputedStyle(element).backgroundColor,
@@ -614,7 +642,8 @@ test("default avatar colors remain readable in every appearance without storage"
       }));
       backgrounds.add(colors.background);
       const [low, high] = [
-        luminance(colors.background), luminance(colors.foreground),
+        luminance(colors.background),
+        luminance(colors.foreground),
       ].sort((a, b) => a - b);
       expect((high + 0.05) / (low + 0.05)).toBeGreaterThanOrEqual(4.5);
       await expect(avatar).toHaveCSS("box-shadow", "none");
@@ -646,7 +675,7 @@ test("workspace member cards align in a grid and contain long names on mobile", 
     model: "default",
   });
   await page.goto(`${baseURL}/w/${workspace.id}?view=conversation`);
-  await page.getByRole("button", { name: /^成员 \d+$/ }).click();
+  await openWorkspaceMembers(page, workspace.id);
   const dialog = page.getByRole("dialog", { name: "工作空间成员" });
   const picker = dialog.locator('[class*="member-picker_"]');
   const cards = picker.getByRole("button");
@@ -661,21 +690,27 @@ test("workspace member cards align in a grid and contain long names on mobile", 
       expect(box.width).toBeCloseTo(boxes[0].width, 0);
       expect(box.height).toBeCloseTo(boxes[0].height, 0);
       expect(box.x).toBeCloseTo(boxes[index % columns].x, 0);
-      expect(box.y).toBeCloseTo(boxes[index - index % columns].y, 0);
-      expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+      expect(box.y).toBeCloseTo(boxes[index - (index % columns)].y, 0);
+      expect(box.x + box.width).toBeLessThanOrEqual(
+        bounds.x + bounds.width + 1,
+      );
     }
     if (columns === 2) expect(boxes[1].x).toBeGreaterThan(boxes[0].x);
     const name = picker.getByTitle(longName, { exact: true });
     await expect(name).toHaveCSS("text-overflow", "ellipsis");
     await expect(name).toHaveText(longName);
-    expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth))
-      .toBe(true);
+    expect(
+      await dialog.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth,
+      ),
+    ).toBe(true);
     await page.screenshot({ path: `${SHOTS}/workspace-members-${width}.png` });
   }
   const target = cards.filter({ hasText: longName });
   await target.focus();
   await target.press("Enter");
   await expect(target).toHaveAttribute("aria-pressed", "true");
-  await expect(dialog.getByRole("button", { name: "加入本工作空间" }))
-    .toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "加入本工作空间" }),
+  ).toBeVisible();
 });

@@ -298,9 +298,8 @@ button.info-tip-trigger:focus-visible {
   border-radius: var(--r-md);
   background: var(--bg-elevated);
   color: var(--ink-secondary);
-  box-shadow: var(--prism-shadow-lg), var(--prism-rim-lg);
+  box-shadow: var(--prism-shadow-lg);
   backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
   font-family: inherit;
   font-size: 12px;
   font-weight: 400;
@@ -579,9 +578,8 @@ small,
   border-radius: var(--r-sm);
   background: var(--bg-elevated);
   backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
   color: var(--ink-primary);
-  box-shadow: var(--prism-shadow-lg), var(--prism-rim-lg);
+  box-shadow: var(--prism-shadow-lg);
   font-size: 12px;
   font-weight: 400;
   line-height: 1.5;
@@ -649,7 +647,6 @@ small,
   border-radius: var(--r-sm);
   background: var(--bg-surface);
   backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   font-size: 13px;
   font-weight: 500;
   text-align: left;
@@ -691,13 +688,12 @@ small,
   border-radius: var(--r-md);
   background: var(--bg-elevated);
   color: var(--ink-primary);
-  box-shadow: var(--prism-shadow-lg), var(--prism-rim-lg);
+  box-shadow: var(--prism-shadow-lg);
   font-family: inherit;
   font-size: 13px;
   line-height: 1.5;
   z-index: 140;
   backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
 }
 .select-option {
   display: flex;

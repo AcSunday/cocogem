@@ -2,11 +2,11 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
 import {
   deleteTasks,
   getTaskBoard,
@@ -22,7 +22,6 @@ import { t, useLanguage } from "../../lib/i18n";
 import {
   taskColumns,
   taskFocusFilters,
-  taskFocusGroups,
   taskFocusMeta,
   taskTitle,
   type TaskFocus,
@@ -30,11 +29,11 @@ import {
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
+import taskBoard from "../../styles/task-board.module.css";
 import styles from "../../styles/project.module.css";
 import { Icon } from "../../components/ui/Icon";
-import { Modal } from "../../components/ui/Modal";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
-import { Collapse } from "../shell/MotionPrimitives";
+import { SlidingTabs } from "../shell/MotionPrimitives";
 import { TaskCreateForm } from "./TaskCreateForm";
 import { useTaskLongPress } from "./useTaskLongPress";
 import {
@@ -46,26 +45,32 @@ import {
   type TaskFilters,
 } from "./TaskBoardItems";
 
-const cx = scoped(base, controls, styles);
+const cx = scoped(base, controls, styles, taskBoard);
 
-/** Global task surface: a focus stream with an optional board lens. */
 export function TaskBoardPage({
   defaultWorkspaceID,
   onOpenTask,
   onOpenThread,
-  viewSwitchTarget,
 }: {
   defaultWorkspaceID?: string;
   onOpenTask: (workspaceID: string, taskID: string) => void;
   onOpenThread?: (workspaceID: string, threadID: string) => void;
-  viewSwitchTarget?: HTMLElement | null;
 }) {
   const [language] = useLanguage();
   const phone = useMedia(PHONE_QUERY);
   const [board, setBoard] = useState<TaskBoard>();
   const [error, setError] = useState("");
   const [filters, setFilters] = useState(savedTaskFilters);
-  const [searchOpen, setSearchOpen] = useState(() => !!filters.query);
+  const [limits, setLimits] = useState<Record<string, number>>({});
+  const [searchOpen, setSearchOpen] = useState(
+    () =>
+      !!(
+        filters.query ||
+        filters.owner ||
+        filters.status ||
+        (filters.workspace && filters.workspace !== defaultWorkspaceID)
+      ),
+  );
   const searchID = useId();
   const searchInput = useRef<HTMLInputElement>(null);
   const searchToggle = useRef<HTMLButtonElement>(null);
@@ -73,17 +78,12 @@ export function TaskBoardPage({
   const [busy, setBusy] = useState("");
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  // Archived work is collapsed by default; the footer drawer opens it in place.
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState("");
 
-  const toggleSearch = () => {
-    setSearchOpen(!searchOpen);
-    if (!searchOpen) {
-      requestAnimationFrame(() => searchInput.current?.focus());
-    }
-  };
+  useLayoutEffect(() => {
+    if (searchOpen) searchInput.current?.focus();
+  }, [searchOpen]);
 
   // Each refresh takes a ticket. Only the newest ticket may write, so a slow
   // poll that answers after a manual reload cannot roll the board back and drop
@@ -148,20 +148,11 @@ export function TaskBoardPage({
     });
   }, [board]);
 
-  const {
-    tasks,
-    boardRows,
-    visible,
-    archived,
-    visibleIDs,
-    summary,
-    childCounts,
-  } = useMemo(() => {
+  const { tasks, visible, childCounts } = useMemo(() => {
     const questions: Question[] = board?.needs_attention ?? [];
     const tasks = board?.tasks ?? [];
     const query = filters.query.trim().toLowerCase();
     const childCounts = new Map<string, { total: number; done: number }>();
-    const summary = { attention: 0, running: 0, review: 0 };
     const taskRows = tasks.map((item) => {
       const meta = taskFocusMeta(item, questions);
       const parent = item.task.parent_id;
@@ -171,52 +162,59 @@ export function TaskBoardPage({
         if (meta.phase === "completed") count.done += 1;
         childCounts.set(parent, count);
       }
-      const { focus } = meta;
-      if (
-        focus === "attention" ||
-        (!parent && (focus === "running" || focus === "review"))
-      ) {
-        summary[focus] += 1;
-      }
       return { item, meta };
     });
     const focused = taskRows.filter(({ item, meta }) => {
       if (item.task.parent_id && !query && meta.focus !== "attention") {
         return false;
       }
-      const search = `${taskTitle(item)} ${item.revision.goal}`.toLowerCase();
       return (
         (!filters.workspace || item.task.workspace_id === filters.workspace) &&
         (!filters.owner || item.task.owner_member_id === filters.owner) &&
-        search.includes(query)
+        (!query ||
+          taskTitle(item).toLowerCase().includes(query) ||
+          item.revision.goal.toLowerCase().includes(query))
       );
     });
-    const visible = focused.filter(({ meta }) =>
-      filters.status
-        ? meta.focus === filters.status
-        : !["completed", "canceled"].includes(meta.focus),
-    );
-    const archived = focused.filter(
-      ({ meta }) => meta.focus === "completed" || meta.focus === "canceled",
-    );
-    const shownArchived = !filters.status && drawerOpen ? archived : [];
-    const boardRows = focused.filter(
+    const visible = focused.filter(
       ({ meta }) => !filters.status || meta.focus === filters.status,
     );
-    const shownRows =
-      filters.view === "board" ? boardRows : [...visible, ...shownArchived];
-    const visibleIDs = shownRows.map(({ item }) => item.task.id);
     return {
       tasks,
-      boardRows,
       visible,
-      archived,
-      visibleIDs,
-      summary,
       childCounts,
     };
-  }, [board, filters, drawerOpen, language]);
+  }, [board, filters, language]);
 
+  const batch = filters.view === "list" ? 40 : 20;
+  // Search and counts cover all results. Selection can only include cards
+  // actually shown, even after a background refresh.
+  const { shown, visibleIDs } = useMemo(() => {
+    const counts = new Map<string, number>();
+    const shown = visible.filter(({ meta }) => {
+      const key = filters.view === "list" ? "list" : meta.column;
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      return count <= (limits[key] ?? batch);
+    });
+    return { shown, visibleIDs: shown.map(({ item }) => item.task.id) };
+  }, [batch, limits, visible, filters.view]);
+  const moreTasks = (key: string, count: number) => {
+    const limit = limits[key] ?? batch;
+    if (limit >= count) return null;
+    const more = Math.min(batch, count - limit);
+    return (
+      <button
+        className="cg-pill-btn"
+        type="button"
+        onClick={() =>
+          setLimits((current) => ({ ...current, [key]: limit + batch }))
+        }
+      >
+        {t("再显示 " + more + " 项任务", "Show " + more + " more tasks")}
+      </button>
+    );
+  };
   const visibleIDSet = useMemo(() => new Set(visibleIDs), [visibleIDs]);
   const activeSelecting = selecting && visibleIDs.length > 0;
   const activeSelected = useMemo(
@@ -229,7 +227,7 @@ export function TaskBoardPage({
     activeSelected.size > 0 &&
     activeSelected.size === selected.size;
 
-  // Keep multi-select consistent when polling, drawer collapse, or filters
+  // Keep multi-select consistent when polling or filters
   // remove selected tasks so an empty board never hides the header create CTA.
   useEffect(() => {
     if (!board || !selecting) return;
@@ -245,12 +243,6 @@ export function TaskBoardPage({
     }
   }, [board, selecting, selected, visibleIDSet, activeSelected]);
 
-  useEffect(() => {
-    if (board && drawerOpen && archived.length === 0) {
-      setDrawerOpen(false);
-    }
-  }, [board, drawerOpen, archived.length]);
-
   const update = (patch: Partial<TaskFilters>) => {
     if (selecting) {
       setSelecting(false);
@@ -258,6 +250,7 @@ export function TaskBoardPage({
       setConfirming(false);
     }
     setNotice("");
+    setLimits({});
     setFilters((current) => ({ ...current, ...patch }));
   };
   const enterSelection = (id?: string) => {
@@ -409,42 +402,16 @@ export function TaskBoardPage({
 
   const allSelected =
     visibleIDs.length > 0 && visibleIDs.every((id) => activeSelected.has(id));
-  const groupIDs: TaskFocus[] = filters.status
-    ? [filters.status]
-    : ["attention", "running", "review", "waiting"];
-  const groups = groupIDs
-    .map((id) => {
-      const group = taskFocusGroups.find((item) => item.id === id)!;
-      return {
-        ...group,
-        items: visible
-          .filter(({ meta }) => meta.focus === id)
-          .sort((a, b) =>
-            b.item.task.updated_at.localeCompare(a.item.task.updated_at),
-          ),
-      };
-    })
-    .filter((group) => group.items.length > 0);
-
-  const archivedCount = archived.length;
-  const archivedAccepted = archived.filter(
-    ({ meta }) => meta.focus === "completed",
-  ).length;
-  const toggleDrawer = () => setDrawerOpen((current) => !current);
   const filtering = !!(
     filters.query ||
     filters.workspace ||
     filters.owner ||
     filters.status
   );
-  // An unfiltered list can still be empty while archived tasks exist; that is
-  // not "no tasks yet" and must not point at an action the header may hide.
-  const archivedOnly = !filtering && tasks.length > 0 && visible.length === 0;
-
   const columns = taskColumns.filter(
     (column) =>
       column.id !== "canceled" ||
-      boardRows.some(({ meta }) => meta.column === "canceled") ||
+      visible.some(({ meta }) => meta.column === "canceled") ||
       filters.status === "canceled",
   );
 
@@ -486,52 +453,12 @@ export function TaskBoardPage({
     />
   );
 
-  const viewSwitch = !selecting && (
-    <div
-      className={cx("task-view-switch")}
-      data-view={filters.view}
-      role="group"
-      aria-label={t("任务视图", "Task view")}
-    >
-      <span aria-hidden="true" className={cx("task-view-thumb")} />
-      <button
-        type="button"
-        className={cx("task-view-option", "task-head-control")}
-        aria-pressed={filters.view === "list"}
-        onClick={() => update({ view: "list" })}
-      >
-        <Icon name="list" size={14} />
-        {t("清单", "List")}
-      </button>
-      <button
-        type="button"
-        className={cx("task-view-option", "task-head-control")}
-        aria-pressed={filters.view === "board"}
-        onClick={() => update({ view: "board" })}
-      >
-        <Icon name="board" size={14} />
-        {t("看板", "Board")}
-      </button>
-    </div>
-  );
-  const inTopbar = phone && !!viewSwitchTarget;
   const selectionBar = activeSelecting && (
     <div
-      className={cx("task-select-bar", inTopbar && "task-select-topbar")}
+      className={cx("task-select-bar")}
       role="group"
       aria-label={t("任务选择", "Task selection")}
     >
-      {inTopbar && (
-        <button
-          type="button"
-          className={cx("ghost", "task-page-icon")}
-          aria-label={t("退出选择", "Done selecting")}
-          title={t("退出选择", "Done selecting")}
-          onClick={leaveSelection}
-        >
-          <Icon name="close" size={18} />
-        </button>
-      )}
       <span className={cx("task-select-count")} aria-live="polite">
         {t(`已选 ${activeSelected.size} 项`, `${activeSelected.size} selected`)}
       </span>
@@ -546,9 +473,7 @@ export function TaskBoardPage({
         >
           {allSelected
             ? t("取消全选", "Deselect all")
-            : inTopbar
-              ? t("全选", "Select all")
-              : t("全选当前", "Select all visible")}
+            : t("全选当前", "Select all visible")}
         </button>
         <button
           type="button"
@@ -560,7 +485,7 @@ export function TaskBoardPage({
         </button>
         <button
           type="button"
-          className={cx("danger", "small", inTopbar && "task-page-icon")}
+          className={cx("danger", "small")}
           aria-label={t("永久删除所选", "Delete permanently")}
           title={t("永久删除所选", "Delete permanently")}
           disabled={!activeSelected.size}
@@ -569,201 +494,193 @@ export function TaskBoardPage({
             setConfirming(true);
           }}
         >
-          {inTopbar ? (
-            <Icon name="trash" size={17} />
-          ) : (
-            t("永久删除所选", "Delete permanently")
-          )}
+          {t("永久删除所选", "Delete permanently")}
         </button>
       </div>
     </div>
   );
-  const portalControls = !selecting && (
-    <div className={cx("task-page-controls")}>
-      {viewSwitch}
-      <div className={cx("task-page-mobile-actions")}>
-        <button
-          type="button"
-          className={cx(
-            "task-page-icon",
-            filters.query && "task-page-search-active",
-          )}
-          aria-label={t("搜索任务", "Search tasks")}
-          aria-expanded={searchOpen}
-          aria-controls={searchID}
-          ref={searchToggle}
-          onClick={toggleSearch}
-        >
-          <Icon name={searchOpen ? "close" : "search"} size={18} />
-        </button>
-        <button
-          type="button"
-          className={cx("primary", "task-page-icon")}
-          aria-label={t("新建任务", "New task")}
-          onClick={() => setCreating(true)}
-        >
-          <Icon name="plus" size={20} />
-        </button>
-      </div>
-    </div>
-  );
-
   return (
-    <div
-      {...taskGestures}
-      className={cx(
-        "task-workspace",
-        "task-focus-page",
-        viewSwitchTarget && "task-focus-has-page-controls",
-        filters.view === "board" && "task-board-surface",
-      )}
-    >
-      {viewSwitchTarget &&
-        createPortal(
-          inTopbar && selecting ? selectionBar : portalControls,
-          viewSwitchTarget,
-        )}
+    <div {...taskGestures} className={cx("task-focus-page")}>
       <header className={cx("task-focus-head")}>
         <div>
-          <h1>{t("任务清单", "Tasks")}</h1>
-          {tasks.length ? (
-            <p className={cx("task-focus-summary")}>
-              <span
-                className={cx(
-                  "task-summary-attention",
-                  summary.attention > 0 && "on",
-                )}
-              >
-                <b>{summary.attention}</b> {t("件需要你", "needing you")}
-              </span>
-              <span>
-                <b>{summary.running}</b> {t("个进行中", "in progress")}
-              </span>
-              <span>
-                <b>{summary.review}</b> {t("个待验收", "ready for review")}
-              </span>
-            </p>
-          ) : (
-            <p className={cx("task-focus-summary")}>
-              {t(
-                "还没有任务，先从一个目标开始。",
-                "No tasks yet. Start with an objective.",
-              )}
-            </p>
-          )}
-        </div>
-        {!inTopbar && (
-          <div className={cx("task-focus-head-actions")}>
-            {activeSelecting ? (
-              <button
-                type="button"
-                className={cx("ghost", "small", "task-head-control")}
-                onClick={leaveSelection}
-              >
-                {t("退出选择", "Done selecting")}
+          <div className={cx("task-heading")}>
+            <h1>{t("持久任务", "Persistent tasks")}</h1>
+            <button
+              type="button"
+              aria-label={t("搜索任务", "Search tasks")}
+              aria-expanded={searchOpen}
+              aria-controls={searchID}
+              ref={searchToggle}
+              onClick={() => setSearchOpen((open) => !open)}
+            >
+              <Icon name={searchOpen ? "close" : "search"} size={15} />
+            </button>
+            {!phone && visibleIDs.length > 0 && !activeSelecting && (
+              <button type="button" onClick={() => enterSelection()}>
+                {t("选择", "Select")}
               </button>
-            ) : (
-              <>
-                {!phone && visibleIDs.length > 0 && filters.view === "list" && (
-                  <button
-                    type="button"
-                    className={cx(
-                      "ghost",
-                      "small",
-                      "task-head-control",
-                      "task-select-toggle",
-                    )}
-                    onClick={() => enterSelection()}
-                  >
-                    {t("选择", "Select")}
-                  </button>
-                )}
-                {!viewSwitchTarget && viewSwitch}
-                <button
-                  type="button"
-                  className={cx(
-                    "primary",
-                    "task-head-control",
-                    "task-head-create",
-                  )}
-                  onClick={() => setCreating(true)}
-                >
-                  <Icon name="plus" size={14} />
-                  {t("新建任务", "New task")}
-                </button>
-              </>
             )}
+          </div>
+          <p>
+            {t(
+              "跨会话、跨重启保留不可变目标修订与 7 项协作预算账本",
+              "Goal history and seven collaboration budgets persist across sessions and restarts",
+            )}
+          </p>
+        </div>
+        {activeSelecting ? (
+          <button
+            type="button"
+            className="cg-pill-btn"
+            onClick={leaveSelection}
+          >
+            {t("退出选择", "Done selecting")}
+          </button>
+        ) : (
+          <div className={cx("task-focus-head-actions")}>
+            <SlidingTabs<"all" | "workspace">
+              compact
+              ariaLabel={t("任务范围筛选", "Task scope")}
+              value={filters.workspace ? "workspace" : "all"}
+              onChange={(scope) =>
+                update({
+                  workspace:
+                    scope === "workspace"
+                      ? defaultWorkspaceID ||
+                        Object.keys(board.workspaces ?? {})[0] ||
+                        ""
+                      : "",
+                })
+              }
+              items={[
+                {
+                  id: "all",
+                  label:
+                    t("全部项目", "All projects") +
+                    " (" +
+                    tasks.filter(({ task }) => !task.parent_id).length +
+                    ")",
+                },
+                {
+                  id: "workspace",
+                  label:
+                    filters.workspace &&
+                    filters.workspace !== defaultWorkspaceID
+                      ? board.workspaces?.[filters.workspace] ||
+                        t("当前项目", "Current project")
+                      : t("当前项目", "Current project"),
+                },
+              ]}
+            />
+            <SlidingTabs<"list" | "board">
+              compact
+              ariaLabel={t("任务视图切换", "Task view")}
+              value={filters.view}
+              onChange={(view) => update({ view })}
+              items={[
+                {
+                  id: "list",
+                  label: t("列表", "List"),
+                  icon: <Icon name="list" size={13} />,
+                },
+                {
+                  id: "board",
+                  label: t("轨道", "Orbit"),
+                  icon: <Icon name="board" size={13} />,
+                },
+              ]}
+            />
+            <button
+              type="button"
+              className="cg-pill-btn primary"
+              onClick={() => setCreating(true)}
+            >
+              <Icon name="plus" size={14} />
+              {t("新建任务", "New task")}
+            </button>
           </div>
         )}
       </header>
-
-      <div className={cx("task-focus-filters")} role="search">
-        <label
-          id={searchID}
-          className={cx("task-focus-search", searchOpen && "search-open")}
-        >
-          <Icon name="search" size={15} />
-          <input
-            type="search"
-            ref={searchInput}
-            aria-label={t("搜索任务", "Search tasks")}
-            placeholder={t("搜索任务…", "Search tasks…")}
-            value={filters.query}
-            onChange={(event) => update({ query: event.target.value })}
-            onKeyDown={(event) => {
-              if (
-                event.key === "Escape" &&
-                !event.nativeEvent.isComposing &&
-                searchToggle.current?.getClientRects().length
-              ) {
-                event.preventDefault();
-                setSearchOpen(false);
-                searchToggle.current.focus();
-              }
-            }}
+      {creating && (
+        <TaskCreateForm
+          inline
+          workspaces={board.workspaces ?? {}}
+          workspaceID={filters.workspace || defaultWorkspaceID || ""}
+          onCancel={() => setCreating(false)}
+          onCreated={(task, run) => {
+            setCreating(false);
+            if (run && onOpenThread)
+              onOpenThread(task.task.workspace_id, run.thread_id);
+            else onOpenTask(task.task.workspace_id, task.task.id);
+          }}
+        />
+      )}
+      {searchOpen && (
+        <div id={searchID} className={cx("task-focus-filters")} role="search">
+          <label className={cx("task-focus-search")}>
+            <Icon name="search" size={15} />
+            <input
+              type="search"
+              ref={searchInput}
+              aria-label={t("搜索任务", "Search tasks")}
+              placeholder={t("搜索任务…", "Search tasks…")}
+              value={filters.query}
+              onChange={(event) => update({ query: event.target.value })}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Escape" &&
+                  !event.nativeEvent.isComposing &&
+                  searchToggle.current?.getClientRects().length
+                ) {
+                  event.preventDefault();
+                  setSearchOpen(false);
+                  searchToggle.current.focus();
+                }
+              }}
+            />
+          </label>
+          <FilterMenu
+            label={t("筛选状态", "Filter by status")}
+            value={filters.status}
+            options={taskFocusFilters}
+            onChange={(value) => update({ status: value as TaskFocus | "" })}
           />
-        </label>
-        <FilterMenu
-          label={t("筛选状态", "Filter by status")}
-          value={filters.status}
-          options={taskFocusFilters}
-          onChange={(value) => update({ status: value as TaskFocus | "" })}
-        />
-        <FilterMenu
-          label={t("筛选项目", "Filter by project")}
-          value={filters.workspace}
-          options={[
-            { value: "", label: t("全部项目", "All projects") },
-            ...Object.entries(board.workspaces ?? {}).map(([id, name]) => ({
-              value: id,
-              label: name,
-            })),
-          ]}
-          onChange={(value) => update({ workspace: value })}
-        />
-        <FilterMenu
-          label={t("筛选负责人", "Filter by owner")}
-          value={filters.owner}
-          options={[
-            { value: "", label: t("全部负责人", "All owners") },
-            // Merge both tables; member_profiles wins for display_name.
-            ...Array.from(
-              new Map([
-                ...Object.entries(board.members ?? {}).map(
-                  ([id, name]) => [id, name] as [string, string],
-                ),
-                ...Object.entries(board.member_profiles ?? {}).map(
-                  ([id, profile]) =>
-                    [id, profile.display_name] as [string, string],
-                ),
-              ]).entries(),
-            ).map(([id, name]) => ({ value: id, label: name })),
-          ]}
-          onChange={(value) => update({ owner: value })}
-        />
-      </div>
+          <FilterMenu
+            label={t("筛选项目", "Filter by project")}
+            value={filters.workspace}
+            options={[
+              { value: "", label: t("全部项目", "All projects") },
+              ...Object.entries(board.workspaces ?? {}).map(([id, name]) => ({
+                value: id,
+                label: name,
+              })),
+            ]}
+            onChange={(value) => update({ workspace: value })}
+          />
+          <FilterMenu
+            label={t("筛选负责人", "Filter by owner")}
+            value={filters.owner}
+            options={[
+              { value: "", label: t("全部负责人", "All owners") },
+              // Merge both tables; member_profiles wins for display_name.
+              ...Array.from(
+                new Map([
+                  ...Object.entries(board.members ?? {}).map(
+                    ([id, name]) => [id, name] as [string, string],
+                  ),
+                  ...Object.entries(board.member_profiles ?? {}).map(
+                    ([id, profile]) =>
+                      [id, profile.display_name] as [string, string],
+                  ),
+                ]).entries(),
+              ).map(([id, name]) => ({ value: id, label: name })),
+            ]}
+            onChange={(value) => update({ owner: value })}
+          />
+        </div>
+      )}
 
-      {!inTopbar && selectionBar}
+      {selectionBar}
 
       {notice && (
         <p role="status" className={cx("task-focus-notice")}>
@@ -778,39 +695,10 @@ export function TaskBoardPage({
       )}
 
       {filters.view === "list" ? (
-        groups.length ? (
-          <div className={cx("task-focus-groups")}>
-            {groups.map((group) => (
-              <section
-                key={group.id}
-                className={cx("task-focus-group")}
-                aria-label={group.ariaLabel}
-              >
-                <div className={cx("task-focus-group-head")}>
-                  <h2>
-                    <span
-                      className={cx(
-                        "task-focus-dot",
-                        `task-focus-dot-${group.id}`,
-                      )}
-                      aria-hidden="true"
-                    />
-                    {group.label}
-                    <span className={cx("task-focus-count")}>
-                      {group.items.length}
-                    </span>
-                  </h2>
-                  {group.hint && (
-                    <span className={cx("task-focus-group-hint")}>
-                      {group.hint}
-                    </span>
-                  )}
-                </div>
-                <div className={cx("task-focus-rows")}>
-                  {group.items.map((entry, idx) => row(entry, idx))}
-                </div>
-              </section>
-            ))}
+        visible.length ? (
+          <div className={cx("task-focus-rows")}>
+            {shown.map(row)}
+            {moreTasks("list", visible.length)}
           </div>
         ) : (
           <div className={cx("task-focus-empty")}>
@@ -819,15 +707,10 @@ export function TaskBoardPage({
                 ? t("还没有已验收的任务。", "No accepted tasks yet.")
                 : filtering
                   ? t("没有匹配的任务。", "No matching tasks.")
-                  : archivedOnly
-                    ? t(
-                        "当前没有待推进的任务，已归档的任务可在下方查看。",
-                        "Nothing in progress right now. Archived tasks are listed below.",
-                      )
-                    : t(
-                        "还没有任务，用右上角的「新建任务」创建第一个任务。",
-                        "No tasks yet. Use New task in the top right to create your first task.",
-                      )}
+                  : t(
+                      "还没有任务，用右上角的「新建任务」创建第一个任务。",
+                      "No tasks yet. Use New task in the top right to create your first task.",
+                    )}
             </strong>
             {filtering && (
               <button
@@ -845,7 +728,7 @@ export function TaskBoardPage({
       ) : (
         <div className={cx("task-columns")}>
           {columns.map((column) => {
-            const items = boardRows.filter(
+            const items = visible.filter(
               ({ meta }) => meta.column === column.id,
             );
             return (
@@ -862,7 +745,10 @@ export function TaskBoardPage({
                   </span>
                 </h2>
                 <div className={cx("task-column-cards")}>
-                  {items.map((entry, idx) => card(entry, idx))}
+                  {shown
+                    .filter(({ meta }) => meta.column === column.id)
+                    .map(card)}
+                  {moreTasks(column.id, items.length)}
                   {!items.length && (
                     <p className={cx("task-column-empty")}>
                       {t("暂无任务", "No tasks")}
@@ -873,53 +759,6 @@ export function TaskBoardPage({
             );
           })}
         </div>
-      )}
-
-      {filters.view === "list" && !filters.status && archivedCount > 0 && (
-        <div className={cx("task-focus-foot")}>
-          <button
-            type="button"
-            className={cx("small", "ghost")}
-            aria-expanded={drawerOpen}
-            onClick={toggleDrawer}
-          >
-            <Icon name="chevron" size={14} />
-            {t(`已归档 ${archivedCount} 项`, `Archived (${archivedCount})`)}
-            <span className={cx("task-archive-counts")}>
-              {t(
-                `（已验收 ${archivedAccepted} · 已取消 ${archivedCount - archivedAccepted}）`,
-                ` (${archivedAccepted} accepted · ${archivedCount - archivedAccepted} canceled)`,
-              )}
-            </span>
-          </button>
-          <Collapse open={drawerOpen}>
-            <div
-              className={cx("task-focus-drawer")}
-              aria-label={t("已归档任务", "Archived tasks")}
-            >
-              {archived.map((entry, idx) => row(entry, idx))}
-            </div>
-          </Collapse>
-        </div>
-      )}
-
-      {creating && (
-        <Modal
-          title={t("新建任务", "New Task")}
-          close={() => setCreating(false)}
-        >
-          <TaskCreateForm
-            workspaces={board.workspaces ?? {}}
-            workspaceID={filters.workspace || defaultWorkspaceID || ""}
-            onCancel={() => setCreating(false)}
-            onCreated={(task, run) => {
-              setCreating(false);
-              if (run && onOpenThread)
-                onOpenThread(task.task.workspace_id, run.thread_id);
-              else onOpenTask(task.task.workspace_id, task.task.id);
-            }}
-          />
-        </Modal>
       )}
 
       {activeConfirming && (

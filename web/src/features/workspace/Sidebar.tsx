@@ -1,3 +1,4 @@
+import { workspaceAccent } from "../../lib/workspaceLabel";
 import {
   useEffect,
   useLayoutEffect,
@@ -9,20 +10,19 @@ import { createPortal } from "react-dom";
 import type { Thread, Workspace } from "../../api/client";
 import { statusText } from "../../api/client";
 import { t, useLanguage } from "../../lib/i18n";
-import { statusIconName } from "../../lib/presentation";
+import { statusIconName, formatRelativeTime } from "../../lib/presentation";
 import { useAnchoredOverlay } from "../../lib/overlay";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
 import layout from "../../styles/layout.module.css";
 import panels from "../../styles/panels.module.css";
-import views from "../../styles/prism-views.module.css";
+import views from "../../styles/sidebar.module.css";
 import { Icon, RunSpinner } from "../../components/ui/Icon";
 import { Collapse } from "../shell/MotionPrimitives";
 
 const cx = scoped(base, layout, panels);
 
 const DEFAULT_VISIBLE_THREADS = 5;
-const WS_DOT_COLORS = ["#38c9b0", "#5b8fe8", "#ee8a6b", "#9e8cfa", "#f0b64e"];
 
 export function Sidebar({
   open,
@@ -86,7 +86,14 @@ export function Sidebar({
       >
         <div className={views.convSidebarInner}>
           <div className={views.convSidebarHead}>
-            <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 7,
+                minWidth: 0,
+              }}
+            >
               <span className={views.convSidebarTitle}>
                 {t("会话", "Conversations")}
               </span>
@@ -143,7 +150,7 @@ export function Sidebar({
             aria-label={t("会话列表", "Conversation list")}
           >
             {workspaces.map((ws, wsIdx) => {
-              const wsColor = WS_DOT_COLORS[wsIdx % WS_DOT_COLORS.length];
+              const wsColor = workspaceAccent(wsIdx);
               const allThreads = threadsByWorkspace[ws.id] ?? [];
               const matching = query
                 ? allThreads.filter((th) =>
@@ -250,7 +257,9 @@ export function Sidebar({
                         const runState = threadRunStatus(thread);
                         const isRunning = Boolean(runState?.active);
                         const showRunningSpinner =
-                          isRunning && pendingPerms === 0 && openQuestions === 0;
+                          isRunning &&
+                          pendingPerms === 0 &&
+                          openQuestions === 0;
                         const runLabel =
                           statusText[runState?.status ?? "running"] ??
                           t("执行中", "Running");
@@ -306,10 +315,16 @@ export function Sidebar({
                                   )
                                 )}
                                 <span
-                                  className={`${views.convThreadTitle} ${unread || showRunningSpinner ? views.convThreadTitleUnread : ""}`}
+                                  className={`${views.convThreadTitle} ${unread || selected || showRunningSpinner ? views.convThreadTitleUnread : ""}`}
                                 >
                                   {thread.title}
                                 </span>
+                                <time
+                                  className={views.convTime}
+                                  dateTime={thread.updated_at}
+                                >
+                                  {formatRelativeTime(thread.updated_at)}
+                                </time>
                               </div>
                               <ThreadStatusCompact thread={thread} />
                             </button>
@@ -325,7 +340,10 @@ export function Sidebar({
                         );
                       })}
                       {!allThreads.length && (
-                        <p className={cx("empty-small")} style={{ margin: "4px 8px" }}>
+                        <p
+                          className={cx("empty-small")}
+                          style={{ margin: "4px 8px" }}
+                        >
                           {t("还没有会话", "No conversations yet")}
                         </p>
                       )}
@@ -369,7 +387,10 @@ export function Sidebar({
             })}
             {workspaces.length === 0 && (
               <p className={cx("empty-small")} style={{ padding: "12px 6px" }}>
-                {t("创建工作空间后开始。", "Create a workspace to get started.")}
+                {t(
+                  "创建工作空间后开始。",
+                  "Create a workspace to get started.",
+                )}
               </p>
             )}
           </nav>
@@ -777,10 +798,7 @@ function ThreadMenu({
               {thread.unread ? (
                 <Icon name="check" size={13} />
               ) : (
-                <span
-                  className={views.convMenuUnreadDot}
-                  aria-hidden="true"
-                />
+                <span className={views.convMenuUnreadDot} aria-hidden="true" />
               )}
               <span>
                 {thread.unread

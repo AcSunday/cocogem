@@ -44,7 +44,13 @@ it("confirms the first password before setting it and clears it after success", 
   await user.click(screen.getByRole("button", { name: "设置密码并进入" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("不一致");
   expect(fetch).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText("确认密码")).toHaveAccessibleDescription(
+    "两次输入的密码不一致",
+  );
+  expect(screen.getByLabelText("确认密码")).toBeInvalid();
   await user.clear(screen.getByLabelText("确认密码"));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("确认密码")).not.toHaveAttribute("aria-invalid");
   await user.type(screen.getByLabelText("确认密码"), "a safe test passphrase");
   await user.click(screen.getByRole("button", { name: "设置密码并进入" }));
   await waitFor(() => expect(connect).toHaveBeenCalledOnce());
@@ -102,7 +108,13 @@ it("uses the saved password, reports errors and allows a retry", async () => {
   await user.click(screen.getByRole("button", { name: "解锁工作空间" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("密码不正确");
   expect(connect).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "解锁工作空间" }));
+  const password = screen.getByLabelText("密码", { exact: true });
+  expect(password).toHaveAccessibleDescription("密码不正确");
+  expect(password).toBeInvalid();
+  await user.type(password, "x");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(password).toBeValid();
+  await user.keyboard("{Enter}");
   await waitFor(() => expect(connect).toHaveBeenCalledOnce());
 });
 
@@ -136,7 +148,7 @@ it("lets the user choose English or Chinese during initialization", async () => 
   await chooseOption(user, languageSelect, "en");
   expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe("en");
   expect(
-    screen.getByRole("heading", { name: "Set Your Workspace Password" }),
+    screen.getByRole("heading", { name: "Set a password" }),
   ).toBeVisible();
   const password = screen.getByLabelText("Set password", { exact: true });
   await user.type(password, "a safe test passphrase");

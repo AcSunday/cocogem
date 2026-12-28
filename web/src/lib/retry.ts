@@ -9,7 +9,11 @@ export type RunTurn = {
 
 /** The root run whose user input started this retry chain. */
 export function rootRunID(run: Run, runs: Run[]): string {
-  const byID = new Map(runs.map((item) => [item.id, item]));
+  if (!run.input?.retry_of_run_id) return run.id;
+  return resolveRoot(run, new Map(runs.map((item) => [item.id, item])));
+}
+
+function resolveRoot(run: Run, byID: Map<string, Run>): string {
   const seen = new Set<string>();
   while (run.input?.retry_of_run_id && !seen.has(run.id)) {
     seen.add(run.id);
@@ -22,15 +26,16 @@ export function rootRunID(run: Run, runs: Run[]): string {
 
 /** Groups member retries under the user turn they replace instead of adding a new turn. */
 export function runTurns(runs: Run[]): RunTurn[] {
+  const byID = new Map(runs.map((run) => [run.id, run]));
   const groups = new Map<string, Run[]>();
   for (const run of runs) {
-    const root = rootRunID(run, runs);
+    const root = resolveRoot(run, byID);
     const group = groups.get(root) ?? [];
     group.push(run);
     groups.set(root, group);
   }
   return runs
-    .filter((run) => run.id === rootRunID(run, runs))
+    .filter((run) => groups.has(run.id))
     .map((root) => ({ root, runs: groups.get(root.id) ?? [root] }));
 }
 
@@ -142,9 +147,10 @@ export function failedMemberRetries(
 ): RetryRef[] {
   const latest = runs.at(-1);
   if (!latest) return [];
-  const rootID = rootRunID(latest, runs);
+  const byID = new Map(runs.map((run) => [run.id, run]));
+  const rootID = resolveRoot(latest, byID);
   return outstandingStepFailures(
-    runs.filter((run) => rootRunID(run, runs) === rootID),
+    runs.filter((run) => resolveRoot(run, byID) === rootID),
     steps,
   );
 }

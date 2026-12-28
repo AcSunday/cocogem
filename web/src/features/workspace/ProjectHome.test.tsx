@@ -1,22 +1,8 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  getWorkspaceOverview,
-  type Agent,
-  type ProjectOverview,
-  type Workspace,
-} from "../../api/client";
+import type { Agent, Thread, Workspace } from "../../api/client";
 import { ProjectHome } from "./ProjectHome";
-
-vi.mock("../../api/client", async () => {
-  const actual = await vi.importActual<typeof import("../../api/client")>(
-    "../../api/client",
-  );
-  return { ...actual, getWorkspaceOverview: vi.fn() };
-});
-
-const request = vi.mocked(getWorkspaceOverview);
 
 const workspace: Workspace = {
   id: "project",
@@ -50,17 +36,25 @@ afterEach(() => {
 });
 
 it("keeps the welcome surface, mounts workspace selector above composer, and links summary", async () => {
-  request.mockResolvedValue({
-    workspace,
-    tasks: [
-      { task: { status: "active" } },
-      { task: { status: "waiting" } },
-      { task: { status: "completed" } },
-    ],
-    needs_attention: [
-      { id: "question", task_id: "waiting", task_revision: 1, status: "open" },
-    ],
-  } as unknown as ProjectOverview);
+  const latest: Thread = {
+    id: "recent",
+    title: "跟进",
+    workspace_id: "project",
+    revision: 1,
+    agent_ids: [],
+    coordinator_id: "a1",
+    updated_at: "",
+  };
+  const gate = {
+    ...latest,
+    id: "approval",
+    workspace_id: "other",
+    pending_permissions: 2,
+    title: "权限请求",
+  };
+  const openThread = vi.fn(),
+    openTask = vi.fn(),
+    pick = vi.fn();
   const openTasks = vi.fn();
   const edit = vi.fn();
   const petCat = vi.fn();
@@ -72,7 +66,14 @@ it("keeps the welcome surface, mounts workspace selector above composer, and lin
       onSelectWorkspace={() => {}}
       crew={crew}
       onCreate={() => {}}
-      onPick={() => {}}
+      onPick={pick}
+      threads={[latest]}
+      pending={[gate]}
+      reviews={[{ id: "delivery", workspaceID: "other", title: "验收" }]}
+      activeCount={2}
+      onOpenThread={openThread}
+      onOpenTask={openTask}
+      onQuickCreate={vi.fn()}
       onOpenTasks={openTasks}
       onEditWorkspace={edit}
       onPetCat={petCat}
@@ -83,17 +84,20 @@ it("keeps the welcome surface, mounts workspace selector above composer, and lin
   expect(
     await screen.findByRole("heading", { name: "把问题交给一个团队。" }),
   ).toBeVisible();
-  expect(
-    screen.getByRole("button", { name: "选择工作空间" }),
-  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "选择工作空间" })).toBeVisible();
   const catBtn = screen.getByRole("button", { name: "奶牛猫" });
   await user.click(catBtn);
   expect(petCat).toHaveBeenCalledWith(crew[0]);
   expect(catBtn.querySelector('[class*="purrRipple"]')).toBeNull();
-  await waitFor(() => expect(request).toHaveBeenCalled());
-  expect(screen.getByText(/需要你/)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /打开任务清单/ }));
-  expect(openTasks).toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "编辑项目" }));
+  await user.click(screen.getByRole("button", { name: /高风险门禁/ }));
+  expect(openThread).toHaveBeenCalledWith("other", "approval");
+  await user.click(screen.getByRole("button", { name: /待验收交付/ }));
+  expect(openTask).toHaveBeenCalledWith("other", "delivery");
+  await user.click(screen.getByRole("button", { name: /当前项目推进中/ }));
+  expect(openThread).toHaveBeenCalledWith("project", "recent");
+  await user.click(screen.getByRole("button", { name: /起草一份/ }));
+  expect(pick).toHaveBeenCalledWith(expect.stringContaining("最小 diff"), true);
+  await user.click(screen.getByRole("button", { name: "选择工作空间" }));
+  await user.click(screen.getByRole("menuitem", { name: "编辑项目" }));
   expect(edit).toHaveBeenCalled();
 });

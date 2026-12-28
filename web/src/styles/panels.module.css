@@ -13,13 +13,12 @@
   border: 1px solid var(--hairline-strong);
   background: var(--bg-elevated);
   backdrop-filter: blur(32px) saturate(180%);
-  -webkit-backdrop-filter: blur(32px) saturate(180%);
-  box-shadow: var(--prism-shadow-lg), var(--prism-rim-lg);
+  box-shadow: var(--prism-shadow-lg);
   overflow: hidden;
 }
 .context-panel.open {
   display: flex;
-  animation: prismSlideInRight 300ms var(--spring-silk) both;
+  animation: var(--motion-drawer) 300ms var(--spring-silk) both;
 }
 @media (max-width: 640px) {
   .context-panel {
@@ -177,7 +176,6 @@
   border-radius: var(--r-md);
   background: var(--bg-surface);
   backdrop-filter: blur(20px) saturate(155%);
-  -webkit-backdrop-filter: blur(20px) saturate(155%);
   box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
   color: var(--ink-primary);
   text-align: left;
@@ -231,7 +229,6 @@
 }
 .source-card {
   backdrop-filter: blur(18px) saturate(155%);
-  -webkit-backdrop-filter: blur(18px) saturate(155%);
   box-shadow: var(--prism-rim-md);
 }
 .source-card.selected {
@@ -272,7 +269,6 @@
   border-radius: var(--r-md);
   background: var(--bg-surface);
   backdrop-filter: blur(18px) saturate(155%);
-  -webkit-backdrop-filter: blur(18px) saturate(155%);
   box-shadow: var(--prism-rim-md);
 }
 .source-detail h3 {
@@ -335,7 +331,6 @@
   border-radius: var(--r-md);
   background: var(--bg-surface);
   backdrop-filter: blur(18px) saturate(155%);
-  -webkit-backdrop-filter: blur(18px) saturate(155%);
 }
 .event-history-head {
   display: flex;
@@ -354,9 +349,8 @@ dialog {
   border-radius: var(--r-lg);
   background: var(--bg-elevated);
   backdrop-filter: blur(30px) saturate(180%);
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
   color: var(--ink-primary);
-  box-shadow: var(--prism-shadow-lg), var(--prism-rim-lg);
+  box-shadow: var(--prism-shadow-lg);
 }
 dialog.wide {
   width: min(880px, calc(100vw - 24px));
@@ -364,7 +358,6 @@ dialog.wide {
 dialog::backdrop {
   background: rgba(3, 6, 12, 0.56);
   backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
 }
 @media (prefers-reduced-motion: no-preference) {
   dialog[open] > .modal-inner {
@@ -461,7 +454,6 @@ dialog label.check-label {
   border-radius: var(--r-md);
   background: var(--bg-surface);
   backdrop-filter: blur(20px) saturate(155%);
-  -webkit-backdrop-filter: blur(20px) saturate(155%);
   box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
   min-width: 0;
 }

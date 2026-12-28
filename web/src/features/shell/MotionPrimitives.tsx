@@ -51,11 +51,10 @@ export function SlidingTabs<T extends string>({
       const container = containerRef.current;
       const active = btnRefs.current[value];
       if (!container || !active) return;
-      const cRect = container.getBoundingClientRect();
-      const bRect = active.getBoundingClientRect();
+      // Read layout coordinates even while a deck is scaling into view.
       setThumb({
-        left: bRect.left - cRect.left,
-        width: bRect.width,
+        left: active.offsetLeft,
+        width: active.offsetWidth,
         ready: true,
       });
     };
@@ -64,7 +63,12 @@ export function SlidingTabs<T extends string>({
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(measure)
         : null;
-    if (containerRef.current && ro) ro.observe(containerRef.current);
+    if (containerRef.current && ro) {
+      ro.observe(containerRef.current);
+      for (const button of Object.values(btnRefs.current)) {
+        if (button) ro.observe(button);
+      }
+    }
     window.addEventListener("resize", measure);
     return () => {
       ro?.disconnect();
@@ -77,6 +81,33 @@ export function SlidingTabs<T extends string>({
       ref={containerRef}
       role="tablist"
       aria-label={ariaLabel}
+      onKeyDown={(event) => {
+        const index = items.findIndex((item) => item.id === value);
+        const last = items.length - 1;
+        let next: number;
+        switch (event.key) {
+          case "ArrowRight":
+            next = index === last ? 0 : index + 1;
+            break;
+          case "ArrowLeft":
+            next = index <= 0 ? last : index - 1;
+            break;
+          case "Home":
+            next = 0;
+            break;
+          case "End":
+            next = last;
+            break;
+          default:
+            return;
+        }
+        event.preventDefault();
+        const item = items[next];
+        if (item) {
+          btnRefs.current[item.id]?.focus();
+          onChange(item.id);
+        }
+      }}
       className={`${shell.slidingTabs} ${compact ? shell.slidingTabsCompact : ""} ${className}`}
     >
       <span
@@ -99,6 +130,7 @@ export function SlidingTabs<T extends string>({
             type="button"
             role="tab"
             aria-selected={selected}
+            tabIndex={selected ? 0 : -1}
             className={shell.tabBtn}
             onClick={() => onChange(item.id)}
           >
@@ -311,7 +343,8 @@ export function GemBurstOverlay({ event }: { event: GemBurstEvent | null }) {
             animation: "prismItemRise 380ms var(--spring-silk) both",
           }}
         >
-          {t("已凝结交付宝石", "Deliverable gem crystallized")} · {visible.label}
+          {t("已凝结交付宝石", "Deliverable gem crystallized")} ·{" "}
+          {visible.label}
         </div>
       </div>
     </div>

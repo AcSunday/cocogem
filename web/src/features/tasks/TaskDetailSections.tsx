@@ -35,6 +35,11 @@ type AcceptanceCriterionItem = NonNullable<
   ProjectTaskView["revision"]["acceptance"]
 >[number];
 
+function revisionAuthor(revision: ProjectTaskView["revision"]) {
+  if (revision.accepted_by === "user") return t("用户确认", "User");
+  return revision.accepted_by || t("系统记录", "System");
+}
+
 export function TaskAcceptanceSection({
   task,
   revision,
@@ -85,164 +90,128 @@ export function TaskAcceptanceSection({
       className={cx("task-brief-section")}
       aria-label={t("目标与验收", "Goal & acceptance")}
     >
-      <div className={cx("task-brief-section-head", "task-accept-head")}>
-        {progress.total > 0 && (
-          <span className={cx("task-accept-ring")} aria-hidden="true">
-            <svg viewBox="0 0 54 54" focusable="false">
-              <circle cx="27" cy="27" r="22" />
-              <circle
-                cx="27"
-                cy="27"
-                r="22"
-                pathLength="100"
-                strokeDasharray={`${(100 * progress.passed) / progress.total} 100`}
-              />
-            </svg>
+      <div className={cx("task-goal-spotlight")}>
+        <div className={cx("task-goal-meta")}>
+          <h2>
+            {t(
+              `当前生效目标 · v${revision.revision || task.current_revision || 1}`,
+              `Active goal · v${revision.revision || task.current_revision || 1}`,
+            )}
+          </h2>
+          {revision.created_at && (
+            <time dateTime={revision.created_at}>
+              {revisionAuthor(revision)} · {formatDateTime(revision.created_at)}
+            </time>
+          )}
+        </div>
+        <p className={cx("task-brief-goal")}>
+          {goalOpen ? revision.goal : taskGoalLead(revision.goal, 180)}
+        </p>
+        <div className={cx("task-goal-meta")}>
+          <span>{progressLabel}</span>
+          <button
+            type="button"
+            className={cx("task-accept-toggle")}
+            aria-expanded={goalOpen}
+            aria-controls={requirementsID}
+            onClick={() => onGoalOpenChange(!goalOpen)}
+          >
             <span>
-              {progress.passed}/{progress.total}
+              {goalOpen
+                ? t("收起完整要求", "Hide full requirements")
+                : t("展开完整要求", "Show full requirements")}
             </span>
-          </span>
-        )}
-        <div className={cx("task-brief-section-title")}>
-          <h2>{t("目标与验收", "Goal & acceptance")}</h2>
-          <span className={cx("task-brief-section-meta")}>{progressLabel}</span>
+            <Icon name="chevron" size={14} />
+          </button>
+        </div>
+      </div>
+      <Collapse open={goalOpen}>
+        <div id={requirementsID}>
           {requiredPending > 0 && (
-            <span className={cx("task-accept-required")}>
+            <p className={cx("section-note")}>
               {t(
                 `还有 ${requiredPending} 项必需验收待核对`,
                 `${requiredPending} required to verify`,
               )}
-            </span>
+            </p>
           )}
-        </div>
-        <button
-          type="button"
-          className={`${cx("ghost", "small", "task-accept-toggle")} cg-pill-btn`}
-          aria-expanded={goalOpen}
-          aria-controls={requirementsID}
-          aria-label={
-            goalOpen
-              ? t("收起完整要求", "Hide full requirements")
-              : t("展开完整要求", "Show full requirements")
-          }
-          onClick={() => onGoalOpenChange(!goalOpen)}
-        >
-          <span>
-            {goalOpen
-              ? t("收起完整要求", "Hide full requirements")
-              : t("展开完整要求", "Show full requirements")}
-          </span>
-          <Icon name="chevron" size={14} />
-        </button>
-      </div>
-      {progress.total > 0 && (
-        <div className={cx("task-accept-bar")} aria-hidden="true">
-          {criteria.map((criterion) => (
-            <span
-              key={criterion.criterion_id}
-              className={cx(
-                results.get(criterion.criterion_id)?.result === "passed"
-                  ? "on"
-                  : "pending",
-              )}
-            />
-          ))}
-        </div>
-      )}
-      <div className={cx("task-goal-spotlight")}>
-        <span className={cx("task-goal-spotlight-tag")}>
-          {t(
-            `当前生效目标 · v${revision.revision || task.current_revision || 1}`,
-            `Active goal · v${revision.revision || task.current_revision || 1}`,
+          {criteria.length > 0 && (
+            <ul className={cx("task-criteria-summary")}>
+              {criteria.map((criterion) => {
+                const saved = results.get(criterion.criterion_id);
+                const passed = saved?.result === "passed";
+                const failed = saved?.result === "failed";
+                const resultTone = passed ? "passed" : failed ? "failed" : "";
+                return (
+                  <li key={criterion.criterion_id}>
+                    <span className={cx("task-criterion-icon", resultTone)}>
+                      <Icon
+                        name={
+                          passed ? "checkCircle" : failed ? "alert" : "clock"
+                        }
+                        size={16}
+                      />
+                    </span>
+                    <span>
+                      {criterionText(criterion.statement)}
+                      {criterion.required && (
+                        <small className={cx("task-criterion-required")}>
+                          {t("（必需）", " (Required)")}
+                        </small>
+                      )}
+                    </span>
+                    <span className={cx("task-criterion-result", resultTone)}>
+                      {saved
+                        ? resultLabels[saved.result] || saved.result
+                        : t("待验收", "Pending review")}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
           )}
-        </span>
-        {!goalOpen && (
-          <p className={cx("task-brief-goal")}>
-            {taskGoalLead(revision.goal, 180)}
-          </p>
-        )}
-        <Collapse open={goalOpen}>
-          <p id={requirementsID} className={cx("task-brief-goal-full")}>
-            {goalOpen ? revision.goal : undefined}
-          </p>
-        </Collapse>
-      </div>
-      {criteria.length > 0 && (
-        <h3 className={cx("task-accept-mobile-heading")}>
-          {t("验收项", "Acceptance criteria")}
-        </h3>
-      )}
-      {criteria.length > 0 && (
-        <ul className={cx("task-criteria-summary")}>
-          {criteria.map((criterion) => {
-            const saved = results.get(criterion.criterion_id);
-            const passed = saved?.result === "passed";
-            const failed = saved?.result === "failed";
-            const resultTone = passed ? "passed" : failed ? "failed" : "";
-            return (
-              <li key={criterion.criterion_id}>
-                <span className={cx("task-criterion-icon", resultTone)}>
-                  <Icon
-                    name={passed ? "checkCircle" : failed ? "alert" : "clock"}
-                    size={16}
-                  />
-                </span>
-                <span>
-                  {criterionText(criterion.statement)}
-                  {criterion.required && (
-                    <small className={cx("task-criterion-required")}>
-                      {t("（必需）", " (Required)")}
-                    </small>
-                  )}
-                </span>
-                <span className={cx("task-criterion-result", resultTone)}>
-                  {saved
-                    ? resultLabels[saved.result] || saved.result
-                    : t("待验收", "Pending review")}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {!acceptanceAvailable && focusPhase !== "waiting_resource" && (
-        <p className={cx("section-note")}>
-          {["completed", "canceled"].includes(focusPhase)
-            ? t(
-                "当前任务已结束；验收记录保留在下方。",
-                "This task has concluded; review records are preserved below.",
-              )
-            : criteria.length === 0
-              ? t(
-                  "这个任务没有设置验收项；交付成果仍可在下方查看。",
-                  "No acceptance criteria were configured for this task; deliverables can still be viewed below.",
-                )
-              : !latestRunStatus
+          {!acceptanceAvailable && focusPhase !== "waiting_resource" && (
+            <p className={cx("section-note")}>
+              {["completed", "canceled"].includes(focusPhase)
                 ? t(
-                    "开始执行后，交付成果会出现在这里，之后可以验收。",
-                    "Deliverables will appear here for review once execution completes.",
+                    "当前任务已结束；验收记录保留在下方。",
+                    "This task has concluded; review records are preserved below.",
                   )
-                : ["queued", "running", "canceling"].includes(latestRunStatus)
+                : criteria.length === 0
                   ? t(
-                      "正在执行中，完成后会在这里展示可验收的交付成果。",
-                      "Running now; deliverables will appear here for review once finished.",
+                      "这个任务没有设置验收项；交付成果仍可在下方查看。",
+                      "No acceptance criteria were configured for this task; deliverables can still be viewed below.",
                     )
-                  : failureStatuses.has(latestRunStatus)
+                  : !latestRunStatus
                     ? t(
-                        "上次执行在完成前停止，暂无可以验收的交付。",
-                        "The previous run stopped before finishing, so no deliverables are ready for review yet.",
+                        "开始执行后，交付成果会出现在这里，之后可以验收。",
+                        "Deliverables will appear here for review once execution completes.",
                       )
-                    : candidateCount === 0
-                      ? t(
-                          "没有本任务成功交付的确切成果或回复；请打开会话查看或继续执行，不能凭空验收。",
-                          "No delivered artifacts or replies were found for this task yet; open the conversation to inspect or continue execution before reviewing.",
+                    : ["queued", "running", "canceling"].includes(
+                          latestRunStatus,
                         )
-                      : t(
-                          "执行已完成，但没有可展示的确切交付；请打开会话查看最终回复。",
-                          "Execution finished without a standalone deliverable; open the conversation to view the final reply.",
-                        )}
-        </p>
-      )}
+                      ? t(
+                          "正在执行中，完成后会在这里展示可验收的交付成果。",
+                          "Running now; deliverables will appear here for review once finished.",
+                        )
+                      : failureStatuses.has(latestRunStatus)
+                        ? t(
+                            "上次执行在完成前停止，暂无可以验收的交付。",
+                            "The previous run stopped before finishing, so no deliverables are ready for review yet.",
+                          )
+                        : candidateCount === 0
+                          ? t(
+                              "没有本任务成功交付的确切成果或回复；请打开会话查看或继续执行，不能凭空验收。",
+                              "No delivered artifacts or replies were found for this task yet; open the conversation to inspect or continue execution before reviewing.",
+                            )
+                          : t(
+                              "执行已完成，但没有可展示的确切交付；请打开会话查看最终回复。",
+                              "Execution finished without a standalone deliverable; open the conversation to view the final reply.",
+                            )}
+            </p>
+          )}
+        </div>
+      </Collapse>
       {!!completions.length && (
         <details className={cx("task-brief-records")}>
           <summary>
@@ -446,12 +415,11 @@ export function TaskRevisionTimelineSection({
       </div>
       <div className={cx("task-revision-timeline")}>
         {revisions.map((rev, idx) => {
-          const isCurrent = rev.revision === currentRevision || idx === 0;
+          const isCurrent = currentRevision
+            ? rev.revision === currentRevision
+            : idx === 0;
           const isLast = idx === revisions.length - 1;
-          const authorLabel =
-            rev.accepted_by === "user"
-              ? t("用户确认", "User")
-              : rev.accepted_by || t("系统记录", "System");
+          const authorLabel = revisionAuthor(rev);
           const criteriaCount = rev.acceptance?.length ?? 0;
           return (
             <div

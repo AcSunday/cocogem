@@ -238,10 +238,9 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
 
   for (const mode of ["light", "dark"]) {
     const settings = await openSettings(page);
-    await settings.getByRole("tab", { name: "外观", exact: true }).click();
     await settings
       .getByRole("button", {
-        name: mode === "light" ? "清透石英" : "深邃黑曜",
+        name: mode === "light" ? "浅色" : "深色",
         exact: true,
       })
       .click();
@@ -283,12 +282,11 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
 
   const skillsDialog = await openSettings(page);
   // Switch to light theme first so Axe verifies light-theme contrast on the open Skills tab.
-  await skillsDialog.getByRole("tab", { name: "外观", exact: true }).click();
   await skillsDialog
-    .getByRole("button", { name: "清透石英", exact: true })
+    .getByRole("button", { name: "浅色", exact: true })
     .click();
-  await skillsDialog.getByRole("tab", { name: "技能", exact: true }).click();
-  await expect(skillsDialog.getByRole("heading", { name: "技能" })).toBeVisible();
+  await skillsDialog.getByRole("button", { name: "技能", exact: true }).click();
+  await expect(skillsDialog.getByRole("heading", { name: "技能",exact:true })).toBeVisible();
 
   for (const viewport of [
     { width: 1280, height: 800 },
@@ -302,6 +300,7 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
     ).toBe(true);
   }
   await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator("[data-sliding]").waitFor({ state: "detached" });
   const skillsLightA11y = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa"])
     .analyze();
@@ -327,7 +326,7 @@ test("persisted task handoffs, skill settings and whole-run cancellation", async
   ).toBeDisabled();
   await page.reload();
   await openSettings(page);
-  await skillsDialog.getByRole("tab", { name: "技能", exact: true }).click();
+  await skillsDialog.getByRole("button", { name: "技能", exact: true }).click();
   await expect(
     skillsDialog.getByRole("switch", { name: "任务编排" }),
   ).not.toBeChecked();

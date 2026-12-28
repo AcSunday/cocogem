@@ -51,38 +51,6 @@ function Example({
     />
   );
 }
-function stubViewport(initiallyCompact: boolean) {
-  let matches = initiallyCompact;
-  const listeners = new Set<() => void>();
-  const media = {
-    get matches() {
-      return matches;
-    },
-    media: "(max-width: 900px)",
-    onchange: null,
-    addEventListener: (_: string, listener: () => void) => {
-      listeners.add(listener);
-    },
-    removeEventListener: (_: string, listener: () => void) => {
-      listeners.delete(listener);
-    },
-    addListener: (listener: () => void) => {
-      listeners.add(listener);
-    },
-    removeListener: (listener: () => void) => {
-      listeners.delete(listener);
-    },
-    dispatchEvent: () => true,
-  };
-  vi.stubGlobal("matchMedia", () => media);
-  return {
-    set(next: boolean) {
-      matches = next;
-      act(() => listeners.forEach((listener) => listener()));
-    },
-  };
-}
-
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -502,47 +470,29 @@ it("uses a filled square stop control in the send theme without changing cancel 
   expect(stop).toHaveBeenCalledOnce();
 });
 
-it("shows the exact desktop placeholder and keeps @ and / guidance out of it", () => {
+it("separates the follow-up prompt from keyboard guidance", () => {
   render(<Example />);
-  const input = screen.getByLabelText("输入问题");
-  expect(input).toHaveAttribute(
+  expect(screen.getByLabelText("输入问题")).toHaveAttribute(
     "placeholder",
-    "一起构建什么？（Enter 发送 · Shift + Enter 换行）",
+    "追问进展、补充约束，或输入 @ 点名猫猫接力…",
   );
-  expect(input.getAttribute("placeholder")).not.toMatch(/[@/]/);
+  expect(screen.getByText("Enter 发送 · Shift+Enter 换行")).toBeVisible();
   expect(
     screen.getByRole("button", { name: "输入提示：@ 指定成员" }),
   ).toBeVisible();
 });
-
-it("switches the exact placeholder across the 900px breakpoint while resizing", async () => {
-  const viewport = stubViewport(false);
-  render(<Example />);
+it("names the active workspace without losing a draft on rerender", () => {
+  const { rerender } = render(
+    <Example homeName="文档" initialDraft="已有内容" />,
+  );
   const input = screen.getByLabelText("输入问题");
   expect(input).toHaveAttribute(
     "placeholder",
-    "一起构建什么？（Enter 发送 · Shift + Enter 换行）",
+    "向「文档」发起一个新目标，输入 @ 可直接点名某只猫猫…",
   );
-  viewport.set(true);
-  await waitFor(() =>
-    expect(input).toHaveAttribute("placeholder", "一起构建什么？"),
-  );
-  viewport.set(false);
-  await waitFor(() =>
-    expect(input).toHaveAttribute(
-      "placeholder",
-      "一起构建什么？（Enter 发送 · Shift + Enter 换行）",
-    ),
-  );
-});
-
-it("uses the compact placeholder when the narrow breakpoint starts active", () => {
-  stubViewport(true);
-  render(<Example />);
-  expect(screen.getByLabelText("输入问题")).toHaveAttribute(
-    "placeholder",
-    "一起构建什么？",
-  );
+  rerender(<Example homeName="应用" />);
+  expect(input).toHaveValue("已有内容");
+  expect(input).toHaveAttribute("placeholder", expect.stringContaining("应用"));
 });
 
 it("opens on mouse hover, closes when the pointer leaves, and keeps the draft", async () => {

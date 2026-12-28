@@ -20,10 +20,15 @@ const paths = {
   ),
   studio: (
     <>
-      <path d="M5 10.5V5.5l3.5 2.5a7.2 7.2 0 0 1 7 0L19 5.5v5a6.5 6.5 0 0 1-14 0Z" />
-      <circle cx="9.5" cy="11.5" r="0.9" fill="currentColor" stroke="none" />
-      <circle cx="14.5" cy="11.5" r="0.9" fill="currentColor" stroke="none" />
-      <path d="M11 14h2" />
+      <path d="M3 12.5C3 11 3.5 9.6 4 8.8L3.7 4a.85.85 0 0 1 1.3-.8L9.4 6a14 14 0 0 1 5.2 0L19 3.2a.85.85 0 0 1 1.3.8L20 8.8c.5.8 1 2.2 1 3.7 0 5-3.8 8-9 8s-9-3-9-8Z" />
+      <g fill="currentColor" stroke="none">
+        <circle cx="8.3" cy="11.8" r="1.25" />
+        <circle cx="15.7" cy="11.8" r="1.25" />
+      </g>
+      <path
+        d="M9.5 15a1.35 1.35 0 0 0 2.5-.4 1.35 1.35 0 0 0 2.5.4M1 13.3l4 .7m14 0 4-.7M1.6 17l3.7-1m13.4 0 3.7 1"
+        strokeWidth="1.55"
+      />
     </>
   ),
   shield: (
@@ -52,7 +57,9 @@ const paths = {
   up: <path d="M12 19V5M5 12l7-7 7 7" />,
   down: <path d="M12 5v14M5 12l7 7 7-7" />,
   stop: <rect x="6" y="6" width="12" height="12" rx="2" />,
-  stop_filled: <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />,
+  stop_filled: (
+    <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+  ),
   trash: <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />,
   edit: <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />,
   settings: (
@@ -144,7 +151,9 @@ const paths = {
   ),
   open: <path d="m7 17 10-10M7 7h10v10" />,
   expand: <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />,
-  play: <polygon points="7 5 19 12 7 19 7 5" fill="currentColor" stroke="none" />,
+  play: (
+    <polygon points="7 5 19 12 7 19 7 5" fill="currentColor" stroke="none" />
+  ),
   eye: (
     <>
       <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
@@ -232,6 +241,7 @@ const paths = {
       <path d="M14 3v5h5M9 13h6M9 17h4" />
     </>
   ),
+  arrowLeft: <path d="M19 12H5m6-6-6 6 6 6" />,
   arrowRight: <path d="M5 12h14M13 6l6 6-6 6" />,
   chevronLeft: <path d="m15 6-6 6 6 6" />,
   chevronRight: <path d="m9 6 6 6-6 6" />,
@@ -278,12 +288,8 @@ const paths = {
       <path d="M12 2v2M12 20v2M5 5l1.5 1.5M17.5 17.5 19 19M2 12h2M20 12h2M5 19l1.5-1.5M17.5 6.5 19 5" />
     </>
   ),
-  moon: (
-    <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
-  ),
-  chat: (
-    <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12Z" />
-  ),
+  moon: <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />,
+  chat: <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12Z" />,
   sparkles: (
     <>
       <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6Z" />

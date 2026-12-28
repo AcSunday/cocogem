@@ -19,7 +19,7 @@
   filter: blur(88px);
   opacity: 0.72;
   will-change: transform;
-  animation: prismOrbDrift 22s ease-in-out infinite alternate;
+  animation: var(--motion-orb) 22s ease-in-out infinite alternate;
 }
 
 .orbA {
@@ -56,8 +56,16 @@
   background-image: radial-gradient(var(--hairline) 1px, transparent 1px);
   background-size: 28px 28px;
   opacity: 0.45;
-  mask-image: radial-gradient(ellipse 80% 70% at 50% 35%, #000 10%, transparent 82%);
-  -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 35%, #000 10%, transparent 82%);
+  mask-image: radial-gradient(
+    ellipse 80% 70% at 50% 35%,
+    #000 10%,
+    transparent 82%
+  );
+  -webkit-mask-image: radial-gradient(
+    ellipse 80% 70% at 50% 35%,
+    #000 10%,
+    transparent 82%
+  );
 }
 
 .shell {
@@ -78,7 +86,7 @@
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 12px;
-  padding: 10px 18px 8px;
+  padding: 12px 20px 8px;
   flex-shrink: 0;
 }
 
@@ -99,7 +107,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 7px;
+  gap: 8px;
 }
 
 .brandBtn {
@@ -107,7 +115,7 @@
   align-items: center;
   gap: 8px;
   min-height: 34px;
-  padding: 4px 10px 4px 8px;
+  padding: 6px 10px 6px 8px;
   border: 0;
   border-radius: var(--r-pill);
   background: transparent;
@@ -149,7 +157,6 @@
   border: 1px solid var(--hairline);
   color: var(--ink-secondary);
   backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   transition:
     color var(--dur-prism-fast) ease,
     border-color var(--dur-prism-fast) ease,
@@ -180,7 +187,7 @@
 .kbd {
   font-family: var(--font-prism-mono);
   font-size: 10.5px;
-  color: var(--ink-muted);
+  color: var(--ink-secondary);
   padding: 1px 5px;
   border-radius: 5px;
   border: 1px solid var(--hairline);
@@ -222,18 +229,13 @@
 }
 
 .deck {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  animation: prismDeckEnter 320ms var(--spring-silk) both;
+  animation: var(--motion-deck) 360ms var(--spring-silk);
 }
 
 /* Shared-element sliding tabs */
 .slidingTabs {
   position: relative;
+  overflow: clip;
   display: inline-flex;
   align-items: center;
   padding: 4px;
@@ -241,7 +243,6 @@
   background: var(--bg-glass-bar);
   border: 1px solid var(--hairline);
   backdrop-filter: blur(24px) saturate(170%);
-  -webkit-backdrop-filter: blur(24px) saturate(170%);
   box-shadow: var(--prism-shadow-md);
 }
 
@@ -259,11 +260,13 @@
   border-radius: var(--r-pill);
   background: var(--bg-elevated-solid);
   border: 1px solid var(--hairline-strong);
-  box-shadow: var(--prism-shadow-sm);
+  box-shadow:
+    0 2px 12px rgba(0, 0, 0, 0.2),
+    0 0 0 1px rgba(255, 255, 255, 0.04) inset;
   transition:
-    transform 360ms var(--spring-bounce),
-    width 300ms var(--spring-silk),
-    opacity 180ms ease;
+    transform 380ms var(--spring-bounce),
+    width 320ms var(--spring-silk),
+    opacity 200ms ease;
   pointer-events: none;
   z-index: 0;
 }
@@ -274,13 +277,14 @@
 }
 
 .tabBtn {
+  min-height: 0;
   position: relative;
   z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
-  padding: 5px 13px;
+  padding: 6px 14px;
+  line-height: 1.55;
   border: 0;
   border-radius: var(--r-pill);
   background: transparent;
@@ -295,11 +299,16 @@
 }
 
 .slidingTabsCompact .tabBtn {
-  min-height: 26px;
-  padding: 4px 11px;
+  min-width: 0;
+  min-height: 0;
+  padding: 5px 12px;
   font-size: 12px;
 }
 
+.tabBtn > span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .tabBtn:hover:not(:disabled) {
   color: var(--ink-primary);
   background: transparent;
@@ -309,6 +318,12 @@
   color: var(--ink-primary);
 }
 
+.tabBtn:active {
+  transform: scale(0.96);
+}
+:root[data-theme="light"] .slidingThumb {
+  box-shadow: 0 2px 8px rgba(20, 28, 44, 0.09);
+}
 .tabBadge {
   display: inline-flex;
   align-items: center;
@@ -346,18 +361,18 @@
 
 /* Workspace selector pill above Home composer */
 .wsPill {
+  min-height: 0;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 32px;
-  max-width: 240px;
-  padding: 5px 12px;
+  gap: 7px;
+  line-height: 1.55;
+  max-width: 220px;
+  padding: 6px 12px;
   border-radius: var(--r-pill);
   background: var(--bg-surface);
   border: 1px solid var(--hairline);
   box-shadow: var(--prism-shadow-sm);
   backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
   font-size: 12.5px;
   font-weight: 500;
   color: var(--ink-primary);
@@ -367,6 +382,9 @@
     transform var(--dur-prism-fast) var(--spring-bounce);
 }
 
+.wsPill:active {
+  transform: scale(0.97);
+}
 .wsPill:hover:not(:disabled) {
   border-color: var(--hairline-strong);
   background: var(--bg-elevated);
@@ -414,10 +432,9 @@
   background: var(--bg-elevated);
   border: 1px solid var(--hairline-strong);
   backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
   box-shadow: var(--prism-shadow-lg);
   overflow-y: auto;
-  animation: prismItemRise 200ms var(--spring-bounce) both;
+  animation: var(--motion-rise) 200ms var(--spring-bounce) both;
 }
 
 .wsMenuSectionLabel {
@@ -433,8 +450,10 @@
   justify-content: flex-start;
   gap: 10px;
   width: 100%;
-  min-height: 44px;
-  padding: 8px 10px;
+  min-height: 0;
+  padding: 9px 10px;
+  font-weight: 400;
+  line-height: 1.55;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -451,6 +470,76 @@
   background: var(--bg-active);
 }
 
+.wsEntry {
+  position: relative;
+}
+.wsEntry:has(.wsEdit) .wsMenuItem {
+  padding-right: 40px;
+}
+.wsEdit {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 6px;
+}
+.wsEntry:hover .wsEdit,
+.wsEntry:focus-within .wsEdit {
+  opacity: 1;
+}
+@media (hover: none) {
+  .wsEdit {
+    opacity: 1;
+  }
+}
+.wsForm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  font-size: 12px;
+}
+.wsForm input {
+  min-height: 0;
+  height: auto;
+  line-height: 1.55;
+  padding: 7px 10px;
+  border-radius: var(--r-xs);
+  background: var(--bg-input);
+  border: 1px solid var(--hairline);
+  font-size: 12.5px;
+}
+.wsForm input:first-of-type {
+  border-color: var(--hairline-strong);
+}
+.wsForm input + input {
+  font-size: 12px;
+}
+.wsForm > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.wsForm button {
+  min-height: 0;
+  line-height: 1.55;
+  font-size: 11.5px;
+  padding: 4px 10px;
+}
+.wsForm button[type="submit"] {
+  padding-inline: 12px;
+}
+.wsForm button:first-child {
+  margin-right: auto;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  color: var(--ink-secondary);
+}
 .wsMenuDivider {
   height: 1px;
   background: var(--hairline);
@@ -463,8 +552,8 @@
   justify-content: flex-start;
   gap: 8px;
   width: 100%;
-  min-height: 36px;
-  padding: 7px 10px;
+  min-height: 0;
+  padding: 8px 10px;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -502,9 +591,8 @@
   background: var(--bg-elevated);
   border: 1px solid var(--hairline-strong);
   backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
   box-shadow: var(--prism-shadow-md);
-  animation: prismToastInTopRight 280ms var(--spring-bounce) both;
+  animation: var(--motion-toast) 280ms var(--spring-bounce) both;
 }
 
 .toastCardGem {
@@ -572,7 +660,6 @@
   background: rgba(3, 6, 12, 0.38);
   box-shadow: none;
   backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
   cursor: default;
 }
 
@@ -583,16 +670,15 @@
 .drawerPanel {
   position: relative;
   z-index: 1;
-  width: min(392px, 94vw);
+  width: min(390px, 94vw);
   height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--bg-elevated);
   border-left: 1px solid var(--hairline-strong);
   backdrop-filter: blur(30px) saturate(180%);
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
   box-shadow: var(--prism-shadow-lg);
-  animation: prismSlideInRight 260ms var(--spring-silk) both;
+  animation: var(--motion-drawer) 280ms var(--spring-silk) both;
 }
 
 .drawerHeader {
@@ -754,7 +840,6 @@
   box-shadow: none;
   background: rgba(3, 6, 12, 0.56);
   backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
   cursor: default;
 }
 
@@ -770,10 +855,9 @@
   background: var(--bg-elevated);
   border: 1px solid var(--hairline-strong);
   backdrop-filter: blur(30px) saturate(180%);
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
   box-shadow: var(--prism-shadow-lg);
   overflow: hidden;
-  animation: prismItemRise 200ms var(--spring-bounce) both;
+  animation: var(--motion-rise) 220ms var(--spring-bounce) both;
 }
 
 .paletteSearchRow {
@@ -789,7 +873,7 @@
   min-width: 0;
   height: auto;
   min-height: 0;
-  padding: 0;
+  padding: 1px 2px;
   border: 0;
   border-radius: 0;
   outline: none;
@@ -806,13 +890,14 @@
 }
 
 .paletteItem {
+  line-height: 1.55;
   display: flex;
   align-items: center;
   justify-content: flex-start;
   gap: 12px;
   width: 100%;
   min-height: 44px;
-  padding: 8px 12px;
+  padding: 9px 12px;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -833,15 +918,20 @@
 @media (max-width: 900px) {
   .topbar {
     grid-template-columns: auto 1fr auto;
-    padding: 8px 12px 6px;
+    padding: 10px 12px 6px;
     gap: 8px;
+  }
+  .wsPill {
+    max-width: 132px;
+    padding: 5px 10px;
+    font-size: 12px;
   }
   .brandWord,
   .kbdHint {
     display: none;
   }
   .tabBtn {
-    padding: 5px 10px;
+    padding: 6px 10px;
     font-size: 12px;
   }
 }
@@ -865,20 +955,30 @@
   .tabBtn {
     flex: 1;
     justify-content: center;
-    padding: 5px 6px;
+    padding: 6px;
     font-size: 11.5px;
     gap: 4px;
     white-space: nowrap;
   }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 495px) {
+  :root:lang(en) .topbarNav .tabBtn {
+    padding-inline: 2px;
+    font-size: 10.5px;
+    gap: 1px;
+  }
+  :root:lang(en) .topbarNav .tabBtn > svg {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
   .tabBtn {
     padding: 5px 4px;
     font-size: 11px;
     gap: 0;
   }
-  .tabBtn > svg {
+  .topbarNav .tabBtn > svg {
     display: none;
   }
 }

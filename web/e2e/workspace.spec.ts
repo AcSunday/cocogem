@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { closeSettings, openSettings } from "./helpers";
+import { closeSettings, openSettings, openWorkspaceMembers } from "./helpers";
 import setup from "./setup";
 
 // The first-password journey needs a fresh database when run with other specs.
@@ -47,13 +47,12 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     await page.getByRole("tab", { name }).click();
   };
   const appearanceLabels: Record<string, string> = {
-    dark: "深邃黑曜",
-    light: "清透石英",
+    dark: "深色",
+    light: "浅色",
     system: "跟随系统",
   };
   const setAppearance = async (value: string) => {
     const dialog = await openSettings(page);
-    await dialog.getByRole("tab", { name: "外观", exact: true }).click();
     await dialog
       .getByRole("button", {
         name: appearanceLabels[value] ?? value,
@@ -97,12 +96,12 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await page.getByRole("button", { name: "保存工作空间" }).click();
   await page.getByRole("tab", { name: "会话", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "成员 5", exact: true }),
+    page.getByRole("button", { name: "猫猫研究室 工作空间操作" }),
   ).toBeEnabled();
   const workspaceID = page.url().split("/w/")[1].split("?")[0];
   const memberInput = page.getByLabel("输入问题");
   await memberInput.fill("成员入口草稿");
-  await page.getByRole("button", { name: "成员 5", exact: true }).click();
+  await openWorkspaceMembers(page, workspaceID);
   const membersDialog = page.getByRole("dialog", { name: "工作空间成员" });
   await expect(membersDialog.getByLabel("显示名")).toHaveCount(0);
   await expect(membersDialog.getByLabel("Handle")).toHaveCount(0);
@@ -113,7 +112,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     0,
   );
   await expect(
-    membersDialog.getByRole("button", { name: "＋ 新成员" }),
+    membersDialog.getByRole("button", { name: "新成员" }),
   ).toHaveCount(0);
   const tipTrigger = membersDialog.getByRole("button", {
     name: "查看工作空间成员说明",
@@ -122,7 +121,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   const memberTip = page.getByRole("tooltip");
   await expect(memberTip).toContainText(/全局档案请前往「设置/);
   await expect(memberTip).toContainText(
-    /成员的工具与命令边界由「设置 → 权限」统一决定.*移出/,
+    /成员的工具与命令边界由「设置 → 执行权限」统一决定.*移出/,
   );
   await page.mouse.move(1, 1);
   // D04: no workspace tool grants or effective intersection in the member modal.
@@ -136,9 +135,8 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await page.getByRole("button", { name: "关闭窗口" }).click();
   await expect(memberInput).toHaveValue("成员入口草稿");
 
-  // Global profiles stay in Settings → Members; the top entry only links them.
+  // Global profiles stay in Settings → Team members; the top entry only links them.
   const settingsDialog = await openSettings(page);
-  await settingsDialog.getByRole("tab", { name: "成员" }).click();
   await settingsDialog.getByRole("button", { name: /煤球.*@ragdoll/ }).click();
   await settingsDialog.getByLabel("别名（用逗号分隔）").fill("布布");
   await settingsDialog.getByRole("button", { name: "保存成员" }).click();
@@ -146,23 +144,22 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await settingsDialog.getByLabel("职责").fill("研究资料并核对证据。");
   await settingsDialog.getByRole("button", { name: "保存成员" }).click();
   await expect(settingsDialog.getByRole("status")).toContainText("已保存");
-  await settingsDialog.getByRole("button", { name: "← 返回列表" }).click();
+  await settingsDialog.getByRole("button", { name: "返回设置" }).click();
   const createdProfile = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/v1/agents") &&
       response.request().method() === "POST",
   );
-  await settingsDialog.getByRole("button", { name: "＋ 新成员" }).click();
+  await settingsDialog.getByRole("button", { name: "新成员" }).click();
   await settingsDialog.getByLabel("显示名").fill("访客猫");
   await settingsDialog.getByLabel("Handle").fill("visitor");
   await settingsDialog.getByRole("button", { name: "保存成员" }).click();
   await expect(settingsDialog.getByRole("status")).toContainText("已保存");
   const visitor = await (await createdProfile).json();
-  // Collaboration settings hold only the default coordinator and budgets.
   await closeSettings(page, "会话");
 
   // Join, restrict, disable and remove only this workspace's relationship.
-  await page.getByRole("button", { name: "成员 5", exact: true }).click();
+  await openWorkspaceMembers(page, workspaceID);
   await membersDialog
     .getByRole("button", { name: /^访客猫 \(@visitor\) · 可加入$/ })
     .click();
@@ -370,9 +367,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   ).toBeVisible();
 
   // An unresolved name preserves the new-thread draft instead of silently dispatching.
-  await page
-    .locator(`[data-testid="ws-new-thread-${workspaceID}"]`)
-    .click();
+  await page.locator(`[data-testid="ws-new-thread-${workspaceID}"]`).click();
   await page.getByLabel("输入问题").fill("@missing 帮我调查");
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await expect(page.getByLabel("输入问题")).toHaveValue("@missing 帮我调查");
@@ -449,9 +444,6 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     await expect(page.getByRole("tab", { name: "过程" })).toHaveCount(0);
     await expect(page.getByLabel(/^成员与分工/)).toHaveCount(0);
     const appearanceSettings = await openSettings(page);
-    await appearanceSettings
-      .getByRole("tab", { name: "外观", exact: true })
-      .click();
     const languageSelect = appearanceSettings.getByRole("combobox", {
       name: "界面语言",
       exact: true,
@@ -487,11 +479,8 @@ test("create a team, run research, inspect evidence, export, follow up and cance
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const persistedSettings = await openSettings(page);
-  await persistedSettings
-    .getByRole("tab", { name: "外观", exact: true })
-    .click();
   await expect(
-    persistedSettings.getByRole("button", { name: "深邃黑曜", exact: true }),
+    persistedSettings.getByRole("button", { name: "深色", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await closeSettings(page, "总览");
   await setAppearance("system");
@@ -639,7 +628,6 @@ test("create a team, run research, inspect evidence, export, follow up and cance
 
   // Renaming a global profile does not relabel an already captured tool execution.
   await openSettings(page);
-  await settingsDialog.getByRole("tab", { name: "成员" }).click();
   await settingsDialog.getByRole("button", { name: /煤球.*@ragdoll/ }).click();
   await settingsDialog.getByLabel("显示名").fill("新布偶猫");
   await settingsDialog.getByRole("button", { name: "保存成员" }).click();
@@ -654,8 +642,10 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     if (!node.hasAttribute("open")) (node as HTMLDetailsElement).open = true;
   });
   await expect(runProcess).toHaveAttribute("open", "");
-  await expect(page.getByText("橘猫", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("新橘猫", { exact: true })).toHaveCount(0);
+  await expect(
+    runProcess.getByText("橘猫", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(runProcess.getByText("新橘猫", { exact: true })).toHaveCount(0);
   await page.goto(twoMemberURL);
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -690,7 +680,9 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     await expect(
       page.getByRole("complementary", { name: "会话导航" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "工程协作验收", exact: true }).click();
+    await page
+      .getByRole("button", { name: "工程协作验收", exact: true })
+      .click();
     await expect(
       page.getByRole("heading", { name: "工程协作验收", exact: true }),
     ).toBeVisible();
@@ -700,7 +692,9 @@ test("create a team, run research, inspect evidence, export, follow up and cance
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page.getByRole("heading", { name: "工程协作验收", exact: true }).waitFor();
+    await page
+      .getByRole("heading", { name: "工程协作验收", exact: true })
+      .waitFor();
     await page.evaluate(() =>
       Promise.all(
         document
@@ -830,7 +824,7 @@ test("create a team, run research, inspect evidence, export, follow up and cance
     threadList.getByRole("button", { name: "并行讨论", exact: true }),
   ).toHaveCount(0);
   await openSettings(page);
-  await page.getByRole("tab", { name: "服务" }).click();
+  await page.getByRole("button", { name: "服务", exact: true }).click();
   await page.getByRole("button", { name: "锁定工作空间" }).click();
   await expect(page.getByLabel("密码", { exact: true })).toBeVisible();
   const unauthorized = await page.request.get("/api/v1/workspaces");

@@ -6,11 +6,7 @@ import shell from "../../styles/prism-shell.module.css";
 import { SlidingTabs } from "./MotionPrimitives";
 
 export type PrismDeck =
-  | "home"
-  | "conversation"
-  | "tasks"
-  | "studio"
-  | "insights";
+  "home" | "conversation" | "tasks" | "studio" | "insights";
 
 export function AppTopbar({
   deck,
@@ -86,7 +82,7 @@ export function AppTopbar({
             {
               id: "studio",
               label: t("研发室", "Studio"),
-              icon: <Icon name="studio" size={14} />,
+              icon: <Icon name="studio" size={16} />,
             },
             {
               id: "insights",
@@ -117,7 +113,10 @@ export function AppTopbar({
           }
           onClick={onToggleAppearance}
         >
-          <Icon name={resolvedAppearance === "dark" ? "sun" : "moon"} size={15} />
+          <Icon
+            name={resolvedAppearance === "dark" ? "sun" : "moon"}
+            size={15}
+          />
         </button>
         <button
           type="button"

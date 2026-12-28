@@ -4,10 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Settings, SettingsInput, System } from "../../api/client";
 import { setLanguage } from "../../lib/i18n";
 import { SkillsSettings } from "./SkillsSettingsTab";
-import {
-  SettingsConflictError,
-  useGlobalSettings,
-} from "./useGlobalSettings";
+import { SettingsConflictError, useGlobalSettings } from "./useGlobalSettings";
 
 afterEach(() => {
   cleanup();
@@ -30,28 +27,28 @@ const skillsSystem = (): System =>
       {
         id: "debugging",
         name: "debugging",
-        description: "Use when root cause is unknown. Not for guesses. Output: evidence.",
+        description:
+          "Use when root cause is unknown. Not for guesses. Output: evidence.",
         version: "aaaa1111bbbb2222cccc3333dddd4444",
       },
       {
         id: "tdd",
         name: "tdd",
-        description: "Use when behaviour needs red/green test. Not for docs. Output: passing test.",
+        description:
+          "Use when behaviour needs red/green test. Not for docs. Output: passing test.",
         version: "eeee5555ffff66667777888899990000",
       },
       {
         id: "task-handoff",
         name: "task-handoff",
-        description: "Use when delegating work. Not for solo tasks. Output: handoff receipt.",
+        description:
+          "Use when delegating work. Not for solo tasks. Output: handoff receipt.",
         version: "11112222333344445555666677778888",
       },
     ],
   }) as unknown as System;
 
-const makeSettings = (
-  skill_ids: string[] | null,
-  revision = 1,
-): Settings => ({
+const makeSettings = (skill_ids: string[] | null, revision = 1): Settings => ({
   revision,
   default_coordinator_id: "",
   execution_mode: "workspace_autonomous",
@@ -136,9 +133,7 @@ it("supports disable-all ([]) and enable-all (full set normalized to null by ser
   await user.click(screen.getByRole("button", { name: "全部停用" }));
   expect(saveBtn).toBeEnabled();
   await user.click(saveBtn);
-  await waitFor(() =>
-    expect(save.mock.calls[0][0]).toEqual({ skill_ids: [] }),
-  );
+  await waitFor(() => expect(save.mock.calls[0][0]).toEqual({ skill_ids: [] }));
   await waitFor(() => expect(saveBtn).toBeDisabled());
 
   // Enable all -> sends all built-in IDs, server normalizes to null, dirty clears cleanly.
@@ -242,13 +237,17 @@ it("hides hashes, English prompts, and file paths in default view and lazy-loads
 
   // Default layer: plain Chinese summary + habit badge; zero hashes, English prompts, or paths.
   expect(await screen.findByText("含 2 条个人习惯")).toBeVisible();
-  expect(screen.getByText("先定位根因再修问题，避免靠猜反复试错。")).toBeVisible();
+  expect(
+    screen.getByText("先定位根因再修问题，避免靠猜反复试错。"),
+  ).toBeVisible();
   expect(screen.queryByText(/aaaa1111/)).not.toBeInTheDocument();
   expect(screen.queryByText(/Use when root cause/)).not.toBeInTheDocument();
   expect(screen.getByText(/\.agents\/skills/)).not.toBeVisible();
 
-  await user.click(screen.getByText(/高级（本地文件、官方更新与自定义技能）/));
-  expect(await screen.findByRole("button", { name: "打开本地目录" })).toBeVisible();
+  await user.click(screen.getByText(/本地文件、官方更新与自定义技能/));
+  expect(
+    await screen.findByRole("button", { name: "打开本地目录" }),
+  ).toBeVisible();
   expect(screen.getByRole("button", { name: "应用官方新版" })).toBeVisible();
   expect(screen.getByRole("button", { name: "忽略此次更新" })).toBeVisible();
   expect(screen.getByRole("button", { name: "恢复备份" })).toBeVisible();
@@ -276,7 +275,7 @@ function createMockSettingsServer(initial: Settings) {
       ...current,
       retention_days:
         body.retention_days !== undefined
-          ? body.retention_days ?? undefined
+          ? (body.retention_days ?? undefined)
           : current.retention_days,
       skill_ids:
         body.skill_ids !== undefined
@@ -510,15 +509,65 @@ it("hides hashes, English prompts, and file paths in default view and lazy-loads
 
   // Default layer: plain Chinese summary + habit badge; zero hashes, English prompts, or paths.
   expect(await screen.findByText("含 2 条个人习惯")).toBeVisible();
-  expect(screen.getByText("先定位根因再修问题，避免靠猜反复试错。")).toBeVisible();
+  expect(
+    screen.getByText("先定位根因再修问题，避免靠猜反复试错。"),
+  ).toBeVisible();
   expect(screen.queryByText(/aaaa1111/)).not.toBeInTheDocument();
   expect(screen.queryByText(/Use when root cause/)).not.toBeInTheDocument();
   expect(screen.getByText(/\.agents\/skills/)).not.toBeVisible();
 
-  await user.click(screen.getByText(/高级（本地文件、官方更新与自定义技能）/));
-  expect(await screen.findByRole("button", { name: "打开本地目录" })).toBeVisible();
+  await user.click(screen.getByText(/本地文件、官方更新与自定义技能/));
+  expect(
+    await screen.findByRole("button", { name: "打开本地目录" }),
+  ).toBeVisible();
   expect(screen.getByRole("button", { name: "应用官方新版" })).toBeVisible();
   expect(screen.getByRole("button", { name: "忽略此次更新" })).toBeVisible();
   expect(screen.getByRole("button", { name: "恢复备份" })).toBeVisible();
   expect(screen.getByText("My Custom")).toBeVisible();
+});
+
+it("keeps the skill draft if saving fails and isolates its form from the built-in switches", async () => {
+  const save = vi.fn();
+  const fetcher = vi.fn(async (url: string) => {
+    if (url === "/api/v1/skills/global/example") {
+      return Response.json(
+        { error: { message: "请检查技能内容" } },
+        { status: 400 },
+      );
+    }
+    return Response.json({ skills: [], custom_skills: [] });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const user = userEvent.setup();
+  render(
+    <SkillsSettings
+      system={skillsSystem()}
+      settings={makeSettings(null)}
+      save={save}
+    />,
+  );
+  await user.click(screen.getByRole("switch", { name: "调试" }));
+  expect(fetcher).not.toHaveBeenCalledWith(
+    "/api/v1/skills/global",
+    expect.anything(),
+  );
+  await user.click(screen.getByText("本地文件、官方更新与自定义技能"));
+  await user.click(
+    await screen.findByRole("button", { name: "新建自定义技能" }),
+  );
+  const id = screen.getByLabelText(/技能标识/);
+  await user.type(id, "example");
+  const content = screen.getByLabelText("技能内容");
+  await user.clear(content);
+  await user.type(content, "unfinished");
+  await user.click(id);
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("alert")).toHaveTextContent("请检查技能内容");
+  expect(content).toHaveValue("unfinished");
+  expect(id).toHaveValue("example");
+  expect(save).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "取消" }));
+  expect(screen.queryByLabelText("技能内容")).not.toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "调试" })).not.toBeChecked();
+  expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
 });

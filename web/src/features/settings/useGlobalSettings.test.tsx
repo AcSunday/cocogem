@@ -231,13 +231,13 @@ it("converges within 2s while another window is visible", async () => {
   });
   expect(result.current.settings?.execution_mode).toBe("workspace_autonomous");
   // No broadcast at all: the bounded interval must still refresh.
-  api.external({ execution_mode: "workspace_autonomous", permission_epoch: 5 });
+  api.external({ execution_mode: "full_access", permission_epoch: 5 });
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(1500);
     await Promise.resolve();
     await Promise.resolve();
   });
-  expect(result.current.settings?.execution_mode).toBe("workspace_autonomous");
+  expect(result.current.settings?.execution_mode).toBe("full_access");
 });
 
 it("defensively defaults an older record to project_autonomous", () => {

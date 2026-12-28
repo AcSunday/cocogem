@@ -1,4 +1,10 @@
-import { useEffect, useId, useState, type CSSProperties } from "react";
+import {
+  useEffect,
+  useId,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { getModelOptions, verifyExecutorModel } from "../../api/client";
 import type { Agent, System, WorkspaceMember } from "../../api/client";
 import { scoped } from "../../styles/classes";
@@ -21,10 +27,7 @@ const cx = scoped(
 );
 import { errorText } from "../../lib/presentation";
 import { t } from "../../lib/i18n";
-import {
-  CAT_PRESETS,
-  usedCatAvatarOwners,
-} from "../../lib/cats";
+import { CAT_PRESETS, usedCatAvatarOwners } from "../../lib/cats";
 import { Avatar, memberImage } from "../../components/ui/Avatar";
 import { CatPortrait } from "../studio/CatSprite";
 import { InfoTip } from "../../components/ui/InfoTip";
@@ -129,7 +132,8 @@ export function MemberEditor({
   unlink,
   save,
   onSaved,
-  onBack,
+  actions,
+  coordinator,
 }: {
   agent: Agent;
   existingProfiles: Agent[];
@@ -145,7 +149,8 @@ export function MemberEditor({
   unlink?: (member: WorkspaceMember) => Promise<void>;
   save: (value: Agent) => Promise<Agent>;
   onSaved: (agent: Agent) => void;
-  onBack: () => void;
+  actions?: (busy: boolean) => ReactNode;
+  coordinator?: { id?: string; set: (id: string) => Promise<unknown> };
 }) {
   const uid = useId();
   const field = (name: string) => `${uid}-${name}`;
@@ -246,7 +251,10 @@ export function MemberEditor({
     if (!file) return;
     if (file.type !== "image/png" && file.type !== "image/jpeg") {
       setAvatarError(
-        t("仅支持 PNG 或 JPEG 图片。", "Only PNG or JPEG images are supported."),
+        t(
+          "仅支持 PNG 或 JPEG 图片。",
+          "Only PNG or JPEG images are supported.",
+        ),
       );
       return;
     }
@@ -259,7 +267,10 @@ export function MemberEditor({
     const reader = new FileReader();
     reader.onerror = () =>
       setAvatarError(
-        t("读取头像失败，请重试。", "Failed to read avatar image; please try again."),
+        t(
+          "读取头像失败，请重试。",
+          "Failed to read avatar image; please try again.",
+        ),
       );
     reader.onload = () => {
       const uri = typeof reader.result === "string" ? reader.result : "";
@@ -382,21 +393,6 @@ export function MemberEditor({
       : undefined;
   return (
     <>
-      <div className={cx("editor-head")}>
-        <button
-          type="button"
-          className={cx("back-button")}
-          onClick={onBack}
-          disabled={saving}
-        >
-          {t("← 返回列表", "← Back to list")}
-        </button>
-        <h3>
-          {value.id
-            ? t("编辑成员", "Edit member")
-            : t("新建成员", "New member")}
-        </h3>
-      </div>
       <form
         className={cx("member-editor")}
         onSubmit={(event) => {
@@ -405,193 +401,61 @@ export function MemberEditor({
         }}
       >
         <section className={cx("member-section")}>
-          <h3>
-            {catalog
-              ? t("全局成员档案", "Global member profile")
-              : t("成员档案", "Member profile")}
-          </h3>
-          {catalog && (
-            <p className={cx("member-note")}>
-              {t(
-                "档案跨工作空间共享，各空间可单独控制启用。",
-                "Profiles are shared across projects; enable per project.",
+          <div className={cx("profileHeader")}>
+            <div>
+              <h3>{t("成员档案", "Member profile")}</h3>
+              {catalog && (
+                <p className={cx("member-note")}>
+                  {t(
+                    "档案跨工作空间共享，各空间可单独控制启用。",
+                    "Shared across projects. Enable separately in each project.",
+                  )}
+                </p>
               )}
-            </p>
-          )}
-          <label htmlFor={field("name")}>{t("显示名", "Display name")}</label>
-          <input
-            id={field("name")}
-            required
-            value={value.display_name}
-            onChange={(event) => update({ display_name: event.target.value })}
-          />
-          <label htmlFor={field("handle")}>Handle</label>
-          <input
-            id={field("handle")}
-            required
-            pattern="[a-z][a-z0-9-]{1,31}"
-            placeholder={t(
-              "小写字母、数字或连字符，用于 @ 提及",
-              "Lowercase letters, numbers, or hyphens for @mentions",
-            )}
-            title={t(
-              "以小写字母开头，只能包含小写字母、数字或连字符，长度为 2–32。",
-              "Start with a lowercase letter; use only lowercase letters, numbers, or hyphens (2–32 characters).",
-            )}
-            value={value.handle}
-            onChange={(event) => update({ handle: event.target.value })}
-          />
-          <label htmlFor={field("aliases")}>
-            {t("别名（用逗号分隔）", "Aliases (comma-separated)")}
-          </label>
-          <input
-            id={field("aliases")}
-            value={aliases}
-            onChange={(event) => {
-              setSaved(false);
-              setAliases(event.target.value);
-            }}
-          />
-          <label htmlFor={field("role")}>{t("职责", "Role description")}</label>
-          <textarea
-            id={field("role")}
-            value={value.role_description}
-            onChange={(event) =>
-              update({ role_description: event.target.value })
-            }
-          />
-          {catalog && (
-            <>
-              <label htmlFor={field("capabilities")}>
-                {t("能力标签（用逗号分隔）", "Capability tags (comma-separated)")}
-              </label>
-              <input
-                id={field("capabilities")}
-                value={capabilities}
-                onChange={(event) => {
-                  setSaved(false);
-                  setCapabilities(event.target.value);
-                }}
-              />
-            </>
-          )}
-          <span className={cx("field-label heading-with-tip")}>
-            {t("头像与猫猫形象", "Avatar & Cat Persona")}
-            <InfoTip
-              label={t("查看头像与猫猫形象说明", "Avatar & cat persona details")}
-              content={t(
-                "内置 10 只猫猫形象与猫猫研发室联动，每只仅可由一位成员使用；也可上传自定义 PNG/JPEG（最大 512 KiB、2048×2048 像素），留空显示名称首字。",
-                "10 built-in pixel cats sync with Cat Studio (one member per cat). You may also upload a custom PNG/JPEG (up to 512 KiB, 2048×2048 px), or leave blank for initials.",
-              )}
-            />
-          </span>
-          <div className={cx("cat-picker-wrap")}>
-            <div
-              className={cx("cat-picker")}
-              role="group"
-              aria-label={t("选择猫猫形象", "Choose a cat persona")}
-            >
-              {(() => {
-                const usedBy = usedCatAvatarOwners(existingProfiles, value.id);
-                return CAT_PRESETS.map((cat) => {
-                  const owner = usedBy.get(cat.value);
-                  const selected = value.avatar === cat.value;
-                  const breedLabel = t(cat.zhName, cat.enName);
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      className={cx("cat-option")}
-                      aria-pressed={selected}
-                      aria-label={
-                        owner
-                          ? t(
-                              `${breedLabel}（已被 ${owner} 使用）`,
-                              `${breedLabel} (used by ${owner})`,
-                            )
-                          : breedLabel
-                      }
-                      disabled={!!owner}
-                      title={
-                        owner
-                          ? t(
-                              `已被 ${owner} 使用`,
-                              `Used by ${owner}`,
-                            )
-                          : `${breedLabel} · ${t(cat.zhTag, cat.enTag)}`
-                      }
-                      onClick={() => {
-                        setAvatarError("");
-                        update({ avatar: cat.value });
-                      }}
-                    >
-                      <span className={cx("cat-option-portrait-wrap")}>
-                        <span className={cx("cat-option-halo")} />
-                        <span className={cx("cat-option-portrait")}>
-                          <CatPortrait preset={cat} size={56} transparent />
-                        </span>
-                      </span>
-                      <span className={cx("cat-option-name")}>{breedLabel}</span>
-                      {owner ? (
-                        <span className={cx("cat-option-taken")}>
-                          {t("已占用", "Taken")} · {owner}
-                        </span>
-                      ) : (
-                        <span className={cx("cat-option-meta")}>
-                          {t(cat.zhTag, cat.enTag)}
-                        </span>
-                      )}
-                    </button>
-                  );
-                });
-              })()}
             </div>
-          </div>
-          <div className={cx("avatar-field")}>
             <span className={cx("avatar-preview")}>
               <Avatar
                 name={value.display_name || t("新成员", "New member")}
                 avatar={value.avatar}
-                executor={value.executor}
+                size={46}
+                transparent={value.avatar?.startsWith("cat:")}
+                showBadge={false}
               />
             </span>
-            <div className={cx("avatar-controls")}>
-              <div className={cx("avatar-actions")}>
-                <label className={cx("avatar-upload")}>
-                  {value.avatar
-                    ? t("替换头像", "Replace avatar")
-                    : t("上传头像", "Upload avatar")}
-                  <input
-                    className={cx("sr-only")}
-                    type="file"
-                    accept="image/png,image/jpeg"
-                    aria-label={t("上传头像", "Upload avatar")}
-                    onChange={(event) => {
-                      uploadAvatar(event.target.files?.[0]);
-                      event.target.value = "";
-                    }}
-                  />
-                </label>
-                {value.avatar && (
-                  <button
-                    type="button"
-                    className={cx("avatar-remove")}
-                    onClick={() => update({ avatar: "" })}
-                  >
-                    {t("移除头像", "Remove avatar")}
-                  </button>
+          </div>
+          <div className={cx("identity")}>
+            <div>
+              <label htmlFor={field("name")}>
+                {t("显示名", "Display name")}
+              </label>
+              <input
+                id={field("name")}
+                required
+                value={value.display_name}
+                onChange={(event) =>
+                  update({ display_name: event.target.value })
+                }
+              />
+            </div>
+            <div>
+              <label htmlFor={field("handle")}>Handle</label>
+              <input
+                id={field("handle")}
+                required
+                pattern="[a-z][a-z0-9-]{1,31}"
+                placeholder={t(
+                  "小写字母、数字或连字符，用于 @ 提及",
+                  "Lowercase letters, numbers, or hyphens for @mentions",
                 )}
-              </div>
-              {avatarError && (
-                <p role="alert" className={cx("error")}>
-                  {avatarError}
-                </p>
-              )}
+                title={t(
+                  "以小写字母开头，只能包含小写字母、数字或连字符，长度为 2–32。",
+                  "Start with a lowercase letter; use only lowercase letters, numbers, or hyphens (2–32 characters).",
+                )}
+                value={value.handle}
+                onChange={(event) => update({ handle: event.target.value })}
+              />
             </div>
           </div>
-        </section>
-        <section className={cx("member-section")}>
-          <h3>{t("执行与模型", "CLI & model")}</h3>
           <span className={cx("field-label")}>
             {t("执行 CLI", "Execution CLI")}
           </span>
@@ -666,8 +530,181 @@ export function MemberEditor({
               {executorInfo.reason}
             </p>
           )}
+          {coordinator && value.id && (
+            <CoordinatorSwitch
+              selected={coordinator.id === value.id}
+              disabled={
+                saving ||
+                ((value.disabled || initialAgent.disabled) &&
+                  coordinator.id !== value.id)
+              }
+              onChange={(checked) => coordinator.set(checked ? value.id : "")}
+            />
+          )}
+        </section>
+        <section className={cx("member-section")}>
+          <h3>{t("职责与称呼", "Role & aliases")}</h3>
+          <div className={cx("identity")}>
+            <div>
+              {" "}
+              <label htmlFor={field("aliases")}>
+                {t("别名（用逗号分隔）", "Aliases (comma-separated)")}
+              </label>
+              <input
+                id={field("aliases")}
+                value={aliases}
+                onChange={(event) => {
+                  setSaved(false);
+                  setAliases(event.target.value);
+                }}
+              />
+            </div>
+            {catalog && (
+              <div>
+                <label htmlFor={field("capabilities")}>
+                  {t(
+                    "能力标签（用逗号分隔）",
+                    "Capability tags (comma-separated)",
+                  )}
+                </label>
+                <input
+                  id={field("capabilities")}
+                  value={capabilities}
+                  onChange={(event) => {
+                    setSaved(false);
+                    setCapabilities(event.target.value);
+                  }}
+                />
+              </div>
+            )}
+          </div>
+          <label htmlFor={field("role")}>{t("职责", "Role description")}</label>
+          <textarea
+            id={field("role")}
+            value={value.role_description}
+            onChange={(event) =>
+              update({ role_description: event.target.value })
+            }
+          />
+        </section>
+        <section className={cx("member-section")}>
+          <h3 className={cx("heading-with-tip")}>
+            {t("头像与猫猫形象", "Avatar & Cat Persona")}
+            <InfoTip
+              label={t(
+                "查看头像与猫猫形象说明",
+                "Avatar & cat persona details",
+              )}
+              content={t(
+                "内置 10 只猫猫形象与猫猫研发室联动，每只仅可由一位成员使用；也可上传自定义 PNG/JPEG（最大 512 KiB、2048×2048 像素），留空显示名称首字。",
+                "10 built-in pixel cats sync with Cat Studio (one member per cat). You may also upload a custom PNG/JPEG (up to 512 KiB, 2048×2048 px), or leave blank for initials.",
+              )}
+            />
+          </h3>
+          <div className={cx("cat-picker-wrap")}>
+            <div
+              className={cx("cat-picker")}
+              role="group"
+              aria-label={t("选择猫猫形象", "Choose a cat persona")}
+            >
+              {(() => {
+                const usedBy = usedCatAvatarOwners(existingProfiles, value.id);
+                return CAT_PRESETS.map((cat) => {
+                  const owner = usedBy.get(cat.value);
+                  const selected = value.avatar === cat.value;
+                  const breedLabel = t(cat.zhName, cat.enName);
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      className={cx("cat-option")}
+                      aria-pressed={selected}
+                      aria-label={
+                        owner
+                          ? t(
+                              `${breedLabel}（已被 ${owner} 使用）`,
+                              `${breedLabel} (used by ${owner})`,
+                            )
+                          : breedLabel
+                      }
+                      disabled={!!owner}
+                      title={
+                        owner
+                          ? t(`已被 ${owner} 使用`, `Used by ${owner}`)
+                          : `${breedLabel} · ${t(cat.zhTag, cat.enTag)}`
+                      }
+                      onClick={() => {
+                        setAvatarError("");
+                        update({ avatar: cat.value });
+                      }}
+                    >
+                      <span className={cx("cat-option-portrait-wrap")}>
+                        <span className={cx("cat-option-halo")} />
+                        <span className={cx("cat-option-portrait")}>
+                          <CatPortrait preset={cat} size={56} transparent />
+                        </span>
+                      </span>
+                      <span className={cx("cat-option-name")}>
+                        {breedLabel}
+                      </span>
+                      {owner ? (
+                        <span className={cx("cat-option-taken")}>
+                          {t("已占用", "Taken")} · {owner}
+                        </span>
+                      ) : (
+                        <span className={cx("cat-option-meta")}>
+                          {t(cat.zhTag, cat.enTag)}
+                        </span>
+                      )}
+                    </button>
+                  );
+                });
+              })()}
+            </div>
+          </div>
+          <div className={cx("avatar-field")}>
+            <div className={cx("avatar-controls")}>
+              <div className={cx("avatar-actions")}>
+                <label className={cx("avatar-upload")}>
+                  {value.avatar
+                    ? t("替换头像", "Replace avatar")
+                    : t("上传头像", "Upload avatar")}
+                  <input
+                    className={cx("sr-only")}
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    aria-label={t("上传头像", "Upload avatar")}
+                    onChange={(event) => {
+                      uploadAvatar(event.target.files?.[0]);
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+                {value.avatar && (
+                  <button
+                    type="button"
+                    className={cx("avatar-remove")}
+                    onClick={() => update({ avatar: "" })}
+                  >
+                    {t("移除头像", "Remove avatar")}
+                  </button>
+                )}
+              </div>
+              {avatarError && (
+                <p role="alert" className={cx("error")}>
+                  {avatarError}
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+        <section className={cx("member-section")}>
+          <h3>{t("执行与模型", "CLI & model")}</h3>
           <label htmlFor={field("model")}>
-            {t("模型（留空使用 CLI 默认）", "Model (leave blank for CLI default)")}
+            {t(
+              "模型（留空使用 CLI 默认）",
+              "Model (leave blank for CLI default)",
+            )}
           </label>
           <div className={cx("verify-row")}>
             <input
@@ -874,18 +911,20 @@ export function MemberEditor({
         )}
         {saved && (
           <p role="status">
-            {t("已保存，可以继续编辑此成员。", "Saved. You can continue editing this member.")}
+            {t(
+              "已保存，可以继续编辑此成员。",
+              "Saved. You can continue editing this member.",
+            )}
           </p>
         )}
         <div className={cx("form-actions")}>
+          {actions?.(saving)}
           <button
             type="submit"
             className="cg-pill-btn primary"
             disabled={saved || saving}
           >
-            {saving
-              ? t("保存中…", "Saving…")
-              : t("保存成员", "Save member")}
+            {saving ? t("保存中…", "Saving…") : t("保存成员", "Save member")}
           </button>
         </div>
       </form>
@@ -903,6 +942,52 @@ export function MemberEditor({
               : Promise.resolve()
           }
         />
+      )}
+    </>
+  );
+}
+
+function CoordinatorSwitch({
+  selected,
+  disabled,
+  onChange,
+}: {
+  selected: boolean;
+  disabled: boolean;
+  onChange: (next: boolean) => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const label = t("默认协调者", "Default coordinator");
+  return (
+    <>
+      <div className={cx("status-toggle-card")}>
+        <div className={cx("status-toggle-copy")}>
+          <strong>{label}</strong>
+          <small>
+            {t(
+              "立即生效。没有 @ 指定成员时优先由它协调，无法参与时自动改用会话内可用成员。",
+              "Applies immediately when nobody is @mentioned. Falls back to an available member if needed.",
+            )}
+          </small>
+        </div>
+        <ToggleSwitch
+          ariaLabel={label}
+          checked={selected}
+          disabled={busy || disabled}
+          onChange={(checked) => {
+            setBusy(true);
+            setError("");
+            void onChange(checked)
+              .catch((failure) => setError(errorText(failure)))
+              .finally(() => setBusy(false));
+          }}
+        />
+      </div>
+      {error && (
+        <p className={cx("error")} role="alert">
+          {error}
+        </p>
       )}
     </>
   );

@@ -1,13 +1,8 @@
-import type {
-  Agent,
-  Settings,
-  SettingsInput,
-  System,
-} from "../../api/client";
+import type { Agent, Settings, SettingsInput, System } from "../../api/client";
 import type { Appearance } from "../../lib/appearance";
 import { Icon } from "../../components/ui/Icon";
 import { t, useLanguage } from "../../lib/i18n";
-import views from "../../styles/prism-views.module.css";
+import views from "../../styles/insights.module.css";
 import { LearningPage } from "../learning/LearningPage";
 import { SettingsPage, type SettingsTab } from "../settings/SettingsPage";
 import type {
@@ -65,10 +60,7 @@ export function InsightsPage({
   deleteAgent?: (value: Agent) => Promise<void>;
   onTrashChanged?: () => Promise<void> | void;
   appearance?: Appearance;
-  onAppearance?: (
-    value: Appearance,
-    origin?: { x: number; y: number },
-  ) => void;
+  onAppearance?: (value: Appearance, origin?: { x: number; y: number }) => void;
   executionMode?: ExecutionMode;
   onExecutionModeChange?: (mode: ExecutionMode) => Promise<unknown>;
   permissionLoading?: boolean;
@@ -88,6 +80,7 @@ export function InsightsPage({
               margin: 0,
               fontFamily: "var(--font-prism-display)",
               fontSize: 24,
+              lineHeight: 1.55,
               fontWeight: 700,
               letterSpacing: "-0.025em",
               color: "var(--ink-primary)",

@@ -47,24 +47,28 @@ test("browser, server and scheduler execute research, independent review and res
 
   // Shared collaboration skills are managed globally in Settings → 技能.
   const settingsDialog = await openSettings(page);
-  await settingsDialog.getByRole("tab", { name: "技能" }).click();
+  await settingsDialog.getByRole("button", { name: "技能", exact: true }).click();
   await settingsDialog.getByRole("switch", { name: "结果汇总" }).click();
-  await settingsDialog.getByRole("button", { name: "保存", exact: true }).click();
+  await settingsDialog
+    .getByRole("button", { name: "保存", exact: true })
+    .click();
   await expect(settingsDialog.getByRole("status")).toContainText("已保存");
   await closeSettings(page, "总览");
   await page.reload();
   await openSettings(page);
-  await settingsDialog.getByRole("tab", { name: "技能" }).click();
+  await settingsDialog.getByRole("button", { name: "技能", exact: true }).click();
   await expect(
     settingsDialog.getByRole("switch", { name: "结果汇总" }),
   ).not.toBeChecked();
   await settingsDialog.getByRole("switch", { name: "结果汇总" }).click();
-  await settingsDialog.getByRole("button", { name: "保存", exact: true }).click();
+  await settingsDialog
+    .getByRole("button", { name: "保存", exact: true })
+    .click();
   await expect(settingsDialog.getByRole("status")).toContainText("已保存");
 
-  // Global profiles live in Settings → Members; the top entry only manages
+  // Global profiles live in Settings → Team members; the top entry only manages
   // this workspace's grants.
-  await settingsDialog.getByRole("tab", { name: "成员" }).click();
+  await settingsDialog.getByRole("button", { name: "返回设置" }).click();
   for (const [handle, name, capability] of [
     ["ragdoll", "调度员", "fixture-coordinate"],
     ["maine", "资料员", "fixture-research"],
@@ -79,12 +83,11 @@ test("browser, server and scheduler execute research, independent review and res
       .getByRole("button", { name: "保存成员", exact: true })
       .click();
     await expect(settingsDialog.getByRole("status")).toContainText("已保存");
-    await settingsDialog.getByRole("button", { name: "← 返回列表" }).click();
+    await settingsDialog.getByRole("button", { name: "返回设置" }).click();
   }
   await closeSettings(page, "总览");
   await page.reload();
   await openSettings(page);
-  await settingsDialog.getByRole("tab", { name: "成员" }).click();
   await settingsDialog.getByRole("button", { name: /资料员.*@maine/ }).click();
   await expect(settingsDialog.getByLabel("能力标签（用逗号分隔）")).toHaveValue(
     "fixture-research",
@@ -204,11 +207,11 @@ test("browser, server and scheduler execute research, independent review and res
   await expect(process).toHaveCSS("border-top-width", "0px");
   await expect(process.locator(":scope > summary")).toHaveCSS(
     "background-color",
-    /^(rgb\(255, 255, 255\)|rgb\(22, 26, 34\))$/,
+    /^rgba\((255, 255, 255, 0\.76|14, 20, 34, 0\.72)\)$/,
   );
   await expect(process.locator(":scope > summary")).toHaveCSS(
     "border-bottom-width",
-    "0px",
+    "1px",
   );
   const processMessage = process.getByRole("article").first();
   const processBody = (await processMessage
@@ -359,7 +362,7 @@ test("browser, server and scheduler execute research, independent review and res
   // (disable-all `[]` survives reload; enable-all normalizes to `null`).
   const skillsSettingsDialog = await openSettings(page);
   await skillsSettingsDialog
-    .getByRole("tab", { name: "技能", exact: true })
+    .getByRole("button", { name: "技能", exact: true })
     .click();
   await skillsSettingsDialog
     .getByRole("button", { name: "全部停用", exact: true })
@@ -381,7 +384,7 @@ test("browser, server and scheduler execute research, independent review and res
   await page.reload();
   await openSettings(page);
   await skillsSettingsDialog
-    .getByRole("tab", { name: "技能", exact: true })
+    .getByRole("button", { name: "技能", exact: true })
     .click();
   await expect(
     skillsSettingsDialog.getByText(/已启用 0 \/ \d+ 项/),

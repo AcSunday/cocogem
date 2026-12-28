@@ -143,6 +143,7 @@ export function RunDivider({
   }, [runDone, run.id]);
   const foldable = deliveredRun(run);
   const open = decision ?? !foldable;
+  const compact = foldable && !open;
   const toggleProcess = (event: SyntheticEvent<HTMLDetailsElement>) => {
     const next = event.currentTarget.open;
     // Programmatic open changes (running to a delivered success) are not a
@@ -168,138 +169,148 @@ export function RunDivider({
       className={cx("run-card")}
       aria-label={t(`第 ${index} 次协作`, `Run #${index}`)}
     >
-      <div className={cx("run-card-head")}>
-        <span className={cx("run-index")}>
-          {t(`第 ${index} 次协作`, `Run #${index}`)}
-        </span>
-        <span className={cx("run-method")} title={reason || undefined}>
-          {workflow}
-        </span>
-        {run.input?.retry_of_run_id && (
-          <span className={cx("muted")}>{t("重试", "Retry")}</span>
-        )}
-        <span
-          className={cx(
-            `tag tag-sq tone-${statusTone(run.status)} status ${run.status}`,
-          )}
-          {...(latest ? { "data-testid": "run-status" } : {})}
-        >
-          {!terminal(run.status) && (
-            <span className={cx("tag-dot live-dot")} aria-hidden="true" />
-          )}
-          {statusText[run.status]}
-        </span>
-        {duration && (
-          <span className={cx("run-duration num")}>
-            {t(`用时 ${duration}`, `Duration ${duration}`)}
+      {!compact && (
+        <div className={cx("run-card-head")}>
+          <span className={cx("run-index")}>
+            {t(`第 ${index} 次协作`, `Run #${index}`)}
           </span>
-        )}
-        {!!run.recovery_count && (
-          <span className={cx("muted run-recovery")} title={run.recovery_note}>
-            {duration && <span className={cx("run-sep")}>·</span>}
-            {t(
-              `已恢复 ${run.recovery_count} 次`,
-              `Recovered ${run.recovery_count} time(s)`,
+          <span className={cx("run-method")} title={reason || undefined}>
+            {workflow}
+          </span>
+          {run.input?.retry_of_run_id && (
+            <span className={cx("muted")}>{t("重试", "Retry")}</span>
+          )}
+          <span
+            className={cx(
+              `tag tag-sq tone-${statusTone(run.status)} status ${run.status}`,
             )}
-            {run.recovery_note?.includes("cli_changed")
-              ? t(" · CLI 已重新检查", " · CLI re-verified")
-              : ""}
-          </span>
-        )}
-        {connection && !terminal(run.status) && (
-          <span className={cx("run-connection")} role="status">
-            {duration && <span className={cx("run-sep")}>·</span>}
-            {connection}
-          </span>
-        )}
-        {!!liveness?.length &&
-          !runDone &&
-          liveness.map((warning) => {
-            const data =
-              warning.data && typeof warning.data === "object"
-                ? (warning.data as Record<string, unknown>)
-                : {};
-            return (
-              <span
-                className={cx("run-liveness")}
-                role="status"
-                key={`${warning.step_id ?? ""}:${String(data.observed_at ?? warning.seq)}`}
-              >
-                {formatLivenessSummary(warning.data, nowMs)}
-              </span>
-            );
-          })}
-        {steps?.some((step) => step.status === "running") && (
-          <span className={cx("sr-only")}>
-            {steps
-              .filter((step) => step.status === "running")
-              .map((step) => step.agent_name)
-              .join(t("、", ", "))}
-            {t("正在处理", " working")}
-          </span>
-        )}
-        {runUsageSummary(run, attempts) && (
-          <span className={cx("sr-only")}>
-            {runUsageSummary(run, attempts)}
-          </span>
-        )}
-        <span className={cx("run-actions")}>
-          {traceAction}
-          <button
-            type="button"
-            className={cx("icon-button small run-snapshot")}
-            aria-label={t("配置快照", "Configuration snapshot")}
-            title={t("配置快照", "Configuration snapshot")}
-            onClick={onSnapshot}
+            {...(latest ? { "data-testid": "run-status" } : {})}
           >
-            <Icon name="settings" size={14} />
-          </button>
-          {processCount > 0 && (
+            {!terminal(run.status) && (
+              <span className={cx("tag-dot live-dot")} aria-hidden="true" />
+            )}
+            {statusText[run.status]}
+          </span>
+          {duration && (
+            <span className={cx("run-duration num")}>
+              {t(`用时 ${duration}`, `Duration ${duration}`)}
+            </span>
+          )}
+          {!!run.recovery_count && (
+            <span
+              className={cx("muted run-recovery")}
+              title={run.recovery_note}
+            >
+              {duration && <span className={cx("run-sep")}>·</span>}
+              {t(
+                `已恢复 ${run.recovery_count} 次`,
+                `Recovered ${run.recovery_count} time(s)`,
+              )}
+              {run.recovery_note?.includes("cli_changed")
+                ? t(" · CLI 已重新检查", " · CLI re-verified")
+                : ""}
+            </span>
+          )}
+          {connection && !terminal(run.status) && (
+            <span className={cx("run-connection")} role="status">
+              {duration && <span className={cx("run-sep")}>·</span>}
+              {connection}
+            </span>
+          )}
+          {!!liveness?.length &&
+            !runDone &&
+            liveness.map((warning) => {
+              const data =
+                warning.data && typeof warning.data === "object"
+                  ? (warning.data as Record<string, unknown>)
+                  : {};
+              return (
+                <span
+                  className={cx("run-liveness")}
+                  role="status"
+                  key={`${warning.step_id ?? ""}:${String(data.observed_at ?? warning.seq)}`}
+                >
+                  {formatLivenessSummary(warning.data, nowMs)}
+                </span>
+              );
+            })}
+          {steps?.some((step) => step.status === "running") && (
+            <span className={cx("sr-only")}>
+              {steps
+                .filter((step) => step.status === "running")
+                .map((step) => step.agent_name)
+                .join(t("、", ", "))}
+              {t("正在处理", " working")}
+            </span>
+          )}
+          {runUsageSummary(run, attempts) && (
+            <span className={cx("sr-only")}>
+              {runUsageSummary(run, attempts)}
+            </span>
+          )}
+          <span className={cx("run-actions")}>
+            {traceAction}
             <button
               type="button"
-              className={cx("ghost small run-process-toggle")}
-              aria-expanded={open}
-              aria-controls={`run-process-${run.id}`}
-              onClick={() => {
-                setDecision(!open);
-                saveProcessDecision(run, !open);
-              }}
+              className={cx("icon-button small run-snapshot")}
+              aria-label={t("配置快照", "Configuration snapshot")}
+              title={t("配置快照", "Configuration snapshot")}
+              onClick={onSnapshot}
             >
-              {t(`协作过程 · ${processCount} 条`, `Process · ${processCount}`)}
-              <Icon name="down" size={12} />
+              <Icon name="settings" size={14} />
             </button>
-          )}
-          {!runDone && onStop && (
-            <button
-              type="button"
-              className={cx(liveness?.length ? "danger small" : "ghost small")}
-              disabled={stopping || run.status === "canceling"}
-              onClick={() => {
-                if (stopping || run.status === "canceling") return;
-                setStopping(true);
-                void Promise.resolve(onStop()).finally(() =>
-                  setStopping(false),
-                );
-              }}
-            >
-              {stopping || run.status === "canceling"
-                ? t("正在停止…", "Stopping…")
-                : t("停止执行", "Stop run")}
-            </button>
-          )}
-          {run.status === "interrupted" && (
-            <button
-              type="button"
-              className={cx("ghost small")}
-              onClick={onResume}
-              disabled={busy}
-            >
-              <Icon name="refresh" size={14} /> {t("继续执行", "Resume run")}
-            </button>
-          )}
-        </span>
-      </div>
-      {processCount > 0 && (
+            {(processCount > 0 || foldable) && (
+              <button
+                type="button"
+                className={cx("ghost small run-process-toggle")}
+                aria-expanded={open}
+                aria-controls={`run-process-${run.id}`}
+                onClick={() => {
+                  setDecision(!open);
+                  saveProcessDecision(run, !open);
+                }}
+              >
+                {t(
+                  `协作过程 · ${processCount} 条`,
+                  `Process · ${processCount}`,
+                )}
+                <Icon name="down" size={12} />
+              </button>
+            )}
+            {!runDone && onStop && (
+              <button
+                type="button"
+                className={cx(
+                  liveness?.length ? "danger small" : "ghost small",
+                )}
+                disabled={stopping || run.status === "canceling"}
+                onClick={() => {
+                  if (stopping || run.status === "canceling") return;
+                  setStopping(true);
+                  void Promise.resolve(onStop()).finally(() =>
+                    setStopping(false),
+                  );
+                }}
+              >
+                {stopping || run.status === "canceling"
+                  ? t("正在停止…", "Stopping…")
+                  : t("停止执行", "Stop run")}
+              </button>
+            )}
+            {run.status === "interrupted" && (
+              <button
+                type="button"
+                className={cx("ghost small")}
+                onClick={onResume}
+                disabled={busy}
+              >
+                <Icon name="refresh" size={14} /> {t("继续执行", "Resume run")}
+              </button>
+            )}
+          </span>
+        </div>
+      )}
+      {(processCount > 0 || foldable) && (
         <details
           className={cx("run-process")}
           id={`run-process-${run.id}`}
@@ -308,102 +319,121 @@ export function RunDivider({
           onToggle={toggleProcess}
         >
           <summary
-            className={cx(`relay-strip ${!terminal(run.status) ? "live" : ""}`)}
+            className={cx(
+              compact
+                ? "run-pill"
+                : `relay-strip ${!terminal(run.status) ? "live" : ""}`,
+            )}
             title={t("展开或收起协作过程", "Expand or collapse the process")}
           >
-            {steps && steps.length > 0 ? (
-              <span className={cx("relay-nodes")}>
-                {summarySteps.map((step, stepIndex, shown) => {
-                  const stepRun = runsByID?.get(step.run_id) ?? run;
-                  const agent = stepRun.agents?.find(
-                    (item) => item.id === step.agent_id,
-                  );
-                  const stepName =
-                    step.agent_name ||
-                    agent?.display_name ||
-                    t("成员", "Member");
-                  const awaiting = Boolean(pendingStepIDs?.has(step.id));
-                  const stepState =
-                    step.status === "failed"
-                      ? "failed"
-                      : step.status === "running"
-                        ? "live"
-                        : ["completed", "succeeded"].includes(step.status)
-                          ? "done"
-                          : "wait";
-                  const previous = shown[stepIndex - 1];
-                  const linked =
-                    previous &&
-                    (step.from_step_id === previous.id ||
-                      step.depends_on?.includes(previous.id));
-                  const previousDone =
-                    previous &&
-                    ["completed", "succeeded"].includes(previous.status);
-                  const link =
-                    previousDone && step.status === "running" && !awaiting
-                      ? "flow"
-                      : previousDone
-                        ? "done"
-                        : "";
-                  const sub = [
-                    step.role ? roleLabel(step.role) : "",
-                    awaiting
-                      ? t("等待授权", "Awaiting approval")
-                      : step.status === "running"
-                        ? t("执行中", "Running")
-                        : (statusText[step.status] ?? ""),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ");
-                  return (
-                    <Fragment key={step.id}>
-                      {linked && (
-                        <span className={cx(`relay-link ${link}`)}>
-                          <span className={cx("sr-only")}>
-                            {t("接力至", "Handed off to")}
-                          </span>
-                        </span>
-                      )}
-                      <span
-                        className={cx(
-                          `relay-node ${stepState}${awaiting ? " awaiting" : ""}`,
-                        )}
-                      >
-                        <Avatar
-                          name={stepName}
-                          avatar={agent?.avatar}
-                          executor={agent?.executor}
-                          small
-                        />
-                        <span className={cx("relay-text")}>
-                          <span className={cx("relay-name")}>{stepName}</span>
-                          {sub && (
-                            <span className={cx("relay-sub")}>{sub}</span>
-                          )}
-                        </span>
-                        {["completed", "succeeded"].includes(step.status) && (
-                          <Icon name="checkCircle" size={14} />
-                        )}
-                      </span>
-                    </Fragment>
-                  );
-                })}
-              </span>
+            {compact ? (
+              <>
+                <Icon name="checkCircle" size={14} />
+                <span>
+                  {t("协作", "Collaboration ")}
+                  <span data-testid={latest ? "run-status" : undefined}>
+                    {statusText[run.status]}
+                  </span>
+                </span>
+                <Icon name="chevronDown" size={12} />
+              </>
             ) : (
-              <span className={cx("relay-nodes")} />
-            )}
-            {steps && steps.length > summarySteps.length && (
-              <span className={cx("relay-more")}>
-                {t(
-                  `另有 ${steps.length - summarySteps.length} 步`,
-                  `+${steps.length - summarySteps.length} more`,
+              <>
+                {steps && steps.length > 0 ? (
+                  <span className={cx("relay-nodes")}>
+                    {summarySteps.map((step, stepIndex, shown) => {
+                      const stepRun = runsByID?.get(step.run_id) ?? run;
+                      const agent = stepRun.agents?.find(
+                        (item) => item.id === step.agent_id,
+                      );
+                      const stepName =
+                        step.agent_name ||
+                        agent?.display_name ||
+                        t("成员", "Member");
+                      const awaiting = Boolean(pendingStepIDs?.has(step.id));
+                      const stepState =
+                        step.status === "failed"
+                          ? "failed"
+                          : step.status === "running"
+                            ? "live"
+                            : ["completed", "succeeded"].includes(step.status)
+                              ? "done"
+                              : "wait";
+                      const previous = shown[stepIndex - 1];
+                      const linked =
+                        previous &&
+                        (step.from_step_id === previous.id ||
+                          step.depends_on?.includes(previous.id));
+                      const previousDone =
+                        previous &&
+                        ["completed", "succeeded"].includes(previous.status);
+                      const link =
+                        previousDone && step.status === "running" && !awaiting
+                          ? "flow"
+                          : previousDone
+                            ? "done"
+                            : "";
+                      const sub = [
+                        step.role ? roleLabel(step.role) : "",
+                        awaiting
+                          ? t("等待授权", "Awaiting approval")
+                          : step.status === "running"
+                            ? t("执行中", "Running")
+                            : (statusText[step.status] ?? ""),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ");
+                      return (
+                        <Fragment key={step.id}>
+                          {linked && (
+                            <span className={cx(`relay-link ${link}`)}>
+                              <span className={cx("sr-only")}>
+                                {t("接力至", "Handed off to")}
+                              </span>
+                            </span>
+                          )}
+                          <span
+                            className={cx(
+                              `relay-node ${stepState}${awaiting ? " awaiting" : ""}`,
+                            )}
+                          >
+                            <Avatar
+                              name={stepName}
+                              avatar={agent?.avatar}
+                              executor={agent?.executor}
+                              small
+                            />
+                            <span className={cx("relay-text")}>
+                              <span className={cx("relay-name")}>
+                                {stepName}
+                              </span>
+                              {sub && (
+                                <span className={cx("relay-sub")}>{sub}</span>
+                              )}
+                            </span>
+                            {["completed", "succeeded"].includes(
+                              step.status,
+                            ) && <Icon name="checkCircle" size={14} />}
+                          </span>
+                        </Fragment>
+                      );
+                    })}
+                  </span>
+                ) : (
+                  <span className={cx("relay-nodes")} />
                 )}
-              </span>
+                {steps && steps.length > summarySteps.length && (
+                  <span className={cx("relay-more")}>
+                    {t(
+                      `另有 ${steps.length - summarySteps.length} 步`,
+                      `+${steps.length - summarySteps.length} more`,
+                    )}
+                  </span>
+                )}
+              </>
             )}
             <span className={cx("sr-only")}>
-              {open || !foldable
-                ? t("协作过程", "Collaboration process")
-                : t("协作已完成", "Collaboration complete")}
+              {!compact && t("协作过程", "Collaboration process")}
               {t(
                 ` · ${processCount} 条过程`,
                 ` · ${processCount} step${processCount === 1 ? "" : "s"}`,

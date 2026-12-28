@@ -922,7 +922,7 @@ export function resetDecisionKeys() {
 }
 
 /**
- * Settings → 权限: the persistent conversation grants of one thread, each with
+ * Settings → 授权记录: the persistent conversation grants of one thread, each with
  * an idempotent revoke. This is a compact list on the permission page, not a
  * workspace or member permission editor.
  */

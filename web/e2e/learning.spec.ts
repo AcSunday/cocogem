@@ -55,7 +55,9 @@ test("better-over-time page, explicit chat receipt, L1 collapsible citation, one
   await page.getByLabel("输入问题").fill("以后每次汇报都先给 3 行结论再展开");
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await expect(page.getByText(/已记住习惯：/)).toBeVisible({ timeout: 20000 });
-  await expect(page.getByRole("button", { name: "改为仅本项目" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "改为仅本项目" }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "撤销" })).toBeVisible();
   await expectNoOverflow(page);
 
@@ -73,7 +75,9 @@ test("better-over-time page, explicit chat receipt, L1 collapsible citation, one
   });
   await page.waitForTimeout(800);
   const ovAfterOneOff = await (
-    await page.request.get(`${base}/api/v1/learning/overview?workspace_id=${ws.id}`)
+    await page.request.get(
+      `${base}/api/v1/learning/overview?workspace_id=${ws.id}`,
+    )
   ).json();
   expect(ovAfterOneOff.habits.length).toBe(1);
 
@@ -93,34 +97,59 @@ test("better-over-time page, explicit chat receipt, L1 collapsible citation, one
   await expect(citToggle).toBeVisible({ timeout: 15000 });
   await citToggle.click();
   await expect(page.getByText(/已采用|已带上/).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "查看来源对话" }).first()).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "查看来源对话" }).first(),
+  ).toBeVisible();
   await expectNoOverflow(page);
 
-  // Desktop 「越用越好」 page: grouped habits, manual teach modal, pin, revoke, facts tab.
+  // Desktop 「越用越好」 page: memory cards, inline creation, facts and search.
   await page.goto(`${base}/w/${ws.id}?view=learning`);
-  await expect(page.getByRole("heading", { name: "越用越好" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "越用越好" })).toBeVisible();
   await expect(page.getByText(/先给 3 行结论/).first()).toBeVisible();
   await expectNoOverflow(page);
 
-  await page.getByRole("button", { name: "告诉它一个习惯" }).click();
+  await page.getByRole("button", { name: "新增一条习惯" }).click();
+  const kind = page.getByRole("combobox", { name: "类型", exact: true });
+  await expect(kind).toHaveText(/习惯/);
+  await kind.click();
+  await page.getByRole("option", { name: /事实/ }).click();
+  await expect(page.getByLabel("要点")).toBeVisible();
+  await kind.click();
+  await page.getByRole("option", { name: /习惯/ }).click();
   await page.getByLabel("一句话习惯").fill("交付 CSV 前检查 UTF-8 BOM");
   await page.getByRole("button", { name: "保存" }).click();
-  await expect(page.getByText("交付 CSV 前检查 UTF-8 BOM").first()).toBeVisible();
+  await expect(
+    page.getByText("交付 CSV 前检查 UTF-8 BOM").first(),
+  ).toBeVisible();
 
-  await page.getByRole("tab", { name: "记住的信息" }).click();
-  await page.getByRole("button", { name: "手动记住一条" }).click();
+  await page.getByRole("tab", { name: "事实 Facts" }).click();
+  await page.getByRole("button", { name: "新增一条事实" }).click();
   await page.getByLabel("要点").fill("这个仓库使用 pnpm");
   await page.getByRole("button", { name: "保存" }).click();
   await expect(page.getByText("这个仓库使用 pnpm")).toBeVisible();
-  await page.getByLabel("搜索记住的信息").fill("pnpm");
+  await page.getByLabel("搜索习惯或事实").fill("pnpm");
   await page.getByRole("button", { name: "搜索" }).click();
   await expect(page.getByText("这个仓库使用 pnpm")).toBeVisible();
   await expectNoOverflow(page);
 
+  // A temporary revocation is reversible across reloads and stays searchable.
+  const toggle = page.getByRole("button", {
+    name: "启用记忆 这个仓库使用 pnpm",
+  });
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+
   // Phone viewport: zero horizontal overflow on both tabs.
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoOverflow(page);
-  await page.getByRole("tab", { name: "我的习惯" }).click();
-  await expect(page.getByRole("heading", { name: "越用越好" })).toBeVisible();
+  await page.getByRole("tab", { name: "习惯 Habits" }).click();
+  await expect(page.getByRole("region", { name: "越用越好" })).toBeVisible();
   await expectNoOverflow(page);
 });

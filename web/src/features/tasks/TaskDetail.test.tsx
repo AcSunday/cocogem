@@ -629,11 +629,13 @@ it("opens an on-demand budget modal for exhausted budget tasks and patches with 
     />,
   );
   await screen.findByRole("heading", { name: "完成可追溯研究" });
-  // No inline budget form crowds the page by default.
   expect(screen.queryByText("本任务协作预算")).not.toBeInTheDocument();
-  expect(screen.getByText("续办 2/20")).toBeVisible();
-  expect(screen.getByText("返工 5")).toBeVisible();
-  expect(screen.getByText("交接 50")).toBeVisible();
+  expect(screen.getByRole("slider", { name: "自动续办" })).toHaveValue("20");
+  expect(screen.getByRole("region", { name: "协作预算" })).toHaveTextContent(
+    "2 / 20",
+  );
+  expect(screen.getByRole("slider", { name: "评审返工" })).toHaveValue("5");
+  expect(screen.getByRole("slider", { name: "单轮交接" })).toHaveValue("50");
   expect(requestedPaths().some((path) => path.includes("/budget"))).toBe(false);
 
   await user.click(

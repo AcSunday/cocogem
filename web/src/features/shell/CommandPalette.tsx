@@ -3,42 +3,43 @@ import type { Thread, Workspace } from "../../api/client";
 import { Icon } from "../../components/ui/Icon";
 import { t, useLanguage } from "../../lib/i18n";
 import shell from "../../styles/prism-shell.module.css";
+import { formatRelativeTime } from "../../lib/presentation";
+import { workspaceLabel, workspaceAccent } from "../../lib/workspaceLabel";
 import type { PrismDeck } from "./AppTopbar";
-
-const WORKSPACE_DOT_COLORS = [
-  "#38c9b0",
-  "#5b8fe8",
-  "#ee8a6b",
-  "#9e8cfa",
-  "#f0b64e",
-] as const;
 
 export function CommandPalette({
   open,
   workspaces,
   threadsByWorkspace,
+  tasks = [],
+  onSelectTask,
   onClose,
   onSelectDeck,
   onSelectWorkspace,
   onSelectThread,
 }: {
   open: boolean;
+  tasks?: { id: string; workspaceID: string; title: string }[];
+  onSelectTask?: (workspaceID: string, id: string) => void;
   workspaces: Workspace[];
   threadsByWorkspace: Record<string, Thread[]>;
   onClose: () => void;
-  onSelectDeck: (deck: PrismDeck, insightsTab?: "usage" | "learning" | "settings") => void;
+  onSelectDeck: (
+    deck: PrismDeck,
+    insightsTab?: "usage" | "learning" | "settings",
+  ) => void;
   onSelectWorkspace: (workspaceID: string) => void;
   onSelectThread: (workspaceID: string, threadID: string) => void;
 }) {
   useLanguage();
   const [query, setQuery] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     if (!open) {
       setQuery("");
-      setActiveIndex(0);
+      setActiveIndex(-1);
     }
   }, [open]);
 
@@ -49,6 +50,7 @@ export function CommandPalette({
       group: string;
       label: string;
       sub: string;
+      keywords?: string;
       icon: ReactNode;
       action: () => void;
     }[] = [
@@ -69,26 +71,32 @@ export function CommandPalette({
         action: () => onSelectDeck("conversation"),
       },
       {
-        id: "nav-tasks",
-        group: t("视图", "View"),
-        label: t("持久任务", "Tasks"),
-        sub: t("跨项目任务与预算控制台", "Cross-project tasks and budgets"),
-        icon: <Icon name="tasks" size={15} />,
-        action: () => onSelectDeck("tasks"),
-      },
-      {
         id: "nav-studio",
         group: t("视图", "View"),
         label: t("猫猫研发室", "Cat Lab"),
-        sub: t("实时像素团队与工位状态", "Live pixel team and stations"),
+        sub: t("实时像素团队与 A2A 光轨", "Live pixel team and stations"),
         icon: <Icon name="studio" size={15} />,
         action: () => onSelectDeck("studio"),
       },
       {
+        id: "nav-tasks",
+        group: t("视图", "View"),
+        label: t("持久任务清单", "Persistent tasks"),
+        sub: t(
+          tasks.length + " 个跨项目任务",
+          tasks.length + " tasks across workspaces",
+        ),
+        icon: <Icon name="tasks" size={15} />,
+        action: () => onSelectDeck("tasks"),
+      },
+      {
         id: "nav-usage",
         group: t("洞察", "Insights"),
-        label: t("洞察 · 用量 Tokens", "Insights · Usage"),
-        sub: t("缓存命中率与模型分布", "Cache hit rate and model usage"),
+        label: t(
+          "洞察 · 用量 / 越用越好 / 设置",
+          "Insights · Usage / Learning / Settings",
+        ),
+        sub: t("Tokens 图表与长期记忆", "Token charts and long-term memory"),
         icon: <Icon name="usage" size={15} />,
         action: () => onSelectDeck("insights", "usage"),
       },
@@ -104,17 +112,20 @@ export function CommandPalette({
         id: "nav-settings",
         group: t("洞察", "Insights"),
         label: t("洞察 · 设置", "Insights · Settings"),
-        sub: t("成员、权限、技能、外观与回收站", "Members, permissions, skills, appearance"),
+        sub: t(
+          "成员、权限、技能、外观与回收站",
+          "Members, permissions, skills, appearance",
+        ),
         icon: <Icon name="settings" size={15} />,
         action: () => onSelectDeck("insights", "settings"),
       },
       ...workspaces.map((ws, idx) => {
-        const accent = WORKSPACE_DOT_COLORS[idx % WORKSPACE_DOT_COLORS.length];
+        const accent = workspaceAccent(idx);
         return {
           id: `ws-${ws.id}`,
           group: t("工作空间", "Workspace"),
           label: ws.name,
-          sub: ws.root || ws.description || "",
+          sub: workspaceLabel(ws),
           icon: (
             <span
               className="cg-ws-dot"
@@ -131,20 +142,43 @@ export function CommandPalette({
           id: `th-${th.id}`,
           group: t("会话", "Thread"),
           label: th.title,
-          sub: ws.name,
+          keywords: ws.name,
+          sub: formatRelativeTime(th.updated_at),
           icon: <Icon name="chat" size={15} />,
           action: () => onSelectThread(ws.id, th.id),
         })),
       ),
+      ...tasks.map((task) => ({
+        id: "task-" + task.id,
+        group: t("任务", "Tasks"),
+        label: task.title,
+        sub: workspaces.find((ws) => ws.id === task.workspaceID)?.name ?? "",
+        icon: <Icon name="tasks" size={15} />,
+        action: () => onSelectTask?.(task.workspaceID, task.id),
+      })),
     ];
-    if (!q) return list;
+    if (!q)
+      return list.filter(
+        (item) =>
+          !["nav-conv", "nav-learning", "nav-settings"].includes(item.id),
+      );
     return list.filter(
       (item) =>
         item.label.toLowerCase().includes(q) ||
         item.sub.toLowerCase().includes(q) ||
-        item.group.toLowerCase().includes(q),
+        item.group.toLowerCase().includes(q) ||
+        item.keywords?.toLowerCase().includes(q),
     );
-  }, [query, workspaces, threadsByWorkspace, onSelectDeck, onSelectWorkspace, onSelectThread]);
+  }, [
+    query,
+    tasks,
+    onSelectTask,
+    workspaces,
+    threadsByWorkspace,
+    onSelectDeck,
+    onSelectWorkspace,
+    onSelectThread,
+  ]);
 
   if (!open) return null;
 
@@ -173,6 +207,7 @@ export function CommandPalette({
             <Icon name="search" size={16} />
           </span>
           <input
+            aria-label={t("快速跳转", "Quick jump")}
             autoFocus
             className={shell.paletteInput}
             value={query}
@@ -181,6 +216,7 @@ export function CommandPalette({
               setActiveIndex(0);
             }}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
               if (e.key === "Escape") {
                 e.preventDefault();
                 onClose();
@@ -197,7 +233,7 @@ export function CommandPalette({
               if (e.key === "ArrowUp") {
                 e.preventDefault();
                 if (items.length === 0) return;
-                const next = (safeIndex - 1 + items.length) % items.length;
+                const next = safeIndex <= 0 ? items.length - 1 : safeIndex - 1;
                 setActiveIndex(next);
                 scrollToIndex(next);
                 return;
@@ -210,8 +246,8 @@ export function CommandPalette({
               }
             }}
             placeholder={t(
-              "搜索工作空间、会话或视图…",
-              "Search workspaces, threads, or views…",
+              "搜索工作空间、协作会话、任务或视图…",
+              "Search workspaces, conversations, tasks or views…",
             )}
           />
           <span className={shell.kbd}>ESC</span>
@@ -241,6 +277,7 @@ export function CommandPalette({
                   data-active={isActive ? "true" : undefined}
                   className={`${shell.paletteItem} ${isActive ? shell.paletteItemActive : ""}`}
                   onMouseEnter={() => setActiveIndex(idx)}
+                  onMouseLeave={() => setActiveIndex(query.trim() ? 0 : -1)}
                   onClick={() => {
                     item.action();
                     onClose();

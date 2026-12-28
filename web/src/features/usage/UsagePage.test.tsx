@@ -296,6 +296,7 @@ describe("UsagePage", () => {
       />
     );
     const { rerender } = render(page());
+    fireEvent.click(screen.getByRole("tab", { name: "按成员" }));
     const member = (await screen.findByTitle("Architect")).parentElement!;
     expect(member.querySelector("img")).toBeNull();
     rerender(page("cat:maine"));
@@ -318,7 +319,7 @@ describe("UsagePage", () => {
     expect(await screen.findByTitle("10,500")).toHaveTextContent("10.5K");
     expect(screen.getByText("读取 8.00K")).toBeInTheDocument();
     expect(screen.getByText("80%")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "按成员" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "按模型" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -355,20 +356,82 @@ describe("UsagePage", () => {
     expect(trashed).toBeDisabled();
   });
 
+  it("shows attempts in batches of ten, keeps expanded details, and resets on filter changes", async () => {
+    const recent = Array.from({ length: 23 }, (_, index) => ({
+      ...sampleReport.recent[0],
+      attempt_id: "attempt-" + index,
+      agent_name: "Member " + index,
+    }));
+    fetchMock.mockImplementation(async () =>
+      Response.json({ ...sampleReport, recent }),
+    );
+    render(<UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />);
+    const list = await screen.findByRole("list", { name: "最近执行明细" });
+    const rows = () => within(list).getAllByRole("listitem");
+    const more = () => screen.getByRole("button", { name: "展示更多" });
+    expect(rows()).toHaveLength(10);
+    expect(screen.getByText("最近 10 条")).toBeVisible();
+    const first = rows()[0].querySelector("details")!;
+    fireEvent.click(first.querySelector("summary")!);
+    fireEvent.click(more());
+    expect(rows()).toHaveLength(20);
+    expect(first.open).toBe(true);
+    fireEvent.click(more());
+    expect(rows()).toHaveLength(23);
+    expect(screen.getByText("最近 23 条")).toBeVisible();
+    expect(rows().at(-1)).toHaveTextContent("Member 22");
+    expect(screen.queryByRole("button", { name: "展示更多" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "收起" }));
+    expect(rows()).toHaveLength(10);
+    fireEvent.click(more());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("tab", { name: "今天" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("最近 10 条")).toBeVisible();
+  });
+
   it("queries the backend with updated range and filters", async () => {
     render(<UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
-    fireEvent.click(screen.getByRole("button", { name: "今天" }));
+    fireEvent.click(screen.getByRole("tab", { name: "今天" }));
     await waitFor(() =>
       expect(fetchMock.mock.calls.at(-1)?.[0]).toContain("range=today"),
     );
 
+    const controls = screen.getByRole("group", { name: "筛选与统计口径" });
+    expect(controls.closest("details")).toBeNull();
+    const selectors = within(controls).getAllByRole("combobox");
+    expect(selectors).toHaveLength(3);
+    for (const select of selectors) expect(select).toBeVisible();
+    const reset = within(controls).getByRole("button", { name: "重置筛选" });
+    expect(reset).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("按项目筛选"));
+    fireEvent.click(screen.getByRole("option", { name: "Alpha" }));
+    fireEvent.click(screen.getByLabelText("按成员筛选"));
+    fireEvent.click(screen.getByRole("option", { name: "Architect" }));
     fireEvent.click(screen.getByLabelText("按 CLI 筛选"));
     fireEvent.click(screen.getByRole("option", { name: "Codex" }));
-    await waitFor(() =>
-      expect(fetchMock.mock.calls.at(-1)?.[0]).toContain("executor=codex"),
-    );
+    const query = () =>
+      new URL(fetchMock.mock.calls.at(-1)?.[0], "http://localhost")
+        .searchParams;
+    await waitFor(() => expect(query().get("executor")).toBe("codex"));
+    expect(query().get("agent_id")).toBe("ag-1");
+    expect(query().get("workspace_id")).toBe("ws-1");
+    const combined = query().toString();
+    const refresh = within(controls).getByRole("button", { name: "刷新" });
+    await waitFor(() => expect(refresh).toBeEnabled());
+    const requests = fetchMock.mock.calls.length;
+    fireEvent.click(refresh);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(requests + 1));
+    expect(query().toString()).toBe(combined);
+    expect(reset).toBeEnabled();
+    fireEvent.click(reset);
+    await waitFor(() => expect(query().has("executor")).toBe(false));
+    expect(query().has("workspace_id")).toBe(false);
+    expect(query().has("agent_id")).toBe(false);
+    expect(query().get("range")).toBe("today");
+    expect(reset).toBeDisabled();
 
     // Switch breakdown tab to Member.
     fireEvent.click(screen.getByRole("tab", { name: "按成员" }));
@@ -386,7 +449,7 @@ describe("UsagePage", () => {
         Response.json({ ...sampleReport, range: "today", granularity: "hour" }),
       );
     render(<UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "今天" }));
+    fireEvent.click(screen.getByRole("tab", { name: "今天" }));
     expect(
       await screen.findByRole("heading", { name: "今日分时消耗趋势" }),
     ).toBeVisible();
@@ -509,7 +572,7 @@ describe("UsagePage", () => {
       <UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />,
     );
     await waitFor(() =>
-      expect(screen.getByText(/优先展示 CLI 原生回报/)).toBeInTheDocument(),
+      expect(screen.getByText(/优先采用 CLI 实报/)).toBeInTheDocument(),
     );
     expect(screen.getByText(/按模型定价表估算/)).toBeInTheDocument();
     expect(
@@ -520,7 +583,7 @@ describe("UsagePage", () => {
     rerender(<UsagePage onOpenThread={() => {}} onOpenTask={() => {}} />);
     await waitFor(() =>
       expect(
-        screen.getByText(/prioritizes native CLI reports/i),
+        screen.getByText(/Costs use CLI reports when available/i),
       ).toBeInTheDocument(),
     );
     expect(screen.getByText(/pricing-table estimates/i)).toBeInTheDocument();

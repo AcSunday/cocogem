@@ -7,7 +7,9 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import { MembersForm } from "./MembersForm";
+import { useState, type ComponentProps } from "react";
+import { TeamMembers } from "./TeamMembers";
+import { MemberProfile } from "./MemberProfile";
 import type { Agent, System } from "../../api/client";
 
 HTMLDialogElement.prototype.showModal = function () {
@@ -73,10 +75,41 @@ function pngFile(width = 1, height = 1) {
   view.setUint32(20, height);
   return new File([bytes], "avatar.png", { type: "image/png" });
 }
+function MembersForm({
+  agents,
+  catalog,
+  ...props
+}: Omit<ComponentProps<typeof MemberProfile>, "profiles" | "onBack"> & {
+  agents: Agent[];
+}) {
+  const [id, select] = useState<string>();
+  const profiles = catalog ?? agents;
+  if (id === undefined) return <TeamMembers agents={profiles} edit={select} />;
+  const back = () => select(undefined);
+  return (
+    <>
+      <button onClick={back}>返回设置</button>
+      <MemberProfile
+        {...props}
+        profiles={profiles}
+        catalog={catalog}
+        agent={profiles.find((agent) => agent.id === id)}
+        membership={
+          agents.find((agent) => agent.id === id)?.membership ?? undefined
+        }
+        onBack={back}
+      />
+    </>
+  );
+}
+
 const open = async (
   user: ReturnType<typeof userEvent.setup>,
   name: RegExp | string,
-) => user.click(screen.getByRole("button", { name }));
+) => {
+  await user.click(screen.getByRole("button", { name }));
+  expect(screen.getByLabelText("职责")).toBeVisible();
+};
 
 it("renames a member without replacing its identity or revision", async () => {
   const agent = member({ aliases: ["布布"] });
@@ -89,7 +122,7 @@ it("renames a member without replacing its identity or revision", async () => {
       agents={[agent]}
       system={system(["claude"])}
       workspaceID="ws"
-      close={() => {}}
+
       save={save}
     />,
   );
@@ -128,7 +161,7 @@ it("keeps the created identity and configures a CLI without granting tools", asy
       agents={[]}
       system={system()}
       workspaceID="ws"
-      close={() => {}}
+
       save={save}
     />,
   );
@@ -191,7 +224,7 @@ it("requires an explicit CLI choice when editing an old API member", async () =>
       agents={[agent]}
       system={system([])}
       workspaceID="ws"
-      close={() => {}}
+
       save={save}
     />,
   );
@@ -239,13 +272,11 @@ it("edits the global profile separately from workspace permissions", async () =>
   const unlink = vi.fn(async () => {});
   render(
     <MembersForm
-      agents={[
-        { ...agent, workspace_id: "ws", membership },
-      ]}
+      agents={[{ ...agent, workspace_id: "ws", membership }]}
       catalog={[agent]}
       system={system()}
       workspaceID="ws"
-      close={() => {}}
+
       save={save}
       saveMembership={saveMembership}
       unlink={unlink}
@@ -308,18 +339,18 @@ it("switches card editors without leaking unsaved form state", async () => {
       agents={[first, second]}
       system={system(["claude"])}
       workspaceID="ws"
-      close={() => {}}
+
       save={save}
     />,
   );
   const user = userEvent.setup();
   await open(user, /第一只/);
   await user.type(screen.getByLabelText("职责"), "临时修改");
-  await user.click(screen.getByRole("button", { name: "← 返回列表" }));
+  await user.click(screen.getByRole("button", { name: "返回设置" }));
   await open(user, /第二只/);
   expect(screen.getByLabelText("显示名")).toHaveValue("第二只");
   expect(screen.getByLabelText("职责")).toHaveValue("复核");
-  await user.click(screen.getByRole("button", { name: "← 返回列表" }));
+  await user.click(screen.getByRole("button", { name: "返回设置" }));
   await open(user, /第一只/);
   expect(screen.getByLabelText("职责")).toHaveValue("研究");
 });
@@ -338,7 +369,7 @@ it("prefers a newer agent list revision over the saved local profile", async () 
   const props = {
     system: system(["claude"]),
     workspaceID: "ws",
-    close: () => {},
+
     save,
   };
   const { rerender } = render(<MembersForm {...props} agents={[agent]} />);
@@ -350,7 +381,7 @@ it("prefers a newer agent list revision over the saved local profile", async () 
   expect(
     await screen.findByText("已保存，可以继续编辑此成员。"),
   ).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "← 返回列表" }));
+  await user.click(screen.getByRole("button", { name: "返回设置" }));
   rerender(
     <MembersForm
       {...props}
@@ -376,7 +407,7 @@ it("shows busy, error and success while saving", async () => {
       agents={[agent]}
       system={system(["claude"])}
       workspaceID="ws"
-      close={() => {}}
+
       save={save}
     />,
   );
@@ -398,7 +429,7 @@ it("shows busy, error and success while saving", async () => {
       agents={[agent]}
       system={system(["claude"])}
       workspaceID="ws"
-      close={() => {}}
+
       save={rejected}
     />,
   );
@@ -430,7 +461,7 @@ it("uploads, clears and rejects avatars without touching workspace grants", asyn
       global
       system={system(["claude"])}
       workspaceID=""
-      close={() => {}}
+
       save={save}
     />,
   );
@@ -499,7 +530,7 @@ it("saves member identity without color controls or color storage", async () => 
         agents={[agent]}
         system={system(["claude"])}
         workspaceID="ws"
-        close={() => {}}
+
         save={save}
       />,
     );
@@ -531,7 +562,7 @@ it("verifies the exact current executor, model and optional options", async () =
       agents={[member()]}
       system={system(["claude"])}
       workspaceID="ws"
-      close={() => {}}
+
       save={save}
     />,
   );
@@ -545,9 +576,7 @@ it("verifies the exact current executor, model and optional options", async () =
   const thinkingGroup = screen.getByRole("group", {
     name: "思考等级（留空保持 CLI 默认）",
   });
-  await user.click(
-    within(thinkingGroup).getByRole("button", { name: "high" }),
-  );
+  await user.click(within(thinkingGroup).getByRole("button", { name: "high" }));
   expect(
     within(thinkingGroup).getByRole("button", { name: "high" }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -574,7 +603,9 @@ it("verifies the exact current executor, model and optional options", async () =
   ).toBeInTheDocument();
   await user.type(screen.getByLabelText("模型（留空使用 CLI 默认）"), "x");
   expect(
-    screen.queryByText("已验证当前执行 CLI、模型、上下文预算（tokens）和思考等级。"),
+    screen.queryByText(
+      "已验证当前执行 CLI、模型、上下文预算（tokens）和思考等级。",
+    ),
   ).not.toBeInTheDocument();
 });
 
@@ -590,7 +621,7 @@ it("sends no execution overrides when the model, budget and thinking are empty",
       agents={[agent]}
       system={system(["claude"])}
       workspaceID="ws"
-      close={() => {}}
+
       save={save}
     />,
   );
@@ -628,7 +659,7 @@ it("accepts an explicit context limit above the former platform ceiling", async 
       agents={[member()]}
       system={system(["claude"])}
       workspaceID="ws"
-      close={() => {}}
+
       save={save}
     />,
   );
@@ -658,7 +689,7 @@ it("reuses a global member identity without creating a new profile", async () =>
       catalog={[agent]}
       system={system(["claude"])}
       workspaceID="second"
-      close={() => {}}
+
       save={save}
       saveMembership={saveMembership}
       unlink={async () => {}}
@@ -694,7 +725,7 @@ it("preserves OpenCode member identity and its native model variant", async () =
       agents={[member({ executor: "opencode", model: "fixture/model#high" })]}
       system={system(["opencode"])}
       workspaceID="ws"
-      close={() => {}}
+
       save={save}
     />,
   );
@@ -742,7 +773,7 @@ it("loads model thinking variants and verifies the selected OpenCode effort", as
       agents={[member({ executor: "opencode", model: "fixture/model" })]}
       system={system(["opencode"])}
       workspaceID="ws"
-      close={() => {}}
+
       save={save}
     />,
   );
@@ -800,7 +831,7 @@ it("clears a thinking override when switching to an OpenCode model without varia
       ]}
       system={system(["opencode"])}
       workspaceID="ws"
-      close={() => {}}
+
       save={save}
     />,
   );
@@ -850,11 +881,12 @@ it("deletes a member only after an icon-only confirmation", async () => {
       global
       system={system(["claude"])}
       workspaceID=""
-      close={() => {}}
+
       save={vi.fn(async (value: Agent) => value)}
       remove={remove}
     />,
   );
+  await open(user, /全局成员/);
   const button = screen.getByRole("button", {
     name: "删除成员 全局成员",
   });
@@ -901,7 +933,7 @@ it("reports OpenCode capability errors without discarding the saved thinking ove
       ]}
       system={system(["opencode"])}
       workspaceID="ws"
-      close={() => {}}
+
       save={save}
     />,
   );
@@ -924,9 +956,24 @@ it("reports OpenCode capability errors without discarding the saved thinking ove
 it("offers 10 built-in cats, disables already-used breeds and auto-selects an unused cat for new members", async () => {
   const save = vi.fn(async (value: Agent) => ({ ...value, id: "created" }));
   const existing = [
-    member({ id: "a1", display_name: "布偶猫", handle: "ragdoll", avatar: "cat:ragdoll" }),
-    member({ id: "a2", display_name: "缅因猫", handle: "maine", avatar: "cat:maine" }),
-    member({ id: "a3", display_name: "橘猫", handle: "orange", avatar: "cat:orange" }),
+    member({
+      id: "a1",
+      display_name: "布偶猫",
+      handle: "ragdoll",
+      avatar: "cat:ragdoll",
+    }),
+    member({
+      id: "a2",
+      display_name: "缅因猫",
+      handle: "maine",
+      avatar: "cat:maine",
+    }),
+    member({
+      id: "a3",
+      display_name: "橘猫",
+      handle: "orange",
+      avatar: "cat:orange",
+    }),
   ];
   render(
     <MembersForm
@@ -934,20 +981,26 @@ it("offers 10 built-in cats, disables already-used breeds and auto-selects an un
       catalog={existing}
       system={system(["claude"])}
       workspaceID="ws"
-      close={() => {}}
+
       save={save}
     />,
   );
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "＋ 新成员" }));
+  await open(user, "新成员");
   const picker = screen.getByRole("group", { name: "选择猫猫形象" });
   const options = within(picker).getAllByRole("button");
   expect(options).toHaveLength(10);
 
   // Used breeds are disabled with owner labels.
-  expect(within(picker).getByRole("button", { name: /煤球.*布偶猫/ })).toBeDisabled();
-  expect(within(picker).getByRole("button", { name: /缅因猫.*缅因猫/ })).toBeDisabled();
-  expect(within(picker).getByRole("button", { name: /橘猫.*橘猫/ })).toBeDisabled();
+  expect(
+    within(picker).getByRole("button", { name: /煤球.*布偶猫/ }),
+  ).toBeDisabled();
+  expect(
+    within(picker).getByRole("button", { name: /缅因猫.*缅因猫/ }),
+  ).toBeDisabled();
+  expect(
+    within(picker).getByRole("button", { name: /橘猫.*橘猫/ }),
+  ).toBeDisabled();
 
   // First unused breed (暹罗猫) is preselected automatically.
   const siameseBtn = within(picker).getByRole("button", { name: "暹罗猫" });

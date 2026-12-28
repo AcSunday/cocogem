@@ -82,18 +82,24 @@ afterEach(() => {
 async function openSettings(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("tab", { name: "洞察" }));
   await user.click(await screen.findByRole("tab", { name: "设置" }));
+  await screen.findByRole("navigation", { name: "设置快捷入口" });
 }
 
 async function openEditWorkspace(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("tab", { name: "会话" }));
   await user.click(await screen.findByTestId("ws-menu-btn-ws"));
-  await user.click(await screen.findByRole("menuitem", { name: "编辑工作空间" }));
+  await user.click(
+    await screen.findByRole("menuitem", { name: "编辑工作空间" }),
+  );
+}
+
+function appearancePanel() {
+  return within(screen.getByRole("region", { name: "外观与语言" }));
 }
 
 async function openAppearance(user: ReturnType<typeof userEvent.setup>) {
   await openSettings(user);
-  await user.click(await screen.findByRole("tab", { name: "外观" }));
-  return screen.findByRole("button", { name: "跟随系统" });
+  return appearancePanel().findByRole("button", { name: "跟随系统" });
 }
 
 it("applies and saves the appearance, including when browser storage is unavailable", async () => {
@@ -106,8 +112,8 @@ it("applies and saves the appearance, including when browser storage is unavaila
   render(<App />);
   const user = userEvent.setup();
   const systemBtn = await openAppearance(user);
-  const darkBtn = screen.getByRole("button", { name: "深邃黑曜" });
-  const lightBtn = screen.getByRole("button", { name: "清透石英" });
+  const darkBtn = appearancePanel().getByRole("button", { name: "深色" });
+  const lightBtn = appearancePanel().getByRole("button", { name: "浅色" });
   expect(systemBtn).toHaveAttribute("aria-pressed", "true");
   await user.click(darkBtn);
   expect(darkBtn).toHaveAttribute("aria-pressed", "true");
@@ -411,7 +417,7 @@ it("keeps linked drafts and exact artifact versions through theme and stream upd
     "保留我的草稿 https://example.com/research",
   );
   await openAppearance(user);
-  await user.click(screen.getByRole("button", { name: "深邃黑曜" }));
+  await user.click(appearancePanel().getByRole("button", { name: "深色" }));
   const priorStreams = streams.length;
   await user.click(screen.getByRole("tab", { name: "会话" }));
   await waitFor(() => expect(streams.length).toBeGreaterThan(priorStreams));
@@ -464,18 +470,16 @@ it("verifies the selected local CLI and exact model, with unsupported versions d
   render(<App />);
   const user = userEvent.setup();
   await openSettings(user);
-  await user.click(screen.getByRole("tab", { name: "服务" }));
+  await user.click(screen.getByRole("button", { name: "服务" }));
   await user.hover(screen.getByRole("button", { name: "查看服务运行说明" }));
-  expect(screen.getByRole("tooltip")).toHaveTextContent(
-    /已安装不代表模型连通/,
-  );
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/已安装不代表模型连通/);
   await chooseOption(user, screen.getByLabelText("验证 CLI"), "codex");
   expect(
     screen.getByText(/说明：只读工具范围由 Cocogem 管理/),
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "验证连接" })).toBeEnabled();
   expect(
-    screen.getByLabelText("验证模型（留空使用 CLI 默认）"),
+    screen.getByLabelText("验证模型"),
   ).not.toBeRequired();
   await user.click(screen.getByRole("button", { name: "验证连接" }));
   await waitFor(() =>
@@ -488,7 +492,7 @@ it("verifies the selected local CLI and exact model, with unsupported versions d
   );
   await screen.findByText(/该 CLI 与模型上次已验证/);
   await user.type(
-    screen.getByLabelText("验证模型（留空使用 CLI 默认）"),
+    screen.getByLabelText("验证模型"),
     "chosen-model",
   );
   await user.click(screen.getByRole("button", { name: "验证连接" }));
@@ -574,10 +578,10 @@ it("applies edited collaboration defaults to a new conversation without losing t
   await user.type(await screen.findByLabelText("输入问题"), draft);
   await screen.findByText("协调者：one");
   await openSettings(user);
-  await user.click(screen.getByRole("tab", { name: "协作" }));
-  await chooseOption(user, screen.getByLabelText("默认协调者"), "three");
-  await user.click(screen.getByRole("button", { name: "保存协作默认" }));
-  await screen.findByText("协作默认已保存，新会话会使用这些选择。");
+  await user.click(screen.getByRole("button", { name: /@three/ }));
+  const coordinator = screen.getByRole("switch", { name: "默认协调者" });
+  await user.click(coordinator);
+  await waitFor(() => expect(coordinator).toBeChecked());
   const saved = fetcher.mock.calls.find(
     ([path, options]) =>
       path === "/api/v1/settings" &&
@@ -974,15 +978,11 @@ it("keeps the conversation content when the same sidebar conversation is clicked
   render(<App />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("tab", { name: "会话" }));
-  await user.click(
-    await screen.findByRole("button", { name: "重复会话" }),
-  );
+  await user.click(await screen.findByRole("button", { name: "重复会话" }));
   expect(await screen.findByText("重复点击后仍然可见")).toBeVisible();
   expect(location.pathname).toBe("/w/ws/t/repeat");
 
-  await user.click(
-    screen.getByRole("button", { name: "重复会话" }),
-  );
+  await user.click(screen.getByRole("button", { name: "重复会话" }));
   expect(screen.getByText("重复点击后仍然可见")).toBeVisible();
   expect(location.pathname).toBe("/w/ws/t/repeat");
 });
@@ -1018,7 +1018,10 @@ it("edits workspace without skill_ids and manages global shared skills in Settin
           },
         ],
       });
-    if (path === "/api/v1/settings" && (!options?.method || options.method === "GET"))
+    if (
+      path === "/api/v1/settings" &&
+      (!options?.method || options.method === "GET")
+    )
       return Response.json(currentSettings);
     if (path === "/api/v1/settings" && options?.method === "PATCH") {
       const patch = JSON.parse(String(options.body));
@@ -1061,7 +1064,7 @@ it("edits workspace without skill_ids and manages global shared skills in Settin
 
   // Manage shared skills globally in Settings -> 技能.
   await openSettings(user);
-  await user.click(screen.getByRole("tab", { name: "技能" }));
+  await user.click(screen.getByRole("button", { name: "技能" }));
   await user.click(screen.getByRole("switch", { name: "任务交接" }));
   await user.click(screen.getByRole("button", { name: "保存" }));
   await waitFor(() =>
@@ -1207,7 +1210,9 @@ it("preserves the current conversation while saving coordinator and workspace di
   expect(screen.getByRole("combobox", { name: "协调者" })).toHaveValue("two");
   await user.click(screen.getByRole("button", { name: "关闭窗口" }));
   await user.click(await screen.findByTestId("ws-menu-btn-ws"));
-  await user.click(await screen.findByRole("menuitem", { name: "编辑工作空间" }));
+  await user.click(
+    await screen.findByRole("menuitem", { name: "编辑工作空间" }),
+  );
   await chooseOption(
     user,
     screen.getByRole("combobox", { name: "本地资料目录" }),
@@ -2931,12 +2936,8 @@ it("moves a conversation to the trash without a confirmation dialog", async () =
   expect(screen.queryByRole("dialog", { name: "删除会话" })).toBeNull();
   await waitFor(() => expect(deleted).toBe(true));
   expect(method).toBe("DELETE");
-  expect(
-    screen.queryByRole("button", { name: "待删除会话" }),
-  ).toBeNull();
-  expect(
-    await screen.findByText("还没有会话"),
-  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "待删除会话" })).toBeNull();
+  expect(await screen.findByText("还没有会话")).toBeVisible();
 });
 
 it("keeps the conversation and reports why an immediate trash move was refused", async () => {
@@ -3000,9 +3001,7 @@ it("keeps the conversation and reports why an immediate trash move was refused",
   expect(
     await screen.findByText("有协作正在进行，请先停止再删除"),
   ).toBeVisible();
-  expect(
-    screen.getByRole("button", { name: "待删除会话" }),
-  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "待删除会话" })).toBeVisible();
 });
 
 it("refreshes the visible sidebar from bounded polling", async () => {
@@ -3114,7 +3113,7 @@ it("saves retention with the current revision and keeps collaboration settings",
   render(<App />);
   const user = userEvent.setup();
   await openSettings(user);
-  await user.click(screen.getByRole("tab", { name: "回收站" }));
+  await user.click(screen.getByRole("button", { name: "回收站" }));
   expect(await screen.findByText("回收站为空。")).toBeVisible();
   const days = screen.getByLabelText("回收站保留天数");
   await user.clear(days);
@@ -3204,7 +3203,7 @@ it("restores a selected trashed conversation, refreshes the sidebar and keeps se
   render(<App />);
   const user = userEvent.setup();
   await openSettings(user);
-  await user.click(screen.getByRole("tab", { name: "回收站" }));
+  await user.click(screen.getByRole("button", { name: "回收站" }));
   await user.click(
     await screen.findByRole("checkbox", { name: "选择会话：已恢复会话" }),
   );
@@ -3276,49 +3275,46 @@ it("shows an unapplied candidate and applies it only after confirmation", async 
     },
   ];
   const applied: string[] = [];
-  const fetcher = vi.fn(
-    async (path: string, options?: RequestInit) => {
-      if (path === "/api/v1/system") return Response.json(system);
-      if (path === "/api/v1/workspaces")
-        return Response.json({ items: [{ id: "ws", name: "研究室" }] });
-      if (path.endsWith("/agents")) return Response.json({ items: [agent] });
-      if (path.startsWith("/api/v1/workspaces/ws/threads"))
-        return Response.json({ items: [thread], next_cursor: "" });
-      if (path.startsWith("/api/v1/threads/thread?"))
-        return Response.json({
-          thread,
-          messages: { items: [], next_cursor: "" },
-          runs: [run],
-          sources: [],
-        });
-      if (path === "/api/v1/threads/thread/candidates")
-        return Response.json({ items: candidates });
-      if (path === "/api/v1/threads/thread/candidates/execution-one/diff")
-        return Response.json({
-          id: "execution-one",
-          diff: [
-            "diff --git a/internal/execution/manager.go b/internal/execution/manager.go",
-            "index 1111111..2222222 100644",
-            "--- a/internal/execution/manager.go",
-            "+++ b/internal/execution/manager.go",
-            "@@ -1,1 +1,2 @@",
-            " package execution",
-            "+// updated",
-          ].join("\n"),
-        });
-      if (
-        path ===
-          "/api/v1/threads/thread/candidates/execution-one/apply" &&
-        options?.method === "POST"
-      ) {
-        applied.push(path);
-        candidates = [];
-        return Response.json({ ...execution, status: "applied" });
-      }
-      if (path.endsWith("/artifacts")) return Response.json({ items: [] });
-      return Response.json({ items: [] });
-    },
-  );
+  const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === "/api/v1/system") return Response.json(system);
+    if (path === "/api/v1/workspaces")
+      return Response.json({ items: [{ id: "ws", name: "研究室" }] });
+    if (path.endsWith("/agents")) return Response.json({ items: [agent] });
+    if (path.startsWith("/api/v1/workspaces/ws/threads"))
+      return Response.json({ items: [thread], next_cursor: "" });
+    if (path.startsWith("/api/v1/threads/thread?"))
+      return Response.json({
+        thread,
+        messages: { items: [], next_cursor: "" },
+        runs: [run],
+        sources: [],
+      });
+    if (path === "/api/v1/threads/thread/candidates")
+      return Response.json({ items: candidates });
+    if (path === "/api/v1/threads/thread/candidates/execution-one/diff")
+      return Response.json({
+        id: "execution-one",
+        diff: [
+          "diff --git a/internal/execution/manager.go b/internal/execution/manager.go",
+          "index 1111111..2222222 100644",
+          "--- a/internal/execution/manager.go",
+          "+++ b/internal/execution/manager.go",
+          "@@ -1,1 +1,2 @@",
+          " package execution",
+          "+// updated",
+        ].join("\n"),
+      });
+    if (
+      path === "/api/v1/threads/thread/candidates/execution-one/apply" &&
+      options?.method === "POST"
+    ) {
+      applied.push(path);
+      candidates = [];
+      return Response.json({ ...execution, status: "applied" });
+    }
+    if (path.endsWith("/artifacts")) return Response.json({ items: [] });
+    return Response.json({ items: [] });
+  });
   vi.stubGlobal("fetch", fetcher);
   render(<App />);
   const user = userEvent.setup();
@@ -3536,7 +3532,8 @@ it("still applies live SSE message_delta and thinking_delta after event-history 
     content: "",
     created_at: "2026-10-26T00:00:01Z",
   } as Message;
-  const streams: { url: string; onmessage?: (event: MessageEvent) => void }[] = [];
+  const streams: { url: string; onmessage?: (event: MessageEvent) => void }[] =
+    [];
   vi.stubGlobal(
     "EventSource",
     class {
@@ -3574,15 +3571,26 @@ it("still applies live SSE message_delta and thinking_delta after event-history 
       if (path === "/api/v1/runs/run")
         return Response.json({
           run,
-          steps: [{ id: "step-1", run_id: "run", agent_id: "orange", agent_name: "橘猫", status: "running" }],
+          steps: [
+            {
+              id: "step-1",
+              run_id: "run",
+              agent_id: "orange",
+              agent_name: "橘猫",
+              status: "running",
+            },
+          ],
           attempts: [],
           cursor: 10,
         });
       if (path.startsWith("/api/v1/runs/run/event-history"))
-        return new Response(JSON.stringify({ error: { message: "temporary history error" } }), {
-          status: 500,
-          headers: { "Content-Type": "application/json" },
-        });
+        return new Response(
+          JSON.stringify({ error: { message: "temporary history error" } }),
+          {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
       return Response.json({ items: [] });
     }),
   );

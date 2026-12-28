@@ -813,7 +813,7 @@ it("keeps the member retry beside its failed reply instead of the process", asyn
   ).toBeNull();
 });
 
-it("replaces the failed member reply with the retry in the original turn", () => {
+it("replaces the failed member reply with the retry in the original turn", async () => {
   const peerStep = {
     ...step,
     id: "peer-step",
@@ -878,6 +878,9 @@ it("replaces the failed member reply with the retry in the original turn", () =>
     articles("重试后的完整回复")[0].querySelector('[data-cli="X"]'),
   ).not.toBeNull();
   const relay = screen.getByTestId("run-process").querySelector("summary")!;
+  expect(relay).toHaveTextContent("协作已完成");
+  expect(relay.querySelector('[data-cli="X"]')).toBeNull();
+  await userEvent.click(relay);
   expect(relay.querySelector('[data-cli="X"]')).not.toBeNull();
   expect(screen.getAllByLabelText("第 1 次协作")).toHaveLength(1);
   expect(screen.getByTestId("run-status")).toHaveTextContent("已完成");

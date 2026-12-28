@@ -1,74 +1,24 @@
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from "react";
-import type {
-  Agent,
-  Settings,
-  SettingsInput,
-  System,
-} from "../../api/client";
-import { scoped } from "../../styles/classes";
-import base from "../../styles/base.module.css";
-import controls from "../../styles/controls.module.css";
-import layout from "../../styles/layout.module.css";
-import conversation from "../../styles/conversation.module.css";
-import panels from "../../styles/panels.module.css";
-import settingsStyles from "../../styles/settings.module.css";
-import views from "../../styles/prism-views.module.css";
-import { type Language, t, useLanguage } from "../../lib/i18n";
-import { MembersSettings } from "../members/MembersSettings";
-import { LearningSettingsTab } from "./LearningSettingsTab";
-import { PermissionSettings } from "../permissions/PermissionSettings";
-import type {
-  ExecutionMode,
-  PatchSettingsOptions,
-} from "./useGlobalSettings";
-import { CollaborationSettings } from "./CollaborationSettingsTab";
-import { SkillsSettings } from "./SkillsSettingsTab";
-import { ServiceSettings } from "./ServiceSettingsTab";
-import { TrashSettings } from "./TrashSettingsTab";
+import { useLayoutEffect, useState } from "react";
+import type { Agent, Settings, SettingsInput, System } from "../../api/client";
 import type { Appearance } from "../../lib/appearance";
-import { Icon, type IconName } from "../../components/ui/Icon";
-import { Select } from "../../components/ui/Select";
+import { t, useLanguage } from "../../lib/i18n";
+import ui from "../../styles/settings.module.css";
+import { MemberProfile } from "../members/MemberProfile";
+import { ApprovalHistory } from "../permissions/PermissionSettings";
+import { CollaborationSettings } from "./CollaborationSettingsTab";
+import { LearningSettingsTab } from "./LearningSettingsTab";
+import { ServiceSettings } from "./ServiceSettingsTab";
+import { SettingsOverview } from "./SettingsOverview";
+import { SettingsStage } from "./SettingsStage";
+import { settingsSections, type SettingsTab } from "./settingsSections";
+import { SkillsSettings } from "./SkillsSettingsTab";
+import { TrashSettings } from "./TrashSettingsTab";
+import type { ExecutionMode, PatchSettingsOptions } from "./useGlobalSettings";
 
 export { SnapshotDialog } from "./SnapshotDialog";
+export type { SettingsTab } from "./settingsSections";
 
-const cx = scoped(base, controls, layout, conversation, panels, settingsStyles);
-
-export type SettingsTab =
-  | "appearance"
-  | "members"
-  | "collaboration"
-  | "skills"
-  | "learning"
-  | "permission"
-  | "service"
-  | "trash";
-
-export function SettingsPage({
-  system,
-  setSystem,
-  lock,
-  settings,
-  saveSettings,
-  refreshSettings,
-  agents = [],
-  saveAgent,
-  deleteAgent,
-  onTrashChanged,
-  appearance,
-  onAppearance,
-  executionMode,
-  onExecutionModeChange,
-  permissionLoading,
-  permissionError,
-  permissionThreadID,
-  permissionThreadTitle,
-  initialTab,
-}: {
+export type SettingsPageProps = {
   system: System;
   setSystem: (value: System) => void;
   lock: () => Promise<void>;
@@ -83,10 +33,7 @@ export function SettingsPage({
   deleteAgent?: (value: Agent) => Promise<void>;
   onTrashChanged?: () => Promise<void> | void;
   appearance?: Appearance;
-  onAppearance?: (
-    value: Appearance,
-    origin?: { x: number; y: number },
-  ) => void;
+  onAppearance?: (value: Appearance, origin?: { x: number; y: number }) => void;
   executionMode?: ExecutionMode;
   onExecutionModeChange?: (mode: ExecutionMode) => Promise<unknown>;
   permissionLoading?: boolean;
@@ -94,251 +41,136 @@ export function SettingsPage({
   permissionThreadID?: string;
   permissionThreadTitle?: string;
   initialTab?: SettingsTab;
-}) {
+};
+
+type Location = SettingsTab | { member: string; created?: boolean };
+
+export function SettingsPage(props: SettingsPageProps) {
   useLanguage();
-  const tabs: [SettingsTab, string, IconName][] = [];
-  if (saveAgent) tabs.push(["members", t("成员", "Members"), "users"]);
-  if (executionMode && onExecutionModeChange)
-    tabs.push(["permission", t("权限", "Permissions"), "tools"]);
-  if (settings && saveSettings) {
-    tabs.push(["collaboration", t("协作", "Collaboration"), "layers"]);
-    tabs.push(["skills", t("技能", "Skills"), "zap"]);
-    tabs.push(["learning", t("学习", "Learning"), "usage"]);
-  }
-  if (appearance && onAppearance)
-    tabs.push(["appearance", t("外观", "Appearance"), "appearance"]);
-  tabs.push(["service", t("服务", "Service"), "settings"]);
-  tabs.push(["trash", t("回收站", "Trash"), "trash"]);
-
-  const resolvedInitialTab =
-    initialTab && tabs.some(([key]) => key === initialTab)
-      ? initialTab
-      : tabs[0][0];
-  const [tab, setTab] = useState<SettingsTab>(resolvedInitialTab);
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const bodyRef = useRef<HTMLDivElement>(null);
-
+  const {
+    initialTab,
+    settings,
+    saveSettings,
+    agents = [],
+    saveAgent,
+    system,
+  } = props;
+  const [location, navigate] = useState<Location | undefined>(initialTab);
+  const back = () => navigate(undefined);
   useLayoutEffect(() => {
-    if (initialTab && tabs.some(([key]) => key === initialTab)) {
-      setTab(initialTab);
-    }
+    if (initialTab) navigate(initialTab);
   }, [initialTab]);
 
-  const selectTab = (next: SettingsTab) => {
-    setTab(next);
-    bodyRef.current?.scrollTo?.({ top: 0 });
-  };
+  const editing = typeof location === "object";
+  const entry = editing ? location.member || "new" : (location ?? "");
+  const title = editing
+    ? location.member || location.created
+      ? t("编辑成员", "Edit member")
+      : t("新建成员", "New member")
+    : location === "permission"
+      ? t("授权记录", "Approvals")
+      : settingsSections(settings).find((row) => row.id === location)?.label;
 
-  const move = (
-    event: ReactKeyboardEvent<HTMLButtonElement>,
-    index: number,
-  ) => {
-    const keys = [
-      "ArrowDown",
-      "ArrowRight",
-      "ArrowUp",
-      "ArrowLeft",
-      "Home",
-      "End",
-    ];
-    if (!keys.includes(event.key)) return;
-    event.preventDefault();
-    const next =
-      event.key === "Home"
-        ? 0
-        : event.key === "End"
-          ? tabs.length - 1
-          : (index +
-              (event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 1) +
-              tabs.length) %
-            tabs.length;
-    selectTab(tabs[next][0]);
-    tabRefs.current[next]?.focus();
-  };
-
-  return (
-    <section
-      className={views.settingsPageCard}
-      aria-label={t("设置", "Settings")}
-    >
-      <div
-        className={views.settingsNavRail}
-        role="tablist"
-        aria-label={t("设置分类", "Settings categories")}
-        aria-orientation="vertical"
-      >
-        {tabs.map(([key, label, icon], index) => (
-          <button
-            key={key}
-            ref={(node) => {
-              tabRefs.current[index] = node;
-            }}
-            type="button"
-            role="tab"
-            id={`settings-tab-${key}`}
-            className={cx(`settings-tab ${tab === key ? "active" : ""}`)}
-            aria-selected={tab === key}
-            aria-controls={`settings-panel-${key}`}
-            tabIndex={tab === key ? 0 : -1}
-            onClick={() => selectTab(key)}
-            onKeyDown={(event) => move(event, index)}
-          >
-            <Icon name={icon} size={15} />
-            {label}
-          </button>
-        ))}
-      </div>
-      <div ref={bodyRef} className={views.settingsContent}>
-        {tabs.map(([key]) => (
-          <div
-            key={key}
-            className={cx("settings-panel")}
-            id={`settings-panel-${key}`}
-            role="tabpanel"
-            aria-labelledby={`settings-tab-${key}`}
-            tabIndex={tab === key ? 0 : -1}
-            hidden={tab !== key}
-          >
-            {tab === key && key === "members" && saveAgent && (
-              <MembersSettings
-                embedded
-                global
-                agents={[]}
-                system={system}
-                workspaceID=""
-                refresh={async () => {}}
-                close={() => {}}
-                save={saveAgent}
-                remove={deleteAgent}
-              />
-            )}
-            {tab === key &&
-              key === "appearance" &&
-              appearance &&
-              onAppearance && (
-                <AppearanceSettings
-                  appearance={appearance}
-                  onChange={onAppearance}
-                />
-              )}
-            {tab === key &&
-              key === "permission" &&
-              executionMode &&
-              onExecutionModeChange && (
-                <PermissionSettings
-                  settings={settings}
-                  onExecutionMode={onExecutionModeChange}
-                  loading={permissionLoading}
-                  error={permissionError}
-                  threadID={permissionThreadID}
-                  threadTitle={permissionThreadTitle}
-                />
-              )}
-            {tab === key &&
-              key === "collaboration" &&
-              settings &&
-              saveSettings && (
-                <CollaborationSettings
-                  agents={agents}
-                  settings={settings}
-                  save={saveSettings}
-                />
-              )}
-            {tab === key && key === "skills" && settings && saveSettings && (
-              <SkillsSettings
-                system={system}
-                settings={settings}
-                save={saveSettings}
-                refresh={refreshSettings}
-              />
-            )}
-            {tab === key && key === "learning" && (
-              <LearningSettingsTab agents={agents} />
-            )}
-            {tab === key && key === "service" && (
-              <ServiceSettings
-                system={system}
-                setSystem={setSystem}
-                lock={lock}
-                settings={settings}
-                saveSettings={saveSettings}
-              />
-            )}
-            {tab === key && key === "trash" && (
-              <TrashSettings
-                settings={settings}
-                saveSettings={saveSettings}
-                onTrashChanged={onTrashChanged}
-              />
-            )}
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function AppearanceSettings({
-  appearance,
-  onChange,
-}: {
-  appearance: Appearance;
-  onChange: (value: Appearance, origin?: { x: number; y: number }) => void;
-}) {
-  const [language, setLanguage] = useLanguage();
-  const options: { id: Appearance; label: string; icon: IconName }[] = [
-    { id: "dark", label: t("深邃黑曜", "Obsidian dark"), icon: "moon" },
-    { id: "light", label: t("清透石英", "Quartz light"), icon: "sun" },
-    { id: "system", label: t("跟随系统", "System"), icon: "settings" },
-  ];
-  return (
-    <section
-      className={cx("settings-section")}
-      aria-labelledby="settings-appearance"
-    >
-      <h2 id="settings-appearance">{t("外观与语言", "Appearance & Language")}</h2>
-      <p className={cx("muted")}>
-        {t(
-          "仅保存在当前浏览器，可随时切换。",
-          "Saved in this browser; switch anytime.",
-        )}
-      </p>
-      <div className={cx("settings-card")}>
-        <h4>{t("外观主题", "Theme preset")}</h4>
-        <div className={cx("settings-theme-pills")}>
-          {options.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              className={`cg-pill-btn ${appearance === opt.id ? "primary" : ""}`}
-              aria-pressed={appearance === opt.id}
-              onClick={(event) => {
-                const rect = event.currentTarget.getBoundingClientRect();
-                onChange(opt.id, {
-                  x: rect.left + rect.width / 2,
-                  y: rect.top + rect.height / 2,
-                });
+  function detail() {
+    switch (location) {
+      case "permission":
+        return (
+          <ApprovalHistory
+            settings={settings}
+            threadID={props.permissionThreadID}
+            threadTitle={props.permissionThreadTitle}
+          />
+        );
+      case "skills":
+        return (
+          settings &&
+          saveSettings && (
+            <SkillsSettings
+              system={system}
+              settings={settings}
+              save={saveSettings}
+              refresh={props.refreshSettings}
+            />
+          )
+        );
+      case "learning":
+        return <LearningSettingsTab agents={agents} />;
+      case "service":
+        return (
+          <ServiceSettings
+            system={system}
+            setSystem={props.setSystem}
+            lock={props.lock}
+            settings={settings}
+            saveSettings={saveSettings}
+          />
+        );
+      case "trash":
+        return (
+          <TrashSettings
+            settings={settings}
+            saveSettings={saveSettings}
+            onTrashChanged={props.onTrashChanged}
+          />
+        );
+      default:
+        return (
+          editing &&
+          saveAgent && (
+            <MemberProfile
+              global
+              profiles={agents}
+              catalog={agents}
+              system={system}
+              agent={agents.find((agent) => agent.id === location.member)}
+              save={saveAgent}
+              remove={props.deleteAgent}
+              coordinator={
+                settings && saveSettings
+                  ? {
+                      id: settings.default_coordinator_id,
+                      set: (id) =>
+                        saveSettings(
+                          { default_coordinator_id: id },
+                          { base: settings },
+                        ),
+                    }
+                  : undefined
+              }
+              onBack={back}
+              onSaved={() => {
+                if (!location.member)
+                  navigate((current) =>
+                    current === location
+                      ? { ...location, created: true }
+                      : current,
+                  );
               }}
-            >
-              <Icon name={opt.icon} size={14} />
-              <span>{opt.label}</span>
-            </button>
-          ))}
-        </div>
-        <div className={cx("settings-fields", "settings-appearance-grid")}>
-          <label className={cx("settings-appearance-select")}>
-            {t("界面语言", "Language")}
-            <Select
-              aria-label={t("界面语言", "Language")}
-              value={language}
-              onChange={(selected) => setLanguage(selected as Language)}
-            >
-              <option value="zh-CN">简体中文</option>
-              <option value="en">English</option>
-            </Select>
-          </label>
-        </div>
-      </div>
-    </section>
+            />
+          )
+        );
+    }
+  }
+
+  return (
+    <SettingsStage entry={entry} title={title} onBack={back}>
+      {!location ? (
+        <SettingsOverview
+          {...props}
+          open={navigate}
+          edit={saveAgent ? (member) => navigate({ member }) : undefined}
+        />
+      ) : location === "collaboration" ? (
+        settings && saveSettings ? (
+          <CollaborationSettings settings={settings} save={saveSettings} />
+        ) : (
+          <p role="status">
+            {t("正在读取协作设置…", "Loading collaboration settings…")}
+          </p>
+        )
+      ) : (
+        <div className={"cg-glass " + ui.detailPanel}>{detail()}</div>
+      )}
+    </SettingsStage>
   );
 }

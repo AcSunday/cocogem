@@ -12,7 +12,9 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => cleanup?.());
 
-test("deletes a member only after an icon-only confirmation", async ({ page }, testInfo) => {
+test("deletes a member only after an icon-only confirmation", async ({
+  page,
+}, testInfo) => {
   const auth = await page.request.post(`${baseURL}/auth/setup`, {
     data: { password: "member-delete-password" },
   });
@@ -27,7 +29,7 @@ test("deletes a member only after an icon-only confirmation", async ({ page }, t
   ).json();
   await page.goto(`${baseURL}/w/${workspace.id}`);
   const settings = await openSettings(page);
-  await settings.getByRole("tab", { name: "成员", exact: true }).click();
+  await settings.getByRole("button", { name: /煤球.*@ragdoll/ }).click();
   const remove = settings.getByRole("button", {
     name: "删除成员 煤球",
     exact: true,
@@ -48,7 +50,8 @@ test("deletes a member only after an icon-only confirmation", async ({ page }, t
       /\/api\/v1\/agents\/[^/]+$/.test(new URL(response.url()).pathname),
   );
   await remove.click();
-  await page.getByRole("dialog", { name: "删除成员" })
+  await page
+    .getByRole("dialog", { name: "删除成员" })
     .getByRole("button", { name: "确认删除" })
     .click();
   await deleted;

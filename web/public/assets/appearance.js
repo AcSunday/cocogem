@@ -1,5 +1,10 @@
 // Apply the local preference before the page paints, including before React loads.
 // A removed theme (e.g. warm or deepseek) falls back to the system pair.
+document.documentElement.dataset.theme = window.matchMedia?.(
+  "(prefers-color-scheme: light)",
+)?.matches
+  ? "light"
+  : "dark";
 try {
   localStorage.removeItem("cocogem.member-colors");
   const appearance = localStorage.getItem("cocogem-appearance");

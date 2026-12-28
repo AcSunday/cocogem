@@ -252,7 +252,7 @@ export function TrashSettings({
         </section>
       )}
       <section className={cx("settings-section")}>
-        <h3>{t("回收站", "Trash")}</h3>
+        <h3>{t("已删除的会话", "Deleted conversations")}</h3>
         <p>
           {t(
             `已删除的会话保留 ${settings?.retention_days ?? 7} 天，可批量恢复；永久删除无法撤销。`,

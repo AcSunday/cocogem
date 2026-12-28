@@ -59,21 +59,17 @@ export type PRDeliveryPolicyOverride =
 export type TaskPRState = components["schemas"]["TaskPRState"];
 export type GitRepoInfo = components["schemas"]["GitRepoInfo"];
 type TaskPRPushInput = components["schemas"]["TaskPRPushInput"];
-type UpdateTaskPRDraftInput =
-  components["schemas"]["UpdateTaskPRDraftInput"];
+type UpdateTaskPRDraftInput = components["schemas"]["UpdateTaskPRDraftInput"];
 export type BootstrapReply = components["schemas"]["BootstrapReply"];
 export type Question = components["schemas"]["Question"];
 export type CompletionRecord = components["schemas"]["CompletionRecord"];
 export type ToolPermissionRequest =
   components["schemas"]["ToolPermissionRequest"];
-type PermissionRequestList =
-  components["schemas"]["PermissionRequestList"];
+type PermissionRequestList = components["schemas"]["PermissionRequestList"];
 export type ConversationGrant = components["schemas"]["ConversationGrant"];
-type ConversationGrantList =
-  components["schemas"]["ConversationGrantList"];
+type ConversationGrantList = components["schemas"]["ConversationGrantList"];
 type WorkspaceExecution = components["schemas"]["WorkspaceExecution"];
-type CandidateVerification =
-  components["schemas"]["CandidateVerification"];
+type CandidateVerification = components["schemas"]["CandidateVerification"];
 /** One unapplied candidate directory and its settlement verdict. */
 export type CandidateView = {
   execution: WorkspaceExecution;
@@ -92,16 +88,12 @@ const bytes = (text: string) => encoder.encode(text).length;
 /** Cuts on a UTF-8 boundary, so a preview never ends with half a character. */
 export function truncateUTF8(text: string, maxBytes: number) {
   const total = bytes(text);
-  if (total <= maxBytes) return { text, bytes: total, truncated: false };
-  let used = 0;
-  let end = 0;
-  for (const character of text) {
-    const size = bytes(character);
-    if (used + size > maxBytes) break;
-    used += size;
-    end += character.length;
-  }
-  return { text: text.slice(0, end), bytes: used, truncated: true };
+  if (total <= maxBytes) return { text, bytes: total, truncated: false, total };
+  // encodeInto never writes part of a UTF-8 sequence. Avoid allocating one
+  // TextEncoder result per code point in a long message.
+  const buffer = new Uint8Array(Math.max(0, maxBytes));
+  const { read, written } = encoder.encodeInto(text, buffer);
+  return { text: text.slice(0, read), bytes: written, truncated: true, total };
 }
 
 /**
@@ -115,7 +107,7 @@ export function boundedMessage(message: Message): Message {
     typeof message.content_bytes === "number" && message.content_bytes >= 0
       ? message.content_bytes
       : 0;
-  const contentBytes = Math.max(reported, bytes(content));
+  const contentBytes = Math.max(reported, preview.total);
   return {
     ...message,
     content: preview.text,
@@ -147,8 +139,9 @@ const messageBytes = (message: Message) =>
  * still generating.
  */
 export function mergeMessage(current: Message, incoming: Message): Message {
-  const body =
-    messageBytes(incoming) >= messageBytes(current) ? incoming : current;
+  const incomingBytes = messageBytes(incoming);
+  const currentBytes = messageBytes(current);
+  const body = incomingBytes >= currentBytes ? incoming : current;
   // A retry reuses the message with a new attempt id and may legitimately
   // return from a terminal failure to processing; stale snapshots keep the old id.
   const retried =
@@ -161,7 +154,7 @@ export function mergeMessage(current: Message, incoming: Message): Message {
     blind_batch_id: incoming.blind_batch_id ?? current.blind_batch_id,
     unsealed_at: incoming.unsealed_at || current.unsealed_at,
     content: body.content ?? "",
-    content_bytes: messageBytes(body),
+    content_bytes: Math.max(incomingBytes, currentBytes),
     content_truncated: body.content_truncated === true,
     status:
       messageTerminal(current.status) &&
@@ -323,6 +316,14 @@ export function mergeEvents(
   incoming: Event,
   limit = EVENT_WINDOW,
 ): Event[] {
+  const last = current.at(-1);
+  if (last?.run_id === incoming.run_id && last.seq < incoming.seq) {
+    // Ordered SSE delivery is the hot path. Replay/out-of-order frames
+    // still go through the identity and ordering checks below.
+    return current.length < limit
+      ? [...current, incoming]
+      : [...current.slice(current.length - limit + 1), incoming];
+  }
   if (
     current.some(
       (event) => event.run_id === incoming.run_id && event.seq === incoming.seq,
@@ -506,8 +507,7 @@ export function usageReport(query: UsageQuery = {}): Promise<UsageReport> {
   if (query.workspaceID) params.set("workspace_id", query.workspaceID);
   if (query.executor) params.set("executor", query.executor);
   if (query.agentID) params.set("agent_id", query.agentID);
-  const tzOffset =
-    query.tzOffsetMinutes ?? -new Date().getTimezoneOffset();
+  const tzOffset = query.tzOffsetMinutes ?? -new Date().getTimezoneOffset();
   params.set("tz_offset", String(tzOffset));
   const qs = params.toString();
   return api<UsageReport>(`/api/v1/usage${qs ? `?${qs}` : ""}`);

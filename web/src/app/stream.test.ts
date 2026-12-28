@@ -92,3 +92,26 @@ describe("collectRunWindow", () => {
     expect(window.newest).toBe(3);
   });
 });
+
+it("bounds consecutive reply snapshots without crossing a tool or attempt", () => {
+  const delta = (seq: number, id = "a") =>
+    event(seq, "message_delta", {
+      mode: "snapshot",
+      message_id: message.id,
+      message: { ...message, content: "x".repeat(seq), attempt_id: id },
+    });
+  const replay = collectRunWindow(
+    [
+      delta(1),
+      delta(2),
+      event(3, "tool_started", {}),
+      delta(4),
+      delta(5, "b"),
+      delta(6, "b"),
+    ],
+    "run-1",
+  );
+  expect(replay.events.map((item) => item.seq)).toEqual([2, 3, 4, 6]);
+  expect(replay.messages.map((item) => item.seq)).toEqual([1, 2, 4, 5, 6]);
+  expect(replay.newest).toBe(6);
+});

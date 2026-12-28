@@ -73,7 +73,9 @@ it("keeps conversations under the Conversations tab when switching from Tasks or
   expect(
     await screen.findByRole("heading", { name: "导航检查" }),
   ).toBeVisible();
-  expect(screen.getByRole("button", { name: "成员 0" })).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: /^成员 \d+$/ }),
+  ).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "打开协作面板" })).toBeVisible();
 
   const conversationsTab = screen.getByRole("tab", { name: "会话" });
@@ -84,7 +86,7 @@ it("keeps conversations under the Conversations tab when switching from Tasks or
 
   await user.click(tasksTab);
   expect(
-    await screen.findByRole("heading", { name: "任务清单" }),
+    await screen.findByRole("heading", { name: "持久任务" }),
   ).toBeVisible();
   expect(tasksTab).toHaveAttribute("aria-selected", "true");
   expect(
@@ -167,8 +169,7 @@ it("keeps cat petting and workspace switching ephemeral while persisting deliver
             { id: "ws2", name: "第二空间", root: "/repo/two" },
           ],
         });
-      if (path.endsWith("/agents"))
-        return Response.json({ items: [agent] });
+      if (path.endsWith("/agents")) return Response.json({ items: [agent] });
       if (path.startsWith("/api/v1/workspaces/ws1/threads"))
         return Response.json({ items: [thread], next_cursor: "" });
       if (path.startsWith("/api/v1/workspaces/ws2/threads"))
@@ -247,9 +248,10 @@ it("keeps cat petting and workspace switching ephemeral while persisting deliver
   await user.click(screen.getByRole("button", { name: "快速跳转" }));
   const paletteDialog = screen.getByRole("dialog", { name: "快速跳转" });
   expect(paletteDialog.querySelectorAll(".cg-ws-dot")).toHaveLength(2);
-  const searchInput = within(paletteDialog).getByPlaceholderText(
-    "搜索工作空间、会话或视图…",
-  );
+  const searchInput =
+    within(paletteDialog).getByPlaceholderText(
+      "搜索工作空间、协作会话、任务或视图…",
+    );
   await user.type(searchInput, "第二空间");
   await user.keyboard("{Enter}");
   expect(location.pathname).toBe("/w/ws2");

@@ -5,9 +5,10 @@ import type { Settings, System } from "../../api/client";
 import { InsightsPage } from "./InsightsPage";
 
 vi.mock("../../api/client", async () => {
-  const actual = await vi.importActual<typeof import("../../api/client")>(
-    "../../api/client",
-  );
+  const actual =
+    await vi.importActual<typeof import("../../api/client")>(
+      "../../api/client",
+    );
   return {
     ...actual,
     usageReport: vi.fn().mockResolvedValue({
@@ -53,9 +54,10 @@ vi.mock("../../api/client", async () => {
 });
 
 vi.mock("../../api/learning", async () => {
-  const actual = await vi.importActual<typeof import("../../api/learning")>(
-    "../../api/learning",
-  );
+  const actual =
+    await vi.importActual<typeof import("../../api/learning")>(
+      "../../api/learning",
+    );
   return {
     ...actual,
     getLearningOverview: vi.fn().mockResolvedValue({
@@ -118,7 +120,7 @@ const settings: Settings = {
   skill_ids: null,
 };
 
-it("shows cache hit rate on usage chart hover, learning summary bar, and in-page settings tabs", async () => {
+it("shows cache hit rate on usage chart hover, learning summary bar, and independent settings pages", async () => {
   const user = userEvent.setup();
   const onTab = vi.fn();
   const baseProps = {
@@ -143,7 +145,7 @@ it("shows cache hit rate on usage chart hover, learning summary bar, and in-page
   // Focus/hover chart bar to reveal cache hit rate % (600 / (400 + 600) = 60%).
   const bar = await screen.findByRole("button", { name: /2026-12-25/ });
   await user.hover(bar);
-  const hitRateLabel = screen.getByText(/缓存命中率/);
+  const hitRateLabel = screen.getByText(/缓存命中率:/);
   expect(hitRateLabel).toBeVisible();
   expect(hitRateLabel.closest("span")).toHaveTextContent("60%");
 
@@ -158,12 +160,21 @@ it("shows cache hit rate on usage chart hover, learning summary bar, and in-page
   expect(summary).toHaveTextContent("采用次数");
   expect(summary).toHaveTextContent("15");
   expect(summary).toHaveTextContent("使用率");
-  expect(summary).toHaveTextContent("75%");
+  expect(summary).toHaveTextContent("75.0%");
 
   view.rerender(<InsightsPage {...baseProps} tab="settings" onTab={onTab} />);
-  expect(screen.getByRole("tab", { name: "外观" })).toBeVisible();
-  await user.click(screen.getByRole("tab", { name: "外观" }));
+  expect(screen.getByRole("heading", { name: "外观与语言" })).toBeVisible();
+  expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+  const menu = screen.getByRole("navigation", { name: "设置快捷入口" });
+  expect(menu.querySelectorAll("button")).toHaveLength(5);
+  await user.click(screen.getByRole("button", { name: "协作" }));
+  expect(screen.getAllByRole("slider")).toHaveLength(7);
+  expect(screen.queryByRole("heading", { name: "外观与语言" })).toBeNull();
+  expect(screen.queryByRole("navigation", { name: "设置快捷入口" })).toBeNull();
+  expect(screen.queryByRole("tablist", { name: "设置分类" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "返回设置" }));
   expect(
-    screen.getByRole("heading", { name: "外观与语言" }),
-  ).toBeVisible();
+    screen.getByRole("button", { name: "协作" }),
+  ).toHaveFocus();
+  expect(screen.queryByRole("slider")).toBeNull();
 });

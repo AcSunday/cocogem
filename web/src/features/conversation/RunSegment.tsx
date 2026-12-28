@@ -1,3 +1,6 @@
+import { MemberElapsed } from "./MemberElapsed";
+import { memberTimings } from "../../lib/memberTiming";
+import type { EditMessage } from "./UserMessageActions";
 import { useEffect, useRef, useState } from "react";
 import {
   messageContent,
@@ -406,6 +409,7 @@ export function RunSegment({
   onOpenCollaborationSettings,
   workspaceID = "",
   threadLearning,
+  onEditMessage,
   onOpenThread,
   onLearningChanged,
 }: {
@@ -442,6 +446,7 @@ export function RunSegment({
   onOpenCollaborationSettings?: () => void;
   workspaceID?: string;
   threadLearning?: ThreadLearningView;
+  onEditMessage?: EditMessage;
   onOpenThread?: (wsID: string, threadID: string) => void;
   onLearningChanged?: () => void;
 }) {
@@ -633,6 +638,12 @@ export function RunSegment({
         !event.step_id ||
         visibleStepIDs.has(event.step_id)),
   );
+  const timings = memberTimings(
+    allSteps,
+    allAttempts,
+    scopedEvents,
+    terminal(displayRun.status),
+  );
   const rawActivityGroups = projectToolActivity(scopedEvents, {
     mode: "live",
     runStatus: displayRun.status,
@@ -753,8 +764,7 @@ export function RunSegment({
     ),
   );
   const mediaSources = filterMediaSources(sources).filter(
-    (src) =>
-      !(src.kind === "file_output" && artifactFileSourceIDs.has(src.id)),
+    (src) => !(src.kind === "file_output" && artifactFileSourceIDs.has(src.id)),
   );
   const turnUserIDs = new Set(
     visibleOwn.filter((item) => item.role === "user").map((item) => item.id),
@@ -767,12 +777,18 @@ export function RunSegment({
             (!r.source_message_id && latest),
         )
       : [];
+  const lastReply = new Map(
+    [...processMessages, ...finalMessages].map((item) => [
+      item.step_id,
+      item.id,
+    ]),
+  );
   const lastFinalID = finalMessages.at(-1)?.id;
   const card = (message: Message, final = false) => {
     const failure = retryFor(message);
-    const author = runsByID.get(message.run_id)?.agents?.find(
-      (agent) => agent.id === message.agent_id,
-    );
+    const author = runsByID
+      .get(message.run_id)
+      ?.agents?.find((agent) => agent.id === message.agent_id);
     const step = allSteps.find((item) => item.id === message.step_id);
     const group =
       message.role === "user" ? undefined : activityAtStep.get(message.step_id);
@@ -792,10 +808,12 @@ export function RunSegment({
       visibleContent !== message.content
         ? { ...message, content: visibleContent }
         : message;
+    const timing = timings.get(message.step_id);
     const activity = attachGroup ? (
       <ToolActivityBlock
         group={attachGroup}
         active={isActive}
+        timing={timing?.end === undefined ? timing : undefined}
         showNarration={showNarration}
         sources={sources}
         onOpenFile={onOpenFile}
@@ -848,6 +866,13 @@ export function RunSegment({
         final={final}
         runActive={!terminal(displayRun.status)}
         activity={activity}
+        elapsed={
+          timing &&
+          lastReply.get(message.step_id) === message.id &&
+          (timing.end !== undefined || !group) && (
+            <MemberElapsed timing={timing} />
+          )
+        }
         retryLabel={failure?.step.agent_name}
         retryDisabled={busy}
         onRetry={
@@ -873,16 +898,20 @@ export function RunSegment({
         })
       : [];
   return (
-    <div className={cx("run-segment")}>
+    <div className={cx("run-segment")} data-turn-id={run.id}>
       {visibleOwn
         .filter((message) => message.role === "user")
         .map((message) => (
           <MessageCard
             key={message.id}
             message={message}
+            onEditMessage={onEditMessage}
+            readOnly={!!run.input?.plan_only}
             workspaceID={workspaceID}
             learningReceipts={
-              finalMessages.length === 0 && perspective.kind === "god" && threadLearning?.receipts?.length
+              finalMessages.length === 0 &&
+              perspective.kind === "god" &&
+              threadLearning?.receipts?.length
                 ? threadLearning.receipts.filter(
                     (r) => r.source_message_id === message.id,
                   )
@@ -919,11 +948,28 @@ export function RunSegment({
         onArtifact={onArtifact}
       >
         {processCards}
+        {allSteps.map((step) => {
+          const timing = timings.get(step.id);
+          if (
+            !timing ||
+            timing.end !== undefined ||
+            lastReply.has(step.id) ||
+            activityAtStep.has(step.id)
+          )
+            return null;
+          return (
+            <div className={cx("member-waking")} key={step.id}>
+              {step.agent_name || memberName(step.agent_id)}{" "}
+              <MemberElapsed timing={timing} />
+            </div>
+          );
+        })}
         {unattachedActivity.length > 0 && (
           <MemberToolActivity
             groups={unattachedActivity}
             agents={mentionMembers}
             activeStepIDs={activeStepIDs}
+            timings={timings}
             sources={sources}
             onOpenFile={onOpenFile}
             onOpenMedia={onOpenMedia}

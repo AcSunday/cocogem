@@ -1,6 +1,6 @@
+import type { EditMessage } from "./UserMessageActions";
 import { memo, useCallback, useMemo, type ComponentProps } from "react";
 import {
-  terminal,
   type Agent,
   type Artifact,
   type Attempt,
@@ -26,7 +26,6 @@ import controls from "../../styles/controls.module.css";
 import layout from "../../styles/layout.module.css";
 import conversation from "../../styles/conversation.module.css";
 import panels from "../../styles/panels.module.css";
-import { ConversationTask } from "./ConversationTaskBar";
 import { RunSegment } from "./RunSegment";
 import type { ThreadLearningView } from "../../api/learning";
 
@@ -34,8 +33,10 @@ const cx = scoped(base, controls, layout, conversation, panels);
 
 export const ConversationTimeline = memo(function ConversationTimeline({
   view,
-  runs,
   turns,
+  turnOffset = 0,
+  earlierTurns = 0,
+  onRevealEarlier,
   inspectedRun,
   currentRun,
   threadID,
@@ -51,14 +52,11 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   events,
   busy,
   active,
-  pendingPermissionCount,
   pendingStepIDs,
   messageCursor,
   messagePaging,
   onBrowseMessages,
-  onConvertToTask,
   onRefreshThread,
-  onNavigateTask,
   onSetModal,
   onOpenMedia,
   onOpenArtifact,
@@ -67,12 +65,15 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   onResume,
   onStop,
   threadLearning,
+  onEditMessage,
   onOpenThread,
   onRefreshThreadLearning,
 }: {
   view?: ThreadView;
-  runs: Run[];
   turns: RunTurn[];
+  turnOffset?: number;
+  earlierTurns?: number;
+  onRevealEarlier?: () => void;
   inspectedRun?: Run;
   currentRun?: Run;
   threadID: string;
@@ -88,14 +89,11 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   events: Event[];
   busy: boolean;
   active: boolean;
-  pendingPermissionCount: number;
   pendingStepIDs?: Set<string>;
   messageCursor: string;
   messagePaging: boolean;
   onBrowseMessages: (cursor: string) => void;
-  onConvertToTask: () => void;
   onRefreshThread: (id: string) => void;
-  onNavigateTask: (workspaceID: string, taskID: string) => void;
   onSetModal: (modal: ModalState) => void;
   onOpenMedia?: (preview: MediaPreview) => void;
   onOpenArtifact: (artifact: Artifact) => void;
@@ -104,6 +102,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   onResume: (runID: string) => void;
   onStop?: (runID: string) => void | Promise<void>;
   threadLearning?: ThreadLearningView;
+  onEditMessage?: EditMessage;
   onOpenThread?: (wsID: string, threadID: string) => void;
   onRefreshThreadLearning?: () => void;
 }) {
@@ -139,68 +138,52 @@ export const ConversationTimeline = memo(function ConversationTimeline({
 
   return (
     <div className={cx("timeline-inner")}>
-      {view?.thread && (view.thread.task_id || messages.length > 0 || runs.length > 0) && (
-        <div className={cx("conversation-task-bar")}>
-          {view.thread.task_id ? (
-            <ConversationTask
-              taskID={view.thread.task_id}
-              refreshKey={`${runs.map((run) => `${run.id}:${run.status}`).join("|")}|p:${pendingPermissionCount}|q:${view.open_questions?.length ?? 0}`}
-              hasOpenQuestions={Boolean(view.open_questions?.length)}
-              onQuestionSync={syncQuestions}
-              onAdjustBudget={() => {
-                if (view.thread.task_id)
-                  onSetModal({
-                    kind: "task-budget",
-                    taskID: view.thread.task_id,
-                  });
-              }}
-              onOpen={() => onNavigateTask(workspaceID, view.thread.task_id!)}
-            />
-          ) : (
-            <button
-              className="cg-pill-btn"
-              style={{ fontSize: 12, padding: "5px 12px" }}
-              disabled={runs.some((run) => !terminal(run.status))}
-              onClick={onConvertToTask}
-            >
-              {t("转为任务", "Convert to task")}
-            </button>
-          )}
+      {earlierTurns > 0 && (
+        <div className={cx("timeline-paging")}>
+          <button
+            type="button"
+            className={cx("ghost small")}
+            onClick={onRevealEarlier}
+          >
+            {t("显示更早的对话", "Show earlier turns")}
+          </button>
         </div>
       )}
-      {view && (messageCursor || view.messages.next_cursor) && (
-        <div
-          className={cx("timeline-paging")}
-          role="group"
-          aria-label={t("消息分页", "Message pagination")}
-        >
-          {messageCursor && (
-            <button
-              type="button"
-              className={cx("ghost small")}
-              disabled={messagePaging}
-              onClick={() => onBrowseMessages("")}
-            >
-              {t("回到最新消息", "Back to latest messages")}
-            </button>
-          )}
-          {view.messages.next_cursor && (
-            <button
-              type="button"
-              className={cx("ghost small")}
-              disabled={messagePaging}
-              onClick={() => onBrowseMessages(view.messages.next_cursor)}
-            >
-              {t("加载更早的消息", "Load earlier messages")}
-            </button>
-          )}
-          {messagePaging && (
-            <small className={cx("muted")} role="status">
-              {t("正在加载消息…", "Loading messages…")}
-            </small>
-          )}
-        </div>
-      )}
+      {view &&
+        (messageCursor ||
+          (earlierTurns === 0 && view.messages.next_cursor)) && (
+          <div
+            className={cx("timeline-paging")}
+            role="group"
+            aria-label={t("消息分页", "Message pagination")}
+          >
+            {messageCursor && (
+              <button
+                type="button"
+                className={cx("ghost small")}
+                disabled={messagePaging}
+                onClick={() => onBrowseMessages("")}
+              >
+                {t("回到最新消息", "Back to latest messages")}
+              </button>
+            )}
+            {earlierTurns === 0 && view.messages.next_cursor && (
+              <button
+                type="button"
+                className={cx("ghost small")}
+                disabled={messagePaging}
+                onClick={() => onBrowseMessages(view.messages.next_cursor)}
+              >
+                {t("加载更早的消息", "Load earlier messages")}
+              </button>
+            )}
+            {messagePaging && (
+              <small className={cx("muted")} role="status">
+                {t("正在加载消息…", "Loading messages…")}
+              </small>
+            )}
+          </div>
+        )}
       {turns.map((turn, index) => {
         const turnRunIDs = new Set(turn.runs.map((item) => item.id));
         if (perspective.kind !== "god") {
@@ -226,7 +209,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
             stepsByRun={visibleStepsByRun}
             attemptsByRun={attemptsByRun}
             onSetModal={onSetModal}
-            index={index + 1}
+            index={turnOffset + index + 1}
             messages={visibleMessages}
             sources={visibleSources}
             artifacts={visibleArtifacts}
@@ -247,6 +230,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
             onOpenMedia={onOpenMedia}
             workspaceID={workspaceID}
             threadLearning={threadLearning}
+            onEditMessage={onEditMessage}
             onOpenThread={onOpenThread}
             onLearningChanged={onRefreshThreadLearning}
           />
@@ -270,7 +254,13 @@ type TurnProps = Omit<
 function sameTurn(previous: TurnProps, next: TurnProps) {
   if (Object.keys(previous).length !== Object.keys(next).length) return false;
   for (const key of Object.keys(next) as (keyof TurnProps)[]) {
-    if (key !== "messages" && previous[key] !== next[key]) return false;
+    if (key === "messages" || previous[key] === next[key]) continue;
+    if (
+      (key === "stepsByRun" || key === "attemptsByRun") &&
+      next.turn.runs.every((run) => previous[key][run.id] === next[key][run.id])
+    )
+      continue;
+    return false;
   }
   if (previous.messages === next.messages) return true;
   if (previous.messages.length !== next.messages.length) return false;
