@@ -122,7 +122,7 @@ case "$cmd $sub" in
     ;;
   "pr list")
     if [ -f "`+stateFile+`" ]; then
-      echo '[{"number":42,"url":"https://github.corp.example/org/repo/pull/42","state":"OPEN","isDraft":true,"title":"feat: init"}]'
+      echo '[{"number":42,"url":"https://github.corp.example/org/repo/pull/42","state":"OPEN","isDraft":true,"title":"feat: init","baseRefName":"main","headRefName":"cocogem/task-abc12345","isCrossRepository":false}]'
     else
       echo '[]'
     fi
@@ -186,7 +186,7 @@ esac
 	}
 
 	if err := p.Comment(ctx, CommentRequest{
-		WorkDir: t.TempDir(), Number: 42, Body: "Updated with follow-up commit",
+		WorkDir: t.TempDir(), RepoURL: "https://github.corp.example/org/repo.git", Number: 42, Body: "Updated with follow-up commit",
 	}); err != nil {
 		t.Fatalf("Comment failed: %v", err)
 	}
@@ -205,6 +205,11 @@ esac
 	}
 	if strings.Count(logged, "pr create ") != 1 {
 		t.Errorf("expected exactly 1 pr create call (idempotent reuse), got:\n%s", logged)
+	}
+	for _, line := range strings.Split(logged, "\n") {
+		if strings.HasPrefix(line, "pr ") && !strings.Contains(line, "--repo github.corp.example/org/repo") {
+			t.Errorf("using the checkout's default repo: %s", line)
+		}
 	}
 	if strings.Contains(logged, "pr merge") {
 		t.Errorf("unpinned merge attempted, got:\n%s", logged)
@@ -362,5 +367,32 @@ esac
 	seen, _ := os.ReadFile(seenFile)
 	if !strings.Contains(string(seen), `"task_id":"task-custom1"`) || strings.Contains(string(seen), "merge|merge|") {
 		t.Errorf("expected hook payloads without an unverifiable merge, got:\n%s", string(seen))
+	}
+}
+
+func TestGitHubNeverUpdatesUnverifiedPullRequests(t *testing.T) {
+	const item = `{"number":42,"url":"https://github.com/org/repo/pull/42","state":"OPEN","isDraft":false,"baseRefName":"main","headRefName":"task","isCrossRepository":false}`
+	for name, output := range map[string]string{
+		"ambiguous":        "[" + item + "," + item + "]",
+		"fork":             "[" + strings.Replace(item, `"isCrossRepository":false`, `"isCrossRepository":true`, 1) + "]",
+		"different base":   "[" + strings.Replace(item, `"main"`, `"other"`, 1) + "]",
+		"different head":   "[" + strings.Replace(item, `"task"`, `"other"`, 1) + "]",
+		"wrong repository": "[" + strings.Replace(item, "org/repo", "other/repo", 1) + "]",
+		"invalid response": "unavailable",
+	} {
+		t.Run(name, func(t *testing.T) {
+			log := filepath.Join(t.TempDir(), "calls")
+			p := &GitHubProvider{Binary: writeStubScript(t, "gh", `
+echo "$*" >> "`+log+`"
+echo '`+output+`'
+`)}
+			if _, err := p.Create(t.Context(), CreateRequest{RepoURL: "https://github.com/org/repo.git", BaseBranch: "main", HeadBranch: "task", Title: "hello"}); err == nil {
+				t.Fatal("accepted an unverifiable existing pull request")
+			}
+			calls, err := os.ReadFile(log)
+			if err != nil || strings.Count(string(calls), "pr ") != 1 || !strings.Contains(string(calls), "pr list") {
+				t.Fatalf("unexpected write after failed lookup: %s, %v", calls, err)
+			}
+		})
 	}
 }
