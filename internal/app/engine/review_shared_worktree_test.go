@@ -418,17 +418,28 @@ func TestReviewAndQAStepsWriteTestAndResumeInSharedCandidateWorktree(t *testing.
 
 					outsideTarget := filepath.Join(outsideDir, "outside.txt")
 					outsideCallID := "native-outside-" + role
-					outsideDenied := denyNextPendingPermission(db, svc, run.ThreadID, outsideCallID, "")
-					outsideDecision, err := request.AuthorizeNative(ctx, contract.NativePermissionRequest{
+					// A candidate-bound write cannot escape even with a permission
+					// prompt. A sensitive target inside it still uses the gate above.
+					checkCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+					defer stop()
+					outsideDecision, err := request.AuthorizeNative(checkCtx, contract.NativePermissionRequest{
 						CallID: outsideCallID, Name: "Write",
 						Input:    reviewTestJSON(t, map[string]any{"file_path": outsideTarget, "content": "escape"}),
 						Resource: outsideTarget, Origin: domperm.OriginNative, Adapter: "claude", Action: "write",
 					})
-					if err != nil || outsideDecision.Allow || outsideDecision.Scope != contract.NativeScopeDeny {
-						return fmt.Errorf("outside path AuthorizeNative = (%+v, %v), want gated deny", outsideDecision, err)
+					if err != nil || outsideDecision.Allow || outsideDecision.Scope != contract.NativeScopeDeny || !strings.Contains(outsideDecision.Reason, "prepared candidate") {
+						return fmt.Errorf("outside path AuthorizeNative = (%+v, %v), want immediate denial", outsideDecision, err)
 					}
-					if gateErr := <-outsideDenied; gateErr != nil {
-						return gateErr
+					if err := db.Read(ctx, func(tx *store.Tx) error {
+						requests, err := tx.PendingPreApprovalsOrRequests(run.ThreadID)
+						for _, item := range requests {
+							if item.ToolCallID == outsideCallID {
+								return errors.New("offered a permission prompt to escape the candidate")
+							}
+						}
+						return err
+					}); err != nil {
+						return err
 					}
 
 					if _, err := execute(ctx, "submit_review_verdict", reviewTestJSON(t, map[string]any{

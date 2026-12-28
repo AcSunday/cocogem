@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	toolexec "github.com/AcSunday/cocogem/internal/tool/exec"
 )
 
 func automationRevision(t domtask.Task) domtask.TaskRevision {
@@ -486,6 +489,7 @@ func testPRReviewThroughDispatcher(t *testing.T, granted bool) {
 	if err != nil || !run.WriteBranch || !run.AutomaticContinuation || run.ContinuedFromRun != r.ID || run.ChangeTarget == nil || run.StructuredDelivery == nil {
 		t.Fatalf("invalid QA dispatch %v %+v", err, run.ChangeTarget)
 	}
+	var noSandbox atomic.Bool
 	qaCalls := 0
 	e.Runners = map[string]contract.Runner{"": nativeRunnerFunc(func(ctx context.Context, req contract.Request, execute contract.Execute, observe contract.Observe) error {
 		if !strings.Contains(req.System, "Current role=qa") {
@@ -494,6 +498,7 @@ func testPRReviewThroughDispatcher(t *testing.T, granted bool) {
 		}
 		qaCalls++
 		if _, err := execute(ctx, "run_test", reviewTestJSON(t, map[string]any{"toolchain": "go", "filter": "TestName"})); err != nil {
+			noSandbox.Store(runtime.GOOS != "darwin" && errors.Is(err, toolexec.ErrSandboxUnavailable))
 			return err
 		}
 		if _, err := execute(ctx, "submit_review_verdict", collaborationJSON(t, verdictInput{Verdict: "approved", Summary: "Verified the text and the service test."})); err != nil {
@@ -506,6 +511,12 @@ func testPRReviewThroughDispatcher(t *testing.T, granted bool) {
 	advanceAll(t, e)
 	advanceAll(t, e)
 	final := readDelivery(t, e, r)
+	if noSandbox.Load() {
+		if len(p.createCalls)+len(p.mergeCalls) != 0 || final.t.Status == "completed" || final.t.PR.WorktreeCleaned {
+			t.Fatal("unverified change was delivered without a test sandbox")
+		}
+		t.Skip("run_test unavailable on this host, verified that delivery stayed blocked")
+	}
 	if !granted {
 		if final.t.Status != "ready" || len(final.records) > 0 || final.t.Automation == nil || final.t.Automation.Reason != "permission" ||
 			qaCalls != 1 || !final.t.PR.Verification.IndependentTestsPassed || len(p.createCalls) != 0 || len(p.mergeCalls) != 0 || len(final.cards) != 1 || final.t.PR.WorktreeCleaned {
