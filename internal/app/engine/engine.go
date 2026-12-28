@@ -75,6 +75,7 @@ type Engine struct {
 	Owner        proc.Identity
 	Errors       chan error
 
+	deliveryLocks     [64]sync.Mutex
 	runtimeMu         sync.RWMutex
 	runtimeConfigured bool
 	runtime           domws.RuntimePolicy

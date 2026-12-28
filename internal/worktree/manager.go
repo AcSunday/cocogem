@@ -174,7 +174,7 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 	}
 	now := m.now().UTC()
 	var candidate domexec.WorkspaceExecution
-	var existingPRBranch string
+	var existingPR *domtask.TaskPRState
 	var closedBranch string
 	err = m.store.Write(ctx, func(tx *store.Tx) error {
 		continuityScope := tx.ResolveContinuityScope(run.ThreadID, run.TaskID)
@@ -195,7 +195,10 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 				if task.PR.Status == domtask.PRStatusMerged || task.PR.Status == domtask.PRStatusClosed {
 					closedBranch = task.PR.BranchName
 				} else {
-					existingPRBranch = task.PR.BranchName
+					if task.PR.RepoURL != "" && task.PR.RepoURL != run.Workspace.RepoURL || task.PR.HeadCommitSHA == "" {
+						return errCandidateOwnership
+					}
+					existingPR = task.PR
 				}
 			}
 		}
@@ -214,6 +217,9 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 			}
 			if closedBranch != "" && item.BranchName == closedBranch {
 				return fmt.Errorf("%w: an earlier closed PR has retained local work", domid.ErrConflict)
+			}
+			if existingPR != nil && (existingPR.BranchName != item.BranchName || existingPR.HeadCommitSHA != item.LastCommittedOID) {
+				return errCandidateOwnership
 			}
 			if item.Status == "completed" {
 				candidate = item
@@ -254,7 +260,7 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 		}
 		return candidate, nil
 	}
-	if err := m.materialize(ctx, root, run, existingPRBranch, &candidate); err != nil {
+	if err := m.materialize(ctx, root, run, existingPR, &candidate); err != nil {
 		_ = m.store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
 			candidate.Status = "failed"
 			candidate.UpdatedAt = m.now().UTC().Format(time.RFC3339Nano)
@@ -278,7 +284,7 @@ func sameScope(item domexec.WorkspaceExecution, continuityScope string) bool {
 }
 
 // materialize derives the candidate directory from the current source tree.
-func (m *Manager) materialize(ctx context.Context, root string, run domexec.Run, existingPRBranch string, candidate *domexec.WorkspaceExecution) error {
+func (m *Manager) materialize(ctx context.Context, root string, run domexec.Run, existingPR *domtask.TaskPRState, candidate *domexec.WorkspaceExecution) error {
 	if _, err := os.Stat(candidate.Path); !os.IsNotExist(err) {
 		return errors.New("candidate path already exists")
 	}
@@ -287,7 +293,7 @@ func (m *Manager) materialize(ctx context.Context, root string, run domexec.Run,
 		return errChangeRepo
 	}
 	if isGit {
-		if err := m.materializeWorktree(ctx, root, run.Workspace, existingPRBranch, candidate); err != nil {
+		if err := m.materializeWorktree(ctx, root, run.Workspace, existingPR, candidate); err != nil {
 			return err
 		}
 	} else if err := m.materializeCopy(ctx, root, candidate); err != nil {
@@ -324,7 +330,7 @@ func (m *Manager) materialize(ctx context.Context, root string, run domexec.Run,
 // In PR mode (remote repo_url configured), it fetches origin (throttled per repo),
 // derives cleanly from origin/<base_branch>
 // without syncing local dirty files, and stays detached until net changes commit.
-func (m *Manager) materializeWorktree(ctx context.Context, root string, ws domws.Workspace, existingPRBranch string, candidate *domexec.WorkspaceExecution) error {
+func (m *Manager) materializeWorktree(ctx context.Context, root string, ws domws.Workspace, existingPR *domtask.TaskPRState, candidate *domexec.WorkspaceExecution) error {
 	candidate.Kind = "git_worktree"
 	if err := os.MkdirAll(filepath.Dir(candidate.Path), 0700); err != nil {
 		return err
@@ -341,14 +347,21 @@ func (m *Manager) materializeWorktree(ctx context.Context, root string, ws domws
 			return fmt.Errorf("read clean base commit: %w", err)
 		}
 		checkoutOID := baseOID
-		if existingPRBranch != "" {
-			if branchOID := m.resolveExistingBranchOID(ctx, root, existingPRBranch); branchOID != "" {
+		if existingPR != nil {
+			if existingPR.BaseBranch != "" && existingPR.BaseBranch != baseBranch {
+				return errCandidateOwnership
+			}
+			if branchOID := m.resolveExistingBranchOID(ctx, root, existingPR.BranchName); branchOID == existingPR.HeadCommitSHA && fullGitOID.MatchString(branchOID) {
 				checkoutOID = branchOID
-				candidate.BranchName = existingPRBranch
+				candidate.BranchName = existingPR.BranchName
 				candidate.LastCommittedOID = branchOID
 				if mb, mbErr := m.git(ctx, root, "merge-base", baseOID, branchOID); mbErr == nil && mb != "" {
 					baseOID = mb
+				} else {
+					return errCandidateOwnership
 				}
+			} else {
+				return errCandidateOwnership
 			}
 		}
 		candidate.BaseBranch = baseBranch

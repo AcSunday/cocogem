@@ -189,9 +189,10 @@ type WorkspaceInput struct {
 
 // TaskPRPushInput optionally supplies inline draft edits while pushing a task's branch.
 type TaskPRPushInput struct {
-	Title string `json:"title,omitempty"`
-	Body  string `json:"body,omitempty"`
-	Draft *bool  `json:"draft,omitempty"`
+	ExpectedHead string `json:"expected_head,omitempty"`
+	Title        string `json:"title,omitempty"`
+	Body         string `json:"body,omitempty"`
+	Draft        *bool  `json:"draft,omitempty"`
 }
 
 // SettingsInput is the field-merge body of PATCH /api/v1/settings.

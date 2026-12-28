@@ -3,7 +3,7 @@ package worktree
 import (
 	"context"
 	"errors"
-	"path/filepath"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	"regexp"
 
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
@@ -12,7 +12,7 @@ import (
 var fullGitOID = regexp.MustCompile("^[a-f0-9]{40}([a-f0-9]{24})?$")
 
 func (m *Manager) candidateGitDir(ctx context.Context, executionID string) (string, error) {
-	var dir string
+	var item domexec.WorkspaceExecution
 	err := m.store.Read(ctx, func(tx *store.Tx) error {
 		candidate, err := tx.Execution(executionID)
 		if err != nil {
@@ -21,21 +21,16 @@ func (m *Manager) candidateGitDir(ctx context.Context, executionID string) (stri
 		if candidate.Kind != "git_worktree" || candidate.Path == "" {
 			return errors.New("verification requires a Git worktree")
 		}
-		dir = candidate.Path
+		item = candidate
 		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-	base, err := canonical(m.base)
-	if err != nil {
+	if err := m.ValidateCandidate(ctx, item); err != nil {
 		return "", err
 	}
-	path, err := canonical(dir)
-	if err != nil || path != dir || filepath.Dir(path) != base {
-		return "", errors.New("candidate is outside the managed worktree directory")
-	}
-	return path, nil
+	return item.Path, nil
 }
 
 // CandidateTreeOID uses the same file selection as CommitPRCandidate.

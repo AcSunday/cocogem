@@ -10,9 +10,10 @@ import (
 
 // UpdateTaskPRDraftInput edits a task's PR draft title, body, and draft flag.
 type UpdateTaskPRDraftInput struct {
-	Title string `json:"title"`
-	Body  string `json:"body"`
-	Draft *bool  `json:"draft,omitempty"`
+	ExpectedHead string `json:"expected_head,omitempty"`
+	Title        string `json:"title"`
+	Body         string `json:"body"`
+	Draft        *bool  `json:"draft,omitempty"`
 }
 
 // UpdateTaskPRDraft updates the user-editable PR draft on a task under task
@@ -39,6 +40,9 @@ func (s *Service) UpdateTaskPRDraft(ctx context.Context, taskID string, expected
 		}
 		if task.PR == nil {
 			return errorf("conflict", "task has no PR draft yet")
+		}
+		if (in.ExpectedHead != "" || task.ChangeTarget != nil) && in.ExpectedHead != task.PR.HeadCommitSHA {
+			return errorf("revision_conflict", "PR version changed; reload before editing")
 		}
 		if task.PR.Status == domtask.PRStatusMerged {
 			return errorf("conflict", "merged PR draft cannot be edited")

@@ -65,9 +65,10 @@ type TaskDeliveries struct {
 
 // UpdateTaskPRDraftInput updates a task's editable PR title, body and draft state.
 type UpdateTaskPRDraftInput struct {
-	Title string `json:"title"`
-	Body  string `json:"body"`
-	Draft *bool  `json:"draft,omitempty"`
+	ExpectedHead string `json:"expected_head,omitempty"`
+	Title        string `json:"title"`
+	Body         string `json:"body"`
+	Draft        *bool  `json:"draft,omitempty"`
 }
 
 // SettingsPatch carries validated field updates for global Settings.

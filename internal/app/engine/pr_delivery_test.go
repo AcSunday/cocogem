@@ -453,7 +453,7 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		ID:         "ws-wf",
 		Name:       "Repo",
 		Root:       repoRoot,
-		RepoURL:    "https://github.com/org/repo.git",
+		RepoURL:    bareDir,
 		BaseBranch: "main",
 		PRProvider: domws.PRProviderGitHub,
 		Revision:   1,

@@ -65,6 +65,7 @@ export function TaskPRPanel({
   const [body, setBody] = useState(pr.draft?.body ?? "");
   const [draft, setDraft] = useState(pr.draft?.draft ?? true);
   const [dirty, setDirty] = useState(false);
+  const [editHead, setEditHead] = useState(pr.head_commit_sha);
   const [editorOpen, setEditorOpen] = useState(defaultOpenEditor);
   const [busy, setBusy] = useState<"" | "save" | "push">("");
   const [localError, setLocalError] = useState("");
@@ -74,10 +75,11 @@ export function TaskPRPanel({
   const serverDraftKey = `${pr.draft?.title ?? ""}\n---\n${pr.draft?.body ?? ""}\n---\n${String(pr.draft?.draft ?? true)}\n---\n${pr.draft?.updated_at ?? ""}`;
   useEffect(() => {
     if (dirty) return;
+    setEditHead(pr.head_commit_sha);
     setTitle(pr.draft?.title ?? "");
     setBody(pr.draft?.body ?? "");
     setDraft(pr.draft?.draft ?? true);
-  }, [dirty, serverDraftKey, pr.draft?.title, pr.draft?.body, pr.draft?.draft]);
+  }, [dirty, serverDraftKey, pr.head_commit_sha, pr.draft?.title, pr.draft?.body, pr.draft?.draft]);
 
   useEffect(() => {
     if (pr.status === "draft_ready" || pr.status === "push_failed" || unpushed) {
@@ -105,6 +107,7 @@ export function TaskPRPanel({
     setLocalError("");
     try {
       await updateTaskPRDraft(taskID, revision, {
+        expected_head: editHead,
         title: title.trim(),
         body,
         draft,
@@ -124,6 +127,7 @@ export function TaskPRPanel({
     setLocalError("");
     try {
       const next = await pushTaskPR(taskID, {
+        expected_head: editHead,
         ...(title.trim() ? { title: title.trim() } : {}),
         ...(body ? { body } : {}),
         draft,

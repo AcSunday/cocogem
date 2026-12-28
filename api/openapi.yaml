@@ -5799,6 +5799,9 @@
                             "base_branch": {
                               "type": "string"
                             },
+                            "base_sha": {
+                              "type": "string"
+                            },
                             "branch_deleted": {
                               "type": "boolean"
                             },
@@ -5895,6 +5898,9 @@
                                 }
                               ]
                             },
+                            "execution_id": {
+                              "type": "string"
+                            },
                             "head_commit_sha": {
                               "type": "string"
                             },
@@ -5916,8 +5922,14 @@
                             "repo_url": {
                               "type": "string"
                             },
+                            "run_id": {
+                              "type": "string"
+                            },
                             "status": {
                               "type": "string"
+                            },
+                            "task_revision": {
+                              "type": "integer"
                             },
                             "updated_at": {
                               "type": "string"
@@ -11503,6 +11515,9 @@
                   "base_branch": {
                     "type": "string"
                   },
+                  "base_sha": {
+                    "type": "string"
+                  },
                   "branch_deleted": {
                     "type": "boolean"
                   },
@@ -11599,6 +11614,9 @@
                       }
                     ]
                   },
+                  "execution_id": {
+                    "type": "string"
+                  },
                   "head_commit_sha": {
                     "type": "string"
                   },
@@ -11620,8 +11638,14 @@
                   "repo_url": {
                     "type": "string"
                   },
+                  "run_id": {
+                    "type": "string"
+                  },
                   "status": {
                     "type": "string"
+                  },
+                  "task_revision": {
+                    "type": "integer"
                   },
                   "updated_at": {
                     "type": "string"
@@ -12704,6 +12728,9 @@
                             "base_branch": {
                               "type": "string"
                             },
+                            "base_sha": {
+                              "type": "string"
+                            },
                             "branch_deleted": {
                               "type": "boolean"
                             },
@@ -12800,6 +12827,9 @@
                                 }
                               ]
                             },
+                            "execution_id": {
+                              "type": "string"
+                            },
                             "head_commit_sha": {
                               "type": "string"
                             },
@@ -12821,8 +12851,14 @@
                             "repo_url": {
                               "type": "string"
                             },
+                            "run_id": {
+                              "type": "string"
+                            },
                             "status": {
                               "type": "string"
+                            },
+                            "task_revision": {
+                              "type": "integer"
                             },
                             "updated_at": {
                               "type": "string"
@@ -14945,6 +14981,9 @@
                             "base_branch": {
                               "type": "string"
                             },
+                            "base_sha": {
+                              "type": "string"
+                            },
                             "branch_deleted": {
                               "type": "boolean"
                             },
@@ -15041,6 +15080,9 @@
                                 }
                               ]
                             },
+                            "execution_id": {
+                              "type": "string"
+                            },
                             "head_commit_sha": {
                               "type": "string"
                             },
@@ -15062,8 +15104,14 @@
                             "repo_url": {
                               "type": "string"
                             },
+                            "run_id": {
+                              "type": "string"
+                            },
                             "status": {
                               "type": "string"
+                            },
+                            "task_revision": {
+                              "type": "integer"
                             },
                             "updated_at": {
                               "type": "string"
@@ -15382,6 +15430,9 @@
               }
             ]
           },
+          "expected_head": {
+            "type": "string"
+          },
           "title": {
             "type": "string"
           }
@@ -15393,6 +15444,9 @@
         "additionalProperties": false,
         "properties": {
           "base_branch": {
+            "type": "string"
+          },
+          "base_sha": {
             "type": "string"
           },
           "branch_deleted": {
@@ -15491,6 +15545,9 @@
               }
             ]
           },
+          "execution_id": {
+            "type": "string"
+          },
           "head_commit_sha": {
             "type": "string"
           },
@@ -15512,8 +15569,14 @@
           "repo_url": {
             "type": "string"
           },
+          "run_id": {
+            "type": "string"
+          },
           "status": {
             "type": "string"
+          },
+          "task_revision": {
+            "type": "integer"
           },
           "updated_at": {
             "type": "string"
@@ -16464,6 +16527,9 @@
                       "base_branch": {
                         "type": "string"
                       },
+                      "base_sha": {
+                        "type": "string"
+                      },
                       "branch_deleted": {
                         "type": "boolean"
                       },
@@ -16560,6 +16626,9 @@
                           }
                         ]
                       },
+                      "execution_id": {
+                        "type": "string"
+                      },
                       "head_commit_sha": {
                         "type": "string"
                       },
@@ -16581,8 +16650,14 @@
                       "repo_url": {
                         "type": "string"
                       },
+                      "run_id": {
+                        "type": "string"
+                      },
                       "status": {
                         "type": "string"
+                      },
+                      "task_revision": {
+                        "type": "integer"
                       },
                       "updated_at": {
                         "type": "string"
@@ -20042,6 +20117,9 @@
                 "type": "null"
               }
             ]
+          },
+          "expected_head": {
+            "type": "string"
           },
           "title": {
             "type": "string"

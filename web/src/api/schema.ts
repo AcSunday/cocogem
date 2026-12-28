@@ -2931,6 +2931,7 @@ export interface components {
               parent_id?: string;
               pr?: {
                 base_branch?: string;
+                base_sha?: string;
                 branch_deleted?: boolean;
                 branch_name?: string;
                 commit_count?: number;
@@ -2951,6 +2952,7 @@ export interface components {
                   updated_at?: string;
                   user_edited?: boolean;
                 } | null;
+                execution_id?: string;
                 head_commit_sha?: string;
                 last_error?: string;
                 pr_number?: number;
@@ -2958,7 +2960,9 @@ export interface components {
                 provider?: string;
                 pushed_commit_sha?: string;
                 repo_url?: string;
+                run_id?: string;
                 status: string;
+                task_revision?: number;
                 updated_at?: string;
                 verification?: {
                   independent_tests_passed: boolean;
@@ -4240,6 +4244,7 @@ export interface components {
       parent_id?: string;
       pr?: {
         base_branch?: string;
+        base_sha?: string;
         branch_deleted?: boolean;
         branch_name?: string;
         commit_count?: number;
@@ -4260,6 +4265,7 @@ export interface components {
           updated_at?: string;
           user_edited?: boolean;
         } | null;
+        execution_id?: string;
         head_commit_sha?: string;
         last_error?: string;
         pr_number?: number;
@@ -4267,7 +4273,9 @@ export interface components {
         provider?: string;
         pushed_commit_sha?: string;
         repo_url?: string;
+        run_id?: string;
         status: string;
+        task_revision?: number;
         updated_at?: string;
         verification?: {
           independent_tests_passed: boolean;
@@ -4514,6 +4522,7 @@ export interface components {
               parent_id?: string;
               pr?: {
                 base_branch?: string;
+                base_sha?: string;
                 branch_deleted?: boolean;
                 branch_name?: string;
                 commit_count?: number;
@@ -4534,6 +4543,7 @@ export interface components {
                   updated_at?: string;
                   user_edited?: boolean;
                 } | null;
+                execution_id?: string;
                 head_commit_sha?: string;
                 last_error?: string;
                 pr_number?: number;
@@ -4541,7 +4551,9 @@ export interface components {
                 provider?: string;
                 pushed_commit_sha?: string;
                 repo_url?: string;
+                run_id?: string;
                 status: string;
+                task_revision?: number;
                 updated_at?: string;
                 verification?: {
                   independent_tests_passed: boolean;
@@ -5019,6 +5031,7 @@ export interface components {
               parent_id?: string;
               pr?: {
                 base_branch?: string;
+                base_sha?: string;
                 branch_deleted?: boolean;
                 branch_name?: string;
                 commit_count?: number;
@@ -5039,6 +5052,7 @@ export interface components {
                   updated_at?: string;
                   user_edited?: boolean;
                 } | null;
+                execution_id?: string;
                 head_commit_sha?: string;
                 last_error?: string;
                 pr_number?: number;
@@ -5046,7 +5060,9 @@ export interface components {
                 provider?: string;
                 pushed_commit_sha?: string;
                 repo_url?: string;
+                run_id?: string;
                 status: string;
+                task_revision?: number;
                 updated_at?: string;
                 verification?: {
                   independent_tests_passed: boolean;
@@ -5110,10 +5126,12 @@ export interface components {
     TaskPRPushInput: {
       body?: string;
       draft?: boolean | null;
+      expected_head?: string;
       title?: string;
     };
     TaskPRState: {
       base_branch?: string;
+      base_sha?: string;
       branch_deleted?: boolean;
       branch_name?: string;
       commit_count?: number;
@@ -5134,6 +5152,7 @@ export interface components {
         updated_at?: string;
         user_edited?: boolean;
       } | null;
+      execution_id?: string;
       head_commit_sha?: string;
       last_error?: string;
       pr_number?: number;
@@ -5141,7 +5160,9 @@ export interface components {
       provider?: string;
       pushed_commit_sha?: string;
       repo_url?: string;
+      run_id?: string;
       status: string;
+      task_revision?: number;
       updated_at?: string;
       verification?: {
         independent_tests_passed: boolean;
@@ -5351,6 +5372,7 @@ export interface components {
         parent_id?: string;
         pr?: {
           base_branch?: string;
+          base_sha?: string;
           branch_deleted?: boolean;
           branch_name?: string;
           commit_count?: number;
@@ -5371,6 +5393,7 @@ export interface components {
             updated_at?: string;
             user_edited?: boolean;
           } | null;
+          execution_id?: string;
           head_commit_sha?: string;
           last_error?: string;
           pr_number?: number;
@@ -5378,7 +5401,9 @@ export interface components {
           provider?: string;
           pushed_commit_sha?: string;
           repo_url?: string;
+          run_id?: string;
           status: string;
+          task_revision?: number;
           updated_at?: string;
           verification?: {
             independent_tests_passed: boolean;
@@ -6222,6 +6247,7 @@ export interface components {
     UpdateTaskPRDraftInput: {
       body: string;
       draft?: boolean | null;
+      expected_head?: string;
       title: string;
     };
     UsageBreakdown: {

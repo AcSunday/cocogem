@@ -226,6 +226,10 @@ type PRVerification struct {
 // TaskPRState tracks the task's lazy branch, commit, push, and cross-platform PR
 // lifecycle directly on Task so TaskBoard and TaskDetail load it in one read.
 type TaskPRState struct {
+	ExecutionID     string       `json:"execution_id,omitempty"`
+	RunID           string       `json:"run_id,omitempty"`
+	TaskRevision    int          `json:"task_revision,omitempty"`
+	BaseSHA         string       `json:"base_sha,omitempty"`
 	Status          string       `json:"status"`
 	Provider        string       `json:"provider,omitempty"`
 	RepoURL         string       `json:"repo_url,omitempty"`

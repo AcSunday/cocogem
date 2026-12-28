@@ -215,7 +215,7 @@ func setupPRHTTPFixture(t *testing.T) *prHTTPFixture {
 	}
 	// Simulate pre-upgrade data. Only tasks with a recorded PR may use
 	// this legacy configuration. New workspace input cannot set it.
-	ws.RepoURL, ws.BaseBranch, ws.PRProvider = "https://github.com/org/repo.git", "main", domws.PRProviderGitHub
+	ws.RepoURL, ws.BaseBranch, ws.PRProvider = bareDir, "main", domws.PRProviderGitHub
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveWorkspace(ws) }); err != nil {
 		t.Fatal(err)
 	}

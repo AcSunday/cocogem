@@ -9,7 +9,6 @@ import (
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	toolfs "github.com/AcSunday/cocogem/internal/tool/fs"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -378,6 +377,9 @@ func (m *Manager) CommitPRCandidate(ctx context.Context, executionID, taskID, co
 	if baseOID == "" {
 		baseOID = candidateBaseRef(candidate)
 	}
+	if err := m.checkPRCheckout(ctx, candidate); err != nil {
+		return CommitPRResult{}, err
+	}
 	treeOID, err := m.snapshotWorktreeTree(ctx, candidate.Path)
 	if err != nil {
 		return CommitPRResult{}, fmt.Errorf("snapshot worktree tree: %w", err)
@@ -388,11 +390,8 @@ func (m *Manager) CommitPRCandidate(ctx context.Context, executionID, taskID, co
 		if candidate.LastCommittedOID != "" {
 			parentOID = candidate.LastCommittedOID
 			isFollowUp = true
-		} else if candidate.BranchName != "" {
-			if oid := m.resolveExistingBranchOID(ctx, candidate.CanonicalRoot, candidate.BranchName); oid != "" {
-				parentOID = oid
-				isFollowUp = true
-			}
+		} else {
+			return CommitPRResult{}, errCandidateOwnership
 		}
 	}
 	changedRaw, err := m.gitBinary(ctx, candidate.Path, "diff", "--name-only", "--no-ext-diff", "-z", parentOID, treeOID)
@@ -438,7 +437,7 @@ func (m *Manager) CommitPRCandidate(ctx context.Context, executionID, taskID, co
 		if expected == "" {
 			expected = strings.Repeat("0", len(commitOID))
 		}
-		if !strings.HasPrefix(branchName, "cocogem/task-") {
+		if !strings.HasPrefix(branchName, "cocogem/task-") || m.checkPRCheckout(ctx, candidate) != nil {
 			return errCandidateOwnership
 		}
 		if _, err := m.git(ctx, candidate.CanonicalRoot, "update-ref", "--no-deref", "refs/heads/"+branchName, commitOID, expected); err != nil {
@@ -513,47 +512,4 @@ func (m *Manager) createCommitTreeObject(ctx context.Context, workDir, repoRoot,
 		return "", fmt.Errorf("git commit-tree: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return strings.TrimSpace(string(out)), nil
-}
-
-// PushBranch pushes a local task branch to origin without holding repoLock
-// during network I/O, then sets upstream tracking under repoLock to prevent
-// .git/config.lock collisions during concurrent pushes.
-func (m *Manager) PushBranch(ctx context.Context, canonicalRoot, workDir, branchName string, pushOptions []string) (PushResult, error) {
-	if canonicalRoot == "" || branchName == "" {
-		return PushResult{}, errors.New("push requires repository root and branch name")
-	}
-	dir := workDir
-	if dir == "" {
-		dir = canonicalRoot
-	} else if _, err := os.Stat(dir); err != nil {
-		dir = canonicalRoot
-	}
-	headOID, err := m.git(ctx, canonicalRoot, "rev-parse", "--verify", "--quiet", "refs/heads/"+branchName+"^{commit}")
-	if err != nil || headOID == "" {
-		return PushResult{}, fmt.Errorf("local branch %s not found: %w", branchName, err)
-	}
-	args := []string{"-c", "core.hooksPath=/dev/null", "push"}
-	for _, opt := range pushOptions {
-		if strings.TrimSpace(opt) == "" {
-			continue
-		}
-		args = append(args, "-o", opt)
-	}
-	// Omit -u during the concurrent network push to prevent .git/config.lock races.
-	args = append(args, "origin", "refs/heads/"+branchName+":refs/heads/"+branchName)
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	cmd.Env = userGitEnvironment()
-	output, pushErr := cmd.CombinedOutput()
-	trimmed := strings.TrimSpace(string(output))
-	if pushErr != nil {
-		return PushResult{Output: trimmed, HeadOID: headOID}, fmt.Errorf("git push %s: %w: %s", branchName, pushErr, trimmed)
-	}
-	// Record upstream tracking under the per-repo metadata lock (milliseconds).
-	_ = m.withRepoLock(canonicalRoot, func() error {
-		_, _ = m.git(ctx, canonicalRoot, "config", "branch."+branchName+".remote", "origin")
-		_, _ = m.git(ctx, canonicalRoot, "config", "branch."+branchName+".merge", "refs/heads/"+branchName)
-		return nil
-	})
-	return PushResult{Output: trimmed, HeadOID: headOID}, nil
 }

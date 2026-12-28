@@ -231,9 +231,10 @@ func (s *Server) pushTaskPR(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state, err := s.engine.PushTaskPR(r.Context(), r.PathValue("id"), &engine.PushTaskPROptions{
-		Title: in.Title,
-		Body:  in.Body,
-		Draft: in.Draft,
+		ExpectedHead: in.ExpectedHead,
+		Title:        in.Title,
+		Body:         in.Body,
+		Draft:        in.Draft,
 	})
 	if err != nil {
 		if errors.Is(err, domid.ErrConflict) || errors.Is(err, store.ErrNotFound) {

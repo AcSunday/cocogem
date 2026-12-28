@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -312,7 +313,7 @@ func AssemblePRDraft(
 //     the PR (gracefully degrading to push_failed on network/auth failure without
 //     blocking task review)
 func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
-	if e.Executions == nil || run.TaskID == "" || run.ExecutionRef == "" || !run.Workspace.PRModeConfigured() {
+	if !e.canSnapshotPR(run) {
 		return
 	}
 	var (
@@ -343,6 +344,16 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		if ws, err = tx.Workspace(task.WorkspaceID); err != nil {
 			return err
 		}
+		if !e.canSnapshotPR(currentRun) || currentRun.ExecutionRef != run.ExecutionRef || currentRun.TaskID != task.ID || currentRun.TaskRevision != task.CurrentRevision ||
+			!reflect.DeepEqual(currentRun.ChangeTarget, task.ChangeTarget) {
+			return errDeliveryChanged
+		}
+		if task.ChangeTarget != nil {
+			ws = ws.ForChange(task.ChangeTarget)
+		}
+		if ws.RepoURL != currentRun.Workspace.RepoURL || ws.BaseBranch != currentRun.Workspace.BaseBranch || ws.Root != currentRun.Workspace.Root {
+			return errDeliveryChanged
+		}
 		if execRecord, err = tx.Execution(run.ExecutionRef); err != nil {
 			return err
 		}
@@ -360,7 +371,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		slog.Warn("skip PR delivery finalization: failed to load context", "run_id", run.ID, "task_id", run.TaskID, "error", err)
 		return
 	}
-	if !ws.PRModeConfigured() || execRecord.Kind != "git_worktree" || !execRecord.PRMode {
+	if currentRun.ExecutionRoot != execRecord.Path || e.validatePRTarget(ctx, task, ws, execRecord) != nil {
 		return
 	}
 	if facts.Rejected {
@@ -368,6 +379,10 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		return
 	}
 	priorActivePR := task.PR != nil && task.PR.Status != domtask.PRStatusMerged && task.PR.Status != domtask.PRStatusClosed
+	if priorActivePR && (task.PR.RepoURL != ws.RepoURL || task.PR.BaseBranch != execRecord.BaseBranch ||
+		task.PR.BranchName != execRecord.BranchName || task.PR.HeadCommitSHA != execRecord.LastCommittedOID) {
+		return
+	}
 	alreadyPushed := priorActivePR && task.PR.PushedCommitSHA != ""
 	prelimStat := ""
 	if currentRun.StructuredDelivery == nil {
@@ -411,6 +426,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 	provider := e.resolvePRProvider(ws)
 	now := domid.Now()
 	prState := domtask.TaskPRState{
+		ExecutionID: execRecord.ID, RunID: run.ID, TaskRevision: task.CurrentRevision, BaseSHA: execRecord.BaseRevision,
 		Status:        domtask.PRStatusDraftReady,
 		Provider:      string(provider.Kind()),
 		RepoURL:       ws.RepoURL,
@@ -436,6 +452,16 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		if err != nil {
 			return err
 		}
+		if !samePRTask(latest, task) {
+			return errDeliveryChanged
+		}
+		current, err := tx.Run(run.ID)
+		if err != nil {
+			return err
+		}
+		if !e.canSnapshotPR(current) || current.TaskRevision != latest.CurrentRevision || current.ExecutionRef != execRecord.ID || current.Status == "canceled" || current.Status == "failed" {
+			return errDeliveryChanged
+		}
 		latest.PR = &prState
 		latest.UpdatedAt = now
 		if err := tx.SaveTask(latest, latest.CurrentRevision); err != nil {
@@ -447,7 +473,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		return
 	}
 	if policy.AutoPushOnQAPass && facts.Approved && facts.IndependentTestsPassed {
-		if _, pushErr := e.PushTaskPR(ctx, task.ID, nil); pushErr != nil {
+		if _, pushErr := e.pushTaskPR(ctx, task.ID, nil, run.ID); pushErr != nil {
 			// Graceful degradation: PushTaskPR already persisted push_failed and
 			// preserved the local branch & worktree; never fail the task run.
 			slog.Warn("auto-push PR failed; degraded gracefully to manual retry", "task_id", task.ID, "error", pushErr)
@@ -458,9 +484,10 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 // PushTaskPROptions carries optional inline draft edits submitted together with
 // a push/create PR request.
 type PushTaskPROptions struct {
-	Title string
-	Body  string
-	Draft *bool
+	ExpectedHead string
+	Title        string
+	Body         string
+	Draft        *bool
 }
 
 // PushTaskPR pushes a task's branch and creates or updates its PR/MR via the
@@ -469,6 +496,13 @@ type PushTaskPROptions struct {
 // update comment. On failure it persists Status="push_failed" & LastError while
 // preserving the local branch and worktree intact.
 func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPROptions) (domtask.TaskPRState, error) {
+	return e.pushTaskPR(ctx, taskID, opts, "")
+}
+
+func (e *Engine) pushTaskPR(ctx context.Context, taskID string, opts *PushTaskPROptions, automaticRunID string) (domtask.TaskPRState, error) {
+	lock := e.deliveryLock(taskID)
+	lock.Lock()
+	defer lock.Unlock()
 	if e.Executions == nil {
 		return domtask.TaskPRState{}, errors.New("execution manager is unavailable")
 	}
@@ -488,7 +522,8 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 		if revision, err = tx.TaskRevision(task.ID, task.CurrentRevision); err != nil {
 			return err
 		}
-		if ws, err = tx.Workspace(task.WorkspaceID); err != nil {
+		ws, execRecord, err = e.loadPRTarget(tx, task)
+		if err != nil {
 			return err
 		}
 		settings, err := tx.Settings()
@@ -504,26 +539,24 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 			return err
 		}
 		for _, r := range activeRuns {
-			if r.TaskID == task.ID && r.Status != "succeeded" {
-				// Allow finalizePRDelivery (internal call while current run finishes)
-				// by checking if opts != nil (external HTTP call checks running below).
-				if opts != nil {
-					running = true
-				}
+			if r.TaskID == task.ID && r.ID != automaticRunID {
+				running = true
 			}
 		}
-		scopeID := task.ContinuityScopeID
-		if scopeID == "" {
-			scopeID = tx.ResolveContinuityScope(task.ThreadID, task.ID)
-		}
-		execs, err := tx.ScopeExecutions(scopeID)
-		if err != nil {
-			return err
-		}
-		for i := len(execs) - 1; i >= 0; i-- {
-			if execs[i].Kind == "git_worktree" {
-				execRecord = execs[i]
-				break
+		if automaticRunID != "" {
+			if !policy.AutoPushOnQAPass || task.PR == nil || task.PR.RunID != automaticRunID || task.PR.Verification == nil || task.PR.Verification.VerifiedHeadSHA != task.PR.HeadCommitSHA {
+				return errDeliveryChanged
+			}
+			producer, err := tx.Run(automaticRunID)
+			if err != nil {
+				return err
+			}
+			if !e.canSnapshotPR(producer) || producer.TaskRevision != task.CurrentRevision || producer.ExecutionRef != execRecord.ID {
+				return errDeliveryChanged
+			}
+			facts, err := collectRunPRFacts(tx, producer, task.PR.Verification.TreeOID)
+			if err != nil || !facts.Approved || !facts.IndependentTestsPassed {
+				return errDeliveryChanged
 			}
 		}
 		return nil
@@ -533,9 +566,10 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 	if running {
 		return domtask.TaskPRState{}, fmt.Errorf("%w: task has an active run; wait for it to finish before pushing PR", domid.ErrConflict)
 	}
-	if !ws.PRModeConfigured() {
-		return domtask.TaskPRState{}, fmt.Errorf("%w: workspace is not configured with a remote repository URL", domid.ErrConflict)
+	if err := e.validatePRTarget(ctx, task, ws, execRecord); err != nil {
+		return domtask.TaskPRState{}, err
 	}
+	expected := task
 	if task.PR == nil || task.PR.BranchName == "" {
 		// If a live worktree exists with uncommitted changes (e.g. user chose to
 		// push manually), lazily commit first.
@@ -565,6 +599,21 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 	if state.Status == domtask.PRStatusMerged {
 		return state, fmt.Errorf("%w: PR is already merged", domid.ErrConflict)
 	}
+	if opts != nil && (opts.ExpectedHead != "" || task.ChangeTarget != nil) && state.HeadCommitSHA != opts.ExpectedHead {
+		return state, errDeliveryChanged
+	}
+	if state.Status == domtask.PRStatusClosed {
+		return state, errDeliveryChanged
+	}
+	state.ExecutionID, state.TaskRevision, state.BaseSHA = execRecord.ID, task.CurrentRevision, execRecord.BaseRevision
+	execRecord.LastCommittedOID, execRecord.BranchName = state.HeadCommitSHA, state.BranchName
+	if err := e.Executions.VerifyPRVersion(ctx, execRecord, state.HeadCommitSHA); err != nil {
+		return state, err
+	}
+	if state.Draft != nil {
+		draft := *state.Draft
+		state.Draft = &draft
+	}
 	if state.Draft == nil {
 		d := AssemblePRDraft(task, revision, nil, nil, "", "", nil, nil, policy.PRDraft, nil)
 		state.Draft = &d
@@ -591,24 +640,8 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 	provider := e.resolvePRProvider(ws)
 	state.Provider = string(provider.Kind())
 	state.RepoURL = ws.RepoURL
-	if state.BaseBranch == "" {
-		state.BaseBranch = execRecord.BaseBranch
-		if state.BaseBranch == "" {
-			state.BaseBranch = ws.BaseBranch
-		}
-		if state.BaseBranch == "" {
-			state.BaseBranch = "main"
-		}
-	}
-	repoRoot := execRecord.CanonicalRoot
-	if repoRoot == "" {
-		repoRoot = ws.Root
-	}
-	workDir := execRecord.Path
-	if workDir == "" {
-		workDir = repoRoot
-	}
-
+	state.BaseBranch = execRecord.BaseBranch
+	repoRoot, workDir := execRecord.CanonicalRoot, execRecord.Path
 	hadExistingPR := state.PRNumber > 0 || state.PRURL != ""
 	hadPriorPush := state.PushedCommitSHA != ""
 	isNewCommitSincePush := hadPriorPush && state.HeadCommitSHA != "" && state.HeadCommitSHA != state.PushedCommitSHA
@@ -632,11 +665,11 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 		state.Status = domtask.PRStatusPushFailed
 		state.LastError = cause.Error()
 		state.UpdatedAt = domid.Now()
-		_ = e.saveTaskPRState(ctx, task.ID, state)
+		_ = e.saveTaskPRState(ctx, expected, state)
 		return state, cause
 	}
 
-	pushRes, err := e.Executions.PushBranch(ctx, repoRoot, workDir, state.BranchName, pushOptions)
+	pushRes, err := e.Executions.PushBranch(ctx, worktree.PushRequest{Root: repoRoot, RepoURL: ws.RepoURL, Branch: state.BranchName, Head: state.HeadCommitSHA, Previous: state.PushedCommitSHA, Options: pushOptions})
 	if err != nil {
 		return saveFailed(err)
 	}
@@ -709,189 +742,10 @@ func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 	}
 	state.LastError = ""
 	state.UpdatedAt = domid.Now()
-	if err := e.saveTaskPRState(ctx, task.ID, state); err != nil {
+	if err := e.saveTaskPRState(ctx, expected, state); err != nil {
 		return state, err
 	}
 	return state, nil
-}
-
-// FinalizeAcceptedPR executes the human-acceptance post-action for PR-mode tasks:
-//   - "mark_complete_only": cleans local worktree ONLY if clean & pushed, always
-//     preserving remote PR and local branch ref (never deleting unpushed work).
-//   - "merge_pr": verifies the exact remote head; if merged (or already merged), cleans
-//     local worktree and deletes local temporary branch; if merge fails, records
-//     PRMergeError without losing the acceptance record or local worktree/branch.
-func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeStrategy string) (*domtask.CompletionDelivery, error) {
-	if e.Executions == nil {
-		return nil, nil
-	}
-	var (
-		task       domtask.Task
-		ws         domws.Workspace
-		execRecord domexec.WorkspaceExecution
-	)
-	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
-		var err error
-		if task, err = tx.Task(taskID); err != nil {
-			return err
-		}
-		if ws, err = tx.Workspace(task.WorkspaceID); err != nil {
-			return err
-		}
-		scopeID := task.ContinuityScopeID
-		if scopeID == "" {
-			scopeID = tx.ResolveContinuityScope(task.ThreadID, task.ID)
-		}
-		execs, err := tx.ScopeExecutions(scopeID)
-		if err != nil {
-			return err
-		}
-		for i := len(execs) - 1; i >= 0; i-- {
-			if execs[i].Kind == "git_worktree" {
-				execRecord = execs[i]
-				break
-			}
-		}
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	if !ws.PRModeConfigured() {
-		return nil, nil
-	}
-	repoRoot := execRecord.CanonicalRoot
-	if repoRoot == "" {
-		repoRoot = ws.Root
-	}
-	workDir := execRecord.Path
-	if workDir == "" {
-		workDir = repoRoot
-	}
-
-	// No PR / zero code changes: safely reclaim any unchanged detached worktree.
-	if task.PR == nil {
-		if execRecord.ID != "" && execRecord.BranchName == "" {
-			cleaned, _, _ := e.Executions.CleanupDeliveredPR(ctx, worktree.DeliveredCandidate{ExecutionID: execRecord.ID, TaskID: taskID, Root: repoRoot, Head: execRecord.BaseRevision})
-			if cleaned {
-				return &domtask.CompletionDelivery{Action: action, WorktreeClean: true}, nil
-			}
-		}
-		return &domtask.CompletionDelivery{Action: action}, nil
-	}
-
-	state := *task.PR
-	delivery := &domtask.CompletionDelivery{
-		Action:     action,
-		PRNumber:   state.PRNumber,
-		PRURL:      state.PRURL,
-		BranchName: state.BranchName,
-	}
-
-	if action == domws.PROnAcceptMergePR {
-		if state.Status == domtask.PRStatusMerged {
-			cleaned, deleted, _ := e.Executions.CleanupDeliveredPR(ctx, worktree.DeliveredCandidate{ExecutionID: execRecord.ID, TaskID: taskID, Root: repoRoot, Branch: state.BranchName, Head: state.HeadCommitSHA, Merged: true})
-			state.WorktreeCleaned = state.WorktreeCleaned || cleaned
-			state.BranchDeleted = state.BranchDeleted || deleted
-			state.LastError = ""
-			state.UpdatedAt = domid.Now()
-			_ = e.saveTaskPRState(ctx, task.ID, state)
-			delivery.PRMerged = true
-			delivery.WorktreeClean = state.WorktreeCleaned
-			delivery.BranchDeleted = state.BranchDeleted
-			return delivery, nil
-		}
-		if state.PRNumber == 0 && state.PRURL == "" {
-			msg := "尚无已创建的远端 PR，已保留验收完成记录和本地分支；请先推送创建 PR 后再合并"
-			state.LastError = msg
-			state.UpdatedAt = domid.Now()
-			_ = e.saveTaskPRState(ctx, task.ID, state)
-			delivery.PRMergeError = msg
-			return delivery, nil
-		}
-		if state.HeadCommitSHA == "" || state.PushedCommitSHA != state.HeadCommitSHA {
-			msg := "本地存在尚未推送的最新提交，已保留验收完成记录和本地分支；请先推送更新到 PR 后再合并"
-			state.LastError = msg
-			state.UpdatedAt = domid.Now()
-			_ = e.saveTaskPRState(ctx, task.ID, state)
-			delivery.PRMergeError = msg
-			return delivery, nil
-		}
-		provider := e.resolvePRProvider(ws)
-		mergedCR, mergeErr := codehost.MergeExact(ctx, provider, codehost.MergeRequest{
-			ExpectedHeadSHA: state.PushedCommitSHA,
-			WorkDir:         workDir,
-			RepoURL:         ws.RepoURL,
-			BaseBranch:      state.BaseBranch,
-			HeadBranch:      state.BranchName,
-			Number:          state.PRNumber,
-			URL:             state.PRURL,
-			Strategy:        mergeStrategy,
-			TaskID:          task.ID,
-		})
-		if mergeErr != nil {
-			state.LastError = mergeErr.Error()
-			state.UpdatedAt = domid.Now()
-			_ = e.saveTaskPRState(ctx, task.ID, state)
-			delivery.PRMergeError = mergeErr.Error()
-			return delivery, nil
-		}
-		state.Status = domtask.PRStatusMerged
-		if mergedCR.URL != "" {
-			state.PRURL = mergedCR.URL
-			delivery.PRURL = mergedCR.URL
-		}
-		if mergedCR.Number > 0 {
-			state.PRNumber = mergedCR.Number
-			delivery.PRNumber = mergedCR.Number
-		}
-		state.LastError = ""
-		cleaned, deleted, cleanupErr := e.Executions.CleanupDeliveredPR(ctx, worktree.DeliveredCandidate{ExecutionID: execRecord.ID, TaskID: taskID, Root: repoRoot, Branch: state.BranchName, Head: state.HeadCommitSHA, Merged: true})
-		if cleanupErr != nil {
-			slog.Warn("PR merged but local worktree/branch cleanup failed", "task_id", task.ID, "error", cleanupErr)
-		}
-		state.WorktreeCleaned = state.WorktreeCleaned || cleaned
-		state.BranchDeleted = state.BranchDeleted || deleted
-		state.UpdatedAt = domid.Now()
-		_ = e.saveTaskPRState(ctx, task.ID, state)
-		delivery.PRMerged = true
-		delivery.WorktreeClean = state.WorktreeCleaned
-		delivery.BranchDeleted = state.BranchDeleted
-		return delivery, nil
-	}
-
-	// Default: mark_complete_only — reclaim worktree ONLY if branch is pushed and
-	// current HEAD is pushed and worktree has zero uncommitted changes; NEVER
-	// delete local branch ref or unpushed worktrees!
-	isPushedAndSynced := state.PushedCommitSHA != "" &&
-		state.PushedCommitSHA == state.HeadCommitSHA &&
-		state.Status != domtask.PRStatusPushFailed &&
-		state.Status != domtask.PRStatusDraftReady
-	if isPushedAndSynced && execRecord.ID != "" {
-		cleaned, _, cleanupErr := e.Executions.CleanupDeliveredPR(ctx, worktree.DeliveredCandidate{ExecutionID: execRecord.ID, TaskID: taskID, Root: repoRoot, Branch: state.BranchName, Head: state.HeadCommitSHA, Merged: false})
-		if cleanupErr != nil {
-			slog.Warn("safe PR worktree cleanup failed", "task_id", task.ID, "error", cleanupErr)
-		}
-		if cleaned {
-			state.WorktreeCleaned = true
-			state.UpdatedAt = domid.Now()
-			_ = e.saveTaskPRState(ctx, task.ID, state)
-			delivery.WorktreeClean = true
-		}
-	}
-	return delivery, nil
-}
-
-func (e *Engine) saveTaskPRState(ctx context.Context, taskID string, state domtask.TaskPRState) error {
-	return e.Store.Write(ctx, func(tx *store.Tx) error {
-		task, err := tx.Task(taskID)
-		if err != nil {
-			return err
-		}
-		copied := state
-		task.PR = &copied
-		task.UpdatedAt = domid.Now()
-		return tx.SaveTask(task, task.CurrentRevision)
-	})
 }
 
 func (e *Engine) buildQASnapshotContext(ctx context.Context, qaSnapshot *worktree.PRSnapshot) string {

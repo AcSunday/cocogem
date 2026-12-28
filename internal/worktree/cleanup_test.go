@@ -21,7 +21,7 @@ func deliveryFixture(t *testing.T) (*prGitFixture, DeliveredCandidate, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fx.manager.PushBranch(t.Context(), fx.repoRoot, item.Path, commit.BranchName, nil); err != nil {
+	if _, err := fx.manager.PushBranch(t.Context(), PushRequest{Root: fx.repoRoot, RepoURL: fx.bareDir, Branch: commit.BranchName, Head: commit.CommitOID}); err != nil {
 		t.Fatal(err)
 	}
 	if err := fx.manager.Finish(t.Context(), item.ID); err != nil {

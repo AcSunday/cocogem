@@ -434,7 +434,7 @@ func TestPRModeLazyCommitReworkFollowUpConcurrentPushAndSafeCleanup(t *testing.T
 				return
 			}
 			commitResults[idx] = res
-			_, err = fx.manager.PushBranch(ctx, fx.repoRoot, cands[idx].Path, res.BranchName, nil)
+			_, err = fx.manager.PushBranch(ctx, PushRequest{Root: fx.repoRoot, RepoURL: fx.bareDir, Branch: res.BranchName, Head: res.CommitOID})
 			pushErrs[idx] = err
 		}(i)
 	}
@@ -480,7 +480,7 @@ func TestPRModeLazyCommitReworkFollowUpConcurrentPushAndSafeCleanup(t *testing.T
 		t.Fatalf("follow-up commit parent = %s, want first commit %s", parent, commitResults[0].CommitOID)
 	}
 
-	if _, err := fx.manager.PushBranch(ctx, fx.repoRoot, cands[0].Path, res2.BranchName, nil); err != nil {
+	if _, err := fx.manager.PushBranch(ctx, PushRequest{Root: fx.repoRoot, RepoURL: fx.bareDir, Branch: res2.BranchName, Head: res2.CommitOID, Previous: commitResults[0].CommitOID}); err != nil {
 		t.Fatal(err)
 	}
 	proof := DeliveredCandidate{ExecutionID: cands[0].ID, TaskID: runs[0].TaskID, Root: fx.repoRoot, Branch: res2.BranchName, Head: res2.CommitOID}
