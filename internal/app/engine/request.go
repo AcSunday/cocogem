@@ -369,7 +369,7 @@ func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, st
 	sourceOnly := discoveringProject(run)
 	nativeReadOnly := step.ReadOnly || sourceOnly || run.Input.PlanOnly
 	nativeMode := run.EffectiveExecutionMode
-	if sourceOnly || run.ChangeTarget != nil {
+	if sourceOnly || managedProject(run) {
 		nativeMode = domperm.ExecutionWorkspaceAutonomous
 	}
 	native := cliadapter.NativeExecutionTools(a.Executor, allowed, in.ResearchScope, nativeMode, nativeReadOnly)
@@ -446,7 +446,7 @@ func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, st
 		if slices.Contains(allowed, "run_command") {
 			verification += " run_command here is sandboxed in the file exchange area for analysis and output generation only."
 		}
-	} else if run.ChangeTarget != nil {
+	} else if managedProject(run) {
 		verification += " You are inside the host's managed project candidate. All project writes, tests and independent reviews use this root. Leave branches, commits, pushes, PRs, merging and cleanup to the host. Verify real behavior with run_test and ask a non-author to verify before delivery."
 	}
 	stepTail.WriteString("\n" + verification)

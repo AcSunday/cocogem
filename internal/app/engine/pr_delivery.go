@@ -507,8 +507,8 @@ func (e *Engine) pushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 		return domtask.TaskPRState{}, errors.New("execution manager is unavailable")
 	}
 	var (
-		task       domtask.Task
-		revision   domtask.TaskRevision
+		task domtask.Task
+
 		ws         domws.Workspace
 		policy     domws.PRDeliveryPolicy
 		execRecord domexec.WorkspaceExecution
@@ -519,9 +519,7 @@ func (e *Engine) pushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 		if task, err = tx.Task(taskID); err != nil {
 			return err
 		}
-		if revision, err = tx.TaskRevision(task.ID, task.CurrentRevision); err != nil {
-			return err
-		}
+
 		ws, execRecord, err = e.loadPRTarget(tx, task)
 		if err != nil {
 			return err
@@ -569,32 +567,10 @@ func (e *Engine) pushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 	if err := e.validatePRTarget(ctx, task, ws, execRecord); err != nil {
 		return domtask.TaskPRState{}, err
 	}
-	expected := task
-	if task.PR == nil || task.PR.BranchName == "" {
-		// If a live worktree exists with uncommitted changes (e.g. user chose to
-		// push manually), lazily commit first.
-		if execRecord.ID == "" {
-			return domtask.TaskPRState{}, fmt.Errorf("%w: task has no branch or code changes to push", domid.ErrConflict)
-		}
-		commitRes, err := e.Executions.CommitPRCandidate(ctx, execRecord.ID, task.ID, AssembleCommitMessage(task, revision, nil, ""), false)
-		if err != nil {
-			return domtask.TaskPRState{}, err
-		}
-		if !commitRes.HasChanges {
-			return domtask.TaskPRState{}, fmt.Errorf("%w: task has no code changes relative to base branch", domid.ErrConflict)
-		}
-		draft := AssemblePRDraft(task, revision, nil, nil, "", commitRes.DiffStat, commitRes.ChangedPaths, commitRes.HygieneHints, policy.PRDraft, nil)
-		task.PR = &domtask.TaskPRState{
-			Status:        domtask.PRStatusDraftReady,
-			RepoURL:       ws.RepoURL,
-			BaseBranch:    commitRes.BaseBranch,
-			BranchName:    commitRes.BranchName,
-			HeadCommitSHA: commitRes.CommitOID,
-			CommitCount:   commitRes.CommitCount,
-			Draft:         &draft,
-			UpdatedAt:     domid.Now(),
-		}
+	if task.PR == nil || task.PR.HeadCommitSHA == "" || task.PR.BranchName == "" {
+		return domtask.TaskPRState{}, fmt.Errorf("%w: 尚无已验证的交付提交，先完成本次改动", domid.ErrConflict)
 	}
+	expected := task
 	state := *task.PR
 	if state.Status == domtask.PRStatusMerged {
 		return state, fmt.Errorf("%w: PR is already merged", domid.ErrConflict)
@@ -615,7 +591,7 @@ func (e *Engine) pushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 		state.Draft = &draft
 	}
 	if state.Draft == nil {
-		d := AssemblePRDraft(task, revision, nil, nil, "", "", nil, nil, policy.PRDraft, nil)
+		d := AssemblePRDraft(task, domtask.TaskRevision{}, nil, nil, "", "", nil, nil, policy.PRDraft, nil)
 		state.Draft = &d
 	}
 	if opts != nil {

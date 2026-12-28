@@ -50,7 +50,7 @@ func (x *stepRuntime) nativeAuthorizer() func(context.Context, contract.NativePe
 			return contract.NativePermissionDecision{Allow: false, Scope: contract.NativeScopeDeny, Reason: "this step's role does not permit that operation"}, nil
 		}
 		scope := x.nativeScope(action, request.Resource, request.Input)
-		if x.run.ChangeTarget != nil && (action == "write" || action == "execute") && !x.scopeInsideProject(scope) {
+		if managedProject(x.run) && (action == "write" || action == "execute") && !x.scopeInsideProject(scope) {
 			return contract.NativePermissionDecision{Scope: contract.NativeScopeDeny, Reason: "managed changes must stay inside the prepared candidate"}, nil
 		}
 		run := x.snapshotRun()

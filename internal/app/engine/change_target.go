@@ -24,6 +24,12 @@ func discoveringProject(run domexec.Run) bool {
 	return run.Workspace.Root != "" && run.ExecutionRoot == "" && (run.TaskID != "" || run.TaskIntake)
 }
 
+// Historical runs may have an execution but no new task-level target.
+// A continued write in that candidate retains the same isolation boundary.
+func managedProject(run domexec.Run) bool {
+	return run.ChangeTarget != nil || run.ExecutionRef != "" && run.ExecutionRoot != ""
+}
+
 func maySelectProject(run domexec.Run, step domexec.Step) bool {
 	return run.Workspace.Root != "" && !run.Input.PlanOnly && !step.ReadOnly && len(run.Input.Targets) <= 1 &&
 		!isIndependentReview(step) && !step.AudienceMeta().IsRestricted() && !run.Input.UserAudienceMeta().IsRestricted()

@@ -15,6 +15,7 @@ import (
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/testutil"
 	"github.com/AcSunday/cocogem/internal/worktree"
@@ -321,5 +322,29 @@ func TestDelegateDistinctRepositoriesKeepsOneCandidatePerService(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestManagedWritesStayInCandidateBeforeGrant(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		j := newHostApprovalJourney(t)
+		r := &j.runtime.run
+		r.WriteBranch, r.ExecutionRef = true, "managed"
+		if !legacy {
+			r.ChangeTarget = &domtask.ChangeTarget{Root: r.Workspace.Root}
+		}
+		src := filepath.Join(r.Workspace.Root, "settings.json")
+		for _, name := range []string{"write_file", "patch_file"} {
+			raw, _ := json.Marshal(map[string]any{"path": src, "content": "example"})
+			if _, _, _, err := j.runtime.decideHostAccess(t.Context(), "call", name, raw); !errors.Is(err, errManagedProjectWrite) {
+				t.Fatalf("%s legacy=%v: %v", name, legacy, err)
+			}
+		}
+		if _, err := j.callWrite(t, "write-original", src); !errors.Is(err, errManagedProjectWrite) {
+			t.Fatalf("write legacy=%v: %v", legacy, err)
+		}
+		if _, err := os.Stat(src); !os.IsNotExist(err) {
+			t.Fatal("original file changed")
+		}
 	}
 }

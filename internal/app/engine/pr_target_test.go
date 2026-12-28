@@ -143,3 +143,19 @@ func TestPRDiscoveryToRemoteAndAcceptance(t *testing.T) {
 		t.Fatalf("source edited: %v", err)
 	}
 }
+
+func TestPRStalePushCannotAllocateOrCommit(t *testing.T) {
+	e, run, p, _ := nestedDelivery(t)
+	if err := os.WriteFile(filepath.Join(run.ExecutionRoot, "readme.md"), []byte("unverified draft"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	finishDeliveryRun(t, e, run)
+	for _, head := range []string{"", strings.Repeat("a", 40)} {
+		if _, err := e.PushTaskPR(t.Context(), run.TaskID, &PushTaskPROptions{ExpectedHead: head}); !errors.Is(err, domid.ErrConflict) {
+			t.Fatalf("stale push: %v", err)
+		}
+	}
+	if branches := runGitWorkflowTest(t, run.ChangeTarget.Root, "branch", "--list", "cocogem/*"); branches != "" || len(p.createCalls) != 0 || readTaskPR(t, e, run) != nil {
+		t.Fatalf("created stale branch %s", branches)
+	}
+}
