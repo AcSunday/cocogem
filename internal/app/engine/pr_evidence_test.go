@@ -229,6 +229,7 @@ func TestPRRequiredReviewsAcrossReworkAndRetries(t *testing.T) {
 func TestAutomaticPushRequiresCurrentReviewAndTestProof(t *testing.T) {
 	for _, name := range []string{"no reviewer", "missing verdict", "no test", "failed rerun", "changed during review", "changed after review", "stale tests"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			e, run, provider := prEvidenceFixture(t)
 			change := func() {
 				t.Helper()

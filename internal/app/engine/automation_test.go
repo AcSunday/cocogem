@@ -363,6 +363,7 @@ func TestDeliveryAutomationDoesNotExpandUserScope(t *testing.T) {
 		}, wantReason: "publish_uncertain"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			e, r, p := autoPRFixture(t, tc.setup)
 			if tc.before != nil {
 				tc.before(t, e, r, p)
