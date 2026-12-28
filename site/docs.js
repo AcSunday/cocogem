@@ -8,6 +8,10 @@ const DOCS_CONFIG = {
     file: (lang) => (lang === 'zh' ? 'docs/README.zh-CN.md' : 'docs/README.md'),
     repoPath: (lang) => (lang === 'zh' ? 'README.zh-CN.md' : 'README.md'),
   },
+  'web-deploy': {
+    file: (lang) => (lang === 'zh' ? 'docs/web-deployment.zh-CN.md' : 'docs/web-deployment.md'),
+    repoPath: (lang) => (lang === 'zh' ? 'docs/web-deployment.zh-CN.md' : 'docs/web-deployment.md'),
+  },
   product: {
     file: () => 'docs/product.md',
     repoPath: () => 'docs/product.md',

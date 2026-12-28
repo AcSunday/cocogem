@@ -47,7 +47,7 @@ test('buildSite stages all pages, scripts, assets, and single-source docs', () =
     const result = buildSite({ rootDir: ROOT_DIR, outDir });
     assert.equal(result.screenshots, 8);
     assert.equal(result.cats, 10);
-    assert.equal(result.docs, 5);
+    assert.equal(result.docs, 7);
 
     const required = [
       '.nojekyll',
@@ -62,6 +62,8 @@ test('buildSite stages all pages, scripts, assets, and single-source docs', () =
       'assets/favicon.svg',
       'docs/README.md',
       'docs/README.zh-CN.md',
+      'docs/web-deployment.md',
+      'docs/web-deployment.zh-CN.md',
       'docs/product.md',
       'docs/SECURITY.md',
       'docs/CONTRIBUTING.md',
@@ -113,6 +115,11 @@ test('HTML pages use only relative paths, resolve locally, and cover all i18n ke
     const zhKeys = Object.keys(TRANSLATIONS.zh).sort();
     const enKeys = Object.keys(TRANSLATIONS.en).sort();
     assert.deepEqual(enKeys, zhKeys, 'zh and en translation dictionaries must have identical keys');
+
+    const indexHtml = readFileSync(join(ROOT_DIR, 'site', 'index.html'), 'utf8');
+    assert.match(indexHtml, /https:\/\/github\.com\/AcSunday\/cocogem\/releases\/latest\/download\/Cocogem-macOS-arm64\.dmg/);
+    assert.match(indexHtml, /href="docs\.html\?doc=web-deploy"/);
+    assert.doesNotMatch(indexHtml, /id="qs-dev"|id="qs-build"|id="qs-check"|make dev|\.\/dist\/cocogem-server/);
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }
@@ -126,6 +133,14 @@ test('markdown renderer handles CJK anchors, tables, details, XSS escaping, and 
   assert.equal(slugifyHeading('Setup', counts), 'setup');
   assert.equal(slugifyHeading('Setup', counts), 'setup-1');
 
+  assert.deepEqual(resolveDocHref('docs/web-deployment.md', 'overview'), {
+    href: 'docs.html?doc=web-deploy&lang=en',
+    external: false,
+  });
+  assert.deepEqual(resolveDocHref('product.md#配置与启动', 'web-deploy'), {
+    href: 'docs.html?doc=product#配置与启动',
+    external: false,
+  });
   assert.deepEqual(resolveDocHref('docs/product.md#配置与启动', 'overview'), {
     href: 'docs.html?doc=product#配置与启动',
     external: false,
@@ -192,6 +207,8 @@ test('all five real repo Markdown docs render cleanly with valid local asset lin
     const docs = [
       ['docs/README.md', 'overview', 2],
       ['docs/README.zh-CN.md', 'overview', 2],
+      ['docs/web-deployment.md', 'web-deploy', 3],
+      ['docs/web-deployment.zh-CN.md', 'web-deploy', 3],
       ['docs/product.md', 'product', 5],
       ['docs/SECURITY.md', 'security', 0],
       ['docs/CONTRIBUTING.md', 'contributing', 0],
@@ -233,6 +250,8 @@ test('serve-site serves root and /cocogem/ subpath safely and blocks traversal',
       '/cocogem/index.html',
       '/cocogem/docs.html',
       '/cocogem/assets/favicon.svg',
+      '/cocogem/docs/web-deployment.md',
+      '/cocogem/docs/web-deployment.zh-CN.md',
       '/cocogem/docs/product.md',
     ]) {
       const res = await fetch(`${baseUrl}${route}`);

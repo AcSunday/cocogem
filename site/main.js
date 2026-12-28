@@ -131,13 +131,6 @@ function bootstrap() {
     }
   });
 
-  initTabs('[data-qs]', (btn) => {
-    const key = btn.getAttribute('data-qs');
-    for (const panel of document.querySelectorAll('.qs-panel')) {
-      panel.classList.toggle('active', panel.id === `qs-${key}`);
-    }
-  });
-
   initCopyButtons();
   initMobileMenu();
 }

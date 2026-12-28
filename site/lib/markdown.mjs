@@ -2,6 +2,7 @@ const REPO_BLOB_BASE = 'https://github.com/AcSunday/cocogem/blob/main/';
 
 const DOC_BASE_DIR = {
   overview: '',
+  'web-deploy': 'docs/',
   product: 'docs/',
   security: '',
   contributing: '',
@@ -10,6 +11,8 @@ const DOC_BASE_DIR = {
 const INTERNAL_DOC_MAP = {
   'README.md': 'docs.html?doc=overview&lang=en',
   'README.zh-CN.md': 'docs.html?doc=overview&lang=zh',
+  'docs/web-deployment.md': 'docs.html?doc=web-deploy&lang=en',
+  'docs/web-deployment.zh-CN.md': 'docs.html?doc=web-deploy&lang=zh',
   'docs/product.md': 'docs.html?doc=product',
   'SECURITY.md': 'docs.html?doc=security',
   'CONTRIBUTING.md': 'docs.html?doc=contributing',

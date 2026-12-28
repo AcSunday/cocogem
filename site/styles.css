@@ -1105,14 +1105,6 @@ img {
   margin: 0 auto;
 }
 
-.qs-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
 .code-card {
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -1157,14 +1149,6 @@ img {
   font-size: 13.5px;
   line-height: 1.7;
   color: var(--code-ink);
-}
-
-.qs-panel {
-  display: none;
-}
-
-.qs-panel.active {
-  display: block;
 }
 
 .qs-download-card {
