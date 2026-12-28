@@ -511,3 +511,53 @@ func TestProgressDoesNotShowFindingWithMissingSource(t *testing.T) {
 		t.Fatalf("a missing citation became a headline: %+v", p)
 	}
 }
+
+// BenchmarkTaskBoardLongThread exercises many goals and replies in one
+// conversation. Counting SELECTs alone misses work inside each SELECT.
+func BenchmarkTaskBoardLongThread(b *testing.B) {
+	for _, n := range []int{20, 300, 3000} {
+		b.Run(fmt.Sprintf("%d", n), func(b *testing.B) {
+			db, svc, thread := setup(b)
+			err := db.Write(b.Context(), func(tx *store.Tx) error {
+				for i := range n {
+					key := fmt.Sprintf("goal-%06d", i)
+					row := task.Task{
+						ID: key, WorkspaceID: thread.WorkspaceID, ThreadID: thread.ID,
+						RootTaskID: key, BudgetAccountID: "budget-" + key, CurrentRevision: 1,
+						EvaluationGeneration: 1, Status: "ready", Title: "Verify " + key, CreatedAt: id.Now(), UpdatedAt: id.Now(),
+					}
+					if err := tx.InsertTask(row); err != nil {
+						return err
+					}
+					if err := tx.InsertBudgetAccount(task.BudgetAccount{
+						ID: row.BudgetAccountID, RootTaskID: key, Revision: 1, Policy: task.DefaultBudgetPolicy(), UpdatedAt: id.Now(),
+					}); err != nil {
+						return err
+					}
+					if err := tx.InsertTaskRevision(task.TaskRevision{TaskID: key, Revision: 1, Goal: row.Title, Digest: key, CreatedAt: id.Now()}); err != nil {
+						return err
+					}
+					if err := saveReply(tx, progressRun(TaskView{Task: row}, "run-"+key)); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				b.Fatal(err)
+			}
+			before := db.QueryCount()
+			b.ReportAllocs()
+			for b.Loop() {
+				board, err := svc.TaskBoard(b.Context())
+				if err != nil {
+					b.Fatal(err)
+				}
+				if len(board.Tasks) != n {
+					b.Fatalf("got %d tasks, want %d", len(board.Tasks), n)
+				}
+			}
+			b.ReportMetric(float64(db.QueryCount()-before)/float64(b.N), "queries/op")
+		})
+	}
+}
