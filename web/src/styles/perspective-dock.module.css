@@ -20,6 +20,7 @@
   border: 1px solid var(--hairline-strong);
   border-radius: var(--r-md);
   background: var(--bg-elevated);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
   backdrop-filter: blur(24px) saturate(175%);
   box-shadow: var(--prism-shadow-lg);
   overflow: hidden;

@@ -466,6 +466,7 @@ button.task-brief-back {
     rgba(240, 182, 78, 0.1) 60%,
     var(--bg-surface)
   );
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
   backdrop-filter: blur(22px) saturate(155%);
   box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
   overflow-wrap: anywhere;
@@ -580,6 +581,7 @@ button.task-brief-back {
     rgba(240, 182, 78, 0.08) 55%,
     var(--bg-surface)
   );
+  -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
 }
 .task-brief-ask-label {
@@ -688,6 +690,7 @@ button.task-brief-option.selected::before {
   border: 1px solid var(--hairline);
   border-radius: var(--r-lg);
   background: var(--bg-surface);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
   backdrop-filter: blur(22px) saturate(155%);
   box-shadow: var(--prism-shadow-md);
 }
@@ -1119,6 +1122,7 @@ button.task-brief-subtask:hover .task-subtask-arrow {
   border: 1px solid var(--hairline);
   border-radius: var(--r-lg);
   background: var(--bg-surface);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
   backdrop-filter: blur(22px) saturate(155%);
   box-shadow: var(--prism-shadow-md);
 }
@@ -1163,6 +1167,7 @@ button.task-brief-subtask:hover .task-subtask-arrow {
   border: 1px solid var(--hairline);
   border-radius: var(--r-lg);
   background: var(--bg-surface);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
   backdrop-filter: blur(22px) saturate(155%);
   box-shadow: var(--prism-shadow-md);
 }
@@ -1391,6 +1396,7 @@ a.task-pr-pill:hover {
   border-radius: var(--r-lg);
   background: var(--bg-surface);
   border: 1px solid var(--hairline);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
   backdrop-filter: blur(24px) saturate(160%);
   box-shadow: var(--prism-shadow-md);
   margin-bottom: 18px;

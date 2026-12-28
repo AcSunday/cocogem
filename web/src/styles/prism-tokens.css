@@ -431,6 +431,7 @@
 .cg-glass {
   background: var(--bg-surface);
   border: 1px solid var(--hairline);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
   backdrop-filter: blur(22px) saturate(155%);
   box-shadow: var(--prism-shadow-md);
 }

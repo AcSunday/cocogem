@@ -197,6 +197,7 @@
   border-radius: var(--r-md);
   border: 1px solid var(--hairline);
   background: var(--bg-surface);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
   backdrop-filter: blur(18px) saturate(155%);
   box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
   color: var(--ink-secondary);
@@ -429,6 +430,7 @@
   background: var(--bg-elevated);
   border: 1px solid var(--hairline-strong);
   box-shadow: var(--prism-shadow-lg);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
   font-size: 12px;
   color: var(--ink-secondary);
@@ -467,6 +469,7 @@
   border: 1px solid var(--hairline);
   border-radius: var(--r-sm);
   background: var(--bg-surface);
+  -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   overflow-wrap: anywhere;
   transition:
@@ -945,6 +948,7 @@
   border: 1px solid var(--hairline-strong);
   border-radius: var(--r-lg);
   background: var(--bg-input);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
   backdrop-filter: blur(26px) saturate(165%);
   box-shadow: var(--prism-shadow-md);
   flex-shrink: 0;
@@ -1375,6 +1379,7 @@
   border: 0;
   border-radius: 0;
   background: transparent;
+  -webkit-backdrop-filter: none;
   backdrop-filter: none;
   box-shadow: none;
   color: inherit;
@@ -1403,6 +1408,7 @@
   border: 1px solid var(--hairline-strong);
   border-radius: var(--r-md);
   background: var(--bg-elevated);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
   box-shadow: var(--prism-shadow-lg);
   list-style: none;
@@ -1586,6 +1592,7 @@
   border-radius: var(--r-md);
   border: 1px solid var(--hairline);
   background: var(--bg-elevated);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
   backdrop-filter: blur(24px) saturate(160%);
   color: var(--ink-secondary);
   box-shadow: var(--prism-shadow-md);
@@ -1625,6 +1632,7 @@
   font-size: 12.5px;
   font-weight: 500;
   line-height: 1.5;
+  -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
 }
 .candidate-diff-pre {
@@ -1675,6 +1683,7 @@
   border: 1px solid var(--hairline-strong);
   border-radius: var(--r-lg);
   background: var(--bg-surface);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
   backdrop-filter: blur(22px) saturate(155%);
   box-shadow: var(--prism-shadow-md);
 }
@@ -1851,6 +1860,7 @@
     rgba(56, 201, 176, 0.06) 100%
   );
   border: 1px solid rgba(91, 143, 232, 0.34);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
   backdrop-filter: blur(26px) saturate(165%);
   box-shadow: var(--prism-shadow-md);
   animation: var(--motion-rise) 340ms var(--spring-silk) both;
@@ -1870,6 +1880,7 @@
   border: 1px solid rgba(91, 143, 232, 0.32);
   border-radius: var(--r-pill);
   background: var(--bg-elevated);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
   backdrop-filter: blur(22px) saturate(160%);
   box-shadow: var(--prism-shadow-sm);
   animation: var(--motion-rise) 240ms var(--spring-silk) both;

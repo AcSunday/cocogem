@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { StudioAgentActivity } from "../../api/client";
 import { t } from "../../lib/i18n";
+import { isIMECommitKeyEvent } from "../../lib/ime";
 import {
   applyMention,
   mentionAt,
@@ -36,6 +37,7 @@ export function StudioCommand({
   const [dismissed, setDismissed] = useState(false);
   const [focused, setFocused] = useState(false);
   const composing = useRef(false);
+  const lastCompositionEndAt = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null);
   const options = useRef<HTMLUListElement>(null);
   const optionID = useId();
@@ -57,6 +59,12 @@ export function StudioCommand({
     pendingSelection.current = undefined;
     if (input.current === document.activeElement && next.text === draft)
       input.current?.setSelectionRange(next.caret, next.caret);
+  }, [draft]);
+  useLayoutEffect(() => {
+    const textarea = input.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 140)}px`;
   }, [draft]);
   useLayoutEffect(() => {
     const list = options.current;
@@ -142,12 +150,15 @@ export function StudioCommand({
           }}
           onCompositionEnd={() => {
             composing.current = false;
+            lastCompositionEndAt.current = performance.now();
           }}
           onKeyDown={(event) => {
             if (
-              composing.current ||
-              event.nativeEvent.isComposing ||
-              event.keyCode === 229
+              isIMECommitKeyEvent(
+                event,
+                composing.current,
+                lastCompositionEndAt.current,
+              )
             )
               return;
             if (menu.handleKey(event, (i) => pick(matches[i]))) return;

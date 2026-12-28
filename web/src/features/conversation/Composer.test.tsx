@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
+import { IME_POST_COMPOSITION_GUARD_MS } from "../../lib/ime";
 import { Composer } from "./Composer";
 import type { Agent } from "../../api/client";
 import type { Step } from "../../api/client";
@@ -96,18 +97,26 @@ it("sends with Enter and inserts a newline with Shift+Enter", async () => {
 });
 
 it("does not send when Enter confirms IME composition or is held down", () => {
-  const send = vi.fn();
-  render(<Example onSend={send} initialDraft="中文输入" />);
-  const input = screen.getByLabelText("输入问题");
-  fireEvent.compositionStart(input);
-  fireEvent.keyDown(input, { key: "Enter" });
-  fireEvent.compositionEnd(input);
-  fireEvent.keyDown(input, { key: "Enter", isComposing: true });
-  fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
-  fireEvent.keyDown(input, { key: "Enter", repeat: true });
-  expect(send).not.toHaveBeenCalled();
-  fireEvent.keyDown(input, { key: "Enter" });
-  expect(send).toHaveBeenCalledOnce();
+  const nowSpy = vi.spyOn(performance, "now").mockReturnValue(1000);
+  try {
+    const send = vi.fn();
+    render(<Example onSend={send} initialDraft="中文输入" />);
+    const input = screen.getByLabelText("输入问题");
+    fireEvent.compositionStart(input);
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.compositionEnd(input);
+    // WebKit fires compositionend before the confirming Enter keydown.
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    fireEvent.keyDown(input, { key: "Enter", repeat: true });
+    expect(send).not.toHaveBeenCalled();
+    nowSpy.mockReturnValue(1000 + IME_POST_COMPOSITION_GUARD_MS);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(send).toHaveBeenCalledOnce();
+  } finally {
+    nowSpy.mockRestore();
+  }
 });
 
 it("offers a document attachment control", async () => {

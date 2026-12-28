@@ -109,6 +109,7 @@
   border: 1px solid color-mix(in srgb, var(--prism-amber) 34%, var(--hairline));
   border-radius: var(--r-md);
   background: color-mix(in srgb, var(--prism-amber) 8%, var(--bg-surface));
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
   backdrop-filter: blur(20px) saturate(155%);
   box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
 }
@@ -138,6 +139,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--hairline);
   border-radius: var(--r-md);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
   backdrop-filter: blur(22px) saturate(155%);
   box-shadow: var(--prism-shadow-md);
   padding: 16px 18px;
@@ -203,6 +205,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--hairline);
   border-radius: var(--r-lg);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
   backdrop-filter: blur(22px) saturate(155%);
   min-width: 0;
   padding: 18px 20px;
@@ -294,6 +297,7 @@
   border: 1px solid var(--hairline-strong);
   border-radius: var(--r-md);
   background: var(--bg-elevated);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
   box-shadow: var(--prism-shadow-lg);
   font-family: var(--font-prism-mono);

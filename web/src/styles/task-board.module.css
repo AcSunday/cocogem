@@ -169,6 +169,7 @@ button.task-owner-pill.active {
   border: 1px solid var(--hairline);
   border-radius: var(--r-pill);
   background: var(--bg-surface);
+  -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
   color: var(--ink-muted);
   transition:
@@ -211,6 +212,7 @@ button.task-filter-button {
   border: 1px solid var(--hairline);
   border-radius: var(--r-pill);
   background: var(--bg-surface);
+  -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
   box-shadow: none;
   color: var(--ink-secondary);
@@ -479,6 +481,7 @@ button.task-focus-title:hover:not(:disabled) {
   border-radius: var(--r-lg);
   border: 1px solid var(--hairline);
   background: var(--bg-surface);
+  -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
   box-shadow: var(--prism-shadow-md);
   animation: var(--motion-rise) 240ms var(--spring-silk) both;

@@ -121,6 +121,7 @@
   border: 1px solid var(--hairline);
   border-radius: var(--r-md);
   background: var(--bg-surface);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
   backdrop-filter: blur(18px) saturate(155%);
   box-shadow: var(--prism-shadow-sm), var(--prism-rim-md);
   list-style: none;
