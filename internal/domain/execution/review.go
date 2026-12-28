@@ -49,18 +49,25 @@ func RequiredReviews(steps []Step) []Step {
 }
 
 func recheckedAfter(previous, next Step) bool {
-	if next.ReviewVerdict == "changes_requested" {
-		return true
-	}
-	if next.Status != "succeeded" || next.ReviewVerdict != "approved" || next.ReviewEvidence == nil {
+	rejected := next.ReviewVerdict == "changes_requested"
+	if !rejected && (next.Status != "succeeded" || next.ReviewVerdict != "approved" || next.ReviewEvidence == nil) {
 		return false
 	}
 	if previous.ReviewEvidence == nil || previous.ReviewEvidence.RecordedAt == "" {
 		return true
 	}
+	// Keep the last rejection by actual submission time. Only an approval
+	// that started after that rejection may clear it.
+	at := next.StartedAt
+	if rejected {
+		if next.ReviewEvidence == nil {
+			return false
+		}
+		at = next.ReviewEvidence.RecordedAt
+	}
 	blocked, err := time.Parse(time.RFC3339Nano, previous.ReviewEvidence.RecordedAt)
-	started, startErr := time.Parse(time.RFC3339Nano, next.StartedAt)
-	return err == nil && startErr == nil && !started.Before(blocked)
+	later, laterErr := time.Parse(time.RFC3339Nano, at)
+	return err == nil && laterErr == nil && later.After(blocked)
 }
 
 // ApprovedFor requires host evidence for the final attempt and candidate.

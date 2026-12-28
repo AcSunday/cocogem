@@ -76,3 +76,17 @@ func TestApprovalRequiresAnIndependentReviewOfThisAttemptAndTree(t *testing.T) {
 		})
 	}
 }
+
+func TestRecheckMustFollowEveryOverlappingRejection(t *testing.T) {
+	reject := func(id, recorded string) Step {
+		return Step{ID: id, Role: "qa", AgentID: "alice", ReviewVerdict: "changes_requested", ReviewEvidence: &ReviewEvidence{RecordedAt: recorded}}
+	}
+	steps := []Step{
+		reject("slow", "2026-12-28T11:00:05Z"),
+		reject("fast", "2026-12-28T11:00:02Z"),
+		{ID: "approval", Role: "qa", AgentID: "alice", Status: "succeeded", StartedAt: "2026-12-28T11:00:03Z", ReviewVerdict: "approved", ReviewEvidence: &ReviewEvidence{Summary: "ok"}},
+	}
+	if got := RequiredReviews(steps); len(got) != 1 || got[0].ID != "slow" {
+		t.Fatalf("approval started before final rejection: %+v", got)
+	}
+}
