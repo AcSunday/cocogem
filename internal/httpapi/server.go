@@ -269,6 +269,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/threads/{id}/candidates/{executionID}/apply", s.applyCandidate)
 	mux.HandleFunc("POST /api/v1/threads/{id}/candidates/{executionID}/discard", s.discardCandidate)
 	mux.HandleFunc("GET /api/v1/threads/{id}/artifacts", s.artifacts)
+	mux.HandleFunc("GET /api/v1/artifacts/{id}/versions/{version}", s.artifact)
 	mux.HandleFunc("PATCH /api/v1/artifacts/{id}/versions/{version}", s.feedback)
 	mux.HandleFunc("GET /api/v1/artifacts/{id}/versions/{version}/export", s.export)
 	mux.HandleFunc("GET /api/v1/artifacts/{id}/versions/{version}/files/{sourceID}", s.artifactFile)

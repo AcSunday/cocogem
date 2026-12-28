@@ -10,8 +10,19 @@ type CandidateSummary struct {
 	Reason      string `json:"reason,omitempty"`
 }
 
+type (
+	TaskProgress       = task.TaskProgress
+	TaskMilestone      = task.TaskMilestone
+	TaskProgressAction = task.TaskProgressAction
+	TaskResult         = task.TaskResult
+	TaskIssue          = task.TaskIssue
+	TaskChildProgress  = task.TaskChildProgress
+	IssueEvidence      = task.IssueEvidence
+)
+
 // TaskView joins the current objective with its exact acceptance projection.
 type TaskView struct {
+	Progress              *TaskProgress      `json:"progress,omitempty"`
 	Task                  Task               `json:"task"`
 	Revision              TaskRevision       `json:"revision"`
 	Revisions             []TaskRevision     `json:"revisions,omitempty"`

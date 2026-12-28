@@ -367,40 +367,26 @@ func normalizeChildTaskIDs(ids []string) []string {
 }
 
 func allSubtasksSettled(tx *store.Tx, childTaskIDs []string) (bool, error) {
-	for _, childID := range childTaskIDs {
-		settled, err := isChildTaskSettled(tx, childID)
-		if err != nil || !settled {
-			return false, err
+	children, err := tx.TaskSettlements(childTaskIDs)
+	if err != nil {
+		return false, err
+	}
+	for _, child := range children {
+		if !canWakeParent(child) {
+			return false, nil
 		}
 	}
 	return true, nil
 }
 
-func isChildTaskSettled(tx *store.Tx, childID string) (bool, error) {
-	child, err := tx.Task(childID)
-	if errors.Is(err, store.ErrNotFound) {
-		return true, nil
-	}
-	if err != nil {
-		return false, err
-	}
+func canWakeParent(child store.TaskSettlement) bool {
 	if child.Status == "completed" || child.Status == "canceled" {
-		return true, nil
+		return true
 	}
-	if child.Status != "ready" || child.CurrentRunID != "" {
-		return false, nil
+	if child.Status != "ready" || child.Running != 0 || child.RunRevision != child.CurrentRevision || child.RunGeneration != child.EvaluationGeneration {
+		return false
 	}
-	runs, err := tx.TaskRuns(childID)
-	if err != nil || len(runs) == 0 {
-		return false, err
-	}
-	for _, run := range runs {
-		if run.Status == "queued" || run.Status == "running" || run.Status == "canceling" {
-			return false, nil
-		}
-	}
-	last := runs[len(runs)-1].Status
-	return last == "succeeded" || last == "failed" || last == "canceled", nil
+	return child.RunStatus == "succeeded" || child.RunStatus == "failed" || child.RunStatus == "canceled"
 }
 
 func (s *Service) WakeTask(ctx context.Context, source, eventID, satisfiedBy string) (domexec.Run, error) {

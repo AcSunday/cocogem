@@ -1,0 +1,388 @@
+package tasksvc
+
+import (
+	"fmt"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/AcSunday/cocogem/internal/domain/conversation"
+	"github.com/AcSunday/cocogem/internal/domain/execution"
+	"github.com/AcSunday/cocogem/internal/domain/id"
+	"github.com/AcSunday/cocogem/internal/domain/task"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+)
+
+func writeProgress(t *testing.T, db *store.Store, f func(tx *store.Tx) error) {
+	t.Helper()
+	if err := db.Write(t.Context(), f); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func progressRun(view TaskView, runID string) execution.Run {
+	return execution.Run{
+		ID: runID, WorkspaceID: view.Task.WorkspaceID, ThreadID: view.Task.ThreadID,
+		TaskID: view.Task.ID, TaskRevision: view.Task.CurrentRevision, EvaluationGeneration: view.Task.EvaluationGeneration,
+		CreatedAt: id.Now(), Status: "succeeded", FinishedAt: id.Now(),
+		Delivery: &conversation.Delivery{MessageIDs: []string{"answer-" + runID}},
+	}
+}
+
+func saveReply(tx *store.Tx, run execution.Run) error {
+	if err := tx.InsertRun(run, run.ID, run.ID); err != nil {
+		return err
+	}
+	return tx.SaveMessage(conversation.Message{
+		ID: run.Delivery.MessageIDs[0], RunID: run.ID, ThreadID: run.ThreadID,
+		Status: "completed", Role: "assistant", Content: "Unstructured reply must not become a finding",
+	})
+}
+
+func readProgress(t *testing.T, service *Service, key string) *task.TaskProgress {
+	t.Helper()
+	view, err := service.Task(t.Context(), key)
+	if err != nil || view.Progress == nil {
+		t.Fatalf("task progress unavailable: %v, %+v", err, view.Progress)
+	}
+	return view.Progress
+}
+
+func TestProgressOnlyShowsDeliveredEvidenceForCurrentVersion(t *testing.T) {
+	db, service, thread := setup(t)
+	view := create(t, service, thread)
+	run := progressRun(view, "literature")
+	run.Delivery.ArtifactRefs = []conversation.ArtifactRef{{ID: "paper", Version: 2}}
+	writeProgress(t, db, func(tx *store.Tx) error {
+		if err := saveReply(tx, run); err != nil {
+			return err
+		}
+		for _, v := range []int{1, 2, 3} {
+			if err := tx.SaveArtifact(conversation.Artifact{
+				ID: "paper", Version: v, Revision: 1, Type: "research_report", RunID: run.ID, ThreadID: thread.ID,
+				Title: "Comparison", Body: "full paper", Limitations: []string{"Small sample"},
+				Findings: []conversation.Finding{{Title: fmt.Sprintf("No measurable effect v%d", v), Status: "supported", SourceIDs: []string{"source"}}},
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	p := readProgress(t, service, view.Task.ID)
+	if p.Phase != "review" || p.Outcome != "No measurable effect v2" || len(p.Results) != 1 || p.Results[0].Version != 2 {
+		t.Fatalf("wrong delivery: %+v", p)
+	}
+	board, err := service.TaskBoard(t.Context())
+	if err != nil || len(board.Tasks) != 1 || board.Tasks[0].Progress == nil || board.Tasks[0].Progress.Outcome != p.Outcome {
+		t.Fatalf("different board result: %+v, %v", board, err)
+	}
+	writeProgress(t, db, func(tx *store.Tx) error {
+		view.Task.EvaluationGeneration++
+		return tx.SaveTask(view.Task, view.Task.CurrentRevision)
+	})
+	p = readProgress(t, service, view.Task.ID)
+	if p.Phase == "review" || p.Outcome != "" || len(p.Results) > 0 {
+		t.Fatalf("obsolete findings survived: %+v", p)
+	}
+}
+
+func TestProgressDoesNotPromoteMissingEvidenceOrFailedWork(t *testing.T) {
+	for _, status := range []string{"succeeded", "failed"} {
+		t.Run(status, func(t *testing.T) {
+			db, service, th := setup(t)
+			view := create(t, service, th)
+			run := progressRun(view, status)
+			run.Status = status
+			run.Delivery.ArtifactRefs = []conversation.ArtifactRef{{ID: "missing", Version: 3}}
+			writeProgress(t, db, func(tx *store.Tx) error {
+				if status == "failed" {
+					return saveReply(tx, run)
+				}
+				return tx.InsertRun(run, "no-reply", "no-reply")
+			})
+			p := readProgress(t, service, view.Task.ID)
+			if p.Phase == "review" || p.Outcome != "" || len(p.Results) > 0 {
+				t.Fatalf("invented delivery: %+v", p)
+			}
+		})
+	}
+}
+
+func addProgressChild(t *testing.T, db *store.Store, s *Service, parent TaskView, name string) TaskView {
+	t.Helper()
+	th := conversation.Thread{ID: name, WorkspaceID: parent.Task.WorkspaceID, Title: name, CoordinatorID: "owner", AgentIDs: []string{"owner"}, Revision: 1, UpdatedAt: id.Now()}
+	writeProgress(t, db, func(tx *store.Tx) error { return tx.SaveThread(th) })
+	child, err := s.CreateTask(t.Context(), CreateTaskInput{
+		WorkspaceID: th.WorkspaceID, ParentID: parent.Task.ID, ThreadID: th.ID,
+		OwnerMemberID: "owner", Goal: name, AllowedActions: []string{"read"}, SourceMessageID: name, AcceptedBy: "user",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return child
+}
+
+func TestProgressRollsUpDecisionsAndResultsInOneSnapshot(t *testing.T) {
+	db, s, th := setup(t)
+	root := create(t, s, th)
+	child := addProgressChild(t, db, s, root, "stock")
+	first, err := s.AskQuestion(t.Context(), child.Task.ID, "task", "Keep compatibility?", []string{"yes"}, "yes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeProgress(t, db, func(tx *store.Tx) error {
+		taskRow, err := tx.Task(child.Task.ID)
+		if err != nil {
+			return err
+		}
+		taskRow.PR = &task.TaskPRState{Status: "open", RepoURL: "https://example.org/team/stock.git", PRURL: "https://example.org/team/stock/pull/47", PRNumber: 47}
+		return tx.SaveTask(taskRow, taskRow.CurrentRevision)
+	})
+	before := db.QueryCount()
+	p := readProgress(t, s, root.Task.ID)
+	small := db.QueryCount() - before
+	if p.Phase != "needs_answer" || p.Action.TaskID != child.Task.ID || p.Action.QuestionID != first.ID || p.Action.Prompt != first.Body || len(p.Results) != 1 || p.Results[0].PRNumber != 47 || p.Results[0].Title != "stock" {
+		t.Fatalf("missing child action or PR: %+v", p)
+	}
+	for i := range 8 {
+		other := addProgressChild(t, db, s, root, fmt.Sprintf("other%d", i))
+		if _, err := s.AskQuestion(t.Context(), other.Task.ID, "task", "Other choice?", nil, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before = db.QueryCount()
+	p = readProgress(t, s, root.Task.ID)
+	if large := db.QueryCount() - before; large != small || p.Decisions != 9 || p.Action.TaskID != child.Task.ID {
+		t.Fatalf("detail queries %d -> %d, decisions %+v", small, large, p)
+	}
+	board, err := s.ProjectOverview(t.Context(), th.WorkspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range board.Tasks {
+		if v.Task.ID == root.Task.ID && (v.Progress == nil || v.Progress.Decisions != 9 || v.Progress.Action.TaskID != child.Task.ID) {
+			t.Fatalf("overview mismatch: %+v", v.Progress)
+		}
+	}
+}
+
+func TestReviewIssuesSurviveRestartAndRequireEveryReporter(t *testing.T) {
+	db, s, th := setup(t)
+	view := create(t, s, th)
+	run := progressRun(view, "review")
+	steps := []execution.Step{}
+	review := func(member, verdict string) {
+		key := fmt.Sprintf("step-%d", len(steps))
+		e := &execution.ReviewEvidence{AttemptID: key, AttemptNumber: 1, Summary: "Checkout charges twice"}
+		if verdict == "changes_requested" {
+			e.BlockingIssues = []execution.BlockingIssue{{Category: "bug", Location: "checkout", Evidence: "Two charges on retry"}}
+		}
+		steps = append(steps, execution.Step{ID: key, RunID: run.ID, Role: "qa", AgentID: member, AgentName: member, FromAgentID: "author", FromStepID: "first", AttemptCount: 1, Status: "succeeded", ReviewVerdict: verdict, ReviewEvidence: e})
+	}
+	review("Alice", "changes_requested")
+	review("Bob", "changes_requested")
+	review("Bob", "approved")
+	writeProgress(t, db, func(tx *store.Tx) error {
+		if err := saveReply(tx, run); err != nil {
+			return err
+		}
+		for _, step := range steps {
+			if err := tx.SaveStep(step); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	p := readProgress(t, s, view.Task.ID)
+	if p.Phase == "review" || p.OpenIssues != 1 || p.Reviews != 2 || p.Approved != 1 || len(p.Issues) != 1 || len(p.Issues[0].Evidence) != 2 {
+		t.Fatalf("conflicting reviews: %+v", p)
+	}
+	stableID := p.Issues[0].ID
+	review("Alice", "approved")
+	writeProgress(t, db, func(tx *store.Tx) error { return tx.SaveStep(steps[len(steps)-1]) })
+	writeProgress(t, db, func(tx *store.Tx) error {
+		return tx.AppendEvent(run.ID, steps[0].ID, steps[0].AgentID, "review_verdict_submitted", steps[0].ReviewEvidence)
+	})
+	stats, err := db.ArchiveColdEvents(t.Context(), store.ArchiveOptions{RetentionDays: 1, Now: func() time.Time { return time.Now().AddDate(0, 0, 10) }})
+	if err != nil || stats.ArchivedEvents != 1 {
+		t.Fatalf("archive: %+v, %v", stats, err)
+	}
+	dbPath := filepath.Join(filepath.Dir(db.ArchiveDir()), "state.sqlite")
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	p = readProgress(t, New(reopened, nil), view.Task.ID)
+	if p.Phase != "review" || p.OpenIssues != 0 || p.Approved != 2 || len(p.Issues) != 1 || p.Issues[0].ID != stableID || p.Issues[0].Status != "resolved" {
+		t.Fatalf("issue did not resolve in place: %+v", p)
+	}
+}
+
+func TestChildCanWakeWithoutDeliveringOrPassingAcceptance(t *testing.T) {
+	db, s, thread := setup(t)
+	root := create(t, s, thread)
+	child := addProgressChild(t, db, s, root, "trial")
+	writeProgress(t, db, func(tx *store.Tx) error {
+		if err := saveReply(tx, progressRun(root, "parent")); err != nil {
+			return err
+		}
+		run := progressRun(child, "trial")
+		run.Status = "failed"
+		return saveReply(tx, run)
+	})
+	p := readProgress(t, s, root.Task.ID)
+	if p.Phase != "needs_retry" || p.Action.TaskID != child.Task.ID || p.Children == nil || p.Children.Settled != 1 || p.Children.Delivered != 0 || p.Children.Accepted != 0 {
+		t.Fatalf("failed trial: %+v", p)
+	}
+	writeProgress(t, db, func(tx *store.Tx) error {
+		child.Task.EvaluationGeneration++
+		return tx.SaveTask(child.Task, child.Task.CurrentRevision)
+	})
+	p = readProgress(t, s, root.Task.ID)
+	if p.Phase == "review" || p.Children.Settled != 0 {
+		t.Fatalf("stale trial woke the parent: %+v", p)
+	}
+	writeProgress(t, db, func(tx *store.Tx) error {
+		child.Task.Status = "canceled"
+		return tx.SaveTask(child.Task, child.Task.CurrentRevision)
+	})
+	p = readProgress(t, s, root.Task.ID)
+	if p.Phase == "review" || p.Children.Settled != 1 || p.Children.Canceled != 1 || p.Children.Delivered != 0 || p.Children.Accepted != 0 {
+		t.Fatalf("cancellation counted as delivery: %+v", p)
+	}
+}
+
+func TestProgressPreservesBlockersUntilCurrentPRRecheck(t *testing.T) {
+	db, s, thread := setup(t)
+	view := create(t, s, thread)
+	run := progressRun(view, "release")
+	run.ExecutionRef = "candidate"
+	view.Task.PR = &task.TaskPRState{Status: "open", HeadCommitSHA: "new", PRNumber: 52, Verification: &task.PRVerification{VerifiedHeadSHA: "new", TreeOID: "tree-b", ReviewerIDs: []string{"Alice", "Bob"}, TestsPassed: true, IndependentTestsPassed: true}}
+	step := func(key, member, verdict, tree string) execution.Step {
+		proof := &execution.ReviewEvidence{ExecutionRef: run.ExecutionRef, AttemptID: key, AttemptNumber: 1, TreeOID: tree, BaseOID: "base", Summary: "Save action fails offline"}
+		if verdict == "changes_requested" {
+			proof.BlockingIssues = []execution.BlockingIssue{{Category: "regression", Location: "editor", Evidence: "Missing save"}}
+		}
+		return execution.Step{ID: key, AgentID: member, Role: "qa", RunID: run.ID, FromAgentID: "engineer", FromStepID: "author", AttemptCount: 1, Status: "succeeded", ReviewVerdict: verdict, ReviewEvidence: proof}
+	}
+	writeProgress(t, db, func(tx *store.Tx) error {
+		if err := tx.SaveTask(view.Task, view.Task.CurrentRevision); err != nil {
+			return err
+		}
+		if err := saveReply(tx, run); err != nil {
+			return err
+		}
+		if err := tx.SaveExecution(execution.WorkspaceExecution{
+			ID: run.ExecutionRef, WorkspaceID: thread.WorkspaceID, TaskID: view.Task.ID, ThreadID: thread.ID, Kind: "git_worktree",
+			Path: "/tmp/candidate", CanonicalRoot: "/tmp/project", BaseRevision: "base", PRMode: true, LeaseEpoch: 1, Status: "completed",
+		}); err != nil {
+			return err
+		}
+		for _, check := range []execution.Step{
+			step("1", "Alice", "changes_requested", "tree-a"),
+			step("2", "Bob", "approved", "tree-a"),
+			{ID: "repair", AgentID: "engineer", Role: "engineer", Status: "succeeded", Kind: "relay", RunID: run.ID},
+			step("3", "Bob", "approved", "tree-b"),
+		} {
+			if err := tx.SaveStep(check); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	p := readProgress(t, s, view.Task.ID)
+	if p.Approved != 1 || p.Phase == "review" || p.OpenIssues != 1 || p.Issues[0].Status != "retest" {
+		t.Fatalf("old check reused: %+v", p)
+	}
+	writeProgress(t, db, func(tx *store.Tx) error { return tx.SaveStep(step("4", "Alice", "approved", "tree-b")) })
+	p = readProgress(t, s, view.Task.ID)
+	if p.Approved != 2 || p.Phase != "review" || p.OpenIssues != 0 {
+		t.Fatalf("new checks absent: %+v", p)
+	}
+	writeProgress(t, db, func(tx *store.Tx) error {
+		view.Task.PR.HeadCommitSHA = "even-newer"
+		return tx.SaveTask(view.Task, view.Task.CurrentRevision)
+	})
+	p = readProgress(t, s, view.Task.ID)
+	if p.Approved != 0 || p.Phase == "review" || p.OpenIssues != 1 {
+		t.Fatalf("old checks survived a new head: %+v", p)
+	}
+}
+
+func TestProgressPrefersBlockingQuestionsAndClearsOldChoices(t *testing.T) {
+	_, s, thread := setup(t)
+	view := create(t, s, thread)
+	if _, err := s.AskQuestion(t.Context(), view.Task.ID, "branch", "Optional format?", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	q, err := s.AskQuestion(t.Context(), view.Task.ID, "task", "Change the goal?", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := readProgress(t, s, view.Task.ID)
+	if p.Action.QuestionID != q.ID || p.Decisions != 2 {
+		t.Fatalf("wrong next decision: %+v", p)
+	}
+	if _, err := s.AnswerQuestion(t.Context(), view.Task.ID, q.ID, "No", "answer", view.Task.CurrentRevision); err != nil {
+		t.Fatal(err)
+	}
+	p = readProgress(t, s, view.Task.ID)
+	if p.Decisions != 1 || p.Action.Prompt != "Optional format?" {
+		t.Fatalf("next decision missing: %+v", p)
+	}
+	if _, err := s.ReviseTask(t.Context(), view.Task.ID, 1, ReviseTaskInput{Goal: "Updated", SourceMessageID: "updated", AcceptedBy: "user", Acceptance: view.Revision.Acceptance}); err != nil {
+		t.Fatal(err)
+	}
+	p = readProgress(t, s, view.Task.ID)
+	if p.Decisions != 0 || p.Action.QuestionID != "" {
+		t.Fatalf("old question still offered: %+v", p)
+	}
+}
+
+func TestProgressReworkInvalidatesPriorApprovalsAndKeepsOnlyKeyMilestones(t *testing.T) {
+	db, s, thread := setup(t)
+	view := create(t, s, thread)
+	run := progressRun(view, "revision")
+	writeProgress(t, db, func(tx *store.Tx) error {
+		if err := saveReply(tx, run); err != nil {
+			return err
+		}
+		for _, step := range []execution.Step{
+			{ID: "precheck", AgentID: "QA", Role: "qa", Status: "succeeded", RunID: run.ID, FromAgentID: "author", FromStepID: "first", AttemptCount: 1, ReviewVerdict: "approved", ReviewEvidence: &execution.ReviewEvidence{AttemptID: "a", AttemptNumber: 1, Summary: "All good"}},
+			{ID: "fix", AgentID: "author", Role: "engineer", Kind: "relay", Status: "succeeded", RunID: run.ID, FromAgentID: "lead", StartedAt: id.Now()},
+		} {
+			if err := tx.SaveStep(step); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	p := readProgress(t, s, view.Task.ID)
+	if p.Approved != 0 || p.Reviews != 1 || p.Phase == "review" || p.OpenIssues != 0 {
+		t.Fatalf("pre-edit review accepted: %+v", p)
+	}
+	if len(p.Milestones) < 3 || p.Milestones[0].Kind != "started" || p.Milestones[len(p.Milestones)-1].Kind != "delivered" {
+		t.Fatalf("missing delivery path: %+v", p.Milestones)
+	}
+}
+
+func TestProgressDoesNotInventPRVerificationOrPublicLinks(t *testing.T) {
+	db, s, thread := setup(t)
+	view := create(t, s, thread)
+	run := progressRun(view, "unverified")
+	view.Task.PR = &task.TaskPRState{Status: "push_failed", RepoURL: "https://example.org/a/shop.git", HeadCommitSHA: "a", PushedCommitSHA: "a", PRURL: "https://user:secret@example.org/secret"}
+	writeProgress(t, db, func(tx *store.Tx) error {
+		if err := tx.SaveTask(view.Task, view.Task.CurrentRevision); err != nil {
+			return err
+		}
+		return saveReply(tx, run)
+	})
+	p := readProgress(t, s, view.Task.ID)
+	if p.Phase == "review" || len(p.Results) != 1 || p.Results[0].URL != "" || p.Results[0].Status != "create_failed" {
+		t.Fatalf("misleading PR progress: %+v", p)
+	}
+}

@@ -108,6 +108,7 @@ type CreateTaskInput struct {
 
 // TaskView joins the current objective with its exact acceptance projection.
 type TaskView struct {
+	Progress      *domtask.TaskProgress      `json:"progress,omitempty"`
 	Task          domtask.Task               `json:"task"`
 	Revision      domtask.TaskRevision       `json:"revision"`
 	Revisions     []domtask.TaskRevision     `json:"revisions,omitempty"`
@@ -499,8 +500,23 @@ func (s *Service) EnsureThreadTask(tx *store.Tx, th domconv.Thread, in domexec.R
 func (s *Service) Task(ctx context.Context, id string) (TaskView, error) {
 	var view TaskView
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
-		var err error
-		view, err = s.taskInTx(tx, id)
+		tasks, err := tx.TaskTree(id)
+		if err != nil {
+			return err
+		}
+		if len(tasks) == 0 {
+			return store.ErrNotFound
+		}
+		ws, err := tx.Workspace(tasks[0].WorkspaceID)
+		if err != nil {
+			return err
+		}
+		views, _, err := batchTaskViews(tx, tasks, []domws.Workspace{ws}, true)
+		if err != nil {
+			return err
+		}
+		view = views[0]
+		view.Revisions, err = tx.TaskRevisions(id)
 		return err
 	})
 	return view, err
@@ -1222,11 +1238,6 @@ func (s *Service) ReserveRun(ctx context.Context, taskID string, automatic bool)
 }
 
 // TaskBoard returns durable work from every workspace for the global todo view.
-//
-// Everything below is assembled from one read transaction with a constant
-// number of queries: workspaces, members, tasks, latest revisions, ledgers,
-// completions, latest runs, open questions, pending permission requests and
-// unapplied candidates. No task issues its own per-row query.
 func (s *Service) TaskBoard(ctx context.Context) (TaskBoard, error) {
 	out := TaskBoard{Tasks: []TaskView{}, Workspaces: map[string]string{}, Members: map[string]string{}, MemberProfiles: map[string]TaskBoardMember{}}
 	err := s.store.Read(ctx, func(tx *store.Tx) error {
@@ -1239,7 +1250,11 @@ func (s *Service) TaskBoard(ctx context.Context) (TaskBoard, error) {
 			return err
 		}
 		out.Workspaces, out.Members, out.MemberProfiles = names, members, profiles
-		views, questions, err := batchTaskViews(tx)
+		tasks, err := tx.AllTasks()
+		if err != nil {
+			return err
+		}
+		views, questions, err := batchTaskViews(tx, tasks, workspaces, false)
 		if err != nil {
 			return err
 		}
@@ -1275,42 +1290,8 @@ func batchWorkspaceMetadata(tx *store.Tx, workspaces []domws.Workspace) (map[str
 	return names, members, profiles, nil
 }
 
-// batchTaskViews builds every TaskView from bulk reads. Callers may reuse it in
-// any read transaction; it never calls a per-task reader.
-func batchTaskViews(tx *store.Tx) ([]TaskView, []domtask.Question, error) {
-	tasks, err := tx.AllTasks()
-	if err != nil {
-		return nil, nil, err
-	}
-	revisions, err := tx.AllTaskRevisions()
-	if err != nil {
-		return nil, nil, err
-	}
-	ledgers, err := tx.AllBudgetAccounts()
-	if err != nil {
-		return nil, nil, err
-	}
-	completions, err := tx.AllCompletions()
-	if err != nil {
-		return nil, nil, err
-	}
-	runs, err := tx.LatestTaskRuns()
-	if err != nil {
-		return nil, nil, err
-	}
-	questions, err := tx.OpenQuestions()
-	if err != nil {
-		return nil, nil, err
-	}
-	requests, err := tx.PendingPermissionRequests()
-	if err != nil {
-		return nil, nil, err
-	}
-	executions, err := tx.UnappliedExecutions()
-	if err != nil {
-		return nil, nil, err
-	}
-	workspaces, err := tx.Workspaces()
+func batchTaskViews(tx *store.Tx, tasks []domtask.Task, workspaces []domws.Workspace, detail bool) ([]TaskView, []domtask.Question, error) {
+	data, err := tx.TaskBoardData(tasks, detail)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1318,120 +1299,42 @@ func batchTaskViews(tx *store.Tx) ([]TaskView, []domtask.Question, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return assembleTaskViews(tasks, revisions, ledgers, completions, runs, questions, requests, executions, workspaces, settings)
-}
-
-func nonNilCompletion(values []domtask.CompletionRecord) []domtask.CompletionRecord {
-	if values == nil {
-		return []domtask.CompletionRecord{}
-	}
-	return values
-}
-
-func batchTaskViewsForWorkspace(tx *store.Tx, workspaceID string) ([]TaskView, []domtask.Question, error) {
-	tasks, err := tx.Tasks(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	revisions, err := tx.WorkspaceTaskRevisions(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	ledgers, err := tx.WorkspaceBudgetAccounts(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	completions, err := tx.WorkspaceCompletions(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	runs, err := tx.WorkspaceLatestTaskRuns(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	questions, err := tx.WorkspaceOpenQuestions(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	requests, err := tx.WorkspacePendingPermissionRequests(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	executions, err := tx.WorkspaceUnappliedExecutions(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	ws, err := tx.Workspace(workspaceID)
-	if err != nil {
-		return nil, nil, err
-	}
-	settings, err := tx.Settings()
-	if err != nil {
-		return nil, nil, err
-	}
-	return assembleTaskViews(tasks, revisions, ledgers, completions, runs, questions, requests, executions, []domws.Workspace{ws}, settings)
-}
-
-func assembleTaskViews(
-	tasks []domtask.Task,
-	revisions []domtask.TaskRevision,
-	ledgers []domtask.BudgetAccount,
-	completions []domtask.CompletionRecord,
-	runs []domexec.Run,
-	questions []domtask.Question,
-	requests []domperm.ToolPermissionRequest,
-	executions []domexec.WorkspaceExecution,
-	workspaces []domws.Workspace,
-	settings domws.Settings,
-) ([]TaskView, []domtask.Question, error) {
 	globalPRPolicy := settings.EffectivePRDeliveryPolicy()
 	workspaceByID := map[string]domws.Workspace{}
 	for _, ws := range workspaces {
 		workspaceByID[ws.ID] = ws
 	}
-	currentRevision := map[string]domtask.TaskRevision{}
-	for _, revision := range revisions {
-		if previous, ok := currentRevision[revision.TaskID]; !ok || revision.Revision > previous.Revision {
-			currentRevision[revision.TaskID] = revision
-		}
+	snapshots := map[string]store.TaskSnapshot{}
+	for _, snapshot := range data.Snapshots {
+		snapshots[snapshot.Revision.TaskID] = snapshot
 	}
 	ledgerByID := map[string]domtask.BudgetAccount{}
-	for _, ledger := range ledgers {
+	for _, ledger := range data.Budgets {
 		ledgerByID[ledger.ID] = ledger
 	}
 	completionByTask := map[string][]domtask.CompletionRecord{}
-	for _, completion := range completions {
+	for _, completion := range data.Completions {
 		completionByTask[completion.TaskID] = append(completionByTask[completion.TaskID], completion)
 	}
-	runByTask := map[string]domexec.Run{}
-	runByID := map[string]domexec.Run{}
-	for _, run := range runs {
-		runByTask[run.TaskID] = run
-		runByID[run.ID] = run
+	questions := map[string][]domtask.Question{}
+	for _, question := range data.Questions {
+		questions[question.TaskID] = append(questions[question.TaskID], question)
 	}
-	openQuestions := map[string]int{}
-	threadTasks := map[string]string{}
-	for _, task := range tasks {
-		if task.ThreadID != "" {
-			threadTasks[task.ThreadID] = task.ID
-		}
+	requests := map[string][]store.TaskPermission{}
+	for _, request := range data.Requests {
+		requests[request.TaskID] = append(requests[request.TaskID], request)
 	}
-	for _, question := range questions {
-		openQuestions[question.TaskID]++
+	steps := map[string][]store.TaskStep{}
+	for _, step := range data.Steps {
+		steps[step.TaskID] = append(steps[step.TaskID], step)
 	}
-	pendingByTask := map[string]int{}
-	for _, request := range requests {
-		if taskID := runByID[request.RunID].TaskID; taskID != "" {
-			pendingByTask[taskID]++
-			continue
-		}
-		if taskID := threadTasks[request.ThreadID]; taskID != "" {
-			pendingByTask[taskID]++
-		}
+	artifacts := map[string][]store.TaskArtifact{}
+	for _, a := range data.Artifacts {
+		artifacts[a.TaskID] = append(artifacts[a.TaskID], a)
 	}
 	executionByTask := map[string]domexec.WorkspaceExecution{}
 	executionByScope := map[string]domexec.WorkspaceExecution{}
-	for _, execution := range executions {
+	for _, execution := range data.Executions {
 		if execution.TaskID != "" {
 			executionByTask[execution.TaskID] = execution
 		}
@@ -1439,15 +1342,9 @@ func assembleTaskViews(
 			executionByScope[execution.ContinuityScopeID] = execution
 		}
 	}
-	children := map[string][]domtask.Task{}
-	for _, task := range tasks {
-		if task.ParentID != "" {
-			children[task.ParentID] = append(children[task.ParentID], task)
-		}
-	}
 	views := make([]TaskView, 0, len(tasks))
 	for _, task := range tasks {
-		revision, ok := currentRevision[task.ID]
+		snapshot, ok := snapshots[task.ID]
 		if !ok {
 			return nil, nil, fmt.Errorf("task %s has no accepted revision", task.ID)
 		}
@@ -1456,10 +1353,10 @@ func assembleTaskViews(
 			return nil, nil, fmt.Errorf("task %s has no budget ledger", task.ID)
 		}
 		view := TaskView{
-			Task: task, Revision: revision, Budget: ledger,
-			Completions:        nonNilCompletion(completionByTask[task.ID]),
-			PendingPermissions: pendingByTask[task.ID],
-			OpenQuestions:      openQuestions[task.ID],
+			Task: task, Revision: snapshot.Revision, Budget: ledger,
+			Completions:        append([]domtask.CompletionRecord{}, completionByTask[task.ID]...),
+			PendingPermissions: len(requests[task.ID]),
+			OpenQuestions:      len(questions[task.ID]),
 		}
 		if ws, ok := workspaceByID[task.WorkspaceID]; ok && ws.DeliveryFor(task).PRModeConfigured() {
 			view.PRMode = true
@@ -1467,7 +1364,7 @@ func assembleTaskViews(
 				view.EffectivePRPolicy = &resolved
 			}
 		}
-		if run, ok := runByTask[task.ID]; ok {
+		if run := snapshot.Run; run.ID != "" {
 			view.LastRunID = run.ID
 			view.LastRunStatus = run.Status
 			view.LastRunFailureKind = run.FailureKind
@@ -1485,18 +1382,11 @@ func assembleTaskViews(
 				Reason: "候选变更尚未应用；精确验证状态见会话",
 			}
 		}
-		for _, child := range children[task.ID] {
-			if child.Status == "completed" || child.Status == "canceled" {
-				continue
-			}
-			view.ActiveChildren++
-			if openQuestions[child.ID] > 0 || pendingByTask[child.ID] > 0 {
-				view.AttentionChildren++
-			}
-		}
+		view.Progress = projectTaskProgress(view, snapshot, questions[task.ID], requests[task.ID], steps[task.ID], artifacts[task.ID], detail)
 		views = append(views, view)
 	}
-	return views, questions, nil
+	rollUpTaskProgress(views, snapshots)
+	return views, data.Questions, nil
 }
 
 func (s *Service) ProjectOverview(ctx context.Context, workspaceID string) (Overview, error) {
@@ -1506,7 +1396,11 @@ func (s *Service) ProjectOverview(ctx context.Context, workspaceID string) (Over
 		if err != nil {
 			return err
 		}
-		views, questions, err := batchTaskViewsForWorkspace(tx, workspaceID)
+		tasks, err := tx.Tasks(workspaceID)
+		if err != nil {
+			return err
+		}
+		views, questions, err := batchTaskViews(tx, tasks, []domws.Workspace{ws}, false)
 		if err != nil {
 			return err
 		}

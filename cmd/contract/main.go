@@ -83,6 +83,7 @@ func main() {
 		dto.ToolInvocationAdmission{}, dto.TaskDeliveries{}, dto.UpdateTaskPRDraftInput{},
 		dto.PermissionRequestList{}, dto.ConversationGrantList{}, dto.PermissionDecisionInput{},
 		dto.SettingsPatch{}, dto.WorkspaceExecution{}, dto.InboxItem{}, dto.Question{},
+		dto.TaskProgress{}, dto.TaskMilestone{}, dto.TaskProgressAction{}, dto.TaskChildProgress{}, dto.TaskResult{}, dto.TaskIssue{}, dto.IssueEvidence{},
 		dto.TaskView{}, dto.Overview{}, dto.TaskBoardMember{}, dto.TaskBoard{}, dto.TaskDeletion{},
 		dto.UsageTotals{}, dto.UsageBucket{}, dto.UsageBreakdown{}, dto.UsageTarget{},
 		dto.UsageEntry{}, dto.UsageReport{}, dto.CreateTaskInput{}, dto.RecordCompletionInput{},
@@ -100,6 +101,25 @@ func main() {
 	schemas["Event"].(map[string]any)["description"] = "Persisted per-run event. seq is strictly increasing; clients deduplicate (run_id,seq)."
 	props := func(name string) map[string]any { return schemas[name].(map[string]any)["properties"].(map[string]any) }
 	props("MessageContentPage")["message"] = ref("Message")
+	for name, field := range map[string]string{"TaskBoard": "tasks", "TaskList": "items", "Overview": "tasks"} {
+		props(name)[field].(map[string]any)["items"] = ref("TaskView")
+	}
+	props("TaskView")["progress"] = ref("TaskProgress")
+	props("TaskProgress")["phase"].(map[string]any)["enum"] = []string{
+		"needs_answer", "needs_retry", "needs_revalidation", "running", "not_started", "paused", "waiting_budget",
+		"waiting_resource", "waiting_other", "verification", "review", "completed", "canceled",
+	}
+	props("TaskProgress")["action"] = ref("TaskProgressAction")
+	props("TaskProgress")["milestones"].(map[string]any)["items"] = ref("TaskMilestone")
+	props("TaskMilestone")["kind"].(map[string]any)["enum"] = []string{"started", "handoff", "parallel", "returned", "reviewed", "delivered", "accepted"}
+	props("TaskProgressAction")["kind"].(map[string]any)["enum"] = []string{
+		"authorize", "answer", "retry", "revalidate", "open_execution", "start", "resume", "budget", "wait", "review", "view",
+	}
+	props("TaskProgress")["results"].(map[string]any)["items"] = ref("TaskResult")
+	props("TaskProgress")["issues"].(map[string]any)["items"] = ref("TaskIssue")
+	props("TaskProgress")["children"] = ref("TaskChildProgress")
+	props("TaskIssue")["status"].(map[string]any)["enum"] = []string{"open", "retest", "resolved", "previous"}
+	props("TaskIssue")["evidence"].(map[string]any)["items"] = ref("IssueEvidence")
 	props("LearningOverview")["status"] = ref("LearningStatus")
 	props("LearningOverview")["recent"] = map[string]any{"type": "array", "items": ref("LearningEntry")}
 	props("LearningOverview")["habits"] = map[string]any{"type": "array", "items": ref("LearningEntry")}
@@ -297,7 +317,7 @@ func main() {
 		{"/api/v1/tasks/{id}/budget", "get", "projectTaskBudget", "BudgetAccount", ""}, {"/api/v1/tasks/{id}/budget", "patch", "adjustProjectTaskBudget", "BudgetAccount", "TaskBudgetInput"},
 		{"/api/v1/tasks/{id}/deliveries", "get", "projectTaskDeliveries", "TaskDeliveries", ""},
 		{"/api/v1/threads/{id}/permission-requests", "get", "threadPermissionRequests", "PermissionRequestList", ""}, {"/api/v1/permission-requests/{id}/decisions", "post", "decidePermissionRequest", "ToolPermissionRequest", "PermissionDecisionInput"}, {"/api/v1/threads/{id}/permission-grants", "get", "threadPermissionGrants", "ConversationGrantList", ""}, {"/api/v1/permission-grants/{id}/revoke", "post", "revokePermissionGrant", "ConversationGrant", "EmptyInput"},
-		{"/api/v1/runs/{id}/events", "get", "runEvents", "Event", ""}, {"/api/v1/runs/{id}/event-history", "get", "runEventHistory", "EventPage", ""}, {"/api/v1/runs/{id}/messages/{messageID}/content", "get", "runMessageContent", "MessageContentPage", ""}, {"/api/v1/sources/{id}", "get", "source", "Source", ""}, {"/api/v1/threads/{id}/file", "get", "threadFile", "ThreadFileView", ""}, {"/api/v1/threads/{id}/artifacts", "get", "artifacts", "ArtifactList", ""}, {"/api/v1/threads/{id}/candidates", "get", "threadCandidates", "CandidateList", ""}, {"/api/v1/threads/{id}/candidates/{executionID}/diff", "get", "candidateDiff", "CandidateDiffReply", ""}, {"/api/v1/threads/{id}/candidates/{executionID}/apply", "post", "applyCandidate", "WorkspaceExecution", "EmptyInput"}, {"/api/v1/threads/{id}/candidates/{executionID}/discard", "post", "discardCandidate", "WorkspaceExecution", "EmptyInput"}, {"/api/v1/threads/{id}/candidates/{executionID}/export-branch", "post", "exportCandidateBranch", "CandidateBranchReply", "EmptyInput"}, {"/api/v1/artifacts/{id}/versions/{version}", "patch", "feedback", "Artifact", "FeedbackInput"}, {"/api/v1/artifacts/{id}/versions/{version}/export", "get", "exportArtifact", "Artifact", ""},
+		{"/api/v1/runs/{id}/events", "get", "runEvents", "Event", ""}, {"/api/v1/runs/{id}/event-history", "get", "runEventHistory", "EventPage", ""}, {"/api/v1/runs/{id}/messages/{messageID}/content", "get", "runMessageContent", "MessageContentPage", ""}, {"/api/v1/sources/{id}", "get", "source", "Source", ""}, {"/api/v1/threads/{id}/file", "get", "threadFile", "ThreadFileView", ""}, {"/api/v1/threads/{id}/artifacts", "get", "artifacts", "ArtifactList", ""}, {"/api/v1/threads/{id}/candidates", "get", "threadCandidates", "CandidateList", ""}, {"/api/v1/threads/{id}/candidates/{executionID}/diff", "get", "candidateDiff", "CandidateDiffReply", ""}, {"/api/v1/threads/{id}/candidates/{executionID}/apply", "post", "applyCandidate", "WorkspaceExecution", "EmptyInput"}, {"/api/v1/threads/{id}/candidates/{executionID}/discard", "post", "discardCandidate", "WorkspaceExecution", "EmptyInput"}, {"/api/v1/threads/{id}/candidates/{executionID}/export-branch", "post", "exportCandidateBranch", "CandidateBranchReply", "EmptyInput"}, {"/api/v1/artifacts/{id}/versions/{version}", "get", "artifact", "Artifact", ""}, {"/api/v1/artifacts/{id}/versions/{version}", "patch", "feedback", "Artifact", "FeedbackInput"}, {"/api/v1/artifacts/{id}/versions/{version}/export", "get", "exportArtifact", "Artifact", ""},
 	} {
 		add(endpoint[0], endpoint[1], endpoint[2], endpoint[3], endpoint[4])
 	}

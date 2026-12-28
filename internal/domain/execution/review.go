@@ -70,13 +70,17 @@ func recheckedAfter(previous, next Step) bool {
 	return err == nil && laterErr == nil && later.After(blocked)
 }
 
-// ApprovedFor requires host evidence for the final attempt and candidate.
-func (s Step) ApprovedFor(executionRef, treeOID, baseOID string) bool {
+func (s Step) ReportedApproval() bool {
 	e := s.ReviewEvidence
 	return IsIndependentReviewRole(s.Role) && s.Status == "succeeded" && s.ReviewVerdict == "approved" &&
 		s.AgentID != "" && s.FromAgentID != "" && s.AgentID != s.FromAgentID && s.FromStepID != "" &&
 		e != nil && e.AttemptID != "" && e.AttemptNumber > 0 && e.AttemptNumber == s.AttemptCount &&
-		strings.TrimSpace(e.Summary) != "" && len(e.BlockingIssues) == 0 &&
-		executionRef != "" && executionRef == e.ExecutionRef &&
+		strings.TrimSpace(e.Summary) != "" && len(e.BlockingIssues) == 0
+}
+
+// ApprovedFor requires host evidence for the final attempt and candidate.
+func (s Step) ApprovedFor(executionRef, treeOID, baseOID string) bool {
+	e := s.ReviewEvidence
+	return s.ReportedApproval() && executionRef != "" && executionRef == e.ExecutionRef &&
 		treeOID != "" && treeOID == e.TreeOID && baseOID != "" && baseOID == e.BaseOID
 }
