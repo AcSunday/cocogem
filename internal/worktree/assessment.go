@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/AcSunday/cocogem/internal/domain/task"
@@ -109,8 +110,11 @@ func (m *Manager) readAssessmentBlob(ctx context.Context, root, oid string) (str
 }
 
 var (
-	safePath           = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./-]*$`)
-	protectedChange    = regexp.MustCompile(`(?i)(auth|access|login|security|secrets?|passw|crypto|credentials?|token|safety|permi|privacy|sandbox|account|billing|money|wallet|price|payment|refund|checkout|settle|balance|trade|fund|transfer|withdraw|storage|persist|database|schema|migrat|contract|protocol|api|deploy|release|install|config|build|infra|core|bootstrap|dependency|vendor|generated|license|legal|consent|approval|delete|confirm|\.github|\.git/|权限|支付|金额|账户|密钥|隐私|资金|结算|交易|退款|删除|授权|发布|数据库|提交审批)`)
+	safePath        = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./-]*$`)
+	protectedChange = regexp.MustCompile(`(?i)(auth|access|login|security|secrets?|passw|crypto|credentials?|token|safety|permi|privacy|sandbox|account|billing|money|wallet|price|payment|refund|checkout|settle|balance|trade|fund|transfer|withdraw|storage|persist|database|schema|migrat|contract|protocol|api|deploy|release|install|config|build|infra|core|bootstrap|dependency|vendor|generated|license|legal|consent|approval|delete|confirm|\.github|\.git/|权限|支付|金额|账户|密钥|隐私|资金|结算|交易|退款|删除|授权|发布|数据库|提交审批)`)
+	// A single digit or negation may reverse a claim. Even one-character
+	// edits in promises, terms or measurements stay out of unattended delivery.
+	materialText       = regexp.MustCompile(`(?i)\pN|\b(no|not|nor|never|none|without|free|allowed?|required?|must|shall|cannot|may|can|only|terms|warranty|returns?|days?|guarantee|risk|deadline|enable[ds]?|disable[ds]?|true|false|always|deny|denied|block|limit|until|before|after)\b|n['’]t\b|[零一二三四五六七八九十百千万亿〇不无非未别勿禁可须应否准拒限免承诺费钱年月天日时分秒元%％]`)
 	activeText         = regexp.MustCompile("(?i)[<>\x60{}$~\\\\\\[\\]@|=]|[:!][-a-zA-Z/]|https?://|www\\.|(^|\\n)[ \\t]*(---|\\+\\+\\+|\\.{3}|#|[0-9]+\\.|[-+*] |:)|[\\x00-\\x08\\x0b-\\x1f]|(npm|sudo|git|curl|pip|make|docker) ")
 	displayPath        = regexp.MustCompile(`^(web/|app/|src/|ui/|frontend/).+\.module\.css$`)
 	displayDeclaration = regexp.MustCompile(`^\s*(min-width\s*:\s*0(px)?|max-width\s*:\s*100%|overflow-wrap\s*:\s*(anywhere|break-word)|white-space\s*:\s*normal|word-break\s*:\s*(normal|break-word)|flex-wrap\s*:\s*wrap)\s*;\s*$`)
@@ -133,6 +137,35 @@ func editBlock(before, after string) (string, string, string) {
 	return prefix, strings.Join(a, "\n"), strings.Join(b, "\n")
 }
 
+// Permit one letter inserted, removed, replaced, or a transposed pair
+// inside a word. Whitespace, punctuation and the surrounding copy stay fixed.
+func singleTypo(before, after string) bool {
+	a, b := []rune(before), []rune(after)
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
+	}
+	j := 0
+	for j < len(a)-i && j < len(b)-i && a[len(a)-1-j] == b[len(b)-1-j] {
+		j++
+	}
+	left, right := a[i:len(a)-j], b[i:len(b)-j]
+	if len(left) > 1 || len(right) > 1 {
+		if len(left) != 2 || len(right) != 2 || left[0] != right[1] || left[1] != right[0] {
+			return false
+		}
+	}
+	if i == 0 && j == 0 || len(left)+len(right) == 0 || i+j < 3 {
+		return false
+	}
+	for _, r := range string(left) + string(right) {
+		if !unicode.IsLetter(r) {
+			return false
+		}
+	}
+	return i > 0 && unicode.IsLetter(a[i-1]) || j > 0 && unicode.IsLetter(a[len(a)-j])
+}
+
 func classifiedEdit(name, before, after string) string {
 	if before == after || before == "" || after == "" || protectedChange.MatchString(name) {
 		return ""
@@ -144,7 +177,8 @@ func classifiedEdit(name, before, after string) string {
 	}
 	switch {
 	case name == "README.md" || strings.HasPrefix(name, "docs/") && path.Ext(name) == ".md":
-		if strings.TrimSpace(removed) == "" || strings.Count(both, "\n") > 6 || len(both) > 1200 || activeText.MatchString(both) ||
+		if strings.TrimSpace(removed) == "" || len(both) > 1200 || activeText.MatchString(both) ||
+			materialText.MatchString(both) || !singleTypo(removed, added) ||
 			strings.HasPrefix(before, "---") || strings.HasPrefix(before, "+++") || strings.Count(prefix, "\x60\x60\x60")%2 != 0 || strings.Contains(prefix, "~~~") || strings.Contains(prefix, "<") || strings.Contains(prefix, "{") ||
 			strings.Contains(prefix, "<!--") || strings.Contains(both, "    ") || strings.Contains(both, "\t") {
 			return ""
