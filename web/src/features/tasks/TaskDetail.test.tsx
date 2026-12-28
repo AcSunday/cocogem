@@ -9,6 +9,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import type { ProjectTaskView } from "../../api/client";
+import { TaskDeliveryReceipt } from "./TaskDeliveryReceipt";
+import { taskFocusMeta } from "../../lib/tasks";
 import { TaskDetail } from "./TaskDetail";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
@@ -1137,9 +1139,7 @@ it("shows auto-apply and git commit summary in the acceptance notice when return
   await choosePassed();
   await user.click(screen.getByRole("button", { name: "提交验收" }));
   expect(
-    await screen.findByText(
-      "验收已记录，任务已完成；已自动应用 3 个文件并提交到 Git（abc1234）。",
-    ),
+    await screen.findByText("已验收，已应用并提交 3 个文件。"),
   ).toBeVisible();
 });
 
@@ -1411,4 +1411,107 @@ it("prioritizes a blocking choice, hides stale options, and never offers an old 
   expect(
     screen.queryByRole("button", { name: "去验收" }),
   ).not.toBeInTheDocument();
+});
+
+it("keeps CI quiet and offers a versioned retry only for outstanding PRs", async () => {
+  const waiting: ProjectTaskView = {
+    ...baseView,
+    progress: {
+      phase: "delivering",
+      activity: "waiting_checks",
+      waiting_reason: "ci_pending",
+      action: { task_id: "task", kind: "wait" },
+    },
+  };
+  expect(taskFocusMeta(waiting)).toMatchObject({
+    focus: "running",
+    current: "等待必要检查通过",
+  });
+  const view: ProjectTaskView = {
+    ...baseView,
+    delivery_version: "frozen-subtree",
+    progress: {
+      phase: "delivery_issue",
+      decisions: 1,
+      action: { task_id: "task", kind: "view" },
+      results: [
+        { kind: "pr", task_id: "billing", title: "Billing", status: "merged" },
+        { kind: "pr", task_id: "orders", title: "Orders", status: "open" },
+      ],
+    },
+  };
+  expect(taskFocusMeta(view)).toMatchObject({
+    focus: "attention",
+    label: "交付待确认",
+  });
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  request.mockResolvedValue({});
+  const target = {
+    task_id: "orders",
+    task_revision: 1,
+    evaluation_generation: 1,
+    pr_number: 11,
+    pr_url: "https://github.com/org/orders/pull/11",
+    head_sha: "current-head",
+    base_sha: "base",
+    action: "merge_pr",
+    status: "failed",
+    error: "unfiltered internal path",
+  };
+  render(
+    <TaskDeliveryReceipt
+      item={view}
+      refresh={refresh}
+      record={{
+        id: "decision",
+        candidate_refs: ["message:reply"],
+        created_at: "2026-12-01T09:00:00Z",
+        task_id: "task",
+        task_revision: 1,
+        evaluation_generation: 1,
+        evidence_producer: "human_confirmed",
+        input_snapshot_digest: "revision",
+        judge_member_id: "user",
+        results: [],
+        subject_digest: "result",
+        unresolved: [],
+        validity: "current",
+        auto_delivery: {
+          sequence: 2,
+          version: "reviewed",
+          targets: [
+            {
+              ...target,
+              task_id: "billing",
+              pr_number: 10,
+              status: "confirmed",
+              pr_merged: true,
+              worktree_clean: true,
+              pr_url: "https://github.com/org/billing/pull/10",
+            },
+            target,
+          ],
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText(/1\/2 个 PR 已合并/)).toBeVisible();
+  expect(screen.getByRole("link", { name: /Orders #11/ })).toHaveAttribute(
+    "href",
+    target.pr_url,
+  );
+  expect(screen.queryByText(/unfiltered|current-head/)).toBeNull();
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "核对并继续合并" }));
+  expect(request).toHaveBeenCalledWith(
+    "/api/v1/tasks/task/retry-delivery",
+    "POST",
+    {
+      completion_id: "decision",
+      sequence: 2,
+      delivery_version: "frozen-subtree",
+    },
+  );
+  expect(refresh).toHaveBeenCalledOnce();
 });

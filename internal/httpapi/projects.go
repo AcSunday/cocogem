@@ -128,6 +128,19 @@ func (s *Server) completeProjectTask(rw http.ResponseWriter, r *http.Request) {
 	respond(rw, r, value, err)
 }
 
+func (s *Server) retryDelivery(rw http.ResponseWriter, r *http.Request) {
+	var in RetryDeliveryInput
+	if !decode(rw, r, &in) {
+		return
+	}
+	if s.engine == nil {
+		respond(rw, r, nil, &RequestError{Status: http.StatusServiceUnavailable, Code: "capability_unavailable", Message: "合并需要执行引擎"})
+		return
+	}
+	record, err := s.engine.RetryDelivery(r.Context(), r.PathValue("id"), in.CompletionID, in.DeliveryVersion, in.Sequence)
+	respond(rw, r, record, err)
+}
+
 func (s *Server) updateTaskPRDraft(rw http.ResponseWriter, r *http.Request) {
 	expected, err := tasksvc.ParseRevision(r.Header.Get("If-Match"))
 	if err != nil {

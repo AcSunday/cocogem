@@ -408,3 +408,29 @@ func TestProgressDoesNotInventPRVerificationOrPublicLinks(t *testing.T) {
 		t.Fatalf("misleading PR progress: %+v", p)
 	}
 }
+
+func TestUnattendedDeliveryStaysOutOfManualReview(t *testing.T) {
+	v := TaskView{Task: task.Task{ID: "t", ThreadID: "thread", Status: "ready", CurrentRevision: 2, EvaluationGeneration: 1}, Revision: task.TaskRevision{Digest: "version"}}
+	r := progressRun(v, "r")
+	s := store.TaskSnapshot{Run: r, Replies: 1, ExpectedReplies: 1}
+	for _, phase := range []string{task.AutomationInspect, task.AutomationWaiting, task.AutomationPublishing, task.AutomationReview} {
+		v.Task.Automation = &task.DeliveryAutomation{RunID: r.ID, Phase: phase, Reason: "ci_pending"}
+		p := projectTaskProgress(v, s, nil, nil, nil, nil, false)
+		if p.Phase != "delivering" || p.Activity != phase || p.Decisions != 0 || p.WaitingReason != "ci_pending" {
+			t.Fatal(p)
+		}
+	}
+	v.Task.Status = "completed"
+	v.Task.Automation.Phase = task.AutomationDone
+	v.Completions = []task.CompletionRecord{{TaskID: "t", TaskRevision: 2, EvaluationGeneration: 1, Validity: "current", InputSnapshotDigest: "version", CandidateRefs: []string{"artifact:r1@v3"}, AutoDelivery: &task.CompletionDelivery{Pending: true}}}
+	artifacts := []store.TaskArtifact{{ID: "r1", Version: 3, Status: "delivered", RunID: "earlier", Type: "research_report", Finding: "Confirmed"}}
+	p := projectTaskProgress(v, s, nil, nil, nil, artifacts, true)
+	if p.Phase != "delivering" || p.Activity != "finishing" || p.Decisions != 0 {
+		t.Fatalf("pending projected as done: %+v", p)
+	}
+	v.Completions[0].AutoDelivery.Pending = false
+	p = projectTaskProgress(v, s, nil, nil, nil, artifacts, true)
+	if p.Phase != "completed" || p.Outcome != "Confirmed" || p.Results[0].Status != "delivered" {
+		t.Fatalf("accepted report marked stale: %+v", p)
+	}
+}

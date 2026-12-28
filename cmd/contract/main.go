@@ -71,7 +71,7 @@ func main() {
 		dto.ReflectionPayload{}, dto.ReflectionJob{}, dto.ManualReflectionInput{}, dto.ReflectionJobList{}, dto.ReflectionEnqueueReply{},
 		dto.EvalGraderSpec{}, dto.EvalCase{}, dto.EvalSuite{}, dto.EvalCheck{}, dto.EvalAssignment{}, dto.EvalBatch{}, dto.EvalCaseComparison{}, dto.EvalBatchComparison{},
 		dto.EvalCreateSuiteInput{}, dto.EvalAddCaseInput{}, dto.EvalStartBatchInput{}, dto.EvalSuiteList{}, dto.EvalBatchList{},
-		dto.TaskPRPushInput{}, dto.ThreadUpdate{}, dto.AuthStatus{}, dto.PasswordInput{},
+		dto.TaskPRPushInput{}, dto.RetryDeliveryInput{}, dto.ThreadUpdate{}, dto.AuthStatus{}, dto.PasswordInput{},
 		dto.SessionReply{}, dto.FeedbackInput{}, dto.VerifyReply{}, dto.VerifyInput{},
 		dto.ExecutorInfo{}, dto.DeleteReply{}, dto.TrashItem{}, dto.TrashList{},
 		dto.DirectoryListing{}, dto.StudioSnapshot{}, dto.StudioThread{},
@@ -107,7 +107,7 @@ func main() {
 	props("TaskView")["progress"] = ref("TaskProgress")
 	props("TaskProgress")["phase"].(map[string]any)["enum"] = []string{
 		"needs_answer", "needs_retry", "needs_revalidation", "running", "not_started", "paused", "waiting_budget",
-		"waiting_resource", "waiting_other", "verification", "review", "completed", "canceled",
+		"waiting_resource", "waiting_other", "verification", "delivering", "delivery_issue", "review", "completed", "canceled",
 	}
 	props("TaskProgress")["action"] = ref("TaskProgressAction")
 	props("TaskProgress")["milestones"].(map[string]any)["items"] = ref("TaskMilestone")
@@ -309,6 +309,7 @@ func main() {
 		{"/api/v1/trash", "get", "trash", "TrashList", ""}, {"/api/v1/threads/{id}/restore", "post", "restoreThread", "Thread", "EmptyInput"}, {"/api/v1/threads/{id}/permanent", "delete", "permanentDeleteThread", "DeleteReply", ""},
 		{"/api/v1/threads/{id}/runs", "post", "submitRun", "Run", "RunRequest"}, {"/api/v1/runs/{id}", "get", "run", "RunView", ""}, {"/api/v1/runs/{id}/cancel", "post", "cancelRun", "Run", "EmptyInput"}, {"/api/v1/runs/{id}/resume", "post", "resumeRun", "Run", "EmptyInput"}, {"/api/v1/runs/{id}/retry", "post", "retryRun", "Run", "RetryInput"},
 		{"/api/v1/tasks", "get", "projectTaskBoard", "TaskBoard", ""}, {"/api/v1/usage", "get", "usageReport", "UsageReport", ""}, {"/api/v1/tasks/delete", "post", "deleteProjectTasks", "TaskDeletion", "TaskDeleteInput"}, {"/api/v1/workspaces/{id}/overview", "get", "projectOverview", "Overview", ""}, {"/api/v1/workspaces/{id}/studio", "get", "workspaceStudio", "StudioSnapshot", ""}, {"/api/v1/workspaces/{id}/tasks", "get", "projectTasks", "TaskList", ""}, {"/api/v1/workspaces/{id}/tasks", "post", "createProjectTask", "TaskView", "CreateTaskInput"}, {"/api/v1/tasks/{id}", "get", "projectTask", "TaskView", ""},
+		{"/api/v1/tasks/{id}/retry-delivery", "post", "retryDelivery", "CompletionRecord", "RetryDeliveryInput"},
 		{"/api/v1/tasks/{id}/completions", "post", "completeProjectTask", "CompletionRecord", "RecordCompletionInput"}, {"/api/v1/tasks/{id}/pr-draft", "patch", "updateTaskPRDraft", "TaskPRState", "UpdateTaskPRDraftInput"}, {"/api/v1/tasks/{id}/pr/push", "post", "pushTaskPR", "TaskPRState", "TaskPRPushInput"}, {"/api/v1/tasks/{id}/inbox", "post", "submitTaskInbox", "InboxItem", "SubmitInboxInput"},
 		{"/api/v1/tasks/{id}/actions", "post", "projectTaskAction", "Task", "TaskActionInput"},
 		{"/api/v1/tasks/{id}/start", "post", "startProjectTask", "Run", "EmptyInput"},

@@ -39,14 +39,17 @@ type TaskChildProgress struct {
 }
 
 type TaskResult struct {
-	TaskID     string `json:"task_id"`
-	Kind       string `json:"kind"`
-	Status     string `json:"status"`
-	Title      string `json:"title,omitempty"`
-	ArtifactID string `json:"artifact_id,omitempty"`
-	Version    int    `json:"version,omitempty"`
-	PRNumber   int    `json:"pr_number,omitempty"`
-	URL        string `json:"url,omitempty"`
+	BaseBranch        string `json:"base_branch,omitempty"`
+	PendingAcceptance bool   `json:"pending_acceptance,omitempty"`
+	NeedsPush         bool   `json:"needs_push,omitempty"`
+	TaskID            string `json:"task_id"`
+	Kind              string `json:"kind"`
+	Status            string `json:"status"`
+	Title             string `json:"title,omitempty"`
+	ArtifactID        string `json:"artifact_id,omitempty"`
+	Version           int    `json:"version,omitempty"`
+	PRNumber          int    `json:"pr_number,omitempty"`
+	URL               string `json:"url,omitempty"`
 }
 
 type TaskIssue struct {

@@ -194,6 +194,12 @@ type WorkspaceInput struct {
 	Root        string `json:"root"`
 }
 
+type RetryDeliveryInput struct {
+	CompletionID    string `json:"completion_id"`
+	DeliveryVersion string `json:"delivery_version"`
+	Sequence        int    `json:"sequence"`
+}
+
 // TaskPRPushInput optionally supplies inline draft edits while pushing a task's branch.
 type TaskPRPushInput struct {
 	ExpectedHead string `json:"expected_head,omitempty"`

@@ -4,6 +4,7 @@ import type {
   Question,
   TaskProgress,
 } from "../api/client";
+import { deliveryReason } from "./deliveryPolicy";
 import { isEnglish, t } from "./i18n";
 
 export type TaskArtifactState = "draft" | "delivered" | "previous";
@@ -505,6 +506,64 @@ function phaseCopy(
         },
       };
     }
+    case "delivering": {
+      const activity = view.progress?.activity;
+      const status: Record<string, string> = {
+        checking: t("正在核对交付条件", "Checking delivery requirements"),
+        verifying: t("正在安排独立复核", "Arranging independent review"),
+        publishing: t("正在推送并创建 PR", "Pushing changes and opening a PR"),
+        waiting_checks: t("正在核对远端检查", "Checking remote status"),
+        finishing: t(
+          "已验收，正在确认交付结果",
+          "Accepted, confirming delivery",
+        ),
+      };
+      return {
+        phase,
+        group: "running",
+        column: "active",
+        label: t("交付中", "Delivering"),
+        tone: "running",
+        current:
+          deliveryReason(reason) ||
+          status[activity ?? ""] ||
+          t("正在交付", "Delivery in progress"),
+        next: t(
+          "无需操作，完成后会通知你",
+          "No action needed. You’ll be notified when it finishes.",
+        ),
+        action: { kind: "wait", label: t("查看进度", "View progress") },
+      };
+    }
+    case "delivery_issue":
+      return {
+        phase,
+        group: "attention",
+        column: "waiting",
+        label: t("交付待确认", "Check delivery"),
+        tone: "attention",
+        current:
+          reason === "apply_failed"
+            ? t(
+                "已验收，本地应用结果待确认",
+                "Accepted, local changes unconfirmed",
+              )
+            : t(
+                "已验收，仍有 PR 未确认合并",
+                "Accepted, some merges are unconfirmed",
+              ),
+        next:
+          reason === "apply_failed"
+            ? t(
+                "核对本地文件，避免重复应用",
+                "Check local files before reapplying",
+              )
+            : t(
+                "核对远端状态，再决定是否继续合并",
+                "Check remote status before resuming",
+              ),
+        action: { kind: "view", label: t("核对交付", "Check delivery") },
+      };
     case "needs_retry": {
       const failed =
         view.last_run_status === "failed" || reason === "uncertain_effect";
@@ -821,6 +880,8 @@ function progressLine(p: TaskProgress, fallback: string) {
         : fallback,
     ].join(" · ");
   }
+  if (p.phase === "review" && deliveryReason(p.waiting_reason))
+    return deliveryReason(p.waiting_reason);
   if (p.phase === "completed" || p.phase === "review")
     return p.outcome || check || fallback;
   return fallback;

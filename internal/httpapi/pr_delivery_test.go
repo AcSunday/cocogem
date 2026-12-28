@@ -563,3 +563,55 @@ func TestInterruptedMergeReconcilesWithoutRepeating(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyExplicitCurrentReceiptCanRetryAnUnconfirmedMerge(t *testing.T) {
+	for _, mergedWhileAway := range []bool{false, true} {
+		fx := setupPRHTTPFixture(t)
+		view, art, item := fx.seedCommittedPRTask(t, "retry")
+		url := "/api/v1/tasks/" + view.Task.ID
+		var pr domtask.TaskPRState
+		fx.client.call("POST", url+"/pr/push", TaskPRPushInput{}, nil, 200, &pr)
+		fx.client.call("GET", url, nil, nil, 200, &view)
+		input := makePassCompletion(view, art)
+		input.DeliveryVersion = view.DeliveryVersion
+		input.AcceptAction = domws.PROnAcceptMergePR
+		fx.provider.mergeErr = errors.New("network failure")
+		var rec domtask.CompletionRecord
+		fx.client.call("POST", url+"/completions", input, nil, 200, &rec)
+		if fx.provider.mergeCount != 1 || !rec.AutoDelivery.Incomplete() {
+			t.Fatal("missing uncertain delivery")
+		}
+		fx.client.call("GET", url, nil, nil, 200, &view)
+		if view.Progress.Phase != "delivery_issue" || view.Progress.Decisions != 1 {
+			t.Fatalf("incomplete result hidden: %+v", view.Progress)
+		}
+		fx.provider.mergeErr = nil
+		if mergedWhileAway {
+			fx.provider.mergedHead = pr.HeadCommitSHA
+		}
+		retry := RetryDeliveryInput{CompletionID: rec.ID, DeliveryVersion: "stale", Sequence: rec.AutoDelivery.Sequence}
+		fx.client.call("POST", url+"/retry-delivery", retry, nil, 409, nil)
+		retry.DeliveryVersion = view.DeliveryVersion
+		retry.Sequence++
+		fx.client.call("POST", url+"/retry-delivery", retry, nil, 409, nil)
+		if fx.provider.mergeCount != 1 {
+			t.Fatal("stale action caused a mutation")
+		}
+		retry.Sequence--
+		rec = domtask.CompletionRecord{}
+		fx.client.call("POST", url+"/retry-delivery", retry, nil, 200, &rec)
+		fx.client.call("POST", url+"/retry-delivery", retry, nil, 409, nil)
+		view = tasksvc.TaskView{}
+		fx.client.call("GET", url, nil, nil, 200, &view)
+		want := 2
+		if mergedWhileAway {
+			want = 1
+		}
+		if fx.provider.mergeCount != want || len(view.Completions) != 1 || !rec.AutoDelivery.PRMerged || rec.AutoDelivery.Incomplete() || view.Progress.Phase != "completed" {
+			t.Fatalf("remote merged=%t, count=%d, result=%+v", mergedWhileAway, fx.provider.mergeCount, rec.AutoDelivery)
+		}
+		if _, err := os.Stat(item.Path); !os.IsNotExist(err) {
+			t.Fatal("completed clean worktree was not removed")
+		}
+	}
+}

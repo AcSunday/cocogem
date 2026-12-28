@@ -44,6 +44,7 @@ import { CandidateBar } from "../conversation/CandidateBar";
 import { TaskResults } from "./TaskResults";
 import { TaskIssues, TaskMilestones } from "./TaskEvidence";
 import results from "../../styles/task-results.module.css";
+import { TaskDeliveryReceipt } from "./TaskDeliveryReceipt";
 import { TaskPRPanel } from "./TaskPRPanel";
 import { Avatar, executorBadge } from "../../components/ui/Avatar";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
@@ -304,6 +305,19 @@ export function TaskDetail({
         ) ?? [],
     ),
   );
+  // An independently verified report is delivered by its author before
+  // the following review run. Keep the exact accepted artifact in view.
+  if (task.status === "completed") {
+    for (const result of view.progress?.results ?? []) {
+      if (
+        result.task_id === task.id &&
+        result.artifact_id &&
+        result.version &&
+        result.status === "delivered"
+      )
+        deliveredArtifactRefs.add(result.artifact_id + "@v" + result.version);
+    }
+  }
   // Defensive projection filter: the server remains authoritative, but drafts,
   // failed Runs, other Tasks and non-delivered versions never become candidates.
   const artifacts = deliveries.artifacts.filter((item) =>
@@ -329,7 +343,8 @@ export function TaskDetail({
   const memberAgent = (id: string) =>
     agents.find((agent) => agent.id === id) ||
     globalAgents?.find((agent) => agent.id === id);
-  const questionAnchor = notificationFocus?.anchor || window.location.hash.slice(1);
+  const questionAnchor =
+    notificationFocus?.anchor || window.location.hash.slice(1);
   const openQuestions = questions
     .filter(
       (question) =>
@@ -580,6 +595,17 @@ export function TaskDetail({
           };
         }
         return { label: focus.action.label, run: scrollToQuestions };
+      case "delivery_issue":
+        return {
+          label: focus.action.label,
+          run: () => {
+            const target = document.getElementById("delivery-receipt");
+            target?.focus();
+            target?.scrollIntoView({ block: "center" });
+          },
+        };
+      case "delivering":
+        return null;
       case "needs_retry":
         return {
           label: focus.action.label,
@@ -970,6 +996,13 @@ export function TaskDetail({
             />
           )}
 
+          {task.status === "completed" && currentCompletion?.auto_delivery && (
+            <TaskDeliveryReceipt
+              item={view}
+              record={currentCompletion}
+              refresh={load}
+            />
+          )}
           <TaskAcceptanceSection
             task={task}
             revision={revision}
@@ -992,6 +1025,8 @@ export function TaskDetail({
               revision={task.current_revision}
               pr={task.pr}
               locked={
+                focus.phase === "delivering" ||
+                focus.phase === "delivery_issue" ||
                 latestRunStatus === "running" ||
                 latestRunStatus === "queued" ||
                 latestRunStatus === "canceling"
@@ -1257,6 +1292,9 @@ export function TaskDetail({
           autoCommitOnAccept={autoCommitOnAccept}
           prMode={Boolean(view.pr_mode)}
           taskPR={task.pr}
+          prTargets={view.progress?.results?.filter(
+            (row) => row.kind === "pr" && row.pending_acceptance,
+          )}
           effectivePRPolicy={view.effective_pr_policy}
           onApplyCandidate={async (item) => {
             if (!task.thread_id) return;
@@ -1333,64 +1371,37 @@ export function TaskDetail({
             if (delivery?.applied_files || delivery?.worktree_clean) {
               setCodeCandidates([]);
             }
-            if (!unresolved) {
-              onAccepted?.(taskTitle(view));
-            }
+            const incomplete =
+              delivery?.pending ||
+              delivery?.pr_merge_error ||
+              delivery?.commit_error;
+            if (!unresolved && !incomplete) onAccepted?.(taskTitle(view));
             if (unresolved) {
               setNotice(t("验收已记录。", "Review recorded."));
-            } else if (delivery?.pr_merge_error) {
+            } else if (incomplete) {
               setNotice(
                 t(
-                  `验收已记录，PR 合并待处理。${delivery.pr_merge_error}`,
-                  `Review recorded. Merge requires attention. ${delivery.pr_merge_error}`,
+                  "已验收，请查看交付进度。",
+                  "Accepted. Check delivery progress.",
                 ),
               );
             } else if (delivery?.pr_merged) {
-              const num = delivery.pr_number ? ` #${delivery.pr_number}` : "";
-              setNotice(
-                t(
-                  `验收已记录，任务已完成；PR${num} 已合并${delivery.branch_deleted ? "并安全清理本地临时分支与工作区" : ""}。`,
-                  `Review recorded and task accepted; PR${num} merged${delivery.branch_deleted ? " and local temporary branch/worktree cleaned up" : ""}.`,
-                ),
-              );
-            } else if (
-              delivery?.action === "mark_complete_only" &&
-              delivery.worktree_clean
-            ) {
-              setNotice(
-                t(
-                  "验收已记录，任务已完成；已安全清理干净的本地工作区（保留本地分支与远端 PR）。",
-                  "Review recorded and task accepted; clean local worktree removed (local branch & remote PR preserved).",
-                ),
-              );
-            } else if (delivery?.applied_files && delivery.commit_error) {
-              setNotice(
-                t(
-                  `验收已记录，任务已完成；已自动应用 ${delivery.applied_files} 个文件，但 Git 自动提交失败：${delivery.commit_error}`,
-                  `Review recorded and task accepted; auto-applied ${delivery.applied_files} file(s), but Git auto-commit failed: ${delivery.commit_error}`,
-                ),
-              );
-            } else if (delivery?.applied_files && delivery.commit_sha) {
-              setNotice(
-                t(
-                  `验收已记录，任务已完成；已自动应用 ${delivery.applied_files} 个文件并提交到 Git（${delivery.commit_sha}）。`,
-                  `Review recorded and task accepted; auto-applied ${delivery.applied_files} file(s) and committed to Git (${delivery.commit_sha}).`,
-                ),
-              );
+              setNotice(t("已验收并合并。", "Accepted and merged."));
             } else if (delivery?.applied_files) {
+              const count = delivery.applied_files;
               setNotice(
-                t(
-                  `验收已记录，任务已完成；已自动应用 ${delivery.applied_files} 个文件到项目目录。`,
-                  `Review recorded and task accepted; auto-applied ${delivery.applied_files} file(s) to the project directory.`,
-                ),
+                delivery.commit_sha
+                  ? t(
+                      "已验收，已应用并提交 " + count + " 个文件。",
+                      "Accepted. Applied and committed " + count + " files.",
+                    )
+                  : t(
+                      "已验收，已应用 " + count + " 个文件。",
+                      "Accepted. Applied " + count + " files.",
+                    ),
               );
             } else {
-              setNotice(
-                t(
-                  "验收已记录，任务已完成。",
-                  "Review recorded; task marked as accepted.",
-                ),
-              );
+              setNotice(t("已验收，任务完成。", "Accepted. Task complete."));
             }
             await load();
           }}

@@ -2,6 +2,7 @@ package tasksvc
 
 import (
 	"cmp"
+	"fmt"
 	"net/url"
 	"path"
 	"slices"
@@ -25,14 +26,26 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 		ActorID: t.OwnerMemberID, WaitingReason: t.WaitingReason,
 		Action: task.TaskProgressAction{TaskID: t.ID, ThreadID: t.ThreadID},
 	}
+	var receipt *task.CompletionRecord
+	for i := len(view.Completions) - 1; i >= 0; i-- {
+		rec := &view.Completions[i]
+		if rec.Accepted(t, view.Revision) {
+			receipt = rec
+			break
+		}
+	}
 	run := snapshot.Run
 	current := run.ID != "" && run.TaskID == t.ID && run.ThreadID == t.ThreadID && run.TaskRevision == t.CurrentRevision && run.EvaluationGeneration == t.EvaluationGeneration
 	if pr := t.PR; pr != nil && pr.Status != "" {
 		result := prResult(t.ID, *pr)
+		result.BaseBranch = pr.BaseBranch
+		result.NeedsPush = pr.HeadCommitSHA == "" || pr.PushedCommitSHA != pr.HeadCommitSHA || result.PRNumber <= 0 || result.URL == ""
 		stale := pr.TaskRevision != 0 && pr.TaskRevision != t.CurrentRevision ||
 			(pr.RunID != "" || pr.Verification != nil) && !currentPRSource(t, snapshot)
 		if stale || !current && t.Status != "completed" {
 			result.Status = "previous"
+		} else if t.Status == "ready" {
+			result.PendingAcceptance = true
 		}
 		p.Results = append(p.Results, result)
 	}
@@ -44,7 +57,8 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 		}
 		seen[a.ID] = true
 		state := a.Status
-		if !current || a.RunID != run.ID {
+		chosen := t.Status == "completed" && receipt != nil && slices.Contains(receipt.CandidateRefs, fmt.Sprintf("artifact:%s@v%d", a.ID, a.Version))
+		if !chosen && (!current || a.RunID != run.ID) {
 			state = "previous"
 		}
 		if state == "delivered" {
@@ -67,6 +81,16 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 	switch {
 	case t.Status == "canceled":
 		p.Phase, p.Action.Kind = "canceled", "view"
+	case t.Status == "completed" && receipt != nil && receipt.AutoDelivery.Incomplete():
+		if receipt.AutoDelivery.Pending {
+			p.Phase, p.Action.Kind, p.Activity = "delivering", "wait", "finishing"
+		} else {
+			p.Phase, p.Action.Kind, p.WaitingReason = "delivery_issue", "view", "merge_failed"
+			if receipt.AutoDelivery.CommitError != "" {
+				p.WaitingReason = "apply_failed"
+			}
+			p.Decisions, p.Action.Since = 1, receipt.CreatedAt
+		}
 	case t.Status == "completed" && t.EvaluationStatus != "needs_revalidation":
 		p.Phase, p.Action.Kind = "completed", "view"
 	case len(questions)+len(requests) > 0:
@@ -105,6 +129,8 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 		p.Phase, p.Action.Kind = "running", "open_execution"
 	case t.EvaluationStatus == "needs_revalidation":
 		p.Phase, p.Action.Kind = "needs_revalidation", "revalidate"
+	case current && run.Status == "succeeded" && t.Automation.Pending() && t.Automation.RunID == run.ID:
+		p.Phase, p.Action.Kind, p.Activity, p.WaitingReason = "delivering", "wait", t.Automation.Phase, t.Automation.Reason
 	case !current && run.ID != "" && (run.TaskRevision == 0 || run.EvaluationGeneration == 0):
 		p.Phase, p.Action.Kind = "verification", "view"
 	case !current:
@@ -114,6 +140,9 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 		p.Decisions, p.Action.Since = 1, run.FinishedAt
 	case run.Status == "succeeded" && hasDelivery && reviewsReady && len(view.Revision.Acceptance) > 0:
 		p.Phase, p.Action.Kind, p.Action.Since = "review", "review", run.FinishedAt
+		if t.Automation != nil && t.Automation.RunID == run.ID && t.Automation.Phase == task.AutomationManual {
+			p.WaitingReason = t.Automation.Reason
+		}
 	case run.Status == "succeeded":
 		p.Phase, p.Action.Kind = "verification", "view"
 	default:

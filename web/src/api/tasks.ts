@@ -90,7 +90,11 @@ export function recordTaskCompletion(
   taskID: string,
   body: Record<string, unknown>,
 ): Promise<CompletionRecord> {
-  return api<CompletionRecord>(`/api/v1/tasks/${taskID}/completions`, "POST", body);
+  return api<CompletionRecord>(
+    `/api/v1/tasks/${taskID}/completions`,
+    "POST",
+    body,
+  );
 }
 
 export function getTaskBudget(taskID: string): Promise<BudgetAccount> {
@@ -117,4 +121,16 @@ export function submitTaskInbox(
   body: Record<string, unknown>,
 ): Promise<unknown> {
   return api(`/api/v1/tasks/${taskID}/inbox`, "POST", body);
+}
+
+// This request can never serve as a second acceptance or a local file retry.
+export function retryTaskDelivery(
+  taskID: string,
+  body: components["schemas"]["RetryDeliveryInput"],
+) {
+  return api<CompletionRecord>(
+    `/api/v1/tasks/${encodeURIComponent(taskID)}/retry-delivery`,
+    "POST",
+    body,
+  );
 }

@@ -23,22 +23,23 @@ type SystemInfo struct {
 
 // Public wire DTO aliases shared directly with internal/httpapi/dto.
 type (
-	ExecutorInfo    = dto.ExecutorInfo
-	VerifyInput     = dto.VerifyInput
-	VerifyReply     = dto.VerifyReply
-	ThreadView      = dto.ThreadView
-	RunView         = dto.RunView
-	WorkspaceInput  = dto.WorkspaceInput
-	TaskPRPushInput = dto.TaskPRPushInput
-	SettingsInput   = dto.SettingsInput
-	ThreadUpdate    = dto.ThreadUpdate
-	AuthStatus      = dto.AuthStatus
-	PasswordInput   = dto.PasswordInput
-	SessionReply    = dto.SessionReply
-	FeedbackInput   = dto.FeedbackInput
-	DeleteReply     = dto.DeleteReply
-	TrashItem       = dto.TrashItem
-	TrashList       = dto.TrashList
+	ExecutorInfo       = dto.ExecutorInfo
+	VerifyInput        = dto.VerifyInput
+	VerifyReply        = dto.VerifyReply
+	ThreadView         = dto.ThreadView
+	RunView            = dto.RunView
+	WorkspaceInput     = dto.WorkspaceInput
+	TaskPRPushInput    = dto.TaskPRPushInput
+	RetryDeliveryInput = dto.RetryDeliveryInput
+	SettingsInput      = dto.SettingsInput
+	ThreadUpdate       = dto.ThreadUpdate
+	AuthStatus         = dto.AuthStatus
+	PasswordInput      = dto.PasswordInput
+	SessionReply       = dto.SessionReply
+	FeedbackInput      = dto.FeedbackInput
+	DeleteReply        = dto.DeleteReply
+	TrashItem          = dto.TrashItem
+	TrashList          = dto.TrashList
 
 	// Page carries a stable list contract and the next opaque cursor.
 	Page[T any] = dto.Page[T]

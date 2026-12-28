@@ -980,6 +980,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/tasks/{id}/retry-delivery": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["retryDelivery"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/tasks/{id}/start": {
     parameters: {
       query?: never;
@@ -3088,6 +3104,11 @@ export interface components {
       repo_url: string;
       workflow_digest: string;
     };
+    RetryDeliveryInput: {
+      completion_id: string;
+      delivery_version: string;
+      sequence: number;
+    };
     RetryInput: {
       replacement_agent_id?: string;
       step_id: string;
@@ -4706,6 +4727,8 @@ export interface components {
         | "waiting_resource"
         | "waiting_other"
         | "verification"
+        | "delivering"
+        | "delivery_issue"
         | "review"
         | "completed"
         | "canceled";
@@ -4736,7 +4759,10 @@ export interface components {
     };
     TaskResult: {
       artifact_id?: string;
+      base_branch?: string;
       kind: string;
+      needs_push?: boolean;
+      pending_acceptance?: boolean;
       pr_number?: number;
       status: string;
       task_id: string;
@@ -8643,6 +8669,43 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Question"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  retryDelivery: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RetryDeliveryInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CompletionRecord"];
         };
       };
       /** @description Structured error */

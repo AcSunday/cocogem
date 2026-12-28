@@ -6386,6 +6386,26 @@
         ],
         "type": "object"
       },
+      "RetryDeliveryInput": {
+        "additionalProperties": false,
+        "properties": {
+          "completion_id": {
+            "type": "string"
+          },
+          "delivery_version": {
+            "type": "string"
+          },
+          "sequence": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "completion_id",
+          "delivery_version",
+          "sequence"
+        ],
+        "type": "object"
+      },
       "RetryInput": {
         "additionalProperties": false,
         "properties": {
@@ -13353,6 +13373,8 @@
               "waiting_resource",
               "waiting_other",
               "verification",
+              "delivering",
+              "delivery_issue",
               "review",
               "completed",
               "canceled"
@@ -13431,8 +13453,17 @@
           "artifact_id": {
             "type": "string"
           },
+          "base_branch": {
+            "type": "string"
+          },
           "kind": {
             "type": "string"
+          },
+          "needs_push": {
+            "type": "boolean"
+          },
+          "pending_acceptance": {
+            "type": "boolean"
           },
           "pr_number": {
             "type": "integer"
@@ -22906,6 +22937,61 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Question"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/retry-delivery": {
+      "post": {
+        "operationId": "retryDelivery",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryDeliveryInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletionRecord"
                 }
               }
             },

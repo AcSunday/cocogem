@@ -399,3 +399,44 @@ it("does not expose credentials or executable links in delivery actions", () => 
   ).toBeNull();
   expect(screen.getByText("aaaaaaa")).not.toBeVisible();
 });
+
+it("lists affected services and disables merging until all current heads are pushed", () => {
+  render(
+    <TaskAcceptanceDialog
+      goal="更新两个服务"
+      criteria={[
+        { criterion_id: "outcome", statement: "更新两个服务", required: true },
+      ]}
+      candidates={[{ ref: "message:one", label: "交付清单" }]}
+      prMode
+      prTargets={[
+        {
+          kind: "pr",
+          task_id: "one",
+          title: "Orders",
+          base_branch: "main",
+          pr_number: 21,
+          url: "https://github.com/org/orders/pull/21",
+          status: "open",
+        },
+        {
+          kind: "pr",
+          task_id: "two",
+          title: "Stock",
+          base_branch: "main",
+          status: "draft_ready",
+          needs_push: true,
+        },
+      ]}
+      close={() => {}}
+      submit={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("link", { name: /Orders #21/ })).toHaveAttribute(
+    "href",
+    "https://github.com/org/orders/pull/21",
+  );
+  expect(screen.getByText("Stock")).toBeVisible();
+  expect(screen.getByRole("radio", { name: /验收并合并 PR/ })).toBeDisabled();
+  expect(screen.getByRole("radio", { name: /仅标记完成/ })).toBeChecked();
+});
