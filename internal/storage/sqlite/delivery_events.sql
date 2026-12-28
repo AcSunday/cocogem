@@ -1,3 +1,6 @@
+CREATE INDEX IF NOT EXISTS task_automation_due ON tasks(updated_at,id) WHERE status='ready'
+ AND json_extract(body,'$.automation.phase') IN ('checking','waiting_checks','publishing','verifying');
+CREATE INDEX IF NOT EXISTS task_family ON tasks(root_task_id,id);
 -- Only current research runs need a count. Never scan source bodies
 -- belonging to other workspaces or earlier runs to render the board.
 CREATE INDEX sources_run ON sources(run_id, thread_id);

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/AcSunday/cocogem/internal/domain/id"
 )
 
 const priorHistory = `
@@ -21,6 +23,20 @@ INSERT INTO tasks(id,workspace_id,thread_id,current_revision,root_task_id,budget
 VALUES ('t','w','th',1,'t','b','completed','2026-01-01','{"id":"t"}');
 INSERT INTO budget_accounts VALUES ('b','t',3,'{"id":"b","used_continuations":7}');
 `
+
+// The migration fixtures also consume the embedded baseline. Pin the
+// catalog read from an unmodified v5 database (1fac9e8) so editing that
+// baseline cannot silently make every installed database unrecognizable.
+func TestDeliveryMigrationRecognizesReleasedV5(t *testing.T) {
+	const released = "12f51032f13992a79da5ddc08c72bb3e832e9c473c7047487817798ef9ae9894"
+	catalogs, err := supportedCatalogs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.ContentDigestString(catalogs[v5Schema]) != released {
+		t.Fatal("the released v5 catalog changed: put new objects in the next migration")
+	}
+}
 
 func TestOpenPreservesOrphanedDatabaseFiles(t *testing.T) {
 	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
