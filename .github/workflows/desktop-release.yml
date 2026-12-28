@@ -1,0 +1,84 @@
+name: Desktop Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.26.x'
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Install web and desktop dependencies
+        run: |
+          npm ci --prefix web
+          npm ci --prefix desktop
+
+      - name: Prepare sidecar and verify backend flags & Rust unit tests
+        run: |
+          node desktop/scripts/prepare-sidecar.mjs
+          go test ./cmd/cocogem-server/...
+          cargo test --manifest-path desktop/src-tauri/Cargo.toml
+
+      - name: Build and publish macOS DMG & updater artifacts
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: '-'
+        with:
+          projectPath: desktop
+          tagName: v__VERSION__
+          releaseName: 'Cocogem v__VERSION__'
+          releaseBody: |
+            ## macOS Desktop App (Apple Silicon, macOS 14+)
+
+            Download the `.dmg` below and drag **Cocogem.app** into **Applications**.
+
+            Because this release uses free ad-hoc signing (no Apple Developer ID notarization), macOS Gatekeeper may block the first launch. Complete either step once:
+
+            - **Terminal (fastest):**
+              ```sh
+              xattr -dr com.apple.quarantine /Applications/Cocogem.app
+              ```
+            - **System Settings:** Open **Cocogem**, click **Done** on the warning, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+
+            Requires at least one already-installed local agent CLI (`claude`, `codex`, `agy`, `pi`, or `opencode`).
+            Auto-updates are verified via Minisign from this GitHub Release (`latest.json`).
+          releaseDraft: false
+          prerelease: false
+          args: --target aarch64-apple-darwin
+
+      - name: Upload stable latest macOS DMG alias
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v$(node -p 'require("./desktop/src-tauri/tauri.conf.json").version')"
+          DMG="$(ls desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/Cocogem_*_aarch64.dmg | head -n 1)"
+          cp "$DMG" /tmp/Cocogem-macOS-arm64.dmg
+          gh release upload "$TAG" /tmp/Cocogem-macOS-arm64.dmg --clobber

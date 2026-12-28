@@ -18,6 +18,7 @@ import conversation from "../../styles/conversation.module.css";
 import panels from "../../styles/panels.module.css";
 import { memberLabel, runErrorText, errorText } from "../../lib/presentation";
 import { t, useLanguage } from "../../lib/i18n";
+import { isIMECommitKeyEvent } from "../../lib/ime";
 import {
   applyMention,
   mentionAt,
@@ -125,6 +126,7 @@ export function Composer({
   const input = useRef<HTMLTextAreaElement>(null);
   const [editing, setEditing] = useState(false);
   const composing = useRef(false);
+  const lastCompositionEndAt = useRef(0);
   const canSend = !busy && !disabled && !!draft.trim();
   const [caret, setCaret] = useState(0);
   const [dismissed, setDismissed] = useState(-1);
@@ -694,12 +696,15 @@ export function Composer({
           }}
           onCompositionEnd={() => {
             composing.current = false;
+            lastCompositionEndAt.current = performance.now();
           }}
           onKeyDown={(event) => {
             if (
-              composing.current ||
-              event.nativeEvent.isComposing ||
-              event.keyCode === 229
+              isIMECommitKeyEvent(
+                event,
+                composing.current,
+                lastCompositionEndAt.current,
+              )
             )
               return;
             if (menu.handleKey(event, pickOption)) return;

@@ -81,7 +81,15 @@
             让 Claude Code、Codex、Antigravity、Pi 和 OpenCode 在同一个本地工作空间里分工、接力、复核与交付。直接复用你已有的 CLI 与模型凭据，无需额外密钥或重新登录。
           </p>
           <div class="hero-ctas">
-            <a href="#quickstart" class="btn btn-primary" data-i18n="hero.cta.start">快速开始</a>
+            <a href="https://github.com/AcSunday/cocogem/releases/latest/download/Cocogem-macOS-arm64.dmg" class="btn btn-primary">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12"></path>
+                <path d="m7 10 5 5 5-5"></path>
+                <path d="M5 21h14"></path>
+              </svg>
+              <span data-i18n="hero.cta.download">下载 macOS 版 (.dmg)</span>
+            </a>
+            <a href="#quickstart" class="btn btn-secondary" data-i18n="hero.cta.start">快速开始</a>
             <a href="docs.html" class="btn btn-secondary" data-i18n="hero.cta.docs">阅读文档</a>
             <a href="https://github.com/AcSunday/cocogem" target="_blank" rel="noopener" class="btn btn-secondary">
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -510,12 +518,37 @@
 
         <div class="qs-wrap">
           <div class="qs-tabs" role="tablist" aria-label="Quick start commands">
-            <button type="button" class="seg-btn active" role="tab" aria-selected="true" data-qs="dev" data-i18n="qs.tab.dev">开发启动</button>
+            <button type="button" class="seg-btn active" role="tab" aria-selected="true" data-qs="desktop" data-i18n="qs.tab.desktop">macOS 桌面端</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-qs="dev" data-i18n="qs.tab.dev">开发启动</button>
             <button type="button" class="seg-btn" role="tab" aria-selected="false" data-qs="build" data-i18n="qs.tab.build">构建运行</button>
             <button type="button" class="seg-btn" role="tab" aria-selected="false" data-qs="check" data-i18n="qs.tab.check">本地校验</button>
           </div>
 
-          <div id="qs-dev" class="qs-panel active" role="tabpanel">
+          <div id="qs-desktop" class="qs-panel active" role="tabpanel">
+            <div class="qs-download-card">
+              <div class="qs-download-actions">
+                <a href="https://github.com/AcSunday/cocogem/releases/latest/download/Cocogem-macOS-arm64.dmg" class="btn btn-primary">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3v12"></path>
+                    <path d="m7 10 5 5 5-5"></path>
+                    <path d="M5 21h14"></path>
+                  </svg>
+                  <span data-i18n="qs.desktop.download">下载最新 DMG（Apple Silicon）</span>
+                </a>
+                <a href="https://github.com/AcSunday/cocogem/releases/latest" target="_blank" rel="noopener" class="btn btn-secondary" data-i18n="qs.desktop.releases">查看 GitHub Releases</a>
+              </div>
+              <p class="qs-download-note" data-i18n="qs.desktop.note">支持 macOS 14+（Apple Silicon），通过 GitHub Releases 自动更新（Minisign 验签）；仍需本机已安装至少一个 Agent CLI。</p>
+            </div>
+            <div class="code-card">
+              <div class="code-card-head">
+                <span data-i18n="qs.desktop.cmdLabel">首次打开（免费 ad-hoc 签名解除隔离，仅需一次）</span>
+                <button type="button" class="copy-btn" data-copy-target="cmd-desktop" data-i18n="qs.copy">复制</button>
+              </div>
+              <pre><code id="cmd-desktop">xattr -dr com.apple.quarantine /Applications/Cocogem.app</code></pre>
+            </div>
+          </div>
+
+          <div id="qs-dev" class="qs-panel" role="tabpanel">
             <div class="code-card">
               <div class="code-card-head">
                 <span>Terminal · http://127.0.0.1:5173</span>
@@ -553,7 +586,7 @@ make security        # Secret checks &amp; vulnerability scans</code></pre>
           </div>
 
           <p class="qs-prereq" data-i18n="qs.prereq">
-            环境要求：Go 1.26.11+（1.26 系列）、Node.js 22.12+（推荐 24 LTS）、npm，以及至少一个可用的本机 Agent CLI。
+            环境要求：Go 1.26.11+（1.26 系列）、Node.js 22.12+（推荐 24 LTS）、npm，以及至少一个可用的本机 Agent CLI。也提供基于 Tauri v2 的 macOS 14+ 桌面应用（GitHub Releases 免费分发与自动更新）。
           </p>
 
           <div class="steps-grid">

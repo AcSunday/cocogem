@@ -391,6 +391,7 @@
   border: 1px solid rgba(240, 109, 125, 0.36);
   border-radius: var(--r-md);
   background: color-mix(in srgb, var(--prism-rose) 8%, var(--bg-surface));
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
   backdrop-filter: blur(18px) saturate(155%);
   box-shadow: var(--prism-rim-md);
 }

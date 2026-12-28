@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/AcSunday/cocogem/internal/app/engine"
 )
@@ -410,5 +413,115 @@ func TestEventsArchiveDaysConfiguration(t *testing.T) {
 		if _, err := loadEventsArchiveDays(); err == nil {
 			t.Fatalf("invalid archive days %q accepted", bad)
 		}
+	}
+}
+
+func TestListenLoopbackAndFallback(t *testing.T) {
+	if _, err := listenLoopback("0.0.0.0:8741", false); err == nil {
+		t.Fatal("non-loopback listener was accepted")
+	}
+	if _, err := listenLoopback("not-an-addr", true); err == nil {
+		t.Fatal("invalid listener address was accepted")
+	}
+	ephemeral, err := listenLoopback("127.0.0.1:0", false)
+	if err != nil {
+		t.Fatalf("ephemeral loopback listener failed: %v", err)
+	}
+	defer ephemeral.Close()
+	occupied := ephemeral.Addr().String()
+	_, port, err := net.SplitHostPort(occupied)
+	if err != nil || port == "0" {
+		t.Fatalf("unexpected ephemeral address %q: %v", occupied, err)
+	}
+	if ln, err := listenLoopback(occupied, false); err == nil {
+		_ = ln.Close()
+		t.Fatalf("occupied port %s succeeded without fallback", occupied)
+	}
+	fallback, err := listenLoopback(occupied, true)
+	if err != nil {
+		t.Fatalf("occupied port %s failed with fallback enabled: %v", occupied, err)
+	}
+	defer fallback.Close()
+	if fallback.Addr().String() == occupied {
+		t.Fatalf("fallback reused occupied address %s", occupied)
+	}
+}
+
+func TestDesktopReadySignalAndStdinEOFShutdown(t *testing.T) {
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "cocogem-server")
+	if output, err := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build server: %s: %v", output, err)
+	}
+	webDir := filepath.Join(dir, "web")
+	if err := os.MkdirAll(webDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<!doctype html><title>test</title>"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	dataDir := filepath.Join(dir, "data")
+	cmd := exec.Command(binary, "--listen", "127.0.0.1:0", "--fallback-port", "--exit-on-stdin-eof", "--web-dir", webDir)
+	cmd.Env = append(os.Environ(), "COCOGEM_DATA_DIR="+dataDir, "COCOGEM_SEARCH_PROVIDER=off", "COCOGEM_WEB_PROXY=off")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = stdin.Close()
+		_ = cmd.Process.Kill()
+	}()
+
+	readyCh := make(chan string, 1)
+	go func() {
+		scanner := bufio.NewScanner(stdout)
+		for scanner.Scan() {
+			line := scanner.Text()
+			if rest, ok := strings.CutPrefix(line, "COCOGEM_READY "); ok {
+				readyCh <- strings.TrimSpace(rest)
+				return
+			}
+		}
+		close(readyCh)
+	}()
+
+	var readyURL string
+	select {
+	case readyURL = <-readyCh:
+	case <-time.After(15 * time.Second):
+		t.Fatal("timed out waiting for COCOGEM_READY")
+	}
+	if !strings.HasPrefix(readyURL, "http://127.0.0.1:") || !strings.HasSuffix(readyURL, "/") {
+		t.Fatalf("unexpected COCOGEM_READY URL: %q", readyURL)
+	}
+	resp, err := http.Get(readyURL + "auth/status")
+	if err != nil {
+		t.Fatalf("GET auth/status failed: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET auth/status status=%d want 200", resp.StatusCode)
+	}
+
+	if err := stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	waitCh := make(chan error, 1)
+	go func() { waitCh <- cmd.Wait() }()
+	select {
+	case err := <-waitCh:
+		if err != nil {
+			t.Fatalf("server did not exit cleanly on stdin EOF: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for server exit on stdin EOF")
 	}
 }

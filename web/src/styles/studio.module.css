@@ -169,6 +169,7 @@ button.studio-select {
   scrollbar-width: thin;
   padding: 10px;
   background: var(--studio-glass);
+  -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   border-radius: var(--r-lg);
   box-shadow: var(--studio-shadow), var(--prism-rim-md);
@@ -362,6 +363,7 @@ button.studio-crew-row:hover:not(:disabled) {
   border: 1px solid var(--border-strong);
   background: var(--studio-glass);
   box-shadow: var(--studio-shadow);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
 }
 .studio-command-error {

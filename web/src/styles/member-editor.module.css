@@ -194,6 +194,7 @@ button.avatar-remove:hover:not(:disabled) {
   border: 1px solid var(--hairline);
   border-radius: var(--r-md);
   background: var(--bg-surface);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
   backdrop-filter: blur(18px) saturate(155%);
   box-shadow: var(--prism-rim-md);
   color: var(--ink-primary);

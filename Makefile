@@ -1,4 +1,4 @@
-.PHONY: setup dev test probe-cli probe-isolation build contract check-contract e2e verify-redesign security release notices site-build site-preview
+.PHONY: setup dev test probe-cli probe-isolation build contract check-contract e2e verify-redesign security release notices site-build site-preview desktop-setup desktop-dev desktop-build
 
 setup:
 	cd web && npm ci
@@ -59,3 +59,12 @@ site-build:
 
 site-preview: site-build
 	node scripts/serve-site.mjs
+
+desktop-setup:
+	cd desktop && npm ci
+
+desktop-dev:
+	cd desktop && npm run dev
+
+desktop-build:
+	cd desktop && npm run build:unsigned

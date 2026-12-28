@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { listDirectories, type DirectoryListing } from "../../api/client";
 import { t, useLanguage } from "../../lib/i18n";
+import { isIMECommitKeyEvent } from "../../lib/ime";
 import { errorText } from "../../lib/presentation";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
@@ -30,6 +31,8 @@ export function DirectoryPicker({
   const [listing, setListing] = useState<DirectoryListing>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const composing = useRef(false);
+  const lastCompositionEndAt = useRef(0);
   const locationInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let current = true;
@@ -75,8 +78,22 @@ export function DirectoryPicker({
             spellCheck={false}
             placeholder={t("完整路径或 ~/", "Full path or ~/")}
             onChange={(event) => setLocation(event.target.value)}
+            onCompositionStart={() => {
+              composing.current = true;
+            }}
+            onCompositionEnd={() => {
+              composing.current = false;
+              lastCompositionEndAt.current = performance.now();
+            }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              if (
+                event.key === "Enter" &&
+                !isIMECommitKeyEvent(
+                  event,
+                  composing.current,
+                  lastCompositionEndAt.current,
+                )
+              ) {
                 event.preventDefault();
                 setPath(location);
               }

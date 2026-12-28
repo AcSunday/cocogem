@@ -15,3 +15,9 @@ web/test-results/
 .DS_Store
 auth.json
 .auth-*
+desktop/node_modules/
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/binaries/
+desktop/src-tauri/resources/
+*.tauri.key

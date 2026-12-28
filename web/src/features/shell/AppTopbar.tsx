@@ -35,8 +35,8 @@ export function AppTopbar({
 }) {
   useLanguage();
   return (
-    <header className={shell.topbar}>
-      <div className={shell.topbarLeft}>
+    <header className={shell.topbar} data-tauri-drag-region>
+      <div className={shell.topbarLeft} data-tauri-drag-region>
         <button
           type="button"
           className={shell.brandBtn}
@@ -51,6 +51,7 @@ export function AppTopbar({
       <nav
         className={shell.topbarNav}
         aria-label={t("主视图导航", "Primary navigation")}
+        data-tauri-drag-region
       >
         <SlidingTabs<PrismDeck>
           ariaLabel={t("切换工作视图", "Switch view")}
@@ -93,7 +94,7 @@ export function AppTopbar({
         />
       </nav>
 
-      <div className={shell.topbarRight}>
+      <div className={shell.topbarRight} data-tauri-drag-region>
         <button
           type="button"
           className={shell.iconBtn}
