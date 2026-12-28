@@ -77,7 +77,11 @@ func (t *Tx) TaskBoardData(tasks []task.Task, history bool) (TaskBoardData, erro
 	}
 	scope := body(ids)
 	var err error
-	data.Snapshots, err = list[TaskSnapshot](t, taskSnapshotQuery, scope)
+	origins, err := t.deliveryOrigins(scope)
+	if err != nil {
+		return data, err
+	}
+	data.Snapshots, err = list[TaskSnapshot](t, taskSnapshotQuery, origins, scope)
 	if err != nil {
 		return data, err
 	}
@@ -103,7 +107,10 @@ func (t *Tx) TaskBoardData(tasks []task.Task, history bool) (TaskBoardData, erro
 	data.Requests, err = list[TaskPermission](t, `SELECT json_object('task_id',t.id,'created_at',p.created_at) FROM tool_permission_requests p
 		JOIN runs r ON r.id=p.run_id JOIN tasks t ON t.id=r.task_id OR (r.task_id='' AND t.thread_id=p.thread_id)
 		WHERE p.status='pending' AND t.id IN (SELECT value FROM json_each(?))
-		AND t.status NOT IN ('completed','canceled') ORDER BY p.created_at,p.id`, scope)
+		AND p.thread_id=t.thread_id AND r.thread_id=t.thread_id
+		AND coalesce(json_extract(r.body,'$.task_revision'),t.current_revision)=t.current_revision
+		AND coalesce(json_extract(r.body,'$.evaluation_generation'),t.evaluation_generation)=t.evaluation_generation
+		AND t.status NOT IN ('completed','canceled') ORDER BY rtrim(p.created_at,'Z'),p.id`, scope)
 	if err != nil {
 		return data, err
 	}
@@ -120,7 +127,7 @@ func (t *Tx) TaskBoardData(tasks []task.Task, history bool) (TaskBoardData, erro
 	if err != nil {
 		return data, err
 	}
-	data.Artifacts, err = list[TaskArtifact](t, taskArtifactsQuery, scope)
+	data.Artifacts, err = list[TaskArtifact](t, taskArtifactsQuery, origins, scope)
 	return data, err
 }
 
@@ -129,13 +136,14 @@ const settlementFields = `json_object('status',t.status,'current_revision',t.cur
 		SELECT 1 FROM runs a WHERE a.task_id=t.id AND a.status IN ('queued','running','canceling')),
 	'run_status',r.status,'run_revision',json_extract(r.body,'$.task_revision'),'run_generation',json_extract(r.body,'$.evaluation_generation'))`
 
+// UTC timestamps use variable fractional precision. Strip Z so .77 sorts before .771.
 func (t *Tx) TaskSettlements(ids []string) ([]TaskSettlement, error) {
 	return list[TaskSettlement](t, `SELECT `+settlementFields+` FROM tasks t
-		LEFT JOIN runs r ON r.id=(SELECT id FROM runs WHERE task_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1)
+		LEFT JOIN runs r ON r.id=(SELECT id FROM runs WHERE task_id=t.id ORDER BY rtrim(created_at,'Z') DESC,id DESC LIMIT 1)
 		WHERE t.id IN (SELECT value FROM json_each(?))`, body(ids))
 }
 
-const taskSnapshotQuery = `
+const taskSnapshotQuery = `WITH ` + deliveryOriginsCTE + `
 SELECT json_object(
 	'revision',json(v.body),'settlement',` + settlementFields + `,
 	'run',json_object('id',r.id,'task_id',r.task_id,'thread_id',r.thread_id,'status',r.status,'created_at',r.created_at,
@@ -148,12 +156,12 @@ SELECT json_object(
 	'expected_artifacts',json_array_length(r.body,'$.delivery.artifact_refs'),
 	'replies',(
 		SELECT count(*) FROM json_each(r.body,'$.delivery.message_ids') d JOIN messages m ON m.id=d.value
-		WHERE m.thread_id=t.thread_id AND m.run_id=r.id AND json_extract(m.body,'$.status')='completed'
+		WHERE m.thread_id=t.thread_id AND ` + deliveryReplyOrigin + ` AND json_extract(m.body,'$.status')='completed'
 		AND json_extract(m.body,'$.role')='assistant'
 	))
 FROM tasks t
 JOIN task_revisions v ON v.task_id=t.id AND v.revision=t.current_revision
-LEFT JOIN runs r ON r.id=(SELECT id FROM runs WHERE task_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1)
+LEFT JOIN runs r ON r.id=(SELECT id FROM runs WHERE task_id=t.id ORDER BY rtrim(created_at,'Z') DESC,id DESC LIMIT 1)
 LEFT JOIN workspace_executions e ON e.id=json_extract(r.body,'$.execution_ref') AND e.task_id=t.id
 WHERE t.id IN (SELECT value FROM json_each(?))`
 
@@ -161,16 +169,16 @@ const taskStepsQuery = `
 SELECT json_object(
 	'task_id',r.task_id,'revision',json_extract(r.body,'$.task_revision'),
 	'generation',json_extract(r.body,'$.evaluation_generation'),
-	'step',json_remove(s.body,'$.instruction','$.context_refs','$.depends_on','$.resource_wait'))
+	'step',json_remove(s.body,'$.instruction','$.context_refs','$.depends_on','$.resource_wait','$.error','$.reassignment','$.visible_to'))
 FROM tasks t JOIN runs r ON r.task_id=t.id AND r.thread_id=t.thread_id JOIN steps s ON s.run_id=r.id
 WHERE t.id IN (SELECT value FROM json_each(?))
 AND (? OR (json_extract(r.body,'$.task_revision')=t.current_revision AND json_extract(r.body,'$.evaluation_generation')=t.evaluation_generation))
 AND (s.status='running' OR json_extract(s.body,'$.role') IN ('qa','reviewer','critic')
 	OR (s.status='succeeded' AND NOT coalesce(json_extract(s.body,'$.read_only'),0)))
-ORDER BY t.id,r.created_at,r.id,s.position`
+ORDER BY t.id,rtrim(r.created_at,'Z'),r.id,s.position`
 
 const taskArtifactsQuery = `
-WITH current_runs AS (
+WITH ` + deliveryOriginsCTE + `, current_runs AS (
 	SELECT r.id,r.task_id,r.thread_id,r.status,r.created_at,r.body
 	FROM tasks t JOIN runs r ON r.task_id=t.id AND r.thread_id=t.thread_id
 	WHERE t.id IN (SELECT value FROM json_each(?)) AND r.status IN ('running','succeeded')
@@ -180,7 +188,7 @@ WITH current_runs AS (
 	SELECT r.task_id,r.id AS run_id,r.created_at,a.id,a.version,a.body,'delivered' AS state
 	FROM current_runs r JOIN json_each(r.body,'$.delivery.artifact_refs') d
 	JOIN artifacts a ON a.id=json_extract(d.value,'$.id') AND a.version=json_extract(d.value,'$.version')
-	WHERE r.status='succeeded' AND a.run_id=r.id AND a.thread_id=r.thread_id
+	WHERE r.status='succeeded' AND ` + deliveryArtifactOrigin + ` AND a.thread_id=r.thread_id
 	UNION ALL
 	SELECT r.task_id,r.id,r.created_at,a.id,a.version,a.body,'draft'
 	FROM current_runs r JOIN artifacts a ON a.run_id=r.id AND a.thread_id=r.thread_id
@@ -190,4 +198,4 @@ SELECT json_object('task_id',task_id,'run_id',run_id,'id',id,'version',version,'
 	'type',json_extract(body,'$.type'),'title',json_extract(body,'$.title'),
 	'finding',CASE WHEN state='delivered' AND json_extract(body,'$.findings[0].status') IN ('supported','confirmed')
 		AND json_array_length(body,'$.findings[0].source_ids')>0 THEN substr(json_extract(body,'$.findings[0].title'),1,200) END)
-FROM results ORDER BY task_id,created_at DESC,run_id DESC,version DESC,id`
+FROM results ORDER BY task_id,rtrim(created_at,'Z') DESC,run_id DESC,version DESC,id`

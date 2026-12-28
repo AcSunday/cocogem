@@ -2,18 +2,14 @@ package tasksvc
 
 import (
 	"context"
-	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
-	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	"strconv"
 
-	// TaskDeliveries is the narrow, source-free projection TaskDetail needs. It
-	// carries this task's runs plus exactly the artifacts and messages a successful
-	// delivery named, so the detail page never loads a full ThreadView (and its
-	// sources) just to show acceptance candidates.
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
+// TaskDeliveries contains only versions named by successful deliveries, without thread sources.
 type TaskDeliveries struct {
 	TaskID    string             `json:"task_id"`
 	Runs      []domexec.Run      `json:"runs"`
@@ -42,36 +38,6 @@ func (s *Service) deliveriesInTx(tx *store.Tx, task domtask.Task) (TaskDeliverie
 		return out, err
 	}
 	out.Runs = runs
-	seenArtifact := map[string]bool{}
-	seenMessage := map[string]bool{}
-	for _, run := range runs {
-		if run.Status != "succeeded" || run.Delivery == nil {
-			continue
-		}
-		peerRuns := peerDeliveryRunIDs(tx, task, run)
-		for _, ref := range run.Delivery.ArtifactRefs {
-			key := ref.ID + "@v" + strconv.Itoa(ref.Version)
-			if seenArtifact[key] {
-				continue
-			}
-			artifact, err := tx.Artifact(ref.ID, ref.Version)
-			if err != nil || artifact.ThreadID != task.ThreadID || (artifact.RunID != run.ID && !peerRuns[artifact.RunID]) {
-				continue
-			}
-			seenArtifact[key] = true
-			out.Artifacts = append(out.Artifacts, artifact)
-		}
-		for _, id := range run.Delivery.MessageIDs {
-			if seenMessage[id] {
-				continue
-			}
-			message, err := tx.Message(id)
-			if err != nil || message.ThreadID != task.ThreadID || (message.RunID != run.ID && !peerRuns[message.RunID]) {
-				continue
-			}
-			seenMessage[id] = true
-			out.Messages = append(out.Messages, message)
-		}
-	}
-	return out, nil
+	out.Artifacts, out.Messages, err = tx.TaskDeliveryEvidence(task)
+	return out, err
 }
