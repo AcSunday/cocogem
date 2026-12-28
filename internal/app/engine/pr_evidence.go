@@ -2,8 +2,11 @@ package engine
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
@@ -11,6 +14,13 @@ type prCandidateVersion struct {
 	executionRef string
 	treeOID      string
 	baseOID      string
+}
+
+func (v prCandidateVersion) refs() []string {
+	if v.executionRef == "" || v.baseOID == "" || v.treeOID == "" {
+		return nil
+	}
+	return []string{"execution:" + v.executionRef, "git-base:" + v.baseOID, "git-tree:" + v.treeOID}
 }
 
 func (e *Engine) canSnapshotPR(run domexec.Run) bool {
@@ -41,4 +51,137 @@ func (e *Engine) bindPRTree(ctx context.Context, run domexec.Run, tree string) p
 		return prCandidateVersion{}
 	}
 	return prCandidateVersion{executionRef: candidate.ID, treeOID: tree, baseOID: candidate.BaseRevision}
+}
+
+type prReviewFacts struct {
+	Approved               bool
+	Rejected               bool
+	Summary                string
+	ReviewerIDs            []string
+	PassingTests           []string
+	TestsPassed            bool
+	IndependentTestsPassed bool
+}
+
+func (f prReviewFacts) verification(tree, head string) *domtask.PRVerification {
+	v := &domtask.PRVerification{
+		TreeOID: tree, ReviewerIDs: f.ReviewerIDs,
+		TestsPassed: f.TestsPassed, IndependentTestsPassed: f.IndependentTestsPassed,
+	}
+	if f.Approved {
+		v.VerifiedHeadSHA = head
+	}
+	return v
+}
+
+func collectRunPRFacts(tx *store.Tx, run domexec.Run, treeOID string) (prReviewFacts, error) {
+	candidate, err := tx.Execution(run.ExecutionRef)
+	if err != nil {
+		return prReviewFacts{}, err
+	}
+	steps, err := tx.TaskRevisionSteps(run.TaskID, run.TaskRevision)
+	if err != nil {
+		return prReviewFacts{}, err
+	}
+	tests, err := tx.PRTestFacts(run)
+	if err != nil {
+		return prReviewFacts{}, err
+	}
+
+	version := prCandidateVersion{executionRef: run.ExecutionRef, treeOID: treeOID, baseOID: candidate.BaseRevision}
+	if run.TaskRevision <= 0 || candidate.TaskID != run.TaskID || candidate.WorkspaceID != run.WorkspaceID ||
+		candidate.Path != run.ExecutionRoot || !candidate.PRMode {
+		version = prCandidateVersion{}
+	}
+	return reviewFacts(version, steps, tests, run.StructuredDelivery), nil
+}
+
+func reviewFacts(version prCandidateVersion, steps []domexec.Step, tests []store.PRTestFact, delivery *domexec.StructuredDelivery) prReviewFacts {
+	byStep := make(map[string]domexec.Step, len(steps))
+	authors := make(map[string]bool)
+	if delivery != nil {
+		authors[delivery.SubmittedBy] = true
+	}
+	for _, step := range steps {
+		byStep[step.ID] = step
+		if step.Status == "succeeded" && !isIndependentReview(step) && !step.ReadOnly && step.Role != "coordinator" && step.Role != "task_intake" {
+			authors[step.AgentID] = true
+		}
+	}
+
+	required := domexec.RequiredReviews(steps)
+	facts := prReviewFacts{Approved: len(required) > 0}
+	var summaries []string
+	approvedAttempts := make(map[string]bool)
+	for _, step := range required {
+		facts.ReviewerIDs = append(facts.ReviewerIDs, step.AgentID)
+		if step.ReviewVerdict == "changes_requested" || step.ReviewEvidence != nil && len(step.ReviewEvidence.BlockingIssues) > 0 {
+			facts.Rejected = true
+		}
+		upstream := byStep[step.FromStepID]
+		if !step.ApprovedFor(version.executionRef, version.treeOID, version.baseOID) ||
+			authors[step.AgentID] || upstream.AgentID != step.FromAgentID || upstream.Status != "succeeded" {
+			facts.Approved = false
+			continue
+		}
+		approvedAttempts[step.ReviewEvidence.AttemptID] = true
+		if !step.AudienceMeta().IsRestricted() {
+			summaries = append(summaries, strings.TrimSpace(step.ReviewEvidence.Summary))
+		}
+	}
+	if facts.Approved {
+		facts.Summary = strings.Join(summaries, " / ")
+	}
+	facts.collectTests(version, tests, byStep, approvedAttempts)
+	return facts
+}
+
+func (f *prReviewFacts) collectTests(version prCandidateVersion, tests []store.PRTestFact, steps map[string]domexec.Step, approvedAttempts map[string]bool) {
+	type invocation struct{ target, command string }
+	latest := make(map[invocation]store.PRTestFact)
+	for _, test := range tests {
+		latest[invocation{test.Target, test.Command}] = test
+	}
+	expected := version.refs()
+	f.TestsPassed = len(expected) > 0 && len(latest) > 0
+	var independent bool
+	for key, test := range latest {
+		o := test.Outcome
+		step := steps[o.StepID]
+		if len(expected) == 0 || key.command == "" || o.State != "passed" || o.Link != "exact" ||
+			o.SubjectDigest == "" || !slices.Equal(o.SubjectRefs, expected) || step.Status != "succeeded" ||
+			o.JudgeID != step.AgentID || test.AttemptStatus != "succeeded" || test.AttemptNumber != step.AttemptCount {
+			f.TestsPassed = false
+			continue
+		}
+		independent = independent || approvedAttempts[o.AttemptID]
+		if !step.AudienceMeta().IsRestricted() {
+			command := key.command
+			if key.target != "" && key.target != "." {
+				command += " (cwd " + key.target + ")"
+			}
+			f.PassingTests = append(f.PassingTests, command)
+		}
+	}
+	slices.Sort(f.PassingTests)
+	f.IndependentTestsPassed = f.Approved && f.TestsPassed && independent
+}
+
+func (e *Engine) refreshPRVerification(ctx context.Context, task domtask.Task, verification *domtask.PRVerification) {
+	if task.PR == nil || task.PR.Verification == nil && verification == nil {
+		return
+	}
+	if err := e.Store.Write(ctx, func(tx *store.Tx) error {
+		latest, err := tx.Task(task.ID)
+		if err != nil {
+			return err
+		}
+		if latest.CurrentRevision != task.CurrentRevision || latest.PR == nil || latest.PR.HeadCommitSHA != task.PR.HeadCommitSHA {
+			return nil
+		}
+		latest.PR.Verification = verification
+		return tx.SaveTask(latest, latest.CurrentRevision)
+	}); err != nil {
+		e.report(err)
+	}
 }

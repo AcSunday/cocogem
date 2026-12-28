@@ -89,10 +89,10 @@ type stepRuntime struct {
 }
 
 func (x *stepRuntime) capture(source domconv.Source) (domconv.Source, error) {
-	return x.captureForCall(source, "")
+	return x.captureForCall(source, "", prCandidateVersion{})
 }
 
-func (x *stepRuntime) captureForCall(source domconv.Source, callID string) (domconv.Source, error) {
+func (x *stepRuntime) captureForCall(source domconv.Source, callID string, version prCandidateVersion) (domconv.Source, error) {
 	var attemptID string
 	if source.Kind == "test" {
 		attemptID = x.attemptSnapshot().ID
@@ -125,7 +125,9 @@ func (x *stepRuntime) captureForCall(source domconv.Source, callID string) (domc
 			return err
 		}
 		if source.Kind == "test" {
-			if err := tx.InsertOutcome(x.run.ID, testObservation(source, attemptID, callID, x.agent.ID)); err != nil {
+			fact := testObservation(source, attemptID, callID, x.agent.ID)
+			fact.SubjectRefs = version.refs()
+			if err := tx.InsertOutcome(x.run.ID, fact); err != nil {
 				x.engine.report(err)
 			}
 		}
@@ -405,8 +407,13 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 			ResolveAuthorizedImage: x.resolveAuthorizedImage,
 		}
 		if name == "run_test" {
+			before := x.engine.prCandidateVersion(callCtx, x.run)
 			scope.Capture = func(source domconv.Source) (domconv.Source, error) {
-				return x.captureForCall(source, callID)
+				version := x.engine.prCandidateVersion(callCtx, x.run)
+				if version != before {
+					version = prCandidateVersion{}
+				}
+				return x.captureForCall(source, callID, version)
 			}
 		}
 		if authorization.approved {

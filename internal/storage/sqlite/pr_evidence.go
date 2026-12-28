@@ -1,0 +1,33 @@
+package sqlite
+
+import "github.com/AcSunday/cocogem/internal/domain/execution"
+
+// TaskRevisionSteps includes failed runs and pending reviewers across retries.
+func (t *Tx) TaskRevisionSteps(taskID string, revision int) ([]execution.Step, error) {
+	return list[execution.Step](t, `SELECT s.body FROM runs r JOIN steps s ON s.run_id=r.id
+		WHERE r.task_id=? AND COALESCE(json_extract(r.body,'$.task_revision'),0)=?
+		ORDER BY r.rowid,s.position`, taskID, revision)
+}
+
+type PRTestFact struct {
+	Command       string
+	Target        string
+	Outcome       execution.Outcome
+	AttemptNumber int
+	AttemptStatus string
+}
+
+// PRTestFacts starts from captured tests so a missing outcome cannot mask a
+// failed rerun. Leave command output in the immutable source.
+func (t *Tx) PRTestFacts(run execution.Run) ([]PRTestFact, error) {
+	return list[PRTestFact](t, `SELECT json_object(
+			'Command',json_extract(s.body,'$.title'), 'Target',json_extract(s.body,'$.path'),
+			'Outcome',json(o.body), 'AttemptNumber',a.number, 'AttemptStatus',a.status)
+		FROM runs r JOIN sources s ON s.run_id=r.id
+		LEFT JOIN outcome_facts o ON o.run_id=r.id AND o.kind='test' AND o.source_id=s.id
+		LEFT JOIN attempts a ON a.run_id=r.id AND a.id=json_extract(o.body,'$.attempt_id')
+			AND a.step_id=json_extract(s.body,'$.capture_step_id')
+		WHERE r.task_id=? AND COALESCE(json_extract(r.body,'$.task_revision'),0)=?
+			AND json_extract(r.body,'$.execution_ref')=? AND json_extract(s.body,'$.kind')='test'
+		ORDER BY s.rowid`, run.TaskID, run.TaskRevision, run.ExecutionRef)
+}

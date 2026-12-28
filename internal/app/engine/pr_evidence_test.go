@@ -1,0 +1,274 @@
+package engine
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/AcSunday/cocogem/internal/codehost"
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	"github.com/AcSunday/cocogem/internal/worktree"
+)
+
+func startPRReview(t *testing.T, e *Engine, run domexec.Run, reviewer string) *stepRuntime {
+	t.Helper()
+	author := domexec.Step{ID: run.ID + "-dev", RunID: run.ID, AgentID: "dev", Role: "engineer", Status: "succeeded"}
+	step := domexec.Step{
+		ID: domid.NewID(), RunID: run.ID, AgentID: reviewer, Role: "qa", FromStepID: author.ID,
+		FromAgentID: author.AgentID, Status: "running", StartedAt: domid.Now(), AttemptCount: 1,
+	}
+	attempt := domexec.Attempt{ID: domid.NewID(), StepID: step.ID, RunID: run.ID, Number: 1, Status: "running", StartedAt: step.StartedAt}
+	if err := e.Store.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.SaveStep(author); err != nil {
+			return err
+		}
+		if err := tx.SaveStep(step); err != nil {
+			return err
+		}
+		return tx.SaveAttempt(attempt)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, version := e.prepareReviewSnapshotContext(t.Context(), run, step)
+	if version.treeOID == "" {
+		t.Fatal("missing QA snapshot")
+	}
+	return &stepRuntime{
+		ctx: t.Context(), engine: e, run: run, step: step, agent: domws.Agent{ID: reviewer}, attempt: attempt,
+		review: reviewSubject{version: version, digest: "author-message", authorBound: true},
+	}
+}
+
+func capturePRTest(t *testing.T, x *stepRuntime, command string, exitCode int) {
+	t.Helper()
+	source := domconv.Source{
+		Kind: "test", Title: command, Path: ".", CapturedAt: domid.Now(), ExitCode: exitCode,
+		SHA256: "stable-workspace-digest", Content: "--- PASS: TestService (0.00s)",
+	}
+	if _, err := x.captureForCall(source, domid.NewID(), x.engine.prCandidateVersion(t.Context(), x.run)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func finishPRReview(t *testing.T, x *stepRuntime, verdict, summary string) {
+	t.Helper()
+	if verdict != "" {
+		input := verdictInput{Verdict: verdict, Summary: summary}
+		if verdict == "changes_requested" {
+			input.BlockingIssues = []blockingIssue{{Category: "bug", Location: "service.go", Evidence: "same defect"}}
+		} else {
+			input.NonBlockingNotes = []string{"NON_BLOCKING_STYLE_NOTE"}
+		}
+		raw, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := x.submitReviewVerdict(t.Context(), domid.NewID(), raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := x.engine.Store.Write(t.Context(), func(tx *store.Tx) error {
+		steps, err := tx.Steps(x.run.ID)
+		if err != nil {
+			return err
+		}
+		for _, step := range steps {
+			if step.ID != x.step.ID {
+				continue
+			}
+			step.Status = "succeeded"
+			if err := tx.SaveStep(step); err != nil {
+				return err
+			}
+			attempt := x.attempt
+			attempt.Status, attempt.FinishedAt = "succeeded", domid.Now()
+			return tx.SaveAttempt(attempt)
+		}
+		return store.ErrNotFound
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func prEvidenceFixture(t *testing.T) (*Engine, domexec.Run, *stubPRProvider) {
+	t.Helper()
+	remote, root := seedPRRemoteRepo(t)
+	db := openDeliveryStore(t)
+	auto := true
+	ws := domws.Workspace{
+		ID: "ws", Name: "QA", Root: root, BaseBranch: "main", RepoURL: remote, Revision: 1, CreatedAt: domid.Now(),
+		PRDeliveryOverride: &domws.PRDeliveryPolicyOverride{AutoPushOnQAPass: &auto},
+	}
+	task := domtask.Task{
+		ID: "task-qa", RootTaskID: "task-qa", WorkspaceID: ws.ID, ThreadID: "thread", CurrentRevision: 1,
+		Title: "Check retry", BudgetAccountID: "budget", CollaborationScopeID: "scope",
+		Status: "active", CreatedAt: domid.Now(), UpdatedAt: domid.Now(),
+	}
+	run := domexec.Run{
+		ID: "run", WorkspaceID: ws.ID, Workspace: ws, ThreadID: task.ThreadID, TaskID: task.ID,
+		Status: "running", WriteBranch: true, TaskRevision: 1, CreatedAt: domid.Now(),
+	}
+	if err := db.Write(t.Context(), func(tx *store.Tx) error {
+		if err := tx.SaveWorkspace(ws); err != nil {
+			return err
+		}
+		if err := tx.SaveThread(domconv.Thread{ID: task.ThreadID, WorkspaceID: ws.ID, TaskID: task.ID, Revision: 1, UpdatedAt: domid.Now()}); err != nil {
+			return err
+		}
+		if err := tx.InsertTask(task); err != nil {
+			return err
+		}
+		if err := tx.InsertTaskRevision(domtask.TaskRevision{TaskID: task.ID, Revision: 1, Goal: task.Title, Digest: "revision", CreatedAt: domid.Now()}); err != nil {
+			return err
+		}
+		return tx.InsertBudgetAccount(domtask.BudgetAccount{ID: task.BudgetAccountID, RootTaskID: task.ID, Revision: 1, Policy: domtask.DefaultBudgetPolicy(), UpdatedAt: domid.Now()})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	provider := &stubPRProvider{}
+	e := &Engine{Store: db, Executions: worktree.New(db, t.TempDir(), "qa"), PRProviderFactory: func(domws.Workspace) codehost.ChangeRequestProvider { return provider }}
+	candidate, err := e.Executions.Prepare(t.Context(), run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.ExecutionRef, run.ExecutionRoot = candidate.ID, candidate.Path
+	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.InsertRun(run, "first", "first") }); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(candidate.Path, "change.md"), []byte("version A\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return e, run, provider
+}
+
+func readTaskPR(t *testing.T, e *Engine, run domexec.Run) *domtask.TaskPRState {
+	t.Helper()
+	var task domtask.Task
+	if err := e.Store.Read(t.Context(), func(tx *store.Tx) error {
+		var err error
+		task, err = tx.Task(run.TaskID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return task.PR
+}
+
+func TestPRRequiredReviewsAcrossReworkAndRetries(t *testing.T) {
+	e, run, provider := prEvidenceFixture(t)
+	ctx := t.Context()
+	finishPRReview(t, startPRReview(t, e, run, "alice"), "changes_requested", "first rejection")
+	finishPRReview(t, startPRReview(t, e, run, "bob"), "changes_requested", "duplicate issue")
+	finishPRReview(t, startPRReview(t, e, run, "chris"), "approved", "version A only")
+	e.finalizePRDelivery(ctx, run)
+	if got := readTaskPR(t, e, run); got != nil || len(provider.createCalls) != 0 {
+		t.Fatalf("third reviewer concealed duplicate rejections: %+v", got)
+	}
+	retry := run
+	retry.ID, retry.CreatedAt, retry.Input.RetryOfRunID = "retry", domid.Now(), run.ID
+	if err := e.Store.Write(ctx, func(tx *store.Tx) error {
+		run.Status = "failed"
+		if err := tx.SaveRun(run); err != nil {
+			return err
+		}
+		return tx.InsertRun(retry, "retry", "retry")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(run.ExecutionRoot, "change.md"), []byte("version B\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first := startPRReview(t, e, retry, "alice")
+	capturePRTest(t, first, "go test ./...", 0)
+	finishPRReview(t, first, "approved", "alice verified B")
+	e.finalizePRDelivery(ctx, retry)
+	if got := readTaskPR(t, e, retry); got != nil || len(provider.createCalls) != 0 {
+		t.Fatalf("retry forgot bob's unresolved rejection: %+v", got)
+	}
+	finishPRReview(t, startPRReview(t, e, retry, "bob"), "approved", "bob verified B")
+	e.finalizePRDelivery(ctx, retry)
+	stale := readTaskPR(t, e, retry)
+	if stale == nil || stale.Draft == nil || stale.Draft.QAVerdict != "" || len(provider.createCalls) != 0 {
+		t.Fatalf("version A approval carried over to B: %+v", stale)
+	}
+	finishPRReview(t, startPRReview(t, e, retry, "chris"), "approved", "chris verified B")
+	e.finalizePRDelivery(ctx, retry)
+	pr := readTaskPR(t, e, retry)
+	if pr == nil || len(provider.createCalls) != 1 || pr.PushedCommitSHA == "" || pr.Verification == nil ||
+		pr.Verification.VerifiedHeadSHA != pr.PushedCommitSHA || !pr.Verification.IndependentTestsPassed ||
+		!slices.Equal(pr.Verification.ReviewerIDs, []string{"alice", "bob", "chris"}) {
+		t.Fatalf("unanimous retest did not authorize one PR: %+v", pr)
+	}
+	if summary := pr.Draft.QAVerdict; !strings.Contains(summary, "alice verified B") || !strings.Contains(summary, "bob verified B") ||
+		!strings.Contains(summary, "chris verified B") || strings.Contains(pr.Draft.Body, "version A only") {
+		t.Fatalf("draft summaries mixed versions: %q", summary)
+	}
+	finishPRReview(t, startPRReview(t, e, retry, "bob"), "changes_requested", "new regression")
+	e.finalizePRDelivery(ctx, retry)
+	if got := readTaskPR(t, e, retry); got.Verification != nil || len(provider.updateCalls) != 0 {
+		t.Fatalf("rejected recheck left automatic delivery eligible: %+v", got)
+	}
+}
+
+func TestAutomaticPushRequiresCurrentReviewAndTestProof(t *testing.T) {
+	for _, name := range []string{"no reviewer", "missing verdict", "no test", "failed rerun", "changed during review", "changed after review", "stale tests"} {
+		t.Run(name, func(t *testing.T) {
+			e, run, provider := prEvidenceFixture(t)
+			change := func() {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(run.ExecutionRoot, "change.md"), []byte("changed\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if name != "no reviewer" {
+				check := startPRReview(t, e, run, "alice")
+				if name != "no test" {
+					capturePRTest(t, check, "go test ./...", 0)
+				}
+				if name == "failed rerun" {
+					capturePRTest(t, check, "go test ./...", 1)
+				}
+				if name == "changed during review" {
+					change()
+				}
+				finishPRReview(t, check, "approved", "verified initial version")
+				switch name {
+				case "changed after review":
+					change()
+				case "missing verdict":
+					finishPRReview(t, startPRReview(t, e, run, "bob"), "", "")
+				case "stale tests":
+					change()
+					finishPRReview(t, startPRReview(t, e, run, "alice"), "approved", "reviewed new version")
+				}
+			}
+			e.finalizePRDelivery(t.Context(), run)
+			pr := readTaskPR(t, e, run)
+			if pr == nil || pr.Status != domtask.PRStatusDraftReady || pr.PushedCommitSHA != "" || len(provider.createCalls) != 0 || pr.Verification.IndependentTestsPassed {
+				t.Fatalf("expected local-only draft: %+v", pr)
+			}
+			if name == "failed rerun" || strings.HasPrefix(name, "changed") || name == "stale tests" {
+				if len(pr.Draft.Tests) > 0 || strings.Contains(pr.Draft.Body, "go test") {
+					t.Fatalf("stale test cited in draft: %+v", pr.Draft)
+				}
+			}
+			if name == "missing verdict" || strings.HasPrefix(name, "changed") {
+				if pr.Draft.QAVerdict != "" || pr.Verification.VerifiedHeadSHA != "" {
+					t.Fatalf("partial approval cited: %+v", pr.Draft)
+				}
+			}
+			branches := runGitWorkflowTest(t, run.Workspace.RepoURL, "branch", "--list", "cocogem/*")
+			if branches != "" {
+				t.Fatalf("pushed branches without evidence: %s", branches)
+			}
+		})
+	}
+}

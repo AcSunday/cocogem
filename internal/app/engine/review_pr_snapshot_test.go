@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -221,6 +222,11 @@ func TestPRModeEndToEndReviewSnapshotIncrementalDiffAndRetryIdempotency(t *testi
 			return &cliadapter.Failure{Kind: cliadapter.FailureProviderTransient, Reason: "transient upstream blip"}
 		}
 		qaRound2Req = request
+		if runtime.GOOS == "darwin" {
+			if _, err := execute(ctx, "run_test", reviewTestJSON(t, map[string]any{"toolchain": "go", "filter": "TestName"})); err != nil {
+				return err
+			}
+		}
 		if _, err := execute(ctx, "submit_review_verdict", reviewTestJSON(t, map[string]any{
 			"verdict": "approved",
 			"summary": "Name() returns v2-fixed and service_test.go is in place.",
@@ -301,6 +307,11 @@ func TestPRModeEndToEndReviewSnapshotIncrementalDiffAndRetryIdempotency(t *testi
 		t.Fatalf("expected finalized PR draft with committed SHA, got %+v", taskRec.PR)
 	}
 	finalTree := runGitWorkflowTest(t, result.ExecutionRoot, "rev-parse", taskRec.PR.HeadCommitSHA+"^{tree}")
+	proof := taskRec.PR.Verification
+	if proof == nil || proof.TreeOID != finalTree || proof.VerifiedHeadSHA != taskRec.PR.HeadCommitSHA ||
+		proof.IndependentTestsPassed != (runtime.GOOS == "darwin") {
+		t.Fatalf("verification lost or inferred a test run: %+v", proof)
+	}
 	if err := db.Read(t.Context(), func(tx *store.Tx) error {
 		steps, err := tx.Steps(result.ID)
 		if err != nil {

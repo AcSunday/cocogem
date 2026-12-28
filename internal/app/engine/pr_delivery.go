@@ -303,71 +303,12 @@ func AssemblePRDraft(
 	return draft
 }
 
-// collectRunPRFacts gathers objective host facts from this run: passing host
-// run_test commands and ONLY the final approved independent-review summary
-// (discarding any earlier changes_requested rework chatter).
-func collectRunPRFacts(tx *store.Tx, run domexec.Run) (passingTests []string, qaApprovedSummary string, qaRejected bool, err error) {
-	steps, err := tx.Steps(run.ID)
-	if err != nil {
-		return nil, "", false, err
-	}
-	var lastReviewStep *domexec.Step
-	for i := range steps {
-		s := steps[i]
-		if isIndependentReview(s) && s.Status == "succeeded" {
-			copied := s
-			lastReviewStep = &copied
-		}
-	}
-	if lastReviewStep != nil {
-		if lastReviewStep.ReviewVerdict == "changes_requested" {
-			qaRejected = true
-		}
-	}
-	// Extract ONLY passing host run_test commands captured in this run.
-	sources, err := tx.Sources(run.ThreadID)
-	if err != nil {
-		return nil, "", qaRejected, err
-	}
-	seenTest := map[string]bool{}
-	for _, src := range sources {
-		if src.RunID != run.ID || src.Kind != "test" || src.ExitCode != 0 || src.TimedOut {
-			continue
-		}
-		cmd := strings.TrimSpace(src.Title)
-		if cmd == "" || seenTest[cmd] {
-			continue
-		}
-		seenTest[cmd] = true
-		passingTests = append(passingTests, cmd)
-	}
-	// Extract ONLY the final approved submit_review_verdict summary from events.
-	if lastReviewStep != nil && lastReviewStep.ReviewVerdict == "approved" {
-		events, evErr := tx.EventsByType(run.ID, "review_verdict_submitted")
-		if evErr == nil {
-			for _, ev := range events {
-				if ev.StepID != lastReviewStep.ID {
-					continue
-				}
-				var payload struct {
-					Verdict string `json:"verdict"`
-					Summary string `json:"summary"`
-				}
-				if json.Unmarshal(ev.Data, &payload) == nil && payload.Verdict == "approved" {
-					qaApprovedSummary = strings.TrimSpace(payload.Summary)
-				}
-			}
-		}
-	}
-	return passingTests, qaApprovedSummary, qaRejected, nil
-}
-
 // finalizePRDelivery runs right before a successful PR-mode task run settles:
 //   - Skips if QA ended with changes_requested (not approved)
 //   - Skips branch creation when net diff is 0 (lazy branch invariant)
 //   - Commits 1 clean commit (first time) or appends a follow-up commit (after push)
 //   - Assembles & persists TaskPRDraft on Task.PR
-//   - If effective policy auto_push_on_qa_pass is true, pushes and creates/updates
+//   - After unanimous approval and independent tests, auto_push_on_qa_pass creates/updates
 //     the PR (gracefully degrading to push_failed on network/auth failure without
 //     blocking task review)
 func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
@@ -375,16 +316,19 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		return
 	}
 	var (
-		currentRun        domexec.Run
-		task              domtask.Task
-		revision          domtask.TaskRevision
-		ws                domws.Workspace
-		policy            domws.PRDeliveryPolicy
-		passingTests      []string
-		qaApprovedSummary string
-		qaRejected        bool
-		execRecord        domexec.WorkspaceExecution
+		currentRun domexec.Run
+		task       domtask.Task
+		revision   domtask.TaskRevision
+		ws         domws.Workspace
+		policy     domws.PRDeliveryPolicy
+		facts      prReviewFacts
+		execRecord domexec.WorkspaceExecution
 	)
+	tree, err := e.Executions.CandidateTreeOID(ctx, run.ExecutionRef)
+	if err != nil {
+		slog.Warn("skip PR delivery without a candidate tree", "run_id", run.ID, "error", err)
+		return
+	}
 	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var err error
 		if currentRun, err = tx.Run(run.ID); err != nil {
@@ -410,7 +354,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		if err != nil {
 			policy = domws.DefaultPRDeliveryPolicy()
 		}
-		passingTests, qaApprovedSummary, qaRejected, err = collectRunPRFacts(tx, currentRun)
+		facts, err = collectRunPRFacts(tx, currentRun, tree)
 		return err
 	}); err != nil {
 		slog.Warn("skip PR delivery finalization: failed to load context", "run_id", run.ID, "task_id", run.TaskID, "error", err)
@@ -419,9 +363,8 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 	if !ws.PRModeConfigured() || execRecord.Kind != "git_worktree" || !execRecord.PRMode {
 		return
 	}
-	if qaRejected {
-		// QA did not approve (e.g. hit rework round cap); keep worktree detached
-		// without creating a branch or pushing prematurely.
+	if facts.Rejected {
+		e.refreshPRVerification(ctx, task, nil)
 		return
 	}
 	priorActivePR := task.PR != nil && task.PR.Status != domtask.PRStatusMerged && task.PR.Status != domtask.PRStatusClosed
@@ -442,8 +385,18 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		slog.Warn("PR candidate commit failed", "run_id", run.ID, "task_id", task.ID, "error", err)
 		return
 	}
+	if !commitRes.HasChanges && (!alreadyPushed || commitRes.CommitOID == "" || commitRes.CommitOID != task.PR.HeadCommitSHA) {
+		e.refreshPRVerification(ctx, task, nil)
+		return
+	}
+	committedTree, err := e.Executions.CommitTreeOID(ctx, run.ExecutionRef, commitRes.CommitOID)
+	if err != nil || committedTree != tree || commitRes.BaseOID != execRecord.BaseRevision {
+		e.refreshPRVerification(ctx, task, nil)
+		return
+	}
+	verification := facts.verification(tree, commitRes.CommitOID)
 	if !commitRes.HasChanges {
-		// Zero net changes relative to baseline/last commit: zero branches created.
+		e.refreshPRVerification(ctx, task, verification)
 		return
 	}
 	var existingDraft *domtask.TaskPRDraft
@@ -452,7 +405,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 	}
 	draft := AssemblePRDraft(
 		task, revision, currentRun.StructuredDelivery,
-		passingTests, qaApprovedSummary, commitRes.DiffStat, commitRes.ChangedPaths,
+		facts.PassingTests, facts.Summary, commitRes.DiffStat, commitRes.ChangedPaths,
 		commitRes.HygieneHints, policy.PRDraft, existingDraft,
 	)
 	provider := e.resolvePRProvider(ws)
@@ -466,6 +419,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		HeadCommitSHA: commitRes.CommitOID,
 		CommitCount:   commitRes.CommitCount,
 		Draft:         &draft,
+		Verification:  verification,
 		UpdatedAt:     now,
 	}
 	if priorActivePR {
@@ -492,7 +446,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		slog.Warn("failed to persist PR draft state", "task_id", task.ID, "error", err)
 		return
 	}
-	if policy.AutoPushOnQAPass {
+	if policy.AutoPushOnQAPass && facts.Approved && facts.IndependentTestsPassed {
 		if _, pushErr := e.PushTaskPR(ctx, task.ID, nil); pushErr != nil {
 			// Graceful degradation: PushTaskPR already persisted push_failed and
 			// preserved the local branch & worktree; never fail the task run.

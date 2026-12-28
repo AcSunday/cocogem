@@ -483,45 +483,9 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	run1.ExecutionRef = cand1.ID
+	run1.ExecutionRef, run1.ExecutionRoot, run1.TaskRevision = cand1.ID, cand1.Path, 1
 	if err := db.Write(ctx, func(tx *store.Tx) error {
-		if err := tx.InsertRun(run1, "req-r1", "hash-r1"); err != nil {
-			return err
-		}
-		// Record one failing test (must be excluded) and one passing test (must appear).
-		if err := tx.SaveSource(domconv.Source{
-			ID: "src-test-fail", WorkspaceID: ws.ID, ThreadID: th.ID, RunID: run1.ID,
-			Kind: "test", Title: "go test ./broken", ExitCode: 1,
-		}); err != nil {
-			return err
-		}
-		if err := tx.SaveSource(domconv.Source{
-			ID: "src-test-pass", WorkspaceID: ws.ID, ThreadID: th.ID, RunID: run1.ID,
-			Kind: "test", Title: "go test ./...", ExitCode: 0,
-		}); err != nil {
-			return err
-		}
-		// Record QA round 1 (changes_requested — must be discarded!) and QA round 2 (approved — must appear!).
-		if err := tx.SaveStep(domexec.Step{
-			ID: "step-qa-1", RunID: run1.ID, AgentID: "qa", Role: "qa",
-			Status: "succeeded", ReviewVerdict: "changes_requested",
-		}); err != nil {
-			return err
-		}
-		if err := tx.AppendEvent(run1.ID, "step-qa-1", "att-2", "review_verdict_submitted", map[string]any{
-			"verdict": "changes_requested", "summary": "NOISY_REJECT_ROUND_1_SHOULD_NOT_APPEAR",
-		}); err != nil {
-			return err
-		}
-		if err := tx.SaveStep(domexec.Step{
-			ID: "step-qa-2", RunID: run1.ID, AgentID: "qa", Role: "qa",
-			Status: "succeeded", ReviewVerdict: "approved",
-		}); err != nil {
-			return err
-		}
-		return tx.AppendEvent(run1.ID, "step-qa-2", "att-3", "review_verdict_submitted", map[string]any{
-			"verdict": "approved", "summary": "All unit tests pass and version updated cleanly.",
-		})
+		return tx.InsertRun(run1, "req-r1", "hash-r1")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -535,6 +499,9 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	if v1 == nil || v1.Path != cand1.Path {
 		t.Fatalf("round 1 snapshot = %+v, want candidate path %q", v1, cand1.Path)
 	}
+	round1 := startPRReview(t, engine, run1, "qa")
+	capturePRTest(t, round1, "go test ./broken", 1)
+	finishPRReview(t, round1, "changes_requested", "NOISY_REJECT_ROUND_1_SHOULD_NOT_APPEAR")
 	qaCtx1 := engine.buildQASnapshotContext(ctx, v1)
 	if !strings.Contains(qaCtx1, "shared candidate worktree") {
 		t.Fatalf("expected round 1 QA context to reference shared candidate worktree, got:\n%s", qaCtx1)
@@ -547,6 +514,9 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	if v2 == nil || v2.Path != cand1.Path {
 		t.Fatalf("round 2 snapshot = %+v, want candidate path %q", v2, cand1.Path)
 	}
+	round2 := startPRReview(t, engine, run1, "qa")
+	capturePRTest(t, round2, "go test ./...", 0)
+	finishPRReview(t, round2, "approved", "All unit tests pass and version updated cleanly.")
 	qaCtx := engine.buildQASnapshotContext(ctx, v2)
 	if !strings.Contains(qaCtx, "QA hidden snapshot round 2") || !strings.Contains(qaCtx, "Incremental diff") {
 		t.Fatalf("expected round 2 incremental diff in QA context, got:\n%s", qaCtx)
@@ -603,15 +573,17 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 
 	// --- Run 2: Post-PR rework appends 2nd commit, reuses EXACT same PR #42 + appends update comment ---
 	run2 := domexec.Run{
-		ID:           "run-wf-2",
-		WorkspaceID:  ws.ID,
-		ThreadID:     th.ID,
-		TaskID:       task.ID,
-		Status:       "running",
-		WriteBranch:  true,
-		Workspace:    ws,
-		ExecutionRef: cand1.ID,
-		CreatedAt:    domid.Now(),
+		ID:            "run-wf-2",
+		WorkspaceID:   ws.ID,
+		ThreadID:      th.ID,
+		TaskID:        task.ID,
+		Status:        "running",
+		WriteBranch:   true,
+		Workspace:     ws,
+		ExecutionRef:  cand1.ID,
+		ExecutionRoot: cand1.Path,
+		TaskRevision:  1,
+		CreatedAt:     domid.Now(),
 	}
 	if err := db.Write(ctx, func(tx *store.Tx) error {
 		return tx.InsertRun(run2, "req-r2", "hash-r2")
@@ -674,7 +646,7 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	if err != nil {
 		t.Fatalf("Prepare after merge failed: %v", err)
 	}
-	run3.ExecutionRef = cand3.ID
+	run3.ExecutionRef, run3.ExecutionRoot = cand3.ID, cand3.Path
 	if err := db.Write(ctx, func(tx *store.Tx) error { return tx.InsertRun(run3, "req-r3", "hash-r3") }); err != nil {
 		t.Fatal(err)
 	}
@@ -714,9 +686,13 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	runAuto.ExecutionRef = candAuto.ID
+	runAuto.ExecutionRef, runAuto.ExecutionRoot, runAuto.TaskRevision = candAuto.ID, candAuto.Path, 1
 	_ = db.Write(ctx, func(tx *store.Tx) error { return tx.InsertRun(runAuto, "req-auto", "hash-auto") })
 	_ = os.WriteFile(filepath.Join(candAuto.Path, "auto.go"), []byte("package svc\n"), 0o600)
+
+	qa := startPRReview(t, engine, runAuto, "qa")
+	capturePRTest(t, qa, "go test ./...", 0)
+	finishPRReview(t, qa, "approved", "Validated in the current worktree.")
 
 	// Inject provider failure -> finalizePRDelivery must degrade gracefully!
 	provider.createErr = errors.New("gh auth failed: token expired")
@@ -757,64 +733,40 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 
 func TestPRDraftExcludesNonBlockingNotesAndReworkNoise(t *testing.T) {
 	ctx := t.Context()
-	db := openDeliveryStore(t)
-	run := seedRun(t, db)
-	if err := db.Write(ctx, func(tx *store.Tx) error {
+	e, run, _ := prEvidenceFixture(t)
+	if err := e.Store.Write(ctx, func(tx *store.Tx) error {
 		for i := 0; i < 520; i++ {
 			if err := tx.AppendEvent(run.ID, "step-stream", "agent", "message_delta", map[string]any{"i": i}); err != nil {
 				return err
 			}
 		}
-		if err := tx.SaveStep(domexec.Step{
-			ID: "step-qa-1", RunID: run.ID, AgentID: "qa", Role: "qa",
-			Status: "succeeded", ReviewVerdict: "changes_requested",
-		}); err != nil {
-			return err
-		}
-		if err := tx.AppendEvent(run.ID, "step-qa-1", "qa", "review_verdict_submitted", reviewVerdictRecord{
-			Verdict: "changes_requested",
-			Summary: "ROUND_1_REWORK_NOISE",
-			BlockingIssues: []blockingIssue{
-				{Category: "bug", Location: "svc.go:10", Evidence: "BLOCKER_NOISE_1"},
-			},
-		}); err != nil {
-			return err
-		}
-		if err := tx.SaveStep(domexec.Step{
-			ID: "step-qa-2", RunID: run.ID, AgentID: "qa", Role: "qa",
-			Status: "succeeded", ReviewVerdict: "approved",
-		}); err != nil {
-			return err
-		}
-		return tx.AppendEvent(run.ID, "step-qa-2", "qa", "review_verdict_submitted", reviewVerdictRecord{
-			Verdict:          "approved",
-			Summary:          "All checks passed cleanly.",
-			NonBlockingNotes: []string{"NON_BLOCKING_STYLE_NOTE"},
-		})
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-
-	var (
-		qaApprovedSummary string
-		qaRejected        bool
-	)
-	if err := db.Read(ctx, func(tx *store.Tx) error {
+	finishPRReview(t, startPRReview(t, e, run, "qa"), "changes_requested", "ROUND_1_REWORK_NOISE")
+	finishPRReview(t, startPRReview(t, e, run, "qa"), "approved", "All checks passed cleanly.")
+	tree, err := e.Executions.CandidateTreeOID(ctx, run.ExecutionRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var facts prReviewFacts
+	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
 		var err error
-		_, qaApprovedSummary, qaRejected, err = collectRunPRFacts(tx, run)
+		facts, err = collectRunPRFacts(tx, run, tree)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if qaRejected {
-		t.Fatal("expected qaRejected=false after final approved review")
+	if facts.Rejected || !facts.Approved {
+		t.Fatalf("expected final approved review: %+v", facts)
 	}
 	draft := AssemblePRDraft(
 		domtask.Task{ID: "task-pr-clean", Title: "Clean change"},
 		domtask.TaskRevision{Goal: "Clean change"},
 		&domexec.StructuredDelivery{CommitSubject: "feat(app): clean change", SummaryBullets: []string{"Add clean change"}},
 		[]string{"go test ./..."},
-		qaApprovedSummary,
+		facts.Summary,
 		"1 file changed",
 		[]string{"svc.go"},
 		nil,
@@ -824,7 +776,7 @@ func TestPRDraftExcludesNonBlockingNotesAndReworkNoise(t *testing.T) {
 	if draft.QAVerdict != "All checks passed cleanly." {
 		t.Fatalf("unexpected QAVerdict: %q", draft.QAVerdict)
 	}
-	for _, leak := range []string{"ROUND_1_REWORK_NOISE", "BLOCKER_NOISE_1", "NON_BLOCKING_STYLE_NOTE"} {
+	for _, leak := range []string{"ROUND_1_REWORK_NOISE", "same defect", "NON_BLOCKING_STYLE_NOTE"} {
 		if strings.Contains(draft.Body, leak) || strings.Contains(draft.QAVerdict, leak) {
 			t.Fatalf("PR draft leaked %q:\n%s", leak, draft.Body)
 		}
