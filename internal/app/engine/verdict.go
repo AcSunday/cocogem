@@ -213,8 +213,14 @@ func canSubmitReviewVerdict(step domexec.Step, steps []domexec.Step) bool {
 	return slices.ContainsFunc(steps, func(s domexec.Step) bool { return s.ID == step.ID })
 }
 
-// reviewRoundCount counts the changes_requested verdicts one reviewer already
-// issued against one author in this run.
+// A retry of the same PR work keeps the original reviewers and rework limit.
+func reviewHistory(tx *store.Tx, run domexec.Run) ([]domexec.Step, error) {
+	if run.TaskID != "" && run.TaskRevision > 0 && run.Workspace.PRModeConfigured() {
+		return tx.TaskRevisionSteps(run.TaskID, run.TaskRevision)
+	}
+	return tx.Steps(run.ID)
+}
+
 func reviewRoundCount(steps []domexec.Step, reviewerID, authorID string) int {
 	rounds := 0
 	for _, s := range steps {
@@ -229,7 +235,7 @@ func reviewRoundCount(steps []domexec.Step, reviewerID, authorID string) int {
 // reviewer already issued against this author, plus the latest blocking_issues
 // and summary so round 2+ reviews lock scope to verifying those items only.
 func reviewConvergenceContext(tx *store.Tx, run domexec.Run, step domexec.Step) (priorRounds int, priorIssues []blockingIssue, priorSummary string) {
-	steps, err := tx.Steps(run.ID)
+	steps, err := reviewHistory(tx, run)
 	if err != nil {
 		return 0, nil, ""
 	}
@@ -237,21 +243,24 @@ func reviewConvergenceContext(tx *store.Tx, run domexec.Run, step domexec.Step) 
 	if priorRounds == 0 {
 		return 0, nil, ""
 	}
-	var priorStepID string
+	var prior domexec.Step
 	for _, s := range steps {
 		if s.ID != step.ID && s.AgentID == step.AgentID && s.FromAgentID == step.FromAgentID && s.ReviewVerdict == "changes_requested" {
-			priorStepID = s.ID
+			prior = s
 		}
 	}
-	if priorStepID == "" {
+	if prior.ID == "" || !prior.AudienceMeta().CanFlowTo(step.AudienceMeta()) {
 		return priorRounds, nil, ""
 	}
-	events, err := tx.EventsByType(run.ID, "review_verdict_submitted")
+	if prior.ReviewEvidence != nil {
+		return priorRounds, prior.ReviewEvidence.BlockingIssues, prior.ReviewEvidence.Summary
+	}
+	events, err := tx.EventsByType(prior.RunID, "review_verdict_submitted")
 	if err != nil {
 		return priorRounds, nil, ""
 	}
 	for i := len(events) - 1; i >= 0; i-- {
-		if events[i].StepID != priorStepID {
+		if events[i].StepID != prior.ID {
 			continue
 		}
 		var rec reviewVerdictRecord
@@ -301,11 +310,11 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 		}
 		policy := e.effectiveCollaborationPolicy(tx, current)
 		reworkLimit = policy.ReworkRounds
-		steps, err := tx.Steps(run.ID)
+		steps, err := reviewHistory(tx, current)
 		if err != nil {
 			return err
 		}
-		idx := slices.IndexFunc(steps, func(s domexec.Step) bool { return s.ID == sender.ID })
+		idx := slices.IndexFunc(steps, func(s domexec.Step) bool { return s.RunID == run.ID && s.ID == sender.ID })
 		if idx < 0 || steps[idx].Status != "running" {
 			return errors.New("reviewing step is no longer running")
 		}

@@ -272,3 +272,41 @@ func TestAutomaticPushRequiresCurrentReviewAndTestProof(t *testing.T) {
 		})
 	}
 }
+
+func TestPRRetryKeepsReviewScopeAndReworkLimit(t *testing.T) {
+	e, run, _ := prEvidenceFixture(t)
+	first := startPRReview(t, e, run, "alice")
+	finishPRReview(t, first, "changes_requested", "first rejection")
+	retry := run
+	retry.ID, retry.CreatedAt, retry.Input.RetryOfRunID = "retry", domid.Now(), run.ID
+	retry.Agents = []domws.Agent{{ID: "dev"}, {ID: "alice"}}
+	if err := e.Store.Write(t.Context(), func(tx *store.Tx) error {
+		run.Status = "failed"
+		if err := tx.SaveRun(run); err != nil {
+			return err
+		}
+		return tx.InsertRun(retry, "retry", "retry")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	second := startPRReview(t, e, retry, "alice")
+	if err := e.Store.Read(t.Context(), func(tx *store.Tx) error {
+		rounds, issues, summary := reviewConvergenceContext(tx, retry, second.step)
+		if rounds != 1 || len(issues) != 1 || issues[0].Evidence != "same defect" || summary != "first rejection" {
+			t.Errorf("retry lost the prior review scope: %d, %+v, %q", rounds, issues, summary)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	payload := json.RawMessage(`{"verdict":"changes_requested","summary":"still broken","blocking_issues":[{"category":"bug","location":"service.go","evidence":"same defect"}]}`)
+	if _, err := second.submitReviewVerdict(t.Context(), domid.NewID(), payload); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.submitHandoff(t.Context(), retry, second.step, collaborationJSON(t, handoffInput{
+		RequestID: "another-fix", TargetAgentID: "dev", Task: "repair again", Role: "engineer", Mode: "relay",
+	}))
+	if err == nil || !strings.Contains(err.Error(), "rework limit reached (2/2") {
+		t.Fatalf("retry bypassed the rework limit: %v", err)
+	}
+}

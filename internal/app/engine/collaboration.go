@@ -622,7 +622,11 @@ func (e *Engine) submitHandoff(ctx context.Context, run domexec.Run, sender dome
 		// Anti-ping-pong valve: a reviewer/critic/qa may hand the same issue back
 		// to the same author up to policy.ReworkRounds times (0 = unlimited).
 		if relayMode && isIndependentReviewRole(sender.Role) && slices.Contains([]string{"engineer", "researcher", "analyst", "member"}, in.Role) {
-			usedRounds := reviewRoundCount(steps, sender.AgentID, target.ID)
+			reviews, err := reviewHistory(tx, current)
+			if err != nil {
+				return err
+			}
+			usedRounds := reviewRoundCount(reviews, sender.AgentID, target.ID)
 			expState := latestCodeExpansion(tx, run.ID)
 			if policy.ReworkRounds > 0 && usedRounds >= policy.ReworkRounds {
 				if expState != nil && expState.Level == ExpansionYellow {

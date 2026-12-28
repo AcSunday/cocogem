@@ -298,7 +298,7 @@ func (e *Engine) observeCodeExpansion(ctx context.Context, run domexec.Run, step
 		if err != nil {
 			return err
 		}
-		steps, err := tx.Steps(run.ID)
+		steps, err := reviewHistory(tx, currentRun)
 		if err != nil {
 			return err
 		}
