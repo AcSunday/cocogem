@@ -51,7 +51,7 @@ func capturePRTest(t *testing.T, x *stepRuntime, command string, exitCode int) {
 	t.Helper()
 	source := domconv.Source{
 		Kind: "test", Title: command, Path: ".", CapturedAt: domid.Now(), ExitCode: exitCode,
-		SHA256: "stable-workspace-digest", Content: "--- PASS: TestService (0.00s)",
+		SHA256: "stable-workspace-digest", Content: passingGoReport,
 	}
 	if _, err := x.captureForCall(source, domid.NewID(), x.engine.prCandidateVersion(t.Context(), x.run)); err != nil {
 		t.Fatal(err)
