@@ -480,21 +480,39 @@ func TestPRModeLazyCommitReworkFollowUpConcurrentPushAndSafeCleanup(t *testing.T
 		t.Fatalf("follow-up commit parent = %s, want first commit %s", parent, commitResults[0].CommitOID)
 	}
 
-	// Safe cleanup: requireClean=true refuses dirty worktree!
+	if _, err := fx.manager.PushBranch(ctx, fx.repoRoot, cands[0].Path, res2.BranchName, nil); err != nil {
+		t.Fatal(err)
+	}
+	proof := DeliveredCandidate{ExecutionID: cands[0].ID, TaskID: runs[0].TaskID, Root: fx.repoRoot, Branch: res2.BranchName, Head: res2.CommitOID}
+	if ok, _, err := fx.manager.CleanupDeliveredPR(ctx, proof); err == nil || ok {
+		t.Fatal("active tree removed")
+	}
+	if err := fx.manager.Finish(ctx, cands[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _, err := fx.manager.CleanupDeliveredPR(ctx, proof); err != nil || ok {
+		t.Fatalf("ignored private file lost: %t %v", ok, err)
+	}
+	if err := os.Remove(filepath.Join(cands[0].Path, "local.tmp")); err != nil {
+		t.Fatal(err)
+	}
+	// Even a confirmed merge must keep uncommitted changes.
 	if err := os.WriteFile(filepath.Join(cands[0].Path, "uncommitted.txt"), []byte("dirty"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cleanedDirty, _, err := fx.manager.CleanupPRWorktree(ctx, cands[0].ID, fx.repoRoot, res2.BranchName, true, false)
+	proof.Merged = true
+	cleanedDirty, _, err := fx.manager.CleanupDeliveredPR(ctx, proof)
 	if err != nil {
-		t.Fatalf("CleanupPRWorktree on dirty tree returned error: %v", err)
+		t.Fatalf("CleanupDeliveredPR on dirty tree returned error: %v", err)
 	}
 	if cleanedDirty {
-		t.Fatalf("CleanupPRWorktree(requireClean=true) must NOT remove dirty worktree")
+		t.Fatalf("CleanupDeliveredPR must NOT remove dirty worktree")
 	}
 	_ = os.Remove(filepath.Join(cands[0].Path, "uncommitted.txt"))
 
 	// mark_complete_only cleanup: removes clean worktree, PRESERVES local branch.
-	cleanedMark, deletedMark, err := fx.manager.CleanupPRWorktree(ctx, cands[0].ID, fx.repoRoot, res2.BranchName, true, false)
+	proof.Merged = false
+	cleanedMark, deletedMark, err := fx.manager.CleanupDeliveredPR(ctx, proof)
 	if err != nil || !cleanedMark || deletedMark {
 		t.Fatalf("mark_complete_only cleanup = (%v, %v, %v), want (true, false, nil)", cleanedMark, deletedMark, err)
 	}
@@ -534,7 +552,11 @@ func TestPRModeLazyCommitReworkFollowUpConcurrentPushAndSafeCleanup(t *testing.T
 	}
 
 	// merge_pr cleanup: removes worktree AND deletes local branch!
-	cleanedMerge, deletedMerge, err := fx.manager.CleanupPRWorktree(ctx, reopened.ID, fx.repoRoot, res2.BranchName, false, true)
+	if err := fx.manager.Finish(ctx, reopened.ID); err != nil {
+		t.Fatal(err)
+	}
+	proof.ExecutionID, proof.Merged = reopened.ID, true
+	cleanedMerge, deletedMerge, err := fx.manager.CleanupDeliveredPR(ctx, proof)
 	if err != nil || !cleanedMerge || !deletedMerge {
 		t.Fatalf("merge_pr cleanup = (%v, %v, %v), want (true, true, nil)", cleanedMerge, deletedMerge, err)
 	}

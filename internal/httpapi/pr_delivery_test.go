@@ -244,11 +244,6 @@ func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (tasksv
 		Delivery:  &domconv.Delivery{ArtifactRefs: []domconv.ArtifactRef{{ID: artID, Version: 1}}},
 		CreatedAt: domid.Now(),
 	}
-	if err := f.db.Write(t.Context(), func(tx *store.Tx) error {
-		return tx.InsertRun(run, "idem-"+suffix, "hash-"+suffix)
-	}); err != nil {
-		t.Fatal(err)
-	}
 	cand, err := f.engine.Executions.Prepare(t.Context(), run)
 	if err != nil {
 		t.Fatal(err)
@@ -258,6 +253,13 @@ func (f *prHTTPFixture) seedCommittedPRTask(t *testing.T, suffix string) (tasksv
 	}
 	commitRes, err := f.engine.Executions.CommitPRCandidate(t.Context(), cand.ID, created.Task.ID, "feat: add "+suffix, false)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.engine.Executions.Finish(t.Context(), cand.ID); err != nil {
+		t.Fatal(err)
+	}
+	run.ExecutionRef, run.ExecutionRoot = cand.ID, cand.Path
+	if err := f.db.Write(t.Context(), func(tx *store.Tx) error { return tx.InsertRun(run, "idem-"+suffix, "hash-"+suffix) }); err != nil {
 		t.Fatal(err)
 	}
 	draft := appengine.AssemblePRDraft(created.Task, created.Revision, &domexec.StructuredDelivery{

@@ -649,6 +649,9 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 	}
 
 	// --- Scenario A2: After PR #42 is merged and task reopens at rev 2, finalizePRDelivery starts a fresh PR branch ---
+	if err := mgr.Finish(ctx, cand1.ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := engine.FinalizeAcceptedPR(ctx, task.ID, domws.PROnAcceptMergePR, domws.PRMergeStrategySquash); err != nil {
 		t.Fatalf("FinalizeAcceptedPR merge failed: %v", err)
 	}

@@ -77,19 +77,12 @@ func (s *Server) deleteProjectTasks(rw http.ResponseWriter, r *http.Request) {
 	}
 	// Capture the derived directories before the rows disappear: once the task
 	// aggregate is deleted there is no longer a record naming its workfolder.
-	roots := []string{}
 	candidates := []domexec.WorkspaceExecution{}
 	if err := s.store.Read(r.Context(), func(tx *store.Tx) error {
-		seen := map[string]bool{}
 		for _, taskID := range in.TaskIDs {
 			task, err := tx.Task(taskID)
 			if err != nil {
 				continue
-			}
-			workspace, err := tx.Workspace(task.WorkspaceID)
-			if err == nil && workspace.Root != "" && !seen[workspace.Root] {
-				seen[workspace.Root] = true
-				roots = append(roots, workspace.Root)
 			}
 			scopeID := task.ContinuityScopeID
 			if scopeID == "" {
@@ -110,7 +103,7 @@ func (s *Server) deleteProjectTasks(rw http.ResponseWriter, r *http.Request) {
 	if err == nil && s.engine != nil {
 		// A permanently deleted task must not leave a candidate directory or an
 		// exchange area behind, even though its rows are already gone.
-		if releaseErr := s.engine.ReleaseDeletedTaskExecutions(r.Context(), candidates, in.TaskIDs, roots); releaseErr != nil {
+		if releaseErr := s.engine.ReleaseDeletedTaskExecutions(r.Context(), candidates, in.TaskIDs); releaseErr != nil {
 			slog.Error("release task executions failed", "tasks", in.TaskIDs, "error", releaseErr)
 		}
 	}

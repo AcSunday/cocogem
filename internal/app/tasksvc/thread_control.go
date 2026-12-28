@@ -301,7 +301,7 @@ func (s *Service) PermanentDeleteThread(ctx context.Context, id, ifMatch string)
 			return err
 		}
 		var captureErr error
-		out.Candidates, out.IOScopes, out.Roots, captureErr = captureThreadCleanup(tx, thread)
+		out.Candidates, out.IOScopes, captureErr = captureThreadCleanup(tx, thread)
 		if captureErr != nil {
 			return captureErr
 		}
@@ -372,7 +372,7 @@ func (s *Service) PurgeExpiredThreads(ctx context.Context, ownedProcessAlive fun
 			if err != nil || purgeAt.After(cutoff) {
 				continue
 			}
-			execs, ioScopes, roots, err := captureThreadCleanup(tx, thread)
+			execs, ioScopes, err := captureThreadCleanup(tx, thread)
 			if err != nil {
 				return err
 			}
@@ -383,7 +383,6 @@ func (s *Service) PurgeExpiredThreads(ctx context.Context, ownedProcessAlive fun
 				ThreadID:   thread.ID,
 				Candidates: execs,
 				IOScopes:   ioScopes,
-				Roots:      roots,
 			})
 		}
 		return nil
@@ -391,10 +390,10 @@ func (s *Service) PurgeExpiredThreads(ctx context.Context, ownedProcessAlive fun
 	return purged, err
 }
 
-func captureThreadCleanup(tx *store.Tx, thread domconv.Thread) ([]domexec.WorkspaceExecution, []string, []string, error) {
+func captureThreadCleanup(tx *store.Tx, thread domconv.Thread) ([]domexec.WorkspaceExecution, []string, error) {
 	items, err := tx.ThreadExecutions(thread.ID)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	seenExec := make(map[string]bool, len(items))
 	for _, item := range items {
@@ -411,7 +410,7 @@ func captureThreadCleanup(tx *store.Tx, thread domconv.Thread) ([]domexec.Worksp
 	if scopeID != "" {
 		scopeItems, err := tx.ScopeExecutions(scopeID)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, err
 		}
 		for _, item := range scopeItems {
 			if !seenExec[item.ID] {
@@ -420,21 +419,5 @@ func captureThreadCleanup(tx *store.Tx, thread domconv.Thread) ([]domexec.Worksp
 			}
 		}
 	}
-	seenRoot := map[string]bool{}
-	roots := []string{}
-	addRoot := func(root string) {
-		if root != "" && !seenRoot[root] {
-			seenRoot[root] = true
-			roots = append(roots, root)
-		}
-	}
-	for _, item := range items {
-		addRoot(item.CanonicalRoot)
-	}
-	if thread.WorkspaceID != "" {
-		if ws, err := tx.Workspace(thread.WorkspaceID); err == nil {
-			addRoot(ws.Root)
-		}
-	}
-	return items, ioScopes, roots, nil
+	return items, ioScopes, nil
 }

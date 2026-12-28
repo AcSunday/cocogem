@@ -38,7 +38,6 @@ type ExecutionCleanup struct {
 	ThreadID   string
 	Candidates []domexec.WorkspaceExecution
 	IOScopes   []string
-	Roots      []string
 }
 
 type defaultMemberSpec struct {
@@ -319,7 +318,7 @@ func (s *Service) UpdateWorkspace(ctx context.Context, id, ifMatch string, in Up
 func (s *Service) DeleteWorkspace(ctx context.Context, id string) (ExecutionCleanup, error) {
 	var out ExecutionCleanup
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
-		ws, err := tx.Workspace(id)
+		_, err := tx.Workspace(id)
 		if err != nil {
 			return err
 		}
@@ -333,17 +332,6 @@ func (s *Service) DeleteWorkspace(ctx context.Context, id string) (ExecutionClea
 		out.Candidates, err = tx.Executions(id)
 		if err != nil {
 			return err
-		}
-		seenRoot := map[string]bool{}
-		addRoot := func(root string) {
-			if root != "" && !seenRoot[root] {
-				seenRoot[root] = true
-				out.Roots = append(out.Roots, root)
-			}
-		}
-		addRoot(ws.Root)
-		for _, item := range out.Candidates {
-			addRoot(item.CanonicalRoot)
 		}
 		seenScope := map[string]bool{}
 		addScope := func(scope string) {

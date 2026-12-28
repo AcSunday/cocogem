@@ -817,7 +817,7 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 	// No PR / zero code changes: safely reclaim any unchanged detached worktree.
 	if task.PR == nil {
 		if execRecord.ID != "" && execRecord.BranchName == "" {
-			cleaned, _, _ := e.Executions.CleanupPRWorktree(ctx, execRecord.ID, repoRoot, "", true, false)
+			cleaned, _, _ := e.Executions.CleanupDeliveredPR(ctx, worktree.DeliveredCandidate{ExecutionID: execRecord.ID, TaskID: taskID, Root: repoRoot, Head: execRecord.BaseRevision})
 			if cleaned {
 				return &domtask.CompletionDelivery{Action: action, WorktreeClean: true}, nil
 			}
@@ -835,7 +835,7 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 
 	if action == domws.PROnAcceptMergePR {
 		if state.Status == domtask.PRStatusMerged {
-			cleaned, deleted, _ := e.Executions.CleanupPRWorktree(ctx, execRecord.ID, repoRoot, state.BranchName, false, true)
+			cleaned, deleted, _ := e.Executions.CleanupDeliveredPR(ctx, worktree.DeliveredCandidate{ExecutionID: execRecord.ID, TaskID: taskID, Root: repoRoot, Branch: state.BranchName, Head: state.HeadCommitSHA, Merged: true})
 			state.WorktreeCleaned = state.WorktreeCleaned || cleaned
 			state.BranchDeleted = state.BranchDeleted || deleted
 			state.LastError = ""
@@ -890,7 +890,7 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 			delivery.PRNumber = mergedCR.Number
 		}
 		state.LastError = ""
-		cleaned, deleted, cleanupErr := e.Executions.CleanupPRWorktree(ctx, execRecord.ID, repoRoot, state.BranchName, false, true)
+		cleaned, deleted, cleanupErr := e.Executions.CleanupDeliveredPR(ctx, worktree.DeliveredCandidate{ExecutionID: execRecord.ID, TaskID: taskID, Root: repoRoot, Branch: state.BranchName, Head: state.HeadCommitSHA, Merged: true})
 		if cleanupErr != nil {
 			slog.Warn("PR merged but local worktree/branch cleanup failed", "task_id", task.ID, "error", cleanupErr)
 		}
@@ -912,7 +912,7 @@ func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeSt
 		state.Status != domtask.PRStatusPushFailed &&
 		state.Status != domtask.PRStatusDraftReady
 	if isPushedAndSynced && execRecord.ID != "" {
-		cleaned, _, cleanupErr := e.Executions.CleanupPRWorktree(ctx, execRecord.ID, repoRoot, state.BranchName, true, false)
+		cleaned, _, cleanupErr := e.Executions.CleanupDeliveredPR(ctx, worktree.DeliveredCandidate{ExecutionID: execRecord.ID, TaskID: taskID, Root: repoRoot, Branch: state.BranchName, Head: state.HeadCommitSHA, Merged: false})
 		if cleanupErr != nil {
 			slog.Warn("safe PR worktree cleanup failed", "task_id", task.ID, "error", cleanupErr)
 		}

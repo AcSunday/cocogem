@@ -16,13 +16,13 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
-	toolexec "github.com/AcSunday/cocogem/internal/tool/exec"
 	toolfs "github.com/AcSunday/cocogem/internal/tool/fs"
 
 	// gitEnvironment keeps every worktree command hermetic: no system or global
@@ -175,6 +175,7 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 	now := m.now().UTC()
 	var candidate domexec.WorkspaceExecution
 	var existingPRBranch string
+	var closedBranch string
 	err = m.store.Write(ctx, func(tx *store.Tx) error {
 		continuityScope := tx.ResolveContinuityScope(run.ThreadID, run.TaskID)
 		if continuityScope == "" {
@@ -190,9 +191,12 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 			CreatedAt:   now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano),
 		}
 		if run.TaskID != "" {
-			if task, taskErr := tx.Task(run.TaskID); taskErr == nil && task.PR != nil && task.PR.BranchName != "" &&
-				task.PR.Status != domtask.PRStatusMerged && task.PR.Status != domtask.PRStatusClosed {
-				existingPRBranch = task.PR.BranchName
+			if task, taskErr := tx.Task(run.TaskID); taskErr == nil && task.PR != nil && task.PR.BranchName != "" {
+				if task.PR.Status == domtask.PRStatusMerged || task.PR.Status == domtask.PRStatusClosed {
+					closedBranch = task.PR.BranchName
+				} else {
+					existingPRBranch = task.PR.BranchName
+				}
 			}
 		}
 		existing, err := tx.Executions(run.WorkspaceID)
@@ -207,6 +211,9 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 			}
 			if run.ChangeTarget != nil && (item.PRMode != run.Workspace.PRModeConfigured() || run.ChangeTarget.Git != (item.Kind == "git_worktree")) {
 				return fmt.Errorf("%w: earlier candidate has a different delivery destination", domid.ErrConflict)
+			}
+			if closedBranch != "" && item.BranchName == closedBranch {
+				return fmt.Errorf("%w: an earlier closed PR has retained local work", domid.ErrConflict)
 			}
 			if item.Status == "completed" {
 				candidate = item
@@ -235,6 +242,11 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 		return candidate, err
 	}
 	if candidate.TreeDigest != "" {
+		if err := m.ValidateCandidate(ctx, candidate); err != nil {
+			candidate.Status = "quarantined"
+			_ = m.store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error { return tx.SaveExecutionEpoch(candidate, candidate.LeaseEpoch) })
+			return candidate, err
+		}
 		if candidate.Kind == "git_worktree" {
 			// Ensure reused worktrees have cloned local dependencies (e.g.
 			// node_modules) if they were added or missing from earlier runs.
@@ -310,7 +322,7 @@ func (m *Manager) materialize(ctx context.Context, root string, run domexec.Run,
 // In local mode (no remote repo_url configured), it synchronizes the user's
 // uncommitted tracked and untracked changes so the candidate sees the live tree.
 // In PR mode (remote repo_url configured), it fetches origin (throttled per repo),
-// derives cleanly from origin/<base_branch> (falling back to <base_branch>/HEAD)
+// derives cleanly from origin/<base_branch>
 // without syncing local dirty files, and stays detached until net changes commit.
 func (m *Manager) materializeWorktree(ctx context.Context, root string, ws domws.Workspace, existingPRBranch string, candidate *domexec.WorkspaceExecution) error {
 	candidate.Kind = "git_worktree"
@@ -321,10 +333,10 @@ func (m *Manager) materializeWorktree(ctx context.Context, root string, ws domws
 	if prMode {
 		candidate.PRMode = true
 		// Best-effort throttled fetch: offline or unreachable remotes degrade
-		// cleanly to local origin/<base> or <base> refs instead of blocking work.
+		// to a known remote-tracking ref. Local HEAD is never a remote base.
 		_, _ = m.fetchOriginThrottled(ctx, root)
 		baseBranch := m.resolveBaseBranch(ctx, root, ws.BaseBranch)
-		baseOID, err := m.resolveCleanBaseOID(ctx, root, baseBranch)
+		baseOID, err := m.remoteBase(ctx, root, baseBranch)
 		if err != nil {
 			return fmt.Errorf("read clean base commit: %w", err)
 		}
@@ -787,6 +799,12 @@ func (m *Manager) ApplyWithDetails(ctx context.Context, id string) (ApplyResult,
 	}
 	if candidate.Status != "completed" && candidate.Status != "active" && candidate.Status != "uncertain" {
 		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: candidate is not applicable", domid.ErrConflict)
+	}
+	if candidate.PRMode {
+		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: a remote candidate must be delivered through its PR", domid.ErrConflict)
+	}
+	if err := m.ValidateCandidate(ctx, candidate); err != nil {
+		return ApplyResult{Execution: candidate}, err
 	}
 	if candidate.Kind == "git_worktree" {
 		return m.applyWorktree(ctx, candidate)
@@ -1338,107 +1356,66 @@ func (m *Manager) settle(ctx context.Context, candidate domexec.WorkspaceExecuti
 	return candidate, nil
 }
 
-// removeDirectory reclaims the derived directory and prunes the source
-// repository's worktree metadata so no zombie handle survives.
+// removeDirectory is used only after an explicit discard, application,
+// deletion or failed preparation. PR acceptance never force-removes a tree.
 func (m *Manager) removeDirectory(ctx context.Context, candidate domexec.WorkspaceExecution) error {
 	if candidate.Path == "" {
 		return nil
 	}
-	if candidate.Kind == "git_worktree" {
-		return m.withRepoLock(candidate.CanonicalRoot, func() error {
-			if _, err := m.git(ctx, candidate.CanonicalRoot, "worktree", "remove", "--force", "--", candidate.Path); err != nil {
-				// A missing directory is already reclaimed; prune below.
-				if removeErr := os.RemoveAll(candidate.Path); removeErr != nil {
-					return errors.Join(err, removeErr)
-				}
-			}
-			if _, err := m.git(ctx, candidate.CanonicalRoot, "worktree", "prune", "--expire", "now"); err != nil {
-				return err
-			}
+	if err := m.ValidateCandidate(ctx, candidate); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil
-		})
-	}
-	if err := os.RemoveAll(candidate.Path); err != nil {
+		}
 		return err
 	}
-	return nil
+	if candidate.Kind == "git_worktree" {
+		return m.withRepoLock(candidate.CanonicalRoot, func() error {
+			if err := m.ValidateCandidate(ctx, candidate); err != nil {
+				return err
+			}
+			_, err := m.git(ctx, candidate.CanonicalRoot, "worktree", "remove", "--force", "--", candidate.Path)
+			return err
+		})
+	}
+	return os.RemoveAll(candidate.Path)
 }
 
-// Prune removes derived directories for terminal records and every orphan
-// directory that no live record claims.
+// Prune reclaims only empty, unclaimed slots. After a crash an unknown
+// non-empty directory may hold the only copy of a change. Never prune another
+// worktree's metadata or consult an arbitrary workspace root at startup.
 func (m *Manager) Prune(ctx context.Context) error {
-	var known map[string]bool
-	err := m.store.Read(ctx, func(tx *store.Tx) error {
-		all, err := tx.ActiveExecutions()
+	base, err := canonical(m.base)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return err
+	}
+	return m.store.Read(ctx, func(tx *store.Tx) error {
+		active, err := tx.ActiveExecutions()
 		if err != nil {
 			return err
 		}
-		known = make(map[string]bool, len(all))
-		for _, item := range all {
+		known := make(map[string]bool, len(active))
+		for _, item := range active {
 			known[filepath.Clean(item.Path)] = true
+		}
+		for _, entry := range entries {
+			path := filepath.Join(base, entry.Name())
+			if !entry.IsDir() || known[path] {
+				continue
+			}
+			// os.Remove refuses non-empty directories, including worktrees.
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) && !errors.Is(err, syscall.ENOTEMPTY) {
+				return err
+			}
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	resolvedBase, err := canonical(m.base)
-	if err != nil {
-		if os.IsNotExist(err) {
-			// Nothing was ever derived in this data directory.
-			return nil
-		}
-		return err
-	}
-	entries, err := os.ReadDir(resolvedBase)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	roots := map[string]bool{}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		full := filepath.Join(resolvedBase, entry.Name())
-		if known[filepath.Clean(full)] {
-			continue
-		}
-		// Inspect the orphan worktree's .git pointer before deleting it so we can
-		// prune the source repository even when no active candidates remain there.
-		if _, commonGit := toolexec.WorktreeMeta(full); commonGit != "" {
-			if filepath.Base(commonGit) == ".git" {
-				roots[filepath.Dir(commonGit)] = true
-			}
-		}
-		if err := os.RemoveAll(full); err != nil {
-			return err
-		}
-	}
-	// Prune only repositories known through managed candidates.
-	if err := m.store.Read(ctx, func(tx *store.Tx) error {
-		all, err := tx.ActiveExecutions()
-		if err != nil {
-			return err
-		}
-		for _, item := range all {
-			if item.CanonicalRoot != "" {
-				roots[item.CanonicalRoot] = true
-			}
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	for root := range roots {
-		_ = m.withRepoLock(root, func() error {
-			_, _ = m.git(ctx, root, "worktree", "prune", "--expire", "now")
-			return nil
-		})
-	}
-	return nil
 }
 
 func splitNUL(value []byte) []string {
@@ -1563,17 +1540,6 @@ func (m *Manager) RemoveIO(scopeID string) error {
 		return errors.New("invalid scope identity")
 	}
 	return os.RemoveAll(filepath.Join(filepath.Dir(m.base), "io", scopeID))
-}
-
-// PruneRoot removes stale worktree metadata in one bound repository.
-func (m *Manager) PruneRoot(ctx context.Context, root string) error {
-	if _, err := os.Lstat(filepath.Join(root, ".git")); err != nil {
-		return nil
-	}
-	return m.withRepoLock(root, func() error {
-		_, err := m.git(ctx, root, "worktree", "prune", "--expire", "now")
-		return err
-	})
 }
 
 // RemoveDirectories reclaims derived directories whose durable records are

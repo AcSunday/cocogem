@@ -105,7 +105,7 @@ func (s *Server) deleteWorkspace(rw http.ResponseWriter, r *http.Request) {
 	}
 	cleanup, err := s.tasks.DeleteWorkspace(r.Context(), id)
 	if err == nil && s.engine != nil {
-		if releaseErr := s.engine.ReleaseDeletedTaskExecutions(context.WithoutCancel(r.Context()), cleanup.Candidates, cleanup.IOScopes, cleanup.Roots); releaseErr != nil {
+		if releaseErr := s.engine.ReleaseDeletedTaskExecutions(context.WithoutCancel(r.Context()), cleanup.Candidates, cleanup.IOScopes); releaseErr != nil {
 			slog.Error("release workspace executions failed", "workspace", id, "error", releaseErr)
 		}
 	}

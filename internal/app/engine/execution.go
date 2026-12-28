@@ -399,7 +399,7 @@ func (e *Engine) PruneExecutions(ctx context.Context) error {
 // ReleaseDeletedTaskExecutions reclaims the directories of tasks whose rows were
 // just deleted. The caller captured the candidate records first, because after
 // the aggregate deletion nothing in the database still names them.
-func (e *Engine) ReleaseDeletedTaskExecutions(ctx context.Context, candidates []domexec.WorkspaceExecution, taskIDs, roots []string) error {
+func (e *Engine) ReleaseDeletedTaskExecutions(ctx context.Context, candidates []domexec.WorkspaceExecution, taskIDs []string) error {
 	if e.Executions == nil {
 		return nil
 	}
@@ -412,14 +412,6 @@ func (e *Engine) ReleaseDeletedTaskExecutions(ctx context.Context, candidates []
 			continue
 		}
 		if err := e.Executions.RemoveIO(taskID); err != nil {
-			releaseErr = errors.Join(releaseErr, err)
-		}
-	}
-	for _, root := range roots {
-		if root == "" {
-			continue
-		}
-		if err := e.Executions.PruneRoot(ctx, root); err != nil {
 			releaseErr = errors.Join(releaseErr, err)
 		}
 	}

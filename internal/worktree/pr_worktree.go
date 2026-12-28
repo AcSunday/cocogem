@@ -177,20 +177,6 @@ func (m *Manager) resolveBaseBranch(ctx context.Context, root, configured string
 	})
 }
 
-func (m *Manager) resolveCleanBaseOID(ctx context.Context, root, baseBranch string) (string, error) {
-	candidates := []string{
-		"refs/remotes/origin/" + baseBranch + "^{commit}",
-		"refs/heads/" + baseBranch + "^{commit}",
-		"HEAD^{commit}",
-	}
-	for _, ref := range candidates {
-		if oid, err := m.git(ctx, root, "rev-parse", "--verify", "--quiet", ref); err == nil && oid != "" {
-			return oid, nil
-		}
-	}
-	return "", fmt.Errorf("resolve clean base revision for %q: no valid commit found", baseBranch)
-}
-
 func (m *Manager) resolveExistingBranchOID(ctx context.Context, root, branch string) string {
 	if strings.TrimSpace(branch) == "" {
 		return ""
@@ -382,8 +368,11 @@ func (m *Manager) CommitPRCandidate(ctx context.Context, executionID, taskID, co
 	}); err != nil {
 		return CommitPRResult{}, err
 	}
-	if candidate.Kind != "git_worktree" || candidate.Path == "" {
-		return CommitPRResult{}, errors.New("PR commit requires a git worktree execution")
+	if candidate.Kind != "git_worktree" || candidate.Path == "" || !candidate.PRMode || (candidate.Status != "active" && candidate.Status != "completed") {
+		return CommitPRResult{}, errors.New("PR commit requires a managed PR worktree execution")
+	}
+	if err := m.ValidateCandidate(ctx, candidate); err != nil {
+		return CommitPRResult{}, err
 	}
 	baseOID := candidate.BaseRevision
 	if baseOID == "" {
@@ -443,7 +432,16 @@ func (m *Manager) CommitPRCandidate(ctx context.Context, executionID, taskID, co
 		branchName = TaskBranchName(taskID)
 	}
 	if err := m.withRepoLock(candidate.CanonicalRoot, func() error {
-		if _, err := m.git(ctx, candidate.CanonicalRoot, "update-ref", "refs/heads/"+branchName, commitOID); err != nil {
+		// A first commit creates a new ref. Rework may advance only the
+		// previous host commit. Never reset an existing user branch.
+		expected := candidate.LastCommittedOID
+		if expected == "" {
+			expected = strings.Repeat("0", len(commitOID))
+		}
+		if !strings.HasPrefix(branchName, "cocogem/task-") {
+			return errCandidateOwnership
+		}
+		if _, err := m.git(ctx, candidate.CanonicalRoot, "update-ref", "--no-deref", "refs/heads/"+branchName, commitOID, expected); err != nil {
 			return fmt.Errorf("update branch %s: %w", branchName, err)
 		}
 		if _, err := m.git(ctx, candidate.Path, "symbolic-ref", "HEAD", "refs/heads/"+branchName); err != nil {
@@ -558,59 +556,4 @@ func (m *Manager) PushBranch(ctx context.Context, canonicalRoot, workDir, branch
 		return nil
 	})
 	return PushResult{Output: trimmed, HeadOID: headOID}, nil
-}
-
-// CleanupPRWorktree safely reclaims a task's PR worktree directory and
-// optionally deletes its local temporary branch (only after PR merge).
-// When requireClean is true (mark_complete_only), any uncommitted change inside
-// the worktree prevents deletion so unpushed/unsaved work is never lost.
-func (m *Manager) CleanupPRWorktree(ctx context.Context, executionID, canonicalRoot, branchName string, requireClean, deleteLocalBranch bool) (cleanedWorktree bool, deletedBranch bool, err error) {
-	var candidate domexec.WorkspaceExecution
-	if executionID != "" {
-		if readErr := m.store.Read(ctx, func(tx *store.Tx) error {
-			var getErr error
-			candidate, getErr = tx.Execution(executionID)
-			return getErr
-		}); readErr == nil {
-			if canonicalRoot == "" {
-				canonicalRoot = candidate.CanonicalRoot
-			}
-			if branchName == "" {
-				branchName = candidate.BranchName
-			}
-		}
-	}
-	if candidate.ID != "" && candidate.Path != "" {
-		if _, statErr := os.Stat(candidate.Path); statErr == nil {
-			if requireClean && candidate.Kind == "git_worktree" {
-				statusOut, statusErr := m.git(ctx, candidate.Path, "status", "--porcelain")
-				if statusErr != nil || strings.TrimSpace(statusOut) != "" {
-					return false, false, nil
-				}
-			}
-			if _, settleErr := m.settle(ctx, candidate, "delivered", true); settleErr != nil {
-				return false, false, settleErr
-			}
-			cleanedWorktree = true
-		} else if candidate.Status == "active" || candidate.Status == "completed" || candidate.Status == "uncertain" {
-			if _, settleErr := m.settle(ctx, candidate, "delivered", false); settleErr != nil {
-				return false, false, settleErr
-			}
-			cleanedWorktree = true
-		}
-	}
-	if deleteLocalBranch && canonicalRoot != "" && branchName != "" {
-		if delErr := m.withRepoLock(canonicalRoot, func() error {
-			if _, verifyErr := m.git(ctx, canonicalRoot, "rev-parse", "--verify", "--quiet", "refs/heads/"+branchName); verifyErr != nil {
-				// Branch is already absent.
-				return nil
-			}
-			_, branchErr := m.git(ctx, canonicalRoot, "branch", "-D", branchName)
-			return branchErr
-		}); delErr != nil {
-			return cleanedWorktree, false, delErr
-		}
-		deletedBranch = true
-	}
-	return cleanedWorktree, deletedBranch, nil
 }
