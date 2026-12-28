@@ -88,7 +88,7 @@ func TestConversationLocatesTargetBeforeFirstProjectWrite(t *testing.T) {
 			runner := &testRunner{run: func(ctx context.Context, req contract.Request, _ int, execute contract.Execute, observe contract.Observe) error {
 				calls++
 				if req.WorkspaceRoot == root {
-					if !req.ReadOnly || req.TrustedExecution || hasToolDef(req.Tools, "write_file") || slices.Contains(req.NativeTools, "Bash") {
+					if !req.ReadOnly || !req.ProjectDiscovery || req.TrustedExecution || hasToolDef(req.Tools, "write_file") || slices.Contains(req.NativeTools, "Bash") {
 						return errors.New("source exposed as writable")
 					}
 					if req.AuthorizeNative != nil {

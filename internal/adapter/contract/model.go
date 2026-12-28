@@ -83,9 +83,12 @@ type Request struct {
 	// for this attempt. Native CLI session files live exclusively in each CLI's
 	// own home directory; SessionKey is never a filesystem path.
 	SessionKey string `json:"-"`
-	// ReadOnly enforces the per-turn Plan-Only / parallel-pass lock at both the
-	// adapter and OS sandbox layers (even when ExecutionMode is full_access).
-	ReadOnly            bool `json:"-"`
+	// ReadOnly locks native writes at the adapter and OS sandbox layers.
+	ReadOnly bool `json:"-"`
+	// ProjectDiscovery is a source-only native sandbox, not a plan-only
+	// turn. Only the explicitly exposed host tools may deliver an artifact
+	// or prepare a separate candidate. It never enables native writes.
+	ProjectDiscovery    bool `json:"-"`
 	SessionContextEpoch int  `json:"-"`
 	// AuthorizeNative is the host's pre-effect admission for a CLI-owned tool
 	// call. A nil callback means no host approval is available: native

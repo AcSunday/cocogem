@@ -149,7 +149,7 @@ func (d Model) Complete(ctx context.Context, r contract.Request, emit func(strin
 		}
 		return tool("fetch_url", map[string]any{"url": url}), nil
 	}
-	publisher := !r.ReadOnly && !strings.Contains(promptContext, "(read-only step)")
+	publisher := (!r.ReadOnly || r.ProjectDiscovery) && !strings.Contains(promptContext, "(read-only step)")
 	if allowed("publish_artifact") && !used["publish_artifact"] && publisher {
 		return tool("publish_artifact", fixtureArtifact(promptContext, code, sourceIDs)), nil
 	}

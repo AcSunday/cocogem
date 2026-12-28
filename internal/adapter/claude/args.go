@@ -173,9 +173,9 @@ func BidirectionalArgs(configPath, settingsPath string, native []string, request
 	toolSet := strings.Join(builtins, ",")
 	allowed := "mcp__cocogem__*"
 	permissionMode := "manual"
-	if request.ReadOnly {
+	if request.ReadOnly && !request.ProjectDiscovery {
 		permissionMode = "plan"
-	} else if request.ExecutionMode == "full_access" && request.TrustedExecution {
+	} else if !request.ReadOnly && request.ExecutionMode == "full_access" && request.TrustedExecution {
 		toolSet = "default"
 		allowed = "*"
 	}
@@ -216,7 +216,7 @@ func ExecutionArgs(configPath, settingsPath string, native []string, request con
 	allowed := append(append([]string{}, builtins...), "mcp__cocogem__*")
 	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
 	permissionMode := "dontAsk"
-	if request.ReadOnly {
+	if request.ReadOnly && !request.ProjectDiscovery {
 		permissionMode = "plan"
 		args = append(args, "--restricted")
 	} else if fullAccess {
