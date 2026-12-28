@@ -820,13 +820,13 @@ func (m *Manager) ApplyWithDetails(ctx context.Context, id string) (ApplyResult,
 	if candidate.PRMode {
 		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: a remote candidate must be delivered through its PR", domid.ErrConflict)
 	}
-	if err := m.ValidateCandidate(ctx, candidate); err != nil {
+	if err := m.validateLocalTarget(ctx, candidate); err != nil {
 		return ApplyResult{Execution: candidate}, err
 	}
 	if candidate.Kind == "git_worktree" {
-		return m.applyWorktree(ctx, candidate)
+		return m.applyWorktree(ctx, candidate, false)
 	}
-	return m.applyCopy(ctx, candidate)
+	return m.applyCopy(ctx, candidate, false)
 }
 
 // candidateBaseRef returns the authoritative baseline commit for diffing and
@@ -850,7 +850,7 @@ func (m *Manager) worktreeChangedPaths(ctx context.Context, candidate domexec.Wo
 	if err != nil {
 		return nil, fmt.Errorf("snapshot candidate tree: %w", err)
 	}
-	changed, err := m.gitBinary(ctx, candidate.Path, "diff", "--name-only", "--no-ext-diff", "-z", baseRef, currentOID)
+	changed, err := m.gitBinary(ctx, candidate.Path, "diff", "--no-renames", "--name-only", "--no-ext-diff", "-z", baseRef, currentOID)
 	if err != nil {
 		return nil, fmt.Errorf("list candidate changes: %w", err)
 	}
@@ -944,7 +944,7 @@ func (m *Manager) ExportBranch(ctx context.Context, id string) (string, error) {
 	return branch, nil
 }
 
-func (m *Manager) applyWorktree(ctx context.Context, candidate domexec.WorkspaceExecution) (ApplyResult, error) {
+func (m *Manager) applyWorktree(ctx context.Context, candidate domexec.WorkspaceExecution, preview bool) (ApplyResult, error) {
 	names, err := m.worktreeChangedPaths(ctx, candidate)
 	if err != nil {
 		return ApplyResult{Execution: candidate}, err
@@ -953,8 +953,8 @@ func (m *Manager) applyWorktree(ctx context.Context, candidate domexec.Workspace
 	conflicts := []string{}
 	applied := make([]string, 0, len(names))
 	for _, name := range names {
-		if !filepath.IsLocal(name) {
-			continue
+		if !safeLocalTarget(candidate, name) {
+			return ApplyResult{Execution: candidate}, errCandidateOwnership
 		}
 		applied = append(applied, name)
 		if !m.worktreeTargetUnchanged(ctx, candidate, baseRef, name) {
@@ -963,6 +963,9 @@ func (m *Manager) applyWorktree(ctx context.Context, candidate domexec.Workspace
 	}
 	if len(conflicts) > 0 {
 		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: %s", ErrApplyConflict, strings.Join(conflicts, ", "))
+	}
+	if preview {
+		return ApplyResult{Execution: candidate, AppliedPaths: applied}, nil
 	}
 	if err := m.copyCandidateFilesAtomic(candidate, applied); err != nil {
 		return ApplyResult{Execution: candidate}, err
@@ -1012,8 +1015,8 @@ func (m *Manager) copyCandidateFilesAtomic(candidate domexec.WorkspaceExecution,
 	}
 	plan := make([]plannedWrite, 0, len(names))
 	for _, name := range names {
-		if !filepath.IsLocal(name) {
-			continue
+		if !safeLocalTarget(candidate, name) {
+			return errCandidateOwnership
 		}
 		source := filepath.Join(candidate.Path, name)
 		target := filepath.Join(candidate.CanonicalRoot, name)
@@ -1108,7 +1111,7 @@ func (m *Manager) copyChangedPaths(candidate domexec.WorkspaceExecution) ([]stri
 }
 
 // applyCopy writes a bounded file-copy candidate back to a non-git directory.
-func (m *Manager) applyCopy(ctx context.Context, candidate domexec.WorkspaceExecution) (ApplyResult, error) {
+func (m *Manager) applyCopy(ctx context.Context, candidate domexec.WorkspaceExecution, preview bool) (ApplyResult, error) {
 	changed, err := m.copyChangedPaths(candidate)
 	if err != nil {
 		return ApplyResult{Execution: candidate}, err
@@ -1116,8 +1119,8 @@ func (m *Manager) applyCopy(ctx context.Context, candidate domexec.WorkspaceExec
 	conflicts := []string{}
 	applied := make([]string, 0, len(changed))
 	for _, name := range changed {
-		if !filepath.IsLocal(name) {
-			continue
+		if !safeLocalTarget(candidate, name) {
+			return ApplyResult{Execution: candidate}, errCandidateOwnership
 		}
 		applied = append(applied, name)
 		base, tracked := candidate.BaseFiles[name]
@@ -1142,6 +1145,9 @@ func (m *Manager) applyCopy(ctx context.Context, candidate domexec.WorkspaceExec
 	}
 	if len(conflicts) > 0 {
 		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: %s", ErrApplyConflict, strings.Join(conflicts, ", "))
+	}
+	if preview {
+		return ApplyResult{Execution: candidate, AppliedPaths: applied}, nil
 	}
 	if err := m.copyCandidateFilesAtomic(candidate, applied); err != nil {
 		return ApplyResult{Execution: candidate}, err
@@ -1226,7 +1232,7 @@ func (m *Manager) CommitAppliedPaths(ctx context.Context, root string, paths []s
 		return "", nil
 	}
 	// Query git status from the repository top-level scoped strictly to cleanPaths.
-	statusArgs := append([]string{"status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--"}, cleanPaths...)
+	statusArgs := append([]string{"--literal-pathspecs", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--"}, cleanPaths...)
 	rawStatus, err := runUserGitBytes(ctx, topLevel, statusArgs...)
 	if err != nil {
 		return "", err
@@ -1263,7 +1269,7 @@ func (m *Manager) CommitAppliedPaths(ctx context.Context, root string, paths []s
 	}
 	// Resolve commit author identity from the user's git config, falling back
 	// only when neither repo nor global config provides name/email.
-	identityArgs := []string{}
+	identityArgs := []string{"--literal-pathspecs", "-c", "core.hooksPath=/dev/null"}
 	if name, _ := runUserGit(ctx, topLevel, "config", "--get", "user.name"); name == "" {
 		identityArgs = append(identityArgs, "-c", "user.name=Cocogem")
 	}
@@ -1277,7 +1283,7 @@ func (m *Manager) CommitAppliedPaths(ctx context.Context, root string, paths []s
 	_, headErr := runUserGit(ctx, topLevel, "rev-parse", "--verify", "--quiet", "HEAD")
 	if headErr == nil {
 		if len(untracked) > 0 {
-			addArgs := append([]string{"add", "-N", "--"}, untracked...)
+			addArgs := append([]string{"--literal-pathspecs", "add", "-N", "--"}, untracked...)
 			if _, err := runUserGit(ctx, topLevel, addArgs...); err != nil {
 				return "", err
 			}
@@ -1287,7 +1293,7 @@ func (m *Manager) CommitAppliedPaths(ctx context.Context, root string, paths []s
 		commitArgs = append(commitArgs, commitPaths...)
 		if _, err := runUserGit(ctx, topLevel, commitArgs...); err != nil {
 			if len(untracked) > 0 {
-				resetArgs := append([]string{"reset", "--"}, untracked...)
+				resetArgs := append([]string{"--literal-pathspecs", "reset", "--"}, untracked...)
 				_, _ = runUserGit(ctx, topLevel, resetArgs...)
 			}
 			return "", err
@@ -1298,7 +1304,7 @@ func (m *Manager) CommitAppliedPaths(ctx context.Context, root string, paths []s
 		if stagedOut != "" {
 			return "", errors.New("repository has unborn HEAD with unrelated staged files; please commit manually")
 		}
-		addArgs := append([]string{"add", "--"}, commitPaths...)
+		addArgs := append([]string{"--literal-pathspecs", "add", "--"}, commitPaths...)
 		if _, err := runUserGit(ctx, topLevel, addArgs...); err != nil {
 			return "", err
 		}
@@ -1306,7 +1312,7 @@ func (m *Manager) CommitAppliedPaths(ctx context.Context, root string, paths []s
 		commitArgs = append(commitArgs, "commit", "-m", message, "--")
 		commitArgs = append(commitArgs, commitPaths...)
 		if _, err := runUserGit(ctx, topLevel, commitArgs...); err != nil {
-			resetArgs := append([]string{"reset", "--"}, commitPaths...)
+			resetArgs := append([]string{"--literal-pathspecs", "reset", "--"}, commitPaths...)
 			_, _ = runUserGit(ctx, topLevel, resetArgs...)
 			return "", err
 		}
