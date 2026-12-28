@@ -195,6 +195,7 @@ test("long composer text never runs under the hint button", async ({
   // inset the line necessarily runs to the edge of the text box and under the
   // absolutely positioned hint button.
   await input.fill("长文本".repeat(80));
+  await waitForEntry(hint);
 
   const measure = () =>
     input.evaluate((node) => {
@@ -207,8 +208,10 @@ test("long composer text never runs under the hint button", async ({
       const paddingRight = parseFloat(style.paddingRight);
       return {
         paddingRight,
-        // The farthest right edge any glyph may paint, in viewport coordinates.
-        contentRight: inputRect.left + textarea.clientWidth - paddingRight,
+        // Compare both edges in viewport coordinates. clientWidth rounds
+        // to whole CSS pixels and ignores the page's entry transform.
+        contentRight:
+          inputRect.right - parseFloat(style.borderRightWidth) - paddingRight,
         hintLeft: hintRect.left,
         height: inputRect.height,
       };
