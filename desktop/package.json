@@ -1,0 +1,16 @@
+{
+  "name": "cocogem-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "prepare:sidecar": "node scripts/prepare-sidecar.mjs",
+    "dev": "node scripts/prepare-sidecar.mjs --skip-web && tauri dev",
+    "build": "tauri build",
+    "build:unsigned": "tauri build --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

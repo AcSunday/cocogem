@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Cocogem",
+  "version": "0.1.0",
+  "identifier": "io.github.acsunday.cocogem",
+  "build": {
+    "frontendDist": "../loading",
+    "beforeBuildCommand": "node scripts/prepare-sidecar.mjs"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg"],
+    "createUpdaterArtifacts": true,
+    "externalBin": ["binaries/cocogem-server"],
+    "resources": {
+      "resources/web": "web"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.png"
+    ],
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "14.0"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEyNjVGMDI0NjYwNzU1MzAKUldRd1ZRZG1KUEJsRWgwK3JBRzEzN2Jmanl1U3VwdUF1b0RNTEduTjBScWFFWDFNM1l5UVZtRFYK",
+      "endpoints": [
+        "https://github.com/AcSunday/cocogem/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}
