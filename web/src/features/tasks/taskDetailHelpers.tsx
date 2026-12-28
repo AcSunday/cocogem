@@ -33,7 +33,6 @@ export type TaskDeliveryPage = {
 export type Snapshot = {
   view: ProjectTaskView;
   children: ProjectTaskView[];
-  childQuestions: Record<string, Question[]>;
   questions: Question[];
   deliveries: TaskDeliveryPage;
 };

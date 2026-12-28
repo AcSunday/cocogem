@@ -362,7 +362,7 @@ it("scopes the list to the current project and creates a task in place", async (
   expect(screen.getByRole("button", { name: "订单" })).toBeVisible();
 });
 
-it("renders board cards with only title, status, owner and one action", async () => {
+it("renders the workspace, title, status, owner and one primary card action", async () => {
   const review = task("看板任务", "orders", "active", "succeeded");
   review.task.title = "看板任务";
   review.revision.goal = "一段不应出现在卡片里的完整目标描述";
@@ -385,7 +385,7 @@ it("renders board cards with only title, status, owner and one action", async ()
   expect(card).toHaveTextContent("看板任务");
   expect(card).toHaveTextContent("待验收");
   expect(card).toHaveTextContent("橘猫");
-  expect(within(card).queryByText("订单系统")).not.toBeInTheDocument();
+  expect(within(card).getByText("订单系统")).toBeVisible();
   expect(within(card).queryByText(/不应出现在卡片里/)).not.toBeInTheDocument();
   expect(within(card).queryByText("当前")).not.toBeInTheDocument();
   expect(within(card).queryByText("下一步")).not.toBeInTheDocument();
@@ -1082,4 +1082,135 @@ it("selects only rendered tasks and reveals tasks beyond the first batch", async
   await user.click(screen.getByRole("button", { name: "再显示 5 项任务" }));
   expect(screen.getByText("已选 40 项")).toBeVisible();
   expect(screen.getAllByText("任务编号44")[0]).toBeVisible();
+});
+
+it("groups root actions before work, preserves priority on heartbeats, and jumps to the deciding subtask", async () => {
+  const review = task("验收库存", "orders", "ready", "succeeded");
+  review.progress = {
+    phase: "review",
+    action: { kind: "review", task_id: review.task.id },
+    outcome: "已验证两个仓库",
+  };
+  const active = task("高优先级执行", "orders", "active", "running");
+  active.task.priority = 3;
+  active.progress = {
+    phase: "running",
+    action: { kind: "open_execution", task_id: active.task.id },
+    activity: "rechecking",
+    reviews: 2,
+    approved: 1,
+    open_issues: 1,
+    issue_task_id: "child",
+  };
+  const child = task("保留旧格式", "orders", "waiting");
+  const choices = ["先决定", "新请求", "紧急选择"].map((id, i) => {
+    const item = task(id, "orders", "waiting");
+    item.task.priority = i === 2 ? 3 : 2;
+    item.task.updated_at = i === 1 ? "2030-01-01" : "2026-10-01";
+    item.progress = {
+      phase: "needs_answer",
+      action: {
+        kind: "answer",
+        task_id: i === 0 ? "child" : id,
+        prompt: id + "吗？",
+        since: "2026-01-0" + (i + 1),
+      },
+      decisions: i === 0 ? 2 : 1,
+    };
+    return item;
+  });
+  child.task.parent_id = choices[0].task.id;
+  request.mockResolvedValue({
+    tasks: [active, review, child, ...choices.reverse()],
+    needs_attention: [],
+    workspaces: { orders: "订单" },
+  } satisfies TaskBoard);
+  const open = vi.fn();
+  const user = userEvent.setup();
+  render(<TaskBoardPage onOpenTask={open} />);
+  const rows = await screen.findAllByRole("article");
+  expect(rows.map((row) => row.dataset.taskId)).toEqual([
+    "紧急选择",
+    "先决定",
+    "新请求",
+    "验收库存",
+    "高优先级执行",
+  ]);
+  expect(rows[0]).toHaveTextContent("P0");
+  expect(rows[1]).toHaveTextContent("先决定吗？ · 另 1 项");
+  expect(rows[3]).toHaveTextContent("已验证两个仓库");
+  expect(rows[4]).toHaveTextContent("正在复测 · 2 位复核人中 1 位已通过");
+  await user.click(within(rows[1]).getByRole("button", { name: "回答问题" }));
+  expect(open).toHaveBeenCalledWith("orders", "child");
+  await user.click(within(rows[4]).getByRole("button", { name: "1 个问题" }));
+  expect(open).toHaveBeenLastCalledWith("orders", "child", "issues");
+  await user.click(screen.getByRole("button", { name: "搜索任务" }));
+  await user.type(screen.getByPlaceholderText("搜索任务…"), "保留旧");
+  expect(screen.getByRole("article")).toHaveTextContent("保留旧格式");
+});
+
+it("opens the exact report version on demand and expands additional repositories without opening the task", async () => {
+  const item = task("复现实验", "lab", "active", "running");
+  item.progress = {
+    phase: "running",
+    action: { kind: "open_execution", task_id: item.task.id },
+    results: [
+      {
+        task_id: "paper",
+        kind: "research_report",
+        status: "draft",
+        artifact_id: "report",
+        version: 3,
+      },
+      {
+        task_id: "stock",
+        kind: "pr",
+        status: "open",
+        title: "stock",
+        pr_number: 47,
+        url: "https://example.org/stock/pull/47",
+      },
+      {
+        task_id: "orders",
+        kind: "pr",
+        status: "open",
+        title: "orders",
+        pr_number: 128,
+        url: "https://example.org/orders/pull/128",
+      },
+    ],
+  };
+  request.mockResolvedValueOnce({
+    tasks: [item],
+    workspaces: { lab: "研究" },
+    needs_attention: [],
+  } satisfies TaskBoard);
+  const artifact = { id: "report", version: 3, body: "尚待复核" };
+  request.mockResolvedValue(artifact);
+  const open = vi.fn(),
+    report = vi.fn();
+  const user = userEvent.setup();
+  render(<TaskBoardPage onOpenTask={open} onOpenArtifact={report} />);
+  const draft = await screen.findByRole("button", { name: "报告初稿 v3" });
+  expect(request).toHaveBeenCalledTimes(1);
+  await user.click(draft);
+  expect(request).toHaveBeenCalledWith("/api/v1/artifacts/report/versions/3");
+  expect(report).toHaveBeenCalledWith(artifact, "draft", "lab");
+  expect(open).not.toHaveBeenCalled();
+  expect(screen.getByRole("link", { name: "stock #47" })).toHaveAttribute(
+    "href",
+    "https://example.org/stock/pull/47",
+  );
+  expect(
+    screen.queryByRole("link", { name: "orders #128" }),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "另 1 项" }));
+  expect(screen.getByRole("link", { name: "orders #128" })).toHaveAttribute(
+    "target",
+    "_blank",
+  );
+  request.mockResolvedValue({ ...artifact, version: 4 });
+  await user.click(draft);
+  expect(await screen.findByRole("alert")).toHaveTextContent("版本已变化");
+  expect(report).toHaveBeenCalledTimes(1);
 });

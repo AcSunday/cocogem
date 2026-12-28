@@ -1,5 +1,13 @@
+import type { OpenTaskArtifact } from "../../lib/tasks";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
-import type { Agent, Thread, Workspace } from "../../api/client";
+import type {
+  Agent,
+  ProjectTaskView,
+  Thread,
+  Workspace,
+} from "../../api/client";
+import { taskPriorityLabel, type TaskFocusMeta } from "../../lib/tasks";
+import { TaskResults } from "../tasks/TaskResults";
 import { Icon } from "../../components/ui/Icon";
 import { t, useLanguage } from "../../lib/i18n";
 import { AnimatedNumber } from "../shell/MotionPrimitives";
@@ -15,6 +23,8 @@ type SummaryCard = {
   detail: string;
   link: string;
   open: () => void;
+  results?: ReactNode;
+  current?: string;
 };
 
 function SummaryCard({
@@ -25,42 +35,54 @@ function SummaryCard({
   detail,
   link,
   open,
+  results,
+  current,
 }: SummaryCard) {
   const highlight = tone === "amber";
   const color =
     tone === "secondary" ? "var(--ink-secondary)" : "var(--prism-" + tone + ")";
   return (
-    <button
-      type="button"
+    <article
       className={views.homeDigestCard}
       data-alert={highlight || undefined}
-      onClick={open}
     >
-      <span className={views.homeDigestHead}>
-        <span className={views.homeDigestLabel} style={{ color }}>
-          <Icon name={icon} size={14} />
-          {label}
+      <button className={views.homeDigestAction} type="button" onClick={open}>
+        <span className={views.homeDigestHead}>
+          <span className={views.homeDigestLabel} style={{ color }}>
+            <Icon name={icon} size={14} />
+            {label}
+          </span>
+          <span
+            className={views.homeDigestCount}
+            style={{
+              color: highlight
+                ? color
+                : tone === "secondary"
+                  ? "var(--ink-muted)"
+                  : undefined,
+            }}
+          >
+            <AnimatedNumber value={count} />
+          </span>
         </span>
-        <span
-          className={views.homeDigestCount}
-          style={{
-            color: highlight
-              ? color
-              : tone === "secondary"
-                ? "var(--ink-muted)"
-                : undefined,
-          }}
-        >
-          <AnimatedNumber value={count} />
+        <span className={views.homeDigestBody}>{detail}</span>
+        {current && <span className={views.homeDigestCurrent}>{current}</span>}
+        <span className={views.homeDigestLink}>
+          {link} <Icon name="arrowRight" size={12} />
         </span>
-      </span>
-      <span className={views.homeDigestBody}>{detail}</span>
-      <span className={views.homeDigestLink}>
-        {link} <Icon name="arrowRight" size={12} />
-      </span>
-    </button>
+      </button>
+      {results}
+    </article>
   );
 }
+
+type HomeTask = {
+  id: string;
+  title: string;
+  workspaceID: string;
+  item?: ProjectTaskView;
+  meta?: TaskFocusMeta;
+};
 
 type HomeProps = {
   workspace: Workspace;
@@ -70,13 +92,16 @@ type HomeProps = {
   crew: Agent[];
   threads: Thread[];
   pending: Thread[];
-  reviews: { id: string; workspaceID: string; title: string }[];
+  reviews: HomeTask[];
+  decisions?: HomeTask[];
+  activeTasks?: HomeTask[];
+  onOpenArtifact?: OpenTaskArtifact;
   activeCount: number;
   onCreate: () => void;
   onQuickCreate: (name: string, description: string) => Promise<void>;
   onPick: ComponentProps<typeof Welcome>["onPick"];
   onOpenTasks: () => void;
-  onOpenTask: (workspaceID: string, id: string) => void;
+  onOpenTask: (workspaceID: string, id: string, anchor?: "issues") => void;
   onOpenThread: (workspaceID: string, id: string) => void;
   onEditWorkspace: () => void;
   onPetCat: (agent: Agent) => void;
@@ -91,6 +116,9 @@ export function ProjectHome({
   threads,
   pending,
   reviews,
+  decisions = [],
+  activeTasks = [],
+  onOpenArtifact,
   activeCount,
   onCreate,
   onQuickCreate,
@@ -104,11 +132,44 @@ export function ProjectHome({
   useLanguage();
   const gate = pending[0];
   const review = reviews[0];
+  const decision = decisions[0];
+  const active = activeTasks[0];
   const latest = threads[0];
   const count = pending.reduce(
     (total, thread) => total + (thread.pending_permissions ?? 0),
     0,
   );
+  const taskCard = (
+    row: HomeTask | undefined,
+    fallback: Pick<SummaryCard, "detail" | "open" | "link">,
+  ) => {
+    if (!row) return fallback;
+    const { meta, item, workspaceID } = row;
+    const priority = taskPriorityLabel(item?.task.priority)?.label;
+    const target = item?.progress?.action;
+    return {
+      detail: [priority, row.title].filter(Boolean).join(" · "),
+      current: meta && [meta.label, meta.current].join(" · "),
+      results: item && (
+        <TaskResults
+          item={item}
+          onOpenArtifact={onOpenArtifact}
+          onOpenTask={(id, anchor) => onOpenTask(workspaceID, id, anchor)}
+        />
+      ),
+      link: meta?.action.label || fallback.link,
+      open: () => {
+        if (
+          target?.thread_id &&
+          (target.kind === "authorize" || target.kind === "open_execution")
+        ) {
+          onOpenThread(workspaceID, target.thread_id);
+        } else {
+          onOpenTask(workspaceID, target?.task_id || row.id);
+        }
+      },
+    };
+  };
   const digest = (
     <section
       className={views.homeDigestGrid + " cg-stagger"}
@@ -117,49 +178,51 @@ export function ProjectHome({
     >
       <SummaryCard
         icon="shield"
-        label={t("高风险门禁", "Approval gates")}
-        count={count}
-        tone={gate ? "amber" : "secondary"}
-        detail={
-          gate
+        label={
+          decision || !gate
+            ? t("需要你决定", "Needs your decision")
+            : t("高风险门禁", "Approval gates")
+        }
+        count={decisions.length + count}
+        tone={decision || gate ? "amber" : "secondary"}
+        {...taskCard(decision, {
+          detail: gate
             ? gate.title
-            : t("当前无挂起的高风险操作", "No pending high-risk operations")
-        }
-        link={t("前往拍板", "Review requests")}
-        open={() =>
-          onOpenThread(
-            gate?.workspace_id || workspace.id,
-            gate?.id || latest?.id || "",
-          )
-        }
+            : t("没有待处理的决定", "No pending decisions"),
+          link: gate
+            ? t("前往拍板", "Review requests")
+            : t("查看任务", "View tasks"),
+          open: () =>
+            gate
+              ? onOpenThread(gate.workspace_id || workspace.id, gate.id)
+              : onOpenTasks(),
+        })}
       />
       <SummaryCard
         icon="sparkles"
         label={t("待验收交付", "Ready for review")}
         count={reviews.length}
         tone="jade"
-        detail={
-          review?.title ||
-          t("所有交付物均已验收归档", "All deliveries reviewed")
-        }
-        link={t("审阅并凝结宝石", "Review and collect a gem")}
-        open={() =>
-          review ? onOpenTask(review.workspaceID, review.id) : onOpenTasks()
-        }
+        {...taskCard(review, {
+          detail: t("暂无需要验收的成果", "No results awaiting review"),
+          link: review ? t("去验收", "Review") : t("查看任务", "View tasks"),
+          open: onOpenTasks,
+        })}
       />
       <SummaryCard
         icon="tasks"
         label={t("当前项目推进中", "Active in workspace")}
         count={activeCount}
         tone="sapphire"
-        detail={t(
-          threads.length + " 条协作会话 · 点击继续跟进最新进度",
-          threads.length + " conversations · Catch up on progress",
-        )}
-        link={t("进入协作时间轴", "Open timeline")}
-        open={() =>
-          latest ? onOpenThread(workspace.id, latest.id) : onOpenTasks()
-        }
+        {...taskCard(active, {
+          detail: t(
+            threads.length + " 条协作会话 · 点击继续跟进最新进度",
+            threads.length + " conversations · Catch up on progress",
+          ),
+          link: t("进入协作时间轴", "Open timeline"),
+          open: () =>
+            latest ? onOpenThread(workspace.id, latest.id) : onOpenTasks(),
+        })}
       />
     </section>
   );

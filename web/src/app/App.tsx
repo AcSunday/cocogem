@@ -121,6 +121,7 @@ import {
   mergeThreadView,
   withRunWarnings,
 } from "./merge";
+import type { TaskArtifactState } from "../lib/tasks";
 import { AppModals, type ModalState } from "./AppModals";
 import type { MediaPreview } from "../lib/fileRefs";
 import {
@@ -407,6 +408,9 @@ function WorkspaceApp({
   const {
     tasks: taskIndex,
     reviews,
+    decisions,
+    taskGateThreads,
+    updateBoard,
     refresh: refreshTaskIndex,
   } = useTaskIndex();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -1911,13 +1915,23 @@ function WorkspaceApp({
     [refreshThread],
   );
   const navigateTask = useCallback(
-    (ws: string, id: string) => navigate(ws, "", true, id),
+    (ws: string, id: string, anchor?: "issues") => {
+      navigate(ws, "", true, id);
+      if (anchor) history.replaceState(history.state, "", "#" + anchor);
+    },
     [navigate],
   );
-  const openArtifact = useCallback((selected: Artifact) => {
-    setArtifact(selected);
-    setModal({ kind: "artifact" });
-  }, []);
+  const openArtifact = useCallback(
+    (
+      selected: Artifact,
+      state?: TaskArtifactState,
+      sourceWorkspaceID?: string,
+    ) => {
+      setArtifact(selected);
+      setModal({ kind: "artifact", state, sourceWorkspaceID });
+    },
+    [],
+  );
   const close = () => setModal(null);
 
   if (!ready)
@@ -2039,7 +2053,14 @@ function WorkspaceApp({
   const showConvSidebar = activeDeck === "conversation";
   const pendingThreads = Object.values(threadsByWorkspace)
     .flat()
-    .filter((thread) => (thread.pending_permissions ?? 0) > 0);
+    .filter(
+      (thread) =>
+        (thread.pending_permissions ?? 0) > 0 &&
+        !taskGateThreads.has(thread.id),
+    );
+  const activeTasks = taskIndex.filter(
+    (item) => item.workspaceID === workspace?.id && item.focus === "running",
+  );
   const pendingGateCount = pendingThreads.reduce(
     (sum, th) => sum + (th.pending_permissions ?? 0),
     0,
@@ -2135,7 +2156,7 @@ function WorkspaceApp({
         onToggleNotif={() => setNotifOpen((open) => !open)}
         unreadNotifCount={unreadNotifCount}
         pendingGateCount={pendingGateCount}
-        pendingAcceptCount={reviews.length}
+        pendingAcceptCount={reviews.length + decisions.length}
         runningThreadCount={runningThreadCount}
       />
       <div className={prismShell.main}>
@@ -2202,7 +2223,10 @@ function WorkspaceApp({
                 activeRunStatus={activeRunStatus}
                 onScrollTop={() => scrollTimeline("top")}
                 onScrollBottom={() => scrollTimeline("bottom")}
-                onOpenTask={(id) => navigate(workspaceID, "", true, id)}
+                onOpenTask={(id, anchor) =>
+                  navigateTask(workspaceID, id, anchor)
+                }
+                onOpenArtifact={openArtifact}
                 onConvertToTask={active ? undefined : convertToTask}
                 onRefreshThread={refreshTimeline}
                 pendingPermissionCount={permissions.pending.length}
@@ -2292,13 +2316,15 @@ function WorkspaceApp({
                       />
                     ) : activeDeck === "tasks" ? (
                       <TaskBoardPage
+                        onBoardChange={updateBoard}
+                        onOpenArtifact={openArtifact}
                         defaultWorkspaceID={workspaceID}
                         onOpenThread={(ws, id) =>
                           navigate(ws, id, true, "", "conversation")
                         }
-                        onOpenTask={(ws, id) => {
+                        onOpenTask={(ws, id, anchor) => {
                           const title = document.activeElement;
-                          navigate(ws, "", true, id);
+                          navigateTask(ws, id, anchor);
                           if (
                             title instanceof HTMLElement &&
                             title.dataset.taskTitle === id
@@ -2417,14 +2443,10 @@ function WorkspaceApp({
                           threads={threadsByWorkspace[workspace.id] ?? threads}
                           pending={pendingThreads}
                           reviews={reviews}
-                          activeCount={
-                            taskIndex.filter(
-                              (item) =>
-                                item.workspaceID === workspace.id &&
-                                item.focus !== "completed" &&
-                                item.focus !== "canceled",
-                            ).length
-                          }
+                          decisions={decisions}
+                          activeTasks={activeTasks}
+                          activeCount={activeTasks.length}
+                          onOpenArtifact={openArtifact}
                           onOpenTask={navigateTask}
                           onOpenThread={(ws, id) =>
                             navigate(ws, id, true, "", "conversation")

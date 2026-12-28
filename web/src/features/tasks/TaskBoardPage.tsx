@@ -1,3 +1,4 @@
+import type { OpenTaskArtifact } from "../../lib/tasks";
 import {
   useCallback,
   useEffect,
@@ -20,11 +21,14 @@ import { errorText } from "../../lib/presentation";
 import { PHONE_QUERY, useMedia } from "../../lib/media";
 import { t, useLanguage } from "../../lib/i18n";
 import {
+  compareTasks,
   taskColumns,
+  taskFocusGroups,
   taskFocusFilters,
   taskFocusMeta,
   taskTitle,
   type TaskFocus,
+  type TaskFocusMeta,
 } from "../../lib/tasks";
 import { scoped } from "../../styles/classes";
 import base from "../../styles/base.module.css";
@@ -51,16 +55,21 @@ export function TaskBoardPage({
   defaultWorkspaceID,
   onOpenTask,
   onOpenThread,
+  onOpenArtifact,
+  onBoardChange,
 }: {
+  onBoardChange?: (board: TaskBoard) => void;
   defaultWorkspaceID?: string;
-  onOpenTask: (workspaceID: string, taskID: string) => void;
+  onOpenTask: (workspaceID: string, taskID: string, anchor?: "issues") => void;
   onOpenThread?: (workspaceID: string, threadID: string) => void;
+  onOpenArtifact?: OpenTaskArtifact;
 }) {
   const [language] = useLanguage();
   const phone = useMedia(PHONE_QUERY);
   const [board, setBoard] = useState<TaskBoard>();
   const [error, setError] = useState("");
   const [filters, setFilters] = useState(savedTaskFilters);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [limits, setLimits] = useState<Record<string, number>>({});
   const [searchOpen, setSearchOpen] = useState(
     () =>
@@ -98,12 +107,13 @@ export function TaskBoardPage({
       const next = await getTaskBoard();
       if (!mounted.current || ticket !== requestSeq.current) return;
       setBoard(next);
+      onBoardChange?.(next);
       setError("");
     } catch (failure) {
       if (!mounted.current || ticket !== requestSeq.current) return;
       setError(errorText(failure));
     }
-  }, []);
+  }, [onBoardChange]);
 
   useEffect(() => {
     mounted.current = true;
@@ -148,7 +158,7 @@ export function TaskBoardPage({
     });
   }, [board]);
 
-  const { tasks, visible, childCounts } = useMemo(() => {
+  const { tasks, visible, childCounts, historyCount } = useMemo(() => {
     const questions: Question[] = board?.needs_attention ?? [];
     const tasks = board?.tasks ?? [];
     const query = filters.query.trim().toLowerCase();
@@ -164,8 +174,8 @@ export function TaskBoardPage({
       }
       return { item, meta };
     });
-    const focused = taskRows.filter(({ item, meta }) => {
-      if (item.task.parent_id && !query && meta.focus !== "attention") {
+    const focused = taskRows.filter(({ item }) => {
+      if (item.task.parent_id && !query) {
         return false;
       }
       return (
@@ -176,15 +186,29 @@ export function TaskBoardPage({
           item.revision.goal.toLowerCase().includes(query))
       );
     });
-    const visible = focused.filter(
-      ({ meta }) => !filters.status || meta.focus === filters.status,
-    );
+    const matching = focused
+      .filter(({ meta }) => !filters.status || meta.focus === filters.status)
+      .sort(compareTasks);
+    let completed = 0,
+      historyCount = 0;
+    const visible = matching.filter(({ meta }) => {
+      if (query || filters.status || filters.view === "board") return true;
+      if (
+        meta.focus === "canceled" ||
+        (meta.focus === "completed" && ++completed > 2)
+      ) {
+        historyCount++;
+        return historyOpen;
+      }
+      return true;
+    });
     return {
       tasks,
       visible,
       childCounts,
+      historyCount,
     };
-  }, [board, filters, language]);
+  }, [board, filters, language, historyOpen]);
 
   const batch = filters.view === "list" ? 40 : 20;
   // Search and counts cover all results. Selection can only include cards
@@ -251,6 +275,7 @@ export function TaskBoardPage({
     }
     setNotice("");
     setLimits({});
+    setHistoryOpen(false);
     setFilters((current) => ({ ...current, ...patch }));
   };
   const enterSelection = (id?: string) => {
@@ -327,62 +352,26 @@ export function TaskBoardPage({
     }
   };
 
-  const openExecution = (item: ProjectTaskView) => {
-    if (onOpenThread && item.task.thread_id) {
-      onOpenThread(item.task.workspace_id, item.task.thread_id);
-      return;
+  const primaryFor = (item: ProjectTaskView, meta: TaskFocusMeta) => {
+    const target = item.progress?.action;
+    const taskID = target?.task_id || item.task.id;
+    const threadID = target?.thread_id || item.task.thread_id;
+    switch (meta.action.kind) {
+      case "authorize":
+      case "open_execution":
+        if (onOpenThread && threadID) {
+          onOpenThread(item.task.workspace_id, threadID);
+          return;
+        }
+        break;
+      case "start":
+        void start(item);
+        return;
+      case "resume":
+        void resume(taskID);
+        return;
     }
-    onOpenTask(item.task.workspace_id, item.task.id);
-  };
-
-  const primaryFor = (item: ProjectTaskView, phase: string) => {
-    if (
-      phase === "running" ||
-      (phase === "needs_answer" && (item.pending_permissions ?? 0) > 0)
-    ) {
-      openExecution(item);
-      return;
-    }
-    if (phase === "waiting_budget") {
-      onOpenTask(item.task.workspace_id, item.task.id);
-      return;
-    }
-    if (phase === "not_started") {
-      void start(item);
-      return;
-    }
-    if (phase === "paused") {
-      void resume(item.task.id);
-      return;
-    }
-    onOpenTask(item.task.workspace_id, item.task.id);
-  };
-
-  const listActionLabel = (item: ProjectTaskView, phase: string) => {
-    switch (phase) {
-      case "needs_answer":
-        return (item.pending_permissions ?? 0) > 0
-          ? t("去审批", "Approve")
-          : t("回答", "Answer");
-      case "needs_retry":
-        return t("恢复执行", "Restore");
-      case "needs_revalidation":
-        return t("复验", "Re-verify");
-      case "running":
-        return t("查看执行过程", "View run");
-      case "not_started":
-        return t("开始执行", "Start run");
-      case "paused":
-        return t("继续执行", "Resume");
-      case "waiting_budget":
-        return t("调整预算", "Adjust budget");
-      case "review":
-        return t("去验收", "Review");
-      case "completed":
-        return t("查看成果", "View deliverables");
-      default:
-        return t("打开", "Open");
-    }
+    onOpenTask(item.task.workspace_id, taskID);
   };
 
   if (!board)
@@ -422,8 +411,16 @@ export function TaskBoardPage({
       item={item}
       board={board}
       meta={meta}
-      subCount={childCounts.get(item.task.id)?.total ?? 0}
-      subDone={childCounts.get(item.task.id)?.done ?? 0}
+      subCount={
+        item.progress?.children?.total ??
+        childCounts.get(item.task.id)?.total ??
+        0
+      }
+      subDone={
+        item.progress?.children?.accepted ??
+        childCounts.get(item.task.id)?.done ??
+        0
+      }
       busy={!!busy}
       activeSelecting={activeSelecting}
       longPress={phone && !selecting}
@@ -431,7 +428,7 @@ export function TaskBoardPage({
       onToggleSelected={toggleSelected}
       onOpenTask={onOpenTask}
       onPrimaryAction={primaryFor}
-      actionLabel={listActionLabel}
+      onOpenArtifact={onOpenArtifact}
     />
   );
 
@@ -449,7 +446,7 @@ export function TaskBoardPage({
       onToggleSelected={toggleSelected}
       onOpenTask={onOpenTask}
       onPrimaryAction={primaryFor}
-      actionLabel={listActionLabel}
+      onOpenArtifact={onOpenArtifact}
     />
   );
 
@@ -521,12 +518,6 @@ export function TaskBoardPage({
               </button>
             )}
           </div>
-          <p>
-            {t(
-              "跨会话、跨重启保留不可变目标修订与 7 项协作预算账本",
-              "Goal history and seven collaboration budgets persist across sessions and restarts",
-            )}
-          </p>
         </div>
         {activeSelecting ? (
           <button
@@ -695,10 +686,48 @@ export function TaskBoardPage({
       )}
 
       {filters.view === "list" ? (
-        visible.length ? (
-          <div className={cx("task-focus-rows")}>
-            {shown.map(row)}
+        visible.length || historyCount ? (
+          <div className={cx("task-groups")}>
+            {taskFocusGroups.map((group) => {
+              const items = shown.filter(({ meta }) => meta.focus === group.id);
+              if (!items.length) return null;
+              return (
+                <section
+                  key={group.id}
+                  data-focus={group.id}
+                  aria-label={group.ariaLabel}
+                  className={cx("task-group")}
+                >
+                  <h2>
+                    {group.label}
+                    <span>
+                      {
+                        visible.filter(({ meta }) => meta.focus === group.id)
+                          .length
+                      }
+                    </span>
+                  </h2>
+                  <div className={cx("task-focus-rows")}>{items.map(row)}</div>
+                </section>
+              );
+            })}
             {moreTasks("list", visible.length)}
+            {historyCount > 0 && !activeSelecting && (
+              <button
+                type="button"
+                className={cx("task-history-toggle")}
+                aria-expanded={historyOpen}
+                onClick={() => setHistoryOpen(!historyOpen)}
+              >
+                <Icon name="chevronDown" size={13} />
+                {historyOpen
+                  ? t("收起历史", "Hide history")
+                  : t(
+                      `查看历史 · ${historyCount} 项`,
+                      `Show history · ${historyCount}`,
+                    )}
+              </button>
+            )}
           </div>
         ) : (
           <div className={cx("task-focus-empty")}>

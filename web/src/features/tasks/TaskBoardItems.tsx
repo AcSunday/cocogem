@@ -1,12 +1,12 @@
+import type { OpenTaskArtifact } from "../../lib/tasks";
 import type { CSSProperties } from "react";
-import type { ProjectTaskView, TaskBoard, TaskPRState } from "../../api/client";
+import type { ProjectTaskView, TaskBoard } from "../../api/client";
 import { formatDateTime, formatRelativeTime } from "../../lib/presentation";
 import { t } from "../../lib/i18n";
-import { taskPRBadge } from "../../lib/pr";
+import { TaskResults } from "./TaskResults";
 import {
   taskAcceptance,
   taskFocusFilters,
-  taskGoalLead,
   taskPriorityLabel,
   taskTitle,
   type TaskFocus,
@@ -18,7 +18,6 @@ import controls from "../../styles/controls.module.css";
 import taskBoard from "../../styles/task-board.module.css";
 import styles from "../../styles/project.module.css";
 import { Avatar } from "../../components/ui/Avatar";
-import { Icon } from "../../components/ui/Icon";
 import { Select } from "../../components/ui/Select";
 
 const cx = scoped(base, controls, styles, taskBoard);
@@ -103,43 +102,6 @@ export function FilterMenu({
   );
 }
 
-export function TaskPRPill({ pr }: { pr?: TaskPRState | null }) {
-  const badge = taskPRBadge(pr);
-  if (!badge) return null;
-  if (badge.href) {
-    return (
-      <a
-        href={badge.href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={cx(
-          "task-status-pill",
-          "task-pr-pill",
-          taskStatusPillClass(badge.tone),
-        )}
-        title={badge.title}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <Icon name="branch" size={12} />
-        {badge.label} ↗
-      </a>
-    );
-  }
-  return (
-    <span
-      className={cx(
-        "task-status-pill",
-        "task-pr-pill",
-        taskStatusPillClass(badge.tone),
-      )}
-      title={badge.title}
-    >
-      <Icon name="branch" size={12} />
-      {badge.label}
-    </span>
-  );
-}
-
 export type TaskItemRenderProps = {
   index?: number;
   item: ProjectTaskView;
@@ -152,9 +114,9 @@ export type TaskItemRenderProps = {
   activeSelecting: boolean;
   selected: boolean;
   onToggleSelected: (id: string) => void;
-  onOpenTask: (workspaceID: string, taskID: string) => void;
-  onPrimaryAction: (item: ProjectTaskView, phase: string) => void;
-  actionLabel: (item: ProjectTaskView, phase: string) => string;
+  onOpenTask: (workspaceID: string, taskID: string, anchor?: "issues") => void;
+  onOpenArtifact?: OpenTaskArtifact;
+  onPrimaryAction: (item: ProjectTaskView, meta: TaskFocusMeta) => void;
 };
 
 function TaskOwner({
@@ -162,9 +124,12 @@ function TaskOwner({
   board,
   layout,
 }: Pick<TaskItemRenderProps, "item" | "board"> & { layout: "row" | "card" }) {
-  const ownerID = item.task.owner_member_id;
+  const ownerID = item.progress?.actor_id || item.task.owner_member_id;
   const profile = board.member_profiles?.[ownerID];
-  const name = profile?.display_name || board.members?.[ownerID];
+  const name =
+    profile?.display_name ||
+    board.members?.[ownerID] ||
+    item.progress?.actor_name;
   const row = layout === "row";
 
   return (
@@ -208,12 +173,9 @@ export function TaskFocusRow({
   onToggleSelected,
   onOpenTask,
   onPrimaryAction,
-  actionLabel,
+  onOpenArtifact,
 }: TaskItemRenderProps) {
   const title = taskTitle(item);
-  const goalSummary = item.revision?.goal
-    ? taskGoalLead(item.revision.goal, 140)
-    : "";
   const prio = taskPriorityLabel(item.task.priority);
   const progress = taskAcceptance(item);
   const blocked = meta.focus === "attention";
@@ -244,13 +206,7 @@ export function TaskFocusRow({
           >
             {meta.label}
           </span>
-          {prio && <span>{prio.label} ·</span>}
-          <TaskPRPill pr={item.task.pr} />
-          <span>{workspace}</span>
-          <span aria-hidden="true">·</span>
-          <span className={cx("task-rev-badge")}>
-            v{item.task.current_revision || 1}
-          </span>
+          <span className={cx("task-space-name")}>{workspace}</span>
           {subCount > 0 && (
             <>
               <span aria-hidden="true">·</span>
@@ -274,6 +230,14 @@ export function TaskFocusRow({
               aria-label={t(`选择任务：${title}`, `Select task: ${title}`)}
             />
           )}
+          {prio && (
+            <span
+              className={cx("task-priority")}
+              data-urgent={prio.urgent || undefined}
+            >
+              {prio.label}
+            </span>
+          )}
           <button
             type="button"
             className={cx("task-focus-title")}
@@ -291,9 +255,16 @@ export function TaskFocusRow({
             {title}
           </button>
         </div>
-        <p className={cx("task-focus-goal")}>
-          {blocked && meta.current ? meta.current : goalSummary}
-        </p>
+        <p className={cx("task-focus-goal")}>{meta.current}</p>
+        {!activeSelecting && (
+          <TaskResults
+            item={item}
+            onOpenTask={(id, anchor) =>
+              onOpenTask(item.task.workspace_id, id, anchor)
+            }
+            onOpenArtifact={onOpenArtifact}
+          />
+        )}
         {progress.total > 0 && (
           <span
             className={cx("sr-only")}
@@ -318,7 +289,6 @@ export function TaskFocusRow({
         >
           {formatRelativeTime(item.task.updated_at)}
         </time>
-        <Icon name="arrowRight" size={14} />
         {!activeSelecting && (
           <button
             type="button"
@@ -326,10 +296,10 @@ export function TaskFocusRow({
             disabled={busy}
             onClick={(event) => {
               event.stopPropagation();
-              onPrimaryAction(item, meta.phase);
+              onPrimaryAction(item, meta);
             }}
           >
-            {actionLabel(item, meta.phase)}
+            {meta.action.label}
           </button>
         )}
       </div>
@@ -349,9 +319,10 @@ export function TaskBoardCard({
   onToggleSelected,
   onOpenTask,
   onPrimaryAction,
-  actionLabel,
+  onOpenArtifact,
 }: Omit<TaskItemRenderProps, "subCount" | "subDone">) {
   const title = taskTitle(item);
+  const priority = taskPriorityLabel(item.task.priority);
   return (
     <article
       style={{ "--i": Math.min(index, 10) } as CSSProperties}
@@ -366,6 +337,24 @@ export function TaskBoardCard({
         else onOpenTask(item.task.workspace_id, item.task.id);
       }}
     >
+      <div className={cx("task-card-state")}>
+        {priority && (
+          <span
+            className={cx("task-priority")}
+            data-urgent={priority.urgent || undefined}
+          >
+            {priority.label}
+          </span>
+        )}
+        <span
+          className={cx("task-status-pill", taskStatusPillClass(meta.tone))}
+        >
+          {meta.label}
+        </span>
+        <span className={cx("task-space-name")}>
+          {board.workspaces?.[item.task.workspace_id]}
+        </span>
+      </div>
       <button
         type="button"
         className={cx("task-card-open")}
@@ -385,13 +374,20 @@ export function TaskBoardCard({
       >
         <strong className={cx("task-card-title")}>{title}</strong>
       </button>
+      <div className={cx("task-card-summary")}>
+        <p className={cx("task-focus-goal")}>{meta.current}</p>
+        {!activeSelecting && (
+          <TaskResults
+            item={item}
+            onOpenTask={(id, anchor) =>
+              onOpenTask(item.task.workspace_id, id, anchor)
+            }
+            onOpenArtifact={onOpenArtifact}
+          />
+        )}
+      </div>
       <div className={cx("task-card-footer")}>
-        <span className={cx("sr-only")}>{meta.label}</span>
-        <TaskPRPill pr={item.task.pr} />
         <TaskOwner item={item} board={board} layout="card" />
-        <span className={cx("task-rev-badge")}>
-          v{item.task.current_revision || 1}
-        </span>
         {activeSelecting ? (
           <input
             type="checkbox"
@@ -411,10 +407,10 @@ export function TaskBoardCard({
             disabled={busy}
             onClick={(event) => {
               event.stopPropagation();
-              onPrimaryAction(item, meta.phase);
+              onPrimaryAction(item, meta);
             }}
           >
-            {actionLabel(item, meta.phase)}
+            {meta.action.label}
           </button>
         )}
       </div>

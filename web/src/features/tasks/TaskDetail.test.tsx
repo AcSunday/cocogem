@@ -932,6 +932,7 @@ it("opens the real delivered artifact without listing attachment rows outside th
       version: 2,
       files: artifact.files,
     }),
+    "delivered",
   );
 });
 
@@ -1204,7 +1205,7 @@ it("keeps task deliverables compact without outer media players and opens the ar
     name: /UI 验收报告/,
   });
   await user.click(openButton);
-  expect(onOpenArtifact).toHaveBeenCalledWith(mediaArtifact);
+  expect(onOpenArtifact).toHaveBeenCalledWith(mediaArtifact, "delivered");
 });
 
 it("renders the immutable goal revision timeline v1..vN and adjusts budget via cg-range slider", async () => {
@@ -1239,6 +1240,7 @@ it("renders the immutable goal revision timeline v1..vN and adjusts budget via c
   );
   await screen.findByRole("heading", { name: /补齐回归测试与边界验证/ });
 
+  await user.click(screen.getByText("历史目标 · 2 版"));
   const timeline = screen.getByRole("region", {
     name: "不可变目标修订时间轴",
   });
@@ -1247,6 +1249,7 @@ it("renders the immutable goal revision timeline v1..vN and adjusts budget via c
   expect(timeline).toHaveTextContent(/v1 · 用户确认/);
   expect(timeline).toHaveTextContent("完成初版研究方案");
 
+  await user.click(screen.getByText("协作预算与限制"));
   await user.click(screen.getByRole("button", { name: "调整预算" }));
   const handoffSlider = await screen.findByRole("slider", {
     name: "单轮协作交接总数（次）",
@@ -1266,4 +1269,146 @@ it("renders the immutable goal revision timeline v1..vN and adjusts budget via c
       { "If-Match": "3" },
     ),
   );
+});
+
+it("shows one concise issue, keeps each reviewer's evidence and folds resolved comments", async () => {
+  const view = makeView();
+  view.progress = {
+    phase: "verification",
+    action: { kind: "view", task_id: "task" },
+    open_issues: 1,
+    issues: [
+      {
+        id: "a",
+        task_id: "trial",
+        revision: 1,
+        status: "retest",
+        summary: "样本口径不一致",
+        category: "bug",
+        evidence: [
+          {
+            reviewer_id: "alice",
+            reviewer_name: "复核甲",
+            location: "table 1",
+            evidence: "时间范围重叠",
+            resolved: false,
+          },
+          {
+            reviewer_id: "bob",
+            reviewer_name: "复核乙",
+            location: "table 2",
+            evidence: "重复样本已移除",
+            resolved: true,
+          },
+        ],
+      },
+      {
+        id: "b",
+        task_id: "task",
+        revision: 1,
+        status: "resolved",
+        summary: "引用缺少页码",
+        category: "missing_requirement",
+        evidence: [],
+      },
+    ],
+    milestones: [
+      { kind: "started" },
+      { kind: "returned", actor_name: "复核甲" },
+    ],
+  };
+  const child = makeView((v) => {
+    v.task.parent_id = "task";
+    v.task.id = "trial";
+    v.revision.goal = "核对样本";
+  });
+  history.replaceState({}, "", "#issues");
+  mockRoutes({ view, tasks: [child] });
+  const user = userEvent.setup(),
+    open = vi.fn();
+  render(
+    <TaskDetail
+      taskID="task"
+      agents={[]}
+      onOpenArtifact={vi.fn()}
+      onOpenThread={vi.fn()}
+      onOpenTask={open}
+    />,
+  );
+  const issues = await screen.findByRole("region", { name: "复核问题" });
+  history.replaceState({}, "", window.location.pathname);
+  expect(issues).toHaveFocus();
+  expect(within(issues).getByText("已修改，待复测")).toBeVisible();
+  expect(screen.getByText("时间范围重叠")).not.toBeVisible();
+  expect(screen.getByText("引用缺少页码")).not.toBeVisible();
+  await user.click(screen.getByText("样本口径不一致"));
+  expect(screen.getByText("复核乙")).toBeVisible();
+  expect(screen.getByText("时间范围重叠")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "打开相关子任务" }));
+  expect(open).toHaveBeenCalledWith("trial");
+  expect(requestedPaths()).not.toContain("/api/v1/tasks/trial/questions");
+  await user.click(screen.getByText("历史问题 · 1"));
+  expect(screen.getByText("引用缺少页码")).toBeVisible();
+  expect(screen.getByText("提出阻塞问题")).toBeVisible();
+});
+
+it("prioritizes a blocking choice, hides stale options, and never offers an old result for review", async () => {
+  const view = makeView();
+  view.task.current_revision = 2;
+  view.progress = {
+    phase: "needs_answer",
+    action: {
+      kind: "answer",
+      task_id: "task",
+      question_id: "scope",
+      prompt: "保留对照组吗？",
+    },
+    decisions: 2,
+  };
+  view.last_run_id = "run";
+  const question = {
+    status: "open",
+    task_id: "task",
+    task_revision: 2,
+    blocking_scope: "branch",
+    options: ["是"],
+    recommended: "是",
+  };
+  mockRoutes({
+    view,
+    questions: [
+      { ...question, id: "expired", task_revision: 1, body: "已失效的选项" },
+      { ...question, id: "format", body: "需要附件吗？" },
+      {
+        ...question,
+        id: "scope",
+        blocking_scope: "task",
+        body: "保留对照组吗？",
+      },
+    ],
+    delivery: deliveries({
+      runs: [{ ...succeededRun, task_revision: 1, evaluation_generation: 1 }],
+      artifacts: [artifact],
+    }),
+  });
+  const user = userEvent.setup();
+  render(
+    <TaskDetail
+      taskID="task"
+      agents={[]}
+      onOpenArtifact={vi.fn()}
+      onOpenThread={vi.fn()}
+    />,
+  );
+  expect(
+    await screen.findByRole("heading", { name: "保留对照组吗？" }),
+  ).toBeVisible();
+  expect(screen.queryByText("已失效的选项")).not.toBeInTheDocument();
+  expect(screen.queryByText("需要附件吗？")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "另 1 项决定" }));
+  expect(screen.getByText("需要附件吗？")).toBeVisible();
+  expect(screen.getByText("历史成果 · 1")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "去验收" }),
+  ).not.toBeInTheDocument();
 });

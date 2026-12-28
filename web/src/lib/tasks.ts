@@ -1,5 +1,17 @@
-import type { ProjectTaskView, Question } from "../api/client";
+import type {
+  Artifact,
+  ProjectTaskView,
+  Question,
+  TaskProgress,
+} from "../api/client";
 import { isEnglish, t } from "./i18n";
+
+export type TaskArtifactState = "draft" | "delivered" | "previous";
+export type OpenTaskArtifact = (
+  artifact: Artifact,
+  state?: TaskArtifactState,
+  workspaceID?: string,
+) => void;
 
 export const taskColumns = [
   {
@@ -49,28 +61,11 @@ export const taskColumns = [
 export type TaskBoardColumn = (typeof taskColumns)[number]["id"];
 
 /** The user-visible phase. Every surface derives its copy and action from this. */
-export type TaskPhase =
-  | "needs_answer"
-  | "needs_retry"
-  | "needs_revalidation"
-  | "running"
-  | "not_started"
-  | "paused"
-  | "waiting_budget"
-  | "waiting_resource"
-  | "waiting_other"
-  | "review"
-  | "completed"
-  | "canceled";
+export type TaskPhase = TaskProgress["phase"];
 
 /** The four focus groups plus the two archived filters. */
 export type TaskFocus =
-  | "attention"
-  | "running"
-  | "waiting"
-  | "review"
-  | "completed"
-  | "canceled";
+  "attention" | "running" | "waiting" | "review" | "completed" | "canceled";
 
 export type TaskTone =
   | "attention"
@@ -82,17 +77,7 @@ export type TaskTone =
   | "done"
   | "canceled";
 
-export type TaskActionKind =
-  | "answer"
-  | "retry"
-  | "revalidate"
-  | "open_execution"
-  | "start"
-  | "resume"
-  | "budget"
-  | "wait"
-  | "review"
-  | "view";
+export type TaskActionKind = TaskProgress["action"]["kind"];
 
 export type TaskAction = {
   kind: TaskActionKind;
@@ -109,7 +94,7 @@ export const taskFocusGroups: {
   {
     id: "attention",
     get label() {
-      return t("需要你", "Needs you");
+      return t("需要你决定", "Needs your decision");
     },
     get hint() {
       return t("回答、继续或处理失败", "Answer, resume, or handle failures");
@@ -122,12 +107,30 @@ export const taskFocusGroups: {
     },
   },
   {
-    id: "running",
+    id: "review",
     get label() {
-      return t("进行中", "In progress");
+      return t("待验收", "Ready for review");
     },
     get hint() {
-      return t("按最近更新排序", "Sorted by recent updates");
+      return t(
+        "运行成功不等于已完成",
+        "Verify deliverables before marking accepted",
+      );
+    },
+    get filterLabel() {
+      return t("待验收", "Ready for review");
+    },
+    get ariaLabel() {
+      return t("待验收任务", "Tasks ready for review");
+    },
+  },
+  {
+    id: "running",
+    get label() {
+      return t("推进中", "In progress");
+    },
+    get hint() {
+      return t("按优先级排序", "Sorted by priority");
     },
     get filterLabel() {
       return t("进行中", "In progress");
@@ -155,27 +158,9 @@ export const taskFocusGroups: {
     },
   },
   {
-    id: "review",
-    get label() {
-      return t("待验收", "Ready for review");
-    },
-    get hint() {
-      return t(
-        "运行成功不等于已完成",
-        "Verify deliverables before marking accepted",
-      );
-    },
-    get filterLabel() {
-      return t("待验收", "Ready for review");
-    },
-    get ariaLabel() {
-      return t("待验收任务", "Tasks ready for review");
-    },
-  },
-  {
     id: "completed",
     get label() {
-      return t("已验收", "Accepted");
+      return t("最近完成", "Recently completed");
     },
     hint: "",
     get filterLabel() {
@@ -384,6 +369,7 @@ export function taskPhase(
   view: ProjectTaskView,
   questions: Question[] = [],
 ): TaskPhase {
+  if (view.progress) return view.progress.phase;
   if (view.task.status === "completed") {
     return view.task.evaluation_status === "needs_revalidation"
       ? "needs_revalidation"
@@ -401,11 +387,7 @@ export function taskPhase(
   if (view.task.status === "paused") return "paused";
 
   const reason = view.task.waiting_reason ?? "";
-  if (
-    reason === "budget" ||
-    reason === "fix_limit" ||
-    reason === "no_progress"
-  )
+  if (reason === "budget" || reason === "fix_limit" || reason === "no_progress")
     return "waiting_budget";
   if (reason === "uncertain_effect") return "needs_retry";
   if (view.task.status === "waiting" && view.task.resource_wait)
@@ -454,12 +436,45 @@ export function taskPhaseMeta(
   questions: Question[] = [],
 ): TaskPhaseMeta {
   const phase = taskPhase(view, questions);
-  const question = openQuestions(questions, view.task.id)[0];
+  const p = view.progress;
+  const meta = phaseCopy(phase, view, questions);
+  if (!p) return meta;
+  const decision = (p.decisions ?? 0) > 0;
+  if (decision) {
+    meta.group = "attention";
+    meta.tone = "attention";
+    if (p.action.prompt) meta.current = p.action.prompt;
+    const more = (p.decisions ?? 0) - 1;
+    if (more > 0) meta.current += t(` · 另 ${more} 项`, ` · ${more} more`);
+  } else if (
+    ["waiting_resource", "waiting_other", "needs_revalidation"].includes(phase)
+  ) {
+    meta.group = "running";
+    meta.tone = "waiting";
+    meta.column = "active";
+  }
+  if (!decision) meta.current = progressLine(p, meta.current);
+  meta.action.kind = p.action.kind;
+  return meta;
+}
+
+function phaseCopy(
+  phase: TaskPhase,
+  view: ProjectTaskView,
+  questions: Question[],
+): TaskPhaseMeta {
+  const question = view.progress
+    ? undefined
+    : openQuestions(questions, view.task.id)[0];
+  const reason =
+    view.progress?.waiting_reason ?? view.task.waiting_reason ?? "";
   switch (phase) {
     case "needs_answer": {
       // An authorization request is answered by the approval card, not by a
       // question answer; the label stays honest about which one it is.
-      const pending = (view.pending_permissions ?? 0) > 0;
+      const pending = view.progress
+        ? view.progress.action.kind === "authorize"
+        : (view.pending_permissions ?? 0) > 0;
       return {
         phase,
         group: "attention",
@@ -467,10 +482,12 @@ export function taskPhaseMeta(
         label: t("需要你", "Needs you"),
         tone: "attention",
         current: pending
-          ? t(
-              `等待你授权 ${view.pending_permissions} 个操作`,
-              `Waiting for your approval on ${view.pending_permissions} action(s)`,
-            )
+          ? view.progress
+            ? t("等待你确认操作权限", "Waiting for permission")
+            : t(
+                `等待你授权 ${view.pending_permissions} 个操作`,
+                `Waiting for your approval on ${view.pending_permissions} action(s)`,
+              )
           : question
             ? t(
                 `等待你回答：${truncate(question.body, 60)}`,
@@ -490,8 +507,7 @@ export function taskPhaseMeta(
     }
     case "needs_retry": {
       const failed =
-        view.last_run_status === "failed" ||
-        view.task.waiting_reason === "uncertain_effect";
+        view.last_run_status === "failed" || reason === "uncertain_effect";
       const interrupted = view.last_run_status === "interrupted";
       return {
         phase,
@@ -504,10 +520,15 @@ export function taskPhaseMeta(
             : t("执行已停止", "Stopped"),
         tone: failed ? "failed" : "paused",
         current:
-          taskFailureText(view) ||
-          t("上次执行没有完成", "Previous run did not finish"),
+          view.progress && view.progress.action.task_id !== view.task.id
+            ? t(
+                "子任务已停止，需要确认如何继续",
+                "A subtask stopped and needs your input",
+              )
+            : taskFailureText(view) ||
+              t("上次执行没有完成", "Previous run did not finish"),
         next:
-          view.task.waiting_reason === "uncertain_effect"
+          reason === "uncertain_effect"
             ? t("先核实副作用再继续", "Verify side effects before continuing")
             : interrupted
               ? t("恢复未完成的执行", "Resume unfinished run")
@@ -548,7 +569,7 @@ export function taskPhaseMeta(
         label: t("进行中", "In progress"),
         tone: "running",
         current: t("正在执行", "Running"),
-        next: t("完成后进入待验收", "Moves to review when finished"),
+        next: t("查看当前进展", "Check current progress"),
         action: {
           kind: "open_execution",
           label: t("查看执行过程", "View run"),
@@ -583,7 +604,6 @@ export function taskPhaseMeta(
         },
       };
     case "waiting_budget": {
-      const reason = view.task.waiting_reason ?? "";
       if (reason === "fix_limit") {
         return {
           phase,
@@ -644,7 +664,7 @@ export function taskPhaseMeta(
       };
     }
     case "waiting_resource": {
-      const wait = view.task.resource_wait!;
+      const wait = view.task.resource_wait;
       const reasons: Record<string, string> = {
         quota: t("订阅暂时限流", "Rate limited"),
         quota_exhausted: t("订阅额度已用完", "Subscription quota exhausted"),
@@ -655,7 +675,8 @@ export function taskPhaseMeta(
         connection_blocked: t("连接不可用", "Connection unavailable"),
       };
       const label =
-        reasons[wait.reason] ?? t("服务暂不可用", "Service unavailable");
+        reasons[wait?.reason ?? reason] ??
+        t("服务暂不可用", "Service unavailable");
       return {
         phase,
         group: "attention",
@@ -663,12 +684,13 @@ export function taskPhaseMeta(
         tone: "attention",
         label,
         current: t(`${label}，进度已保存`, `${label}. Progress saved.`),
-        next: wait.replacement_agent_ids?.length
+        next: wait?.replacement_agent_ids?.length
           ? t(
               "等待恢复或改派未完成步骤",
               "Wait for recovery or reassign the unfinished step",
             )
-          : wait.resume_condition,
+          : wait?.resume_condition ||
+            t("查看恢复条件", "Check when work can resume"),
         action: { kind: "wait", label: t("查看任务", "View task") },
       };
     }
@@ -688,7 +710,6 @@ export function taskPhaseMeta(
           action: { kind: "wait", label: t("查看任务", "View task") },
         };
       }
-      const reason = view.task.waiting_reason ?? "";
       return {
         phase,
         group: "waiting",
@@ -701,10 +722,24 @@ export function taskPhaseMeta(
           waitingLabels[reason] || t("等待下一步", "Waiting for next step"),
         next: reason
           ? t("满足条件后自动继续", "Continues automatically once met")
-          : t("查看任务说明或打开会话", "View task details or open conversation"),
+          : t(
+              "查看任务说明或打开会话",
+              "View task details or open conversation",
+            ),
         action: { kind: "wait", label: t("查看任务", "View task") },
       };
     }
+    case "verification":
+      return {
+        phase,
+        group: "running",
+        column: "active",
+        label: t("待核实", "Needs verification"),
+        tone: "waiting",
+        current: t("交付证据尚不完整", "Delivery evidence is incomplete"),
+        next: t("核对交付与检查记录", "Check delivery and review records"),
+        action: { kind: "view", label: t("查看详情", "View details") },
+      };
     case "review":
       return {
         phase,
@@ -745,6 +780,77 @@ export function taskPhaseMeta(
         action: { kind: "view", label: t("查看任务", "View task") },
       };
   }
+}
+
+function progressLine(p: TaskProgress, fallback: string) {
+  const reviews = p.reviews ?? 0,
+    approved = p.approved ?? 0;
+  const check =
+    reviews > 0
+      ? t(
+          `${reviews} 位复核人中 ${approved} 位已通过`,
+          `${approved} of ${reviews} reviewers approved`,
+        )
+      : "";
+  const activity: Record<string, string> = {
+    reviewing: t("正在独立复核", "Independent review in progress"),
+    researching: t("正在调研", "Research in progress"),
+    repairing: t("正在修复", "Fix in progress"),
+    rechecking: t("正在复测", "Retest in progress"),
+    retest: t("已修改，待复测", "Updated, awaiting retest"),
+  };
+  if (p.phase === "running" || p.phase === "verification") {
+    const stage =
+      activity[p.activity ?? ""] ||
+      (p.open_issues ? t("仍有问题待处理", "Issues remain open") : "");
+    if (stage || check) return [stage, check].filter(Boolean).join(" · ");
+  }
+  if (
+    p.phase === "waiting_other" &&
+    p.children &&
+    p.waiting_reason === "subtasks"
+  ) {
+    const c = p.children;
+    return [
+      t(
+        `子任务已交付 ${c.delivered}/${c.total}`,
+        `Subtasks delivered ${c.delivered}/${c.total}`,
+      ),
+      c.canceled
+        ? t(`${c.canceled} 项已取消`, `${c.canceled} canceled`)
+        : fallback,
+    ].join(" · ");
+  }
+  if (p.phase === "completed" || p.phase === "review")
+    return p.outcome || check || fallback;
+  return fallback;
+}
+
+export type TaskRow = { item: ProjectTaskView; meta: TaskFocusMeta };
+const stableTaskOrder = new Intl.Collator(undefined, { numeric: true });
+export function compareTasks(a: TaskRow, b: TaskRow) {
+  const rank = (group: TaskFocus) =>
+    taskFocusGroups.findIndex((g) => g.id === group);
+  const group = rank(a.meta.focus) - rank(b.meta.focus);
+  if (group) return group;
+  const left = a.item.task,
+    right = b.item.task;
+  const at = a.item.progress?.action.since,
+    bt = b.item.progress?.action.since;
+  const historical = ["completed", "canceled"].includes(a.meta.focus);
+  if (historical)
+    return (
+      (right.updated_at || "").localeCompare(left.updated_at || "") ||
+      stableTaskOrder.compare(left.id, right.id)
+    );
+  const priority = (value: number) => Math.max(0, Math.min(3, value || 0));
+  return (
+    priority(right.priority) - priority(left.priority) ||
+    Number(!at) - Number(!bt) ||
+    (at || "").localeCompare(bt || "") ||
+    (right.created_at || "").localeCompare(left.created_at || "") ||
+    stableTaskOrder.compare(left.id, right.id)
+  );
 }
 
 /** Backwards-compatible group projection used by filters and summaries. */
@@ -805,9 +911,6 @@ export function taskAcceptance(view: ProjectTaskView) {
   return { passed, total: criteria.length };
 }
 
-export function taskColumn(
-  view: ProjectTaskView,
-  questions: Question[] = [],
-) {
+export function taskColumn(view: ProjectTaskView, questions: Question[] = []) {
   return taskPhaseMeta(view, questions).column;
 }

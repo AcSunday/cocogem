@@ -1,3 +1,4 @@
+import type { OpenTaskArtifact } from "../../lib/tasks";
 import { roleSummary } from "../../lib/roster";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -19,9 +20,7 @@ import {
   startTask,
   threadCandidates,
   type Agent,
-  type Artifact,
   type CandidateView,
-  type Question,
   type Run,
 } from "../../api/client";
 import {
@@ -42,6 +41,9 @@ import base from "../../styles/base.module.css";
 import controls from "../../styles/controls.module.css";
 import styles from "../../styles/project.module.css";
 import { CandidateBar } from "../conversation/CandidateBar";
+import { TaskResults } from "./TaskResults";
+import { TaskIssues, TaskMilestones } from "./TaskEvidence";
+import results from "../../styles/task-results.module.css";
 import { TaskPRPanel } from "./TaskPRPanel";
 import { Avatar, executorBadge } from "../../components/ui/Avatar";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
@@ -102,7 +104,7 @@ export function TaskDetail({
   autoApplyOnAccept?: boolean;
   autoCommitOnAccept?: boolean;
   onOpenThread: (threadID: string) => void;
-  onOpenArtifact: (artifact: Artifact) => void;
+  onOpenArtifact: OpenTaskArtifact;
   onOpenTask?: (taskID: string) => void;
   onBack?: () => void;
   onAccepted?: (label: string) => void;
@@ -111,6 +113,7 @@ export function TaskDetail({
   const [creatingChild, setCreatingChild] = useState(false);
   const [editingBudget, setEditingBudget] = useState(false);
   const [goalOpen, setGoalOpen] = useState(false);
+  const [showQuestions, setShowQuestions] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -154,7 +157,9 @@ export function TaskDetail({
   const askRef = useRef<HTMLElement>(null);
   const deliverablesRef = useRef<HTMLElement>(null);
 
+  const loadSerial = useRef(0);
   const load = useCallback(async () => {
+    const ticket = ++loadSerial.current;
     try {
       const view = await getTask(taskID);
       const [deliveryPage, questionPage, taskPage] = await Promise.all([
@@ -165,25 +170,14 @@ export function TaskDetail({
       const candidates = view.task.thread_id
         ? await threadCandidates(view.task.thread_id).catch(() => [])
         : [];
+      if (ticket !== loadSerial.current) return;
       setCodeCandidates(candidates);
       const children = (taskPage.items ?? []).filter(
         (item) => item.task.parent_id === view.task.id,
       );
-      const childQuestions: Record<string, Question[]> = {};
-      await Promise.all(
-        children.map(async (child) => {
-          try {
-            const page = await listTaskQuestions(child.task.id);
-            childQuestions[child.task.id] = page.items ?? [];
-          } catch {
-            childQuestions[child.task.id] = [];
-          }
-        }),
-      );
       setSnapshot({
         view,
         children,
-        childQuestions,
         questions: questionPage.items ?? [],
         deliveries: {
           task_id: deliveryPage?.task_id ?? view.task.id,
@@ -194,14 +188,18 @@ export function TaskDetail({
       });
       setError("");
     } catch (failure) {
-      setError(errorText(failure));
+      if (ticket === loadSerial.current) setError(errorText(failure));
     }
   }, [taskID]);
 
   useEffect(() => {
     setSnapshot(undefined);
     setGoalOpen(false);
+    setShowQuestions(false);
     void load();
+    return () => {
+      loadSerial.current++;
+    };
   }, [load]);
 
   useEffect(() => {
@@ -249,19 +247,33 @@ export function TaskDetail({
       </div>
     );
 
-  const { view, children, childQuestions, questions, deliveries } = snapshot;
+  const { view, children, questions, deliveries } = snapshot;
   const { task, revision } = view;
   const completions = view.completions ?? [];
   const criteria = revision.acceptance ?? [];
   const taskRuns = [...deliveries.runs]
     .filter((run) => run.task_id === task.id)
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
-  const latestRun = taskRuns.at(-1);
+  const currentRuns = !view.progress
+    ? taskRuns
+    : taskRuns.filter(
+        (run) =>
+          run.task_revision === task.current_revision &&
+          run.evaluation_generation === task.evaluation_generation &&
+          run.id === view.last_run_id &&
+          run.thread_id === task.thread_id,
+      );
+  const latestRun = currentRuns.at(-1);
   const latestRunStatus = latestRun?.status ?? view.last_run_status ?? "";
   const latestRunID = latestRun?.id ?? view.last_run_id ?? "";
   const latestRunFailureKind =
     latestRun?.failure_kind ?? view.last_run_failure_kind ?? "";
-  const successfulRuns = taskRuns.filter((run) => run.status === "succeeded");
+  const successfulRuns = currentRuns.filter(
+    (run) => run.status === "succeeded",
+  );
+  const previousRuns = taskRuns.filter(
+    (run) => run.status === "succeeded" && !currentRuns.includes(run),
+  );
   const deliveredMessageIDs = new Set(
     successfulRuns.flatMap((run) => run.delivery?.message_ids ?? []),
   );
@@ -282,6 +294,15 @@ export function TaskDetail({
     (message) =>
       deliveredMessageIDs.has(message.id) && message.status === "completed",
   );
+  const olderArtifacts = deliveries.artifacts.filter(
+    (item) =>
+      !artifacts.includes(item) &&
+      previousRuns.some((run) =>
+        run.delivery?.artifact_refs?.some(
+          (ref) => ref.id === item.id && ref.version === item.version,
+        ),
+      ),
+  );
   const member = (id: string) =>
     agents.find((agent) => agent.id === id)?.display_name ||
     globalAgents?.find((agent) => agent.id === id)?.display_name ||
@@ -289,9 +310,21 @@ export function TaskDetail({
   const memberAgent = (id: string) =>
     agents.find((agent) => agent.id === id) ||
     globalAgents?.find((agent) => agent.id === id);
-  const openQuestions = questions.filter(
-    (question) => question.status === "open",
-  );
+  const questionAnchor = window.location.hash.slice(1);
+  const openQuestions = questions
+    .filter(
+      (question) =>
+        question.status === "open" &&
+        question.task_revision === task.current_revision &&
+        question.task_id === task.id,
+    )
+    .sort(
+      (a, b) =>
+        Number("question-" + b.id === questionAnchor) -
+          Number("question-" + a.id === questionAnchor) ||
+        Number(b.id === view.progress?.action.question_id) -
+          Number(a.id === view.progress?.action.question_id),
+    );
   const focus = taskFocusMeta(view, openQuestions);
   const focusBadge = phaseStatus(focus.phase, focus.tone, focus.label);
   const focusNext = focus.next;
@@ -334,6 +367,7 @@ export function TaskDetail({
   const acceptanceAvailable =
     criteria.length > 0 &&
     candidateOptions.length > 0 &&
+    (!view.progress || view.progress.phase === "review") &&
     focus.phase !== "completed" &&
     focus.phase !== "canceled";
   const frozenCriteria = criteria.map((criterion) => ({
@@ -343,7 +377,8 @@ export function TaskDetail({
   }));
   const acceptanceStale =
     !!acceptance &&
-    (acceptance.taskID !== task.id ||
+    ((!!view.progress && !acceptanceAvailable) ||
+      acceptance.taskID !== task.id ||
       acceptance.revision !== task.current_revision ||
       acceptance.evaluationGeneration !== task.evaluation_generation ||
       acceptance.digest !== revision.digest ||
@@ -397,8 +432,8 @@ export function TaskDetail({
         t("上次执行没有完成。", "Previous run did not finish.")
       );
     return t(
-      "正在执行，完成后会进入待验收。",
-      "Running now; moves to review once finished.",
+      "正在执行，结果会显示在这里。",
+      "In progress. Results will appear here.",
     );
   })();
   const runNote = (run: Run) => {
@@ -500,9 +535,24 @@ export function TaskDetail({
   };
 
   const primaryAction = (() => {
+    const target = view.progress?.action;
+    if (target && target.task_id !== task.id && onOpenTask) {
+      return {
+        label: focus.action.label,
+        run: () =>
+          target.kind === "authorize" && target.thread_id
+            ? onOpenThread(target.thread_id)
+            : onOpenTask(target.task_id),
+      };
+    }
     switch (focus.phase) {
       case "needs_answer":
-        if ((view.pending_permissions ?? 0) > 0 && task.thread_id) {
+        if (
+          (target
+            ? target.kind === "authorize"
+            : (view.pending_permissions ?? 0) > 0) &&
+          task.thread_id
+        ) {
           return {
             label: focus.action.label,
             run: () => onOpenThread(task.thread_id),
@@ -538,6 +588,7 @@ export function TaskDetail({
           label: t("调整预算并继续", "Adjust budget & continue"),
           run: () => setEditingBudget(true),
         };
+      case "verification":
       case "waiting_resource":
       case "waiting_other":
         return task.thread_id
@@ -635,15 +686,25 @@ export function TaskDetail({
               </span>
             )}
           </div>
-          <p className={cx("sr-only")}>
+          <p className={view.progress ? results.summary : cx("sr-only")}>
             <span>
               {t("当前", "Current")} <strong>{focus.current}</strong>
             </span>
-            <span aria-hidden="true">·</span>
+
             <span>
               {t("下一步", "Next")} <strong>{focusNext}</strong>
             </span>
           </p>
+          {view.progress && (
+            <TaskResults
+              item={view}
+              onOpenTask={(id) =>
+                id === task.id ? openDeliverables() : onOpenTask?.(id)
+              }
+              onOpenArtifact={onOpenArtifact}
+              showIssues={false}
+            />
+          )}
         </div>
         {(primaryAction || secondaryOpen) && (
           <div className={cx("task-brief-actions")}>
@@ -721,114 +782,126 @@ export function TaskDetail({
               className={cx("task-brief-ask-list")}
               aria-label={t("需要你决定", "Decision needed")}
             >
-              {openQuestions.map((question) => {
-                const answer =
-                  answers[question.id] ?? question.recommended ?? "";
-                return (
-                  <article className={cx("task-brief-ask")} key={question.id}>
-                    <div className={cx("task-brief-ask-label")}>
-                      <span
-                        className={cx(
-                          "task-focus-dot",
-                          "task-focus-dot-attention",
-                        )}
-                        aria-hidden="true"
-                      />
-                      {t("需要你决定", "Decision needed")}
-                    </div>
-                    <h2>{question.body}</h2>
-                    <p className={cx("task-brief-ask-note")}>
-                      {question.blocking_scope
-                        ? t(
-                            `影响：${question.blocking_scope}`,
-                            `Affects: ${question.blocking_scope}`,
-                          )
-                        : t("影响任务继续", "Required to continue task")}{" "}
-                      ·{" "}
-                      {t(
-                        "提交后将在当前步骤完成后生效",
-                        "Takes effect after the current step finishes",
-                      )}
-                    </p>
-                    {!!question.options?.length && (
-                      <div
-                        className={cx("task-brief-options")}
-                        role="group"
-                        aria-label={t("可选回答", "Suggested answers")}
-                      >
-                        {question.options.map((option) => (
-                          <button
-                            key={option}
-                            type="button"
-                            className={cx(
-                              "task-brief-option",
-                              answer === option && "selected",
-                            )}
-                            aria-pressed={answer === option}
-                            onClick={() =>
-                              setAnswers((current) => ({
-                                ...current,
-                                [question.id]: option,
-                              }))
-                            }
-                          >
-                            {option}
-                            {option === question.recommended
-                              ? t("（建议）", " (recommended)")
-                              : ""}
-                          </button>
-                        ))}
+              {(showQuestions ? openQuestions : openQuestions.slice(0, 1)).map(
+                (question) => {
+                  const answer =
+                    answers[question.id] ?? question.recommended ?? "";
+                  return (
+                    <article className={cx("task-brief-ask")} key={question.id}>
+                      <div className={cx("task-brief-ask-label")}>
+                        <span
+                          className={cx(
+                            "task-focus-dot",
+                            "task-focus-dot-attention",
+                          )}
+                          aria-hidden="true"
+                        />
+                        {t("需要你决定", "Decision needed")}
                       </div>
-                    )}
-                    <label className={cx("task-brief-answer")}>
-                      {t("回答", "Your answer")}
-                      <textarea
-                        value={answer}
-                        onChange={(event) =>
-                          setAnswers((current) => ({
-                            ...current,
-                            [question.id]: event.target.value,
-                          }))
-                        }
-                        placeholder={t("写下你的决定…", "Write your decision…")}
-                      />
-                    </label>
-                    <div className={cx("task-brief-ask-actions")}>
-                      <button
-                        className={cx("primary", "task-brief-action")}
-                        disabled={!!busy || !answer.trim()}
-                        onClick={() =>
-                          void mutate(
-                            `answer-${question.id}`,
-                            () =>
-                              answerTaskQuestion(
-                                taskID,
-                                question.id,
-                                {
-                                  answer,
-                                  answer_ref: `user-answer:${crypto.randomUUID()}`,
-                                },
-                                task.current_revision,
+                      <h2>{question.body}</h2>
+                      <p className={cx("task-brief-ask-note")}>
+                        {question.blocking_scope === "task"
+                          ? t("影响整个任务", "Affects the whole task")
+                          : t("仅影响当前分支", "Only affects this branch")}
+                      </p>
+                      {!!question.options?.length && (
+                        <div
+                          className={cx("task-brief-options")}
+                          role="group"
+                          aria-label={t("可选回答", "Suggested answers")}
+                        >
+                          {question.options.map((option) => (
+                            <button
+                              key={option}
+                              type="button"
+                              className={cx(
+                                "task-brief-option",
+                                answer === option && "selected",
+                              )}
+                              aria-pressed={answer === option}
+                              onClick={() =>
+                                setAnswers((current) => ({
+                                  ...current,
+                                  [question.id]: option,
+                                }))
+                              }
+                            >
+                              {option}
+                              {option === question.recommended
+                                ? t("（建议）", " (recommended)")
+                                : ""}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <label className={cx("task-brief-answer")}>
+                        {t("回答", "Your answer")}
+                        <textarea
+                          value={answer}
+                          onChange={(event) =>
+                            setAnswers((current) => ({
+                              ...current,
+                              [question.id]: event.target.value,
+                            }))
+                          }
+                          placeholder={t(
+                            "写下你的决定…",
+                            "Write your decision…",
+                          )}
+                        />
+                      </label>
+                      <div className={cx("task-brief-ask-actions")}>
+                        <button
+                          className={cx("primary", "task-brief-action")}
+                          disabled={!!busy || !answer.trim()}
+                          onClick={() =>
+                            void mutate(
+                              `answer-${question.id}`,
+                              () =>
+                                answerTaskQuestion(
+                                  taskID,
+                                  question.id,
+                                  {
+                                    answer,
+                                    answer_ref: `user-answer:${crypto.randomUUID()}`,
+                                  },
+                                  task.current_revision,
+                                ),
+                              t(
+                                "回答已提交，任务将随后继续推进。",
+                                "Answer submitted; the task will continue shortly.",
                               ),
-                            t(
-                              "回答已提交，任务将随后继续推进。",
-                              "Answer submitted; the task will continue shortly.",
-                            ),
-                          )
-                        }
-                      >
-                        {t("提交回答", "Submit answer")}
-                      </button>
-                      <span className={cx("task-brief-ask-hint")}>
-                        {t(
-                          "提交后将在当前步骤完成后生效",
-                          "Takes effect after the current step finishes",
-                        )}
-                      </span>
-                    </div>
-                  </article>
-                );
-              })}
+                            )
+                          }
+                        >
+                          {t("提交回答", "Submit answer")}
+                        </button>
+                        <span className={cx("task-brief-ask-hint")}>
+                          {t(
+                            "提交后将在当前步骤完成后生效",
+                            "Takes effect after the current step finishes",
+                          )}
+                        </span>
+                      </div>
+                    </article>
+                  );
+                },
+              )}
+              {openQuestions.length > 1 && (
+                <button
+                  type="button"
+                  aria-expanded={showQuestions}
+                  className="cg-pill-btn"
+                  onClick={() => setShowQuestions(!showQuestions)}
+                >
+                  {showQuestions
+                    ? t("收起", "Show less")
+                    : t(
+                        `另 ${openQuestions.length - 1} 项决定`,
+                        `${openQuestions.length - 1} more decisions`,
+                      )}
+                </button>
+              )}
             </section>
           )}
 
@@ -908,13 +981,34 @@ export function TaskDetail({
             artifacts={artifacts}
             deliveredMessages={deliveredMessages}
             latestRunStatus={latestRunStatus}
-            onOpenArtifact={onOpenArtifact}
+            onOpenArtifact={(item) => onOpenArtifact(item, "delivered")}
             onOpenThread={onOpenThread}
           />
 
-          <TaskRevisionTimelineSection
-            currentRevision={task.current_revision}
-            revisions={revisions}
+          {olderArtifacts.length > 0 && (
+            <details className={cx("task-brief-records")}>
+              <summary>
+                {t(
+                  `历史成果 · ${olderArtifacts.length}`,
+                  `Earlier results · ${olderArtifacts.length}`,
+                )}
+              </summary>
+              {olderArtifacts.map((item) => (
+                <button
+                  key={artifactRef(item)}
+                  type="button"
+                  className={cx("task-brief-artifact")}
+                  onClick={() => onOpenArtifact(item, "previous")}
+                >
+                  {item.title} · v{item.version}
+                </button>
+              ))}
+            </details>
+          )}
+          <TaskIssues
+            view={view}
+            member={(id) => memberAgent(id)?.display_name}
+            onOpenTask={onOpenTask}
           />
 
           <section
@@ -937,79 +1031,88 @@ export function TaskDetail({
                 </button>
               )}
             </div>
+            <TaskMilestones items={view.progress?.milestones} />
             {latestRunStatus ? (
-              <div className={cx("task-brief-run")}>
-                <div className={cx("task-brief-run-head")}>
-                  <StatusBadge
-                    label={latestRunBadge.label}
-                    tone={latestRunBadge.tone}
-                  />
-                  <span className={cx("member-inline")}>
-                    {(() => {
-                      const coordId =
-                        latestRun?.coordinator_id || task.owner_member_id;
-                      const a = memberAgent(coordId);
-                      return (
-                        <>
-                          <Avatar
-                            name={a?.display_name ?? member(coordId)}
-                            avatar={a?.avatar}
-                            executor={a?.executor}
-                            small
-                          />
-                          <span className={cx("member-inline-name")}>
-                            {member(coordId)}
-                          </span>
-                        </>
-                      );
-                    })()}
-                  </span>
-                  <span>
-                    {formatRelativeTime(
-                      latestRun?.created_at ?? view.last_run_started_at,
-                    )}
-                  </span>
-                </div>
-                {latestRunText !== focus.current && (
-                  <p className={cx("task-brief-run-text")}>{latestRunText}</p>
-                )}
-                {latestRun?.error && (
-                  <details className={cx("task-advanced")}>
-                    <summary>{t("技术详情", "Technical details")}</summary>
-                    <p className={cx("section-note")}>{latestRun.error}</p>
-                  </details>
-                )}
-                {taskRuns.length > 1 && (
-                  <details className={cx("task-advanced")}>
-                    <summary>
-                      {t(
-                        `${taskRuns.length} 次执行记录`,
-                        `${taskRuns.length} run records`,
+              <details
+                open={!view.progress?.milestones?.length || undefined}
+                className={results.history}
+              >
+                <summary>{t("执行详情", "Run details")}</summary>
+                <div className={cx("task-brief-run")}>
+                  <div className={cx("task-brief-run-head")}>
+                    <StatusBadge
+                      label={latestRunBadge.label}
+                      tone={latestRunBadge.tone}
+                    />
+                    <span className={cx("member-inline")}>
+                      {(() => {
+                        const coordId =
+                          latestRun?.coordinator_id || task.owner_member_id;
+                        const a = memberAgent(coordId);
+                        return (
+                          <>
+                            <Avatar
+                              name={a?.display_name ?? member(coordId)}
+                              avatar={a?.avatar}
+                              executor={a?.executor}
+                              small
+                            />
+                            <span className={cx("member-inline-name")}>
+                              {member(coordId)}
+                            </span>
+                          </>
+                        );
+                      })()}
+                    </span>
+                    <span>
+                      {formatRelativeTime(
+                        latestRun?.created_at ?? view.last_run_started_at,
                       )}
-                    </summary>
-                    <ol className={cx("task-brief-activity")}>
-                      {[...taskRuns]
-                        .reverse()
-                        .slice(0, 5)
-                        .map((run) => {
-                          const badge = runStatus(run.status);
-                          return (
-                            <li key={run.id}>
-                              <time>{formatRelativeTime(run.created_at)}</time>
-                              <div>
-                                <StatusBadge
-                                  label={badge.label}
-                                  tone={badge.tone}
-                                />{" "}
-                                {runNote(run)}
-                              </div>
-                            </li>
-                          );
-                        })}
-                    </ol>
-                  </details>
-                )}
-              </div>
+                    </span>
+                  </div>
+                  {latestRunText !== focus.current && (
+                    <p className={cx("task-brief-run-text")}>{latestRunText}</p>
+                  )}
+                  {latestRun?.error && (
+                    <details className={cx("task-advanced")}>
+                      <summary>{t("技术详情", "Technical details")}</summary>
+                      <p className={cx("section-note")}>{latestRun.error}</p>
+                    </details>
+                  )}
+                  {taskRuns.length > 1 && (
+                    <details className={cx("task-advanced")}>
+                      <summary>
+                        {t(
+                          `${taskRuns.length} 次执行记录`,
+                          `${taskRuns.length} run records`,
+                        )}
+                      </summary>
+                      <ol className={cx("task-brief-activity")}>
+                        {[...taskRuns]
+                          .reverse()
+                          .slice(0, 5)
+                          .map((run) => {
+                            const badge = runStatus(run.status);
+                            return (
+                              <li key={run.id}>
+                                <time>
+                                  {formatRelativeTime(run.created_at)}
+                                </time>
+                                <div>
+                                  <StatusBadge
+                                    label={badge.label}
+                                    tone={badge.tone}
+                                  />{" "}
+                                  {runNote(run)}
+                                </div>
+                              </li>
+                            );
+                          })}
+                      </ol>
+                    </details>
+                  )}
+                </div>
+              </details>
             ) : (
               <p className={cx("section-note")}>
                 {t(
@@ -1019,24 +1122,23 @@ export function TaskDetail({
               </p>
             )}
           </section>
+          {revisions.length > 1 && (
+            <details className={results.fold}>
+              <summary>
+                {t(
+                  `历史目标 · ${revisions.length} 版`,
+                  `Goal history · ${revisions.length} revisions`,
+                )}
+              </summary>
+              <TaskRevisionTimelineSection
+                currentRevision={task.current_revision}
+                revisions={revisions}
+              />
+            </details>
+          )}
         </div>
 
         <div className={cx("task-brief-rail")}>
-          {view.budget && (
-            <BudgetSliders
-              account={view.budget}
-              policy={view.budget.policy}
-              onEdit={() => setEditingBudget(true)}
-              onSave={async (policy) => {
-                if (!view.budget) return;
-                try {
-                  await updateTaskBudget(task.id, policy, view.budget.revision);
-                } finally {
-                  await load();
-                }
-              }}
-            />
-          )}
           <TaskDetailSidebar
             view={view}
             workspaceName={workspaceName}
@@ -1053,12 +1155,38 @@ export function TaskDetail({
             taskStatus={task.status}
             children={children}
             completedChildren={completedChildren}
-            childQuestions={childQuestions}
             member={member}
             memberAgent={memberAgent}
             onCreateChild={() => setCreatingChild(true)}
             onOpenTask={onOpenTask}
           />
+          {view.budget && (
+            <details
+              className={results.fold}
+              open={focus.phase === "waiting_budget" || undefined}
+            >
+              <summary>
+                {t("协作预算与限制", "Collaboration budget and limits")}
+              </summary>
+              <BudgetSliders
+                account={view.budget}
+                policy={view.budget.policy}
+                onEdit={() => setEditingBudget(true)}
+                onSave={async (policy) => {
+                  if (!view.budget) return;
+                  try {
+                    await updateTaskBudget(
+                      task.id,
+                      policy,
+                      view.budget.revision,
+                    );
+                  } finally {
+                    await load();
+                  }
+                }}
+              />
+            </details>
+          )}
         </div>
       </div>
 

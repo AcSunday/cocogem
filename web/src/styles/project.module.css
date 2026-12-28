@@ -1264,13 +1264,6 @@ button.task-brief-subtask:hover .task-subtask-arrow {
 .task-brief > .error {
   margin-top: 16px;
 }
-.task-pr-pill {
-  text-decoration: none;
-}
-a.task-pr-pill:hover {
-  filter: brightness(0.95);
-  text-decoration: underline;
-}
 .task-pr-panel {
   display: grid;
   gap: 12px;

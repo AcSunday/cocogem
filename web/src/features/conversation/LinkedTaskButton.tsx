@@ -1,9 +1,11 @@
+import type { OpenTaskArtifact } from "../../lib/tasks";
 import { useEffect, useId, useRef, useState } from "react";
 import { getTask, type ProjectTaskView, type Run } from "../../api/client";
 import { Icon } from "../../components/ui/Icon";
 import { t, useLanguage } from "../../lib/i18n";
 import { useAnchoredOverlay } from "../../lib/overlay";
-import { taskFocusMeta, taskTitle } from "../../lib/tasks";
+import { TaskResults } from "../tasks/TaskResults";
+import { taskFocusMeta, taskPriorityLabel, taskTitle } from "../../lib/tasks";
 import styles from "../../styles/conversation.module.css";
 
 export function LinkedTaskButton({
@@ -15,6 +17,7 @@ export function LinkedTaskButton({
   onRefreshThread,
   onAdjustBudget,
   onOpen,
+  onOpenArtifact,
 }: {
   taskID: string;
   threadID: string;
@@ -23,7 +26,8 @@ export function LinkedTaskButton({
   pendingPermissionCount: number;
   onRefreshThread: (id: string) => void;
   onAdjustBudget: (id: string) => void;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, anchor?: "issues") => void;
+  onOpenArtifact?: OpenTaskArtifact;
 }) {
   useLanguage();
   const [task, setTask] = useState<ProjectTaskView>();
@@ -70,9 +74,17 @@ export function LinkedTaskButton({
 
   const meta = task && taskFocusMeta(task);
   const adjust = meta?.phase === "waiting_budget";
+  const target = task?.progress?.action.task_id || taskID;
+  const priority = taskPriorityLabel(task?.task.priority)?.label;
+  const openTask = (id: string, anchor?: "issues") => {
+    popup.current?.hidePopover();
+    if (anchor) onOpen(id, anchor);
+    else onOpen(id);
+  };
   const needsAnswer =
     openQuestionCount > 0 ||
     pendingPermissionCount > 0 ||
+    !!task?.progress?.decisions ||
     meta?.phase === "needs_answer";
   const label = t("查看关联任务", "Linked task");
   return (
@@ -85,7 +97,10 @@ export function LinkedTaskButton({
         }
       >
         <Icon name="tasks" size={13} />
-        <span>{needsAnswer ? t("需要你", "Needs you") : label}</span>
+        <span>
+          {priority && priority + " · "}
+          {needsAnswer ? t("需要你", "Needs you") : meta?.label || label}
+        </span>
       </button>
       <button
         ref={trigger}
@@ -112,13 +127,28 @@ export function LinkedTaskButton({
           </span>
         ) : task && meta ? (
           <>
-            <strong>{taskTitle(task)}</strong>
+            <strong>
+              {priority && priority + " · "}
+              {taskTitle(task)}
+            </strong>
             <span>
               {meta.label} · {meta.current}
             </span>
             <span>
               {t("下一步", "Next")} · {meta.next}
             </span>
+            <TaskResults
+              item={task}
+              onOpenTask={openTask}
+              onOpenArtifact={
+                onOpenArtifact
+                  ? (artifact, state, workspaceID) => {
+                      popup.current?.hidePopover();
+                      onOpenArtifact(artifact, state, workspaceID);
+                    }
+                  : undefined
+              }
+            />
             <div className={styles.taskSummaryActions}>
               {adjust && (
                 <button
@@ -126,7 +156,7 @@ export function LinkedTaskButton({
                   className="cg-pill-btn primary"
                   onClick={() => {
                     popup.current?.hidePopover();
-                    onAdjustBudget(taskID);
+                    onAdjustBudget(target);
                   }}
                 >
                   {t("调整预算", "Adjust budget")}
@@ -135,10 +165,12 @@ export function LinkedTaskButton({
               <button
                 type="button"
                 className={adjust ? "cg-pill-btn" : "cg-pill-btn primary"}
-                onClick={() => onOpen(taskID)}
+                onClick={() => openTask(target)}
               >
-                {meta.phase === "review" || meta.phase === "needs_revalidation"
-                  ? t("去验收", "Review")
+                {meta.phase === "review" ||
+                meta.phase === "needs_revalidation" ||
+                meta.phase === "needs_answer"
+                  ? meta.action.label
                   : t("查看详情", "View details")}
               </button>
               <button

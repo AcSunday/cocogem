@@ -1,6 +1,9 @@
 import { afterEach, expect, it } from "vitest";
 import { statusText } from "../api/client";
-import { budgetFields, executionModes } from "../features/settings/useGlobalSettings";
+import {
+  budgetFields,
+  executionModes,
+} from "../features/settings/useGlobalSettings";
 import {
   getLanguage,
   isEnglish,
@@ -117,7 +120,7 @@ it("adapts presentation, status, execution modes, budget fields and tasks to Eng
   expect(runErrorText("密码不正确")).toBe("Incorrect password.");
 
   expect(taskColumns[0].label).toBe("To do");
-  expect(taskFocusGroups[0].label).toBe("Needs you");
+  expect(taskFocusGroups[0].label).toBe("Needs your decision");
   expect(taskFocusFilters[0].label).toBe("Active tasks");
   expect(waitingLabels.question).toBe("Waiting for your answer");
   expect(waitingLabels.subtasks).toBe("Waiting for subtasks");
@@ -133,6 +136,18 @@ it("adapts presentation, status, execution modes, budget fields and tasks to Eng
   } as unknown as ProjectTaskView;
   expect(taskPhaseMeta(sampleTask).label).toBe("Ready for review");
   expect(taskPhaseMeta(sampleTask).action.label).toBe("Review");
+  expect(
+    taskPhaseMeta({
+      ...sampleTask,
+      progress: {
+        phase: "running",
+        action: { kind: "open_execution", task_id: "t1" },
+        reviews: 2,
+        approved: 1,
+        activity: "rechecking",
+      },
+    }).current,
+  ).toBe("Retest in progress · 1 of 2 reviewers approved");
   expect(
     taskFailureText({
       ...sampleTask,

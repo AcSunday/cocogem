@@ -9,6 +9,7 @@ import type {
   ThreadView,
   Workspace,
 } from "../api/client";
+import type { TaskArtifactState } from "../lib/tasks";
 import { ArtifactReader } from "../features/conversation/ArtifactReader";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { MediaLightbox } from "../components/ui/MediaLightbox";
@@ -40,7 +41,7 @@ export type ModalState =
   | { kind: "thread" }
   | { kind: "edit-thread"; thread?: Thread }
   | { kind: "snapshot"; run: Run }
-  | { kind: "artifact" }
+  | { kind: "artifact"; state?: TaskArtifactState; sourceWorkspaceID?: string }
   | {
       kind: "file-viewer";
       threadID: string;
@@ -201,12 +202,24 @@ export function AppModals({
       {modal?.kind === "artifact" && artifact && (
         <ArtifactReader
           artifact={artifact}
-          sources={view?.sources ?? []}
+          state={modal.state}
+          sources={view?.thread.id === artifact.thread_id ? view.sources : []}
           members={agents}
-          messages={view?.messages.items}
+          messages={
+            view?.thread.id === artifact.thread_id
+              ? view.messages.items
+              : undefined
+          }
           close={close}
           onFeedback={(value) => void saveFeedback(value)}
           onReference={() => {
+            if (
+              modal.state &&
+              artifact.thread_id &&
+              view?.thread.id !== artifact.thread_id
+            ) {
+              navigate(modal.sourceWorkspaceID || workspaceID, artifact.thread_id);
+            }
             setArtifactRef(artifact);
             close();
             setPanelOpen(false);
