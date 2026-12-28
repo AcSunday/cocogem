@@ -382,6 +382,19 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		task.PR.BranchName != execRecord.BranchName || task.PR.HeadCommitSHA != execRecord.LastCommittedOID) {
 		return
 	}
+	// A verification-only continuation must not rewrite the author's
+	// commit or its message. If its inputs changed, rework needs a new
+	// decision, never the earlier unattended grant.
+	if priorActivePR && currentRun.AutomaticContinuation && task.Automation != nil && task.Automation.Phase == domtask.AutomationReview &&
+		task.Automation.RunID == currentRun.ID && task.PR.RunID == currentRun.ContinuedFromRun {
+		committedTree, err := e.Executions.CommitTreeOID(ctx, currentRun.ExecutionRef, task.PR.HeadCommitSHA)
+		if err != nil || committedTree != tree || !reflect.DeepEqual(currentRun.StructuredDelivery, run.StructuredDelivery) {
+			e.refreshPRVerification(ctx, task, currentRun, nil)
+			return
+		}
+		e.refreshPRVerification(ctx, task, currentRun, facts.verification(tree, task.PR.HeadCommitSHA))
+		return
+	}
 	alreadyPushed := priorActivePR && task.PR.PushedCommitSHA != ""
 	prelimStat := ""
 	if currentRun.StructuredDelivery == nil {
@@ -511,75 +524,23 @@ func (e *Engine) pushTaskPRLocked(ctx context.Context, taskID string, opts *Push
 	if e.Executions == nil {
 		return domtask.TaskPRState{}, errors.New("execution manager is unavailable")
 	}
-	var (
-		task domtask.Task
-
-		ws          domws.Workspace
-		policy      domws.PRDeliveryPolicy
-		execRecord  domexec.WorkspaceExecution
-		running     bool
-		publishOpen bool
-	)
-	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
-		var err error
-		if task, err = tx.Task(taskID); err != nil {
-			return err
-		}
-
-		ws, execRecord, err = e.loadPRTarget(tx, task)
-		if err != nil {
-			return err
-		}
-		settings, err := tx.Settings()
-		if err != nil {
-			return err
-		}
-		policy, err = domws.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.PRDeliveryOverride)
-		if err != nil {
-			policy = domws.DefaultPRDeliveryPolicy()
-		}
-		activeRuns, err := tx.Active()
-		if err != nil {
-			return err
-		}
-		for _, r := range activeRuns {
-			if r.TaskID == task.ID && r.ID != automaticRunID {
-				running = true
-			}
-		}
-		if automaticRunID != "" {
-			if (settings.DeliveryAutomation != nil && settings.DeliveryAutomation.Paused) || (task.ChangeTarget == nil && !policy.AutoPushOnQAPass) || task.PR == nil || task.PR.RunID != automaticRunID || task.PR.Verification == nil || task.PR.Verification.VerifiedHeadSHA != task.PR.HeadCommitSHA {
-				return errDeliveryChanged
-			}
-			producer, err := tx.Run(automaticRunID)
-			if err != nil {
-				return err
-			}
-			if !e.canSnapshotPR(producer) || !matchesPREvaluation(producer, task) || producer.ExecutionRef != execRecord.ID {
-				return errDeliveryChanged
-			}
-			if task.ChangeTarget != nil {
-				d, err := e.decideDelivery(tx, task, producer)
-				if err != nil {
-					return err
-				}
-				if task.Status != "ready" || !d.matches(task) || !d.grant.AutoPush || task.Automation.Phase != domtask.AutomationPublishing || task.Automation.RunID != producer.ID {
-					return errDeliveryChanged
-				}
-				publishOpen = d.grant.AutoMerge
-				return nil
-			}
-			facts, err := collectRunPRFacts(tx, producer, task.PR.Verification.TreeOID)
-			if err != nil || !facts.Approved || !facts.IndependentTestsPassed {
-				return errDeliveryChanged
-			}
-		}
-		return nil
-	}); err != nil {
+	check, err := e.pushPreflight(ctx, taskID, automaticRunID)
+	if err != nil {
 		return domtask.TaskPRState{}, err
 	}
-	if running {
-		return domtask.TaskPRState{}, fmt.Errorf("%w: task has an active run; wait for it to finish before pushing PR", domid.ErrConflict)
+	task, ws, execRecord := check.task, check.workspace, check.execution
+	policy, publishOpen := check.policy, check.publishOpen
+	authorize := func() error {
+		latest, err := e.pushPreflight(ctx, taskID, automaticRunID)
+		if err != nil {
+			return err
+		}
+		if !samePRTask(latest.task, check.task) || latest.task.Status != check.task.Status ||
+			latest.execution.ID != check.execution.ID || latest.execution.Status != check.execution.Status ||
+			latest.workspace.Root != ws.Root || latest.workspace.RepoURL != ws.RepoURL || latest.publishOpen != publishOpen {
+			return errDeliveryChanged
+		}
+		return nil
 	}
 	if err := e.validatePRTarget(ctx, task, ws, execRecord); err != nil {
 		return domtask.TaskPRState{}, err
@@ -665,12 +626,17 @@ func (e *Engine) pushTaskPRLocked(ctx context.Context, taskID string, opts *Push
 		return state, cause
 	}
 
-	pushRes, err := e.Executions.PushBranch(ctx, worktree.PushRequest{Root: repoRoot, RepoURL: ws.RepoURL, Branch: state.BranchName, Head: state.HeadCommitSHA, Previous: state.PushedCommitSHA, Options: pushOptions})
+	pushRes, err := e.Executions.PushBranch(ctx, worktree.PushRequest{Root: repoRoot, RepoURL: ws.RepoURL, Branch: state.BranchName, Head: state.HeadCommitSHA, Previous: state.PushedCommitSHA, Options: pushOptions, Authorize: authorize})
 	if err != nil {
 		return saveFailed(err)
 	}
 	if pushRes.HeadOID != "" {
 		state.HeadCommitSHA = pushRes.HeadOID
+	}
+
+	state.PushedCommitSHA = state.HeadCommitSHA
+	if err := authorize(); err != nil {
+		return saveFailed(err)
 	}
 
 	var cr codehost.ChangeRequest
@@ -681,12 +647,9 @@ func (e *Engine) pushTaskPRLocked(ctx context.Context, taskID string, opts *Push
 			Draft: state.Draft.Draft, TaskID: task.ID, PushOutput: pushRes.Output,
 		})
 		if err != nil {
-			// Branch push succeeded; still record pushed SHA so rework state is accurate,
-			// while surfacing the metadata update error cleanly.
-			state.PushedCommitSHA = state.HeadCommitSHA
 			return saveFailed(err)
 		}
-		if isNewCommitSincePush {
+		if isNewCommitSincePush && automaticRunID == "" && authorize() == nil {
 			shortSHA := state.HeadCommitSHA
 			if len(shortSHA) > 7 {
 				shortSHA = shortSHA[:7]
@@ -710,12 +673,10 @@ func (e *Engine) pushTaskPRLocked(ctx context.Context, taskID string, opts *Push
 			TaskID: task.ID, PushOutput: pushRes.Output,
 		})
 		if err != nil {
-			state.PushedCommitSHA = state.HeadCommitSHA
 			return saveFailed(err)
 		}
 	}
 
-	state.PushedCommitSHA = state.HeadCommitSHA
 	if cr.Number > 0 {
 		state.PRNumber = cr.Number
 	}
@@ -773,4 +734,89 @@ func shortOID(oid string) string {
 		return oid[:8]
 	}
 	return oid
+}
+
+type pushCheck struct {
+	task        domtask.Task
+	workspace   domws.Workspace
+	execution   domexec.WorkspaceExecution
+	policy      domws.PRDeliveryPolicy
+	publishOpen bool
+}
+
+// Re-read the active producer, repository, grant and evidence for every
+// remote mutation. A prior read cannot authorize the next network operation.
+func (e *Engine) pushPreflight(ctx context.Context, taskID, automaticRunID string) (pushCheck, error) {
+	var (
+		task domtask.Task
+
+		ws          domws.Workspace
+		policy      domws.PRDeliveryPolicy
+		execRecord  domexec.WorkspaceExecution
+		running     bool
+		publishOpen bool
+	)
+	err := e.Store.Read(ctx, func(tx *store.Tx) error {
+		var err error
+		if task, err = tx.Task(taskID); err != nil {
+			return err
+		}
+
+		ws, execRecord, err = e.loadPRTarget(tx, task)
+		if err != nil {
+			return err
+		}
+		settings, err := tx.Settings()
+		if err != nil {
+			return err
+		}
+		policy, err = domws.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.PRDeliveryOverride)
+		if err != nil {
+			policy = domws.DefaultPRDeliveryPolicy()
+		}
+		activeRuns, err := tx.Active()
+		if err != nil {
+			return err
+		}
+		for _, r := range activeRuns {
+			if r.TaskID == task.ID && r.ID != automaticRunID {
+				running = true
+			}
+		}
+		if automaticRunID != "" {
+			if (settings.DeliveryAutomation != nil && settings.DeliveryAutomation.Paused) || (task.ChangeTarget == nil && !policy.AutoPushOnQAPass) || task.PR == nil || task.PR.RunID != automaticRunID || task.PR.Verification == nil || task.PR.Verification.VerifiedHeadSHA != task.PR.HeadCommitSHA {
+				return errDeliveryChanged
+			}
+			producer, err := tx.Run(automaticRunID)
+			if err != nil {
+				return err
+			}
+			if !e.canSnapshotPR(producer) || !matchesPREvaluation(producer, task) || producer.ExecutionRef != execRecord.ID {
+				return errDeliveryChanged
+			}
+			if task.ChangeTarget != nil {
+				d, err := e.decideDelivery(tx, task, producer)
+				if err != nil {
+					return err
+				}
+				if task.Status != "ready" || !d.matches(task) || d.needsReview() || !d.grant.AutoPush || task.Automation.Phase != domtask.AutomationPublishing || task.Automation.RunID != producer.ID {
+					return errDeliveryChanged
+				}
+				publishOpen = d.grant.AutoMerge
+				return nil
+			}
+			facts, err := collectRunPRFacts(tx, producer, task.PR.Verification.TreeOID)
+			if instructionLimit(producer.Input.Message) == reserveDelivery || err != nil || !facts.Approved || !facts.IndependentTestsPassed {
+				return errDeliveryChanged
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return pushCheck{}, err
+	}
+	if running {
+		return pushCheck{}, fmt.Errorf("%w: task has an active run; wait for it to finish before pushing PR", domid.ErrConflict)
+	}
+	return pushCheck{task: task, workspace: ws, execution: execRecord, policy: policy, publishOpen: publishOpen}, nil
 }

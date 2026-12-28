@@ -75,10 +75,20 @@ func (e *Engine) acceptVersion(ctx context.Context, id string, in tasksvc.Record
 	}
 	// A dropped browser connection cannot turn a confirmed acceptance into
 	// another request for the same external operation.
-	return e.finishDelivery(ctx, rec, false)
+	return e.finishDelivery(ctx, rec, initialDelivery)
 }
 
-func (e *Engine) finishDelivery(ctx context.Context, rec domtask.CompletionRecord, reconcile bool) (domtask.CompletionRecord, error) {
+// Keep the original acceptance provenance even when a later, explicit
+// user action resumes only the still-outstanding remote merges.
+type deliveryAttempt uint8
+
+const (
+	initialDelivery deliveryAttempt = iota
+	reconcileDelivery
+	userResumedDelivery
+)
+
+func (e *Engine) finishDelivery(ctx context.Context, rec domtask.CompletionRecord, attempt deliveryAttempt) (domtask.CompletionRecord, error) {
 	d := rec.AutoDelivery
 	if d == nil || !d.Pending {
 		return rec, nil
@@ -98,7 +108,7 @@ func (e *Engine) finishDelivery(ctx context.Context, rec domtask.CompletionRecor
 			continue
 		}
 		actionCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-		err := e.performTarget(actionCtx, rec, *target, target, reconcile)
+		err := e.performTarget(actionCtx, rec, *target, target, attempt)
 		cancel()
 		if err != nil {
 			target.Error = err.Error()
@@ -118,7 +128,8 @@ func (e *Engine) finishDelivery(ctx context.Context, rec domtask.CompletionRecor
 	return rec, e.persistDelivery(ctx, &rec)
 }
 
-func (e *Engine) performTarget(ctx context.Context, rec domtask.CompletionRecord, frozen domtask.DeliveryTarget, out *domtask.DeliveryTarget, reconcile bool) error {
+func (e *Engine) performTarget(ctx context.Context, rec domtask.CompletionRecord, frozen domtask.DeliveryTarget, out *domtask.DeliveryTarget, attempt deliveryAttempt) error {
+	reconcile := attempt == reconcileDelivery
 	if e.Executions == nil {
 		return errDeliveryChanged
 	}
@@ -189,7 +200,7 @@ func (e *Engine) performTarget(ctx context.Context, rec domtask.CompletionRecord
 		return nil
 	}
 	d, err := e.finalizeAcceptedPR(ctx, frozen.TaskID, prAction{
-		action: frozen.Action, strategy: frozen.MergeStrategy, automatic: rec.AutoDelivery.Automatic, reconcile: reconcile,
+		action: frozen.Action, strategy: frozen.MergeStrategy, automatic: rec.AutoDelivery.Automatic && attempt == initialDelivery, reconcile: reconcile,
 		expectedHead: frozen.HeadSHA, expectedBase: frozen.BaseSHA, executionID: frozen.ExecutionID,
 	})
 	if err != nil {
@@ -279,7 +290,7 @@ func (e *Engine) RecoverDeliveries(ctx context.Context) error {
 		}
 		lock := e.deliveryLock(row.TaskID)
 		lock.Lock()
-		_, err := e.finishDelivery(ctx, row, true)
+		_, err := e.finishDelivery(ctx, row, reconcileDelivery)
 		lock.Unlock()
 		if err != nil && !errors.Is(err, domid.ErrConflict) {
 			return err

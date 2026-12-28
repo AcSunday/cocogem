@@ -168,34 +168,10 @@ func (e *Engine) advanceDelivery(ctx context.Context, expected domtask.Task) err
 	if t.Automation.Phase == domtask.AutomationPublishing {
 		return e.holdDelivery(ctx, t, "publish_uncertain")
 	}
-	if d.review.ID != "" {
-		if t.Automation.Phase != domtask.AutomationReview {
-			return e.holdDelivery(ctx, t, "evidence")
-		}
-		err = e.Store.Write(ctx, func(tx *store.Tx) error {
-			current, err := currentAutomation(tx, t)
-			if err != nil {
-				return err
-			}
-			decision, err := e.decideDelivery(tx, current, run)
-			if err != nil {
-				return err
-			}
-			if !decision.matches(current) || decision.review != d.review {
-				return errDeliveryChanged
-			}
-			_, err = e.tasks().QueueReportReview(tx, current, run, d.review)
-			return err
-		})
-		if err != nil {
-			return e.holdDelivery(ctx, t, "review_unavailable")
-		}
-		return nil
-	}
 	action := domws.PROnAcceptMarkCompleteOnly
 	if t.PR != nil {
 		if candidate.Status == "active" && t.Automation.Checks < 10 {
-			_, err := e.updateAutomation(ctx, t, domtask.AutomationInspect, "", time.Second)
+			_, err := e.updateAutomation(ctx, t, t.Automation.Phase, "", time.Second)
 			return err
 		}
 		if candidate.Status != "completed" || e.validatePRTarget(ctx, t, workspace, candidate) != nil || e.Executions.VerifyPRVersion(ctx, candidate, t.PR.HeadCommitSHA) != nil {
@@ -205,6 +181,40 @@ func (e *Engine) advanceDelivery(ctx context.Context, expected domtask.Task) err
 		if !reflect.DeepEqual(&a, t.PR.Assessment) {
 			return e.holdDelivery(ctx, t, "changed")
 		}
+	}
+	if d.needsReview() {
+		if t.Automation.Phase != domtask.AutomationReview {
+			return e.holdDelivery(ctx, t, "evidence")
+		}
+		err = e.Store.Write(ctx, func(tx *store.Tx) error {
+			current, err := currentAutomation(tx, t)
+			if err != nil {
+				return err
+			}
+			latest, err := tx.Run(run.ID)
+			if err != nil {
+				return err
+			}
+			decision, err := e.decideDelivery(tx, current, latest)
+			if err != nil {
+				return err
+			}
+			if !decision.matches(current) || decision.review != d.review || decision.checkPR != d.checkPR {
+				return errDeliveryChanged
+			}
+			if d.checkPR {
+				_, err = e.tasks().QueuePRReview(tx, current, latest)
+			} else {
+				_, err = e.tasks().QueueReportReview(tx, current, latest, d.review)
+			}
+			return err
+		})
+		if err != nil {
+			return e.holdDelivery(ctx, t, "review_unavailable")
+		}
+		return nil
+	}
+	if t.PR != nil {
 		if d.grant.AutoPush && t.PR.PushedCommitSHA != t.PR.HeadCommitSHA {
 			if t.Automation.Phase != domtask.AutomationInspect || t.PR.Status == domtask.PRStatusPushFailed {
 				return e.holdDelivery(ctx, t, "publish_uncertain")
@@ -233,6 +243,7 @@ func (e *Engine) advanceDelivery(ctx context.Context, expected domtask.Task) err
 				return e.holdDelivery(ctx, t, "publish_required")
 			}
 			req := requestForPR(t, candidate, prAction{automatic: d.grant.AutoMerge, expectedBase: t.PR.BaseSHA})
+			req.CheckAcceptance = true
 			observed, err := codehost.Inspect(ctx, e.resolvePRProvider(workspace), req)
 			if err != nil {
 				return e.holdDelivery(ctx, t, "remote")
@@ -240,22 +251,22 @@ func (e *Engine) advanceDelivery(ctx context.Context, expected domtask.Task) err
 			if observed.State != domtask.PRStatusOpen && !(observed.State == domtask.PRStatusDraft && !d.grant.AutoMerge) {
 				return e.holdDelivery(ctx, t, "changed")
 			}
-			if d.grant.AutoMerge {
-				switch observed.Reason {
-				case codehost.MergeCIPending, codehost.MergeReviewRequired:
-					if t.Automation.Checks >= 40 {
-						return e.holdDelivery(ctx, t, "check_timeout")
-					}
-					delay := min(180, 10<<min(t.Automation.Checks, 5))
-					_, err = e.updateAutomation(ctx, t, domtask.AutomationWaiting, string(observed.Reason), time.Duration(delay)*time.Second)
-					return err
-				case "":
-					if !observed.AutoMergeReady {
-						return e.holdDelivery(ctx, t, "policy_unavailable")
-					}
-				default:
-					return e.holdDelivery(ctx, t, string(observed.Reason))
+			switch observed.Reason {
+			case codehost.MergeCIPending, codehost.MergeReviewRequired:
+				if t.Automation.Checks >= 40 {
+					return e.holdDelivery(ctx, t, "check_timeout")
 				}
+				delay := min(180, 10<<min(t.Automation.Checks, 5))
+				_, err = e.updateAutomation(ctx, t, domtask.AutomationWaiting, string(observed.Reason), time.Duration(delay)*time.Second)
+				return err
+			case "":
+				if d.grant.AutoMerge && !observed.AutoMergeReady {
+					return e.holdDelivery(ctx, t, "policy_unavailable")
+				}
+			default:
+				return e.holdDelivery(ctx, t, string(observed.Reason))
+			}
+			if d.grant.AutoMerge {
 				action = domws.PROnAcceptMergePR
 			}
 		}
@@ -289,7 +300,7 @@ func (e *Engine) advanceDelivery(ctx context.Context, expected domtask.Task) err
 		if err != nil {
 			return err
 		}
-		if !fresh.matches(current) || fresh.review.ID != "" || !slices.Equal(fresh.refs, d.refs) || !fresh.acceptance() ||
+		if !fresh.matches(current) || fresh.needsReview() || !slices.Equal(fresh.refs, d.refs) || !fresh.acceptance() ||
 			(action == domws.PROnAcceptMergePR) != fresh.grant.AutoMerge {
 			return errDeliveryChanged
 		}
@@ -321,7 +332,7 @@ func (e *Engine) recheckAutomaticMerge(ctx context.Context, expected domtask.Tas
 		if err != nil {
 			return err
 		}
-		if !d.matches(t) || !d.grant.AutoMerge || !d.grant.AutoAccept {
+		if !d.matches(t) || d.needsReview() || !d.grant.AutoMerge || !d.grant.AutoAccept {
 			return errDeliveryChanged
 		}
 		return nil

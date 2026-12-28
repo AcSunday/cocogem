@@ -37,7 +37,11 @@ func (s *Service) deliveriesInTx(tx *store.Tx, task domtask.Task) (TaskDeliverie
 	if err != nil {
 		return out, err
 	}
-	out.Runs = runs
+	for _, run := range runs {
+		if run.Status != "canceled" || run.ReservationReleaseReason != "review_withdrawn" {
+			out.Runs = append(out.Runs, run)
+		}
+	}
 	out.Artifacts, out.Messages, err = tx.TaskDeliveryEvidence(task)
 	return out, err
 }

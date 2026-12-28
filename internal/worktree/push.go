@@ -19,6 +19,8 @@ import (
 type PushRequest struct {
 	Root, RepoURL, Branch, Head, Previous string
 	Options                               []string
+	// Revalidate permission after the network preflight, immediately before git push.
+	Authorize func() error
 }
 
 var errRemoteChanged = fmt.Errorf("%w: 仓库或交付分支已变化，已保留本地成果", domid.ErrConflict)
@@ -153,6 +155,11 @@ func (m *Manager) PushBranch(ctx context.Context, req PushRequest) (PushResult, 
 	args = append(args, "--", req.RepoURL, req.Head+":"+branch)
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir, cmd.Env = req.Root, userGitEnvironment()
+	if req.Authorize != nil {
+		if err := req.Authorize(); err != nil {
+			return PushResult{}, err
+		}
+	}
 	output, pushErr := cmd.CombinedOutput()
 	result := PushResult{Output: strings.TrimSpace(string(output)), HeadOID: req.Head}
 	if pushErr != nil {

@@ -519,6 +519,7 @@ type continuationRequest struct {
 	key, digest, instruction, satisfiedBy string
 	wakeup                                *domtask.Wakeup
 	report                                *domconv.Artifact
+	verifyPR                              bool
 }
 
 // QueueReportReview checks one already delivered version. The existing owner
@@ -563,6 +564,37 @@ func (s *Service) QueueReportReview(tx *store.Tx, task domtask.Task, previous do
 		instruction: fmt.Sprintf("Use handoff_task in relay mode to assign one independent reviewer (role reviewer, not the report author %s). Pass context_refs=[\"%s@%d\"]. Have them read this exact report and all original sources, check the user's criteria and submit_review_verdict. Do not publish a new version or take any external action. Only report a concrete disagreement or the concise result.", author, ref.ID, ref.Version),
 	}
 	return s.queueContinuation(tx, task, previous, req)
+}
+
+// QueuePRReview routes the exact existing worktree through the ordinary
+// review kernel. Reuse a known member, the original budget and skill bundle.
+// No reviewer or successful test can be invented by a dispatcher.
+func (s *Service) QueuePRReview(tx *store.Tx, task domtask.Task, previous domexec.Run) (domexec.Run, error) {
+	var none domexec.Run
+	if previous.Status != "succeeded" || previous.AutomaticContinuation || previous.Input.PlanOnly || previous.TaskID != task.ID ||
+		previous.TaskRevision != task.CurrentRevision || previous.EvaluationGeneration != task.EvaluationGeneration ||
+		!previous.WriteBranch || previous.ExecutionRef == "" || previous.StructuredDelivery == nil || task.PR == nil || task.PR.ExecutionID != previous.ExecutionRef ||
+		task.PR.RunID != previous.ID || task.Status != "ready" || task.CurrentRunID != "" || task.Automation == nil ||
+		task.Automation.RunID != previous.ID || task.Automation.Phase != domtask.AutomationReview {
+		return none, domid.ErrConflict
+	}
+	steps, err := tx.TaskEvaluationSteps(previous)
+	if err != nil {
+		return none, err
+	}
+	authors := map[string]bool{task.OwnerMemberID: true, previous.StructuredDelivery.SubmittedBy: true}
+	for _, step := range steps {
+		if step.Status == "succeeded" && !step.ReadOnly {
+			authors[step.AgentID] = true
+		}
+	}
+	if !slices.ContainsFunc(previous.Agents, func(a domws.Agent) bool { return !a.Disabled && a.ID != "" && !authors[a.ID] }) {
+		return none, domid.ErrConflict
+	}
+	return s.queueContinuation(tx, task, previous, continuationRequest{
+		key: "code-review:" + previous.ID, digest: Digest(task.PR), verifyPR: true,
+		instruction: fmt.Sprintf("Use handoff_task in relay mode to assign one independent QA member (role qa, never the author %s). Have them check this exact change against the task, run the relevant regression check with run_test, and submit_review_verdict with concrete evidence. Report only a real issue or the concise result. Do not push, merge or replace the delivery.", previous.StructuredDelivery.SubmittedBy),
+	})
 }
 
 func (s *Service) queueContinuation(tx *store.Tx, task domtask.Task, previous domexec.Run, req continuationRequest) (domexec.Run, error) {
@@ -623,13 +655,20 @@ func (s *Service) queueContinuation(tx *store.Tx, task domtask.Task, previous do
 		continuation.Agents = []domws.Agent{member}
 	}
 	continuation.CoordinatorID = member.ID
-	if a := req.report; a != nil {
+	if req.report != nil || req.verifyPR {
 		if member.Disabled {
 			return continuation, domid.ErrConflict
 		}
 		continuation.TaskIntake = false
 		continuation.TaskPromotionStepID, continuation.TaskPromotionDigest = "", ""
 		continuation.OutputBaseline = nil
+		continuation.TaskDirectory, continuation.ChangeStepID = "", ""
+	}
+	if req.verifyPR {
+		continuation.Input = domexec.RunInput{Message: "独立复测本次交付", Targets: []string{member.ID}}
+		continuation.StructuredDelivery = previous.StructuredDelivery
+	}
+	if a := req.report; a != nil {
 		continuation.Input = domexec.RunInput{
 			Message: "独立核对报告结论和原始材料", Targets: []string{member.ID}, ResearchScope: "given_sources",
 			ArtifactRefs: []domconv.ArtifactRef{{ID: a.ID, Version: a.Version}}, SourceIDs: slices.Clone(a.SourceIDs),

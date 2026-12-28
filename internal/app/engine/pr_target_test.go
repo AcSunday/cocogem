@@ -32,11 +32,14 @@ func nestedDeliveryFixture(t *testing.T, automation bool) (*Engine, domexec.Run,
 		if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("Current infomation.\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		runGitWorkflowTest(t, root, "add", "README.md")
+		if err := os.WriteFile(filepath.Join(root, "service_test.go"), []byte("package svc\n\nimport \"testing\"\n\nfunc TestName(t *testing.T){ if Name()!=\"v1\" {t.Fail()} }\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		runGitWorkflowTest(t, root, "add", "README.md", "service_test.go")
 		runGitWorkflowTest(t, root, "commit", "-m", "docs(app): add description")
 		runGitWorkflowTest(t, root, "push", "origin", "main")
 	}
-	remote := "git@github.com:org/repo.git"
+	remote := "git@github.invalid:org/repo.git"
 	proxy := filepath.Join(t.TempDir(), "transport")
 	if err := os.WriteFile(proxy, []byte("#!/bin/sh\nfor arg do last=$arg; done\ncase \"$last\" in\n git-upload-pack*) exec git upload-pack '"+bare+"' ;;\n git-receive-pack*) exec git receive-pack '"+bare+"' ;;\n *) exit 1 ;;\nesac\n"), 0700); err != nil {
 		t.Fatal(err)
@@ -54,6 +57,11 @@ func nestedDeliveryFixture(t *testing.T, automation bool) (*Engine, domexec.Run,
 	run := domexec.Run{ID: "run", TaskID: task.ID, ThreadID: task.ThreadID, TaskRevision: 1, WorkspaceID: ws.ID, Workspace: ws.ForChange(target), ChangeTarget: target, WriteBranch: true, Status: "running", CreatedAt: domid.Now()}
 	if automation {
 		task.CurrentRunID = run.ID
+		task.OwnerMemberID = "dev"
+		run.CoordinatorID = task.OwnerMemberID
+		for _, name := range []string{"dev", "qa"} {
+			run.Agents = append(run.Agents, domws.Agent{ID: name, WorkspaceID: ws.ID, DisplayName: name, Handle: name, Model: "test", Revision: 1})
+		}
 		run.PermissionEpoch = 1
 		run.EffectiveExecutionMode = "workspace_autonomous"
 		run.Input.Message = "Correct a typo in the readme"
@@ -61,6 +69,11 @@ func nestedDeliveryFixture(t *testing.T, automation bool) (*Engine, domexec.Run,
 	if err := db.Write(ctx, func(tx *store.Tx) error {
 		if err := tx.SaveWorkspace(ws); err != nil {
 			return err
+		}
+		for _, a := range run.Agents {
+			if err := tx.SaveAgent(a); err != nil {
+				return err
+			}
 		}
 		if err := tx.SaveThread(domconv.Thread{ID: task.ThreadID, WorkspaceID: ws.ID, TaskID: task.ID, Revision: 1, UpdatedAt: domid.Now()}); err != nil {
 			return err

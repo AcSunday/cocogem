@@ -96,5 +96,5 @@ func (e *Engine) RetryDelivery(ctx context.Context, id, completionID, version st
 	if err != nil {
 		return domtask.CompletionRecord{}, err
 	}
-	return e.finishDelivery(ctx, rec, false)
+	return e.finishDelivery(ctx, rec, userResumedDelivery)
 }

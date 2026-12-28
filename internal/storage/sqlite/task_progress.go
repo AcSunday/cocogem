@@ -136,10 +136,16 @@ const settlementFields = `json_object('status',t.status,'current_revision',t.cur
 		SELECT 1 FROM runs a WHERE a.task_id=t.id AND a.status IN ('queued','running','canceling')),
 	'run_status',r.status,'run_revision',json_extract(r.body,'$.task_revision'),'run_generation',json_extract(r.body,'$.evaluation_generation'))`
 
+// A queued check withdrawn before its first step has no outcome and must
+// not hide the original delivery or prevent the user accepting it.
 // UTC timestamps use variable fractional precision. Strip Z so .77 sorts before .771.
+const latestTaskResult = `(SELECT id FROM runs WHERE task_id=t.id
+	AND NOT (status='canceled' AND coalesce(json_extract(body,'$.reservation_release_reason'),'')='review_withdrawn')
+	ORDER BY rtrim(created_at,'Z') DESC,id DESC LIMIT 1)`
+
 func (t *Tx) TaskSettlements(ids []string) ([]TaskSettlement, error) {
 	return list[TaskSettlement](t, `SELECT `+settlementFields+` FROM tasks t
-		LEFT JOIN runs r ON r.id=(SELECT id FROM runs WHERE task_id=t.id ORDER BY rtrim(created_at,'Z') DESC,id DESC LIMIT 1)
+		LEFT JOIN runs r ON r.id=`+latestTaskResult+`
 		WHERE t.id IN (SELECT value FROM json_each(?))`, body(ids))
 }
 
@@ -161,7 +167,7 @@ SELECT json_object(
 	))
 FROM tasks t
 JOIN task_revisions v ON v.task_id=t.id AND v.revision=t.current_revision
-LEFT JOIN runs r ON r.id=(SELECT id FROM runs WHERE task_id=t.id ORDER BY rtrim(created_at,'Z') DESC,id DESC LIMIT 1)
+LEFT JOIN runs r ON r.id=` + latestTaskResult + `
 LEFT JOIN workspace_executions e ON e.id=json_extract(r.body,'$.execution_ref') AND e.task_id=t.id
 WHERE t.id IN (SELECT value FROM json_each(?))`
 
