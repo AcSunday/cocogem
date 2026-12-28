@@ -387,8 +387,8 @@ func TestProgressReworkInvalidatesPriorApprovalsAndKeepsOnlyKeyMilestones(t *tes
 	if p.Approved != 0 || p.Reviews != 1 || p.Phase == "review" || p.OpenIssues != 0 {
 		t.Fatalf("pre-edit review accepted: %+v", p)
 	}
-	if len(p.Milestones) < 3 || p.Milestones[0].Kind != "started" || p.Milestones[len(p.Milestones)-1].Kind != "delivered" {
-		t.Fatalf("missing delivery path: %+v", p.Milestones)
+	if len(p.Milestones) != 3 || p.Milestones[0].Kind != "started" || p.Milestones[1].Kind != "reviewed" || p.Milestones[2].Kind != "handoff" {
+		t.Fatalf("a post-approval edit needs another review before delivery: %+v", p.Milestones)
 	}
 }
 

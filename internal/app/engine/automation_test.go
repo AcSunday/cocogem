@@ -55,12 +55,21 @@ func autoPRFixture(t *testing.T, mutate func(*domws.RepositoryGrant, *domexec.Ru
 
 func engineeringFixture(t *testing.T, mutate func(*domws.RepositoryGrant, *domexec.Run), reviewed bool) (*Engine, domexec.Run, *stubPRProvider) {
 	t.Helper()
+	return reviewFixture(t, mutate, reviewed, false)
+}
+
+func reviewFixture(t *testing.T, mutate func(*domws.RepositoryGrant, *domexec.Run), reviewed, broad bool) (*Engine, domexec.Run, *stubPRProvider) {
+	t.Helper()
 	ctx := t.Context()
 	e, run, p, _ := nestedDeliveryFixture(t, true)
 	e.AllowedModels = []string{"test"}
 	e.AllowedRoots = []string{run.Workspace.Root}
 	p.autoReady = true
-	if err := os.WriteFile(filepath.Join(run.ExecutionRoot, "README.md"), []byte("Current information.\n"), 0600); err != nil {
+	contents, category := "Current information.\n", domtask.ScopeDocumentation
+	if broad {
+		contents, category = "A new section about the service.\n\nThis describes a different policy.\n", ""
+	}
+	if err := os.WriteFile(filepath.Join(run.ExecutionRoot, "README.md"), []byte(contents), 0600); err != nil {
 		t.Fatal(err)
 	}
 	run.StructuredDelivery = &domexec.StructuredDelivery{SubmittedBy: "dev", StepID: "run-dev", CommitSubject: "docs(app): correct the introduction", SummaryBullets: []string{"Correct a spelling error."}}
@@ -76,7 +85,7 @@ func engineeringFixture(t *testing.T, mutate func(*domws.RepositoryGrant, *domex
 	}
 	e.finalizePRDelivery(ctx, run)
 	pr := readTaskPR(t, e, run)
-	if pr == nil || pr.Assessment == nil || pr.Assessment.Category != domtask.ScopeDocumentation || pr.Verification == nil || pr.Verification.IndependentTestsPassed != reviewed {
+	if pr == nil || pr.Assessment == nil || pr.Assessment.Category != category || pr.Verification == nil || pr.Verification.IndependentTestsPassed != reviewed {
 		t.Fatalf("not classified or verified: %+v", pr)
 	}
 	grant := domws.RepositoryGrant{RepoURL: pr.RepoURL, BaseBranch: pr.BaseBranch, WorkflowDigest: pr.Assessment.WorkflowDigest,
@@ -466,16 +475,17 @@ func TestInstructionLimitDoesNotGrantAccess(t *testing.T) {
 }
 
 func TestAutomaticPRReviewThroughDispatcher(t *testing.T) {
-	t.Run("granted", func(t *testing.T) { testPRReviewThroughDispatcher(t, true) })
-	t.Run("internal only", func(t *testing.T) { testPRReviewThroughDispatcher(t, false) })
+	t.Run("granted", func(t *testing.T) { testPRReviewThroughDispatcher(t, true, false) })
+	t.Run("internal only", func(t *testing.T) { testPRReviewThroughDispatcher(t, false, false) })
+	t.Run("outside granted category", func(t *testing.T) { testPRReviewThroughDispatcher(t, true, true) })
 }
 
-func testPRReviewThroughDispatcher(t *testing.T, granted bool) {
+func testPRReviewThroughDispatcher(t *testing.T, granted, broad bool) {
 	var mutate func(*domws.RepositoryGrant, *domexec.Run)
 	if !granted {
 		mutate = func(g *domws.RepositoryGrant, _ *domexec.Run) { g.BaseBranch = "different" }
 	}
-	e, r, p := engineeringFixture(t, mutate, false)
+	e, r, p := reviewFixture(t, mutate, false, broad)
 	initial := readDelivery(t, e, r)
 	if initial.t.Automation == nil || initial.t.Automation.Phase != domtask.AutomationReview || len(initial.cards) > 0 {
 		t.Fatalf("missing internal QA %+v", initial.t.Automation)
@@ -497,6 +507,14 @@ func testPRReviewThroughDispatcher(t *testing.T, granted bool) {
 			return err
 		}
 		qaCalls++
+		if !granted {
+			// A new grant during review applies only to future work.
+			pr := initial.t.PR
+			setAutomation(t, e, &domws.DeliveryAutomationPolicy{Repositories: []domws.RepositoryGrant{{
+				RepoURL: pr.RepoURL, BaseBranch: pr.BaseBranch, WorkflowDigest: pr.Assessment.WorkflowDigest,
+				AutoPush: true, AutoAccept: true, AutoMerge: true, EffectsConfirmed: true, Categories: []string{domtask.ScopeDocumentation},
+			}}})
+		}
 		if _, err := execute(ctx, "run_test", reviewTestJSON(t, map[string]any{"toolchain": "go", "filter": "TestName"})); err != nil {
 			noSandbox.Store(runtime.GOOS != "darwin" && errors.Is(err, toolexec.ErrSandboxUnavailable))
 			return err
@@ -517,10 +535,24 @@ func testPRReviewThroughDispatcher(t *testing.T, granted bool) {
 		}
 		t.Skip("run_test unavailable on this host, verified that delivery stayed blocked")
 	}
-	if !granted {
-		if final.t.Status != "ready" || len(final.records) > 0 || final.t.Automation == nil || final.t.Automation.Reason != "permission" ||
-			qaCalls != 1 || !final.t.PR.Verification.IndependentTestsPassed || len(p.createCalls) != 0 || len(p.mergeCalls) != 0 || len(final.cards) != 1 || final.t.PR.WorktreeCleaned {
-			t.Fatalf("internal QA changed authority: %+v %+v", final.t.Automation, final.t.PR.Verification)
+	if !granted || broad {
+		if final.t.Status != "ready" || len(final.records) > 0 || final.t.Automation.Pending() || len(final.cards) != 1 || final.cards[0].Kind != "ok" ||
+			qaCalls != 1 || !final.t.PR.Verification.IndependentTestsPassed || len(p.createCalls) != 0 || len(p.mergeCalls) != 0 || final.t.PR.WorktreeCleaned {
+			v, _ := e.tasks().Task(t.Context(), r.TaskID)
+			t.Fatalf("internal QA changed authority: %+v %+v progress=%+v cards=%+v", final.t.Automation, final.t.PR.Verification, v.Progress, final.cards)
+		}
+		v, err := e.tasks().Task(t.Context(), r.TaskID)
+		if err != nil || v.Progress == nil || v.Progress.Phase != "review" {
+			t.Fatalf("verified manual delivery should be actionable: %+v %v", v.Progress, err)
+		}
+		current, err := e.currentRun(t.Context(), v.LastRunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs := tasksvc.DeliveredRefs(current)
+		in := tasksvc.RecordCompletionInput{DeliveryVersion: v.DeliveryVersion, EvaluationGeneration: v.Task.EvaluationGeneration, InputSnapshotDigest: v.Revision.Digest, CandidateRefs: refs, Results: tasksvc.PassedCriteria(v.Revision, refs), JudgeMemberID: "user", EvidenceProducer: "human_confirmed", AcceptAction: domws.PROnAcceptMarkCompleteOnly}
+		if _, err = e.CompleteTask(t.Context(), r.TaskID, in); err != nil || len(p.createCalls) != 0 || len(p.mergeCalls) != 0 {
+			t.Fatalf("verified local acceptance should not publish: %v", err)
 		}
 		return
 	}
@@ -530,6 +562,43 @@ func testPRReviewThroughDispatcher(t *testing.T, granted bool) {
 		for _, step := range deliverySteps(t, e.Store, run.ID) {
 			t.Logf("step %s %s: %s", step.Role, step.Status, step.Error)
 		}
+	}
+}
+
+func TestDeliveryWithoutIndependentQAIsNotReady(t *testing.T) {
+	e, r, p := engineeringFixture(t, func(_ *domws.RepositoryGrant, r *domexec.Run) {
+		r.Agents = slices.DeleteFunc(slices.Clone(r.Agents), func(a domws.Agent) bool { return a.ID != "dev" })
+	}, false)
+	advanceAll(t, e)
+	state := readDelivery(t, e, r)
+	if state.t.Automation.Pending() || len(state.cards) != 1 || state.cards[0].Kind != "warn" {
+		t.Fatalf("no QA available, expected one actionable warning: %+v %+v", state.t.Automation, state.cards)
+	}
+	v, err := e.tasks().Task(t.Context(), r.TaskID)
+	if err != nil || v.Progress == nil || v.Progress.Phase != "verification" || v.Progress.Decisions != 1 {
+		t.Fatalf("missing next step: %+v, %v", v.Progress, err)
+	}
+	refs := tasksvc.DeliveredRefs(r)
+	in := tasksvc.RecordCompletionInput{DeliveryVersion: v.DeliveryVersion, EvaluationGeneration: v.Task.EvaluationGeneration, InputSnapshotDigest: v.Revision.Digest, CandidateRefs: refs, Results: tasksvc.PassedCriteria(v.Revision, refs), JudgeMemberID: "user", AcceptAction: domws.PROnAcceptMarkCompleteOnly}
+	for _, producer := range []string{"model_assessed", "human_confirmed"} {
+		in.EvidenceProducer = producer
+		if _, err := e.CompleteTask(t.Context(), r.TaskID, in); err == nil {
+			t.Fatalf("%s accepted an untested PR", producer)
+		}
+	}
+	if readDelivery(t, e, r).t.Status != "ready" || len(p.createCalls) != 0 || len(p.mergeCalls) != 0 {
+		t.Fatal("unverified task or remote changed")
+	}
+}
+
+func TestDeliveryWithoutStructuredChecksDoesNotClaimSuccess(t *testing.T) {
+	e, r, _ := reviewFixture(t, func(_ *domws.RepositoryGrant, r *domexec.Run) {
+		r.StructuredDelivery = nil
+	}, false, true)
+	state := readDelivery(t, e, r)
+	v, err := e.tasks().Task(t.Context(), r.TaskID)
+	if err != nil || v.Progress == nil || v.Progress.Phase != "verification" || v.Progress.Decisions != 1 || state.t.Automation.Pending() || len(state.cards) != 1 || state.cards[0].Kind != "warn" {
+		t.Fatalf("stalled candidate advertised as delivered: %+v %+v %v", v.Progress, state.cards, err)
 	}
 }
 

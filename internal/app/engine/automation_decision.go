@@ -64,10 +64,18 @@ func (e *Engine) decideDelivery(tx *store.Tx, t domtask.Task, run domexec.Run) (
 	policy := settings.DeliveryAutomation
 	if t.PR != nil {
 		pr := t.PR
-		if t.ChangeTarget == nil || !t.ChangeTarget.Git || pr.Assessment == nil || pr.Assessment.Category == "" || pr.Assessment.Reason != "" {
+		if t.ChangeTarget == nil || !t.ChangeTarget.Git || pr.Assessment == nil || t.EvaluationGeneration <= 0 {
 			return manual("scope")
 		}
 		d.category = pr.Assessment.Category
+		if d.category == "" || pr.Assessment.Reason != "" {
+			// An ordinary, scoped QA handoff is useful outside the low-risk
+			// lane too. This internal category can never match a grant.
+			if pr.Assessment.Reason != "scope" {
+				return manual("scope")
+			}
+			d.category = "independent_review"
+		}
 		grant, ok := policy.Grant(pr.RepoURL, pr.BaseBranch, pr.Assessment)
 		if ok {
 			d.grant = grant
@@ -77,6 +85,8 @@ func (e *Engine) decideDelivery(tx *store.Tx, t domtask.Task, run domexec.Run) (
 			if d.digest == "" {
 				return manual("permission")
 			}
+		} else if d.category == "independent_review" {
+			return manual("scope")
 		} else {
 			return manual("permission")
 		}
@@ -97,6 +107,12 @@ func (e *Engine) decideDelivery(tx *store.Tx, t domtask.Task, run domexec.Run) (
 	tree, err := tx.TaskTree(t.ID)
 	if err != nil {
 		return d, err
+	}
+	// Authorization can narrow while QA runs. An internal-only handoff
+	// cannot inherit a grant added or expanded after it was queued.
+	if a := t.Automation; run.AutomaticContinuation && a != nil && a.Phase == domtask.AutomationReview && a.RunID == run.ID &&
+		(a.GrantDigest != d.digest || a.Category != d.category) {
+		return manual("permission")
 	}
 	if len(tree) != 1 {
 		return manual("scope")

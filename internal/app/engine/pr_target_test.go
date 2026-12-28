@@ -50,6 +50,7 @@ func nestedDeliveryFixture(t *testing.T, automation bool) (*Engine, domexec.Run,
 	task := domtask.Task{ID: "task-service", RootTaskID: "task-service", CollaborationScopeID: "scope", WorkspaceID: ws.ID, ThreadID: "thread", CurrentRevision: 1, Status: "active", BudgetAccountID: "budget", Title: "service", ChangeTarget: target, CreatedAt: domid.Now(), UpdatedAt: domid.Now()}
 	run := domexec.Run{ID: "run", TaskID: task.ID, ThreadID: task.ThreadID, TaskRevision: 1, WorkspaceID: ws.ID, Workspace: ws.ForChange(target), ChangeTarget: target, WriteBranch: true, Status: "running", CreatedAt: domid.Now()}
 	if automation {
+		task.EvaluationGeneration, run.EvaluationGeneration = 1, 1
 		task.CurrentRunID = run.ID
 		task.OwnerMemberID = "dev"
 		run.CoordinatorID = task.OwnerMemberID

@@ -840,6 +840,11 @@ func (s *Service) validateCompletionInTx(tx *store.Tx, taskID string, in RecordC
 		Validity: "current", Unresolved: nonNil(in.Unresolved), CreatedAt: s.now(),
 		AutoDelivery: delivery,
 	}
+	// Member observations can document a failure, but only an explicit
+	// human decision or the host's verified policy can accept a task.
+	if record.Accepted(view.Task, view.Revision) && !allowHost && in.EvidenceProducer != "human_confirmed" {
+		return TaskView{}, domtask.CompletionRecord{}, errorf("invalid_request", "成员自评不能替代验收")
+	}
 	if record.Accepted(view.Task, view.Revision) && (record.SubjectDigest == "" || len(record.CandidateRefs) == 0) {
 		return TaskView{}, domtask.CompletionRecord{}, errorf("invalid_request", "accepted completion requires an exact candidate and subject digest")
 	}

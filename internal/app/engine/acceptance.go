@@ -67,7 +67,7 @@ func (e *Engine) acceptVersion(ctx context.Context, id string, in tasksvc.Record
 		if automatic {
 			return automaticGuard(tx, v)
 		}
-		return service.AcceptChildrenInTx(tx, latest.tree, in.JudgeMemberID)
+		return service.PrepareAcceptanceInTx(tx, latest.tree, in.JudgeMemberID)
 	}
 	rec, err := service.ReserveDelivery(ctx, id, in, &p.decision, guard)
 	if err != nil || rec.AutoDelivery == nil || !rec.AutoDelivery.Pending {

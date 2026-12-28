@@ -76,7 +76,7 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 	}
 	reviewsReady := projectReviews(p, t, snapshot, steps, detail)
 	if detail && current {
-		p.Milestones = progressMilestones(view, snapshot, steps, hasDelivery)
+		p.Milestones = progressMilestones(view, snapshot, steps, hasDelivery && reviewsReady)
 	}
 	switch {
 	case t.Status == "canceled":
@@ -148,6 +148,11 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 		}
 	case run.Status == "succeeded":
 		p.Phase, p.Action.Kind = "verification", "view"
+		// No running member or queued delivery can fill this gap. Expose
+		// it once on the objective instead of showing perpetual progress.
+		if t.ChangeTarget != nil && t.PR != nil && !reviewsReady {
+			p.WaitingReason, p.Decisions, p.Action.Since = "evidence", 1, run.FinishedAt
+		}
 	default:
 		p.Phase, p.Action.Kind = "waiting_other", "wait"
 	}

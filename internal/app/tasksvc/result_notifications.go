@@ -175,6 +175,23 @@ func (s *Service) RecordRunNotificationInTx(tx *store.Tx, run domexec.Run) error
 		event = taskResult(task)
 		if task.Automation.NeedsInspection(run.ID) {
 			inspection = task.Automation.Reason
+		} else if run.Status == "succeeded" {
+			tree, err := tx.TaskTree(task.ID)
+			if err != nil {
+				return err
+			}
+			views, err := checkedDeliveryViews(tx, tree)
+			if err != nil {
+				return err
+			}
+			if len(views) > 0 {
+				p := views[0].Progress
+				if p.Phase == "verification" && p.Decisions > 0 {
+					inspection = p.WaitingReason
+				} else if p.Phase != "review" {
+					return nil
+				}
+			}
 		}
 		card.Source, card.ActionLabel = "任务", "查看成果"
 		label = taskResultLabel(task, th.Title, event.Target.PRNumber)
@@ -207,6 +224,8 @@ func (s *Service) RecordRunNotificationInTx(tx *store.Tx, run domexec.Run) error
 				switch inspection {
 				case "ci_failed":
 					summary = "必要检查未通过，已保留改动"
+				case "evidence":
+					summary = "独立验证的证据还不完整"
 				case "review_unavailable":
 					summary = "暂时无法安排独立复核"
 				case "publish_uncertain":

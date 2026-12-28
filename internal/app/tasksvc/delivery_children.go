@@ -36,20 +36,32 @@ func PassedCriteria(rev domtask.TaskRevision, refs []string) []domtask.Criterion
 	return results
 }
 
-// AcceptChildrenInTx is used only for an explicit human decision on the
-// complete, versioned subtree. A barrier may wake its parent after a failure.
-// That is never evidence that the failed child can be accepted.
-func (s *Service) AcceptChildrenInTx(tx *store.Tx, tree []domtask.Task, judge string) error {
-	if len(tree) < 2 {
-		return nil
+// Use the same proof for the task list, completion notices and a human
+// decision. Unversioned historical single-task deliveries keep their path.
+func checkedDeliveryViews(tx *store.Tx, tree []domtask.Task) ([]TaskView, error) {
+	if len(tree) == 0 {
+		return nil, domid.ErrConflict
+	}
+	if len(tree) == 1 && (tree[0].ChangeTarget == nil || tree[0].PR == nil) {
+		return nil, nil
 	}
 	ws, err := tx.Workspace(tree[0].WorkspaceID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	views, _, err := batchTaskViews(tx, tree, []domws.Workspace{ws}, false)
-	if err != nil {
+	return views, err
+}
+
+// PrepareAcceptanceInTx checks the root and accepts verified children as
+// part of one human decision. A child waking its parent is not a verdict.
+func (s *Service) PrepareAcceptanceInTx(tx *store.Tx, tree []domtask.Task, judge string) error {
+	views, err := checkedDeliveryViews(tx, tree)
+	if err != nil || len(views) == 0 {
 		return err
+	}
+	if p := views[0].Progress; p == nil || p.Phase != "review" || p.Decisions != 0 {
+		return errorf("evidence_stale", "当前交付仍有未完成的检查，请先核对后再验收")
 	}
 	for _, v := range views[1:] {
 		child := v.Task
