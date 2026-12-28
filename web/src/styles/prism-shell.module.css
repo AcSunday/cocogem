@@ -90,8 +90,8 @@
   flex-shrink: 0;
 }
 
-:global([data-desktop-platform="macos"]) .topbar {
-  padding-left: 72px;
+:global([data-desktop-platform="macos"]) .topbarLeft {
+  padding-left: 52px;
 }
 
 :global([data-desktop-platform="macos"]) .brandBtn {
@@ -938,8 +938,8 @@
     padding: 10px 12px 6px;
     gap: 8px;
   }
-  :global([data-desktop-platform="macos"]) .topbar {
-    padding-left: 72px;
+  :global([data-desktop-platform="macos"]) .topbarLeft {
+    padding-left: 60px;
   }
   .wsPill {
     max-width: 132px;

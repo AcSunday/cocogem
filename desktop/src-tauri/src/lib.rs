@@ -164,7 +164,7 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     let builder = builder
         .title_bar_style(TitleBarStyle::Overlay)
         .hidden_title(true)
-        .traffic_light_position(LogicalPosition::new(14.0, 26.0));
+        .traffic_light_position(LogicalPosition::new(14.0, 31.0));
 
     builder.build()
 }
