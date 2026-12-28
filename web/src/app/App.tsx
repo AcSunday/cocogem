@@ -918,7 +918,13 @@ function WorkspaceApp({
       messageCursorRef.current = focus?.cursor ?? "";
       setMessageCursor(messageCursorRef.current);
       follows.current = !focus?.anchor.startsWith("message-");
-      if (sameDestination) return;
+      if (sameDestination) {
+        // The new cursor may include the same message as the old page. Drop
+        // the old page with the route change so it cannot claim focus just
+        // before refreshThread unmounts it on browser Back/Forward.
+        if (focus?.anchor.startsWith("message-")) setView(undefined);
+        return;
+      }
       if (
         nextView === "usage" ||
         nextView === "learning" ||
@@ -1449,8 +1455,8 @@ function WorkspaceApp({
     if (!element || !view) return;
     const newContent = previousMessages.current !== view.messages.items;
     previousMessages.current = view.messages.items;
-    const target = location.hash.slice(1);
-    if (target.startsWith("message-") && openedSource.current !== target) {
+    const target = notificationFocus?.anchor;
+    if (target?.startsWith("message-") && openedSource.current !== target) {
       const source = document.getElementById(target);
       if (source && element.contains(source)) {
         openedSource.current = target;
@@ -1465,7 +1471,7 @@ function WorkspaceApp({
         element.scrollTop = element.scrollHeight;
       setNewMessages(false);
     } else if (newContent && !messageCursorRef.current) setNewMessages(true);
-  }, [view?.messages.items, stepsByRun, active]);
+  }, [view?.messages.items, stepsByRun, active, notificationFocus]);
 
   async function createThread(text: string) {
     let thread: Thread;

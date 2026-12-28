@@ -76,11 +76,13 @@ test("opens an earlier reply, the exact decision and its resulting task delivery
   await expect(source).toBeInViewport();
   await bell.click();
   await drawer.getByRole("button", { name: "查看回复" }).first().click();
-  await expect(
-    page.locator("#message-" + replies[0].target!.message_id),
-  ).toBeFocused();
+  const newer = page.locator("#message-" + replies[0].target!.message_id);
+  await expect(newer).toBeFocused();
   await page.goBack();
+  await expect(newer).toHaveCount(0);
   await expect(source).toBeFocused();
+  await page.goForward();
+  await expect(newer).toBeFocused();
 
   const { task } = await post(project + "/tasks", {
     request_id: crypto.randomUUID(),
