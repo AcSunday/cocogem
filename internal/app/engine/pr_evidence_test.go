@@ -20,7 +20,12 @@ import (
 
 func startPRReview(t *testing.T, e *Engine, run domexec.Run, reviewer string) *stepRuntime {
 	t.Helper()
-	author := domexec.Step{ID: run.ID + "-dev", RunID: run.ID, AgentID: "dev", Role: "engineer", Status: "succeeded"}
+	return startPRReviewForAuthor(t, e, run, reviewer, "dev")
+}
+
+func startPRReviewForAuthor(t *testing.T, e *Engine, run domexec.Run, reviewer, authorID string) *stepRuntime {
+	t.Helper()
+	author := domexec.Step{ID: run.ID + "-" + authorID, RunID: run.ID, AgentID: authorID, Role: "engineer", Status: "succeeded"}
 	step := domexec.Step{
 		ID: domid.NewID(), RunID: run.ID, AgentID: reviewer, Role: "qa", FromStepID: author.ID,
 		FromAgentID: author.AgentID, Status: "running", StartedAt: domid.Now(), AttemptCount: 1,
@@ -340,5 +345,52 @@ func TestPRReviewerWhoEditedNeedsAnotherMemberToVerify(t *testing.T) {
 	e.finalizePRDelivery(ctx, run)
 	if pr := readTaskPR(t, e, run); pr == nil || len(provider.createCalls) != 1 || !pr.Verification.IndependentTestsPassed || pr.Draft.QAVerdict != "independent retest" {
 		t.Fatalf("independent retest failed to unblock the PR: %+v", pr)
+	}
+}
+
+func currentPRFacts(t *testing.T, e *Engine, run domexec.Run) prReviewFacts {
+	t.Helper()
+	version := e.prCandidateVersion(t.Context(), run)
+	var facts prReviewFacts
+	if err := e.Store.Read(t.Context(), func(tx *store.Tx) error {
+		var err error
+		facts, err = collectRunPRFacts(tx, run, version.treeOID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return facts
+}
+
+func TestPRApprovalCannotClearAnotherAuthorsRejection(t *testing.T) {
+	e, run, _ := prEvidenceFixture(t)
+	finishPRReview(t, startPRReview(t, e, run, "alice"), "changes_requested", "first author needs a fix")
+	other := startPRReviewForAuthor(t, e, run, "alice", "other")
+	capturePRTest(t, other, "go test ./...", 0)
+	finishPRReview(t, other, "approved", "second author looks good")
+	if f := currentPRFacts(t, e, run); f.Approved || !f.Rejected || f.IndependentTestsPassed {
+		t.Fatalf("an unrelated approval hid the first rejection: %+v", f)
+	}
+	finishPRReview(t, startPRReview(t, e, run, "alice"), "approved", "first author fixed it")
+	if f := currentPRFacts(t, e, run); !f.Approved || f.Rejected || !f.IndependentTestsPassed || !slices.Equal(f.ReviewerIDs, []string{"alice"}) {
+		t.Fatalf("both scopes were rechecked by one person: %+v", f)
+	}
+}
+
+func TestPRConvergenceUsesLatestSubmittedRejection(t *testing.T) {
+	e, run, _ := prEvidenceFixture(t)
+	first := startPRReview(t, e, run, "alice")
+	second := startPRReview(t, e, run, "alice")
+	finishPRReview(t, second, "changes_requested", "earlier report")
+	finishPRReview(t, first, "changes_requested", "latest report")
+	recheck := startPRReview(t, e, run, "alice")
+	if err := e.Store.Read(t.Context(), func(tx *store.Tx) error {
+		rounds, issues, summary := reviewConvergenceContext(tx, run, recheck.step)
+		if rounds != 2 || len(issues) != 1 || summary != "latest report" {
+			t.Errorf("recheck has stale context: %d, %+v, %q", rounds, issues, summary)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

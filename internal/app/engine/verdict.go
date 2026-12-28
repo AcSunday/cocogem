@@ -245,7 +245,8 @@ func reviewConvergenceContext(tx *store.Tx, run domexec.Run, step domexec.Step) 
 	}
 	var prior domexec.Step
 	for _, s := range steps {
-		if s.ID != step.ID && s.AgentID == step.AgentID && s.FromAgentID == step.FromAgentID && s.ReviewVerdict == "changes_requested" {
+		if s.ID != step.ID && s.ReviewScope() == step.ReviewScope() && s.ReviewVerdict == "changes_requested" &&
+			(prior.ID == "" || s.SupersedesRejection(prior)) {
 			prior = s
 		}
 	}

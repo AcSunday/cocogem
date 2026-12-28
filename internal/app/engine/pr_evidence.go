@@ -119,7 +119,9 @@ func reviewFacts(version prCandidateVersion, steps []domexec.Step, writers []str
 	var summaries []string
 	approvedAttempts := make(map[string]bool)
 	for _, step := range required {
-		facts.ReviewerIDs = append(facts.ReviewerIDs, step.AgentID)
+		if !slices.Contains(facts.ReviewerIDs, step.AgentID) {
+			facts.ReviewerIDs = append(facts.ReviewerIDs, step.AgentID)
+		}
 		if step.ReviewVerdict == "changes_requested" || step.ReviewEvidence != nil && len(step.ReviewEvidence.BlockingIssues) > 0 {
 			facts.Rejected = true
 		}

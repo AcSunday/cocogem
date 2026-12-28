@@ -180,6 +180,9 @@ func TestReviewIssuesSurviveRestartAndRequireEveryReporter(t *testing.T) {
 		steps = append(steps, execution.Step{ID: key, RunID: run.ID, Role: "qa", AgentID: member, AgentName: member, FromAgentID: "author", FromStepID: "first", AttemptCount: 1, Status: "succeeded", ReviewVerdict: verdict, ReviewEvidence: e})
 	}
 	review("Alice", "changes_requested")
+	review("Alice", "changes_requested") // The same report in a later round stays one piece of evidence.
+	review("Alice", "approved")
+	steps[len(steps)-1].FromAgentID, steps[len(steps)-1].FromStepID = "another-author", "other"
 	review("Bob", "changes_requested")
 	review("Bob", "approved")
 	writeProgress(t, db, func(tx *store.Tx) error {
@@ -194,7 +197,7 @@ func TestReviewIssuesSurviveRestartAndRequireEveryReporter(t *testing.T) {
 		return nil
 	})
 	p := readProgress(t, s, view.Task.ID)
-	if p.Phase == "review" || p.OpenIssues != 1 || p.Reviews != 2 || p.Approved != 1 || len(p.Issues) != 1 || len(p.Issues[0].Evidence) != 2 {
+	if p.Phase == "review" || p.OpenIssues != 1 || p.Reviews != 2 || p.Approved != 1 || len(p.Issues) != 1 || len(p.Issues[0].Evidence) != 2 || p.Issues[0].Evidence[0].Resolved || !p.Issues[0].Evidence[1].Resolved {
 		t.Fatalf("conflicting reviews: %+v", p)
 	}
 	stableID := p.Issues[0].ID

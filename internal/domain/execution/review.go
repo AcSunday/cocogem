@@ -29,29 +29,45 @@ func IsIndependentReviewRole(role string) bool {
 	return role == "reviewer" || role == "critic" || role == "qa"
 }
 
+// ReviewScope keeps each reviewer accountable for the author they checked.
+// A rework handoff may change the upstream step, but not the pair.
+type ReviewScope struct {
+	ReviewerID, AuthorID string
+}
+
+func (s Step) ReviewScope() ReviewScope {
+	return ReviewScope{ReviewerID: s.AgentID, AuthorID: s.FromAgentID}
+}
+
 // RequiredReviews consumes steps in dispatch order across one task revision.
 // A failed or incomplete recheck supersedes that reviewer's older approval.
 func RequiredReviews(steps []Step) []Step {
 	var required []Step
-	byReviewer := make(map[string]int)
+	byScope := make(map[ReviewScope]int)
 	for _, step := range steps {
 		if !IsIndependentReviewRole(step.Role) {
 			continue
 		}
-		if i, ok := byReviewer[step.AgentID]; ok {
-			if previous := required[i]; previous.ReviewVerdict == "changes_requested" && !recheckedAfter(previous, step) {
+		scope := step.ReviewScope()
+		if i, ok := byScope[scope]; ok {
+			if previous := required[i]; previous.ReviewVerdict == "changes_requested" && !step.SupersedesRejection(previous) {
 				continue
 			}
 			required[i] = step
 		} else {
-			byReviewer[step.AgentID] = len(required)
+			byScope[scope] = len(required)
 			required = append(required, step)
 		}
 	}
 	return required
 }
 
-func recheckedAfter(previous, next Step) bool {
+// SupersedesRejection compares verdict times because parallel reviewers can
+// finish in a different order than their steps were dispatched.
+func (next Step) SupersedesRejection(previous Step) bool {
+	if next.ReviewScope() != previous.ReviewScope() {
+		return false
+	}
 	rejected := next.ReviewVerdict == "changes_requested"
 	if !rejected && (next.Status != "succeeded" || next.ReviewVerdict != "approved" || next.ReviewEvidence == nil) {
 		return false
