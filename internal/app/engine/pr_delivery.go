@@ -344,7 +344,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		if ws, err = tx.Workspace(task.WorkspaceID); err != nil {
 			return err
 		}
-		if !e.canSnapshotPR(currentRun) || currentRun.ExecutionRef != run.ExecutionRef || currentRun.TaskID != task.ID || currentRun.TaskRevision != task.CurrentRevision ||
+		if !e.canSnapshotPR(currentRun) || currentRun.ExecutionRef != run.ExecutionRef || !matchesPREvaluation(currentRun, task) ||
 			!reflect.DeepEqual(currentRun.ChangeTarget, task.ChangeTarget) {
 			return errDeliveryChanged
 		}
@@ -375,7 +375,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		return
 	}
 	if facts.Rejected {
-		e.refreshPRVerification(ctx, task, nil)
+		e.refreshPRVerification(ctx, task, currentRun, nil)
 		return
 	}
 	priorActivePR := task.PR != nil && task.PR.Status != domtask.PRStatusMerged && task.PR.Status != domtask.PRStatusClosed
@@ -401,17 +401,17 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		return
 	}
 	if !commitRes.HasChanges && (!alreadyPushed || commitRes.CommitOID == "" || commitRes.CommitOID != task.PR.HeadCommitSHA) {
-		e.refreshPRVerification(ctx, task, nil)
+		e.refreshPRVerification(ctx, task, currentRun, nil)
 		return
 	}
 	committedTree, err := e.Executions.CommitTreeOID(ctx, run.ExecutionRef, commitRes.CommitOID)
 	if err != nil || committedTree != tree || commitRes.BaseOID != execRecord.BaseRevision {
-		e.refreshPRVerification(ctx, task, nil)
+		e.refreshPRVerification(ctx, task, currentRun, nil)
 		return
 	}
 	verification := facts.verification(tree, commitRes.CommitOID)
 	if !commitRes.HasChanges {
-		e.refreshPRVerification(ctx, task, verification)
+		e.refreshPRVerification(ctx, task, currentRun, verification)
 		return
 	}
 	var existingDraft *domtask.TaskPRDraft
@@ -461,7 +461,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		if err != nil {
 			return err
 		}
-		if !e.canSnapshotPR(current) || current.TaskRevision != latest.CurrentRevision || current.ExecutionRef != execRecord.ID || current.Status == "canceled" || current.Status == "failed" {
+		if !e.canSnapshotPR(current) || !matchesPREvaluation(current, latest) || current.ExecutionRef != execRecord.ID || current.Status == "canceled" || current.Status == "failed" {
 			return errDeliveryChanged
 		}
 		latest.PR = &prState
@@ -551,7 +551,7 @@ func (e *Engine) pushTaskPR(ctx context.Context, taskID string, opts *PushTaskPR
 			if err != nil {
 				return err
 			}
-			if !e.canSnapshotPR(producer) || producer.TaskRevision != task.CurrentRevision || producer.ExecutionRef != execRecord.ID {
+			if !e.canSnapshotPR(producer) || !matchesPREvaluation(producer, task) || producer.ExecutionRef != execRecord.ID {
 				return errDeliveryChanged
 			}
 			facts, err := collectRunPRFacts(tx, producer, task.PR.Verification.TreeOID)

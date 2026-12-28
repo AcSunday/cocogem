@@ -79,7 +79,7 @@ func collectRunPRFacts(tx *store.Tx, run domexec.Run, treeOID string) (prReviewF
 	if err != nil {
 		return prReviewFacts{}, err
 	}
-	steps, err := tx.TaskRevisionSteps(run.TaskID, run.TaskRevision)
+	steps, err := tx.TaskEvaluationSteps(run)
 	if err != nil {
 		return prReviewFacts{}, err
 	}
@@ -180,7 +180,11 @@ func (f *prReviewFacts) collectTests(version prCandidateVersion, tests []store.P
 	f.IndependentTestsPassed = f.Approved && f.TestsPassed && independent
 }
 
-func (e *Engine) refreshPRVerification(ctx context.Context, task domtask.Task, verification *domtask.PRVerification) {
+func matchesPREvaluation(run domexec.Run, task domtask.Task) bool {
+	return run.TaskID == task.ID && run.TaskRevision == task.CurrentRevision && run.EvaluationGeneration == task.EvaluationGeneration
+}
+
+func (e *Engine) refreshPRVerification(ctx context.Context, task domtask.Task, run domexec.Run, verification *domtask.PRVerification) {
 	if task.PR == nil || task.PR.Verification == nil && verification == nil {
 		return
 	}
@@ -189,8 +193,15 @@ func (e *Engine) refreshPRVerification(ctx context.Context, task domtask.Task, v
 		if err != nil {
 			return err
 		}
-		if latest.CurrentRevision != task.CurrentRevision || latest.PR == nil || latest.PR.HeadCommitSHA != task.PR.HeadCommitSHA {
+		if !samePRTask(latest, task) || !matchesPREvaluation(run, latest) {
 			return nil
+		}
+		if verification != nil {
+			if latest.PR.ExecutionID != run.ExecutionRef {
+				return errDeliveryChanged
+			}
+			// A recheck can verify the same pushed commit against new inputs.
+			latest.PR.RunID, latest.PR.TaskRevision = run.ID, run.TaskRevision
 		}
 		latest.PR.Verification = verification
 		return tx.SaveTask(latest, latest.CurrentRevision)

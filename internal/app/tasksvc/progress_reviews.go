@@ -78,11 +78,18 @@ func projectReviews(p *task.TaskProgress, t task.Task, snapshot store.TaskSnapsh
 	return true
 }
 
+func currentPRSource(t task.Task, snapshot store.TaskSnapshot) bool {
+	pr, run := t.PR, snapshot.Run
+	return pr != nil && pr.RunID != "" && pr.RunID == run.ID && pr.TaskRevision == t.CurrentRevision &&
+		run.TaskRevision == t.CurrentRevision && run.EvaluationGeneration == t.EvaluationGeneration &&
+		pr.ExecutionID != "" && pr.ExecutionID == run.ExecutionRef && pr.BaseSHA != "" && pr.BaseSHA == snapshot.BaseOID
+}
+
 func approvedForTask(t task.Task, snapshot store.TaskSnapshot, s execution.Step) bool {
 	run := snapshot.Run
 	if t.PR != nil {
 		check := t.PR.Verification
-		return check != nil && check.VerifiedHeadSHA != "" && check.VerifiedHeadSHA == t.PR.HeadCommitSHA &&
+		return currentPRSource(t, snapshot) && check != nil && check.VerifiedHeadSHA != "" && check.VerifiedHeadSHA == t.PR.HeadCommitSHA &&
 			s.ApprovedFor(run.ExecutionRef, check.TreeOID, snapshot.BaseOID)
 	}
 	return s.RunID == run.ID && s.ReportedApproval() && s.ReviewEvidence.TreeOID == ""

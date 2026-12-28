@@ -264,7 +264,7 @@ func TestProgressPreservesBlockersUntilCurrentPRRecheck(t *testing.T) {
 	view := create(t, s, thread)
 	run := progressRun(view, "release")
 	run.ExecutionRef = "candidate"
-	view.Task.PR = &task.TaskPRState{Status: "open", HeadCommitSHA: "new", PRNumber: 52, Verification: &task.PRVerification{VerifiedHeadSHA: "new", TreeOID: "tree-b", ReviewerIDs: []string{"Alice", "Bob"}, TestsPassed: true, IndependentTestsPassed: true}}
+	view.Task.PR = &task.TaskPRState{ExecutionID: run.ExecutionRef, TaskRevision: run.TaskRevision, BaseSHA: "base", RunID: run.ID, Status: "open", HeadCommitSHA: "new", PRNumber: 52, Verification: &task.PRVerification{VerifiedHeadSHA: "new", TreeOID: "tree-b", ReviewerIDs: []string{"Alice", "Bob"}, TestsPassed: true, IndependentTestsPassed: true}}
 	step := func(key, member, verdict, tree string) execution.Step {
 		proof := &execution.ReviewEvidence{ExecutionRef: run.ExecutionRef, AttemptID: key, AttemptNumber: 1, TreeOID: tree, BaseOID: "base", Summary: "Save action fails offline"}
 		if verdict == "changes_requested" {
@@ -306,6 +306,25 @@ func TestProgressPreservesBlockersUntilCurrentPRRecheck(t *testing.T) {
 	if p.Approved != 2 || p.Phase != "review" || p.OpenIssues != 0 {
 		t.Fatalf("new checks absent: %+v", p)
 	}
+	current := view.Task.PR
+	for name, change := range map[string]func(*task.TaskPRState){
+		"run before upstream update": func(p *task.TaskPRState) { p.RunID = "prior" },
+		"other revision":             func(p *task.TaskPRState) { p.TaskRevision++ },
+		"other candidate":            func(p *task.TaskPRState) { p.ExecutionID = "other" },
+		"other base":                 func(p *task.TaskPRState) { p.BaseSHA = "other" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			stale := *current
+			change(&stale)
+			view.Task.PR = &stale
+			writeProgress(t, db, func(tx *store.Tx) error { return tx.SaveTask(view.Task, view.Task.CurrentRevision) })
+			p := readProgress(t, s, view.Task.ID)
+			if p.Approved != 0 || p.Phase == "review" || p.OpenIssues != 1 || len(p.Results) != 1 || p.Results[0].Status != "previous" {
+				t.Fatalf("stale PR still current: %+v", p)
+			}
+		})
+	}
+	view.Task.PR = current
 	writeProgress(t, db, func(tx *store.Tx) error {
 		view.Task.PR.HeadCommitSHA = "even-newer"
 		return tx.SaveTask(view.Task, view.Task.CurrentRevision)

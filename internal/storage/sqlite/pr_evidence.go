@@ -2,11 +2,13 @@ package sqlite
 
 import "github.com/AcSunday/cocogem/internal/domain/execution"
 
-// TaskRevisionSteps includes failed runs and pending reviewers across retries.
-func (t *Tx) TaskRevisionSteps(taskID string, revision int) ([]execution.Step, error) {
+// TaskEvaluationSteps includes failed runs and pending reviewers across
+// retries of the same inputs. A dependency update can leave the revision intact.
+func (t *Tx) TaskEvaluationSteps(run execution.Run) ([]execution.Step, error) {
 	return list[execution.Step](t, `SELECT s.body FROM runs r JOIN steps s ON s.run_id=r.id
 		WHERE r.task_id=? AND COALESCE(json_extract(r.body,'$.task_revision'),0)=?
-		ORDER BY r.rowid,s.position`, taskID, revision)
+			AND COALESCE(json_extract(r.body,'$.evaluation_generation'),0)=?
+		ORDER BY r.rowid,s.position`, run.TaskID, run.TaskRevision, run.EvaluationGeneration)
 }
 
 type PRTestFact struct {
@@ -28,8 +30,9 @@ func (t *Tx) PRTestFacts(run execution.Run) ([]PRTestFact, error) {
 		LEFT JOIN attempts a ON a.run_id=r.id AND a.id=json_extract(o.body,'$.attempt_id')
 			AND a.step_id=json_extract(s.body,'$.capture_step_id')
 		WHERE r.task_id=? AND COALESCE(json_extract(r.body,'$.task_revision'),0)=?
+			AND COALESCE(json_extract(r.body,'$.evaluation_generation'),0)=?
 			AND json_extract(r.body,'$.execution_ref')=? AND json_extract(s.body,'$.kind')='test'
-		ORDER BY s.rowid`, run.TaskID, run.TaskRevision, run.ExecutionRef)
+		ORDER BY s.rowid`, run.TaskID, run.TaskRevision, run.EvaluationGeneration, run.ExecutionRef)
 }
 
 // PRWriters includes observed writes from earlier attempts, even if a member

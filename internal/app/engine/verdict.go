@@ -216,7 +216,7 @@ func canSubmitReviewVerdict(step domexec.Step, steps []domexec.Step) bool {
 // A retry of the same PR work keeps the original reviewers and rework limit.
 func reviewHistory(tx *store.Tx, run domexec.Run) ([]domexec.Step, error) {
 	if run.TaskID != "" && run.TaskRevision > 0 && run.Workspace.PRModeConfigured() {
-		return tx.TaskRevisionSteps(run.TaskID, run.TaskRevision)
+		return tx.TaskEvaluationSteps(run)
 	}
 	return tx.Steps(run.ID)
 }

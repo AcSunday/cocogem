@@ -29,7 +29,9 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 	current := run.ID != "" && run.TaskID == t.ID && run.ThreadID == t.ThreadID && run.TaskRevision == t.CurrentRevision && run.EvaluationGeneration == t.EvaluationGeneration
 	if pr := t.PR; pr != nil && pr.Status != "" {
 		result := prResult(t.ID, *pr)
-		if !current && t.Status != "completed" {
+		stale := pr.TaskRevision != 0 && pr.TaskRevision != t.CurrentRevision ||
+			(pr.RunID != "" || pr.Verification != nil) && !currentPRSource(t, snapshot)
+		if stale || !current && t.Status != "completed" {
 			result.Status = "previous"
 		}
 		p.Results = append(p.Results, result)

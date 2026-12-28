@@ -394,3 +394,46 @@ func TestPRConvergenceUsesLatestSubmittedRejection(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPRDeliveryCannotReuseChecksAfterUpstreamChange(t *testing.T) {
+	e, run, provider := prEvidenceFixture(t)
+	check := startPRReview(t, e, run, "alice")
+	capturePRTest(t, check, "go test ./...", 0)
+	finishPRReview(t, check, "approved", "checked original inputs")
+	next := run
+	next.ID, next.CreatedAt = "revalidation", domid.Now()
+	next.EvaluationGeneration++
+	if err := e.Store.Write(t.Context(), func(tx *store.Tx) error {
+		task, err := tx.Task(run.TaskID)
+		if err != nil {
+			return err
+		}
+		task.EvaluationGeneration++
+		task.EvaluationStatus = "needs_revalidation"
+		return tx.SaveTask(task, task.CurrentRevision)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.finalizePRDelivery(t.Context(), run)
+	if got := readTaskPR(t, e, run); got != nil || len(provider.createCalls) != 0 {
+		t.Errorf("invalidated run prepared a PR: %+v", got)
+	}
+	if err := e.Store.Write(t.Context(), func(tx *store.Tx) error {
+		run.Status = "succeeded"
+		if err := tx.SaveRun(run); err != nil {
+			return err
+		}
+		return tx.InsertRun(next, next.ID, next.ID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if f := currentPRFacts(t, e, next); f.Approved || f.TestsPassed || f.IndependentTestsPassed {
+		t.Errorf("previous checks authorized new inputs: %+v", f)
+	}
+	fresh := startPRReview(t, e, next, "alice")
+	capturePRTest(t, fresh, "go test ./...", 0)
+	finishPRReview(t, fresh, "approved", "checked updated inputs")
+	if f := currentPRFacts(t, e, next); !f.Approved || !f.IndependentTestsPassed {
+		t.Errorf("fresh verification was lost: %+v", f)
+	}
+}
