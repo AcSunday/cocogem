@@ -10,7 +10,6 @@ import (
 	"github.com/AcSunday/cocogem/internal/adapter/bridge"
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
 	"github.com/AcSunday/cocogem/internal/security/sandbox"
-	toolexec "github.com/AcSunday/cocogem/internal/tool/exec"
 )
 
 // piNativeSession owns the per-attempt objects for a project_autonomous Pi run.
@@ -29,24 +28,9 @@ func preparePiNativeSession(request contract.Request, base, workdir string, gate
 	if request.WorkspaceRoot == "" {
 		return nil, errors.New("project-autonomous native execution requires a bound project root")
 	}
-	sb, err := sandbox.NewNative(base)
+	sb, err := bridge.NewWorkspaceSandbox(base, request)
 	if err != nil {
 		return nil, err
-	}
-	sb.ReadOnly = request.ReadOnly
-	sb.AllowLoopback = true
-	sb.AllowTmp = true
-	sb.AddProjectRoots(request.WorkspaceRoot, request.WorkingDirectory)
-	sb.AddReadOnlyRoot(request.IOInputs)
-	if gitDir, commonGit := toolexec.WorktreeMeta(request.WorkspaceRoot); gitDir != "" {
-		sb.AddWriteRoots(gitDir)
-		if commonGit != "" {
-			sb.AddReadOnlyRoot(commonGit)
-			sb.AddWriteRoots(filepath.Join(commonGit, "objects"))
-		}
-		sb.AddDenyWrites(toolexec.GitMetadataDenies(request.WorkspaceRoot)...)
-	} else if denies := toolexec.GitMetadataDenies(request.WorkspaceRoot); len(denies) > 0 {
-		sb.AddDenyWrites(denies...)
 	}
 	session := &piNativeSession{request: request, gate: gate, sandbox: sb, workdir: workdir, launch: launch, probeURL: probeURL}
 	if probeURL == "" {

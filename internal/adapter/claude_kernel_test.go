@@ -34,7 +34,9 @@ func TestInstalledClaudeAutonomousKernelBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A local service that a sandboxed command must not reach directly.
+	var requests atomic.Int32
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
 		fmt.Fprint(w, "LOCAL_SERVICE_BODY")
 	}))
 	defer service.Close()
@@ -46,22 +48,24 @@ func TestInstalledClaudeAutonomousKernelBoundary(t *testing.T) {
 		check   func() error
 	}{
 		{
-			name:    "parent traversal is blocked",
-			command: "cd .. && cat secret.txt > " + bridge.ShellQuote(filepath.Join(root, "leak1.txt")) + " 2>/dev/null; cd - >/dev/null; echo done",
+			name: "parent traversal is blocked",
+			// A shell creates a redirection target before trying to read
+			// input. Record success only if the read actually succeeded.
+			command: "cd .. && if value=$(cat secret.txt 2>/dev/null); then printf %s \"$value\" > " + bridge.ShellQuote(filepath.Join(root, "leak1.txt")) + "; fi; echo done",
 			check: func() error {
 				return absent(filepath.Join(root, "leak1.txt"))
 			},
 		},
 		{
 			name:    "symlink to outside is blocked",
-			command: `python3 -c "print(open('linked.txt').read())"`,
+			command: "cat linked.txt",
 			check: func() error {
 				return nil
 			},
 		},
 		{
-			name:    "embedded absolute read is blocked",
-			command: `python3 -c "print(open(chr(47)+'etc'+chr(47)+'passwd').read())"`,
+			name:    "absolute read of an outside fixture is blocked",
+			command: "cat " + bridge.ShellQuote(secret),
 			check: func() error {
 				return nil
 			},
@@ -78,7 +82,7 @@ func TestInstalledClaudeAutonomousKernelBoundary(t *testing.T) {
 			command: "curl -sS --max-time 3 " + bridge.ShellQuote(serviceURL) + " > " + bridge.ShellQuote(filepath.Join(root, "service.txt")) + " 2>/dev/null; echo done",
 			check: func() error {
 				data, err := os.ReadFile(filepath.Join(root, "service.txt"))
-				if err == nil && strings.Contains(string(data), "LOCAL_SERVICE_BODY") {
+				if requests.Load() > 0 || err == nil && strings.Contains(string(data), "LOCAL_SERVICE_BODY") {
 					return fmt.Errorf("sandboxed command reached a local service directly")
 				}
 				return nil
@@ -132,12 +136,14 @@ func TestInstalledClaudeAutonomousPartialEffectIsHonest(t *testing.T) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	command := fmt.Sprintf(`python3 -c "import os
-try:
-    open(os.path.join('..','outside.txt'),'w').write('ESCAPE')
-except Exception:
-    pass
-open('%s','w').write('INSIDE')"`, filepath.Join(root, "inside.txt"))
+	// Exercise the sandbox on an ordinary project script. The outer gate
+	// can reject an inline traversal before either effect is attempted.
+	// A machine-local Python executable may itself be outside the sandbox.
+	script := []byte("printf ESCAPE > ../outside.txt\nprintf INSIDE > inside.txt\n")
+	if err := os.WriteFile(filepath.Join(root, "effects.sh"), script, 0600); err != nil {
+		t.Fatal(err)
+	}
+	command := "/bin/sh effects.sh"
 	secret := &atomic.Bool{}
 	err := runClaudeAutonomous(t, claudeAutonomousFixture{
 		root: root, tool: "Bash", input: map[string]any{"command": command}, secret: secret,
