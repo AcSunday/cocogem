@@ -55,6 +55,8 @@ const (
 type DormantReason string
 
 const (
+	// Disabled entries stay in the management view so the user can re-enable them.
+	DormantDisabled  DormantReason = "disabled"
 	DormantNotNeeded DormantReason = "not_needed"
 	DormantWrong     DormantReason = "wrong"
 	DormantOneOff    DormantReason = "one_off"
@@ -135,9 +137,10 @@ type EmbeddingConfig struct {
 // DailyTokenLimit == 0 means unlimited (default); background learning still pauses
 // when active runs are in flight or QuotaWaits detects quota pressure.
 type LearningSettings struct {
-	LearnerAgentID  string          `json:"learner_agent_id,omitempty"`
-	DailyTokenLimit int             `json:"daily_token_limit"`
-	Embedding       EmbeddingConfig `json:"embedding"`
+	AutoLearningDisabled bool            `json:"auto_learning_disabled,omitempty"`
+	LearnerAgentID       string          `json:"learner_agent_id,omitempty"`
+	DailyTokenLimit      int             `json:"daily_token_limit"`
+	Embedding            EmbeddingConfig `json:"embedding"`
 }
 
 // DefaultSettings returns the out-of-the-box defaults (unlimited daily token cap).
@@ -160,7 +163,7 @@ type FileDiagnostic struct {
 
 // LearningStatus summarizes the live learner state shown in the page header.
 type LearningStatus struct {
-	State            string           `json:"state"` // idle | learning | paused_quota | paused_budget
+	State            string           `json:"state"` // idle | learning | paused_quota | paused_budget | manual_only
 	Label            string           `json:"label"`
 	QuotaPaused      bool             `json:"quota_paused"`
 	BudgetPaused     bool             `json:"budget_paused"`

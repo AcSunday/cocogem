@@ -12,6 +12,7 @@ import (
 const settingsFilename = "learning-settings.json"
 
 type persistedSettings struct {
+	AutoLearningDisabled  bool   `json:"auto_learning_disabled,omitempty"`
 	LearnerAgentID        string `json:"learner_agent_id,omitempty"`
 	DailyTokenLimit       int    `json:"daily_token_limit"`
 	CustomDailyTokenLimit int    `json:"custom_daily_token_limit,omitempty"` // legacy read compatibility
@@ -42,8 +43,9 @@ func (s *Store) LoadSettings() (domlearn.LearningSettings, error) {
 		limit = p.CustomDailyTokenLimit
 	}
 	return domlearn.LearningSettings{
-		LearnerAgentID:  p.LearnerAgentID,
-		DailyTokenLimit: max(0, limit),
+		AutoLearningDisabled: p.AutoLearningDisabled,
+		LearnerAgentID:       p.LearnerAgentID,
+		DailyTokenLimit:      max(0, limit),
 		Embedding: domlearn.EmbeddingConfig{
 			Enabled:   p.EmbeddingEnabled,
 			Endpoint:  p.EmbeddingEndpoint,
@@ -59,12 +61,13 @@ func (s *Store) SaveSettings(settings domlearn.LearningSettings) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := persistedSettings{
-		LearnerAgentID:    settings.LearnerAgentID,
-		DailyTokenLimit:   max(0, settings.DailyTokenLimit),
-		EmbeddingEnabled:  settings.Embedding.Enabled,
-		EmbeddingEndpoint: settings.Embedding.Endpoint,
-		EmbeddingModel:    settings.Embedding.Model,
-		EmbeddingAPIKey:   settings.Embedding.APIKey,
+		AutoLearningDisabled: settings.AutoLearningDisabled,
+		LearnerAgentID:       settings.LearnerAgentID,
+		DailyTokenLimit:      max(0, settings.DailyTokenLimit),
+		EmbeddingEnabled:     settings.Embedding.Enabled,
+		EmbeddingEndpoint:    settings.Embedding.Endpoint,
+		EmbeddingModel:       settings.Embedding.Model,
+		EmbeddingAPIKey:      settings.Embedding.APIKey,
 	}
 	raw, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {

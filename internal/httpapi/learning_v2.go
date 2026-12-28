@@ -112,8 +112,9 @@ func (s *Server) patchLearningSettings(rw http.ResponseWriter, r *http.Request) 
 		return
 	}
 	patch := learningsvc.SettingsPatch{
-		LearnerAgentID:  in.LearnerAgentID,
-		DailyTokenLimit: in.DailyTokenLimit,
+		AutoLearningDisabled: in.AutoLearningDisabled,
+		LearnerAgentID:       in.LearnerAgentID,
+		DailyTokenLimit:      in.DailyTokenLimit,
 	}
 	if in.Embedding != nil {
 		patch.Embedding = &learningsvc.EmbeddingConfigPatch{

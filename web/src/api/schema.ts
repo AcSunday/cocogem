@@ -2526,11 +2526,13 @@ export interface components {
       parse_errors: components["schemas"]["LearningFileDiagnostic"][];
     };
     LearningSettings: {
+      auto_learning_disabled?: boolean;
       daily_token_limit: number;
       embedding: components["schemas"]["EmbeddingConfig"];
       learner_agent_id?: string;
     };
     LearningSettingsPatch: {
+      auto_learning_disabled?: boolean | null;
       daily_token_limit?: number | null;
       embedding?: components["schemas"]["EmbeddingConfigPatch"] | null;
       learner_agent_id?: string | null;

@@ -4046,6 +4046,9 @@
       "LearningSettings": {
         "additionalProperties": false,
         "properties": {
+          "auto_learning_disabled": {
+            "type": "boolean"
+          },
           "daily_token_limit": {
             "type": "integer"
           },
@@ -4065,6 +4068,16 @@
       "LearningSettingsPatch": {
         "additionalProperties": false,
         "properties": {
+          "auto_learning_disabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "daily_token_limit": {
             "anyOf": [
               {
