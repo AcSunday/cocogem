@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -14,6 +14,56 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   history.replaceState({}, "", "/");
+});
+
+it("shares one task refresh between the visible list and navigation", async () => {
+  history.replaceState({}, "", "/w/ws?view=tasks");
+  let reads = 0;
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path === "/api/v1/system")
+      return Response.json({
+        models: [],
+        roots: [],
+        verified: {},
+        limits: {},
+        executors: [],
+        csrf_token: "test",
+      });
+    if (path === "/api/v1/workspaces")
+      return Response.json({ items: [{ id: "ws", name: "测试空间" }] });
+    if (path === "/api/v1/tasks") {
+      reads++;
+      return Response.json({
+        tasks: [],
+        needs_attention: [],
+        workspaces: { ws: "测试空间" },
+      });
+    }
+    return Response.json({ items: [], unread_count: 0 });
+  });
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      render(<App />);
+    });
+    expect(screen.getByRole("heading", { name: "任务清单" })).toBeVisible();
+    expect(reads).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(reads).toBe(2);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(reads).toBe(3);
+    await act(async () => {
+      history.replaceState({}, "", "/w/ws");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(reads).toBe(4);
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
 });
 
 it("keeps conversations under the Conversations tab when switching from Tasks or browser history", async () => {

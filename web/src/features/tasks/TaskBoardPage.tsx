@@ -130,10 +130,15 @@ export function TaskBoardPage({
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => {
+    const refresh = () => {
       if (document.visibilityState === "visible") void load();
-    }, 5000);
-    return () => window.clearInterval(timer);
+    };
+    const timer = window.setInterval(refresh, 5000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [load]);
 
   useEffect(() => {

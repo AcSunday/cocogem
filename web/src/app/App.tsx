@@ -416,7 +416,7 @@ function WorkspaceApp({
     decisions,
     taskGateThreads,
     updateBoard,
-    refresh: refreshTaskIndex,
+    refresh: refreshIndex,
   } = useTaskIndex();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [gemBurst, setGemBurst] = useState<GemBurstEvent | null>(null);
@@ -606,6 +606,17 @@ function WorkspaceApp({
   currentThread.current = threadID;
   currentTask.current = taskID;
   currentProjectView.current = projectView;
+  const refreshTaskIndex = useCallback(() => {
+    // The visible list already supplies its snapshot to the shell through
+    // onBoardChange. Details and all other pages still refresh the badge.
+    if (
+      !currentTask.current &&
+      !currentThread.current &&
+      currentProjectView.current === "tasks"
+    )
+      return;
+    return refreshIndex();
+  }, [refreshIndex]);
   const refreshGeneration = useRef(0);
   const sourceGeneration = useRef(0);
   // Page browsing replaces the page instead of accumulating all history.
