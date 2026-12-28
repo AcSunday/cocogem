@@ -81,7 +81,7 @@ export function CommandPalette({
       {
         id: "nav-tasks",
         group: t("视图", "View"),
-        label: t("持久任务清单", "Persistent tasks"),
+        label: t("任务清单", "Task list"),
         sub: t(
           tasks.length + " 个跨项目任务",
           tasks.length + " tasks across workspaces",

@@ -129,7 +129,7 @@ export function TaskCreateForm({
     >
       {inline ? (
         <div className={cx("task-inline-head")}>
-          <strong>{t("新建持久任务", "New persistent task")}</strong>
+          <strong>{t("创建任务", "Create task")}</strong>
           {workspacePicker}
           <button
             disabled={busy}

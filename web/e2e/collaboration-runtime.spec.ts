@@ -120,10 +120,12 @@ test("browser, server and scheduler execute research, independent review and res
     "independent-review",
     "quality-gate",
     "receive-review",
+    "research-verification",
     "synthesize-results",
     "task-handoff",
     "task-orchestration",
     "tdd",
+    "verified-delivery",
     "writing-plans",
   ];
 

@@ -19,6 +19,15 @@ const translations: Record<string, string> = {
   任务已交付: "Task delivered",
   任务验收已通过: "Task accepted",
   任务需要你处理: "Task needs your attention",
+  交付需要核对: "Check this delivery",
+  "已保留成果，请核对后再继续":
+    "Your work is saved. Check the result before continuing.",
+  "必要检查未通过，已保留改动":
+    "Required checks failed. Changes are preserved.",
+  暂时无法安排独立复核: "An independent review could not be scheduled.",
+  "推送结果不明，请先核对远端分支":
+    "Push unconfirmed. Check the remote branch first.",
+  "检查等待超时，请核对 PR": "Checks timed out. Review the PR.",
   自动处理已暂停: "Automatic work paused",
   验收未通过: "Review failed",
   "已验收，正在处理后续操作": "Accepted, finishing up",

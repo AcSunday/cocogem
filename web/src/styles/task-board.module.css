@@ -445,6 +445,53 @@ button.task-focus-title:hover:not(:disabled) {
   }
 }
 @media (max-width: 680px) {
+  .task-focus-page {
+    gap: 14px;
+  }
+  .task-focus-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .task-heading {
+    gap: 2px;
+  }
+  .task-heading h1 {
+    font-size: 21px;
+  }
+  .task-heading button {
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .task-focus-head-actions {
+    display: contents;
+  }
+  .task-focus-head-actions > button,
+  .task-focus-head > button {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
+  .task-scope-tabs,
+  .task-view-tabs {
+    grid-row: 2;
+    width: 100%;
+    min-width: 0;
+  }
+  .task-focus-head .task-scope-tabs > button,
+  .task-focus-head .task-view-tabs > button {
+    flex: 1 1 0;
+    min-height: 31px;
+    padding: 4px;
+    justify-content: center;
+  }
+  .task-focus-filters {
+    margin-bottom: 0;
+  }
+  .task-focus-search {
+    min-width: 0;
+    max-width: none;
+    flex-basis: 150px;
+  }
   .task-focus-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 9px;
@@ -461,6 +508,11 @@ button.task-focus-title:hover:not(:disabled) {
   .task-focus-tags {
     flex-wrap: wrap;
     justify-content: space-between;
+  }
+}
+@media (max-width: 399px) {
+  .task-view-tabs > button > svg {
+    display: none;
   }
 }
 @media (pointer: coarse) {

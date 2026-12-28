@@ -77,7 +77,9 @@ export function TaskBoardPage({
         filters.query ||
         filters.owner ||
         filters.status ||
-        (filters.workspace && filters.workspace !== defaultWorkspaceID)
+        (!phone &&
+          filters.workspace &&
+          filters.workspace !== defaultWorkspaceID)
       ),
   );
   const searchID = useId();
@@ -90,8 +92,10 @@ export function TaskBoardPage({
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState("");
 
+  const focusSearch = useRef(false);
   useLayoutEffect(() => {
-    if (searchOpen) searchInput.current?.focus();
+    if (searchOpen && focusSearch.current) searchInput.current?.focus();
+    focusSearch.current = false;
   }, [searchOpen]);
 
   // Each refresh takes a ticket. Only the newest ticket may write, so a slow
@@ -501,14 +505,17 @@ export function TaskBoardPage({
       <header className={cx("task-focus-head")}>
         <div>
           <div className={cx("task-heading")}>
-            <h1>{t("持久任务", "Persistent tasks")}</h1>
+            <h1>{t("任务清单", "Task list")}</h1>
             <button
               type="button"
               aria-label={t("搜索任务", "Search tasks")}
               aria-expanded={searchOpen}
               aria-controls={searchID}
               ref={searchToggle}
-              onClick={() => setSearchOpen((open) => !open)}
+              onClick={() => {
+                focusSearch.current = !searchOpen;
+                setSearchOpen((open) => !open);
+              }}
             >
               <Icon name={searchOpen ? "close" : "search"} size={15} />
             </button>
@@ -530,6 +537,7 @@ export function TaskBoardPage({
         ) : (
           <div className={cx("task-focus-head-actions")}>
             <SlidingTabs<"all" | "workspace">
+              className={cx("task-scope-tabs")}
               compact
               ariaLabel={t("任务范围筛选", "Task scope")}
               value={filters.workspace ? "workspace" : "all"}
@@ -547,7 +555,7 @@ export function TaskBoardPage({
                 {
                   id: "all",
                   label:
-                    t("全部项目", "All projects") +
+                    (phone ? t("全部", "All") : t("全部项目", "All projects")) +
                     " (" +
                     tasks.filter(({ task }) => !task.parent_id).length +
                     ")",
@@ -559,11 +567,14 @@ export function TaskBoardPage({
                     filters.workspace !== defaultWorkspaceID
                       ? board.workspaces?.[filters.workspace] ||
                         t("当前项目", "Current project")
-                      : t("当前项目", "Current project"),
+                      : phone
+                        ? t("当前", "Current")
+                        : t("当前项目", "Current project"),
                 },
               ]}
             />
             <SlidingTabs<"list" | "board">
+              className={cx("task-view-tabs")}
               compact
               ariaLabel={t("任务视图切换", "Task view")}
               value={filters.view}

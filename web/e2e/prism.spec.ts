@@ -150,7 +150,7 @@ test("Prism desktop and phone layouts", async ({ page }) => {
   await expect(page.getByRole("button", { name: "仅本次允许" })).toHaveCount(0);
 
   await page.goto(`${baseURL}/w/${ws.id}?view=tasks`);
-  await page.getByRole("heading", { name: "持久任务" }).first().waitFor();
+  await page.getByRole("heading", { name: "任务清单" }).first().waitFor();
   await expect(
     page
       .getByTestId("conversation-timeline")

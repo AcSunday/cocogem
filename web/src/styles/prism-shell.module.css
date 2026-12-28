@@ -983,6 +983,16 @@
 }
 
 @media (max-width: 495px) {
+  .topbarNav .tabBtn {
+    min-width: 0;
+    flex: 1 1 auto;
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  .topbarNav .tabBadge {
+    padding-inline: 3px;
+    flex-shrink: 0;
+  }
   :root:lang(en) .topbarNav .tabBtn {
     padding-inline: 2px;
     font-size: 10.5px;

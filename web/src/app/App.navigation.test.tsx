@@ -86,7 +86,7 @@ it("keeps conversations under the Conversations tab when switching from Tasks or
 
   await user.click(tasksTab);
   expect(
-    await screen.findByRole("heading", { name: "持久任务" }),
+    await screen.findByRole("heading", { name: "任务清单" }),
   ).toBeVisible();
   expect(tasksTab).toHaveAttribute("aria-selected", "true");
   expect(

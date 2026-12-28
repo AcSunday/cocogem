@@ -54,7 +54,7 @@ test("tasks create conversations, chat promotes in place and navigation stays co
   });
   await page.goto(`${baseURL}/w/${workspace.id}?view=tasks`);
   await expect(
-    page.getByRole("heading", { name: "持久任务", exact: true }),
+    page.getByRole("heading", { name: "任务清单", exact: true }),
   ).toBeVisible();
   const nav = page.getByRole("navigation", { name: "主视图导航" });
   await expect(
@@ -345,7 +345,7 @@ test("tasks create conversations, chat promotes in place and navigation stays co
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("tab", { name: "任务", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "持久任务", exact: true }),
+    page.getByRole("heading", { name: "任务清单", exact: true }),
   ).toBeVisible();
   const mobileSearch = page.getByRole("searchbox", { name: "搜索任务" });
   if (!(await mobileSearch.isVisible()))

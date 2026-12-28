@@ -354,6 +354,7 @@ test("board controls stay inside a 360px viewport", async ({ page }) => {
   const topbarBox = await topbar.boundingBox();
   expect(switchBox).not.toBeNull();
   expect(topbarBox).not.toBeNull();
+  expect(topbarBox!.height).toBeLessThan(100);
   expect(switchBox!.x).toBeGreaterThanOrEqual(topbarBox!.x - 1);
   const createBox = await page
     .getByRole("button", { name: "新建任务", exact: true })
@@ -722,3 +723,277 @@ test("task detail header action buttons match in size and alignment", async ({
     header!.y + header!.height,
   );
 });
+
+// A deterministic mix of current delivery states would otherwise require live
+// repositories, 20 jobs and a real reviewer to all be mid-flight together.
+// The shell, account, project, task template, interactions and layout are real.
+for (const locale of ["zh", "en"] as const) {
+  test(
+    "one decision ranks before two deliveries and high priority background work · " +
+      locale,
+    async ({ page }) => {
+      const label = (zh: string, en: string) => (locale === "en" ? en : zh);
+      await page.addInitScript(
+        (value) => localStorage.setItem("cocogem-language", value),
+        locale,
+      );
+      const headers = await signIn(page);
+      const workspace = await (
+        await page.request.post(baseURL + "/api/v1/workspaces", {
+          headers,
+          data: { name: label("实验室", "Research Lab") },
+        })
+      ).json();
+      const original = await (
+        await page.request.post(
+          baseURL + "/api/v1/workspaces/" + workspace.id + "/tasks",
+          {
+            headers,
+            data: {
+              request_id: crypto.randomUUID(),
+              title: label("实验室任务", "Lab task"),
+              goal: label(
+                "根据证据比较结果",
+                "Compare results against evidence",
+              ),
+            },
+          },
+        )
+      ).json();
+      const board = await (
+        await page.request.get(baseURL + "/api/v1/tasks")
+      ).json();
+      const owner = original.task.owner_member_id;
+      if (board.member_profiles?.[owner]) {
+        board.member_profiles[owner].display_name = label("橘猫", "Ginger");
+      }
+      const sample = (
+        id: string,
+        title: string,
+        priority: number,
+        phase: string,
+        kind: string,
+        details: Record<string, unknown> = {},
+      ) => ({
+        ...original,
+        task: {
+          ...original.task,
+          id,
+          root_task_id: id,
+          priority,
+          title,
+          status:
+            phase === "needs_answer"
+              ? "waiting"
+              : phase === "running"
+                ? "active"
+                : "ready",
+        },
+        progress: { phase, action: { kind, task_id: id }, ...details },
+      });
+      const tasks = [
+        ...Array.from({ length: 15 }, (_, i) =>
+          sample(
+            "batch-" + i,
+            label("复现实验 · 数据集 ", "Replicate experiment · dataset ") +
+              (i + 1),
+            1,
+            "running",
+            "open_execution",
+            { activity: "researching" },
+          ),
+        ),
+        sample(
+          "layout",
+          label("修复手机端长标题遮挡", "Keep long titles readable on mobile"),
+          3,
+          "running",
+          "open_execution",
+          {
+            activity: "rechecking",
+            reviews: 3,
+            approved: 2,
+            open_issues: 1,
+          },
+        ),
+        sample(
+          "ci",
+          label("修正快速入门示例", "Correct the quick start example"),
+          3,
+          "delivering",
+          "wait",
+          {
+            activity: "waiting_checks",
+            waiting_reason: "ci_pending",
+            results: [
+              {
+                task_id: "ci",
+                kind: "pr",
+                title: "docs",
+                status: "open",
+                pr_number: 36,
+                url: "https://example.org/docs/pull/36",
+              },
+            ],
+          },
+        ),
+        sample(
+          "services",
+          label(
+            "取消订单后归还库存",
+            "Restore stock when an order is canceled",
+          ),
+          2,
+          "review",
+          "review",
+          {
+            outcome: label(
+              "联调通过，先合并库存服务，再合并订单服务。",
+              "Integration passed. Merge stock first, then orders.",
+            ),
+            results: [
+              {
+                task_id: "stock",
+                kind: "pr",
+                title: "stock",
+                status: "open",
+                pr_number: 47,
+                url: "https://example.org/stock/pull/47",
+              },
+              {
+                task_id: "orders",
+                kind: "pr",
+                title: "orders",
+                status: "open",
+                pr_number: 128,
+                url: "https://example.org/orders/pull/128",
+              },
+            ],
+          },
+        ),
+        sample(
+          "report",
+          label(
+            "比较两种中文检索方法",
+            "Compare two methods for Chinese search",
+          ),
+          2,
+          "review",
+          "review",
+          {
+            outcome: label(
+              "召回率提高，但长文本上的优势仍需验证。",
+              "Recall improved. The benefit for long documents is still uncertain.",
+            ),
+            results: [
+              {
+                task_id: "report",
+                kind: "research_report",
+                title: label("中文检索对照实验", "Chinese search experiment"),
+                status: "delivered",
+                artifact_id: "research",
+                version: 2,
+              },
+            ],
+          },
+        ),
+        sample(
+          "choice",
+          label(
+            "确定复现实验的样本范围",
+            "Choose the sample for the replication study",
+          ),
+          1,
+          "needs_answer",
+          "answer",
+          {
+            decisions: 1,
+            action: {
+              kind: "answer",
+              task_id: "choice",
+              question_id: "q",
+              prompt: label(
+                "两篇论文的样本口径不同，保留全部样本并分组比较吗？",
+                "The papers used different criteria. Keep all samples and compare by group?",
+              ),
+            },
+          },
+        ),
+      ];
+      await page.route("**/api/v1/tasks", (route) =>
+        route.fulfill({ json: { ...board, tasks, needs_attention: [] } }),
+      );
+      await page.goto(baseURL + "/w/" + workspace.id + "?view=tasks");
+      const rows = page.locator("article[data-task-id]");
+      const first = rows.first();
+      await expect(first).toHaveAttribute("data-task-id", "choice");
+      await expect(first).toContainText(
+        label("保留全部样本", "Keep all samples"),
+      );
+      await expect(
+        page.locator('[data-focus="attention"] article'),
+      ).toHaveCount(1);
+      const review = page.locator('[data-focus="review"]');
+      await expect(review.locator("article")).toHaveCount(2);
+      await expect(
+        review.getByRole("link", { name: /stock.*47/ }),
+      ).toHaveAttribute("href", "https://example.org/stock/pull/47");
+      await expect(
+        review.getByRole("link", { name: /orders.*128/ }),
+      ).toHaveAttribute("href", "https://example.org/orders/pull/128");
+      await expect(
+        review.getByRole("button", { name: /(?:报告|Report).*v2/ }),
+      ).toBeVisible();
+      const active = page.locator('article[data-task-id="layout"]');
+      await expect(active).toContainText("P0");
+      await expect(active).toContainText(
+        label("3 位复核人中 2 位已通过", "2 of 3 reviewers approved"),
+      );
+      await expect(
+        active.getByRole("button", { name: label("1 个问题", "1 issue") }),
+      ).toBeVisible();
+      await expect(page.locator('article[data-task-id="ci"]')).toContainText(
+        label("等待必要检查通过", "Waiting for required checks"),
+      );
+      for (const width of [1366, 375, 320]) {
+        await page.setViewportSize({ width, height: width > 900 ? 952 : 812 });
+        await waitForEntry(first);
+        const action = first.getByRole("button", {
+          name: label("回答问题", "Answer question"),
+        });
+        await expect(action).toBeInViewport({ ratio: 1 });
+        expect((await first.boundingBox())!.y).toBeLessThan(300);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBe(width);
+        await action.focus();
+        await expect(action).toBeFocused();
+        await action.blur();
+        const selected = page.getByRole("tab", {
+          name: label("任务", "Tasks"),
+          exact: true,
+          selected: true,
+        });
+        await expect
+          .poll(() =>
+            selected.evaluate((el) => {
+              const button = el.getBoundingClientRect();
+              const thumb = el
+                .parentElement!.querySelector(":scope > span")!
+                .getBoundingClientRect();
+              return Math.max(
+                Math.abs(button.left - thumb.left),
+                Math.abs(button.right - thumb.right),
+              );
+            }),
+          )
+          .toBeLessThan(2);
+        await page.screenshot({
+          path: test
+            .info()
+            .outputPath("decision-" + locale + "-" + width + ".png"),
+        });
+      }
+    },
+  );
+}
