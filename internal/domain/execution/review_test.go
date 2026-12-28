@@ -13,12 +13,31 @@ func TestRequiredReviewsKeepEachReviewerAcrossRuns(t *testing.T) {
 		t.Fatalf("a second reviewer hid a rejection: %+v", got)
 	}
 	steps = append(steps,
-		Step{ID: "fixed", RunID: "retry", Role: "reviewer", AgentID: "alice", ReviewVerdict: "approved"},
+		Step{ID: "fixed", RunID: "retry", Role: "reviewer", AgentID: "alice", Status: "succeeded", ReviewVerdict: "approved", ReviewEvidence: &ReviewEvidence{Summary: "fixed"}},
 		Step{ID: "interrupted", RunID: "retry", Role: "critic", AgentID: "bob", Status: "interrupted"},
 	)
 	got = RequiredReviews(steps)
 	if len(got) != 2 || got[0].ID != "fixed" || got[1].ID != "interrupted" {
 		t.Fatalf("recheck obligations: %+v", got)
+	}
+}
+
+func TestOverlappingOrFailedRecheckCannotClearARejection(t *testing.T) {
+	steps := []Step{
+		{ID: "rejected", Role: "qa", AgentID: "alice", ReviewVerdict: "changes_requested", ReviewEvidence: &ReviewEvidence{RecordedAt: "2026-12-28T11:00:01.1Z"}},
+		{ID: "rechecked", Role: "qa", AgentID: "alice", ReviewVerdict: "approved", ReviewEvidence: &ReviewEvidence{Summary: "ok"}, StartedAt: "2026-12-28T11:00:01Z", Status: "succeeded"},
+	}
+	if got := RequiredReviews(steps); len(got) != 1 || got[0].ID != "rejected" {
+		t.Fatalf("early approval concealed rejection: %+v", got)
+	}
+	steps[1].StartedAt = "2026-12-28T11:00:02Z"
+	steps[1].Status = "failed"
+	if got := RequiredReviews(steps); len(got) != 1 || got[0].ID != "rejected" {
+		t.Fatalf("failed approval concealed rejection: %+v", got)
+	}
+	steps[1].Status = "succeeded"
+	if got := RequiredReviews(steps); len(got) != 1 || got[0].ID != "rechecked" {
+		t.Fatalf("later approval ignored: %+v", got)
 	}
 }
 

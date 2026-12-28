@@ -3717,6 +3717,7 @@ export interface components {
                   }[]
                 | null;
               execution_ref?: string;
+              recorded_at?: string;
               summary: string;
               tree_oid?: string;
             } | null;
@@ -3991,6 +3992,7 @@ export interface components {
             }[]
           | null;
         execution_ref?: string;
+        recorded_at?: string;
         summary: string;
         tree_oid?: string;
       } | null;

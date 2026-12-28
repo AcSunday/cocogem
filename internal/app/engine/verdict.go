@@ -351,7 +351,8 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 		}
 		step.ReviewVerdict = in.Verdict
 		step.ReviewEvidence = &domexec.ReviewEvidence{
-			AttemptID: attempt.ID, AttemptNumber: attempt.Number, Summary: in.Summary, BlockingIssues: in.BlockingIssues,
+			RecordedAt: domid.Now(),
+			AttemptID:  attempt.ID, AttemptNumber: attempt.Number, Summary: in.Summary, BlockingIssues: in.BlockingIssues,
 			ExecutionRef: version.executionRef, TreeOID: version.treeOID, BaseOID: version.baseOID,
 		}
 		steps[idx] = step

@@ -1,6 +1,9 @@
 package execution
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 type BlockingIssue struct {
 	Category string `json:"category"`
@@ -11,6 +14,7 @@ type BlockingIssue struct {
 type ReviewEvidence struct {
 	AttemptID      string          `json:"attempt_id,omitempty"`
 	AttemptNumber  int             `json:"attempt_number,omitempty"`
+	RecordedAt     string          `json:"recorded_at,omitempty"`
 	ExecutionRef   string          `json:"execution_ref,omitempty"`
 	TreeOID        string          `json:"tree_oid,omitempty"`
 	BaseOID        string          `json:"base_oid,omitempty"`
@@ -32,6 +36,9 @@ func RequiredReviews(steps []Step) []Step {
 			continue
 		}
 		if i, ok := byReviewer[step.AgentID]; ok {
+			if previous := required[i]; previous.ReviewVerdict == "changes_requested" && !recheckedAfter(previous, step) {
+				continue
+			}
 			required[i] = step
 		} else {
 			byReviewer[step.AgentID] = len(required)
@@ -39,6 +46,21 @@ func RequiredReviews(steps []Step) []Step {
 		}
 	}
 	return required
+}
+
+func recheckedAfter(previous, next Step) bool {
+	if next.ReviewVerdict == "changes_requested" {
+		return true
+	}
+	if next.Status != "succeeded" || next.ReviewVerdict != "approved" || next.ReviewEvidence == nil {
+		return false
+	}
+	if previous.ReviewEvidence == nil || previous.ReviewEvidence.RecordedAt == "" {
+		return true
+	}
+	blocked, err := time.Parse(time.RFC3339Nano, previous.ReviewEvidence.RecordedAt)
+	started, startErr := time.Parse(time.RFC3339Nano, next.StartedAt)
+	return err == nil && startErr == nil && !started.Before(blocked)
 }
 
 // ApprovedFor requires host evidence for the final attempt and candidate.

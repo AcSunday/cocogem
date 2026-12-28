@@ -9269,6 +9269,9 @@
                         "execution_ref": {
                           "type": "string"
                         },
+                        "recorded_at": {
+                          "type": "string"
+                        },
                         "summary": {
                           "type": "string"
                         },
@@ -10509,6 +10512,9 @@
                     ]
                   },
                   "execution_ref": {
+                    "type": "string"
+                  },
+                  "recorded_at": {
                     "type": "string"
                   },
                   "summary": {
