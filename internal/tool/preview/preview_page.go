@@ -23,6 +23,7 @@ import (
 // URL and no port: the host derives the sole origin itself, so a model can never
 // ask the browser for an arbitrary address.
 type PreviewInput struct {
+	privateTemp bool
 	// Mode is "static" (the host serves the bound project read-only) or
 	// "command" (the host runs a bounded preview command on a random port).
 	Mode string `json:"mode"`

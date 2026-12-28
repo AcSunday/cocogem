@@ -13,6 +13,7 @@ import (
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/tool/registry"
 	"github.com/AcSunday/cocogem/internal/worktree"
@@ -28,6 +29,24 @@ func discoveringProject(run domexec.Run) bool {
 // A continued write in that candidate retains the same isolation boundary.
 func managedProject(run domexec.Run) bool {
 	return run.ChangeTarget != nil || run.ExecutionRef != "" && run.ExecutionRoot != ""
+}
+
+// Shared /tmp is ordinarily available for scratch files. If the source
+// project lives there, that allowance would also include sibling services.
+// The command, test, preview and native adapters must use private temp space.
+func privateProjectTemp(run domexec.Run) bool {
+	if !managedProject(run) && !discoveringProject(run) {
+		return false
+	}
+	root := run.Workspace.Root
+	if run.ChangeTarget != nil {
+		root = run.ChangeTarget.Root
+	}
+	if root == "" {
+		return true
+	}
+	physical := pathscope.ResolvePhysical(root)
+	return physical == "" || pathscope.ScopeContains("/tmp", physical) || pathscope.ScopeContains("/private/tmp", physical)
 }
 
 func maySelectProject(run domexec.Run, step domexec.Step) bool {

@@ -78,7 +78,7 @@ func RunPreview(ctx context.Context, root string, in PreviewInput) (PreviewResul
 	case "command":
 		var closeCmd func()
 		var err error
-		origin, previewCmd, closeCmd, err = startPreviewCommand(ctx, root, in.Argv, !in.TrustedCommand)
+		origin, previewCmd, closeCmd, err = startPreviewCommand(ctx, root, in)
 		if err != nil {
 			return PreviewResult{}, err
 		}
@@ -294,7 +294,8 @@ func errorText(err error) string {
 // startPreviewCommand runs one project preset preview command inside the bound
 // project root on a random loopback port, wrapped in the host OS sandbox unless
 // full_access is active, in its own process group.
-func startPreviewCommand(ctx context.Context, root string, argv []string, sandboxed bool) (string, *exec.Cmd, func(), error) {
+func startPreviewCommand(ctx context.Context, root string, in PreviewInput) (string, *exec.Cmd, func(), error) {
+	argv := in.Argv
 	if root == "" {
 		return "", nil, nil, errors.New("no source directory is bound")
 	}
@@ -331,13 +332,13 @@ func startPreviewCommand(ctx context.Context, root string, argv []string, sandbo
 		"NO_PROXY=127.0.0.1,localhost,::1", "no_proxy=127.0.0.1,localhost,::1",
 	}
 	execArgv := argv
-	if sandboxed {
+	if !in.TrustedCommand {
 		toolchain := toolexec.PreviewCommandToolchain(argv, env)
 		spec := toolexec.SandboxSpec{
 			Root:                resolvedRoot,
 			Temp:                tempDir,
 			AllowLoopback:       true,
-			AllowTmp:            true,
+			AllowTmp:            !in.privateTemp,
 			AllowUserToolchains: true,
 			Toolchain:           toolchain,
 		}

@@ -188,7 +188,7 @@ func NewWorkspaceSandbox(base string, req contract.Request) (*sandbox.Native, er
 		return nil, err
 	}
 	created.ReadOnly = req.ReadOnly
-	created.AllowTmp = true
+	created.AllowTmp = !req.PrivateTemp
 	created.AddProjectRoots(req.WorkspaceRoot, req.WorkingDirectory)
 	created.AddReadOnlyRoot(req.IOInputs)
 	if gitDir, commonGit := toolexec.WorktreeMeta(req.WorkspaceRoot); gitDir != "" {

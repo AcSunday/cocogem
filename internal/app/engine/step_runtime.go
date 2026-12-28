@@ -458,9 +458,11 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 			}
 			scope.WorkDir, scope.ReadOnlySource = x.run.TaskDirectory, x.run.Workspace.Root
 			scope.ExecutionMode, scope.ApprovedRoots = domperm.ExecutionWorkspaceAutonomous, nil
+			scope.PrivateTemp = privateProjectTemp(x.run)
 		}
 		if managedProject(x.run) && (name == "run_command" || name == "run_test" || name == "preview_page" || name == "write_file" || name == "patch_file") {
 			scope.ExecutionMode, scope.ApprovedRoots = domperm.ExecutionWorkspaceAutonomous, nil
+			scope.PrivateTemp = privateProjectTemp(x.run)
 		}
 		return x.engine.tools().Execute(callCtx, name, input, scope)
 	}

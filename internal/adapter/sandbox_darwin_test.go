@@ -492,3 +492,32 @@ func TestNativeSandboxAllowsReadingOutsideReadOnlyRoot(t *testing.T) {
 		t.Fatalf("read-only git config was mutated: %q %v", content, err)
 	}
 }
+
+func TestNativeWorkspaceDoesNotGrantSiblingProjectsUnderTmp(t *testing.T) {
+	source, err := os.MkdirTemp("/tmp", "cocogem-native-source-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(source)
+	root := t.TempDir()
+	sb, err := bridge.NewWorkspaceSandbox(t.TempDir(), contract.Request{WorkspaceRoot: root, PrivateTemp: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := sb.Profile("scoped", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(source, "source")
+	local := filepath.Join(root, "candidate")
+	script := "set -e; printf candidate > " + bridge.ShellQuote(local) + "; printf source > " + bridge.ShellQuote(target)
+	if _, err := runWrapped(t, sb, profile, root, script); err == nil {
+		t.Fatal("managed native process wrote to the source")
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatal("modified the source")
+	}
+	if b, err := os.ReadFile(local); err != nil || string(b) != "candidate" {
+		t.Fatal("managed worktree not writable")
+	}
+}

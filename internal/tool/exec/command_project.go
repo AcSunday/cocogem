@@ -99,7 +99,7 @@ func executeProjectCommand(ctx context.Context, raw json.RawMessage, scope regis
 		Temp:                temp,
 		ReadOnly:            scope.ReadOnly,
 		AllowLoopback:       true,
-		AllowTmp:            true,
+		AllowTmp:            !scope.PrivateTemp,
 		AllowUserToolchains: true,
 		Toolchain:           PreviewCommandToolchain(in.Argv, env),
 	}

@@ -613,6 +613,7 @@ func (e *Engine) buildRequestWithSkills(ctx context.Context, run domexec.Run, st
 	request.WorkspaceRoot = run.ProjectRoot()
 	request.ExecutionMode = nativeMode
 	request.ReadOnly = nativeReadOnly
+	request.PrivateTemp = privateProjectTemp(run)
 	request.ProjectDiscovery = sourceOnly && !step.ReadOnly && !run.Input.PlanOnly
 	request.TrustedExecution = nativeMode == domperm.ExecutionFullAccess && !nativeReadOnly && slices.Contains(allowed, "run_command")
 	request.WorkingDirectory = run.TaskDirectory

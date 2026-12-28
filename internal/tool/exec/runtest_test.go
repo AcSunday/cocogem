@@ -470,3 +470,30 @@ func TestQueryGoEnvIsTimeoutBounded(t *testing.T) {
 		t.Fatalf("query was not bounded by its timeout: %s", elapsed)
 	}
 }
+
+func TestManagedRunTestUsesOnlyPrivateTemporarySpace(t *testing.T) {
+	requireSandboxHost(t)
+	source, err := os.MkdirTemp("/tmp", "cocogem-test-source-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(source)
+	target := filepath.Join(source, "original")
+	root, _, _ := writeProbeProject(t, `package probe
+
+import (
+ "os"
+ "testing"
+)
+func TestScratch(t *testing.T) {
+ if err:=os.WriteFile(t.TempDir()+"/scratch",[]byte("ok"),0600); err!=nil { t.Fatal(err) }
+ if err:=os.WriteFile(`+strconv.Quote(target)+`,[]byte("outside"),0600); err==nil { t.Fatal("source changed") }
+}`)
+	result, err := RunTest(t.Context(), root, RunTestInput{Toolchain: "go", privateTemp: true})
+	if err != nil || !result.Passed || !strings.Contains(result.Output, "PASS: TestScratch") {
+		t.Fatalf("private test: %v %s", err, result.Output)
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatal("managed test wrote outside the candidate")
+	}
+}

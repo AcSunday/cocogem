@@ -499,3 +499,28 @@ func TestPartialServiceDeliveryResumesOnlyOutstandingMerge(t *testing.T) {
 		t.Fatalf("got %d notifications and %d root receipts", len(result.cards), len(result.records))
 	}
 }
+
+func TestProjectInSharedTemporaryStorageKeepsScratchSpacePrivate(t *testing.T) {
+	original, err := os.MkdirTemp("/tmp", "cocogem-project-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(original)
+	alias := filepath.Join(t.TempDir(), "service")
+	if err := os.Symlink(original, alias); err != nil {
+		t.Fatal(err)
+	}
+	run := domexec.Run{TaskID: "task", Workspace: domws.Workspace{Root: alias}}
+	if !privateProjectTemp(run) {
+		t.Fatal("workspace alias exposed source projects")
+	}
+	run.ChangeTarget = &domtask.ChangeTarget{Root: original}
+	run.ExecutionRoot = t.TempDir()
+	if !privateProjectTemp(run) {
+		t.Fatal("candidate exposed temporary source or sibling projects")
+	}
+	run.ChangeTarget.Root = "/usr/local/example"
+	if privateProjectTemp(run) {
+		t.Fatal("a normal project should retain scratch access")
+	}
+}

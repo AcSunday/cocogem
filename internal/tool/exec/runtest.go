@@ -29,6 +29,7 @@ const (
 )
 
 type RunTestInput struct {
+	privateTemp    bool
 	Toolchain      string `json:"toolchain"`
 	Kind           string `json:"kind"`
 	Target         string `json:"target"`
@@ -161,7 +162,7 @@ func runTest(ctx context.Context, root string, in RunTestInput, grading bool, te
 	sbSpec := sandboxSpec{
 		Root:      resolvedRoot,
 		Temp:      temp,
-		AllowTmp:  !grading,
+		AllowTmp:  !grading && !in.privateTemp,
 		ReadOnly:  grading,
 		Toolchain: spec,
 	}

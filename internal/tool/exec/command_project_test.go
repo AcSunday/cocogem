@@ -195,3 +195,31 @@ func TestAnalysisCommandReadsDatasetWithoutWritingSource(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedCommandCannotTouchSiblingInSharedTemporaryDirectory(t *testing.T) {
+	if _, err := exec.LookPath("sandbox-exec"); err != nil {
+		t.Skip("macOS sandbox-exec is unavailable")
+	}
+	source, err := os.MkdirTemp("/tmp", "cocogem-command-source-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(source)
+	work := t.TempDir()
+	target := filepath.Join(source, "attempt")
+	script := `set -e; printf ok > "$TMPDIR/probe"; printf inside > "./inside.txt"; printf outside > "` + target + `"`
+	raw, err := json.Marshal(map[string]any{"argv": []string{"/bin/sh", "-c", script}, "cwd": ".", "timeout_seconds": 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := registry.Scope{Root: work, WorkDir: work, ExecutionMode: domperm.ExecutionWorkspaceAutonomous, PrivateTemp: true}
+	if _, err = ExecuteCommand(t.Context(), raw, scope); err == nil {
+		t.Fatal("managed command wrote outside its candidate")
+	}
+	if data, err := os.ReadFile(filepath.Join(work, "inside.txt")); err != nil || string(data) != "inside" {
+		t.Fatal("private temp or candidate was unavailable")
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatal("a source outside the candidate was modified")
+	}
+}

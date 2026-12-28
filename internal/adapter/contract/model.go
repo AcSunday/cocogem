@@ -89,6 +89,7 @@ type Request struct {
 	// turn. Only the explicitly exposed host tools may deliver an artifact
 	// or prepare a separate candidate. It never enables native writes.
 	ProjectDiscovery    bool `json:"-"`
+	PrivateTemp         bool `json:"-"` // original project is inside shared temporary storage
 	SessionContextEpoch int  `json:"-"`
 	// AuthorizeNative is the host's pre-effect admission for a CLI-owned tool
 	// call. A nil callback means no host approval is available: native

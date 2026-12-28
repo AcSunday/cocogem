@@ -50,6 +50,7 @@ type Scope struct {
 	// ReadOnlySource is the original project directory when analysis commands
 	// run in a separate, writable exchange directory.
 	ReadOnlySource  string
+	PrivateTemp     bool // do not grant shared /tmp when it contains the original project
 	ExecutionMode   string
 	Web             WebClient
 	Capture         func(domconv.Source) (domconv.Source, error)
