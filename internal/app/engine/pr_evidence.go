@@ -88,7 +88,7 @@ func collectRunPRFacts(tx *store.Tx, run domexec.Run, treeOID string) (prReviewF
 		return prReviewFacts{}, err
 	}
 
-	writers, err := tx.PRWriters(run)
+	nonIndependent, err := tx.NonIndependentPRMembers(run)
 	if err != nil {
 		return prReviewFacts{}, err
 	}
@@ -98,10 +98,10 @@ func collectRunPRFacts(tx *store.Tx, run domexec.Run, treeOID string) (prReviewF
 		candidate.Path != run.ExecutionRoot || !candidate.PRMode {
 		version = prCandidateVersion{}
 	}
-	return reviewFacts(version, steps, writers, tests, run.StructuredDelivery), nil
+	return reviewFacts(version, steps, nonIndependent, tests, run.StructuredDelivery), nil
 }
 
-func reviewFacts(version prCandidateVersion, steps []domexec.Step, writers []string, tests []store.PRTestFact, delivery *domexec.StructuredDelivery) prReviewFacts {
+func reviewFacts(version prCandidateVersion, steps []domexec.Step, nonIndependent []string, tests []store.PRTestFact, delivery *domexec.StructuredDelivery) prReviewFacts {
 	byStep := make(map[string]domexec.Step, len(steps))
 	authors := make(map[string]bool)
 	if delivery != nil {
@@ -133,7 +133,7 @@ func reviewFacts(version prCandidateVersion, steps []domexec.Step, writers []str
 		}
 		// A reviewer who added tests must still recheck the final version,
 		// but a different member must independently verify it.
-		if slices.Contains(writers, step.AgentID) {
+		if slices.Contains(nonIndependent, step.AgentID) {
 			continue
 		}
 		approvedAttempts[step.ReviewEvidence.AttemptID] = true

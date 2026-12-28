@@ -290,6 +290,7 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 		return "", err
 	}
 	version := e.prCandidateVersion(ctx, run)
+	uncertainReview := !sender.ReadOnly && e.canSnapshotPR(run) && (x.review.version.executionRef == "" || version != x.review.version)
 	if in.Verdict == "approved" && (version != x.review.version || !x.review.authorBound) {
 		version = prCandidateVersion{}
 	}
@@ -380,7 +381,17 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 					e.report(err)
 				}
 			}
+			if uncertainReview {
+				// Commands and native edits may leave no per-file diff source.
+				// Keep the verdict, but never infer independence from a later
+				// review of this same shared candidate by the same person.
+				fact.State, fact.Link, fact.Independence = "unknown", "unlinked", "unknown"
+				fact.Reason = domexec.ReviewCandidateUnverified
+			}
 			if err := tx.InsertOutcome(run.ID, fact); err != nil {
+				if uncertainReview {
+					return err
+				}
 				e.report(err)
 			}
 		}

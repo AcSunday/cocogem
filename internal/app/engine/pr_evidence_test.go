@@ -12,9 +12,12 @@ import (
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
+	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	domws "github.com/AcSunday/cocogem/internal/domain/workspace"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	toolexec "github.com/AcSunday/cocogem/internal/tool/exec"
+	"github.com/AcSunday/cocogem/internal/tool/registry"
 	"github.com/AcSunday/cocogem/internal/worktree"
 )
 
@@ -435,5 +438,54 @@ func TestPRDeliveryCannotReuseChecksAfterUpstreamChange(t *testing.T) {
 	finishPRReview(t, fresh, "approved", "checked updated inputs")
 	if f := currentPRFacts(t, e, next); !f.Approved || !f.IndependentTestsPassed {
 		t.Errorf("fresh verification was lost: %+v", f)
+	}
+}
+
+func TestPRCommandEditsNeedAnotherIndependentReviewer(t *testing.T) {
+	for _, timing := range []string{"before verdict", "after verdict", "no verdict", "missing initial snapshot"} {
+		t.Run(timing, func(t *testing.T) {
+			checkPRCommandEdit(t, timing)
+		})
+	}
+}
+
+func checkPRCommandEdit(t *testing.T, timing string) {
+	e, run, _ := prEvidenceFixture(t)
+	command := func(x *stepRuntime, raw string) {
+		t.Helper()
+		_, err := toolexec.ExecuteCommand(t.Context(), json.RawMessage(raw), registry.Scope{
+			WorkDir: run.ExecutionRoot, ExecutionMode: domperm.ExecutionFullAccess, Capture: x.capture,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	writer := startPRReview(t, e, run, "alice")
+	if timing == "missing initial snapshot" {
+		writer.review.version = prCandidateVersion{}
+	}
+	if timing == "after verdict" {
+		if _, err := writer.submitReviewVerdict(t.Context(), domid.NewID(), json.RawMessage(`{"verdict":"approved","summary":"initial version"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	command(writer, `{"argv":["touch","reviewer-change.txt"]}`)
+	if timing == "before verdict" || timing == "missing initial snapshot" {
+		finishPRReview(t, writer, "changes_requested", "added a regression case")
+	} else {
+		finishPRReview(t, writer, "", "")
+	}
+	again := startPRReview(t, e, run, "alice")
+	capturePRTest(t, again, "go test ./...", 0)
+	finishPRReview(t, again, "approved", "rechecked the case")
+	if f := currentPRFacts(t, e, run); f.Approved || f.IndependentTestsPassed {
+		t.Errorf("reviewer verified own command edit: %+v", f)
+	}
+	other := startPRReview(t, e, run, "bob")
+	command(other, `{"argv":["pwd"]}`)
+	capturePRTest(t, other, "go test ./...", 0)
+	finishPRReview(t, other, "approved", "independent check")
+	if f := currentPRFacts(t, e, run); !f.IndependentTestsPassed || f.Summary != "independent check" {
+		t.Errorf("a non-editing command should preserve independence: %+v", f)
 	}
 }

@@ -8,6 +8,8 @@ import (
 // ToolScopeOutcome is an internal receipt used to verify report eligibility.
 const ToolScopeOutcome = "tool_scope"
 
+const ReviewCandidateUnverified = "review_candidate_unverified"
+
 type BlockingIssue struct {
 	Category string `json:"category"`
 	Location string `json:"location"`
