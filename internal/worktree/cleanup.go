@@ -209,6 +209,7 @@ func (m *Manager) removeVerifiedWorktree(ctx context.Context, item domexec.Works
 	if err := check.checkTarget(ctx, item.CanonicalRoot); err != nil {
 		return false, err
 	}
+	var backup string
 	extra, err := m.ignoredRemainder(ctx, item, "")
 	if err != nil {
 		return false, err
@@ -221,16 +222,10 @@ func (m *Manager) removeVerifiedWorktree(ctx context.Context, item domexec.Works
 			check.request, err = m.proposeArchive(ctx, item, extra)
 			return false, err
 		}
-		backup, err := check.request.preserve(ctx, item, extra)
+		backup, err = check.request.preserve(ctx, item, extra)
 		if err != nil {
 			return false, err
 		}
-		if remaining, err := m.ignoredRemainder(ctx, item, backup); err != nil || len(remaining) > 0 {
-			return false, err
-		}
-	}
-	if err := m.checkRegistration(ctx, item, expected.Head); err != nil {
-		return false, err
 	}
 	err = m.withRepoLock(item.CanonicalRoot, func() error {
 		if err := m.store.Read(ctx, func(tx *store.Tx) error {
@@ -261,7 +256,19 @@ func (m *Manager) removeVerifiedWorktree(ctx context.Context, item domexec.Works
 		if head, err := m.git(ctx, item.Path, "--no-replace-objects", "rev-parse", "--verify", "HEAD^{commit}"); err != nil || head != expected.Head {
 			return errCandidateOwnership
 		}
-		// Git makes a second native cleanliness and lock check. Never force.
+		// Git removal does not protect ignored files or a process that entered while waiting for the lock.
+		if err := m.checkRegistration(ctx, item, expected.Head); err != nil {
+			return err
+		}
+		if err := check.checkTarget(ctx, item.CanonicalRoot); err != nil {
+			return err
+		}
+		if remaining, err := m.ignoredRemainder(ctx, item, backup); err != nil || len(remaining) > 0 {
+			return errCandidateOwnership
+		}
+		if externalUse(ctx, item.Path) {
+			return domid.ErrExecutionBusy
+		}
 		if _, err := m.git(ctx, item.CanonicalRoot, "-c", "core.fsmonitor=false", "worktree", "remove", "--", item.Path); err != nil {
 			return err
 		}

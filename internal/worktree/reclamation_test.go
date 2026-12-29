@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
@@ -162,5 +163,29 @@ func TestLocalApplyPreservesUntrackedIgnoredWork(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(project, "main.txt")); err != nil || string(got) == "replacement" {
 		t.Fatal("mutated the project before safety checks")
+	}
+}
+
+func TestCleanupChecksNewIgnoredFilesAfterTakingRepoLock(t *testing.T) {
+	fx, p, dir := deliveryFixture(t)
+	mu := fx.manager.repoMutex(cleanupItem(t, fx, p).CanonicalRoot)
+	clock := fx.manager.now
+	injected := false
+	fx.manager.now = func() time.Time {
+		if mu.TryLock() {
+			mu.Unlock()
+		} else if !injected {
+			injected = true
+			writeFixture(t, dir, "ignored_dir/new-study", "only copy")
+		}
+		return clock()
+	}
+	cleaned, _, err := fx.manager.CleanupDeliveredPR(t.Context(), p)
+	if !injected || cleaned {
+		t.Logf("injected=%t cleaned=%t err=%v", injected, cleaned, err)
+		t.Fatal("late ignored file was not protected")
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "ignored_dir/new-study")); err != nil || string(data) != "only copy" {
+		t.Fatal("late data lost")
 	}
 }
