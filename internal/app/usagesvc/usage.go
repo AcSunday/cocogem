@@ -208,7 +208,7 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 	var rows []store.UsageAttemptRow
 	var roots map[string]bool
 	if err := s.store.Read(ctx, func(tx *store.Tx) error {
-		catalog, err := tx.UsageMetadata()
+		catalog, err := tx.UsageMetadata(query.WorkspaceID)
 		if err != nil {
 			return err
 		}
@@ -222,11 +222,16 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 		report.ResourceQuotas = summarizeQuotas(waits, query)
 		// A single member or executor filter would omit part of a collaborative goal.
 		if filter.AgentID == "" && filter.Executor == "" {
-			facts, e := tx.GoalFacts(filter.WorkspaceID, filter.Since)
-			if e != nil {
-				return e
+			// Drafts, conversations and queued work without a first run have
+			// no outcomes. Avoid building a full history for these workspaces.
+			report.TaskOutcomes = &task.GoalOutcomes{}
+			if catalog.HasTaskRuns {
+				facts, e := tx.GoalFacts(filter.WorkspaceID, filter.Since)
+				if e != nil {
+					return e
+				}
+				report.TaskOutcomes, roots = summarizeGoals(facts, cutoff, now)
 			}
-			report.TaskOutcomes, roots = summarizeGoals(facts, cutoff, now)
 		}
 
 		rows, err = tx.UsageAttempts(filter)

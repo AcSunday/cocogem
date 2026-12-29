@@ -60,14 +60,15 @@ type UsageAttemptFilter struct {
 // UsageCatalog carries the filter dropdown metadata (workspaces, global
 // members, distinct executors) retrieved in one bounded SQL query.
 type UsageCatalog struct {
-	Workspaces map[string]string
-	Members    map[string]string
-	Executors  []string
+	HasTaskRuns bool
+	Workspaces  map[string]string
+	Members     map[string]string
+	Executors   []string
 }
 
 // UsageMetadata reads workspace names, global agent display names and distinct
 // recorded attempt executors in one SQL round-trip.
-func (t *Tx) UsageMetadata() (UsageCatalog, error) {
+func (t *Tx) UsageMetadata(workspaceID string) (UsageCatalog, error) {
 	if t.queries != nil {
 		t.queries.Add(1)
 	}
@@ -82,8 +83,12 @@ func (t *Tx) UsageMetadata() (UsageCatalog, error) {
 		SELECT 'agent', id, display_name FROM global_agents
 		UNION ALL
 		SELECT 'executor', executor, '' FROM (SELECT DISTINCT executor FROM attempts WHERE executor <> '' ORDER BY executor)
+		UNION ALL
+		SELECT 'started', '', '' WHERE EXISTS (
+			SELECT 1 FROM runs WHERE task_id > '' AND (?='' OR workspace_id=?)
+		)
 	`
-	rows, err := t.tx.QueryContext(t.ctx, query)
+	rows, err := t.tx.QueryContext(t.ctx, query, workspaceID, workspaceID)
 	if err != nil {
 		return out, err
 	}
@@ -94,6 +99,8 @@ func (t *Tx) UsageMetadata() (UsageCatalog, error) {
 			return out, err
 		}
 		switch kind {
+		case "started":
+			out.HasTaskRuns = true
 		case "workspace":
 			out.Workspaces[key] = label
 		case "agent":

@@ -91,6 +91,9 @@ func TestQuotaUsageScaleAndQueryCount(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if report.TaskOutcomes == nil || report.TaskOutcomes.Started != 0 {
+				t.Fatal("queued tasks without a run must not count as started goals")
+			}
 			totalWaiting := 0
 			for _, g := range report.ResourceQuotas {
 				totalWaiting += g.WaitingTasks
@@ -110,6 +113,9 @@ func TestQuotaUsageScaleAndQueryCount(t *testing.T) {
 	deltaP95 := waitP95 - baseP95
 	t.Logf("100 tasks: 0 waiting -> p50=%v p95=%v sql/req=%d | 20 waiting -> p50=%v p95=%v sql/req=%d | delta_p50=%v delta_p95=%v",
 		baseP50, baseP95, baseQ, waitP50, waitP95, waitQ, deltaP50, deltaP95)
+	if baseQ > 3 {
+		t.Fatalf("queried delivery history without any task runs: %d queries", baseQ)
+	}
 	if waitQ != baseQ {
 		t.Fatalf("expected O(1) identical SQL query count per UsageReport: base=%d waiting=%d", baseQ, waitQ)
 	}
