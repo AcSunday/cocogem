@@ -118,7 +118,11 @@ it("sends the chosen decision once even if it is clicked again", async () => {
   await user.click(allow);
   await user.click(screen.getByRole("button", { name: "拒绝" }));
   expect(onDecide).toHaveBeenCalledTimes(1);
-  expect(onDecide).toHaveBeenCalledWith("allow_once");
+  expect(onDecide).toHaveBeenCalledWith(
+    "allow_once",
+    undefined,
+    expect.any(Number),
+  );
   await act(async () => finish());
   expect(await screen.findByRole("status")).toHaveTextContent("已允许本次操作");
   // Turns are final: no decision button remains after the answer.
@@ -180,7 +184,12 @@ it("shows the oldest pending request and counts the rest", async () => {
   ).toHaveAttribute("data-permission-decision", "request-1");
   const user = userEvent.setup();
   await user.click(within(layer).getByRole("button", { name: "仅本次允许" }));
-  expect(onDecide).toHaveBeenCalledWith("request-1", "allow_once");
+  expect(onDecide).toHaveBeenCalledWith(
+    "request-1",
+    "allow_once",
+    undefined,
+    expect.any(Number),
+  );
 });
 
 it("dismissing is not a decision and offers to reopen", async () => {
@@ -331,7 +340,11 @@ it("two rendered instances of one request share one in-flight decision", async (
     await Promise.resolve();
   });
   expect(inline).toHaveBeenCalledTimes(1);
-  expect(inline).toHaveBeenCalledWith("allow_once");
+  expect(inline).toHaveBeenCalledWith(
+    "allow_once",
+    undefined,
+    expect.any(Number),
+  );
   await act(async () => finish());
   // Both copies settle together and show the decision read-only.
   await waitFor(() => {
@@ -487,5 +500,10 @@ it("reviews the exact later request, when expanded or deferred, without approvin
   expect(screen.getByText(first.normalized_resource_scope)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "下一项授权" }));
   await user.click(screen.getByRole("button", { name: "仅本次允许" }));
-  expect(decide).toHaveBeenCalledExactlyOnceWith("second", "allow_once");
+  expect(decide).toHaveBeenCalledExactlyOnceWith(
+    "second",
+    "allow_once",
+    undefined,
+    expect.any(Number),
+  );
 });

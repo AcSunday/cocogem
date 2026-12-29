@@ -195,6 +195,7 @@ export function PermissionQueue({
     requestID: string,
     decision: PermissionDecisionKind,
     grantScope?: PermissionGrantScope,
+    activeMS?: number,
   ) => Promise<void>;
   onDismiss: () => void;
   onReview: (id: string, trigger: HTMLButtonElement) => void;
@@ -293,10 +294,8 @@ export function PermissionQueue({
           executor={current.adapter || member?.executor}
         />
       }
-      onDecide={(decision, grantScope) =>
-        grantScope
-          ? onDecide(current.id, decision, grantScope)
-          : onDecide(current.id, decision)
+      onDecide={(decision, grantScope, activeMS) =>
+        onDecide(current.id, decision, grantScope, activeMS)
       }
     />
   );

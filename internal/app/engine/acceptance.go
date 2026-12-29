@@ -261,6 +261,9 @@ func summarizeDelivery(d *domtask.CompletionDelivery) {
 }
 
 func (e *Engine) persistDelivery(ctx context.Context, rec *domtask.CompletionRecord) error {
+	if !rec.AutoDelivery.Incomplete() && rec.AutoDelivery.FinishedAt == "" {
+		rec.AutoDelivery.FinishedAt = domid.Now()
+	}
 	rec.AutoDelivery.Sequence++
 	return e.Store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
 		if err := tx.SaveCompletionDelivery(*rec); err != nil {

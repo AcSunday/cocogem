@@ -61,6 +61,7 @@ const (
 // and argument digest are computed by the host; a model string never becomes a
 // scope on its own.
 type ToolPermissionRequest struct {
+	DecisionActiveMS        int64  `json:"decision_active_ms,omitempty"`
 	ID                      string `json:"id"`
 	ThreadID                string `json:"thread_id"`
 	WorkspaceID             string `json:"workspace_id"`

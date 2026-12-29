@@ -250,6 +250,66 @@ describe("UsagePage", () => {
     setLanguage("zh-CN");
   });
 
+  it("folds goal-level outcomes and leaves unknown quality and cost unscored", async () => {
+    const task_outcomes: NonNullable<UsageReport["task_outcomes"]> = {
+      started: 10,
+      delivered: 7,
+      intervened: 3,
+      autonomous: 5,
+      reworked: 2,
+      auto_acceptance_scheduled: 6,
+      auto_accepted: 5,
+      auto_merge_goals: 3,
+      auto_merged: 2,
+      checked: 0,
+      missed: 0,
+      decisions: 6,
+      decision_samples: 4,
+      decision_active_ms: 5200,
+      duration_samples: 5,
+      median_duration_ms: 3600000,
+      attempts_total: 15,
+      attempts_known: 12,
+      total_tokens: 1400,
+      attempts_with_cost: 0,
+      reported_cost_usd: 0,
+      attempts_estimated: 8,
+      estimated_cost_usd: 0.25,
+    };
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ ...sampleReport, task_outcomes }),
+    );
+    render(<UsagePage onOpenThread={vi.fn()} onOpenTask={vi.fn()} />);
+    const summary = await screen.findByText(
+      "任务成效 · 启动 10 项，已交付 7 项",
+    );
+    expect(screen.getByText("自主完成")).not.toBeVisible();
+    fireEvent.click(summary);
+    const panel = within(summary.closest("details")!);
+    expect(panel.getByText("自主完成").nextElementSibling).toHaveTextContent(
+      "50% · 5/10",
+    );
+    expect(
+      panel.getByText("自动合并完成").nextElementSibling,
+    ).toHaveTextContent("66.7% · 2/3");
+    expect(
+      panel.getByText("复查发现遗漏").nextElementSibling,
+    ).toHaveTextContent("—");
+    expect(
+      panel.getByText("决策互动总时长").nextElementSibling,
+    ).toHaveTextContent("5.20s · 4/6");
+    expect(panel.getByText("已报告费用").nextElementSibling).toHaveTextContent(
+      "—",
+    );
+    expect(
+      panel.getByText("另计估算费用").nextElementSibling,
+    ).toHaveTextContent("$0.250 · 8/15");
+    act(() => setLanguage("en"));
+    expect(
+      panel.getByText("Human intervention").nextElementSibling,
+    ).toHaveTextContent("30% · 3/10");
+  });
+
   it("separates shared quota from unknown accounts, even with no recent attempts", async () => {
     const observation = {
       source: "adapter",

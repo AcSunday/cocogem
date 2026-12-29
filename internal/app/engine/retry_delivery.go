@@ -89,6 +89,7 @@ func (e *Engine) RetryDelivery(ctx context.Context, id, completionID, version st
 			return errDeliveryChanged
 		}
 		d.Sequence++
+		d.UserRetried = true
 		d.Pending = true
 		summarizeDelivery(d)
 		return tx.SaveCompletionDelivery(rec)

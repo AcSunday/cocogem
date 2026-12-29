@@ -104,14 +104,14 @@ func TestUsageReportAggregatesTokensCacheCostFiltersAndBoundedQueries(t *testing
 		t.Fatal(err)
 	}
 
-	// Verify 7d report + bounded query count (<= 3 SQL queries total).
+	// Verify 7d report + bounded reads (catalog, quotas, root goals, attempts).
 	before := db.QueryCount()
 	rep7d, err := svc.UsageReport(t.Context(), UsageQuery{Range: "7d", TZOffsetMinutes: 480})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if delta := db.QueryCount() - before; delta > 3 {
-		t.Fatalf("UsageReport ran %d queries, want bounded <= 3", delta)
+	if delta := db.QueryCount() - before; delta > 4 {
+		t.Fatalf("UsageReport ran %d queries, want bounded <= 4", delta)
 	}
 	if rep7d.Granularity != "day" || len(rep7d.Series) != 7 {
 		t.Fatalf("7d series = (%s, %d), want (day, 7)", rep7d.Granularity, len(rep7d.Series))

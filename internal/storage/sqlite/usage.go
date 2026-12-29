@@ -20,6 +20,7 @@ func (t *Tx) QuotaWaits(workspaceID string) ([]task.ResourceWait, error) {
 // run, step, thread and task metadata for usage reporting, read purely from
 // indexed SQL columns without JSON extraction.
 type UsageAttemptRow struct {
+	RootTaskID          string
 	AttemptID           string
 	RunID               string
 	StepID              string
@@ -153,7 +154,7 @@ func (t *Tx) UsageAttempts(filter UsageAttemptFilter) ([]UsageAttemptRow, error)
 		s.agent_name,
 		COALESCE(th.title, ''),
 		COALESCE(th.deleted_at, ''),
-		COALESCE(tk.title, '')
+		COALESCE(tk.title, ''), COALESCE(tk.root_task_id, '')
 	FROM attempts a
 	JOIN runs r ON r.id = a.run_id
 	JOIN steps s ON s.id = a.step_id
@@ -198,6 +199,7 @@ func (t *Tx) UsageAttempts(filter UsageAttemptFilter) ([]UsageAttemptRow, error)
 			&row.ThreadTitle,
 			&row.ThreadDeletedAt,
 			&row.TaskTitle,
+			&row.RootTaskID,
 		); err != nil {
 			return nil, err
 		}

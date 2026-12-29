@@ -594,6 +594,9 @@ func (e *Engine) pushTaskPRLocked(ctx context.Context, taskID string, opts *Push
 		state.Draft.UpdatedAt = domid.Now()
 	}
 
+	if automaticRunID == "" {
+		state.UserPushed = true
+	}
 	provider := e.resolvePRProvider(ws)
 	state.Provider = string(provider.Kind())
 	state.RepoURL = ws.RepoURL

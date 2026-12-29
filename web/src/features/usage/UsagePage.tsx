@@ -8,6 +8,7 @@ import {
 } from "./usageFormat";
 import { RecentAttempts } from "./RecentAttempts";
 import { UsageChart } from "./UsageChart";
+import { GoalOutcomes } from "./GoalOutcomes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   usageReport,
@@ -198,6 +199,12 @@ export function UsagePage({
       ) : report && totals ? (
         <>
           <QuotaWaits rows={report.resource_quotas} />
+          {!error &&
+            !loading &&
+            report.range === range &&
+            report.task_outcomes && (
+              <GoalOutcomes data={report.task_outcomes} />
+            )}
           <div className={cx("usage-kpi-grid")}>
             <div className={cx("usage-kpi")}>
               <span className={cx("usage-kpi-label")}>

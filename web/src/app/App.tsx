@@ -743,6 +743,7 @@ function WorkspaceApp({
       requestID: string,
       decision: "allow_once" | "allow_conversation" | "deny",
       grantScope?: PermissionGrantScope,
+      activeMS?: number,
     ) => {
       const request = permissions.pending.find((item) => item.id === requestID);
       if (!request) {
@@ -756,7 +757,7 @@ function WorkspaceApp({
         );
       }
       try {
-        await submitPermissionDecision(request, decision, grantScope);
+        await submitPermissionDecision(request, decision, grantScope, activeMS);
       } finally {
         // Re-read in both cases: a conflict must show the true server state
         // instead of leaving a stale card that looks decidable.

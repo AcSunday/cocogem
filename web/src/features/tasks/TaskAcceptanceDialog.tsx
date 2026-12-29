@@ -1,3 +1,4 @@
+import { useDecisionClock } from "../../lib/useDecisionClock";
 import { useRef, useState, type FormEvent } from "react";
 import type {
   CandidateView,
@@ -43,6 +44,7 @@ export type AcceptanceResult = {
 };
 
 export type AcceptanceSubmission = {
+  decision_active_ms?: number;
   candidate_refs: string[];
   results: AcceptanceResult[];
   accept_action?: "mark_complete_only" | "merge_pr";
@@ -108,6 +110,7 @@ export function TaskAcceptanceDialog({
   submit: (submission: AcceptanceSubmission) => Promise<void>;
 }) {
   useLanguage();
+  const clock = useDecisionClock();
   const judgementOptions = [
     { value: "inconclusive", label: t("无法确认", "Inconclusive") },
     { value: "passed", label: t("通过", "Passed") },
@@ -187,6 +190,7 @@ export function TaskAcceptanceDialog({
     setBusy(true);
     setError("");
     void submit({
+      decision_active_ms: clock.read("accept"),
       candidate_refs: [candidate],
       results: criteria.map((c) => ({
         criterion_id: c.criterion_id,
@@ -213,6 +217,7 @@ export function TaskAcceptanceDialog({
     setBusy(true);
     setError("");
     void submit({
+      decision_active_ms: clock.read("accept"),
       candidate_refs: [candidate],
       results: criteria.map((criterion) => ({
         criterion_id: criterion.criterion_id,
@@ -236,6 +241,7 @@ export function TaskAcceptanceDialog({
   return (
     <Modal title={t("人工验收", "Human Review")} close={requestClose} wide>
       <form
+        {...clock.bind("accept")}
         className={cx("acceptance-form")}
         aria-label={t("人工验收表单", "Human review form")}
         onSubmit={onFormSubmit}

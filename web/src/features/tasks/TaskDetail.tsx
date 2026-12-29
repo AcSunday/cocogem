@@ -1,3 +1,4 @@
+import { useDecisionClock } from "../../lib/useDecisionClock";
 import type { OpenTaskArtifact } from "../../lib/tasks";
 import { roleSummary } from "../../lib/roster";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -78,6 +79,7 @@ import {
 } from "./TaskDetailSections";
 import { TaskDetailSidebar } from "./TaskDetailSidebar";
 import { TaskResourceWait } from "./TaskResourceWait";
+import { DeliveryFeedback } from "./DeliveryFeedback";
 
 const cx = scoped(base, controls, styles);
 
@@ -123,6 +125,7 @@ export function TaskDetail({
   const [busy, setBusy] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [acceptance, setAcceptance] = useState<AcceptanceSession>();
+  const clock = useDecisionClock();
   // Code candidates are operational state, not part of the frozen acceptance
   // basis: applying or discarding them never rewrites the judged deliveries.
   const [codeCandidates, setCodeCandidates] = useState<CandidateView[]>([]);
@@ -847,6 +850,7 @@ export function TaskDetail({
                     answers[question.id] ?? question.recommended ?? "";
                   return (
                     <article
+                      {...clock.bind(question.id)}
                       id={"question-" + question.id}
                       tabIndex={-1}
                       className={cx("task-brief-ask")}
@@ -927,6 +931,7 @@ export function TaskDetail({
                                   question.id,
                                   {
                                     answer,
+                                    decision_active_ms: clock.read(question.id),
                                     answer_ref: `user-answer:${crypto.randomUUID()}`,
                                   },
                                   task.current_revision,
@@ -1011,6 +1016,16 @@ export function TaskDetail({
               refresh={load}
             />
           )}
+          {task.status === "completed" &&
+            task.evaluation_status === "current" &&
+            task.root_task_id === task.id &&
+            currentCompletion && (
+              <DeliveryFeedback
+                key={currentCompletion.id}
+                record={currentCompletion}
+                refresh={load}
+              />
+            )}
           <TaskAcceptanceSection
             task={task}
             revision={revision}
@@ -1359,6 +1374,7 @@ export function TaskDetail({
                 required.has(item.criterion_id) && item.result !== "passed",
             );
             const record = await recordTaskCompletion(acceptance.taskID, {
+              decision_active_ms: submission.decision_active_ms,
               delivery_version: acceptance.deliveryVersion,
               evaluation_generation: acceptance.evaluationGeneration,
               input_snapshot_digest: acceptance.digest,

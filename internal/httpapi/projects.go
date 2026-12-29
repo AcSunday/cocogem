@@ -9,6 +9,7 @@ import (
 	"github.com/AcSunday/cocogem/internal/app/engine"
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	"github.com/AcSunday/cocogem/internal/httpapi/dto"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 	"github.com/AcSunday/cocogem/internal/worktree"
 
@@ -240,10 +241,7 @@ type QuestionList struct {
 	Items []domtask.Question `json:"items"`
 }
 
-type QuestionAnswerInput struct {
-	Answer    string `json:"answer"`
-	AnswerRef string `json:"answer_ref"`
-}
+type QuestionAnswerInput = dto.QuestionAnswerInput
 
 func (s *Server) taskQuestions(rw http.ResponseWriter, r *http.Request) {
 	items, err := s.tasks.Questions(r.Context(), r.PathValue("id"))
@@ -260,6 +258,15 @@ func (s *Server) answerTaskQuestion(rw http.ResponseWriter, r *http.Request) {
 	if !decode(rw, r, &in) {
 		return
 	}
-	value, err := s.tasks.AnswerQuestion(r.Context(), r.PathValue("id"), r.PathValue("questionID"), in.Answer, in.AnswerRef, expected)
+	value, err := s.tasks.AnswerTimedQuestion(r.Context(), r.PathValue("id"), r.PathValue("questionID"), in.Answer, in.AnswerRef, expected, in.DecisionActiveMS)
 	respond(rw, r, value, err)
+}
+
+func (s *Server) checkDelivery(rw http.ResponseWriter, r *http.Request) {
+	var in dto.DeliveryFeedbackInput
+	if !decode(rw, r, &in) {
+		return
+	}
+	record, err := s.tasks.CheckDelivery(r.Context(), r.PathValue("id"), in.CompletionID, in.Outcome, in.Note, in.ExpectedVersion)
+	respond(rw, r, record, err)
 }

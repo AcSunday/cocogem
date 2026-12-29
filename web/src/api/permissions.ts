@@ -10,6 +10,7 @@ export function decidePermissionRequest(
     decision: string;
     request_id: string;
     grant_scope?: string;
+    decision_active_ms?: number;
   },
   revision: number,
 ): Promise<ToolPermissionRequest> {

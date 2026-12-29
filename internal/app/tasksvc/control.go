@@ -58,6 +58,10 @@ func (s *Service) AskQuestion(ctx context.Context, taskID, blockingScope, body s
 }
 
 func (s *Service) AnswerQuestion(ctx context.Context, taskID, questionID, answer, answerRef string, expectedRevision int) (domtask.Question, error) {
+	return s.AnswerTimedQuestion(ctx, taskID, questionID, answer, answerRef, expectedRevision, 0)
+}
+
+func (s *Service) AnswerTimedQuestion(ctx context.Context, taskID, questionID, answer, answerRef string, expectedRevision int, activeMS int64) (domtask.Question, error) {
 	var question domtask.Question
 	var outcomeErr error
 	if answer == "" || answerRef == "" {
@@ -90,6 +94,7 @@ func (s *Service) AnswerQuestion(ctx context.Context, taskID, questionID, answer
 			return nil
 		}
 		question.Status = "resolved"
+		question.DecisionActiveMS = domtask.ActiveDecisionSample(activeMS)
 		question.Answer = answer
 		question.AnswerRef = answerRef
 		question.ResolvedAt = s.now()

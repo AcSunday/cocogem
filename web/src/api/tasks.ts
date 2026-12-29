@@ -72,7 +72,7 @@ export function listTaskQuestions(
 export function answerTaskQuestion(
   taskID: string,
   questionID: string,
-  body: { answer: string; answer_ref: string },
+  body: { answer: string; answer_ref: string; decision_active_ms?: number },
   revision: number,
   encode = false,
 ): Promise<Question> {
@@ -130,6 +130,17 @@ export function retryTaskDelivery(
 ) {
   return api<CompletionRecord>(
     `/api/v1/tasks/${encodeURIComponent(taskID)}/retry-delivery`,
+    "POST",
+    body,
+  );
+}
+
+export function checkTaskDelivery(
+  taskID: string,
+  body: components["schemas"]["DeliveryFeedbackInput"],
+): Promise<CompletionRecord> {
+  return api<CompletionRecord>(
+    `/api/v1/tasks/${encodeURIComponent(taskID)}/delivery-feedback`,
     "POST",
     body,
   );

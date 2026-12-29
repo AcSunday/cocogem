@@ -7,6 +7,7 @@ import (
 
 	"github.com/AcSunday/cocogem/internal/app/permissionsvc"
 	domperm "github.com/AcSunday/cocogem/internal/domain/permission"
+	"github.com/AcSunday/cocogem/internal/httpapi/dto"
 )
 
 // PermissionRequestList keeps pending requests first, then bounded history.
@@ -22,11 +23,7 @@ type ConversationGrantList struct {
 // PermissionDecisionInput is the fixed three-way decision. GrantScope optionally
 // widens allow_conversation from "file" to "directory" (the parent directory);
 // arbitrary paths are never taken from this body.
-type PermissionDecisionInput struct {
-	Decision   string `json:"decision"`
-	RequestID  string `json:"request_id"`
-	GrantScope string `json:"grant_scope,omitempty"`
-}
+type PermissionDecisionInput = dto.PermissionDecisionInput
 
 func (s *Server) threadPermissionRequests(rw http.ResponseWriter, r *http.Request) {
 	limit := 0
@@ -52,7 +49,7 @@ func (s *Server) decidePermissionRequest(rw http.ResponseWriter, r *http.Request
 		respond(rw, r, nil, err)
 		return
 	}
-	request, err := s.perms.DecidePermissionRequest(r.Context(), r.PathValue("id"), expected, permissionsvc.DecisionInput{Decision: in.Decision, RequestID: in.RequestID, GrantScope: in.GrantScope})
+	request, err := s.perms.DecidePermissionRequest(r.Context(), r.PathValue("id"), expected, permissionsvc.DecisionInput(in))
 	respond(rw, r, request, err)
 }
 

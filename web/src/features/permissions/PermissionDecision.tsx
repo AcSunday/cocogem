@@ -1,3 +1,4 @@
+import { useDecisionClock } from "../../lib/useDecisionClock";
 import {
   useCallback,
   useEffect,
@@ -269,6 +270,7 @@ export function PermissionDecision({
   onDecide: (
     decision: PermissionDecisionKind,
     grantScope?: PermissionGrantScope,
+    activeMS?: number,
   ) => Promise<void> | void;
   compact?: boolean;
   leading?: ReactNode;
@@ -281,6 +283,7 @@ export function PermissionDecision({
   // a decided or expired request never shows clickable actions again.
   useLanguage();
   const persisted = request?.status ?? "";
+  const clock = useDecisionClock();
   const shared = usePermissionDecisionState(
     prompt.requestID,
     persisted,
@@ -347,8 +350,7 @@ export function PermissionDecision({
     // blocked while it settles.
     try {
       await decideShared(prompt.requestID, kind, async () => {
-        if (grantScope) await onDecide(kind, grantScope);
-        else await onDecide(kind);
+        await onDecide(kind, grantScope, clock.read(prompt.requestID));
       });
     } catch (failure) {
       if (mounted.current) setError(errorText(failure));
@@ -461,6 +463,7 @@ export function PermissionDecision({
 
   return (
     <div
+      {...clock.bind(prompt.requestID)}
       className={`${compact ? styles.decisionCompact : styles.decision} ${shaking || busy === "deny" ? styles.decisionShake : ""}`}
     >
       {headerExtra}
@@ -889,6 +892,7 @@ export async function submitPermissionDecision(
   request: ToolPermissionRequest,
   decision: PermissionDecisionKind,
   grantScope?: PermissionGrantScope,
+  activeMS?: number,
 ): Promise<ToolPermissionRequest> {
   const key = decisionKey(request.id, decision, grantScope);
   // One deterministic key per request+decision. It is retained across an
@@ -902,6 +906,7 @@ export async function submitPermissionDecision(
       {
         decision,
         request_id: requestID,
+        ...(activeMS ? { decision_active_ms: activeMS } : {}),
         ...(grantScope ? { grant_scope: grantScope } : {}),
       },
       request.revision,

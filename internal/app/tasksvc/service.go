@@ -713,6 +713,7 @@ func (s *Service) reviseTaskInTx(tx *store.Tx, task domtask.Task, in ReviseTaskI
 
 // RecordCompletionInput is a candidate judgment; host fields are assigned by the service.
 type RecordCompletionInput struct {
+	DecisionActiveMS     int64                     `json:"decision_active_ms,omitempty"`
 	DeliveryVersion      string                    `json:"delivery_version,omitempty"`
 	EvaluationGeneration int                       `json:"evaluation_generation"`
 	InputSnapshotDigest  string                    `json:"input_snapshot_digest"`
@@ -839,6 +840,9 @@ func (s *Service) validateCompletionInTx(tx *store.Tx, taskID string, in RecordC
 		JudgeMemberID: in.JudgeMemberID, EvidenceProducer: in.EvidenceProducer,
 		Validity: "current", Unresolved: nonNil(in.Unresolved), CreatedAt: s.now(),
 		AutoDelivery: delivery,
+	}
+	if in.EvidenceProducer == "human_confirmed" {
+		record.DecisionActiveMS = domtask.ActiveDecisionSample(in.DecisionActiveMS)
 	}
 	// Member observations can document a failure, but only an explicit
 	// human decision or the host's verified policy can accept a task.
