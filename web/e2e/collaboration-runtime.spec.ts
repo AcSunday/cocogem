@@ -1,3 +1,5 @@
+import { existsSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { closeSettings, openEditWorkspace, openSettings } from "./helpers";
 import type {
@@ -114,20 +116,11 @@ test("browser, server and scheduler execute research, independent review and res
   ).json();
   // Re-enabling all built-in skills normalizes global skill_ids back to null (default all-enabled).
   expect(globalSettings.skill_ids).toBeNull();
-  const expectedBuiltins = [
-    "debugging",
-    "file-delivery",
-    "independent-review",
-    "quality-gate",
-    "receive-review",
-    "research-verification",
-    "synthesize-results",
-    "task-handoff",
-    "task-orchestration",
-    "tdd",
-    "verified-delivery",
-    "writing-plans",
-  ];
+  const skills = resolve("../skills");
+  const expectedBuiltins = readdirSync(skills)
+    .filter((id) => existsSync(resolve(skills, id, "SKILL.md")))
+    .sort();
+  expect(expectedBuiltins).toContain("method-guide");
 
   const systemInfo = await (
     await page.request.get(`${baseURL}/api/v1/system`)

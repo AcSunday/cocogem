@@ -30,3 +30,34 @@ func TestDeliverySkillsAreIndividuallySelectableAndPinned(t *testing.T) {
 		})
 	}
 }
+
+func TestMethodSelectionLoadsOnlyRequestedDetails(t *testing.T) {
+	builtins := mustBuiltinRegistry(t)
+	ids := []string{"method-guide", "task-orchestration", "clear-communication", "verified-delivery", "improve-from-feedback", "evaluate-results"}
+	bundle, err := builtins.Snapshot(t.TempDir()).BuildBundle(ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := NewBoundView(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ id, resource, needle string }{
+		{"method-guide", "", "先看用户最终要决定什么"},
+		{"method-guide", "references/investigation.md", "原型不能作为"},
+		{"task-orchestration", "references/long-running.md", "开发依赖"},
+		{"clear-communication", "", "短评"},
+		{"verified-delivery", "references/rollout.md", "verify_combination"},
+		{"verified-delivery", "references/retention.md", "实验数据"},
+		{"improve-from-feedback", "references/verification.md", "误报"},
+		{"evaluate-results", "", "分母"},
+	} {
+		if strings.Contains(view.CataloguePrompt(), tc.needle) {
+			t.Fatalf("reference eagerly included: %s", tc.id)
+		}
+		body, version, digest, err := view.Read(tc.id, tc.resource)
+		if err != nil || !strings.Contains(body, tc.needle) || version == "" || digest == "" {
+			t.Errorf("unavailable %s %s: %v", tc.id, tc.resource, err)
+		}
+	}
+}

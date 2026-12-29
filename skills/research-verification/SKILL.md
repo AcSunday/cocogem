@@ -26,3 +26,5 @@ description: "Use when comparing sources, checking a paper or reproducing an exp
 用 `publish_artifact` 保存有版本的报告。先给一句结论，再列关键证据、相反证据、局限与下一步。工具参数只填已取得的 `source_ids`，文中用可辨认的来源标题和位置。数据表和可复现文件用 `publish_file` 交付，重新打开核对内容。只有实际验证过的结果可以作为后续工程的输入。
 
 改变研究问题、选择性剔除样本、超预算或对外投稿需要新的决定。此时说明原约定、建议、代价和备选，让不依赖该决定的工作继续。
+
+对内部报告的验收，复核者在 `submit_review_verdict` 中填写 `risk`，选择 `internal_report` 并逐项说明满足的条件。对外投稿、改变研究假设、样本选择和署名必须保留用户决定。口径变化影响结论时，保留原始结果并说明差异。
