@@ -6,6 +6,7 @@ import (
 
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domtask "github.com/AcSunday/cocogem/internal/domain/task"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 // The optional PR bullets may describe mitigations and review focus.
@@ -18,11 +19,81 @@ func reviewFocus(r domexec.Run) string {
 	return string(b)
 }
 
-func reviewFocusDigest(r domexec.Run) string {
-	if focus := reviewFocus(r); focus != "" {
-		return contentDigest(focus)
+// Continuations can replace the current message with a host instruction.
+// Keep the public requests and answers for this evaluation in the approval,
+// so a later change cannot inherit an earlier review.
+func deliveryInstructions(r domexec.Run, runs []domexec.Run, questions []domtask.Question) []string {
+	var inputs []string
+	for _, prev := range runs {
+		if prev.ID == r.ID {
+			prev = r
+		}
+		if prev.TaskID == r.TaskID && prev.TaskRevision == r.TaskRevision && prev.EvaluationGeneration == r.EvaluationGeneration &&
+			prev.InitialDelivery() && !prev.Input.UserAudienceMeta().IsRestricted() && prev.Input.Audience != "blind" && prev.Input.Message != "" {
+			inputs = append(inputs, prev.Input.Message)
+		}
 	}
-	return ""
+	for _, q := range questions {
+		if q.TaskID == r.TaskID && q.TaskRevision == r.TaskRevision && q.Status == "resolved" {
+			inputs = append(inputs, q.Body, q.Answer)
+		}
+	}
+	return inputs
+}
+
+func loadDeliveryInstructions(tx *store.Tx, r domexec.Run) ([]string, error) {
+	if r.TaskID == "" {
+		return nil, nil
+	}
+	runs, err := tx.TaskRuns(r.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	qs, err := tx.Questions(r.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	return deliveryInstructions(r, runs, qs), nil
+}
+
+func reviewFocusDigest(r domexec.Run, inputs ...string) string {
+	focus := reviewFocus(r)
+	if len(inputs) == 0 && focus == "" {
+		return ""
+	}
+	b, _ := json.Marshal([]any{focus, inputs})
+	return contentDigest(string(b))
+}
+
+// A later model response cannot grant back an action reserved for the user
+// earlier in the same evaluation. A revised goal is assessed afresh.
+func (d *deliveryDecision) honorLimits(t domtask.Task, runs []domexec.Run, steps []domexec.Step) bool {
+	for _, r := range runs {
+		if !matchesPREvaluation(r, t) {
+			continue
+		}
+		if r.Input.PlanOnly || r.Input.UserAudienceMeta().IsRestricted() || r.Input.Audience == "blind" ||
+			r.StructuredDelivery != nil && !d.applyLimit(r.StructuredDelivery.Risk) {
+			return false
+		}
+	}
+	for _, s := range steps {
+		if s.ReviewEvidence != nil && !d.applyLimit(s.ReviewEvidence.Risk) {
+			return false
+		}
+	}
+	return true
+}
+
+func (d *deliveryDecision) applyLimit(r *domexec.DeliveryRisk) bool {
+	if r == nil || r.Limit == "policy" {
+		return true
+	}
+	if r.Limit != "pr_only" || !d.grant.AutoPush {
+		return false
+	}
+	d.grant.AutoAccept, d.grant.AutoMerge = false, false
+	return true
 }
 
 func riskSchema() map[string]any {
@@ -53,12 +124,8 @@ func (d *deliveryDecision) assessRisk(r *domexec.DeliveryRisk, rev domtask.TaskR
 		}
 		return "risk"
 	}
-	if r.Limit == "manual" || r.Limit == "pr_only" && !d.grant.AutoPush {
+	if !d.applyLimit(r) {
 		return "reserved"
-	}
-
-	if r.Limit == "pr_only" {
-		d.grant.AutoAccept, d.grant.AutoMerge = false, false
 	}
 	for _, c := range rev.Acceptance {
 		if !c.Required {

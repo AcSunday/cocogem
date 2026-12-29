@@ -369,9 +369,13 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 				}
 			}
 		}
+		inputs, err := loadDeliveryInstructions(tx, run)
+		if err != nil {
+			return err
+		}
 		step.ReviewVerdict = in.Verdict
 		step.ReviewEvidence = &domexec.ReviewEvidence{
-			Risk: in.Risk, Combination: x.combinationFor(attempt.ID), FocusDigest: reviewFocusDigest(run),
+			Risk: in.Risk, Combination: x.combinationFor(attempt.ID), FocusDigest: reviewFocusDigest(run, inputs...),
 			RecordedAt: domid.Now(),
 			AttemptID:  attempt.ID, AttemptNumber: attempt.Number, Summary: in.Summary, BlockingIssues: in.BlockingIssues,
 			ExecutionRef: version.executionRef, TreeOID: version.treeOID, BaseOID: version.baseOID,

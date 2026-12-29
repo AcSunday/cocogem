@@ -334,6 +334,21 @@ func TestSubmitDeliveryHardValidationNoTruncation(t *testing.T) {
 	if saved.StructuredDelivery == nil || saved.StructuredDelivery.CommitSubject != "feat(pr): add lazy task branch delivery" {
 		t.Fatalf("persisted StructuredDelivery mismatch: %+v", saved.StructuredDelivery)
 	}
+
+	for _, tc := range []struct {
+		limit string
+		ok    bool
+	}{{"pr_only", true}, {"policy", false}, {"manual", true}, {"", false}, {"pr_only", false}, {"manual", true}} {
+		payload := map[string]any{"commit_subject": "fix(pr): update delivery", "summary_bullets": []string{"Update the candidate."}}
+		if tc.limit != "" {
+			r := verifiedRisk("change")
+			r.Limit = tc.limit
+			payload["risk"] = r
+		}
+		if ok, msg := invoke(payload); ok != tc.ok {
+			t.Fatalf("replacement limit %q accepted=%t: %s", tc.limit, ok, msg)
+		}
+	}
 }
 
 func TestAssemblePRDraftFactsFallbackAndUserEditedPreservation(t *testing.T) {

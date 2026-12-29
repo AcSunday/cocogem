@@ -154,18 +154,14 @@ func (e *Engine) assessPart(tx *store.Tx, t domtask.Task, run domexec.Run, confi
 			return manual("scope")
 		}
 	}
-	for _, r := range runs {
-		if !matchesPREvaluation(r, t) {
-			continue
-		}
-		if r.Input.PlanOnly || r.Input.UserAudienceMeta().IsRestricted() || r.Input.Audience == "blind" {
-			return manual("reserved")
-		}
-	}
 	steps, err := tx.TaskEvaluationSteps(run)
 	if err != nil {
 		return d, err
 	}
+	if !d.honorLimits(t, runs, steps) {
+		return manual("reserved")
+	}
+	focus := reviewFocusDigest(run, deliveryInstructions(run, runs, questions)...)
 	reviews := domexec.RequiredReviews(steps)
 	if d.category == domtask.ScopeReport {
 		if !slices.Contains(rev.AllowedActions, "publish_artifact") {
@@ -186,7 +182,7 @@ func (e *Engine) assessPart(tx *store.Tx, t domtask.Task, run domexec.Run, confi
 				return manual("evidence")
 			}
 			for _, step := range reviews {
-				if !step.ReportedApproval() {
+				if !step.ReportedApproval() || step.ReviewEvidence.FocusDigest != focus {
 					return manual("evidence")
 				}
 				if reason := d.assessRisk(step.ReviewEvidence.Risk, rev, "internal_report"); reason != "" {
@@ -232,7 +228,6 @@ func (e *Engine) assessPart(tx *store.Tx, t domtask.Task, run domexec.Run, confi
 		return d, err
 	}
 	defect := author.Risk.Verification == "defect"
-	focus := reviewFocusDigest(run)
 	missing := !facts.Approved || pr.Verification.VerifiedHeadSHA != pr.HeadCommitSHA || !pr.Verification.IndependentTestsPassed || len(pr.Verification.ReviewerIDs) == 0
 	for _, step := range reviews {
 		if !step.ReportedApproval() {
@@ -240,7 +235,7 @@ func (e *Engine) assessPart(tx *store.Tx, t domtask.Task, run domexec.Run, confi
 			continue
 		}
 		if step.ReviewEvidence.FocusDigest != focus {
-			missing = true
+			return manual("changed")
 		}
 		risk := step.ReviewEvidence.Risk
 		switch reason := d.assessRisk(risk, rev, "change", "defect"); reason {

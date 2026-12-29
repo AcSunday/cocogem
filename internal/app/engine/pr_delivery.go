@@ -127,6 +127,11 @@ func (e *Engine) submitDelivery(ctx context.Context, run domexec.Run, sender dom
 		if current.Status != "running" {
 			return errors.New("run is no longer active")
 		}
+		if prev := current.StructuredDelivery; prev != nil && prev.Risk != nil && prev.Risk.Limit != "policy" {
+			if candidate.Risk == nil || candidate.Risk.Limit != prev.Risk.Limit && candidate.Risk.Limit != "manual" {
+				return errors.New("keep the previously recorded delivery limit or narrow it to manual")
+			}
+		}
 		current.StructuredDelivery = &candidate
 		if err := tx.SaveRun(current); err != nil {
 			return err
