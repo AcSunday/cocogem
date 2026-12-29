@@ -24,4 +24,19 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci --prefix web
-      - run: make test
+      - if: runner.os == 'macOS'
+        run: make test
+      # A runner can have same-user services whose /proc entries are private.
+      # Inspect every process in a dedicated namespace, without granting the
+      # test process elevated privileges or relaxing the product's guard.
+      - if: runner.os == 'Linux'
+        name: Run tests in a private process namespace
+        run: |
+          mkdir -p "$RUNNER_TEMP/test-home" "$(go env GOCACHE)" "$(go env GOMODCACHE)"
+          docker run --rm --init --user "$(id -u):$(id -g)" \
+            -e HOME=/home/test -e CI=true -e PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin \
+            -v "$RUNNER_TEMP/test-home:/home/test" \
+            -v "$PWD:$PWD" -w "$PWD" -v "$(go env GOROOT):/usr/local/go:ro" \
+            -v "$(go env GOCACHE):/home/test/.cache/go-build" \
+            -v "$(go env GOMODCACHE):/home/test/go/pkg/mod" \
+            node:24-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f make test
