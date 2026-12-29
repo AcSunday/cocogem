@@ -23,6 +23,7 @@ import (
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
+	toolexec "github.com/AcSunday/cocogem/internal/tool/exec"
 	toolfs "github.com/AcSunday/cocogem/internal/tool/fs"
 
 	// gitEnvironment keeps every worktree command hermetic: no system or global
@@ -254,9 +255,7 @@ func (m *Manager) Prepare(ctx context.Context, run domexec.Run) (domexec.Workspa
 			return candidate, err
 		}
 		if candidate.Kind == "git_worktree" {
-			// Ensure reused worktrees have cloned local dependencies (e.g.
-			// node_modules) if they were added or missing from earlier runs.
-			cloneIgnoredDeps(ctx, root, candidate.Path)
+			m.cloneIgnoredDeps(ctx, root, candidate.Path)
 		}
 		return candidate, nil
 	}
@@ -387,7 +386,7 @@ func (m *Manager) materializeWorktree(ctx context.Context, root string, ws domws
 			return err
 		}
 		candidate.BaseTreeDigest = digest
-		cloneIgnoredDeps(ctx, root, candidate.Path)
+		m.cloneIgnoredDeps(ctx, root, candidate.Path)
 		return nil
 	}
 	base, err := m.git(ctx, root, "rev-parse", "HEAD")
@@ -432,42 +431,37 @@ func (m *Manager) materializeWorktree(ctx context.Context, root string, ws domws
 		return err
 	}
 	candidate.BaseTreeDigest = digest
-	// Clone existing gitignored local dependency trees (e.g. node_modules,
-	// web/node_modules) using copy-on-write after the git snapshot and base
-	// digest so test runners (vitest, tsc, eslint, npm) work offline inside
-	// the isolated worktree without polluting git diffs or digests.
-	cloneIgnoredDeps(ctx, root, candidate.Path)
+	// Best-effort private dependency copies after the baseline snapshot.
+	m.cloneIgnoredDeps(ctx, root, candidate.Path)
 	return nil
 }
 
-// cloneIgnoredDeps best-effort copy-on-write clones existing node_modules
-// directories at the repository root and immediate subdirectories into a
-// derived worktree so JS/TS test and build commands work out of the box.
-func cloneIgnoredDeps(ctx context.Context, srcRoot, dstRoot string) {
+func (m *Manager) cloneIgnoredDeps(ctx context.Context, srcRoot, dstRoot string) {
 	if srcRoot == "" || dstRoot == "" {
 		return
 	}
-	candidates := []string{"node_modules"}
-	if entries, err := os.ReadDir(srcRoot); err == nil {
-		for _, entry := range entries {
-			name := entry.Name()
-			if !entry.IsDir() || strings.HasPrefix(name, ".") || name == "node_modules" || name == "dist" || name == "build" {
-				continue
-			}
-			candidates = append(candidates, filepath.Join(name, "node_modules"))
-		}
+	files, err := m.gitBinary(ctx, dstRoot, "ls-files", "-z")
+	if err != nil {
+		return
 	}
-	for _, rel := range candidates {
-		src := filepath.Join(srcRoot, rel)
-		dst := filepath.Join(dstRoot, rel)
-		info, err := os.Lstat(src)
-		if err != nil || !info.IsDir() {
+	for _, rel := range toolexec.LocalDependencyDirs(splitNUL(files)) {
+		if !filepath.IsLocal(rel) || pathscope.SensitivePath(rel) {
 			continue
 		}
-		if _, err := os.Lstat(dst); err == nil {
+		src, dst := filepath.Join(srcRoot, rel), filepath.Join(dstRoot, rel)
+		if _, err := os.Lstat(dst); !os.IsNotExist(err) {
 			continue
 		}
-		if _, err := os.Stat(filepath.Dir(dst)); err != nil {
+		if real, err := canonical(src); err != nil || real != src {
+			continue
+		}
+		if real, err := canonical(filepath.Dir(dst)); err != nil || real != filepath.Dir(dst) {
+			continue
+		}
+		if _, err := m.git(ctx, dstRoot, "check-ignore", "--quiet", "--", rel+"/"); err != nil {
+			continue
+		}
+		if !copyableDependency(ctx, src) {
 			continue
 		}
 		var cmd *exec.Cmd
@@ -478,6 +472,34 @@ func cloneIgnoredDeps(ctx context.Context, srcRoot, dstRoot string) {
 		}
 		_ = cmd.Run()
 	}
+}
+
+// Never import a nested repository, a protected path or a link to an
+// external location from the user's original checkout.
+func copyableDependency(ctx context.Context, root string) bool {
+	if info, err := os.Lstat(root); err != nil || !info.IsDir() {
+		return false
+	}
+	return filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if pathscope.SensitiveComponent(d.Name()) {
+			return errCandidateOwnership
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(path)
+			if err != nil || filepath.IsAbs(target) || !pathscope.ScopeContains(root, filepath.Join(filepath.Dir(path), target)) {
+				return errCandidateOwnership
+			}
+		} else if !d.IsDir() && !d.Type().IsRegular() {
+			return errCandidateOwnership
+		}
+		return nil
+	}) == nil
 }
 
 // snapshotWorktreeTree captures the exact current working tree (tracked +
@@ -945,6 +967,15 @@ func (m *Manager) ExportBranch(ctx context.Context, id string) (string, error) {
 }
 
 func (m *Manager) applyWorktree(ctx context.Context, candidate domexec.WorkspaceExecution, preview bool) (ApplyResult, error) {
+	if extra, err := m.ignoredRemainder(ctx, candidate, ""); err != nil || len(extra) > 0 {
+		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: 工作树里还有未纳入交付的本地文件", ErrApplyConflict)
+	}
+	if !preview {
+		head, err := m.git(ctx, candidate.Path, "rev-parse", "--verify", "HEAD^{commit}")
+		if err != nil || m.checkRegistration(ctx, candidate, head) != nil || externalUse(ctx, candidate.Path) {
+			return ApplyResult{Execution: candidate}, fmt.Errorf("%w: 工作树仍在使用或已发生变化", ErrApplyConflict)
+		}
+	}
 	names, err := m.worktreeChangedPaths(ctx, candidate)
 	if err != nil {
 		return ApplyResult{Execution: candidate}, err
@@ -1345,6 +1376,9 @@ func (m *Manager) Discard(ctx context.Context, id string) (domexec.WorkspaceExec
 	if running {
 		return candidate, fmt.Errorf("%w: candidate is locked while a run is active", domid.ErrConflict)
 	}
+	if candidate.Status == "quarantined" {
+		return candidate, domid.ErrExecutionBusy
+	}
 	return m.settle(ctx, candidate, "discarded", true)
 }
 
@@ -1392,12 +1426,17 @@ func (m *Manager) removeDirectory(ctx context.Context, candidate domexec.Workspa
 		return err
 	}
 	if candidate.Kind == "git_worktree" {
+		if externalUse(ctx, candidate.Path) {
+			return domid.ErrExecutionBusy
+		}
 		return m.withRepoLock(candidate.CanonicalRoot, func() error {
 			if err := m.ValidateCandidate(ctx, candidate); err != nil {
 				return err
 			}
-			_, err := m.git(ctx, candidate.CanonicalRoot, "worktree", "remove", "--force", "--", candidate.Path)
-			return err
+			if _, err := m.git(ctx, candidate.CanonicalRoot, "worktree", "remove", "--force", "--", candidate.Path); err != nil {
+				return err
+			}
+			return m.verifyRemoved(ctx, candidate)
 		})
 	}
 	return os.RemoveAll(candidate.Path)

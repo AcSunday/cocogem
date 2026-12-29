@@ -51,14 +51,22 @@ const learnerSystemPrompt = `你是 Cocogem 的后台学习分析器（严格只
 只输出合法 JSON：{"items":[...]}`
 
 func (s *Service) pickLearnerAgent(ctx context.Context, settings domlearn.LearningSettings) (domws.Agent, bool) {
+	return s.pickBackgroundAgent(ctx, settings, "")
+}
+
+func (s *Service) pickBackgroundAgent(ctx context.Context, settings domlearn.LearningSettings, workspaceID string) (domws.Agent, bool) {
 	if s.stateDB == nil {
-		return domws.Agent{Executor: "", Model: "default"}, true
+		return domws.Agent{Executor: "", Model: "default"}, workspaceID == ""
 	}
 	var agents []domws.Agent
 	var defaultCoord string
-	_ = s.stateDB.Read(ctx, func(tx *store.Tx) error {
+	if err := s.stateDB.Read(ctx, func(tx *store.Tx) error {
 		var err error
-		agents, err = tx.GlobalAgents()
+		if workspaceID == "" {
+			agents, err = tx.GlobalAgents()
+		} else {
+			agents, err = tx.Agents(workspaceID)
+		}
 		if err != nil {
 			return err
 		}
@@ -66,7 +74,9 @@ func (s *Service) pickLearnerAgent(ctx context.Context, settings domlearn.Learni
 			defaultCoord = gs.DefaultCoordinatorID
 		}
 		return nil
-	})
+	}); err != nil {
+		return domws.Agent{}, false
+	}
 	var enabled []domws.Agent
 	for _, a := range agents {
 		if !a.Disabled {
@@ -94,8 +104,20 @@ func (s *Service) pickLearnerAgent(ctx context.Context, settings domlearn.Learni
 }
 
 func (s *Service) invokeLearner(ctx context.Context, agent domws.Agent, evidence string) (AnalysisOutput, int64, int64, error) {
+	rawOut, inTok, outTok, err := s.invokeReadOnly(ctx, agent, learnerSystemPrompt, "请分析以下证据包并只输出 JSON：\n\n"+evidence, learnerMaxOutputTokens)
+	if err != nil {
+		return AnalysisOutput{}, inTok, outTok, err
+	}
+	parsed, parseErr := parseAnalysisJSON(rawOut)
+	if parseErr != nil {
+		return AnalysisOutput{}, inTok, outTok, parseErr
+	}
+	return parsed, inTok, outTok, nil
+}
+
+func (s *Service) invokeReadOnly(ctx context.Context, agent domws.Agent, system, evidence string, limit int) (string, int64, int64, error) {
 	if s.model == nil {
-		return AnalysisOutput{}, 0, 0, errors.New("no learning model configured")
+		return "", 0, 0, errors.New("no learning model configured")
 	}
 	callCtx, cancel := context.WithTimeout(ctx, learnerTimeout)
 	defer cancel()
@@ -106,16 +128,16 @@ func (s *Service) invokeLearner(ctx context.Context, agent domws.Agent, evidence
 		Executor:      agent.Executor,
 		Model:         agent.Model,
 		ThinkingLevel: agent.ThinkingLevel,
-		System:        learnerSystemPrompt,
+		System:        system,
 		Messages: []contract.Message{
 			{
 				Role: "user",
 				Content: []contract.Block{
-					{Type: "text", Text: "请分析以下证据包并只输出 JSON：\n\n" + evidence},
+					{Type: "text", Text: evidence},
 				},
 			},
 		},
-		MaxTokens:        learnerMaxOutputTokens,
+		MaxTokens:        limit,
 		ReadOnly:         true,
 		SessionKey:       "",
 		NativeTools:      nil,
@@ -124,7 +146,7 @@ func (s *Service) invokeLearner(ctx context.Context, agent domws.Agent, evidence
 	}
 	resp, err := s.model.Complete(callCtx, req, nil)
 	if err != nil {
-		return AnalysisOutput{}, 0, 0, err
+		return "", 0, 0, err
 	}
 	var text strings.Builder
 	for _, blk := range resp.Blocks {
@@ -136,14 +158,10 @@ func (s *Service) invokeLearner(ctx context.Context, agent domws.Agent, evidence
 	inTok := int64(resp.InputTokens)
 	outTok := int64(resp.OutputTokens)
 	if !resp.UsageKnown || (inTok == 0 && outTok == 0) {
-		inTok = int64(domid.EstimateTokens(learnerSystemPrompt + "\n" + evidence))
+		inTok = int64(domid.EstimateTokens(system + "\n" + evidence))
 		outTok = int64(domid.EstimateTokens(rawOut))
 	}
-	parsed, parseErr := parseAnalysisJSON(rawOut)
-	if parseErr != nil {
-		return AnalysisOutput{}, inTok, outTok, parseErr
-	}
-	return parsed, inTok, outTok, nil
+	return rawOut, inTok, outTok, nil
 }
 
 func parseAnalysisJSON(raw string) (AnalysisOutput, error) {
