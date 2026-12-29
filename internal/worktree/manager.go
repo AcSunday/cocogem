@@ -970,11 +970,11 @@ func (m *Manager) applyWorktree(ctx context.Context, candidate domexec.Workspace
 	if extra, err := m.ignoredRemainder(ctx, candidate, ""); err != nil || len(extra) > 0 {
 		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: 工作树里还有未纳入交付的本地文件", ErrApplyConflict)
 	}
-	if !preview {
-		head, err := m.git(ctx, candidate.Path, "rev-parse", "--verify", "HEAD^{commit}")
-		if err != nil || m.checkRegistration(ctx, candidate, head) != nil || externalUse(ctx, candidate.Path) {
-			return ApplyResult{Execution: candidate}, fmt.Errorf("%w: 工作树仍在使用或已发生变化", ErrApplyConflict)
-		}
+	// Reject an occupied or replaced tree before reserving acceptance, and
+	// again before applying. Local writes cannot be retried like PR merges.
+	head, err := m.git(ctx, candidate.Path, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil || m.checkRegistration(ctx, candidate, head) != nil || externalUse(ctx, candidate.Path) {
+		return ApplyResult{Execution: candidate}, fmt.Errorf("%w: 工作树仍在使用或已发生变化", ErrApplyConflict)
 	}
 	names, err := m.worktreeChangedPaths(ctx, candidate)
 	if err != nil {

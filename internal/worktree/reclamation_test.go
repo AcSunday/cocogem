@@ -166,26 +166,36 @@ func TestLocalApplyPreservesUntrackedIgnoredWork(t *testing.T) {
 	}
 }
 
-func TestCleanupChecksNewIgnoredFilesAfterTakingRepoLock(t *testing.T) {
-	fx, p, dir := deliveryFixture(t)
-	mu := fx.manager.repoMutex(cleanupItem(t, fx, p).CanonicalRoot)
-	clock := fx.manager.now
-	injected := false
-	fx.manager.now = func() time.Time {
-		if mu.TryLock() {
-			mu.Unlock()
-		} else if !injected {
-			injected = true
-			writeFixture(t, dir, "ignored_dir/new-study", "only copy")
-		}
-		return clock()
-	}
-	cleaned, _, err := fx.manager.CleanupDeliveredPR(t.Context(), p)
-	if !injected || cleaned {
-		t.Logf("injected=%t cleaned=%t err=%v", injected, cleaned, err)
-		t.Fatal("late ignored file was not protected")
-	}
-	if data, err := os.ReadFile(filepath.Join(dir, "ignored_dir/new-study")); err != nil || string(data) != "only copy" {
-		t.Fatal("late data lost")
+func TestCleanupRechecksLocalEditsAfterTakingRepoLock(t *testing.T) {
+	for _, tc := range []struct{ name, path, flag string }{
+		{"ignored", "ignored_dir/new-study", ""},
+		{"assumed unchanged", "doc.md", "--assume-unchanged"},
+		{"skipped", "doc.md", "--skip-worktree"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx, p, dir := deliveryFixture(t)
+			if tc.flag != "" {
+				runGitCmd(t, dir, "update-index", tc.flag, tc.path)
+			}
+			mu := fx.manager.repoMutex(cleanupItem(t, fx, p).CanonicalRoot)
+			clock := fx.manager.now
+			injected := false
+			fx.manager.now = func() time.Time {
+				if mu.TryLock() {
+					mu.Unlock()
+				} else if !injected {
+					injected = true
+					writeFixture(t, dir, tc.path, "only copy")
+				}
+				return clock()
+			}
+			cleaned, deleted, err := fx.manager.CleanupDeliveredPR(t.Context(), p)
+			if !injected || cleaned || deleted {
+				t.Fatalf("injected=%t cleaned=%t deleted=%t err=%v", injected, cleaned, deleted, err)
+			}
+			if data, err := os.ReadFile(filepath.Join(dir, tc.path)); err != nil || string(data) != "only copy" {
+				t.Fatal("late data lost")
+			}
+		})
 	}
 }

@@ -183,6 +183,16 @@ func verifyLocalDiscoveryAcceptance(t *testing.T, e *Engine, run domexec.Run) {
 	}
 	refs := tasksvc.DeliveredRefs(run)
 	in := tasksvc.RecordCompletionInput{DeliveryVersion: v.DeliveryVersion, EvaluationGeneration: v.Task.EvaluationGeneration, InputSnapshotDigest: v.Revision.Digest, CandidateRefs: refs, Results: tasksvc.PassedCriteria(v.Revision, refs), JudgeMemberID: "user", EvidenceProducer: "human_confirmed"}
+	held, err := os.Open(filepath.Join(run.ExecutionRoot, "addition.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, blocked := e.CompleteTask(t.Context(), run.TaskID, in)
+	held.Close()
+	after, err := e.tasks().Task(t.Context(), run.TaskID)
+	if err != nil || blocked == nil || after.Task.Status != v.Task.Status || len(after.Completions) != 0 {
+		t.Fatalf("occupied tree consumed acceptance: %v, %v, %s", blocked, err, after.Task.Status)
+	}
 	rec, err := e.CompleteTask(t.Context(), run.TaskID, in)
 	if err != nil || rec.AutoDelivery == nil || rec.AutoDelivery.Incomplete() || len(rec.AutoDelivery.Targets) != 1 {
 		t.Fatalf("missing local receipt %+v %v", rec.AutoDelivery, err)

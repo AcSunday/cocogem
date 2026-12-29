@@ -193,16 +193,6 @@ func (m *Manager) removeVerifiedWorktree(ctx context.Context, item domexec.Works
 	if err != nil || len(status) > 0 {
 		return false, err
 	}
-	// An index flag (assume-unchanged or skip-worktree) can hide a
-	// modified tracked file from git status. Check from a fresh index.
-	reviewed, err := m.git(ctx, item.Path, "--no-replace-objects", "rev-parse", "--verify", expected.Head+"^{tree}")
-	if err != nil {
-		return false, err
-	}
-	actual, err := m.snapshotWorktreeTree(ctx, item.Path)
-	if err != nil || reviewed != actual {
-		return false, errCandidateOwnership
-	}
 	if externalUse(ctx, item.Path) {
 		return false, domid.ErrExecutionBusy
 	}
@@ -262,6 +252,17 @@ func (m *Manager) removeVerifiedWorktree(ctx context.Context, item domexec.Works
 		}
 		if err := check.checkTarget(ctx, item.CanonicalRoot); err != nil {
 			return err
+		}
+		// The wait for the lock or a backup can outlive an earlier clean
+		// status. Rebuild the tree here because Git's final check respects
+		// assume-unchanged and skip-worktree, which can mask a local edit.
+		reviewed, err := m.git(ctx, item.Path, "--no-replace-objects", "rev-parse", "--verify", expected.Head+"^{tree}")
+		if err != nil {
+			return err
+		}
+		actual, err := m.snapshotWorktreeTree(ctx, item.Path)
+		if err != nil || reviewed != actual {
+			return errCandidateOwnership
 		}
 		if remaining, err := m.ignoredRemainder(ctx, item, backup); err != nil || len(remaining) > 0 {
 			return errCandidateOwnership

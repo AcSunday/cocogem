@@ -39,6 +39,8 @@ func externalUse(ctx context.Context, root string) bool {
 // A concurrent exec or exit can briefly make /proc/<pid>/fd unreadable.
 // Recheck only that PID, including its identity and all links. A real user
 // of the tree, an inconclusive final scan or cancellation always blocks.
+// Under CPU throttling a short exec may stay unreadable through a whole
+// scheduler period. Back off for at most 315 ms on that process alone.
 func processMayUse(ctx context.Context, inspect func() (bool, error)) bool {
 	for attempt := 0; ; attempt++ {
 		if ctx.Err() != nil {
@@ -51,13 +53,13 @@ func processMayUse(ctx context.Context, inspect func() (bool, error)) bool {
 		if errors.Is(err, os.ErrNotExist) {
 			return false
 		}
-		if attempt >= 2 || !(errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.ESRCH)) {
+		if attempt >= 6 || !(errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.ESRCH)) {
 			return true
 		}
 		select {
 		case <-ctx.Done():
 			return true
-		case <-time.After(5 * time.Millisecond):
+		case <-time.After((5 * time.Millisecond) << attempt):
 		}
 	}
 }
