@@ -201,6 +201,18 @@ func TestProjectTargetsTakePrecedenceForSupportingChecks(t *testing.T) {
 	}
 }
 
+func TestDiscoveryInputsWithinTestTarget(t *testing.T) {
+	for _, tc := range []struct{ runner, file string }{
+		{"unittest", "package/__init__.py"}, {"unittest", "tests/helper.py"},
+		{"pytest", "test/fixtures.csv"}, {"pytest", "tests/__init__.py"}, {"go", "tests/setup.go"},
+	} {
+		matches := TestPlanMatcher(tc.runner, "services/orders")
+		if !matches("services/orders/"+tc.file) || matches("services/stock/"+tc.file) {
+			t.Errorf("wrong discovery scope for %s %s", tc.runner, tc.file)
+		}
+	}
+}
+
 func TestNestedRunnerDefinitions(t *testing.T) {
 	for _, tc := range []struct{ runner, file string }{{"pytest", "conftest.py"}, {"pytest", "pyproject.toml"}, {"go", "go.work"}, {"npm", "package.json"}} {
 		m := TestPlanMatcher(tc.runner, "services/orders")

@@ -125,6 +125,9 @@ func prEvidenceWithFiles(t *testing.T, files map[string]string) (*Engine, domexe
 	remote, root := seedPRRemoteRepo(t)
 	if len(files) > 0 {
 		for name, body := range files {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0700); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
 				t.Fatal(err)
 			}

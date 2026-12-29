@@ -18,7 +18,7 @@ import (
 
 func TestTestPlanChecksActualGitTrees(t *testing.T) {
 	e, run, _ := prEvidenceWithFiles(t, map[string]string{
-		"test_inventory.py": "import unittest\n", ".gitignore": "pytest.ini\nvolatile/\n",
+		"tests/__init__.py": "", "test_inventory.py": "import unittest\n", ".gitignore": "pytest.ini\nvolatile/\n",
 	})
 	check := func(want bool) {
 		t.Helper()
@@ -34,6 +34,14 @@ func TestTestPlanChecksActualGitTrees(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.Remove(filepath.Join(run.ExecutionRoot, "tests/__init__.py")); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+	write("tests/__init__.py", "def load_tests(loader, tests, pattern): return tests\n")
+	check(false)
+	write("tests/__init__.py", "")
+	check(true)
 	write("pytest.ini", "[pytest]\n")
 	check(false)
 	if err := os.Remove(filepath.Join(run.ExecutionRoot, "pytest.ini")); err != nil {

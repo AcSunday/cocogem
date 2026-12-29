@@ -185,9 +185,14 @@ func TestPlanMatcher(tc, target string) func(string) bool {
 		name := filepath.Base(path)
 		switch tc {
 		case ToolchainGo:
-			return strings.HasSuffix(name, "_test.go")
+			if strings.HasSuffix(name, "_test.go") {
+				return true
+			}
 		case ToolchainPytest, ToolchainUnitTest:
-			return name == "tests" || name == "test" || name == "conftest.py" || strings.HasSuffix(name, "_test.py") || (strings.HasPrefix(name, "test") && strings.HasSuffix(name, ".py"))
+			// A package marker can change discovery or supply a load_tests hook.
+			if name == "__init__.py" || name == "conftest.py" || strings.HasSuffix(name, "_test.py") || (strings.HasPrefix(name, "test") && strings.HasSuffix(name, ".py")) {
+				return true
+			}
 		case ToolchainNPM, ToolchainYarn, ToolchainPNPM:
 			if strings.HasPrefix(name, "test-") || strings.HasPrefix(name, "test.") || strings.Contains(name, "-test.") || strings.Contains(name, ".test.") || strings.Contains(name, ".spec.") || strings.HasPrefix(name, "vitest.config.") || strings.HasPrefix(name, "vite.config.") {
 				return true
