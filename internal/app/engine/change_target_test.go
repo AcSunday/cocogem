@@ -311,10 +311,13 @@ class Integration(unittest.TestCase):
     def test_rollout(self):
         self.assertTrue(Path("../stock/candidate.txt").is_file())
         self.assertEqual(Path("../stock/candidate.txt").read_text(), "test")
-        deployed = Path("candidate.txt")
+`
+				if scenario[0] != "peer_only" {
+					suite += `        deployed = Path("candidate.txt")
         if deployed.exists():
             self.assertEqual(deployed.read_text(), "test")
 `
+				}
 				if scenario[0] == "unrelated" {
 					suite = "import unittest\nclass Local(unittest.TestCase):\n    def test_local(self): self.assertTrue(True)\n"
 				}
@@ -397,7 +400,7 @@ class Integration(unittest.TestCase):
 					return errors.New("joint review tool not offered")
 				}
 				_, err := execute(ctx, "verify_combination", collaborationJSON(t, args))
-				if err != nil && scenario[0] != "unrelated" && scenario[0] != "wrong_order" {
+				if err != nil && scenario[0] != "unrelated" && scenario[0] != "peer_only" && scenario[0] != "wrong_order" {
 					return err
 				}
 				assessment := verifiedRisk("combination")
@@ -751,12 +754,12 @@ func TestProjectInSharedTemporaryStorageKeepsScratchSpacePrivate(t *testing.T) {
 }
 
 func TestVerifiedServiceDelivery(t *testing.T) {
-	for _, scenario := range []string{"success", "wrong_order", "funds", "unrelated", "partial", "missing_check"} {
+	for _, scenario := range []string{"success", "wrong_order", "funds", "unrelated", "peer_only", "partial", "missing_check"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := twoServiceTask(t, true, scenario)
 			state := readDelivery(t, f.engine, f.root)
 			first, second := f.providers["stock"], f.providers["orders"]
-			if scenario == "wrong_order" || scenario == "unrelated" || scenario == "funds" {
+			if scenario == "wrong_order" || scenario == "unrelated" || scenario == "peer_only" || scenario == "funds" {
 				if len(first.createCalls)+len(second.createCalls)+len(state.records) != 0 || state.t.Automation == nil || state.t.Automation.Reason != "joint_check" && state.t.Automation.Reason != "risk_funds" {
 					t.Fatalf("unchecked rollout: %+v", state.t.Automation)
 				}

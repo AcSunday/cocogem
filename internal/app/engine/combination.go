@@ -59,7 +59,11 @@ func (e *Engine) combinationParts(tx *store.Tx, root domtask.Task, run domexec.R
 	if _, err := deliveryOrder(tree, deps); err != nil {
 		return stop("changed")
 	}
-	inputs := []any{root.ID, root.EvaluationGeneration, rev.Digest, root.RootControlEpoch, questions}
+	runs, err := tx.TaskRuns(root.ID)
+	if err != nil {
+		return d, err
+	}
+	inputs := []any{"joint-content-controls-v2", root.ID, root.EvaluationGeneration, rev.Digest, root.RootControlEpoch, questions, deliveryInstructions(run, runs, questions)}
 	seen := map[string]bool{}
 	d.grant.AutoAccept, d.grant.AutoPush, d.grant.AutoMerge = true, true, true
 	for _, t := range tree[1:] {
@@ -109,6 +113,9 @@ func (e *Engine) combinationParts(tx *store.Tx, root domtask.Task, run domexec.R
 	}
 	if len(d.batch) == 0 || !d.grant.AutoPush && !d.grant.AutoAccept || d.grant.AutoPush && !slices.Contains(rev.AllowedActions, "external") {
 		return stop("permission")
+	}
+	if !d.honorLimits(root, runs, nil) {
+		return stop("reserved")
 	}
 	d.digest = tasksvc.Digest(inputs)
 	return d, nil
@@ -174,6 +181,9 @@ func (e *Engine) combinationDecision(tx *store.Tx, t domtask.Task, run domexec.R
 	deps, err := tx.Dependencies(t.WorkspaceID)
 	if err != nil {
 		return d, err
+	}
+	if !d.honorLimits(t, nil, steps) {
+		return stop("reserved")
 	}
 	for _, s := range domexec.RequiredReviews(steps) {
 		if !s.ReportedApproval() || s.AudienceMeta().IsRestricted() || d.isAuthor(s.AgentID) {

@@ -68,7 +68,7 @@ func (e *Engine) combinationTools(ctx context.Context, run domexec.Run, s domexe
 	for _, p := range d.batch {
 		names = append(names, fmt.Sprintf("%s = %q", p.task.ID, filepath.Base(p.task.ChangeTarget.Root)))
 	}
-	return []contract.Tool{{Name: "verify_combination", Description: "Verify the proposed service rollout in isolated snapshots. Supply every child ID in dependency order. Target the child with an existing integration suite that checks all peers. The host also checks each intermediate version and confirms missing peers fail. After success submit a combination risk assessment. Candidates: " + strings.Join(names, ", "), Schema: map[string]any{
+	return []contract.Tool{{Name: "verify_combination", Description: "Verify the proposed service rollout in isolated snapshots. Supply every child ID in dependency order. Target the child with an existing integration suite that exercises every candidate including its own. The host checks intermediate versions and expects assertion failures when each repository's changed contents are withheld. After success submit a combination risk assessment. Candidates: " + strings.Join(names, ", "), Schema: map[string]any{
 		"type": "object", "required": []string{"order", "target"}, "additionalProperties": false,
 		"properties": map[string]any{"order": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}, "target": map[string]any{"type": "string"}, "toolchain": map[string]any{"type": "string"}, "filter": map[string]any{"type": "string"}},
 	}}}
@@ -129,7 +129,7 @@ func (x *stepRuntime) verifyCombination(ctx context.Context, raw json.RawMessage
 		return "", errDeliveryChanged
 	}
 	x.combination = check
-	return fmt.Sprintf("Verified %d intermediate and final versions, including missing-peer controls. Describe compatibility and partial failure recovery in submit_review_verdict.", len(check.Checks)), nil
+	return fmt.Sprintf("Verified %d intermediate and final versions, including per-repository controls. Describe compatibility and partial failure recovery in submit_review_verdict.", len(check.Checks)), nil
 }
 
 func (x *stepRuntime) checkPrefix(ctx context.Context, d deliveryDecision, prefix []string, dirs map[string]string, test toolexec.RunTestInput, suite string) (toolexec.TestResult, error) {
@@ -166,22 +166,29 @@ func (x *stepRuntime) checkPrefix(ctx context.Context, d deliveryDecision, prefi
 		}
 	}
 	// A single-project unit suite must never stand in for integration proof.
-	// In the final mix remove each peer in turn, inside disposable scratch only.
+	// Probe the runner's own project too. A missing runner or a build error
+	// is not an assertion failure from the same suite.
 	if len(prefix) == len(d.batch) {
-		for id, dir := range dirs {
-			if test.Target == dir {
-				continue
-			}
-			path, hidden := filepath.Join(root, dir), filepath.Join(scratch, "withheld")
+		for _, p := range d.batch {
+			t := p.task
+			path, hidden := filepath.Join(root, dirs[t.ID]), filepath.Join(scratch, "withheld")
 			if err := os.Rename(path, hidden); err != nil {
+				return none, err
+			}
+			if err := x.engine.Executions.ExportControl(ctx, t.ChangeTarget.Root, t.PR.BaseSHA, t.PR.HeadCommitSHA, path); err != nil {
 				return none, err
 			}
 			control, err := toolexec.RunIsolatedTest(ctx, root, test)
 			if err != nil {
 				return none, err
 			}
-			if control.ExitCode <= 0 || control.TimedOut || control.Truncated || control.WorkspaceChanged || control.WorkspaceSHA256 == "" || !control.Receipt.Valid() || control.Receipt.Failed == 0 || control.Receipt.SuiteDigest != r.Receipt.SuiteDigest {
-				return none, fmt.Errorf("suite did not demonstrate dependency on child %s", id)
+			if control.ExitCode <= 0 || control.TimedOut || control.Truncated || control.WorkspaceChanged ||
+				control.WorkspaceSHA256 == "" || control.WorkspaceSHA256 == r.WorkspaceSHA256 ||
+				!control.Receipt.Valid() || control.Receipt.Failed == 0 || control.Receipt.SuiteDigest != r.Receipt.SuiteDigest {
+				return none, fmt.Errorf("suite did not demonstrate dependency on child %s", t.ID)
+			}
+			if err := os.RemoveAll(path); err != nil {
+				return none, err
 			}
 			if err := os.Rename(hidden, path); err != nil {
 				return none, err

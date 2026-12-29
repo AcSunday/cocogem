@@ -20,6 +20,28 @@ import (
 // scratch space. Never run checkout filters, recursively follow submodules,
 // or copy a live tree (which may contain other tasks' uncommitted work).
 func (m *Manager) ExportVersion(ctx context.Context, root, oid, dest string) error {
+	return m.exportVersion(ctx, root, oid, dest, nil)
+}
+
+// ExportControl keeps the test runner, unchanged files and directory layout
+// intact. Changed blobs are empty in this disposable export only. A test
+// that checks file existence alone must not count as integration proof.
+func (m *Manager) ExportControl(ctx context.Context, root, base, head, dest string) error {
+	if !fullGitOID.MatchString(base) || !fullGitOID.MatchString(head) || root == "" {
+		return errors.New("missing version for integration control")
+	}
+	diff, err := m.gitBinary(ctx, root, "--no-replace-objects", "diff-tree", "--no-commit-id", "--no-ext-diff", "--no-renames", "-r", "-z", "--name-only", base, head, "--")
+	if err != nil {
+		return err
+	}
+	withhold := make(map[string]bool)
+	for name := range bytes.SplitSeq(diff, []byte{0}) {
+		withhold[string(name)] = true
+	}
+	return m.exportVersion(ctx, root, head, dest, withhold)
+}
+
+func (m *Manager) exportVersion(ctx context.Context, root, oid, dest string, withhold map[string]bool) error {
 	invalid := errors.New("cannot safely materialize the requested Git version")
 	if !fullGitOID.MatchString(oid) || root == "" || !filepath.IsAbs(dest) {
 		return invalid
@@ -104,7 +126,11 @@ func (m *Manager) ExportVersion(ctx context.Context, root, oid, dest string) err
 		if err != nil {
 			return err
 		}
-		_, copyErr := io.CopyN(f, stream, b.size)
+		var dst io.Writer = f
+		if withhold[b.path] {
+			dst = io.Discard
+		}
+		_, copyErr := io.CopyN(dst, stream, b.size)
 		closeErr := f.Close()
 		end, err := stream.ReadByte()
 		if copyErr != nil || closeErr != nil || err != nil || end != '\n' {
