@@ -428,6 +428,14 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 		}
 		if name == "run_test" {
 			before := x.engine.prCandidateVersion(callCtx, x.run)
+			if before.baseOID != "" {
+				scope.TestBaseline = func(matches func(string) bool) string {
+					if x.engine.Executions.TestPlanUnchanged(callCtx, before.executionRef, before.baseOID, before.treeOID, matches) {
+						return before.baseOID
+					}
+					return ""
+				}
+			}
 			scope.Capture = func(source domconv.Source) (domconv.Source, error) {
 				version := x.engine.prCandidateVersion(callCtx, x.run)
 				if version != before {

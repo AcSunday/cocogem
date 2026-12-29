@@ -62,6 +62,7 @@ type prReviewFacts struct {
 	TestsPassed            bool
 	IndependentTestsPassed bool
 	independentAttempts    map[string]bool
+	independentSources     map[string]bool
 }
 
 func (f prReviewFacts) verification(tree, head string) *domtask.PRVerification {
@@ -153,23 +154,53 @@ func reviewFacts(version prCandidateVersion, steps []domexec.Step, nonIndependen
 
 func (f *prReviewFacts) collectTests(version prCandidateVersion, tests []store.PRTestFact, steps map[string]domexec.Step, approvedAttempts map[string]bool) {
 	type invocation struct{ target, command string }
-	latest := make(map[invocation]store.PRTestFact)
-	for _, test := range tests {
-		latest[invocation{test.Target, test.Command}] = test
+	latest := make(map[invocation]int)
+	for i, test := range tests {
+		key := invocation{test.Target, test.Command}
+		if prior, ok := latest[key]; ok && test.Outcome.Reason == "test_count_unconfirmed" {
+			// An empty rerun must never erase a failed or incomplete one.
+			previous := tests[prior].Outcome
+			if previous.State == "failed" || previous.Reason == "test_output_truncated" {
+				continue
+			}
+		}
+		latest[key] = i
 	}
+	followup := make(map[string]bool)
 	expected := version.refs()
-	f.TestsPassed = len(expected) > 0 && len(latest) > 0
-	var independent bool
-	for key, test := range latest {
+	f.TestsPassed = len(expected) > 0 && len(tests) > 0
+	f.independentSources = make(map[string]bool)
+	for i := len(tests) - 1; i >= 0; i-- {
+		test := tests[i]
+		key := invocation{test.Target, test.Command}
+		if latest[key] != i {
+			continue
+		}
 		o := test.Outcome
 		step := steps[o.StepID]
-		if len(expected) == 0 || key.command == "" || o.State != "passed" || o.Link != "exact" ||
-			o.SubjectDigest == "" || !slices.Equal(o.SubjectRefs, expected) || step.Status != "succeeded" ||
-			o.JudgeID != step.AgentID || test.AttemptStatus != "succeeded" || test.AttemptNumber != step.AttemptCount {
+		if len(expected) == 0 || key.command == "" || o.Link != "exact" || o.SubjectDigest == "" ||
+			!slices.Equal(o.SubjectRefs, expected) || step.Status != "succeeded" || o.JudgeID != step.AgentID ||
+			test.AttemptStatus != "succeeded" || test.AttemptNumber != step.AttemptCount {
 			f.TestsPassed = false
 			continue
 		}
-		independent = independent || approvedAttempts[o.AttemptID]
+		// A successful command without case evidence can be supplemented
+		// by a later independent check of the same target. A failed, stale
+		// or truncated run still needs a clean rerun of that exact command.
+		if o.State == "unknown" && o.Reason == "test_count_unconfirmed" && test.Receipt == nil && followup[test.Target] {
+			continue
+		}
+		if o.State != "passed" || !test.Receipt.Successful() {
+			f.TestsPassed = false
+			continue
+		}
+		// A locally passing edit to the runner can provide feedback but
+		// cannot independently authorize an unattended push or merge.
+		if approvedAttempts[o.AttemptID] && test.Receipt.Baseline == version.baseOID && o.Evidence != nil &&
+			o.Evidence.Kind == "test_source" && o.Evidence.ID != "" && o.Evidence.CallID != "" {
+			f.independentSources[o.Evidence.ID] = true
+			followup[test.Target] = true
+		}
 		if !step.AudienceMeta().IsRestricted() {
 			command := key.command
 			if key.target != "" && key.target != "." {
@@ -179,7 +210,7 @@ func (f *prReviewFacts) collectTests(version prCandidateVersion, tests []store.P
 		}
 	}
 	slices.Sort(f.PassingTests)
-	f.IndependentTestsPassed = f.Approved && f.TestsPassed && independent
+	f.IndependentTestsPassed = f.Approved && f.TestsPassed && len(f.independentSources) > 0
 }
 
 func matchesPREvaluation(run domexec.Run, task domtask.Task) bool {

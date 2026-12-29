@@ -12,17 +12,19 @@ import (
 	"time"
 )
 
-// Test toolchains accepted by the host.// Test toolchains accepted by the host. "auto" picks the first toolchain whose
+// Test toolchains accepted by the host. "auto" picks the first toolchain whose
 // project manifest exists. Each one is resolved to a real executable path; the
 // host never passes the request through a shell.
 const (
-	ToolchainAuto   = "auto"
-	ToolchainGo     = "go"
-	ToolchainNPM    = "npm"
-	ToolchainPNPM   = "pnpm"
-	ToolchainYarn   = "yarn"
-	ToolchainPytest = "pytest"
-	ToolchainCargo  = "cargo"
+	ToolchainAuto     = "auto"
+	ToolchainMake     = "make"
+	ToolchainUnitTest = "unittest"
+	ToolchainGo       = "go"
+	ToolchainNPM      = "npm"
+	ToolchainPNPM     = "pnpm"
+	ToolchainYarn     = "yarn"
+	ToolchainPytest   = "pytest"
+	ToolchainCargo    = "cargo"
 )
 
 // Test kinds. A "test" run is the only kind that can verify a candidate; a
@@ -43,12 +45,12 @@ var testFilterPattern = regexp.MustCompile(`^[A-Za-z0-9_./:][A-Za-z0-9_./:-]{0,2
 func normalizeTestInput(in RunTestInput) (RunTestInput, error) {
 	toolchain := strings.TrimSpace(strings.ToLower(in.Toolchain))
 	if toolchain == "" {
-		toolchain = ToolchainGo
+		toolchain = ToolchainAuto
 	}
 	switch toolchain {
-	case ToolchainAuto, ToolchainGo, ToolchainNPM, ToolchainPNPM, ToolchainYarn, ToolchainPytest, ToolchainCargo:
+	case ToolchainAuto, ToolchainGo, ToolchainNPM, ToolchainPNPM, ToolchainYarn, ToolchainPytest, ToolchainCargo, ToolchainMake, ToolchainUnitTest:
 	default:
-		return in, errors.New("unsupported toolchain: use auto, go, npm, pnpm, yarn, pytest or cargo")
+		return in, errors.New("unsupported toolchain: use auto, go, npm, pnpm, yarn, pytest, unittest, cargo or make")
 	}
 	kind := strings.TrimSpace(strings.ToLower(in.Kind))
 	if kind == "" {
@@ -60,6 +62,9 @@ func normalizeTestInput(in RunTestInput) (RunTestInput, error) {
 		return in, errors.New("unsupported test kind: use test, typecheck, lint or build")
 	}
 	filter := strings.TrimSpace(in.Filter)
+	if filter != "" && kind != TestKindTest {
+		return in, errors.New("only tests accept a filter")
+	}
 	if filter != "" && (!testFilterPattern.MatchString(filter) || strings.Contains(filter, "..")) {
 		return in, errors.New("test filter must match ^[A-Za-z0-9_./:][A-Za-z0-9_./:-]{0,239}$ without .. traversal")
 	}
@@ -77,8 +82,8 @@ func detectToolchain(root, target string) (string, error) {
 		dir = "."
 	}
 	exists := func(name string) bool {
-		_, err := os.Stat(filepath.Join(root, dir, name))
-		return err == nil
+		info, err := os.Lstat(filepath.Join(root, dir, name))
+		return err == nil && info.Mode().IsRegular()
 	}
 	switch {
 	case exists("go.mod"):
@@ -89,10 +94,14 @@ func detectToolchain(root, target string) (string, error) {
 		return ToolchainYarn, nil
 	case exists("package.json"):
 		return ToolchainNPM, nil
-	case exists("pyproject.toml"), exists("pytest.ini"), exists("setup.cfg"), exists("tox.ini"):
+	case exists("pyproject.toml"), exists("pytest.ini"), exists(".pytest.ini"), exists("pytest.toml"), exists(".pytest.toml"), exists("setup.cfg"), exists("tox.ini"):
 		return ToolchainPytest, nil
 	case exists("Cargo.toml"):
 		return ToolchainCargo, nil
+	case hasUnitTests(filepath.Join(root, dir)):
+		return ToolchainUnitTest, nil
+	case exists("GNUmakefile"), exists("makefile"), exists("Makefile"):
+		return ToolchainMake, nil
 	}
 	return "", errors.New("no project manifest was found for toolchain=auto; pass an explicit toolchain")
 }
@@ -101,10 +110,26 @@ func detectToolchain(root, target string) (string, error) {
 // only place a project toolchain command is derived, and every branch is a
 // fixed shape with a validated target and filter.
 func toolchainCommand(kind, toolchain, filter string) ([]string, error) {
+	if toolchain == ToolchainMake || toolchain == ToolchainUnitTest {
+		if filter != "" {
+			return nil, errors.New("this runner requires the full suite")
+		}
+		if toolchain == ToolchainUnitTest {
+			if kind != TestKindTest {
+				return nil, errors.New("unittest supports tests only")
+			}
+			return nil, nil
+		}
+		switch kind {
+		case TestKindTest, TestKindLint, TestKindBuild, TestKindTypecheck:
+			return []string{kind}, nil
+		}
+		return nil, errors.New("unknown make target")
+	}
 	if toolchain == ToolchainGo {
 		switch kind {
 		case TestKindTest:
-			args := []string{"test", "-count=1", "-v"}
+			args := []string{"test", "-count=1", "-v", "-json"}
 			if filter != "" {
 				// Standard Go subtest filters (TestFoo/SubTest, BenchmarkFoo/Sub)
 				// must go to `-run`, while an explicit relative package path
@@ -148,15 +173,15 @@ func toolchainCommand(kind, toolchain, filter string) ([]string, error) {
 	if toolchain == ToolchainPytest {
 		switch kind {
 		case TestKindTest:
-			args := []string{"-q"}
+			args := []string{"-q", "-p", "no:cacheprovider"}
 			if filter != "" {
 				args = append(args, "-k", filter)
 			}
 			return args, nil
 		case TestKindTypecheck:
-			return []string{"-q", "--collect-only"}, nil
+			return nil, errors.New("use the project typecheck target instead of pytest collection")
 		case TestKindBuild:
-			return []string{"-q", "--collect-only"}, nil
+			return nil, errors.New("use the project build target instead of pytest collection")
 		case TestKindLint:
 			return nil, errors.New("lint is not a pytest capability; use the project's own linter through run_command with an approval")
 		}
@@ -169,8 +194,10 @@ func toolchainCommand(kind, toolchain, filter string) ([]string, error) {
 				args = append(args, filter)
 			}
 			return args, nil
-		case TestKindTypecheck, TestKindBuild:
+		case TestKindTypecheck:
 			return []string{"check"}, nil
+		case TestKindBuild:
+			return []string{"build"}, nil
 		case TestKindLint:
 			return []string{"clippy", "--all-targets"}, nil
 		}
@@ -199,7 +226,10 @@ type toolchainSpec struct {
 // resolveTestToolchain maps one validated input onto a real toolchain.
 func resolveTestToolchain(ctx context.Context, toolchain, root, target, filter string, temp string) (toolchainSpec, error) {
 	if toolchain == ToolchainGo {
-		return resolveGoToolchain(ctx, root, temp)
+		return resolveGoToolchain(ctx, filepath.Join(root, target), temp)
+	}
+	if toolchain == ToolchainMake || toolchain == ToolchainUnitTest {
+		return resolveCheckToolchain(toolchain, temp)
 	}
 	if toolchain == ToolchainNPM || toolchain == ToolchainPNPM || toolchain == ToolchainYarn {
 		return resolveNodeToolchain(ctx, toolchain, target, filter, temp)
@@ -478,12 +508,13 @@ func resolvePytestToolchain(ctx context.Context, target, filter, temp string) (t
 	if root := pythonPackageRoot(pytestPath); root != "" {
 		roots = append(roots, root)
 	}
-	// Return only the executable prefix; toolchainCommand supplies -q/-k/--collect-only.
+	// Return only the executable prefix; toolchainCommand supplies test selectors.
 	return toolchainSpec{
 		Command:   []string{interpreter, pytestPath},
 		Display:   "pytest",
 		Env:       env,
-		ExecRoots: roots,
+		ExecRoots: append(roots, pythonFrameworkExecutable(interpreter)...),
+		ReadRoots: pythonRuntimeRoots(interpreter),
 	}, nil
 }
 

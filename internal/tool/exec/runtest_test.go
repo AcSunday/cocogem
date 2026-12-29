@@ -184,7 +184,7 @@ func TestRunTestRealGoSandboxBoundariesAndEvidence(t *testing.T) {
 	if !strings.Contains(result.Output, "ok  	example.test/sandboxprobe") && !strings.Contains(result.Output, "ok  \texample.test/sandboxprobe") {
 		t.Fatalf("missing go test success output: %s", result.Output)
 	}
-	if result.Command != "go test -count=1 -v ./..." {
+	if result.Command != "go test -count=1 -v -json ./..." {
 		t.Fatalf("command = %q", result.Command)
 	}
 	after, err := toolfs.WorkspaceDigest(root)

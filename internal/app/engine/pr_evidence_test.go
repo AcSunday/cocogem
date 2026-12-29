@@ -57,11 +57,17 @@ func startPRReviewForAuthor(t *testing.T, e *Engine, run domexec.Run, reviewer, 
 
 func capturePRTest(t *testing.T, x *stepRuntime, command string, exitCode int) {
 	t.Helper()
+	version := x.engine.prCandidateVersion(t.Context(), x.run)
+	receipt := &domconv.TestReceipt{Protocol: "junit", SuiteDigest: domid.ContentDigestString("suite"), Passed: 1, Baseline: version.baseOID}
+	if exitCode != 0 {
+		receipt.Passed, receipt.Failed = 0, 1
+	}
 	source := domconv.Source{
-		Kind: "test", Title: command, Path: ".", CapturedAt: domid.Now(), ExitCode: exitCode,
+		TestReceipt: receipt,
+		Kind:        "test", Title: command, Path: ".", CapturedAt: domid.Now(), ExitCode: exitCode,
 		SHA256: "stable-workspace-digest", Content: passingGoReport,
 	}
-	if _, err := x.captureForCall(source, domid.NewID(), x.engine.prCandidateVersion(t.Context(), x.run)); err != nil {
+	if _, err := x.captureForCall(source, domid.NewID(), version); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -108,7 +114,22 @@ func finishPRReview(t *testing.T, x *stepRuntime, verdict, summary string) {
 
 func prEvidenceFixture(t *testing.T) (*Engine, domexec.Run, *stubPRProvider) {
 	t.Helper()
+	return prEvidenceWithFiles(t, nil)
+}
+
+func prEvidenceWithFiles(t *testing.T, files map[string]string) (*Engine, domexec.Run, *stubPRProvider) {
+	t.Helper()
 	remote, root := seedPRRemoteRepo(t)
+	if len(files) > 0 {
+		for name, body := range files {
+			if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		runGitWorkflowTest(t, root, "add", ".")
+		runGitWorkflowTest(t, root, "commit", "-m", "test: seed project checks")
+		runGitWorkflowTest(t, root, "push", "origin", "main")
+	}
 	db := openDeliveryStore(t)
 	auto := true
 	ws := domws.Workspace{

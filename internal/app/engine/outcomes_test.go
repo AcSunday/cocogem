@@ -1,9 +1,11 @@
 package engine
 
 import (
+	"testing"
+
 	"github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/domain/execution"
-	"testing"
+	"github.com/AcSunday/cocogem/internal/domain/id"
 )
 
 func TestUnverifiedAuthorPreservesReportedVerdict(t *testing.T) {
@@ -17,42 +19,56 @@ func TestUnverifiedAuthorPreservesReportedVerdict(t *testing.T) {
 const passingGoReport = "=== RUN   TestSum\n--- PASS: TestSum (0.00s)\nPASS\nok  \tpkg\t0.001s\n"
 
 func TestTestObservationRequiresPositiveEvidence(t *testing.T) {
+	valid := conversation.TestReceipt{Protocol: "junit", Passed: 1, SuiteDigest: id.ContentDigestString("suite")}
 	for _, tc := range []struct {
-		title, output, want string
-		truncated           bool
+		label, want string
+		mutate      func(*conversation.Source)
 	}{
-		{"npm test", "", "unknown", false},
-		{"go test -count=1 ./...", "ok  pkg  0.001s [no tests to run]", "unknown", false},
-		{"go test -count=1 ./...", "ok  pkg  0.001s", "unknown", false},
-		{"cargo test", "running 0 tests", "unknown", false},
-		{"cargo test", "test result: ok. 1 passed; 0 failed;", "passed", false},
-		{"npm test", "echo '1 passed'", "unknown", false},
-		{"go test -count=1 -v ./...", passingGoReport, "passed", false},
-		{"go test -count=1 -v ./...", passingGoReport, "unknown", true},
-		{"go test -count=1 -v ./...", "--- PASS: TestSum (0.00s)", "unknown", false},
+		{"case passed", "passed", func(*conversation.Source) {}},
+		{"console only", "unknown", func(s *conversation.Source) { s.TestReceipt = nil }},
+		{"no case", "unknown", func(s *conversation.Source) { s.TestReceipt.Passed = 0 }},
+		{"invalid digest", "unknown", func(s *conversation.Source) { s.TestReceipt.SuiteDigest = "forged" }},
+		{"failed case with exit zero", "unknown", func(s *conversation.Source) { s.TestReceipt.Failed = 1 }},
+		{"nonzero", "failed", func(s *conversation.Source) { s.ExitCode = 1 }},
+		{"timeout", "failed", func(s *conversation.Source) { s.TimedOut = true }},
+		{"truncated", "unknown", func(s *conversation.Source) { s.Truncated = true }},
+		{"source changed", "unknown", func(s *conversation.Source) { s.SHA256 = "" }},
+		{"lint", "unknown", func(s *conversation.Source) { s.Kind = "check" }},
 	} {
-		fact := testObservation(conversation.Source{SHA256: "tree", Title: tc.title, Content: tc.output, Truncated: tc.truncated}, "a", "c", "member")
-		if fact.State != tc.want {
-			t.Errorf("%q: got %s want %s", tc.output, fact.State, tc.want)
+		receipt := valid
+		src := conversation.Source{Kind: "test", SHA256: "tree", Title: "go test -v ./...", Content: passingGoReport, TestReceipt: &receipt}
+		tc.mutate(&src)
+		if got := testObservation(src, "a", "c", "member"); got.State != tc.want {
+			t.Errorf("%s: %+v", tc.label, got)
 		}
 	}
 }
 
-func TestGoReportRequiresAPassingLeafInANonemptyPackage(t *testing.T) {
-	// Real -v output when TestGroup has only an unmatched subtest.
-	const noMatch = "=== RUN   TestGroup\n--- PASS: TestGroup (0.00s)\ntesting: warning: no tests to run\nPASS\nok  \tqa\t0.436s [no tests to run]\n"
-	const group = "=== RUN   TestGroup\n=== RUN   TestGroup/child\n--- PASS: TestGroup (0.00s)\n"
-	const skipped = group + "    --- SKIP: TestGroup/child (0.00s)\nPASS\nok  \tqa\t0.432s\n"
-	const ran = group + "    --- PASS: TestGroup/child (0.00s)\nPASS\nok  \tqa\t0.432s\n"
-	for _, tc := range []struct {
-		output string
-		want   bool
-	}{
-		{noMatch, false}, {skipped, false}, {ran, true},
-		{noMatch + skipped, false}, {noMatch + ran, true}, {skipped + passingGoReport, true},
+func TestReproductionRequiresSameExecutedCases(t *testing.T) {
+	prior := conversation.TestReceipt{Protocol: "junit", Failed: 1, SuiteDigest: id.ContentDigestString("suite"), Baseline: "base"}
+	current := prior
+	current.Failed, current.Passed = 0, 1
+	after := conversation.Source{Kind: "test", Title: "make test", Path: "orders", SHA256: "after", TestReceipt: &current}
+	before := after
+	before.TestReceipt, before.SHA256, before.ExitCode = &prior, "before", 1
+	if !reproduced(before, after) {
+		t.Fatal("a failing case passed on the reviewed version")
+	}
+	for _, mutate := range []func(*conversation.Source){
+		func(s *conversation.Source) { s.TestReceipt = nil },
+		func(s *conversation.Source) { s.TestReceipt.SuiteDigest = id.ContentDigestString("different") },
+		func(s *conversation.Source) { s.TestReceipt.Baseline = "changed" },
+		func(s *conversation.Source) { s.Path = "inventory" },
+		func(s *conversation.Source) { s.Truncated = true },
+		func(s *conversation.Source) { s.TimedOut = true },
+		func(s *conversation.Source) { s.SHA256 = after.SHA256 },
+		func(s *conversation.Source) { s.ExitCode = 0 },
 	} {
-		if got := positiveTestReport(conversation.Source{Title: "go test -count=1 -v -run TestGroup/child ./...", Content: tc.output}); got != tc.want {
-			t.Errorf("report passed = %v, want %v for %q", got, tc.want, tc.output)
+		s, r := before, prior
+		s.TestReceipt = &r
+		mutate(&s)
+		if reproduced(s, after) {
+			t.Errorf("unrelated failure: %+v", s)
 		}
 	}
 }

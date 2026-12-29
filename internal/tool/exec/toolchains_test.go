@@ -87,7 +87,7 @@ func TestBeta(t *testing.T) { t.Log("beta ran") }
 	if err != nil {
 		t.Fatalf("filtered go test failed to start: %v", err)
 	}
-	if !result.Passed {
+	if !result.Verified() || result.Receipt.Passed != 1 || result.Receipt.Protocol != "go-json" {
 		t.Fatalf("filtered go test did not pass: %+v\n%s", result, result.Output)
 	}
 	if result.Filter != "TestAlpha" || !strings.Contains(result.Command, "-run") {
