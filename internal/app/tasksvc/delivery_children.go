@@ -56,11 +56,22 @@ func checkedDeliveryViews(tx *store.Tx, tree []domtask.Task) ([]TaskView, error)
 // PrepareAcceptanceInTx checks the root and accepts verified children as
 // part of one human decision. A child waking its parent is not a verdict.
 func (s *Service) PrepareAcceptanceInTx(tx *store.Tx, tree []domtask.Task, judge string) error {
+	return s.prepareChildren(tx, tree, judge, "")
+}
+
+func (s *Service) PrepareVerifiedChildren(tx *store.Tx, tree []domtask.Task, judge, subject string) error {
+	if subject == "" || len(tree) < 2 || tree[0].Automation == nil || tree[0].Automation.Category != domtask.ScopeCombination {
+		return domid.ErrConflict
+	}
+	return s.prepareChildren(tx, tree, judge, subject)
+}
+
+func (s *Service) prepareChildren(tx *store.Tx, tree []domtask.Task, judge, subject string) error {
 	views, err := checkedDeliveryViews(tx, tree)
 	if err != nil || len(views) == 0 {
 		return err
 	}
-	if p := views[0].Progress; p == nil || p.Phase != "review" || p.Decisions != 0 {
+	if p := views[0].Progress; p == nil || subject == "" && p.Phase != "review" || p.Decisions != 0 {
 		return errorf("evidence_stale", "当前交付仍有未完成的检查，请先核对后再验收")
 	}
 	for _, v := range views[1:] {
@@ -80,7 +91,13 @@ func (s *Service) PrepareAcceptanceInTx(tx *store.Tx, tree []domtask.Task, judge
 		}
 		refs := DeliveredRefs(latest)
 		in := RecordCompletionInput{EvaluationGeneration: child.EvaluationGeneration, InputSnapshotDigest: v.Revision.Digest, CandidateRefs: refs, Results: PassedCriteria(v.Revision, refs), JudgeMemberID: judge, EvidenceProducer: "human_confirmed"}
-		_, rec, err := s.validateCompletionInTx(tx, child.ID, in, false, nil)
+		var proof *domtask.CompletionDelivery
+		if subject != "" {
+			in.EvidenceProducer = "host_observed"
+			in.SubjectDigest = Digest([]any{subject, child.ID, child.PR, refs})
+			proof = &domtask.CompletionDelivery{Automatic: true}
+		}
+		_, rec, err := s.validateCompletionInTx(tx, child.ID, in, proof != nil, proof)
 		if err != nil {
 			return err
 		}

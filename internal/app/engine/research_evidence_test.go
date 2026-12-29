@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,7 +25,7 @@ type reportFixture struct {
 	sources []domconv.Source
 }
 
-func newReportFixture(t *testing.T) reportFixture {
+func newReportFixture(t *testing.T, configure ...func(*domconv.Artifact)) reportFixture {
 	t.Helper()
 	f := reportFixture{engine: &Engine{Store: openDeliveryStore(t), AllowedModels: []string{"test"}}}
 	ws := domws.Workspace{ID: "ws", Name: "Research", Revision: 1, CreatedAt: domid.Now()}
@@ -39,6 +40,9 @@ func newReportFixture(t *testing.T) reportFixture {
 	f.report = domconv.Artifact{ThreadID: origin.ThreadID, RunID: origin.ID, StepID: "draft",
 		Type: "research_report", Title: "Two sources", Body: strings.Repeat("A finding 据原文记载. ", 21), Feedback: "unreviewed", CreatedAt: domid.Now(),
 		SourceIDs: []string{"first", "second"}, Findings: []domconv.Finding{{Title: "Supported", Detail: "Both sources agree", Status: "supported", SourceIDs: []string{"first", "second"}}}}
+	for _, apply := range configure {
+		apply(&f.report)
+	}
 	f.run = origin
 	author := domexec.Step{ID: "draft", RunID: origin.ID, AgentID: "author", AgentName: "author", Role: "responder", Instruction: task.Title, Status: "pending"}
 	collaborationWrite(t, f.engine.Store, func(tx *store.Tx) error {
@@ -79,6 +83,16 @@ func newReportFixture(t *testing.T) reportFixture {
 		return nil
 	})
 	f.execute(t, author, func(ctx context.Context, req contract.Request, execute contract.Execute, observe contract.Observe) error {
+		var canReport bool
+		for _, tool := range req.Tools {
+			if tool.Name == "publish_artifact" {
+				types := tool.Schema["properties"].(map[string]any)["type"].(map[string]any)["enum"].([]string)
+				canReport = slices.Contains(types, "research_report") && slices.Contains(types, "note")
+			}
+		}
+		if !canReport {
+			return errors.New("host hid the supported research_report type from the author")
+		}
 		if strings.Contains(req.StepTail, "For a research report review") {
 			return fmt.Errorf("an author got reviewer instructions")
 		}
@@ -144,6 +158,16 @@ func (f *reportFixture) nextReview(t *testing.T, member int) domexec.Step {
 		return tx.SaveStep(root)
 	})
 	f.execute(t, root, func(ctx context.Context, req contract.Request, execute contract.Execute, observe contract.Observe) error {
+		var canReport bool
+		for _, tool := range req.Tools {
+			if tool.Name == "publish_artifact" {
+				types := tool.Schema["properties"].(map[string]any)["type"].(map[string]any)["enum"].([]string)
+				canReport = slices.Contains(types, "research_report") && slices.Contains(types, "note")
+			}
+		}
+		if !canReport {
+			return errors.New("host hid the supported research_report type from the author")
+		}
 		if strings.Contains(req.StepTail, "For a research report review") {
 			return fmt.Errorf("routing step got reviewer instructions")
 		}
@@ -242,7 +266,7 @@ func TestVerifiedReportRequiresCompleteHostReadsInOneReview(t *testing.T) {
 				for _, id := range tc.ids {
 					f.readPages(t, execute, id, tc.partial == id)
 				}
-				_, err := execute(ctx, "submit_review_verdict", collaborationJSON(t, verdictInput{Verdict: "approved", Summary: "I read and verified both references."}))
+				_, err := execute(ctx, "submit_review_verdict", collaborationJSON(t, verdictInput{Risk: verifiedRisk("internal_report"), Verdict: "approved", Summary: "I read and verified both references."}))
 				if err != nil {
 					return err
 				}
@@ -261,7 +285,7 @@ func (f *reportFixture) review(t *testing.T, member int, verdict string, after f
 		for _, id := range []string{"report", "first", "second"} {
 			f.readPages(t, execute, id, false)
 		}
-		in := verdictInput{Verdict: verdict, Summary: "Checked both sources"}
+		in := verdictInput{Risk: verifiedRisk("internal_report"), Verdict: verdict, Summary: "Checked both sources"}
 		if verdict == "changes_requested" {
 			in.BlockingIssues = []blockingIssue{{Category: "missing_requirement", Location: "Scope", Evidence: "The comparison omits the baseline"}}
 		}
@@ -288,6 +312,45 @@ func verifiedReportFixture(t *testing.T) (*Engine, domexec.Run, domconv.Artifact
 	return f.engine, f.run, f.report
 }
 
+func TestReportRecheckPreservesReviewersAndRequiresANewerDraft(t *testing.T) {
+	review := domexec.Step{ID: "dissent", AgentID: "critic", FromAgentID: "author", Status: "succeeded", ReviewEvidence: &domexec.ReviewEvidence{}}
+	author := domexec.Step{ID: "revision", AgentID: "author"}
+	later := review
+	later.ID, later.AgentID = "later", "second-critic"
+	steps := []domexec.Step{review, author, later}
+	if !revisedAfterReviews(steps[:2], []domexec.Step{review}, author.ID, author.AgentID) {
+		t.Fatal("a revised report can return to the original reviewer")
+	}
+	for _, required := range [][]domexec.Step{{review, later}, nil, {{ID: "unknown", AgentID: "critic"}}, {{ID: "dissent", AgentID: "author", FromAgentID: "author", Status: "succeeded", ReviewEvidence: &domexec.ReviewEvidence{}}}} {
+		if revisedAfterReviews(steps, required, author.ID, author.AgentID) {
+			t.Fatal("a later, missing or self-authored verdict was bypassed")
+		}
+	}
+}
+
+func TestEvidenceBackedInconclusiveReport(t *testing.T) {
+	for _, tc := range []struct {
+		status        string
+		uncited, want bool
+	}{
+		{"insufficient_evidence", false, true},
+		{"insufficient_evidence", true, false},
+		{"disputed", false, false},
+	} {
+		t.Run(fmt.Sprintf("%s/uncited=%t", tc.status, tc.uncited), func(t *testing.T) {
+			f := newReportFixture(t, func(a *domconv.Artifact) {
+				a.Findings[0].Detail = "The two cohorts are different. A causal effect cannot be inferred."
+				a.Findings[0].Status = tc.status
+				if tc.uncited {
+					a.Findings[0].SourceIDs = nil
+				}
+			})
+			f.review(t, 2, "approved", nil)
+			f.verify(t, tc.want)
+		})
+	}
+}
+
 func TestVerifiedReportRequiresAllReviewersAcrossRuns(t *testing.T) {
 	f := newReportFixture(t)
 	f.verify(t, false)
@@ -304,7 +367,7 @@ func TestVerifiedReportReadsMustPrecedeVerdict(t *testing.T) {
 	f := newReportFixture(t)
 	step := f.nextReview(t, 2)
 	f.execute(t, step, func(ctx context.Context, req contract.Request, execute contract.Execute, observe contract.Observe) error {
-		approval := collaborationJSON(t, verdictInput{Verdict: "approved", Summary: "The report is correct"})
+		approval := collaborationJSON(t, verdictInput{Risk: verifiedRisk("internal_report"), Verdict: "approved", Summary: "The report is correct"})
 		if _, err := execute(ctx, "submit_review_verdict", approval); err != nil {
 			return err
 		}

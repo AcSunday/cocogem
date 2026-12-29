@@ -28,6 +28,13 @@ export function repositoryLabel(remote: string) {
 
 export function categoryLabel(category: string) {
   switch (category) {
+    case "verified_change":
+      return t(
+        "通过独立验证的低风险改动",
+        "Independently verified low-risk changes",
+      );
+    case "verified_combination":
+      return t("跨仓库联测", "Cross-repository checks");
     case "documentation":
       return t("文档纠错", "Documentation corrections");
     case "presentation":
@@ -111,6 +118,48 @@ export function deliveryReason(reason?: string) {
       return t(
         "远端版本或合并条件需要核对",
         "Check the remote version and merge requirements",
+      );
+    case "risk_funds":
+      return t(
+        "涉及资金计算，请核对金额和取整规则",
+        "Check amounts and rounding before accepting",
+      );
+    case "risk_authority":
+      return t(
+        "权限范围有变化，请确认谁能访问",
+        "Check who will gain or lose access",
+      );
+    case "risk_sensitive_data":
+      return t(
+        "涉及敏感数据，请确认使用范围",
+        "Confirm how sensitive data may be used",
+      );
+    case "risk_persistent_data":
+      return t(
+        "会改写已有数据，请先核对恢复方案",
+        "Check how stored data can be restored",
+      );
+    case "risk_external_contract":
+      return t(
+        "对外接口有变化，请确认旧版本能否继续使用",
+        "Check compatibility with existing clients",
+      );
+    case "risk_release":
+      return t("涉及对外发布，请确认发布范围", "Confirm what may be released");
+    case "risk_irreversible":
+      return t(
+        "操作无法撤回，建议先核对影响范围",
+        "Check the impact of this irreversible action",
+      );
+    case "risk":
+      return t(
+        "影响或回退风险需要你判断，建议先核对再验收",
+        "Review the impact and recovery plan before accepting",
+      );
+    case "joint_check":
+      return t(
+        "联测未能确认新旧版本兼容，建议先补测",
+        "Verify compatibility across rollout stages before merging",
       );
     case "reserved":
       return t(

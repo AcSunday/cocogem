@@ -455,6 +455,17 @@ export function taskPhaseMeta(
     meta.column = "active";
   }
   if (!decision) meta.current = progressLine(p, meta.current);
+  const reason = p.waiting_reason ?? "";
+  if (
+    phase === "review" &&
+    (reason === "risk" ||
+      reason.startsWith("risk_") ||
+      reason === "joint_check")
+  ) {
+    meta.group = "attention";
+    meta.tone = "attention";
+    meta.current = deliveryReason(reason) || meta.current;
+  }
   meta.action.kind = p.action.kind;
   return meta;
 }

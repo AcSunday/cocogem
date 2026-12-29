@@ -171,7 +171,7 @@ func ActionForTool(name string) string {
 		return "read"
 	case "write_file", "patch_file", "prepare_change":
 		return "write"
-	case "run_test":
+	case "run_test", "verify_combination":
 		return "run_test"
 	case "run_command":
 		return "execute"

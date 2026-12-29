@@ -72,17 +72,22 @@ type ExecutionPolicy struct {
 // StructuredDelivery is the model-authored, host-validated commit & PR summary
 // submitted via the scoped submit_delivery tool.
 type StructuredDelivery struct {
-	CommitSubject  string   `json:"commit_subject"`
-	SummaryBullets []string `json:"summary_bullets"`
-	Risks          []string `json:"risks,omitempty"`
-	SubmittedBy    string   `json:"submitted_by,omitempty"`
-	StepID         string   `json:"step_id,omitempty"`
-	SubmittedAt    string   `json:"submitted_at,omitempty"`
+	Risk           *DeliveryRisk `json:"risk,omitempty"`
+	AssessedTree   string        `json:"assessed_tree,omitempty"`
+	CommitSubject  string        `json:"commit_subject"`
+	SummaryBullets []string      `json:"summary_bullets"`
+	Risks          []string      `json:"risks,omitempty"`
+	SubmittedBy    string        `json:"submitted_by,omitempty"`
+	StepID         string        `json:"step_id,omitempty"`
+	SubmittedAt    string        `json:"submitted_at,omitempty"`
 }
 
 // ValidateStructuredDelivery enforces hard single-line, length, and count limits
 // without silent truncation so the calling member can compress and retry cleanly.
 func ValidateStructuredDelivery(d StructuredDelivery) error {
+	if err := d.Risk.Validate(); err != nil {
+		return err
+	}
 	rawSubject := d.CommitSubject
 	if strings.ContainsAny(rawSubject, "\r\n") {
 		return errors.New("commit_subject must be single-line without newlines; rewrite as one line <= 72 chars and retry")
@@ -201,6 +206,12 @@ type Run struct {
 	FinishedAt               string                 `json:"finished_at"`
 	Delivery                 *conversation.Delivery `json:"delivery,omitempty"`
 	StructuredDelivery       *StructuredDelivery    `json:"structured_delivery,omitempty"`
+}
+
+// InitialDelivery distinguishes a delegated first run (it also consumes an
+// automatic budget slot) from the follow-up that already tried to verify it.
+func (r Run) InitialDelivery() bool {
+	return !r.AutomaticContinuation || r.ContinuedFromRun == ""
 }
 
 // EffectiveSkillIDs returns the built-in skill selection this Run must re-hash

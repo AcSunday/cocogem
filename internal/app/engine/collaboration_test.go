@@ -721,6 +721,9 @@ func TestCollaborationContextReportsCurrentAvailabilityAndGrants(t *testing.T) {
 	e, run, sender := collaborationFixture(t)
 	run.CoordinatorID = sender.AgentID
 	run.Agents[1].Capabilities = []string{"source-verification"}
+	run.Agents[1].Model = "claude-haiku-4-5"
+	run.Agents[2].Model = "claude-haiku-4-5"
+	e.AllowedModels = append(e.AllowedModels, run.Agents[1].Model)
 	collaborationWrite(t, e.Store, func(tx *store.Tx) error {
 		return tx.DeleteMember(run.WorkspaceID, run.Agents[2].ID)
 	})
@@ -732,10 +735,11 @@ func TestCollaborationContextReportsCurrentAvailabilityAndGrants(t *testing.T) {
 		CoordinatorID string `json:"coordinator_id"`
 		CurrentStepID string `json:"current_step_id"`
 		Members       []struct {
-			ID           string   `json:"agent_id"`
-			Available    bool     `json:"available"`
-			Tools        []string `json:"tools"`
-			Capabilities []string `json:"capabilities"`
+			ID           string    `json:"agent_id"`
+			Available    bool      `json:"available"`
+			Tools        []string  `json:"tools"`
+			Capabilities []string  `json:"capabilities"`
+			Rates        []float64 `json:"estimated_usd_per_million_in_out"`
 		} `json:"members"`
 		Tasks []domexec.Step `json:"tasks"`
 	}
@@ -748,6 +752,9 @@ func TestCollaborationContextReportsCurrentAvailabilityAndGrants(t *testing.T) {
 	}
 	if roster.CoordinatorID != sender.AgentID || roster.CurrentStepID != sender.ID || len(roster.Tasks) != 1 || len(roster.Members) != 3 {
 		t.Fatalf("incomplete runtime context: %+v", roster)
+	}
+	if len(roster.Members[1].Rates) != 2 || len(roster.Members[2].Rates) != 0 {
+		t.Fatal("expose comparable rates only for available members with known prices")
 	}
 	// The retired workspace tool array no longer hides profile capabilities, so
 	// the member stays available and the roster advertises its real tools.

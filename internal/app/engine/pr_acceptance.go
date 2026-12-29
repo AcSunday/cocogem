@@ -36,9 +36,11 @@ func requestForPR(t domtask.Task, item domexec.WorkspaceExecution, opts prAction
 }
 
 func (e *Engine) FinalizeAcceptedPR(ctx context.Context, taskID, action, mergeStrategy string) (*domtask.CompletionDelivery, error) {
-	lock := e.deliveryLock(taskID)
-	lock.Lock()
-	defer lock.Unlock()
+	release, err := e.lockDelivery(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	return e.finalizeAcceptedPR(ctx, taskID, prAction{action: action, strategy: mergeStrategy})
 }
 

@@ -17,14 +17,17 @@ type BlockingIssue struct {
 }
 
 type ReviewEvidence struct {
-	AttemptID      string          `json:"attempt_id,omitempty"`
-	AttemptNumber  int             `json:"attempt_number,omitempty"`
-	RecordedAt     string          `json:"recorded_at,omitempty"`
-	ExecutionRef   string          `json:"execution_ref,omitempty"`
-	TreeOID        string          `json:"tree_oid,omitempty"`
-	BaseOID        string          `json:"base_oid,omitempty"`
-	Summary        string          `json:"summary"`
-	BlockingIssues []BlockingIssue `json:"blocking_issues,omitempty"`
+	FocusDigest    string            `json:"focus_digest,omitempty"`
+	Risk           *DeliveryRisk     `json:"risk,omitempty"`
+	Combination    *CombinationCheck `json:"combination,omitempty"`
+	AttemptID      string            `json:"attempt_id,omitempty"`
+	AttemptNumber  int               `json:"attempt_number,omitempty"`
+	RecordedAt     string            `json:"recorded_at,omitempty"`
+	ExecutionRef   string            `json:"execution_ref,omitempty"`
+	TreeOID        string            `json:"tree_oid,omitempty"`
+	BaseOID        string            `json:"base_oid,omitempty"`
+	Summary        string            `json:"summary"`
+	BlockingIssues []BlockingIssue   `json:"blocking_issues,omitempty"`
 }
 
 func IsIndependentReviewRole(role string) bool {

@@ -32,10 +32,11 @@ var allowedBlockingCategories = []string{"bug", "regression", "missing_requireme
 type blockingIssue = domexec.BlockingIssue
 
 type verdictInput struct {
-	Verdict          string          `json:"verdict"`
-	Summary          string          `json:"summary"`
-	NonBlockingNotes []string        `json:"non_blocking_notes,omitempty"`
-	BlockingIssues   []blockingIssue `json:"blocking_issues,omitempty"`
+	Risk             *domexec.DeliveryRisk `json:"risk,omitempty"`
+	Verdict          string                `json:"verdict"`
+	Summary          string                `json:"summary"`
+	NonBlockingNotes []string              `json:"non_blocking_notes,omitempty"`
+	BlockingIssues   []blockingIssue       `json:"blocking_issues,omitempty"`
 }
 
 type reviewVerdictRecord struct {
@@ -53,6 +54,9 @@ type reviewVerdictRecord struct {
 }
 
 func validateVerdictInput(in verdictInput) (verdictInput, error) {
+	if err := in.Risk.Validate(); err != nil {
+		return in, err
+	}
 	in.Verdict = strings.TrimSpace(in.Verdict)
 	in.Summary = strings.TrimSpace(in.Summary)
 	if in.Verdict != "approved" && in.Verdict != "changes_requested" {
@@ -149,6 +153,7 @@ func (e *Engine) verdictTools(ctx context.Context, run domexec.Run, step domexec
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
+				"risk": riskSchema(),
 				"verdict": map[string]any{
 					"type":        "string",
 					"enum":        []string{"approved", "changes_requested"},
@@ -366,6 +371,7 @@ func (x *stepRuntime) submitReviewVerdict(ctx context.Context, callID string, ra
 		}
 		step.ReviewVerdict = in.Verdict
 		step.ReviewEvidence = &domexec.ReviewEvidence{
+			Risk: in.Risk, Combination: x.combinationFor(attempt.ID), FocusDigest: reviewFocusDigest(run),
 			RecordedAt: domid.Now(),
 			AttemptID:  attempt.ID, AttemptNumber: attempt.Number, Summary: in.Summary, BlockingIssues: in.BlockingIssues,
 			ExecutionRef: version.executionRef, TreeOID: version.treeOID, BaseOID: version.baseOID,

@@ -180,7 +180,9 @@ func reviewedReportSubject(tx *store.Tx, run domexec.Run, ref domconv.ArtifactRe
 		return reportSubject{}, nil
 	}
 	for _, finding := range a.Findings {
-		if finding.Status != "supported" {
+		// Inconclusive is a valid research result. It still has to point to
+		// the complete originals that establish the limitation.
+		if finding.Status == "disputed" || len(finding.SourceIDs) == 0 || slices.ContainsFunc(finding.SourceIDs, func(id string) bool { return !slices.Contains(a.SourceIDs, id) }) {
 			return reportSubject{}, nil
 		}
 	}
@@ -247,8 +249,7 @@ func verifiedReport(tx *store.Tx, run domexec.Run) (domconv.ArtifactRef, bool, e
 	return reportEvidence(tx, run, false)
 }
 
-// In discovery mode return the verified subject before its first independent
-// check. A previous rejection or a partial review must not start a second loop.
+// A revised report needs a fresh check. Reuse the original reviewers and never clear their outstanding objections here.
 func reportEvidence(tx *store.Tx, run domexec.Run, allowFirstCheck bool) (domconv.ArtifactRef, bool, error) {
 	var none domconv.ArtifactRef
 	if !reportTask(run) || run.Status != "succeeded" {
@@ -291,8 +292,18 @@ func reportEvidence(tx *store.Tx, run domexec.Run, allowFirstCheck bool) (domcon
 			return none, false, err
 		}
 	}
+	required := domexec.RequiredReviews(steps)
+	if allowFirstCheck && !run.AutomaticContinuation && len(required) > 0 && len(run.Delivery.ArtifactRefs) == 1 {
+		artifact, err := tx.Artifact(ref.ID, ref.Version)
+		if err != nil {
+			return none, false, err
+		}
+		if artifact.RunID == run.ID && subject.author == task.OwnerMemberID && revisedAfterReviews(steps, required, artifact.StepID, subject.author) {
+			return ref, false, nil
+		}
+	}
 	reviewedNow := false
-	for _, step := range domexec.RequiredReviews(steps) {
+	for _, step := range required {
 		if !step.ReportedApproval() || step.AudienceMeta().IsRestricted() || step.AgentID == subject.author ||
 			trace.steps[step.FromStepID].AgentID != step.FromAgentID || trace.steps[step.FromStepID].RunID != step.RunID ||
 			!subject.matches(run, step, trace.reviews[step.ReviewEvidence.AttemptID]) {
@@ -301,12 +312,27 @@ func reportEvidence(tx *store.Tx, run domexec.Run, allowFirstCheck bool) (domcon
 		reviewedNow = reviewedNow || step.RunID == run.ID
 	}
 	if !reviewedNow {
-		if allowFirstCheck && len(domexec.RequiredReviews(steps)) == 0 {
+		if allowFirstCheck && len(required) == 0 {
 			return ref, false, nil
 		}
 		return none, false, nil
 	}
 	return ref, true, nil
+}
+
+func revisedAfterReviews(steps, required []domexec.Step, revisionID, author string) bool {
+	index := slices.IndexFunc(steps, func(s domexec.Step) bool { return s.ID == revisionID && s.AgentID == author })
+	if index <= 0 || len(required) == 0 {
+		return false
+	}
+	for _, review := range required {
+		if review.FromAgentID != author || review.AgentID == author || review.Status != "succeeded" ||
+			review.ReviewEvidence == nil || review.AudienceMeta().IsRestricted() ||
+			!slices.ContainsFunc(steps[:index], func(s domexec.Step) bool { return s.ID == review.ID }) {
+			return false
+		}
+	}
+	return true
 }
 
 func reportDelivery(tx *store.Tx, run domexec.Run, runs []domexec.Run) (domconv.ArtifactRef, error) {

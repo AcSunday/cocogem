@@ -143,7 +143,7 @@ func checkDefinitions(tc, target string) []string {
 	var names []string
 	switch tc {
 	case ToolchainGo:
-		names = []string{"go.mod", "go.sum", "go.work"}
+		names = []string{"go.mod", "go.sum", "go.work", "go.work.sum"}
 	case ToolchainNPM, ToolchainPNPM, ToolchainYarn:
 		names = []string{"package.json", "pnpm-lock.yaml", "yarn.lock", "package-lock.json", "vitest.config.ts", "vitest.config.js", "vite.config.ts", "vite.config.js"}
 	case ToolchainMake:
@@ -163,7 +163,15 @@ func checkDefinitions(tc, target string) []string {
 // An edited test can still be run for feedback, but cannot independently
 // certify its own change. Other projects' tests in a monorepo stay independent.
 func TestPlanMatcher(tc, target string) func(string) bool {
+	target = filepath.Clean(target)
 	definitions := checkDefinitions(tc, target)
+	// Parent runner configuration can affect discovery in a nested project.
+	if filepath.IsLocal(target) {
+		for parent := target; parent != "."; {
+			parent = filepath.Dir(parent)
+			definitions = append(definitions, checkDefinitions(tc, parent)...)
+		}
+	}
 	return func(path string) bool {
 		path = filepath.Clean(path)
 		for _, file := range definitions {
@@ -171,7 +179,7 @@ func TestPlanMatcher(tc, target string) func(string) bool {
 				return true
 			}
 		}
-		if target != "" && target != "." && !strings.HasPrefix(path, filepath.Clean(target)+"/") {
+		if target != "." && !strings.HasPrefix(path, target+"/") {
 			return false
 		}
 		name := filepath.Base(path)

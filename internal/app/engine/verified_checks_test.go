@@ -18,7 +18,7 @@ import (
 
 func TestTestPlanChecksActualGitTrees(t *testing.T) {
 	e, run, _ := prEvidenceWithFiles(t, map[string]string{
-		"test_inventory.py": "import unittest\n", ".gitignore": "pytest.ini\n",
+		"test_inventory.py": "import unittest\n", ".gitignore": "pytest.ini\nvolatile/\n",
 	})
 	check := func(want bool) {
 		t.Helper()
@@ -37,6 +37,14 @@ func TestTestPlanChecksActualGitTrees(t *testing.T) {
 	write("pytest.ini", "[pytest]\n")
 	check(false)
 	if err := os.Remove(filepath.Join(run.ExecutionRoot, "pytest.ini")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(run.ExecutionRoot, "volatile"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write("volatile/test_override.py", "import unittest")
+	check(false)
+	if err := os.Remove(filepath.Join(run.ExecutionRoot, "volatile/test_override.py")); err != nil {
 		t.Fatal(err)
 	}
 	write("inventory.py", "def total(x): return sum(x)")

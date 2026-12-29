@@ -368,6 +368,20 @@ it("treats a pending authorization as the same needs-you state", () => {
   expect(meta.action.label).toBe("去审批");
 });
 
+it("shows the actual decision when a settlement change needs review", () => {
+  const item = view({}, "succeeded");
+  item.progress = {
+    phase: "review",
+    decisions: 1,
+    waiting_reason: "risk_funds",
+    action: { kind: "review", task_id: "task", thread_id: "thread" },
+  };
+  const meta = taskPhaseMeta(item);
+  expect(meta.group).toBe("attention");
+  expect(meta.current).toContain("核对金额和取整规则");
+  expect(meta.action.kind).toBe("review");
+});
+
 it("does not invite acceptance after required checks fail", () => {
   const item = view({}, "succeeded");
   item.progress = {

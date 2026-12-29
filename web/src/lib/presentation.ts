@@ -171,6 +171,10 @@ export function runMethod(run: Pick<Run, "method" | "retry_of_step_id">) {
 export const skillLabel = labels(
   {
     "task-orchestration": "任务编排",
+    "method-guide": "工作方法指南",
+    "clear-communication": "简明表达",
+    "evaluate-results": "效果评估",
+    "improve-from-feedback": "从反馈中改进",
     "verified-delivery": "工程交付验证",
     "research-verification": "调研与论文核验",
     "task-handoff": "任务交接",
@@ -186,6 +190,10 @@ export const skillLabel = labels(
   },
   {
     "task-orchestration": "Task orchestration",
+    "method-guide": "Method guide",
+    "clear-communication": "Clear communication",
+    "evaluate-results": "Outcome evaluation",
+    "improve-from-feedback": "Learn from feedback",
     "verified-delivery": "Verified delivery",
     "research-verification": "Research verification",
     "task-handoff": "Task handoff",
@@ -203,6 +211,10 @@ export const skillLabel = labels(
 
 export const skillSummary = labels(
   {
+    "method-guide": "给复杂任务选择下一步，只读取当前需要的方法。",
+    "clear-communication": "说清结果、影响和选项，只在有问题或分歧时留言。",
+    "evaluate-results": "按相同条件比较真实任务、实验效果和代价。",
+    "improve-from-feedback": "从纠正和返工中找到可复查的防错方法。",
     "verified-delivery": "定位项目，由非作者复测真实场景，核对交付版本。",
     "research-verification": "核对原文与实验对照，交付有据可查的结论和局限。",
     "task-orchestration": "把复杂目标拆给合适成员协同完成，并跟踪推进。",
@@ -220,6 +232,13 @@ export const skillSummary = labels(
     "task-orchestration":
       "Splits complex goals across members and coordinates progress.",
     "task-handoff": "Hands off clear context and goals to the next member.",
+    "method-guide": "Selects the next useful method for complex work.",
+    "clear-communication":
+      "Summarizes results, consequences and decisions in plain language.",
+    "evaluate-results":
+      "Compares real task outcomes and experiments under matching conditions.",
+    "improve-from-feedback":
+      "Turns corrections and rework into checks that can be tested again.",
     "verified-delivery":
       "Locates the project and verifies the delivered version with an independent test.",
     "research-verification":

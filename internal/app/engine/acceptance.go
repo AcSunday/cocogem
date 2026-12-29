@@ -26,9 +26,11 @@ func (e *Engine) CompleteTask(ctx context.Context, id string, in tasksvc.RecordC
 	if !accept || in.EvidenceProducer != "human_confirmed" {
 		return service.RecordCompletion(ctx, id, in)
 	}
-	lock := e.deliveryLock(id)
-	lock.Lock()
-	defer lock.Unlock()
+	release, err := e.lockDelivery(ctx, id)
+	if err != nil {
+		return domtask.CompletionRecord{}, err
+	}
+	defer release()
 	return e.acceptVersion(ctx, id, in, nil)
 }
 
@@ -65,7 +67,13 @@ func (e *Engine) acceptVersion(ctx context.Context, id string, in tasksvc.Record
 			return errDeliveryChanged
 		}
 		if automatic {
-			return automaticGuard(tx, v)
+			if err := automaticGuard(tx, v); err != nil {
+				return err
+			}
+			if len(latest.tree) > 1 {
+				return service.PrepareVerifiedChildren(tx, latest.tree, in.JudgeMemberID, in.SubjectDigest)
+			}
+			return nil
 		}
 		return service.PrepareAcceptanceInTx(tx, latest.tree, in.JudgeMemberID)
 	}
@@ -291,10 +299,12 @@ func (e *Engine) RecoverDeliveries(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		lock := e.deliveryLock(row.TaskID)
-		lock.Lock()
-		_, err := e.finishDelivery(ctx, row, reconcileDelivery)
-		lock.Unlock()
+		release, err := e.lockDelivery(ctx, row.TaskID)
+		if err != nil {
+			return err
+		}
+		_, err = e.finishDelivery(ctx, row, reconcileDelivery)
+		release()
 		if err != nil && !errors.Is(err, domid.ErrConflict) {
 			return err
 		}

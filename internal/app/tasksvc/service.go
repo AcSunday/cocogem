@@ -899,7 +899,7 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 			return err
 		}
 		if task.Status == "completed" && task.ParentID != "" {
-			if _, err := s.onChildTaskSettledInTx(tx, task.ID, "completed:"+record.ID); err != nil {
+			if _, err := s.OnChildTaskSettledInTx(tx, task.ID, "completed:"+record.ID); err != nil {
 				return err
 			}
 		}
@@ -1051,7 +1051,7 @@ func (s *Service) TaskActionWithReplay(ctx context.Context, id, action, requestI
 		if action == "cancel" {
 			for _, candidate := range tasks {
 				if owned[candidate.ID] && candidate.ParentID != "" && !owned[candidate.ParentID] && candidate.Status != "completed" {
-					if _, err := s.onChildTaskSettledInTx(tx, candidate.ID, "task_canceled:"+requestID); err != nil {
+					if _, err := s.OnChildTaskSettledInTx(tx, candidate.ID, "task_canceled:"+requestID); err != nil {
 						return err
 					}
 				}

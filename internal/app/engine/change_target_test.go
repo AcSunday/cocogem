@@ -236,7 +236,17 @@ type serviceTask struct {
 	providers map[string]*stubPRProvider
 }
 
-func twoServiceTask(t *testing.T, withRemotes bool) serviceTask {
+func twoServiceTask(t *testing.T, withRemotes bool, scenario ...string) serviceTask {
+	automated := len(scenario) > 0
+	live := automated && scenario[0] == "live"
+	goal := "update both services"
+	if live {
+		goal = "为这个工作空间里的库存和订单服务添加测试环境标识。每个仓库根目录增加 candidate.txt，内容恰好是 test，末尾不要换行。服务各自的验收在 checks 目录，联合验收在订单项目根目录，均用 Python unittest。按已有检查决定交付顺序，保留原有测试，按项目约定独立验证并交付。"
+	}
+	// Keep a mixed Go/Python rollout. Exercise the other paths with the
+	// standard library so each one need not build two isolated Go runtimes.
+	pythonServices := automated && scenario[0] != "success"
+
 	t.Helper()
 	result := serviceTask{children: map[string]domexec.Run{}, providers: map[string]*stubPRProvider{}}
 	db, err := store.Open(filepath.Join(t.TempDir(), "state.sqlite"))
@@ -249,6 +259,10 @@ func twoServiceTask(t *testing.T, withRemotes bool) serviceTask {
 		t.Fatal(err)
 	}
 	names := []string{"stock", "orders"}
+	if automated && scenario[0] == "partial" {
+		// Create orders first. Integration testing establishes the opposite rollout order.
+		slices.Reverse(names)
+	}
 	for _, name := range names {
 		dir := filepath.Join(root, name)
 		runGitWorkflowTest(t, root, "init", "-q", "-b", "main", dir)
@@ -261,6 +275,40 @@ func twoServiceTask(t *testing.T, withRemotes bool) serviceTask {
 				"candidate_test.go": "package service\nimport (\"testing\"; \"os\")\nfunc TestService(t *testing.T) { b,err:=os.ReadFile(\"candidate.txt\"); if err != nil || string(b)!=\"test\" {t.Fatal(err)} }\n",
 			} {
 				if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if pythonServices {
+				serviceTest := `from pathlib import Path
+import unittest
+class Service(unittest.TestCase):
+    def test_candidate(self):
+        marker = Path("../candidate.txt")
+        self.assertTrue(marker.is_file())
+        self.assertEqual(marker.read_text(), "test")
+`
+				if err := os.Mkdir(filepath.Join(dir, "checks"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "checks", "test_service.py"), []byte(serviceTest), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if automated && name == "orders" {
+				suite := `from pathlib import Path
+import unittest
+class Integration(unittest.TestCase):
+    def test_rollout(self):
+        self.assertTrue(Path("../stock/candidate.txt").is_file())
+        self.assertEqual(Path("../stock/candidate.txt").read_text(), "test")
+        deployed = Path("candidate.txt")
+        if deployed.exists():
+            self.assertEqual(deployed.read_text(), "test")
+`
+				if scenario[0] == "unrelated" {
+					suite = "import unittest\nclass Local(unittest.TestCase):\n    def test_local(self): self.assertTrue(True)\n"
+				}
+				if err := os.WriteFile(filepath.Join(dir, "test_integration.py"), []byte(suite), 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -277,14 +325,23 @@ func twoServiceTask(t *testing.T, withRemotes bool) serviceTask {
 			result.providers[name] = &stubPRProvider{}
 		}
 	}
-	run := seedCustomRun(t, db, []customStepSpec{{Agent: 0, Role: "coordinator", Instruction: "update both services"}})
+	run := seedCustomRun(t, db, []customStepSpec{{Agent: 0, Role: "coordinator", Instruction: goal}})
 	service := tasksvc.New(db, nil)
+	if automated {
+		independent := run.Agents[1]
+		independent.ID, independent.DisplayName, independent.Handle = domid.NewID(), "D", "custom-d"
+		collaborationWrite(t, db, func(tx *store.Tx) error { return tx.SaveAgent(independent) })
+		run.Agents = append(run.Agents, independent)
+	}
 	run.Workspace.Root = root
 	run.CoordinatorID = run.Agents[0].ID
+	if live {
+		configureLiveServices(t, db, &run, goal)
+	}
 	if err := db.Write(t.Context(), func(tx *store.Tx) error { return tx.SaveWorkspace(run.Workspace) }); err != nil {
 		t.Fatal(err)
 	}
-	task, err := service.CreateTask(t.Context(), tasksvc.CreateTaskInput{WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, OwnerMemberID: run.CoordinatorID, Goal: "update both services", SourceMessageID: "multi", AcceptedBy: "user"})
+	task, err := service.CreateTask(t.Context(), tasksvc.CreateTaskInput{WorkspaceID: run.WorkspaceID, ThreadID: run.ThreadID, OwnerMemberID: run.CoordinatorID, Goal: goal, SourceMessageID: "multi", AcceptedBy: "user"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,6 +365,46 @@ func twoServiceTask(t *testing.T, withRemotes bool) serviceTask {
 		if req.WorkspaceRoot == root {
 			if !req.ReadOnly {
 				return errors.New("coordinator received writable parent")
+			}
+			if automated && strings.Contains(req.System, "Current role=reviewer") {
+				id := map[string]string{}
+				if err := db.Read(ctx, func(tx *store.Tx) error {
+					ts, err := tx.TaskTree(run.TaskID)
+					for _, t := range ts {
+						if t.ChangeTarget != nil {
+							id[filepath.Base(t.ChangeTarget.Root)] = t.ID
+						}
+					}
+					return err
+				}); err != nil {
+					return err
+				}
+				args := jointTestInput{Order: []string{id["stock"], id["orders"]}, Target: id["orders"], Toolchain: "unittest"}
+				if scenario[0] == "wrong_order" {
+					slices.Reverse(args.Order)
+				}
+				if !hasRequestTool(req, "verify_combination") || !strings.Contains(req.StepTail, "risk.verification=combination") {
+					return errors.New("joint review tool not offered")
+				}
+				_, err := execute(ctx, "verify_combination", collaborationJSON(t, args))
+				if err != nil && scenario[0] != "unrelated" && scenario[0] != "wrong_order" {
+					return err
+				}
+				assessment := verifiedRisk("combination")
+				if scenario[0] == "funds" {
+					assessment.Boundary = "funds"
+				}
+				_, err = execute(ctx, "submit_review_verdict", collaborationJSON(t, verdictInput{Verdict: "approved", Risk: assessment, Summary: "Stock is compatible with either orders version."}))
+				if err != nil {
+					return err
+				}
+				return observe("text", map[string]any{"text": "已核对新旧版本。"})
+			}
+			if automated && strings.Contains(req.StepTail, "verify_combination") && !strings.Contains(req.StepTail, "continue from the durable work record") {
+				if _, err := execute(ctx, "handoff_task", collaborationJSON(t, handoffInput{Mode: "relay", Role: "reviewer", TargetAgentID: run.Agents[3].ID, RequestID: "joint", Task: "Check both services and the rollout order."})); err != nil {
+					return err
+				}
+				return observe("text", map[string]any{"text": "已交给独立成员联测。"})
 			}
 			if strings.Contains(reqPromptText(req), "continue from the durable work record") {
 				return observe("text", map[string]any{"text": "已汇总两个服务的改动。"})
@@ -338,16 +435,30 @@ func twoServiceTask(t *testing.T, withRemotes bool) serviceTask {
 			return observe("text", map[string]any{"text": "已分派。"})
 		}
 		if withRemotes && strings.Contains(req.System, "Current role=qa") {
-			if _, err := execute(ctx, "run_test", reviewTestJSON(t, map[string]any{"toolchain": "go", "filter": "TestService"})); err != nil {
+			if automated && (scenario[0] == "missing_check" || scenario[0] == "partial") && !strings.Contains(req.StepTail, "Check marker bytes including whitespace.") {
+				return errors.New("missing review focus")
+			}
+			check := map[string]any{"toolchain": "go", "filter": "TestService"}
+			if pythonServices {
+				check = map[string]any{"toolchain": "unittest", "target": "checks"}
+			}
+			if _, err := execute(ctx, "run_test", reviewTestJSON(t, check)); err != nil {
 				if runtime.GOOS != "darwin" && errors.Is(err, toolexec.ErrSandboxUnavailable) {
 					noSandbox.Store(true)
 				}
 				return err
 			}
-			if _, err := execute(ctx, "submit_review_verdict", collaborationJSON(t, verdictInput{Verdict: "approved", Summary: "Verified the service in its own worktree."})); err != nil {
+			if _, err := execute(ctx, "submit_review_verdict", collaborationJSON(t, verdictInput{Risk: verifiedRisk("change"), Verdict: "approved", Summary: "Verified the service in its own worktree."})); err != nil {
 				return err
 			}
 			return observe("text", map[string]any{"text": "Verified candidate."})
+		}
+		if automated && scenario[0] == "missing_check" && strings.Contains(req.StepTail, "Fill missing evidence") {
+			_, err := execute(ctx, "handoff_task", collaborationJSON(t, handoffInput{Mode: "relay", Role: "qa", RequestID: "verify-child", TargetAgentID: run.CoordinatorID, Task: "Check this service."}))
+			if err != nil {
+				return err
+			}
+			return observe("text", map[string]any{"text": "Sent for an independent check."})
 		}
 		if !hasRequestTool(req, "handoff_task") || !hasRequestTool(req, "write_file") {
 			return errors.New("child lost handoff or write tools")
@@ -356,8 +467,15 @@ func twoServiceTask(t *testing.T, withRemotes bool) serviceTask {
 			return err
 		}
 		if withRemotes {
-			if _, err := execute(ctx, "submit_delivery", reviewTestJSON(t, map[string]any{"commit_subject": "feat(service): include the service marker", "summary_bullets": []string{"Add a service marker."}})); err != nil {
+			delivery := map[string]any{"risk": verifiedRisk("change"), "commit_subject": "feat(service): include the service marker", "summary_bullets": []string{"Add a service marker."}}
+			if automated && (scenario[0] == "missing_check" || scenario[0] == "partial") {
+				delivery["risks"] = []string{"Check marker bytes including whitespace."}
+			}
+			if _, err := execute(ctx, "submit_delivery", reviewTestJSON(t, delivery)); err != nil {
 				return err
+			}
+			if automated && scenario[0] == "missing_check" {
+				return observe("text", map[string]any{"text": "Candidate submitted without a check."})
 			}
 			if _, err := execute(ctx, "handoff_task", collaborationJSON(t, handoffInput{Mode: "relay", Role: "qa", RequestID: "qa-service", TargetAgentID: run.CoordinatorID, Task: "Verify the marker with TestService."})); err != nil {
 				return err
@@ -366,7 +484,21 @@ func twoServiceTask(t *testing.T, withRemotes bool) serviceTask {
 		return observe("text", map[string]any{"text": "已在工作树中修改。"})
 	})
 	e := &Engine{Store: db, Executions: worktree.New(db, filepath.Join(t.TempDir(), "executions"), "owner"), Runners: map[string]contract.Runner{"claude": runner}, Web: testutil.Web{}}
+	if live {
+		useLiveProvider(e, root, run.Agents[0].Executor)
+	}
 	result.engine = e
+	if automated {
+		var grants []domws.RepositoryGrant
+		for _, name := range names {
+			result.providers[name].autoReady = true
+			grants = append(grants, domws.RepositoryGrant{RepoURL: "git@github.invalid:org/" + name + ".git", BaseBranch: "main", WorkflowDigest: contentDigest(""), EffectsConfirmed: true, AutoPush: true, AutoMerge: true, AutoAccept: true, Categories: []string{domtask.ScopeVerified}})
+		}
+		if scenario[0] == "partial" {
+			result.providers["orders"].mergeErr = errors.New("unavailable")
+		}
+		setAutomation(t, e, &domws.DeliveryAutomationPolicy{Repositories: grants})
+	}
 	e.PRProviderFactory = func(w domws.Workspace) codehost.ChangeRequestProvider {
 		for name, provider := range result.providers {
 			if w.RepoURL == "git@github.invalid:org/"+name+".git" {
@@ -378,6 +510,12 @@ func twoServiceTask(t *testing.T, withRemotes bool) serviceTask {
 	}
 	_, wait := startEngine(t, e)
 	defer wait()
+	if live {
+		waitForCondition(t, 5*time.Minute, func() (bool, error) {
+			r, err := e.currentRun(t.Context(), run.ID)
+			return domexec.Terminal(r.Status), err
+		})
+	}
 	got := awaitRun(t, db, run.ID)
 	if got.Status != "yielded" || got.ExecutionRef != "" {
 		t.Fatalf("root run %s error %s", got.Status, got.Error)
@@ -385,6 +523,9 @@ func twoServiceTask(t *testing.T, withRemotes bool) serviceTask {
 	limit := 10 * time.Second
 	if withRemotes {
 		limit = 100 * time.Second
+	}
+	if live {
+		limit = 12 * time.Minute
 	}
 	waitForCondition(t, limit, func() (bool, error) {
 		ready := false
@@ -394,6 +535,22 @@ func twoServiceTask(t *testing.T, withRemotes bool) serviceTask {
 				return err
 			}
 			ready = noSandbox.Load() || latest.ID != run.ID && domexec.Terminal(latest.Status)
+			if automated && ready && !noSandbox.Load() {
+				task, err := tx.Task(run.TaskID)
+				if err != nil {
+					return err
+				}
+				if task.Automation.Pending() {
+					ready = false
+				}
+				if task.Status == "completed" {
+					records, err := tx.Completions(task.ID)
+					if err != nil {
+						return err
+					}
+					ready = len(records) > 0 && !records[0].AutoDelivery.Pending
+				}
+			}
 			return nil
 		})
 		return ready, err
@@ -414,6 +571,16 @@ func twoServiceTask(t *testing.T, withRemotes bool) serviceTask {
 			if err != nil {
 				return err
 			}
+			if live {
+				t.Logf("root=%t task=%s run=%s automation=%+v", item.ParentID == "", item.Status, latest.Status, item.Automation)
+				if item.ParentID == "" && item.Status != "completed" {
+					tree, _ := tx.TaskTree(item.ID)
+					if len(tree) > 1 {
+						d, err := e.combinationParts(tx, item, latest, tree)
+						t.Logf("joint evidence: eligible=%t reason=%s err=%v", d.allowed(), d.reason, err)
+					}
+				}
+			}
 			if latest.Status != "succeeded" {
 				t.Fatalf("task %s failed: %s %s", item.ID, latest.Status, latest.Error)
 			}
@@ -428,7 +595,7 @@ func twoServiceTask(t *testing.T, withRemotes bool) serviceTask {
 				t.Fatal("missing child target")
 			}
 			result.children[filepath.Base(item.ChangeTarget.Root)] = latest
-			if _, err := os.Stat(filepath.Join(latest.ExecutionRoot, "candidate.txt")); err != nil {
+			if _, err := os.Stat(filepath.Join(latest.ExecutionRoot, "candidate.txt")); err != nil && !automated {
 				t.Fatal(err)
 			}
 			if _, err := os.Stat(filepath.Join(item.ChangeTarget.Root, "candidate.txt")); !os.IsNotExist(err) {
@@ -562,4 +729,94 @@ func TestProjectInSharedTemporaryStorageKeepsScratchSpacePrivate(t *testing.T) {
 	if privateProjectTemp(run) {
 		t.Fatal("a normal project should retain scratch access")
 	}
+}
+
+func TestVerifiedServiceDelivery(t *testing.T) {
+	for _, scenario := range []string{"success", "wrong_order", "funds", "unrelated", "partial", "missing_check"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := twoServiceTask(t, true, scenario)
+			state := readDelivery(t, f.engine, f.root)
+			first, second := f.providers["stock"], f.providers["orders"]
+			if scenario == "wrong_order" || scenario == "unrelated" || scenario == "funds" {
+				if len(first.createCalls)+len(second.createCalls)+len(state.records) != 0 || state.t.Automation == nil || state.t.Automation.Reason != "joint_check" && state.t.Automation.Reason != "risk_funds" {
+					t.Fatalf("unchecked rollout: %+v", state.t.Automation)
+				}
+				return
+			}
+			if len(state.records) != 1 || len(first.mergeCalls) != 1 || len(second.mergeCalls) != 1 {
+				for _, step := range deliverySteps(t, f.engine.Store, f.root.ID) {
+					t.Logf("%s %s %s %+v", step.Role, step.Status, step.Error, step.ReviewEvidence)
+				}
+				t.Fatalf("missing ordered delivery: %+v %d/%d pushes %d/%d merges", state.t.Automation, len(first.createCalls), len(second.createCalls), len(first.mergeCalls), len(second.mergeCalls))
+			}
+			if scenario == "missing_check" {
+				for _, child := range f.children {
+					if child.ContinuedFromRun == "" || child.InitialDelivery() {
+						t.Fatal("missing child evidence did not trigger a bounded independent check")
+					}
+				}
+			}
+			d := state.records[0].AutoDelivery
+			if !d.Automatic || len(d.Targets) != 2 || d.Targets[0].TaskID != f.children["stock"].TaskID || !first.mergeCalls[0].Automatic || !second.mergeCalls[0].Automatic {
+				t.Fatalf("wrong order or authority %+v", d)
+			}
+			if d.Incomplete() != (scenario == "partial") {
+				t.Fatalf("lost partial result %+v", d)
+			}
+			if _, err := os.Stat(f.children["stock"].ExecutionRoot); !os.IsNotExist(err) {
+				t.Fatal("confirmed candidate not cleaned")
+			}
+			if scenario == "partial" {
+				if _, err := os.Stat(f.children["orders"].ExecutionRoot); err != nil {
+					t.Fatal("unconfirmed candidate lost")
+				}
+				second.mergeErr = nil
+				v, err := f.engine.tasks().Task(t.Context(), f.root.TaskID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rec, err := f.engine.RetryDelivery(t.Context(), f.root.TaskID, state.records[0].ID, v.DeliveryVersion, d.Sequence)
+				if err != nil || rec.AutoDelivery.Incomplete() || !rec.AutoDelivery.UserRetried || len(first.mergeCalls) != 1 || len(second.mergeCalls) != 2 {
+					t.Fatalf("resume in verified order: %v, merges %d/%d", err, len(first.mergeCalls), len(second.mergeCalls))
+				}
+				if _, err := os.Stat(f.children["orders"].ExecutionRoot); !os.IsNotExist(err) {
+					t.Fatal("recovered delivery left a worktree")
+				}
+			}
+		})
+	}
+}
+
+func TestDeliveryLocksIsolateParentAndChildWithoutLeaking(t *testing.T) {
+	// These IDs fell in the same bucket in the old 64-lock implementation.
+	e := &Engine{}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	parent, err := e.lockDelivery(ctx, "parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := e.lockDelivery(ctx, "child-36")
+	if err != nil {
+		t.Fatal("parent blocked a distinct child", err)
+	}
+	wait, stop := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer stop()
+	if unlock, err := e.lockDelivery(wait, "child-36"); !errors.Is(err, context.DeadlineExceeded) {
+		if unlock != nil {
+			unlock()
+		}
+		t.Fatal("same candidate got a second writer", err)
+	}
+	child()
+	again, err := e.lockDelivery(ctx, "child-36")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again()
+	parent()
+	e.deliveryLocks.Range(func(key, _ any) bool {
+		t.Errorf("leaked lock for %v", key)
+		return true
+	})
 }

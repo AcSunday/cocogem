@@ -23,9 +23,10 @@ import (
 )
 
 type deliveryToolInput struct {
-	CommitSubject  string   `json:"commit_subject"`
-	SummaryBullets []string `json:"summary_bullets"`
-	Risks          []string `json:"risks,omitempty"`
+	Risk           *domexec.DeliveryRisk `json:"risk,omitempty"`
+	CommitSubject  string                `json:"commit_subject"`
+	SummaryBullets []string              `json:"summary_bullets"`
+	Risks          []string              `json:"risks,omitempty"`
 }
 
 // deliveryTools mounts the strictly validated submit_delivery tool ONLY when
@@ -41,6 +42,7 @@ func deliveryTools(run domexec.Run, step domexec.Step) []contract.Tool {
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
+				"risk": riskSchema(),
 				"commit_subject": map[string]any{
 					"type":        "string",
 					"minLength":   1,
@@ -88,6 +90,7 @@ func (e *Engine) submitDelivery(ctx context.Context, run domexec.Run, sender dom
 		return "", err
 	}
 	candidate := domexec.StructuredDelivery{
+		Risk:           in.Risk,
 		CommitSubject:  in.CommitSubject,
 		SummaryBullets: in.SummaryBullets,
 		Risks:          in.Risks,
@@ -97,6 +100,9 @@ func (e *Engine) submitDelivery(ctx context.Context, run domexec.Run, sender dom
 	}
 	if err := domexec.ValidateStructuredDelivery(candidate); err != nil {
 		return "", err
+	}
+	if candidate.Risk != nil {
+		candidate.AssessedTree = e.prCandidateVersion(ctx, run).treeOID
 	}
 	// Trim outer whitespace only after hard validation passed.
 	candidate.CommitSubject = strings.TrimSpace(candidate.CommitSubject)
@@ -486,13 +492,7 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 		slog.Warn("failed to persist PR draft state", "task_id", task.ID, "error", err)
 		return
 	}
-	if task.ChangeTarget == nil && policy.AutoPushOnQAPass && facts.Approved && facts.IndependentTestsPassed {
-		if _, pushErr := e.pushTaskPR(ctx, task.ID, nil, run.ID); pushErr != nil {
-			// Graceful degradation: PushTaskPR already persisted push_failed and
-			// preserved the local branch & worktree; never fail the task run.
-			slog.Warn("auto-push PR failed; degraded gracefully to manual retry", "task_id", task.ID, "error", pushErr)
-		}
-	}
+
 }
 
 // PushTaskPROptions carries optional inline draft edits submitted together with
@@ -510,14 +510,12 @@ type PushTaskPROptions struct {
 // update comment. On failure it persists Status="push_failed" & LastError while
 // preserving the local branch and worktree intact.
 func (e *Engine) PushTaskPR(ctx context.Context, taskID string, opts *PushTaskPROptions) (domtask.TaskPRState, error) {
-	return e.pushTaskPR(ctx, taskID, opts, "")
-}
-
-func (e *Engine) pushTaskPR(ctx context.Context, taskID string, opts *PushTaskPROptions, automaticRunID string) (domtask.TaskPRState, error) {
-	lock := e.deliveryLock(taskID)
-	lock.Lock()
-	defer lock.Unlock()
-	return e.pushTaskPRLocked(ctx, taskID, opts, automaticRunID)
+	release, err := e.lockDelivery(ctx, taskID)
+	if err != nil {
+		return domtask.TaskPRState{}, err
+	}
+	defer release()
+	return e.pushTaskPRLocked(ctx, taskID, opts, "")
 }
 
 func (e *Engine) pushTaskPRLocked(ctx context.Context, taskID string, opts *PushTaskPROptions, automaticRunID string) (domtask.TaskPRState, error) {
@@ -787,7 +785,7 @@ func (e *Engine) pushPreflight(ctx context.Context, taskID, automaticRunID strin
 			}
 		}
 		if automaticRunID != "" {
-			if (settings.DeliveryAutomation != nil && settings.DeliveryAutomation.Paused) || (task.ChangeTarget == nil && !policy.AutoPushOnQAPass) || task.PR == nil || task.PR.RunID != automaticRunID || task.PR.Verification == nil || task.PR.Verification.VerifiedHeadSHA != task.PR.HeadCommitSHA {
+			if (settings.DeliveryAutomation != nil && settings.DeliveryAutomation.Paused) || task.ChangeTarget == nil || task.PR == nil || task.PR.RunID != automaticRunID || task.PR.Verification == nil || task.PR.Verification.VerifiedHeadSHA != task.PR.HeadCommitSHA {
 				return errDeliveryChanged
 			}
 			producer, err := tx.Run(automaticRunID)
@@ -797,21 +795,29 @@ func (e *Engine) pushPreflight(ctx context.Context, taskID, automaticRunID strin
 			if !e.canSnapshotPR(producer) || !matchesPREvaluation(producer, task) || producer.ExecutionRef != execRecord.ID {
 				return errDeliveryChanged
 			}
-			if task.ChangeTarget != nil {
-				d, err := e.decideDelivery(tx, task, producer)
+			root := task
+			if task.ParentID != "" {
+				root, err = tx.Task(task.RootTaskID)
 				if err != nil {
 					return err
 				}
-				if task.Status != "ready" || !d.matches(task) || d.needsReview() || !d.grant.AutoPush || task.Automation.Phase != domtask.AutomationPublishing || task.Automation.RunID != producer.ID {
+				if root.Automation == nil || !slices.Contains(root.Automation.Order, task.ID) {
 					return errDeliveryChanged
 				}
-				publishOpen = d.grant.AutoMerge
-				return nil
+				producer, err = tx.Run(root.Automation.RunID)
+				if err != nil {
+					return err
+				}
 			}
-			facts, err := collectRunPRFacts(tx, producer, task.PR.Verification.TreeOID)
-			if instructionLimit(producer.Input.Message) == reserveDelivery || err != nil || !facts.Approved || !facts.IndependentTestsPassed {
+			d, err := e.decideDelivery(tx, root, producer)
+			if err != nil {
+				return err
+			}
+			if task.Status != "ready" || root.Status != "ready" || !d.matches(root) || d.needsReview() || !d.grant.AutoPush || root.Automation.Phase != domtask.AutomationPublishing || root.Automation.RunID != producer.ID {
 				return errDeliveryChanged
 			}
+			publishOpen = d.grant.AutoMerge
+
 		}
 		return nil
 	})

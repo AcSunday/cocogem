@@ -49,6 +49,7 @@ type stepRuntime struct {
 	review   reviewSubject
 
 	mu               sync.Mutex
+	combination      *domexec.CombinationCheck
 	reportReads      map[string]*reportRead
 	reportVerdicts   int
 	nonReportAction  atomic.Bool
@@ -300,7 +301,7 @@ func isReadOnlyForbiddenTool(name string, input json.RawMessage) bool {
 	switch name {
 	case "propose_memory":
 		return true
-	case "write_file", "patch_file", "run_command", "run_test", "prepare_change", "delegate_task", "external_publish":
+	case "write_file", "patch_file", "run_command", "run_test", "verify_combination", "prepare_change", "delegate_task", "external_publish":
 		return true
 	case "preview_page":
 		var in struct {
@@ -364,6 +365,8 @@ func (x *stepRuntime) executeAuthorizedTool(callCtx context.Context, callID stri
 		return result, handoffErr
 	case "get_task":
 		return x.engine.getTask(callCtx, x.run, x.step, input)
+	case "verify_combination":
+		return x.verifyCombination(callCtx, input)
 	case "submit_review_verdict":
 		x.mutated.Store(true)
 		return x.submitReviewVerdict(callCtx, callID, input)

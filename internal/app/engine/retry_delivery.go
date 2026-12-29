@@ -13,11 +13,13 @@ import (
 // It can resume only remaining PR merges in the original dependency order.
 // A local apply, push or commit with unknown effects is never repeated.
 func (e *Engine) RetryDelivery(ctx context.Context, id, completionID, version string, sequence int) (domtask.CompletionRecord, error) {
-	lock := e.deliveryLock(id)
-	lock.Lock()
-	defer lock.Unlock()
+	release, err := e.lockDelivery(ctx, id)
+	if err != nil {
+		return domtask.CompletionRecord{}, err
+	}
+	defer release()
 	var rec domtask.CompletionRecord
-	err := e.Store.Write(ctx, func(tx *store.Tx) error {
+	err = e.Store.Write(ctx, func(tx *store.Tx) error {
 		tree, err := tx.TaskTree(id)
 		if err != nil {
 			return err
@@ -49,7 +51,7 @@ func (e *Engine) RetryDelivery(ctx context.Context, id, completionID, version st
 		if err != nil {
 			return err
 		}
-		order, err := deliveryOrder(tree, deps)
+		order, err := acceptanceOrder(tree, deps, d.Automatic)
 		if err != nil {
 			return err
 		}

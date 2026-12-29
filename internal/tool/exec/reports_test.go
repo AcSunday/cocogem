@@ -200,3 +200,12 @@ func TestProjectTargetsTakePrecedenceForSupportingChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestNestedRunnerDefinitions(t *testing.T) {
+	for _, tc := range []struct{ runner, file string }{{"pytest", "conftest.py"}, {"pytest", "pyproject.toml"}, {"go", "go.work"}, {"npm", "package.json"}} {
+		m := TestPlanMatcher(tc.runner, "services/orders")
+		if !m(tc.file) || !m("services/"+tc.file) || !m("services/orders/"+tc.file) || m("services/stock/"+tc.file) {
+			t.Errorf("wrong scope for %s %s", tc.runner, tc.file)
+		}
+	}
+}

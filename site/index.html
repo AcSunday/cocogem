@@ -206,7 +206,7 @@
         <div class="feature-panel active" id="panel-collab" role="tabpanel">
           <div class="feature-copy">
             <h3 data-i18n="feat.collab.title">打开任务清单，先看需要你决定的事</h3>
-            <p data-i18n="feat.collab.desc">一个目标占一行。子任务的疑问、复核进度和成果汇到同一处，点问题就能找到对应步骤。</p>
+            <p data-i18n="feat.collab.desc">一个目标占一行，汇总子任务与待决定事项。在洞察中查看人工介入、自主完成、耗时与返工。</p>
             <ul class="check-list">
               <li data-i18n="feat.collab.li1">需要你决定的事排在待验收成果前，组内按优先级排序</li>
               <li data-i18n="feat.collab.li2">QA 只为有证据的问题留下短评，修复与复测更新原记录</li>
@@ -226,9 +226,9 @@
             <h3 data-i18n="feat.sandbox.title">父目录下的多个服务，各自交付</h3>
             <p data-i18n="feat.sandbox.desc">工作空间可以是研究资料与多个项目的父目录。需要改代码时，成员先定位文件所属仓库，再在独立工作树中修改。</p>
             <ul class="check-list">
-              <li data-i18n="feat.sandbox.li1">每个目标仓库单独建工作树，有远端的走 PR，验收后只回收确认安全的工作树</li>
-              <li data-i18n="feat.sandbox.li2">按仓库、目标分支和改动类型分别授权提 PR、验收和合并，默认关闭</li>
-              <li data-i18n="feat.sandbox.li3">自动合并仅限独立验证通过、满足受保护分支要求的低风险 GitHub PR</li>
+              <li data-i18n="feat.sandbox.li1">每个仓库独立开发、复核和提 PR。定期巡检遗留工作树，保留仍在使用或归属不明的内容</li>
+              <li data-i18n="feat.sandbox.li2">按仓库和目标分支分别授权提 PR、验收与合并，默认关闭</li>
+              <li data-i18n="feat.sandbox.li3">低风险 GitHub PR 通过独立复核和分支保护检查后可自动合并。跨仓库还须按顺序联测新旧版本</li>
             </ul>
           </div>
           <div class="feature-visual">
@@ -278,15 +278,15 @@
         <div class="feature-panel" id="panel-skills" role="tabpanel">
           <div class="feature-copy">
             <h3 data-i18n="feat.skills.title">共享技能包、协作预算与持久恢复</h3>
-            <p data-i18n="feat.skills.desc">12 款内置技能按需加载，也可读取项目和用户技能。检查点保留长任务的已完成步骤。</p>
+            <p data-i18n="feat.skills.desc">16 款内置技能按需加载。简单工作直接做，复杂目标可先查工作方法指南。</p>
             <ul class="check-list">
-              <li data-i18n="feat.skills.li1">新增交付核验和科研复核，分别检查实际改动、复现证据和原始来源</li>
+              <li data-i18n="feat.skills.li1">核对原文与交付版本，从返工和复查中改进，用简短的话说明需要你做的决定</li>
               <li data-i18n="feat.skills.li2">在「洞察 → 设置 → 协作」调整返工、交接、并行分支等 7 项默认预算。运行中的任务可在任务详情里单独调额</li>
               <li data-i18n="feat.skills.li3">遇到 CLI 额度等待或进程重启时保留已完成步骤，支持自动恢复与 30 天运行事件冷归档瘦身</li>
             </ul>
           </div>
           <div class="feature-visual">
-            <div class="mini-flow-step"><span class="mini-tag" data-i18n="feat.skills.f1.tag">SKILLS</span><span data-i18n="feat.skills.f1.text">12 款内置技能及只读项目和用户技能</span></div>
+            <div class="mini-flow-step"><span class="mini-tag" data-i18n="feat.skills.f1.tag">SKILLS</span><span data-i18n="feat.skills.f1.text">16 款内置技能及只读项目和用户技能</span></div>
             <div class="mini-flow-step"><span class="mini-tag teal" data-i18n="feat.skills.f2.tag">BUDGET</span><span data-i18n="feat.skills.f2.text">每根任务独立账本，子任务与重试共享，撞限弹窗可调</span></div>
             <div class="mini-flow-step"><span class="mini-tag violet" data-i18n="feat.skills.f3.tag">RESUME</span><span data-i18n="feat.skills.f3.text">检查点持久化、失败单步重试与额度等待无损续跑</span></div>
             <div class="mini-flow-step"><span class="mini-tag coral" data-i18n="feat.skills.f4.tag">ARCHIVE</span><span data-i18n="feat.skills.f4.text">空闲时定期冷归档历史运行事件，保持本地库轻量快速</span></div>

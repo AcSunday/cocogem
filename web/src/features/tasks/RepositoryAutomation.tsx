@@ -35,7 +35,7 @@ export function RepositoryAutomation({ pr }: { pr: TaskPRState }) {
     !repositoryLabel(repo) ||
     !branch ||
     !digest ||
-    !category ||
+    category !== "verified_change" ||
     !categoryLabel(category) ||
     assessment?.reason ||
     !["github", "gitlab"].includes(provider ?? "")
@@ -158,8 +158,8 @@ function GrantOptions({
       </div>
       <p>
         {t(
-          "仅用于后续任务。改动必须可独立撤回，并由非作者验证。",
-          "For future tasks only. Changes must be reversible and independently verified.",
+          "仅用于后续任务。不限改动类型，须能安全撤回，并由非作者复核风险和测试。跨仓库还需联测。",
+          "For future work of any kind on this branch. Requires safe rollback and independent review of risk and tests. Cross-repository changes also require integration checks.",
         )}
       </p>
       {previous && previous.workflow_digest !== digest && (

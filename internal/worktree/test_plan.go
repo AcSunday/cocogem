@@ -18,7 +18,7 @@ func (m *Manager) TestPlanUnchanged(ctx context.Context, executionID, base, tree
 	}
 	for _, argv := range [][]string{
 		{"--no-replace-objects", "diff-tree", "--no-commit-id", "--no-ext-diff", "--no-renames", "-r", "-z", "--name-only", base + "^{commit}^{tree}", tree, "--"},
-		{"ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z", "--"},
+		{"ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--"},
 	} {
 		out, err := m.gitBinary(ctx, dir, argv...)
 		if err != nil {

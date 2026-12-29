@@ -60,9 +60,11 @@ func (e *Engine) processDeliveries(ctx context.Context) error {
 			defer func() { <-sem }()
 			job, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			defer cancel()
-			lock := e.deliveryLock(item.ID)
-			lock.Lock()
-			defer lock.Unlock()
+			release, err := e.lockDelivery(job, item.ID)
+			if err != nil {
+				return
+			}
+			defer release()
 			if err := e.advanceDelivery(job, item); err != nil && ctx.Err() == nil && !errors.Is(err, domid.ErrConflict) && !errors.Is(err, store.ErrNotFound) {
 				e.report(err)
 			}
@@ -125,6 +127,9 @@ func (e *Engine) holdDelivery(ctx context.Context, t domtask.Task, reason string
 		reason = "changed"
 	}
 	_, err := e.updateAutomation(ctx, t, domtask.AutomationManual, reason, 0)
+	if err == nil && t.ParentID != "" {
+		_, err = e.tasks().OnChildTaskSettled(ctx, t.ID, "review_stopped")
+	}
 	return err
 }
 
@@ -199,10 +204,12 @@ func (e *Engine) advanceDelivery(ctx context.Context, expected domtask.Task) err
 			if err != nil {
 				return err
 			}
-			if !decision.matches(current) || decision.review != d.review || decision.checkPR != d.checkPR {
+			if !decision.matches(current) || decision.jointReview != d.jointReview || decision.review != d.review || decision.checkPR != d.checkPR {
 				return errDeliveryChanged
 			}
-			if d.checkPR {
+			if d.jointReview {
+				_, err = e.tasks().QueueCombinationReview(tx, current, latest)
+			} else if d.checkPR {
 				_, err = e.tasks().QueuePRReview(tx, current, latest)
 			} else {
 				_, err = e.tasks().QueueReportReview(tx, current, latest, d.review)
@@ -214,37 +221,86 @@ func (e *Engine) advanceDelivery(ctx context.Context, expected domtask.Task) err
 		}
 		return nil
 	}
+	type checkedTarget struct {
+		task      domtask.Task
+		workspace domws.Workspace
+		candidate domexec.WorkspaceExecution
+	}
+	var targets []checkedTarget
 	if t.PR != nil {
-		if d.grant.AutoPush && t.PR.PushedCommitSHA != t.PR.HeadCommitSHA {
-			if t.Automation.Phase != domtask.AutomationInspect || t.PR.Status == domtask.PRStatusPushFailed {
-				return e.holdDelivery(ctx, t, "publish_uncertain")
-			}
-			t, err = e.updateAutomation(ctx, t, domtask.AutomationPublishing, "", 3*time.Minute)
+		targets = append(targets, checkedTarget{t, workspace, candidate})
+	}
+	for _, id := range d.order {
+		i := slices.IndexFunc(d.batch, func(p deliveryPart) bool { return p.task.ID == id })
+		if i < 0 {
+			return e.holdDelivery(ctx, t, "changed")
+		}
+		child := d.batch[i].task
+		var checked = checkedTarget{task: child}
+		err := e.Store.Read(ctx, func(tx *store.Tx) error {
+			var err error
+			checked.workspace, checked.candidate, err = e.loadPRTarget(tx, child)
+			return err
+		})
+		item := checked.candidate
+		if err != nil || item.Status != "completed" || e.validatePRTarget(ctx, child, checked.workspace, item) != nil || e.Executions.VerifyPRVersion(ctx, item, child.PR.HeadCommitSHA) != nil {
+			return e.holdDelivery(ctx, t, "changed")
+		}
+		a := e.Executions.AssessChange(ctx, item.CanonicalRoot, item.BaseRevision, child.PR.HeadCommitSHA)
+		if !reflect.DeepEqual(&a, child.PR.Assessment) {
+			return e.holdDelivery(ctx, t, "changed")
+		}
+		targets = append(targets, checked)
+	}
+	// Check the complete set before the first push. Persist a one-shot
+	// reservation for each remote write; a crash cannot replay an unknown push.
+	for i := range targets {
+		item := &targets[i].task
+		if !d.grant.AutoPush || item.PR.PushedCommitSHA == item.PR.HeadCommitSHA {
+			continue
+		}
+		if t.Automation.Phase != domtask.AutomationInspect || item.PR.Status != domtask.PRStatusDraftReady {
+			return e.holdDelivery(ctx, t, "publish_uncertain")
+		}
+		release := func() {}
+		if item.ID != t.ID {
+			release, err = e.lockDelivery(ctx, item.ID)
 			if err != nil {
 				return err
 			}
-			state, pushErr := e.pushTaskPRLocked(ctx, t.ID, nil, run.ID)
-			if state.HeadCommitSHA != "" {
+		}
+		t, err = e.updateAutomation(ctx, t, domtask.AutomationPublishing, "", 3*time.Minute)
+		if err != nil {
+			release()
+			return err
+		}
+		state, pushErr := e.pushTaskPRLocked(ctx, item.ID, nil, item.PR.RunID)
+		release()
+		if state.HeadCommitSHA != "" {
+			item.PR = &state
+			if item.ID == t.ID {
 				t.PR = &state
 			}
-			if pushErr != nil {
-				return e.holdDelivery(ctx, t, "push_failed")
-			}
-			t, err = e.updateAutomation(ctx, t, domtask.AutomationWaiting, "", 0)
-			if err != nil {
-				return err
-			}
 		}
-		if !d.acceptance() {
-			return e.holdDelivery(ctx, t, "review")
+		if pushErr != nil {
+			return e.holdDelivery(ctx, t, "push_failed")
 		}
-		if t.PR.PushedCommitSHA != "" || d.grant.AutoMerge {
-			if t.PR.HeadCommitSHA != t.PR.PushedCommitSHA || t.PR.PRNumber <= 0 || t.PR.PRURL == "" {
+		t, err = e.updateAutomation(ctx, t, domtask.AutomationInspect, "", 0)
+		if err != nil {
+			return err
+		}
+	}
+	if !d.acceptance() {
+		return e.holdDelivery(ctx, t, "review")
+	}
+	for _, item := range targets {
+		if item.task.PR.PushedCommitSHA != "" || d.grant.AutoMerge {
+			if item.task.PR.HeadCommitSHA != item.task.PR.PushedCommitSHA || item.task.PR.PRNumber <= 0 || item.task.PR.PRURL == "" {
 				return e.holdDelivery(ctx, t, "publish_required")
 			}
-			req := requestForPR(t, candidate, prAction{automatic: d.grant.AutoMerge, expectedBase: t.PR.BaseSHA})
+			req := requestForPR(item.task, item.candidate, prAction{automatic: d.grant.AutoMerge, expectedBase: item.task.PR.BaseSHA})
 			req.CheckAcceptance = true
-			observed, err := codehost.Inspect(ctx, e.resolvePRProvider(workspace), req)
+			observed, err := codehost.Inspect(ctx, e.resolvePRProvider(item.workspace), req)
 			if err != nil {
 				return e.holdDelivery(ctx, t, "remote")
 			}
@@ -321,7 +377,19 @@ func (e *Engine) recheckAutomaticMerge(ctx context.Context, expected domtask.Tas
 		if err != nil {
 			return err
 		}
-		if !samePRTask(t, expected) || t.Status != "completed" || t.Automation == nil || t.Automation.Phase != domtask.AutomationDone || t.PR == nil || t.PR.PushedCommitSHA != t.PR.HeadCommitSHA {
+		if !samePRTask(t, expected) || t.Status != "completed" || t.PR == nil || t.PR.PushedCommitSHA != t.PR.HeadCommitSHA {
+			return errDeliveryChanged
+		}
+		if t.ParentID != "" {
+			t, err = tx.Task(t.RootTaskID)
+			if err != nil {
+				return err
+			}
+			if t.Automation == nil || !slices.Contains(t.Automation.Order, expected.ID) {
+				return errDeliveryChanged
+			}
+		}
+		if t.Status != "completed" || t.Automation == nil || t.Automation.Phase != domtask.AutomationDone {
 			return errDeliveryChanged
 		}
 		r, err := tx.Run(t.Automation.RunID)

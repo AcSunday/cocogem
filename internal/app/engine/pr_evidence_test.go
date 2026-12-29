@@ -72,10 +72,13 @@ func capturePRTest(t *testing.T, x *stepRuntime, command string, exitCode int) {
 	}
 }
 
-func finishPRReview(t *testing.T, x *stepRuntime, verdict, summary string) {
+func finishPRReview(t *testing.T, x *stepRuntime, verdict, summary string, risk ...*domexec.DeliveryRisk) {
 	t.Helper()
 	if verdict != "" {
 		input := verdictInput{Verdict: verdict, Summary: summary}
+		if len(risk) > 0 {
+			input.Risk = risk[0]
+		}
 		if verdict == "changes_requested" {
 			input.BlockingIssues = []blockingIssue{{Category: "bug", Location: "service.go", Evidence: "same defect"}}
 		} else {
@@ -231,10 +234,10 @@ func TestPRRequiredReviewsAcrossReworkAndRetries(t *testing.T) {
 	finishPRReview(t, startPRReview(t, e, retry, "chris"), "approved", "chris verified B")
 	e.finalizePRDelivery(ctx, retry)
 	pr := readTaskPR(t, e, retry)
-	if pr == nil || len(provider.createCalls) != 1 || pr.PushedCommitSHA == "" || pr.Verification == nil ||
-		pr.Verification.VerifiedHeadSHA != pr.PushedCommitSHA || !pr.Verification.IndependentTestsPassed ||
+	if pr == nil || len(provider.createCalls) != 0 || pr.PushedCommitSHA != "" || pr.Verification == nil ||
+		pr.Verification.VerifiedHeadSHA != pr.HeadCommitSHA || !pr.Verification.IndependentTestsPassed ||
 		!slices.Equal(pr.Verification.ReviewerIDs, []string{"alice", "bob", "chris"}) {
-		t.Fatalf("unanimous retest did not authorize one PR: %+v", pr)
+		t.Fatalf("unanimous retest must verify the head without reviving legacy push authority: %+v", pr)
 	}
 	if summary := pr.Draft.QAVerdict; !strings.Contains(summary, "alice verified B") || !strings.Contains(summary, "bob verified B") ||
 		!strings.Contains(summary, "chris verified B") || strings.Contains(pr.Draft.Body, "version A only") {
@@ -368,7 +371,7 @@ func TestPRReviewerWhoEditedNeedsAnotherMemberToVerify(t *testing.T) {
 	capturePRTest(t, independent, "go test ./...", 0)
 	finishPRReview(t, independent, "approved", "independent retest")
 	e.finalizePRDelivery(ctx, run)
-	if pr := readTaskPR(t, e, run); pr == nil || len(provider.createCalls) != 1 || !pr.Verification.IndependentTestsPassed || pr.Draft.QAVerdict != "independent retest" {
+	if pr := readTaskPR(t, e, run); pr == nil || len(provider.createCalls) != 0 || !pr.Verification.IndependentTestsPassed || pr.Draft.QAVerdict != "independent retest" {
 		t.Fatalf("independent retest failed to unblock the PR: %+v", pr)
 	}
 }

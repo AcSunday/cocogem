@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AcSunday/cocogem/internal/adapter/contract"
+	"github.com/AcSunday/cocogem/internal/app/usagesvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 
 	"github.com/AcSunday/cocogem/internal/skill"
@@ -413,15 +414,17 @@ func diagnosticText(value string) string {
 
 func (e *Engine) collaborationContext(ctx context.Context, run domexec.Run, step domexec.Step) (string, error) {
 	type member struct {
-		ID           string   `json:"agent_id"`
-		Name         string   `json:"display_name"`
-		Handle       string   `json:"handle"`
-		Description  string   `json:"description"`
-		Capabilities []string `json:"capabilities"`
-		Tools        []string `json:"tools"`
-		Executor     string   `json:"executor"`
-		Model        string   `json:"model"`
-		Available    bool     `json:"available"`
+		ID            string    `json:"agent_id"`
+		Name          string    `json:"display_name"`
+		Handle        string    `json:"handle"`
+		Description   string    `json:"description"`
+		Capabilities  []string  `json:"capabilities"`
+		Tools         []string  `json:"tools"`
+		Executor      string    `json:"executor"`
+		Model         string    `json:"model"`
+		Available     bool      `json:"available"`
+		ThinkingLevel string    `json:"thinking_level,omitempty"`
+		Rates         []float64 `json:"estimated_usd_per_million_in_out,omitempty"`
 	}
 	roster := []member{}
 	var steps []domexec.Step
@@ -447,7 +450,13 @@ func (e *Engine) collaborationContext(ctx context.Context, run domexec.Run, step
 				// a new execution; role/task/grant checks remain authoritative.
 				allowed = domperm.StandardToolCatalog()
 			}
-			roster = append(roster, member{a.ID, a.DisplayName, a.Handle, a.RoleDescription, a.Capabilities, allowed, a.Executor, a.Model, available})
+			entry := member{ID: a.ID, Name: a.DisplayName, Handle: a.Handle, Description: a.RoleDescription, Capabilities: a.Capabilities, Tools: allowed, Executor: a.Executor, Model: a.Model, Available: available, ThinkingLevel: a.ThinkingLevel}
+			if available {
+				if price, known := usagesvc.LookupPrice(a.Executor, a.Model); known {
+					entry.Rates = []float64{price.InputPerMTok, price.OutputPerMTok}
+				}
+			}
+			roster = append(roster, entry)
 		}
 		var err error
 		steps, err = tx.Steps(run.ID)
@@ -981,7 +990,7 @@ func validateContextRefs(tx *store.Tx, run domexec.Run, sender domexec.Step, in 
 			}
 		}
 		if !valid {
-			return fmt.Errorf("context reference %q is not a committed input in this thread; use the complete message_id from Shared history or get_task, or an exact artifact id@version or captured source ID, not a step ID, shortened ID or prefix", boundedField(ref, 80))
+			return fmt.Errorf("context reference %q is not a committed input in this thread; use the complete message_id from Shared history or get_task, or an exact artifact id@version or captured source ID, not a step or child task ID, shortened ID or prefix", boundedField(ref, 80))
 		}
 		if !refMeta.CanFlowTo(childMeta) {
 			return fmt.Errorf("context reference %q cannot be forwarded into a wider audience", boundedField(ref, 80))
@@ -992,7 +1001,7 @@ func validateContextRefs(tx *store.Tx, run domexec.Run, sender domexec.Step, in 
 		}
 	}
 	if isIndependentReviewRole(in.Role) && !workReferenced {
-		return errors.New("independent review needs exact committed work references")
+		return errors.New("independent review needs exact committed work references. For a direct handoff of your current work to a different member, use mode=relay and omit unrelated context_refs. For earlier work include its committed message or artifact version from this thread")
 	}
 	return nil
 }

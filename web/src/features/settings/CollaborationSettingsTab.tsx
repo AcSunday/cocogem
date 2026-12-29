@@ -196,8 +196,8 @@ function AcceptanceDeliverySettings({
         />
         <p className={delivery.hint}>
           {t(
-            "可在符合条件的任务详情中授权。每次授权只对选定仓库、分支和改动类型生效。",
-            "Grant permission from an eligible task. Each permission covers a specific repository, branch and change type.",
+            "在任务详情中为指定仓库和分支授权。旧授权不会扩大范围，需重新确认。",
+            "Authorize a repository and branch from task details. Earlier grants stay limited and require confirmation for the new scope.",
           )}
         </p>
         {!!automation.repositories?.length && (
@@ -215,14 +215,26 @@ function AcceptanceDeliverySettings({
                   </strong>
                   <p className={delivery.hint}>
                     {rule.categories?.map(categoryLabel).join("、")} ·{" "}
-                    {grantSummary(rule)}
+                    {rule.categories?.includes("verified_change")
+                      ? grantSummary(rule)
+                      : t(
+                          "旧授权，需重新确认",
+                          "Legacy permission, confirm again",
+                        )}
                   </p>
                 </div>
                 <div className={delivery.buttons}>
                   <ToggleSwitch
                     compact
-                    disabled={saving || !!automation.paused}
-                    checked={!rule.paused}
+                    disabled={
+                      saving ||
+                      !!automation.paused ||
+                      !rule.categories?.includes("verified_change")
+                    }
+                    checked={
+                      !!rule.categories?.includes("verified_change") &&
+                      !rule.paused
+                    }
                     ariaLabel={
                       t("启用授权", "Enable rule") +
                       " " +
@@ -266,21 +278,12 @@ function AcceptanceDeliverySettings({
           </div>
         )}
         {prPolicy.auto_push_on_qa_pass && (
-          <DeliveryOption
-            label={t(
-              "旧任务通过 QA 后自动推送",
-              "Auto-push legacy tasks after QA",
+          <p className={delivery.hint}>
+            {t(
+              "旧工作空间的自动推送已停用。请从任务详情为目标仓库单独授权。",
+              "Workspace-wide auto-push is retired. Authorize the target repository in task details.",
             )}
-            description={t(
-              "仅用于升级前已关联仓库的任务。新任务需要单独授权。",
-              "Only for tasks bound to a repository before the upgrade. New tasks need a scoped grant.",
-            )}
-            checked={prPolicy.auto_push_on_qa_pass}
-            disabled={saving}
-            onChange={(checked) =>
-              patchPRPolicy({ auto_push_on_qa_pass: checked })
-            }
-          />
+          </p>
         )}
       </details>
       <details className={ui.prOptions}>

@@ -65,19 +65,19 @@ func reviewFixture(t *testing.T, mutate func(*domws.RepositoryGrant, *domexec.Ru
 	e.AllowedModels = []string{"test"}
 	e.AllowedRoots = []string{run.Workspace.Root}
 	p.autoReady = true
-	contents, category := "Current information.\n", domtask.ScopeDocumentation
+	contents, category := "Current information.\n", domtask.ScopeVerified
 	if broad {
-		contents, category = "A new section about the service.\n\nThis describes a different policy.\n", ""
+		contents = "A new section about the service.\n\nThis describes a different policy.\n"
 	}
 	if err := os.WriteFile(filepath.Join(run.ExecutionRoot, "README.md"), []byte(contents), 0600); err != nil {
 		t.Fatal(err)
 	}
-	run.StructuredDelivery = &domexec.StructuredDelivery{SubmittedBy: "dev", StepID: "run-dev", CommitSubject: "docs(app): correct the introduction", SummaryBullets: []string{"Correct a spelling error."}}
+	run.StructuredDelivery = &domexec.StructuredDelivery{Risk: verifiedRisk("change"), AssessedTree: e.prCandidateVersion(ctx, run).treeOID, SubmittedBy: "dev", StepID: "run-dev", CommitSubject: "docs(app): correct the introduction", SummaryBullets: []string{"Correct a spelling error."}}
 	collaborationWrite(t, e.Store, func(tx *store.Tx) error { return tx.SaveRun(run) })
 	if reviewed {
 		review := startPRReview(t, e, run, "qa")
 		capturePRTest(t, review, "go test -count=1 -v ./...", 0)
-		finishPRReview(t, review, "approved", "Checked the rendered introduction and ran the project tests.")
+		finishPRReview(t, review, "approved", "Checked the rendered introduction and ran the project tests.", verifiedRisk("change"))
 	} else {
 		collaborationWrite(t, e.Store, func(tx *store.Tx) error {
 			return tx.SaveStep(domexec.Step{ID: "run-dev", RunID: run.ID, AgentID: "dev", Role: "engineer", Status: "succeeded"})
@@ -89,7 +89,10 @@ func reviewFixture(t *testing.T, mutate func(*domws.RepositoryGrant, *domexec.Ru
 		t.Fatalf("not classified or verified: %+v", pr)
 	}
 	grant := domws.RepositoryGrant{RepoURL: pr.RepoURL, BaseBranch: pr.BaseBranch, WorkflowDigest: pr.Assessment.WorkflowDigest,
-		AutoPush: true, AutoAccept: true, AutoMerge: true, EffectsConfirmed: true, Categories: []string{domtask.ScopeDocumentation}}
+		AutoPush: true, AutoAccept: true, AutoMerge: true, EffectsConfirmed: true, Categories: []string{domtask.ScopeVerified}}
+	if broad {
+		grant.Categories = []string{domtask.ScopeDocumentation}
+	}
 	run.Status = "succeeded"
 	run.FinishedAt = domid.Now()
 	run.Delivery = &domconv.Delivery{MessageIDs: []string{"delivery"}}
@@ -239,41 +242,27 @@ func TestAutomaticReportRoutesExactlyOneReadOnlyCheck(t *testing.T) {
 	}
 }
 
-func TestAutomaticChecksRequireRealRegression(t *testing.T) {
-	before := domconv.Source{Title: "go test -count=1 -v ./...", Content: "=== RUN   TestSum\n--- FAIL: TestSum (0.00s)\nFAIL\nFAIL\tpkg\t0.001s\nFAIL\n", ExitCode: 1}
-	after := domconv.Source{Title: before.Title, Content: passingGoReport}
-	if !reproduced(before, after) {
-		t.Fatal("matched red to green case ignored")
+func verifiedRisk(kind string) *domexec.DeliveryRisk {
+	return &domexec.DeliveryRisk{Level: "low", Boundary: "none", Limit: "policy", Impact: "Only the internal display changes", Compatibility: "Compatible with the previous format", Rollback: "Revert the candidate without changing data", Verification: kind, Criteria: []string{"outcome"}}
+}
+
+func TestSemanticRiskIsNotAnAuthorization(t *testing.T) {
+	rev := automationRevision(domtask.Task{})
+	rev.Acceptance = append(rev.Acceptance, domtask.AcceptanceCriterion{Required: true, CriterionID: "cross-check"})
+	d := deliveryDecision{}
+	risk := verifiedRisk("change")
+	if d.assessRisk(risk, rev, "change") != "criteria" {
+		t.Fatal("missing custom criterion ignored")
 	}
-	for _, bad := range []domconv.Source{
-		{Title: before.Title, Content: "compile error", ExitCode: 1},
-		{Title: before.Title, Content: strings.Replace(before.Content, "pkg", "elsewhere", 1), ExitCode: 1},
-		{Title: before.Title, Content: before.Content + before.Content, ExitCode: 1},
-		{Title: before.Title, Content: before.Content, ExitCode: 1, TimedOut: true},
-		{Title: before.Title, Content: strings.ReplaceAll(before.Content, "TestSum", "TestOther"), ExitCode: 1},
-		{Title: before.Title, Content: before.Content, ExitCode: 1, Path: "other"},
-	} {
-		if reproduced(bad, after) {
-			t.Fatal("different or missing case accepted")
+	risk.Criteria = append(risk.Criteria, "cross-check")
+	if d.assessRisk(risk, rev, "change") != "" || d.allowed() {
+		t.Fatal("coverage must not create authority")
+	}
+	for _, boundary := range []string{"funds", "persistent_data", "authority", "external_contract", "irreversible"} {
+		risk.Boundary = boundary
+		if d.assessRisk(risk, rev, "change") != "risk_"+boundary {
+			t.Fatal(boundary)
 		}
-	}
-	js := domconv.Source{Title: "npm run test -- src/long-title.test.ts", Content: " ✓ src/long-title.test.ts (1 test) 12ms\n Test Files  1 passed (1)\n      Tests  1 passed (1)\n"}
-	failed := domconv.Source{Title: js.Title, Content: " FAIL  src/long-title.test.ts > long title\nAssertionError: expected false to be true\n Test Files  1 failed (1)\n Tests  1 failed (1)\n", ExitCode: 1}
-	if !positiveTestReport(js) || !reproduced(failed, js) {
-		t.Fatal("filtered vitest case not observed")
-	}
-	js.Content = " RUN  v5.0.5 project\n Test Files  1 passed (1)\n      Tests  1 passed (1)\n   Start at  15:44:23\n   Duration  348ms (tests 6%)\n"
-	if !reproduced(failed, js) {
-		t.Fatal("compact reporter not recognized")
-	}
-	for _, bad := range []string{"Tests 1 failed (1)", strings.ReplaceAll(failed.Content, "long-title.test", "other.test"), strings.ReplaceAll(failed.Content, "AssertionError", "SyntaxError")} {
-		if reproduced(domconv.Source{Title: js.Title, Content: bad, ExitCode: 1}, js) {
-			t.Error("unrelated failure passed")
-		}
-	}
-	js.Content = "Tests 1 passed (1)"
-	if positiveTestReport(js) {
-		t.Fatal("missing test file summary accepted")
 	}
 }
 
@@ -316,25 +305,35 @@ func TestDeliveryAutomationDoesNotExpandUserScope(t *testing.T) {
 		wantReason string
 		wantPush   int
 	}{
+		{name: "settlement boundary", setup: func(_ *domws.RepositoryGrant, r *domexec.Run) { r.StructuredDelivery.Risk.Boundary = "funds" }, wantReason: "risk_funds"},
+		{name: "stale risk", setup: func(_ *domws.RepositoryGrant, r *domexec.Run) { r.StructuredDelivery.AssessedTree = "older" }, wantReason: "changed"},
+		{name: "no assessment", setup: func(_ *domws.RepositoryGrant, r *domexec.Run) { r.StructuredDelivery.Risk = nil }, wantReason: "evidence"},
 		{name: "wrong branch", setup: func(g *domws.RepositoryGrant, _ *domexec.Run) { g.BaseBranch = "next" }, wantReason: "permission"},
 		{name: "workflow changed", setup: func(g *domws.RepositoryGrant, _ *domexec.Run) { g.WorkflowDigest = strings.Repeat("b", 64) }, wantReason: "permission"},
-		{name: "user reserved acceptance", setup: func(_ *domws.RepositoryGrant, r *domexec.Run) { r.Input.Message = "这次等我验收后再合并" }, wantReason: "reserved"},
+		{name: "user reserved acceptance", setup: func(_ *domws.RepositoryGrant, r *domexec.Run) {
+			r.StructuredDelivery.Risk.Limit = "manual"
+			r.Input.Message = "这次等我验收后再合并"
+		}, wantReason: "reserved"},
 		{name: "prior consent", setup: func(_ *domws.RepositoryGrant, r *domexec.Run) {
+			r.StructuredDelivery.Risk.Limit = "manual"
 			r.Input.Message = "修正文档错字，先征得我的同意再推送到远端。"
 		}, wantReason: "reserved"},
 		{name: "PR only", setup: func(_ *domws.RepositoryGrant, r *domexec.Run) {
+			r.StructuredDelivery.Risk.Limit = "pr_only"
 			r.Input.Message = "修正 README 的错别字，只提 PR，不要合并。"
 		}, wantReason: "review", wantPush: 1},
 		{name: "reserve merge", setup: func(_ *domws.RepositoryGrant, r *domexec.Run) {
+			r.StructuredDelivery.Risk.Limit = "pr_only"
 			r.Input.Message = "Correct the typo in README, open a PR and leave merging to me."
 		}, wantReason: "review", wantPush: 1},
 		{name: "push not granted", setup: func(g *domws.RepositoryGrant, r *domexec.Run) {
 			g.AutoMerge, g.AutoPush = false, false
+			r.StructuredDelivery.Risk.Limit = "pr_only"
 			r.Input.Message = "只开一个PR"
 		}, wantReason: "reserved"},
-		{name: "author names a risk", setup: func(_ *domws.RepositoryGrant, r *domexec.Run) {
+		{name: "review focus changed after approval", setup: func(_ *domws.RepositoryGrant, r *domexec.Run) {
 			r.StructuredDelivery.Risks = []string{"involves another service"}
-		}, wantReason: "scope"},
+		}, wantReason: "risk"},
 		{name: "grant revoked", before: func(t *testing.T, e *Engine, _ domexec.Run, _ *stubPRProvider) { setAutomation(t, e, nil) }, wantReason: "permission"},
 		{name: "push only", setup: func(g *domws.RepositoryGrant, _ *domexec.Run) { g.AutoAccept = false; g.AutoMerge = false }, wantPush: 1, wantReason: "review"},
 		{name: "CI failed without merge", setup: func(g *domws.RepositoryGrant, _ *domexec.Run) { g.AutoMerge = false }, before: func(t *testing.T, e *Engine, r domexec.Run, p *stubPRProvider) {
@@ -440,7 +439,7 @@ func TestDeliveryAutomationInternalReviewThroughDispatcher(t *testing.T) {
 		for _, id := range []string{"report", "first", "second"} {
 			f.readPages(t, execute, id, false)
 		}
-		_, err := execute(ctx, "submit_review_verdict", collaborationJSON(t, verdictInput{Verdict: "approved", Summary: "Checked both originals"}))
+		_, err := execute(ctx, "submit_review_verdict", collaborationJSON(t, verdictInput{Risk: verifiedRisk("internal_report"), Verdict: "approved", Summary: "Checked both originals"}))
 		if err != nil {
 			return err
 		}
@@ -453,25 +452,6 @@ func TestDeliveryAutomationInternalReviewThroughDispatcher(t *testing.T) {
 	if s.t.Status != "completed" || len(s.records) != 1 || len(s.cards) != 1 || s.cards[0].Target == nil || s.cards[0].Target.Artifact == nil || s.cards[0].Target.Artifact.ID != f.report.ID {
 		last, err := f.engine.currentRun(t.Context(), f.run.ID)
 		t.Fatalf("auto review: %+v task=%s run=%s err=%v %s steps=%+v", s.t.Automation, s.t.Status, last.Status, err, last.Error, deliverySteps(t, f.engine.Store, f.run.ID))
-	}
-}
-
-func TestInstructionLimitDoesNotGrantAccess(t *testing.T) {
-	for limit, inputs := range map[deliveryLimit][]string{
-		reserveDelivery: {
-			"修正文档错字，先征得我的同意再推送到远端。", "未经我许可不要推送", "我来合并", "别自己推", "先不验收",
-			"等我确认，再开 PR", "只提交本地", "先发我看，确认后再提 PR", "只修正拼写，不要动远端", "别自动合并",
-			"Please ask before pushing.", "Wait for my sign-off", "Don’t open a PR", "Do not, under any circumstances, submit a PR.",
-			"Correct the introduction. Leave merging to me.", "Only work locally, never push", "run by me before publishing",
-		},
-		stopAtPR:    {"只提 PR", "开一个PR，等我验收", "只提 MR，不要合并", "Correct the typo, open a PR and leave merging to me.", "just submit a pull request"},
-		withinGrant: {"修正 README 的错别字", "Fix the error in README", "核对这两份论文，给出结论和证据", "独立复测本次交付"},
-	} {
-		for _, in := range inputs {
-			if got := instructionLimit(in); got != limit {
-				t.Errorf("instruction %q = %d, want %d", in, got, limit)
-			}
-		}
 	}
 }
 
@@ -513,14 +493,14 @@ func testPRReviewThroughDispatcher(t *testing.T, granted, broad bool) {
 			pr := initial.t.PR
 			setAutomation(t, e, &domws.DeliveryAutomationPolicy{Repositories: []domws.RepositoryGrant{{
 				RepoURL: pr.RepoURL, BaseBranch: pr.BaseBranch, WorkflowDigest: pr.Assessment.WorkflowDigest,
-				AutoPush: true, AutoAccept: true, AutoMerge: true, EffectsConfirmed: true, Categories: []string{domtask.ScopeDocumentation},
+				AutoPush: true, AutoAccept: true, AutoMerge: true, EffectsConfirmed: true, Categories: []string{domtask.ScopeVerified},
 			}}})
 		}
 		if _, err := execute(ctx, "run_test", reviewTestJSON(t, map[string]any{"toolchain": "go", "filter": "TestName"})); err != nil {
 			noSandbox.Store(runtime.GOOS != "darwin" && errors.Is(err, toolexec.ErrSandboxUnavailable))
 			return err
 		}
-		if _, err := execute(ctx, "submit_review_verdict", collaborationJSON(t, verdictInput{Verdict: "approved", Summary: "Verified the text and the service test."})); err != nil {
+		if _, err := execute(ctx, "submit_review_verdict", collaborationJSON(t, verdictInput{Risk: verifiedRisk("change"), Verdict: "approved", Summary: "Verified the text and the service test."})); err != nil {
 			return err
 		}
 		return observe("text", map[string]any{"text": "Verified the introduction and the service test."})
@@ -625,5 +605,34 @@ func TestAutomaticReviewPausedBeforeDispatch(t *testing.T) {
 	last, err := f.engine.currentRun(t.Context(), r.ID)
 	if err != nil || last.Status != "canceled" || state.t.Automation.Pending() || len(state.records) != 0 || len(state.cards) != 1 || state.cards[0].Target == nil || state.cards[0].Target.Artifact == nil || state.cards[0].Target.Artifact.ID != f.report.ID {
 		t.Fatalf("did not return original report: %v %s %+v %+v", err, last.Status, state.t.Automation, state.cards)
+	}
+}
+
+func TestApprovalTracksTheExactPRFocus(t *testing.T) {
+	r := domexec.Run{StructuredDelivery: &domexec.StructuredDelivery{Risks: []string{"Check old clients."}}}
+	original := reviewFocusDigest(r)
+	r.StructuredDelivery.Risks[0] = "Check retry behavior."
+	if original == "" || original == reviewFocusDigest(r) {
+		t.Fatal("changed review notes reused the same approval")
+	}
+	r.StructuredDelivery.Risks = nil
+	if reviewFocusDigest(r) != "" {
+		t.Fatal("an empty focus must not match an earlier note")
+	}
+}
+
+func TestCustomAcceptancePreservesExplicitEvidenceRequirements(t *testing.T) {
+	for _, tc := range []struct{ policy, need, want string }{
+		{"all_required", "independent_review", ""}, {"human_confirmed", "exact_candidate", "reserved"},
+		{"all_required", "signed_report", "criteria"}, {"external_approval", "test", "criteria"},
+		{"all_required", "original_sources", "criteria"},
+	} {
+		r := verifiedRisk("change")
+		r.Criteria = []string{"orders"}
+		rev := domtask.TaskRevision{Acceptance: []domtask.AcceptanceCriterion{{Required: true, CriterionID: "orders", EvaluationPolicy: tc.policy, EvidenceRequirements: []string{tc.need}}}}
+		d := deliveryDecision{}
+		if got := d.assessRisk(r, rev, "change"); got != tc.want {
+			t.Errorf("%+v got %q", tc, got)
+		}
 	}
 }

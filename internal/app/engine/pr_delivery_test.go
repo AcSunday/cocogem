@@ -702,7 +702,7 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		t.Fatalf("reopened task after merge must start fresh PR branch, got: %+v", afterReopen.PR)
 	}
 
-	// --- Scenario B: auto_push_on_qa_pass = true + provider error degrades gracefully & allows manual retry ---
+	// A historical workspace switch cannot publish. A requested push remains retryable.
 	autoPush := true
 	ws2 := ws
 	ws2.ID = "ws-auto"
@@ -745,6 +745,12 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		return tx.SaveRun(r)
 	})
 
+	if got := readTaskPR(t, engine, runAuto); got == nil || got.Status != domtask.PRStatusDraftReady || got.PushedCommitSHA != "" {
+		t.Fatalf("legacy workspace setting published without a scoped grant: %+v", got)
+	}
+	if _, err := engine.PushTaskPR(ctx, task2.ID, &PushTaskPROptions{}); err == nil {
+		t.Fatal("expected provider failure")
+	}
 	var failedTask domtask.Task
 	_ = db.Read(ctx, func(tx *store.Tx) error {
 		failedTask, _ = tx.Task(task2.ID)
