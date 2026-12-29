@@ -32,7 +32,10 @@ jobs:
       - if: runner.os == 'Linux'
         name: Run tests in a private process namespace
         run: |
-          mkdir -p "$RUNNER_TEMP/test-home" "$(go env GOCACHE)" "$(go env GOMODCACHE)"
+          # Create mount parents as the runner. Docker would make .cache
+          # root-owned and prevent adapters creating their private caches.
+          mkdir -p "$RUNNER_TEMP/test-home/.cache" "$RUNNER_TEMP/test-home/go/pkg" \
+            "$(go env GOCACHE)" "$(go env GOMODCACHE)"
           docker run --rm --init --user "$(id -u):$(id -g)" \
             -e HOME=/home/test -e CI=true -e PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin \
             -v "$RUNNER_TEMP/test-home:/home/test" \
