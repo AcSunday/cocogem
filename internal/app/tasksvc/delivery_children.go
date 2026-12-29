@@ -104,6 +104,7 @@ func (s *Service) prepareChildren(tx *store.Tx, tree []domtask.Task, judge, subj
 		if !rec.Accepted(child, v.Revision) || len(refs) == 0 {
 			return domid.ErrConflict
 		}
+		rec.ViaParent = true
 		if err := tx.InsertCompletion(rec); err != nil {
 			return err
 		}

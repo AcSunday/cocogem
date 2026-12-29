@@ -125,6 +125,9 @@ func TestGoalOutcomesUseWholeStartedGoals(t *testing.T) {
 		if err := tx.SavePermissionRequest(permission.ToolPermissionRequest{ID: "perm", WorkspaceID: "ws", ThreadID: "thread", RunID: "stock", Status: permission.PermissionAllowedOnce, PermissionEpoch: 1, RequestID: "explicit", Revision: 2, CreatedAt: start, DecisionActiveMS: 3000}); err != nil {
 			return err
 		}
+		if err := tx.InsertCompletion(task.CompletionRecord{ID: "child-confirmed", TaskID: "stock", EvidenceProducer: "human_confirmed", CreatedAt: later}); err != nil {
+			return err
+		}
 		if err := tx.SaveQuestion(task.Question{ID: "untimed", TaskID: "orders", TaskRevision: 1, Status: "resolved"}); err != nil {
 			return err
 		}
@@ -148,7 +151,7 @@ func TestGoalOutcomesUseWholeStartedGoals(t *testing.T) {
 	want := task.GoalOutcomes{
 		Started: 7, Delivered: 4, Autonomous: 1, Intervened: 3, Reworked: 1,
 		AutoAcceptanceScheduled: 6, AutoAccepted: 4, AutoMergeGoals: 3, AutoMerged: 1,
-		Decisions: 5, DecisionSamples: 4, DecisionActiveMS: 5000, Checked: 3, Missed: 2,
+		Decisions: 6, DecisionSamples: 4, DecisionActiveMS: 5000, Checked: 3, Missed: 2,
 		DurationSamples: 3, MedianDurationMS: 3600000,
 		AttemptsTotal: 3, AttemptsKnown: 2, TotalTokens: 1150, AttemptsEstimated: 1, EstimatedCostUSD: estimate, AttemptsWithCost: 1, ReportedCostUSD: 0.05,
 	}

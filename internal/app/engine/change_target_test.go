@@ -680,10 +680,19 @@ func TestPartialServiceDeliveryResumesOnlyOutstandingMerge(t *testing.T) {
 		t.Fatalf("expected one decision for both repositories: %+v", ready.Progress)
 	}
 	refs := tasksvc.DeliveredRefs(f.root)
-	in := tasksvc.RecordCompletionInput{DeliveryVersion: ready.DeliveryVersion, EvaluationGeneration: ready.Task.EvaluationGeneration, InputSnapshotDigest: ready.Revision.Digest, CandidateRefs: refs, Results: tasksvc.PassedCriteria(ready.Revision, refs), JudgeMemberID: "user", EvidenceProducer: "human_confirmed", AcceptAction: domws.PROnAcceptMergePR}
+	in := tasksvc.RecordCompletionInput{DecisionActiveMS: 4242, DeliveryVersion: ready.DeliveryVersion, EvaluationGeneration: ready.Task.EvaluationGeneration, InputSnapshotDigest: ready.Revision.Digest, CandidateRefs: refs, Results: tasksvc.PassedCriteria(ready.Revision, refs), JudgeMemberID: "user", EvidenceProducer: "human_confirmed", AcceptAction: domws.PROnAcceptMergePR}
 	second.mergeErr = errors.New("protected branch check rejected the merge")
 	rec, err := e.CompleteTask(ctx, f.root.TaskID, in)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store.Read(ctx, func(tx *store.Tx) error {
+		facts, err := tx.GoalFacts(f.root.WorkspaceID, "")
+		if err == nil && (len(facts) != 1 || facts[0].Decisions != 1 || facts[0].DecisionSamples != 1 || facts[0].DecisionMS != in.DecisionActiveMS) {
+			t.Errorf("one timed submission across two children: %+v", facts)
+		}
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
 	d := rec.AutoDelivery

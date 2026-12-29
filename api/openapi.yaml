@@ -2397,6 +2397,9 @@
           },
           "validity": {
             "type": "string"
+          },
+          "via_parent": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -14677,6 +14680,9 @@
                 },
                 "validity": {
                   "type": "string"
+                },
+                "via_parent": {
+                  "type": "boolean"
                 }
               },
               "required": [

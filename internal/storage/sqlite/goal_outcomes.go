@@ -39,6 +39,7 @@ func (tx *Tx) GoalFacts(workspaceID, since string) ([]GoalFact, error) {
    UNION ALL SELECT m.root,'decision',json_extract(c.body,'$.decision_active_ms')
      FROM members m JOIN completion_records c ON c.task_id=m.id
      WHERE json_extract(c.body,'$.evidence_producer')='human_confirmed'
+       AND coalesce(json_extract(c.body,'$.via_parent'),0)=0
    UNION ALL SELECT m.root,'manual',NULL FROM members m JOIN completion_records c ON c.task_id=m.id
      WHERE json_extract(c.body,'$.auto_delivery.user_retried')=1
    UNION ALL SELECT m.root,'manual',NULL FROM members m JOIN task_action_receipts a ON a.task_id=m.id

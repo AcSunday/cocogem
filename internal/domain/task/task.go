@@ -362,6 +362,7 @@ type CompletionDelivery struct {
 
 // CompletionRecord is bound to exact inputs and an evaluation generation.
 type CompletionRecord struct {
+	ViaParent            bool                `json:"via_parent,omitempty"`
 	DecisionActiveMS     int64               `json:"decision_active_ms,omitempty"`
 	FollowUp             *DeliveryFollowUp   `json:"follow_up,omitempty"`
 	ID                   string              `json:"id"`

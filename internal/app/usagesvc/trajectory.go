@@ -158,7 +158,7 @@ func completionOutcomes(run execution.Run, rev task.TaskRevision, records []task
 	}
 	var out []execution.Outcome
 	for _, record := range records {
-		if record.EvidenceProducer != "human_confirmed" || record.TaskID != run.TaskID {
+		if record.ViaParent || record.EvidenceProducer != "human_confirmed" || record.TaskID != run.TaskID {
 			continue
 		}
 		matched := 0

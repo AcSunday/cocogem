@@ -2165,6 +2165,7 @@ export interface components {
       task_revision: number;
       unresolved: string[] | null;
       validity: string;
+      via_parent?: boolean;
     };
     ConversationGrant: {
       action: string;
@@ -5053,6 +5054,7 @@ export interface components {
             task_revision: number;
             unresolved: string[] | null;
             validity: string;
+            via_parent?: boolean;
           }[]
         | null;
       delivery_version?: string;
