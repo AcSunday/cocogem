@@ -14,6 +14,7 @@ import (
 
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	domtask "github.com/AcSunday/cocogem/internal/domain/task"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 
@@ -169,9 +170,10 @@ func (s *Service) requestToolPermissionInTx(tx *store.Tx, in CreatePermissionReq
 // conversation grant from the exact requested file to its parent directory
 // ("file" or "directory"); arbitrary paths are never taken from the body.
 type DecisionInput struct {
-	Decision   string `json:"decision"`
-	RequestID  string `json:"request_id"`
-	GrantScope string `json:"grant_scope,omitempty"`
+	DecisionActiveMS int64  `json:"decision_active_ms,omitempty"`
+	Decision         string `json:"decision"`
+	RequestID        string `json:"request_id"`
+	GrantScope       string `json:"grant_scope,omitempty"`
 }
 
 // DecidePermissionRequest settles a pending request exactly once. An identical
@@ -240,6 +242,7 @@ func (s *Service) decideInTx(tx *store.Tx, id string, expected int, in DecisionI
 	}
 	request.Status = domperm.DecisionStatus(in.Decision)
 	request.RequestID = in.RequestID
+	request.DecisionActiveMS = domtask.ActiveDecisionSample(in.DecisionActiveMS)
 	request.ResolvedAt = now
 	request.Revision++
 	if err := tx.SavePermissionRequest(request); err != nil {

@@ -40,8 +40,8 @@ func Register(reg *registry.Registry) {
 
 	reg.Register(registry.ToolSpec{
 		Name:         "run_test",
-		Description:  "Run the project's own tests, typecheck, lint or build under the host OS sandbox. No shell, network, user home or credentials are available. toolchain=auto detects the project manifest; go/npm/pnpm/yarn/pytest/cargo are explicit. kind=test verifies behaviour; typecheck/lint/build are supporting evidence only. filter selects one test (go -run or pytest -k or a package-manager script argument) and is validated to a bounded character set. target is a relative project directory. A nonzero exit is returned as a tool error with captured evidence; only exit code 0 verifies.",
-		Schema:       registry.ObjectSchema(map[string]any{"toolchain": map[string]any{"type": "string", "enum": []string{"auto", "go", "npm", "pnpm", "yarn", "pytest", "cargo"}}, "kind": map[string]any{"type": "string", "enum": []string{"test", "typecheck", "lint", "build"}}, "filter": registry.TextSchema("Single test selector, ^[A-Za-z0-9_./:-]+$, at most 240 characters"), "target": registry.TextSchema("Relative project directory; defaults to ."), "timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 600, "description": "Bounded execution limit; defaults to 120 seconds"}}, "toolchain"),
+		Description:  "Run project-native checks in the OS sandbox without network, credentials or caller shell arguments. Check the project CI first. auto detects a manifest in the relative target directory. Use make for existing project targets. Inspect verified and evidence_reason. Fresh Go events or JUnit reports from pytest, unittest, direct Vitest or node --test can verify behavior. A zero exit alone, build, lint, typecheck or an unrecognized runner provides supporting evidence only.",
+		Schema:       registry.ObjectSchema(map[string]any{"toolchain": map[string]any{"type": "string", "enum": []string{"auto", "go", "npm", "pnpm", "yarn", "pytest", "unittest", "cargo", "make"}}, "kind": map[string]any{"type": "string", "enum": []string{"test", "typecheck", "lint", "build"}}, "filter": registry.TextSchema("Single test selector, ^[A-Za-z0-9_./:-]+$, at most 240 characters"), "target": registry.TextSchema("Relative project directory; defaults to ."), "timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 600, "description": "Bounded execution limit; defaults to 120 seconds"}}, "toolchain"),
 		Action:       "execute",
 		ReadOnlySafe: false,
 		SelfBounded:  true,
@@ -50,7 +50,7 @@ func Register(reg *registry.Registry) {
 			if err := registry.Decode(raw, &in); err != nil {
 				return "", err
 			}
-			in.privateTemp = scope.PrivateTemp
+			in.privateTemp = scope.PrivateTemp || scope.TestBaseline != nil
 			test, err := RunTest(ctx, scope.Root, in)
 			if err != nil {
 				return "", err
@@ -59,7 +59,15 @@ func Register(reg *registry.Registry) {
 			if test.Kind != "" && test.Kind != TestKindTest {
 				sourceKind = "check"
 			}
-			source, err := scope.Capture(domconv.Source{Kind: sourceKind, Title: test.Command, Path: test.Target, SHA256: test.WorkspaceSHA256, Content: test.Output, CapturedAt: domid.Now(), Truncated: test.Truncated, ExitCode: test.ExitCode, TimedOut: test.TimedOut})
+			verified := test.Verified()
+			if test.Receipt != nil && scope.TestBaseline != nil {
+				test.Receipt.Baseline = scope.TestBaseline(TestPlanMatcher(test.Toolchain, test.Target))
+				if verified && test.Receipt.Baseline == "" {
+					verified = false
+					test.EvidenceReason = "project test definitions differ from the base or could not be verified; use an independent unchanged check"
+				}
+			}
+			source, err := scope.Capture(domconv.Source{Kind: sourceKind, TestReceipt: test.Receipt, Title: test.Command, Path: test.Target, SHA256: test.WorkspaceSHA256, Content: test.Output, CapturedAt: domid.Now(), Truncated: test.Truncated, ExitCode: test.ExitCode, TimedOut: test.TimedOut})
 			if err != nil {
 				return "", err
 			}
@@ -71,7 +79,7 @@ func Register(reg *registry.Registry) {
 				return "", fmt.Errorf("test_failed: %s; command=%s; source_id=%s; output:\n%s", reason, test.Command, source.ID, registry.UTF8Prefix(test.Output, 4096))
 			}
 			result := map[string]any{
-				"passed": true, "toolchain": test.Toolchain, "kind": test.Kind, "filter": test.Filter,
+				"passed": true, "verified": verified, "toolchain": test.Toolchain, "kind": test.Kind, "filter": test.Filter,
 				"target": test.Target, "command": test.Command, "exit_code": 0, "duration_ms": test.DurationMS,
 				"truncated": test.Truncated, "workspace_sha256": test.WorkspaceSHA256,
 				"workspace_changed": test.WorkspaceChanged, "evidence_reason": test.EvidenceReason,

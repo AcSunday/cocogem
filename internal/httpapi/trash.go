@@ -149,6 +149,7 @@ func (s *Server) StartMaintenance(ctx context.Context) (wait func()) {
 			slog.Error("trash cleanup failed", "error", err)
 		}
 		s.archiveColdEvents(ctx)
+		cursor := s.engine.SweepWorktrees(ctx, "")
 		ticker := time.NewTicker(10 * time.Minute)
 		archiveTicker := time.NewTicker(6 * time.Hour)
 		defer ticker.Stop()
@@ -161,6 +162,7 @@ func (s *Server) StartMaintenance(ctx context.Context) (wait func()) {
 				if _, err := purge(ctx); err != nil && ctx.Err() == nil {
 					slog.Error("trash cleanup failed", "error", err)
 				}
+				cursor = s.engine.SweepWorktrees(ctx, cursor)
 			case <-archiveTicker.C:
 				s.archiveColdEvents(ctx)
 			}

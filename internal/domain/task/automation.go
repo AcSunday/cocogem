@@ -1,6 +1,9 @@
 package task
 
 const (
+	ScopeVerified    = "verified_change"
+	ScopeCombination = "verified_combination"
+	// Legacy grants remain readable and never match the wider verified scope.
 	ScopeDocumentation  = "documentation"
 	ScopeRegressionTest = "regression_test"
 	ScopeLocalFix       = "local_fix"
@@ -8,11 +11,11 @@ const (
 	ScopeReport         = "internal_report"
 )
 
-// ChangeAssessment describes a narrow class the host could verify. An
-// unrecognized diff can still be delivered for ordinary human review.
+// ChangeAssessment records immutable Git facts. Counts inform reviewers only.
 type ChangeAssessment struct {
 	BaseTreeOID    string `json:"base_tree_oid,omitempty"`
-	AddedTest      string `json:"added_test,omitempty"`
+	Files          int    `json:"files,omitempty"`
+	Commits        int    `json:"commits,omitempty"`
 	Category       string `json:"category,omitempty"`
 	Reason         string `json:"reason,omitempty"`
 	WorkflowDigest string `json:"workflow_digest,omitempty"`
@@ -30,13 +33,15 @@ const (
 // DeliveryAutomation records the current result, not a durable permission.
 // Bind it to one successful run so a later edit cannot inherit approval.
 type DeliveryAutomation struct {
-	Phase       string `json:"phase"`
-	Reason      string `json:"reason,omitempty"`
-	RunID       string `json:"run_id"`
-	Category    string `json:"category"`
-	GrantDigest string `json:"grant_digest,omitempty"`
-	NextCheckAt string `json:"next_check_at,omitempty"`
-	Checks      int    `json:"checks,omitempty"`
+	ReviewAttempted bool     `json:"review_attempted,omitempty"`
+	Order           []string `json:"order,omitempty"`
+	Phase           string   `json:"phase"`
+	Reason          string   `json:"reason,omitempty"`
+	RunID           string   `json:"run_id"`
+	Category        string   `json:"category"`
+	GrantDigest     string   `json:"grant_digest,omitempty"`
+	NextCheckAt     string   `json:"next_check_at,omitempty"`
+	Checks          int      `json:"checks,omitempty"`
 }
 
 func (a *DeliveryAutomation) Pending() bool {

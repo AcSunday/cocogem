@@ -439,9 +439,10 @@ type ConversationGrantList struct {
 
 // PermissionDecisionInput is the request body for settling a permission request.
 type PermissionDecisionInput struct {
-	Decision   string `json:"decision"`
-	RequestID  string `json:"request_id"`
-	GrantScope string `json:"grant_scope,omitempty"`
+	DecisionActiveMS int64  `json:"decision_active_ms,omitempty"`
+	Decision         string `json:"decision"`
+	RequestID        string `json:"request_id"`
+	GrantScope       string `json:"grant_scope,omitempty"`
 }
 
 // NotificationList returns recent global notifications and unread count.

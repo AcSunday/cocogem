@@ -61,6 +61,33 @@ func deliveryOrder(tasks []domtask.Task, deps []domtask.TaskDependency) ([]domta
 	return ordered, nil
 }
 
+// Independent services may be dispatched in any order. The order checked
+// against mixed versions is binding for both the initial attempt and retries.
+func acceptanceOrder(items []domtask.Task, deps []domtask.TaskDependency, automatic bool) ([]domtask.Task, error) {
+	order, err := deliveryOrder(items, deps)
+	if err != nil || !automatic || len(items) < 2 {
+		return order, err
+	}
+	a := items[0].Automation
+	if a == nil || a.Category != domtask.ScopeCombination || len(a.Order) != len(items)-1 || !respectsDependencies(a.Order, deps) {
+		return nil, errDeliveryChanged
+	}
+	byID := make(map[string]domtask.Task, len(a.Order))
+	for _, t := range items[1:] {
+		byID[t.ID] = t
+	}
+	order[0] = items[0]
+	for i, id := range a.Order {
+		t, ok := byID[id]
+		if !ok {
+			return nil, errDeliveryChanged
+		}
+		order[i+1] = t
+		delete(byID, id)
+	}
+	return order, nil
+}
+
 func (e *Engine) planAcceptance(tx *store.Tx, id, action string, automatic bool) (acceptancePlan, error) {
 	var plan acceptancePlan
 	items, err := tx.TaskTree(id)
@@ -70,7 +97,7 @@ func (e *Engine) planAcceptance(tx *store.Tx, id, action string, automatic bool)
 	if len(items) == 0 {
 		return plan, store.ErrNotFound
 	}
-	if automatic && (len(items) > 1 || items[0].ParentID != "") {
+	if automatic && items[0].ParentID != "" {
 		return plan, errDeliveryChanged
 	}
 	ws, err := tx.Workspace(items[0].WorkspaceID)
@@ -87,7 +114,7 @@ func (e *Engine) planAcceptance(tx *store.Tx, id, action string, automatic bool)
 	if err != nil {
 		return plan, err
 	}
-	order, err := deliveryOrder(items, deps)
+	order, err := acceptanceOrder(items, deps, automatic)
 	if err != nil {
 		return plan, err
 	}

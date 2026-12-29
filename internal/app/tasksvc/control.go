@@ -58,6 +58,10 @@ func (s *Service) AskQuestion(ctx context.Context, taskID, blockingScope, body s
 }
 
 func (s *Service) AnswerQuestion(ctx context.Context, taskID, questionID, answer, answerRef string, expectedRevision int) (domtask.Question, error) {
+	return s.AnswerTimedQuestion(ctx, taskID, questionID, answer, answerRef, expectedRevision, 0)
+}
+
+func (s *Service) AnswerTimedQuestion(ctx context.Context, taskID, questionID, answer, answerRef string, expectedRevision int, activeMS int64) (domtask.Question, error) {
 	var question domtask.Question
 	var outcomeErr error
 	if answer == "" || answerRef == "" {
@@ -90,6 +94,7 @@ func (s *Service) AnswerQuestion(ctx context.Context, taskID, questionID, answer
 			return nil
 		}
 		question.Status = "resolved"
+		question.DecisionActiveMS = domtask.ActiveDecisionSample(activeMS)
 		question.Answer = answer
 		question.AnswerRef = answerRef
 		question.ResolvedAt = s.now()
@@ -311,13 +316,14 @@ func (s *Service) OnChildTaskSettled(ctx context.Context, childTaskID, satisfied
 	}
 	err := s.store.Write(ctx, func(tx *store.Tx) error {
 		var err error
-		continuation, err = s.onChildTaskSettledInTx(tx, childTaskID, satisfiedBy)
+		continuation, err = s.OnChildTaskSettledInTx(tx, childTaskID, satisfiedBy)
 		return err
 	})
 	return continuation, err
 }
 
-func (s *Service) onChildTaskSettledInTx(tx *store.Tx, childTaskID, satisfiedBy string) (domexec.Run, error) {
+// OnChildTaskSettledInTx wakes the parent atomically with the final child state.
+func (s *Service) OnChildTaskSettledInTx(tx *store.Tx, childTaskID, satisfiedBy string) (domexec.Run, error) {
 	var continuation domexec.Run
 	child, err := tx.Task(childTaskID)
 	if errors.Is(err, store.ErrNotFound) || err != nil || child.ParentID == "" {
@@ -540,7 +546,7 @@ func (s *Service) QueueReportReview(tx *store.Tx, task domtask.Task, previous do
 	if a.Type != "research_report" || a.RunID != previous.ID || a.ThreadID != task.ThreadID || len(a.SourceIDs) == 0 || a.AudienceMeta().IsRestricted() {
 		return none, domid.ErrConflict
 	}
-	steps, err := tx.Steps(a.RunID)
+	steps, err := tx.TaskEvaluationSteps(previous)
 	if err != nil {
 		return none, err
 	}
@@ -559,11 +565,32 @@ func (s *Service) QueueReportReview(tx *store.Tx, task domtask.Task, previous do
 	if !available || author == "" {
 		return none, domid.ErrConflict
 	}
+	var recheck []string
+	for _, step := range domexec.RequiredReviews(steps) {
+		if !slices.Contains(recheck, step.AgentID) {
+			recheck = append(recheck, step.AgentID)
+		}
+	}
 	req := continuationRequest{
 		key: "report-review:" + previous.ID, digest: Digest(ref), report: &a,
-		instruction: fmt.Sprintf("Use handoff_task in relay mode to assign one independent reviewer (role reviewer, not the report author %s). Pass context_refs=[\"%s@%d\"]. Have them read this exact report and all original sources, check the user's criteria and submit_review_verdict. Do not publish a new version or take any external action. Only report a concrete disagreement or the concise result.", author, ref.ID, ref.Version),
+		instruction: fmt.Sprintf("Use handoff_task to arrange independent review (reviewer, critic or qa, never the author %s). Pass context_refs=[\"%s@%d\"]. Have them read this exact report with read_context (field artifact_json) and all cited originals with read_source, including all pages. Check each result, including limitations, against the user's criteria and submit_review_verdict with internal_report risk. An evidence-backed limitation may be a valid result. Never upgrade uncertainty to a positive claim. Do not publish a new version or take any external action. Only report a concrete disagreement or the concise result.", author, ref.ID, ref.Version),
+	}
+	if len(recheck) > 0 {
+		req.instruction += " This revision must be rechecked by the same reviewers: " + strings.Join(recheck, ", ") + ". Verify prior blockers and new regressions against the revised report."
 	}
 	return s.queueContinuation(tx, task, previous, req)
+}
+
+// QueueCombinationReview uses the same budget, roster and skill version as
+// the parent. No child author's self-review can approve the combination.
+func (s *Service) QueueCombinationReview(tx *store.Tx, t domtask.Task, previous domexec.Run) (domexec.Run, error) {
+	if t.ParentID != "" || t.Automation == nil || t.Automation.RunID != previous.ID || t.Automation.Phase != domtask.AutomationReview || t.Automation.Category != domtask.ScopeCombination || previous.ExecutionRef != "" || previous.Input.PlanOnly || previous.Status != "succeeded" || previous.TaskID != t.ID || t.Status != "ready" || t.CurrentRunID != "" {
+		return domexec.Run{}, domid.ErrConflict
+	}
+	return s.queueContinuation(tx, t, previous, continuationRequest{
+		key: "joint-review:" + previous.ID, digest: t.Automation.GrantDigest,
+		instruction: "Use handoff_task with mode=relay (omit child IDs from context_refs) to ask an independent non-author (reviewer, critic or qa) to examine all affected repositories and the original user limits. Have them call verify_combination in dependency order and submit_review_verdict with combination risk. Check compatibility, partial failure, rollback and all criteria. Never invent missing integration coverage or issue a push.",
+	})
 }
 
 // QueuePRReview routes the exact existing worktree through the ordinary
@@ -571,7 +598,7 @@ func (s *Service) QueueReportReview(tx *store.Tx, task domtask.Task, previous do
 // No reviewer or successful test can be invented by a dispatcher.
 func (s *Service) QueuePRReview(tx *store.Tx, task domtask.Task, previous domexec.Run) (domexec.Run, error) {
 	var none domexec.Run
-	if previous.Status != "succeeded" || previous.AutomaticContinuation || previous.Input.PlanOnly || previous.TaskID != task.ID ||
+	if previous.Status != "succeeded" || !previous.InitialDelivery() || previous.Input.PlanOnly || previous.TaskID != task.ID ||
 		previous.TaskRevision != task.CurrentRevision || previous.EvaluationGeneration != task.EvaluationGeneration ||
 		!previous.WriteBranch || previous.ExecutionRef == "" || previous.StructuredDelivery == nil || task.PR == nil || task.PR.ExecutionID != previous.ExecutionRef ||
 		task.PR.RunID != previous.ID || task.Status != "ready" || task.CurrentRunID != "" || task.Automation == nil ||
@@ -584,7 +611,7 @@ func (s *Service) QueuePRReview(tx *store.Tx, task domtask.Task, previous domexe
 	}
 	authors := map[string]bool{task.OwnerMemberID: true, previous.StructuredDelivery.SubmittedBy: true}
 	for _, step := range steps {
-		if step.Status == "succeeded" && !step.ReadOnly {
+		if step.Status == "succeeded" && !step.ReadOnly && !domexec.IsIndependentReviewRole(step.Role) {
 			authors[step.AgentID] = true
 		}
 	}
@@ -593,7 +620,7 @@ func (s *Service) QueuePRReview(tx *store.Tx, task domtask.Task, previous domexe
 	}
 	return s.queueContinuation(tx, task, previous, continuationRequest{
 		key: "code-review:" + previous.ID, digest: Digest(task.PR), verifyPR: true,
-		instruction: fmt.Sprintf("Use handoff_task in relay mode to assign one independent QA member (role qa, never the author %s). Have them check this exact change against the task, run the relevant regression check with run_test, and submit_review_verdict with concrete evidence. Report only a real issue or the concise result. Do not push, merge or replace the delivery.", previous.StructuredDelivery.SubmittedBy),
+		instruction: fmt.Sprintf("Use handoff_task with mode=relay for independent verification (reviewer, critic or qa, never the author %s). Check this exact change against the original request, including user limits. Fill missing evidence with run_test and submit_review_verdict with risk and criterion IDs. For a defect reproduce on the base, then verify on the candidate. Report only a real issue or the concise result. Do not push, merge or replace the delivery.", previous.StructuredDelivery.SubmittedBy),
 	})
 }
 
@@ -740,6 +767,7 @@ func (s *Service) queueContinuation(tx *store.Tx, task domtask.Task, previous do
 		}
 	} else {
 		task.Automation.RunID = continuation.ID
+		task.Automation.ReviewAttempted = true
 		task.Automation.NextCheckAt = ""
 	}
 	if budgetExhausted {

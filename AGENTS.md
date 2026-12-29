@@ -49,7 +49,7 @@ Keep this file limited to durable iron laws, architectural invariants, and truth
 - `submit_review_verdict` separates optional `non_blocking_notes` (max 5, with `approved`) from required evidence-backed `blocking_issues` (1–3 items for `changes_requested`, categories `bug | regression | missing_requirement | broken_test | in_scope_security`).
 - Round 2+ reviews enter convergence mode and verify only prior `blocking_issues` and new regressions. Default `rework_rounds` is `2` (configurable or `0` = unlimited).
 - Production diff expansion (excluding test files) uses a two-stage brake: yellow injects objective stats for internal self-trimming; red stops further rework relays with a two-option closing note (`keep` vs `simplify`).
-- Use the risk-tiered fast lane for localized, reversible, single-commit changes that do not touch permissions, persisted data/schemas, external/API contracts, or core foundations. Escalate to the user only for direction/requirement changes, irreversible external effects, real security/permission/data risks, or unrecoverable convergence failure.
+- Use the risk-tiered fast lane for bounded, reversible, independently verifiable changes that do not touch permissions, persisted data/schemas, external/API contracts, or core foundations. Escalate to the user only for direction/requirement changes, irreversible external effects, real security/permission/data risks, or unrecoverable convergence failure.
 
 ## Verification & Commits
 

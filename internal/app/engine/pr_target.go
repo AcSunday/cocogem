@@ -3,10 +3,8 @@ package engine
 import (
 	"context"
 	"fmt"
-	"hash/fnv"
 	"path/filepath"
 	"reflect"
-	"sync"
 
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
@@ -18,13 +16,28 @@ import (
 
 var errDeliveryChanged = fmt.Errorf("%w: 成果或仓库已变化，请查看最新版本", domid.ErrConflict)
 
-// Bound lock storage even for an unbounded stream of tasks. In-flight
-// operations across processes are guarded by the durable acceptance record,
-// execution ownership and the exact head required at the remote.
-func (e *Engine) deliveryLock(id string) *sync.Mutex {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(id))
-	return &e.deliveryLocks[h.Sum32()%uint32(len(e.deliveryLocks))]
+// A parent holds its own reservation while publishing one child at a time.
+// Sharing a hash bucket across IDs can make it wait on itself. Only in-flight
+// IDs have entries. Cross-process safety still comes from the durable record.
+func (e *Engine) lockDelivery(ctx context.Context, id string) (func(), error) {
+	done := make(chan struct{})
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		held, busy := e.deliveryLocks.LoadOrStore(id, done)
+		if !busy {
+			return func() {
+				e.deliveryLocks.Delete(id)
+				close(done)
+			}, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-held.(chan struct{}):
+		}
+	}
 }
 
 func samePRTask(latest, expected domtask.Task) bool {

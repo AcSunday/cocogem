@@ -57,19 +57,28 @@ func startPRReviewForAuthor(t *testing.T, e *Engine, run domexec.Run, reviewer, 
 
 func capturePRTest(t *testing.T, x *stepRuntime, command string, exitCode int) {
 	t.Helper()
+	version := x.engine.prCandidateVersion(t.Context(), x.run)
+	receipt := &domconv.TestReceipt{Protocol: "junit", SuiteDigest: domid.ContentDigestString("suite"), Passed: 1, Baseline: version.baseOID}
+	if exitCode != 0 {
+		receipt.Passed, receipt.Failed = 0, 1
+	}
 	source := domconv.Source{
-		Kind: "test", Title: command, Path: ".", CapturedAt: domid.Now(), ExitCode: exitCode,
+		TestReceipt: receipt,
+		Kind:        "test", Title: command, Path: ".", CapturedAt: domid.Now(), ExitCode: exitCode,
 		SHA256: "stable-workspace-digest", Content: passingGoReport,
 	}
-	if _, err := x.captureForCall(source, domid.NewID(), x.engine.prCandidateVersion(t.Context(), x.run)); err != nil {
+	if _, err := x.captureForCall(source, domid.NewID(), version); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func finishPRReview(t *testing.T, x *stepRuntime, verdict, summary string) {
+func finishPRReview(t *testing.T, x *stepRuntime, verdict, summary string, risk ...*domexec.DeliveryRisk) {
 	t.Helper()
 	if verdict != "" {
 		input := verdictInput{Verdict: verdict, Summary: summary}
+		if len(risk) > 0 {
+			input.Risk = risk[0]
+		}
 		if verdict == "changes_requested" {
 			input.BlockingIssues = []blockingIssue{{Category: "bug", Location: "service.go", Evidence: "same defect"}}
 		} else {
@@ -108,7 +117,25 @@ func finishPRReview(t *testing.T, x *stepRuntime, verdict, summary string) {
 
 func prEvidenceFixture(t *testing.T) (*Engine, domexec.Run, *stubPRProvider) {
 	t.Helper()
+	return prEvidenceWithFiles(t, nil)
+}
+
+func prEvidenceWithFiles(t *testing.T, files map[string]string) (*Engine, domexec.Run, *stubPRProvider) {
+	t.Helper()
 	remote, root := seedPRRemoteRepo(t)
+	if len(files) > 0 {
+		for name, body := range files {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		runGitWorkflowTest(t, root, "add", ".")
+		runGitWorkflowTest(t, root, "commit", "-m", "test: seed project checks")
+		runGitWorkflowTest(t, root, "push", "origin", "main")
+	}
 	db := openDeliveryStore(t)
 	auto := true
 	ws := domws.Workspace{
@@ -210,10 +237,10 @@ func TestPRRequiredReviewsAcrossReworkAndRetries(t *testing.T) {
 	finishPRReview(t, startPRReview(t, e, retry, "chris"), "approved", "chris verified B")
 	e.finalizePRDelivery(ctx, retry)
 	pr := readTaskPR(t, e, retry)
-	if pr == nil || len(provider.createCalls) != 1 || pr.PushedCommitSHA == "" || pr.Verification == nil ||
-		pr.Verification.VerifiedHeadSHA != pr.PushedCommitSHA || !pr.Verification.IndependentTestsPassed ||
+	if pr == nil || len(provider.createCalls) != 0 || pr.PushedCommitSHA != "" || pr.Verification == nil ||
+		pr.Verification.VerifiedHeadSHA != pr.HeadCommitSHA || !pr.Verification.IndependentTestsPassed ||
 		!slices.Equal(pr.Verification.ReviewerIDs, []string{"alice", "bob", "chris"}) {
-		t.Fatalf("unanimous retest did not authorize one PR: %+v", pr)
+		t.Fatalf("unanimous retest must verify the head without reviving legacy push authority: %+v", pr)
 	}
 	if summary := pr.Draft.QAVerdict; !strings.Contains(summary, "alice verified B") || !strings.Contains(summary, "bob verified B") ||
 		!strings.Contains(summary, "chris verified B") || strings.Contains(pr.Draft.Body, "version A only") {
@@ -347,7 +374,7 @@ func TestPRReviewerWhoEditedNeedsAnotherMemberToVerify(t *testing.T) {
 	capturePRTest(t, independent, "go test ./...", 0)
 	finishPRReview(t, independent, "approved", "independent retest")
 	e.finalizePRDelivery(ctx, run)
-	if pr := readTaskPR(t, e, run); pr == nil || len(provider.createCalls) != 1 || !pr.Verification.IndependentTestsPassed || pr.Draft.QAVerdict != "independent retest" {
+	if pr := readTaskPR(t, e, run); pr == nil || len(provider.createCalls) != 0 || !pr.Verification.IndependentTestsPassed || pr.Draft.QAVerdict != "independent retest" {
 		t.Fatalf("independent retest failed to unblock the PR: %+v", pr)
 	}
 }

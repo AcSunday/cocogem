@@ -20,6 +20,10 @@ func (s *Service) ProcessNext(ctx context.Context) (bool, error) {
 	if s == nil || ctx.Err() != nil {
 		return false, nil
 	}
+	if !s.modelMu.TryLock() {
+		return false, nil
+	}
+	defer s.modelMu.Unlock()
 	settings, err := s.fs.LoadSettings()
 	if err != nil {
 		return false, err
@@ -170,8 +174,8 @@ func (s *Service) isQuotaPaused(ctx context.Context, learner domws.Agent) bool {
 		var err error
 		waits, err = tx.QuotaWaits("")
 		return err
-	}); err != nil || len(waits) == 0 {
-		return false
+	}); err != nil {
+		return true
 	}
 	for _, w := range waits {
 		if learner.ID != "" && w.AgentID == learner.ID {
@@ -193,7 +197,7 @@ func (s *Service) isBudgetPaused(ctx context.Context, settings domlearn.Learning
 	}
 	usage, err := s.db.DailyUsage(ctx, s.todayKey())
 	if err != nil {
-		return false
+		return true
 	}
 	return usage.InputTokens+usage.OutputTokens >= int64(settings.DailyTokenLimit)
 }
@@ -204,12 +208,16 @@ func (s *Service) isIdle(ctx context.Context) bool {
 	}
 	var active bool
 	var lastFinished time.Time
-	_ = s.stateDB.Read(ctx, func(tx *store.Tx) error {
-		active, _ = tx.HasActiveRuns()
-		lastFinished, _ = tx.LastRunFinishedAt()
-		return nil
+	err := s.stateDB.Read(ctx, func(tx *store.Tx) error {
+		var err error
+		active, err = tx.HasActiveRuns()
+		if err != nil {
+			return err
+		}
+		lastFinished, err = tx.LastRunFinishedAt()
+		return err
 	})
-	if active {
+	if err != nil || active {
 		return false
 	}
 	if lastFinished.IsZero() {

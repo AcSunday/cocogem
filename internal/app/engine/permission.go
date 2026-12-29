@@ -392,7 +392,7 @@ func (x *stepRuntime) toolScope(name string, input json.RawMessage) string {
 			}
 			target = filepath.Join(base, target)
 		}
-	case "run_test":
+	case "run_test", "verify_combination":
 		base := root
 		if x.run.TaskDirectory != "" {
 			base = x.run.TaskDirectory

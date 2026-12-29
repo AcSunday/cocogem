@@ -143,6 +143,9 @@ type Source struct {
 	VisibleTo       []string `json:"visible_to,omitempty"`
 	BlindBatchID    string   `json:"blind_batch_id,omitempty"`
 	UnsealedAt      string   `json:"unsealed_at,omitempty"`
+
+	// TestReceipt exists only on test results captured by the host.
+	TestReceipt *TestReceipt `json:"test_receipt,omitempty"`
 }
 
 // AudienceMeta returns the source's visibility boundary.

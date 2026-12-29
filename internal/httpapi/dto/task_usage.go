@@ -128,6 +128,7 @@ type CreateTaskInput struct {
 
 // RecordCompletionInput submits a completion judgment for one task revision.
 type RecordCompletionInput struct {
+	DecisionActiveMS     int64             `json:"decision_active_ms,omitempty"`
 	DeliveryVersion      string            `json:"delivery_version,omitempty"`
 	EvaluationGeneration int               `json:"evaluation_generation"`
 	InputSnapshotDigest  string            `json:"input_snapshot_digest"`
@@ -178,8 +179,9 @@ type QuestionList struct {
 
 // QuestionAnswerInput answers one open task question.
 type QuestionAnswerInput struct {
-	Answer    string `json:"answer"`
-	AnswerRef string `json:"answer_ref"`
+	DecisionActiveMS int64  `json:"decision_active_ms,omitempty"`
+	Answer           string `json:"answer"`
+	AnswerRef        string `json:"answer_ref"`
 }
 
 // UsageTotals summarizes real token counts, cache hits, completeness and cost.
@@ -282,6 +284,7 @@ type UsageEntry struct {
 
 // UsageReport is the single-endpoint projection backing the Tokens usage view.
 type UsageReport struct {
+	TaskOutcomes   *task.GoalOutcomes  `json:"task_outcomes,omitempty"`
 	ResourceQuotas []task.QuotaSummary `json:"resource_quotas,omitempty"`
 
 	Range       string            `json:"range"`
@@ -297,4 +300,11 @@ type UsageReport struct {
 	Workspaces  map[string]string `json:"workspaces"`
 	Members     map[string]string `json:"members"`
 	Executors   []string          `json:"executors"`
+}
+
+type DeliveryFeedbackInput struct {
+	CompletionID    string `json:"completion_id"`
+	Outcome         string `json:"outcome"`
+	Note            string `json:"note,omitempty"`
+	ExpectedVersion int    `json:"expected_version"`
 }

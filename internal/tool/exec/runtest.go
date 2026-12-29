@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/proc"
 	"github.com/AcSunday/cocogem/internal/security/pathscope"
 	"github.com/AcSunday/cocogem/internal/security/sandbox"
@@ -30,6 +31,7 @@ const (
 
 type RunTestInput struct {
 	privateTemp    bool
+	readOnly       bool
 	Toolchain      string `json:"toolchain"`
 	Kind           string `json:"kind"`
 	Target         string `json:"target"`
@@ -45,6 +47,7 @@ type RunTestInput struct {
 // (project test code can write allowed paths); such a run never qualifies as
 // verification.
 type TestResult struct {
+	Receipt          *domconv.TestReceipt
 	Toolchain        string
 	Kind             string
 	Target           string
@@ -113,7 +116,7 @@ func runTest(ctx context.Context, root string, in RunTestInput, grading bool, te
 	if toolchain == ToolchainAuto {
 		// Resolve auto against the concrete target so a monorepo package with a
 		// different manifest is detected honestly.
-		toolchain, err = detectToolchain(resolvedRoot, relTarget)
+		toolchain, err = detectProjectCheck(resolvedRoot, relTarget, in.Kind)
 		if err != nil {
 			return TestResult{}, err
 		}
@@ -148,22 +151,44 @@ func runTest(ctx context.Context, root string, in RunTestInput, grading bool, te
 	if err != nil {
 		return TestResult{}, err
 	}
-	// Every toolchain resolver returns only the executable prefix; append the
-	// validated enum command (subcommand, kind, filter) once without duplication.
-	if len(spec.Command) == 0 {
-		spec.Command = command
-	} else {
-		spec.Command = append(spec.Command, command...)
-		if toolchain == ToolchainNPM && in.Kind == TestKindTest {
-			spec.Command = append(spec.Command, "--silent")
+	// Only an adapter that requested a fresh report from a concrete runner
+	// may consume one. An arbitrary script or make recipe can write XML too.
+	wantJUnit := false
+	if !grading && in.Kind == TestKindTest {
+		report := filepath.Join(temp, reportFile)
+		switch toolchain {
+		case ToolchainPytest:
+			command = append(command, "--junitxml="+report)
+			wantJUnit = true
+		case ToolchainUnitTest:
+			spec.Env = append(spec.Env, "COCOGEM_TEST_REPORT="+report)
+			wantJUnit = true
+		case ToolchainNPM, ToolchainPNPM, ToolchainYarn:
+			if extra := packageReporter(absTarget, temp); len(extra) > 0 {
+				// Runner options precede the positional selector, especially
+				// for Node where arguments after it are interpreted as files.
+				command = []string{"run", "test"}
+				if toolchain == ToolchainNPM {
+					command = append(command, "--")
+				}
+				command = append(command, extra...)
+				if in.Filter != "" {
+					command = append(command, in.Filter)
+				}
+				wantJUnit = true
+			}
 		}
 	}
-	spec.Display = displayCommand(spec)
+	spec.Command = append(spec.Command, command...)
+	spec.Display = strings.ReplaceAll(displayCommand(spec), temp, "$TEST_TEMP")
+	if toolchain == ToolchainUnitTest {
+		spec.Display = "python3 -I -B -S $TEST_TEMP/run_suite.py"
+	}
 	sbSpec := sandboxSpec{
 		Root:      resolvedRoot,
 		Temp:      temp,
 		AllowTmp:  !grading && !in.privateTemp,
-		ReadOnly:  grading,
+		ReadOnly:  grading || in.readOnly,
 		Toolchain: spec,
 	}
 	if worktreeGit, commonGit := WorktreeMeta(resolvedRoot); worktreeGit != "" {
@@ -189,6 +214,11 @@ func runTest(ctx context.Context, root string, in RunTestInput, grading bool, te
 	}
 	output := &boundedBuffer{limit: maxTestOutputBytes}
 	cmd.Stdout, cmd.Stderr = output, output
+	var events *boundedBuffer
+	if !grading && in.Kind == TestKindTest && toolchain == ToolchainGo {
+		events = NewBoundedBuffer(maxReportBytes)
+		cmd.Stdout = events
+	}
 	if err := configureTestProcess(cmd); err != nil {
 		return TestResult{}, err
 	}
@@ -229,15 +259,24 @@ func runTest(ctx context.Context, root string, in RunTestInput, grading bool, te
 	if canceled {
 		return TestResult{}, ctx.Err()
 	}
+	var receipt *domconv.TestReceipt
+	if !grading && in.Kind == TestKindTest {
+		if events != nil {
+			receipt = goEvents(events, output, in.Filter)
+		} else if wantJUnit {
+			receipt = captureReport(temp)
+		}
+	}
 	result := TestResult{
+		Receipt:   receipt,
 		Toolchain: toolchain, Kind: in.Kind, Target: relTarget, Filter: in.Filter,
-		Command: displayCommand(spec), ExitCode: exitCode,
+		Command: spec.Display, ExitCode: exitCode,
 		Passed: waitErr == nil && exitCode == 0, TimedOut: timedOut,
 		Truncated: output.truncated, DurationMS: duration.Milliseconds(),
 	}
 	workspaceAfter, workspaceAfterErr := toolfs.WorkspaceDigest(resolvedRoot)
 	result.testWorkspaceEvidence(workspaceBefore, workspaceAfter, workspaceBeforeErr, workspaceAfterErr)
-	header := "$ " + displayCommand(spec) + "\n(cwd " + relTarget + ", timeout " + timeout.String() + ")\n"
+	header := "$ " + spec.Display + "\n(cwd " + relTarget + ", timeout " + timeout.String() + ")\n"
 	if in.Filter != "" {
 		header += "filter " + in.Filter + "\n"
 	}
@@ -250,7 +289,18 @@ func runTest(ctx context.Context, root string, in RunTestInput, grading bool, te
 	if result.WorkspaceSHA256 == "" {
 		header += result.EvidenceReason + "\n"
 	}
-	result.Output = header + output.String()
+	if !grading && in.Kind == TestKindTest {
+		if result.Truncated && result.EvidenceReason == "" {
+			result.EvidenceReason = "test output was truncated; run a narrower check"
+		}
+		if receipt.Valid() {
+			header += fmt.Sprintf("observed %d passed, %d failed (%s)\n", receipt.Passed, receipt.Failed, receipt.Protocol)
+		} else if result.Passed && result.EvidenceReason == "" {
+			result.EvidenceReason = "no complete test cases were observed; use a supported test runner or inspect the project CI report"
+			header += result.EvidenceReason + "\n"
+		}
+	}
+	result.Output = header + strings.ReplaceAll(output.String(), temp, "$TEST_TEMP")
 	return result, nil
 }
 

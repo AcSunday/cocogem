@@ -55,6 +55,7 @@ type Service struct {
 	idleCooldown time.Duration
 	nowFn        func() time.Time
 
+	modelMu     sync.Mutex // One budgeted background inference at a time.
 	settingsMu  sync.Mutex // Serialize partial updates of learning-settings.json.
 	mu          sync.Mutex
 	onUpdated   func(ctx context.Context, runID, threadID string)

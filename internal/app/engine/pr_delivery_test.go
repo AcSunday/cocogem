@@ -334,6 +334,21 @@ func TestSubmitDeliveryHardValidationNoTruncation(t *testing.T) {
 	if saved.StructuredDelivery == nil || saved.StructuredDelivery.CommitSubject != "feat(pr): add lazy task branch delivery" {
 		t.Fatalf("persisted StructuredDelivery mismatch: %+v", saved.StructuredDelivery)
 	}
+
+	for _, tc := range []struct {
+		limit string
+		ok    bool
+	}{{"pr_only", true}, {"policy", false}, {"manual", true}, {"", false}, {"pr_only", false}, {"manual", true}} {
+		payload := map[string]any{"commit_subject": "fix(pr): update delivery", "summary_bullets": []string{"Update the candidate."}}
+		if tc.limit != "" {
+			r := verifiedRisk("change")
+			r.Limit = tc.limit
+			payload["risk"] = r
+		}
+		if ok, msg := invoke(payload); ok != tc.ok {
+			t.Fatalf("replacement limit %q accepted=%t: %s", tc.limit, ok, msg)
+		}
+	}
 }
 
 func TestAssemblePRDraftFactsFallbackAndUserEditedPreservation(t *testing.T) {
@@ -702,7 +717,7 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		t.Fatalf("reopened task after merge must start fresh PR branch, got: %+v", afterReopen.PR)
 	}
 
-	// --- Scenario B: auto_push_on_qa_pass = true + provider error degrades gracefully & allows manual retry ---
+	// A historical workspace switch cannot publish. A requested push remains retryable.
 	autoPush := true
 	ws2 := ws
 	ws2.ID = "ws-auto"
@@ -745,6 +760,12 @@ func TestPRWorkflowEndToEndFirstPRReworkReuseAndGracefulDegradation(t *testing.T
 		return tx.SaveRun(r)
 	})
 
+	if got := readTaskPR(t, engine, runAuto); got == nil || got.Status != domtask.PRStatusDraftReady || got.PushedCommitSHA != "" {
+		t.Fatalf("legacy workspace setting published without a scoped grant: %+v", got)
+	}
+	if _, err := engine.PushTaskPR(ctx, task2.ID, &PushTaskPROptions{}); err == nil {
+		t.Fatal("expected provider failure")
+	}
 	var failedTask domtask.Task
 	_ = db.Read(ctx, func(tx *store.Tx) error {
 		failedTask, _ = tx.Task(task2.ID)

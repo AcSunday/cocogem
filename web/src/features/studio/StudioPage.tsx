@@ -620,11 +620,12 @@ export function StudioPage({
           <PermissionDecision
             prompt={permissionPrompt(approval.request)}
             request={approval.request}
-            onDecide={async (decision, grantScope) => {
+            onDecide={async (decision, grantScope, activeMS) => {
               await submitPermissionDecision(
                 approval.request,
                 decision,
                 grantScope,
+                activeMS,
               );
               setSnapshot(
                 (current) =>

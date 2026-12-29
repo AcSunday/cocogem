@@ -1,0 +1,65 @@
+.outcomes {
+  color: var(--ink-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 0 16px;
+  overflow-wrap: anywhere;
+}
+.outcomes summary,
+.feedback summary {
+  cursor: pointer;
+  padding-block: 10px;
+}
+.outcomes summary {
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+.outcomes dl {
+  margin: 0;
+  display: grid;
+  gap: 8px 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+}
+.outcomes dl div {
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+}
+.outcomes dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+.outcomes p {
+  font-size: 12px;
+  margin: 8px 0;
+}
+.feedback {
+  color: var(--ink-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.feedback form {
+  display: grid;
+  gap: 8px;
+  margin-block: 10px;
+}
+.feedback textarea {
+  resize: vertical;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.outcomes .method summary {
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+@media (max-width: 540px) {
+  .outcomes dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

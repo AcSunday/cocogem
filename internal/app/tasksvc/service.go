@@ -713,6 +713,7 @@ func (s *Service) reviseTaskInTx(tx *store.Tx, task domtask.Task, in ReviseTaskI
 
 // RecordCompletionInput is a candidate judgment; host fields are assigned by the service.
 type RecordCompletionInput struct {
+	DecisionActiveMS     int64                     `json:"decision_active_ms,omitempty"`
 	DeliveryVersion      string                    `json:"delivery_version,omitempty"`
 	EvaluationGeneration int                       `json:"evaluation_generation"`
 	InputSnapshotDigest  string                    `json:"input_snapshot_digest"`
@@ -840,6 +841,9 @@ func (s *Service) validateCompletionInTx(tx *store.Tx, taskID string, in RecordC
 		Validity: "current", Unresolved: nonNil(in.Unresolved), CreatedAt: s.now(),
 		AutoDelivery: delivery,
 	}
+	if in.EvidenceProducer == "human_confirmed" {
+		record.DecisionActiveMS = domtask.ActiveDecisionSample(in.DecisionActiveMS)
+	}
 	// Member observations can document a failure, but only an explicit
 	// human decision or the host's verified policy can accept a task.
 	if record.Accepted(view.Task, view.Revision) && !allowHost && in.EvidenceProducer != "human_confirmed" {
@@ -895,7 +899,7 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 			return err
 		}
 		if task.Status == "completed" && task.ParentID != "" {
-			if _, err := s.onChildTaskSettledInTx(tx, task.ID, "completed:"+record.ID); err != nil {
+			if _, err := s.OnChildTaskSettledInTx(tx, task.ID, "completed:"+record.ID); err != nil {
 				return err
 			}
 		}
@@ -1047,7 +1051,7 @@ func (s *Service) TaskActionWithReplay(ctx context.Context, id, action, requestI
 		if action == "cancel" {
 			for _, candidate := range tasks {
 				if owned[candidate.ID] && candidate.ParentID != "" && !owned[candidate.ParentID] && candidate.Status != "completed" {
-					if _, err := s.onChildTaskSettledInTx(tx, candidate.ID, "task_canceled:"+requestID); err != nil {
+					if _, err := s.OnChildTaskSettledInTx(tx, candidate.ID, "task_canceled:"+requestID); err != nil {
 						return err
 					}
 				}

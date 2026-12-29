@@ -1,3 +1,4 @@
+import { useDecisionClock } from "../../lib/useDecisionClock";
 import { useState } from "react";
 import { answerTaskQuestion, type Question } from "../../api/client";
 import type { FileRef, MediaPreview } from "../../lib/fileRefs";
@@ -41,6 +42,7 @@ export function QuestionPromptCard({
   onAnswered?: (question: Question) => Promise<void> | void;
 }) {
   useLanguage();
+  const clock = useDecisionClock();
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [submittingID, setSubmittingID] = useState("");
   const [error, setError] = useState("");
@@ -88,6 +90,7 @@ export function QuestionPromptCard({
         question.id,
         {
           answer: trimmed,
+          decision_active_ms: clock.read(question.id),
           answer_ref: `user-answer:${crypto.randomUUID()}`,
         },
         question.task_revision,
@@ -150,6 +153,7 @@ export function QuestionPromptCard({
         </p>
       )}
       <article
+        {...clock.bind(active.id)}
         className={cx("conversation-question-card")}
         key={active.id}
         data-testid={`question-card-${active.id}`}

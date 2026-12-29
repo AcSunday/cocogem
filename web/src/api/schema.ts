@@ -900,6 +900,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/tasks/{id}/delivery-feedback": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["checkDelivery"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/tasks/{id}/inbox": {
     parameters: {
       query?: never;
@@ -2015,9 +2031,10 @@ export interface components {
       tree_digest?: string;
     };
     ChangeAssessment: {
-      added_test?: string;
       base_tree_oid?: string;
       category?: string;
+      commits?: number;
+      files?: number;
       reason?: string;
       workflow_digest?: string;
     };
@@ -2042,6 +2059,7 @@ export interface components {
       branch_name?: string;
       commit_error?: string;
       commit_sha?: string;
+      finished_at?: string;
       pending?: boolean;
       pr_merge_error?: string;
       pr_merged?: boolean;
@@ -2072,6 +2090,7 @@ export interface components {
             worktree_clean?: boolean;
           }[]
         | null;
+      user_retried?: boolean;
       version?: string;
       worktree_clean?: boolean;
     };
@@ -2084,6 +2103,7 @@ export interface components {
         branch_name?: string;
         commit_error?: string;
         commit_sha?: string;
+        finished_at?: string;
         pending?: boolean;
         pr_merge_error?: string;
         pr_merged?: boolean;
@@ -2114,13 +2134,21 @@ export interface components {
               worktree_clean?: boolean;
             }[]
           | null;
+        user_retried?: boolean;
         version?: string;
         worktree_clean?: boolean;
       } | null;
       candidate_refs: string[] | null;
       created_at: string;
+      decision_active_ms?: number;
       evaluation_generation: number;
       evidence_producer: string;
+      follow_up?: {
+        checked_at: string;
+        outcome: string;
+        reported?: boolean;
+        version: number;
+      } | null;
       id: string;
       input_snapshot_digest: string;
       judge_member_id: string;
@@ -2137,6 +2165,7 @@ export interface components {
       task_revision: number;
       unresolved: string[] | null;
       validity: string;
+      via_parent?: boolean;
     };
     ConversationGrant: {
       action: string;
@@ -2238,8 +2267,10 @@ export interface components {
       checks?: number;
       grant_digest?: string;
       next_check_at?: string;
+      order?: string[] | null;
       phase: string;
       reason?: string;
+      review_attempted?: boolean;
       run_id: string;
     };
     DeliveryAutomationPolicy: {
@@ -2258,6 +2289,12 @@ export interface components {
             workflow_digest: string;
           }[]
         | null;
+    };
+    DeliveryFeedbackInput: {
+      completion_id: string;
+      expected_version: number;
+      note?: string;
+      outcome: string;
     };
     DeliveryTarget: {
       action: string;
@@ -2900,6 +2937,7 @@ export interface components {
             blocking_scope: string;
             body: string;
             created_at: string;
+            decision_active_ms?: number;
             id: string;
             options: string[] | null;
             recommended?: string;
@@ -2947,6 +2985,7 @@ export interface components {
     };
     PermissionDecisionInput: {
       decision: string;
+      decision_active_ms?: number;
       grant_scope?: string;
       request_id: string;
     };
@@ -2958,6 +2997,7 @@ export interface components {
             arguments_digest: string;
             attempt_id: string;
             created_at: string;
+            decision_active_ms?: number;
             id: string;
             member_id: string;
             member_name?: string;
@@ -2993,6 +3033,7 @@ export interface components {
       blocking_scope: string;
       body: string;
       created_at: string;
+      decision_active_ms?: number;
       id: string;
       options: string[] | null;
       recommended?: string;
@@ -3004,6 +3045,7 @@ export interface components {
     QuestionAnswerInput: {
       answer: string;
       answer_ref: string;
+      decision_active_ms?: number;
     };
     QuestionList: {
       items:
@@ -3013,6 +3055,7 @@ export interface components {
             blocking_scope: string;
             body: string;
             created_at: string;
+            decision_active_ms?: number;
             id: string;
             options: string[] | null;
             recommended?: string;
@@ -3041,6 +3084,7 @@ export interface components {
     RecordCompletionInput: {
       accept_action?: string;
       candidate_refs: string[] | null;
+      decision_active_ms?: number;
       delivery_version?: string;
       evaluation_generation: number;
       evidence_producer: string;
@@ -3247,7 +3291,18 @@ export interface components {
       started_at?: string;
       status: string;
       structured_delivery?: {
+        assessed_tree?: string;
         commit_subject: string;
+        risk?: {
+          boundary: string;
+          compatibility: string;
+          criteria: string[] | null;
+          impact: string;
+          level: string;
+          limit: string;
+          rollback: string;
+          verification: string;
+        } | null;
         risks?: string[] | null;
         step_id?: string;
         submitted_at?: string;
@@ -3543,7 +3598,18 @@ export interface components {
         started_at?: string;
         status: string;
         structured_delivery?: {
+          assessed_tree?: string;
           commit_subject: string;
+          risk?: {
+            boundary: string;
+            compatibility: string;
+            criteria: string[] | null;
+            impact: string;
+            level: string;
+            limit: string;
+            rollback: string;
+            verification: string;
+          } | null;
           risks?: string[] | null;
           step_id?: string;
           submitted_at?: string;
@@ -3641,8 +3707,25 @@ export interface components {
                     location: string;
                   }[]
                 | null;
+              combination?: {
+                attempt_id: string;
+                checks: string[] | null;
+                order: string[] | null;
+                snapshot: string;
+              } | null;
               execution_ref?: string;
+              focus_digest?: string;
               recorded_at?: string;
+              risk?: {
+                boundary: string;
+                compatibility: string;
+                criteria: string[] | null;
+                impact: string;
+                level: string;
+                limit: string;
+                rollback: string;
+                verification: string;
+              } | null;
               summary: string;
               tree_oid?: string;
             } | null;
@@ -3873,6 +3956,13 @@ export interface components {
       sha256: string;
       source_locator?: string;
       start_line: number;
+      test_receipt?: {
+        baseline?: string;
+        failed: number;
+        passed: number;
+        protocol: string;
+        suite_digest: string;
+      } | null;
       thread_id: string;
       timed_out?: boolean;
       title: string;
@@ -3967,8 +4057,25 @@ export interface components {
               location: string;
             }[]
           | null;
+        combination?: {
+          attempt_id: string;
+          checks: string[] | null;
+          order: string[] | null;
+          snapshot: string;
+        } | null;
         execution_ref?: string;
+        focus_digest?: string;
         recorded_at?: string;
+        risk?: {
+          boundary: string;
+          compatibility: string;
+          criteria: string[] | null;
+          impact: string;
+          level: string;
+          limit: string;
+          rollback: string;
+          verification: string;
+        } | null;
         summary: string;
         tree_oid?: string;
       } | null;
@@ -3981,7 +4088,18 @@ export interface components {
       visible_to?: string[] | null;
     };
     StructuredDelivery: {
+      assessed_tree?: string;
       commit_subject: string;
+      risk?: {
+        boundary: string;
+        compatibility: string;
+        criteria: string[] | null;
+        impact: string;
+        level: string;
+        limit: string;
+        rollback: string;
+        verification: string;
+      } | null;
       risks?: string[] | null;
       step_id?: string;
       submitted_at?: string;
@@ -4024,6 +4142,7 @@ export interface components {
         arguments_digest: string;
         attempt_id: string;
         created_at: string;
+        decision_active_ms?: number;
         id: string;
         member_id: string;
         member_name?: string;
@@ -4093,6 +4212,7 @@ export interface components {
           arguments_digest: string;
           attempt_id: string;
           created_at: string;
+          decision_active_ms?: number;
           id: string;
           member_id: string;
           member_name?: string;
@@ -4194,13 +4314,16 @@ export interface components {
       };
     };
     Task: {
+      auto_acceptance_scheduled?: boolean;
       automation?: {
         category: string;
         checks?: number;
         grant_digest?: string;
         next_check_at?: string;
+        order?: string[] | null;
         phase: string;
         reason?: string;
+        review_attempted?: boolean;
         run_id: string;
       } | null;
       budget_account_id: string;
@@ -4225,9 +4348,10 @@ export interface components {
       parent_id?: string;
       pr?: {
         assessment?: {
-          added_test?: string;
           base_tree_oid?: string;
           category?: string;
+          commits?: number;
+          files?: number;
           reason?: string;
           workflow_digest?: string;
         } | null;
@@ -4265,6 +4389,7 @@ export interface components {
         status: string;
         task_revision?: number;
         updated_at?: string;
+        user_pushed?: boolean;
         verification?: {
           independent_tests_passed: boolean;
           reviewer_ids?: string[] | null;
@@ -4327,6 +4452,7 @@ export interface components {
             blocking_scope: string;
             body: string;
             created_at: string;
+            decision_active_ms?: number;
             id: string;
             options: string[] | null;
             recommended?: string;
@@ -4563,7 +4689,18 @@ export interface components {
             started_at?: string;
             status: string;
             structured_delivery?: {
+              assessed_tree?: string;
               commit_subject: string;
+              risk?: {
+                boundary: string;
+                compatibility: string;
+                criteria: string[] | null;
+                impact: string;
+                level: string;
+                limit: string;
+                rollback: string;
+                verification: string;
+              } | null;
               risks?: string[] | null;
               step_id?: string;
               submitted_at?: string;
@@ -4654,9 +4791,10 @@ export interface components {
     };
     TaskPRState: {
       assessment?: {
-        added_test?: string;
         base_tree_oid?: string;
         category?: string;
+        commits?: number;
+        files?: number;
         reason?: string;
         workflow_digest?: string;
       } | null;
@@ -4694,6 +4832,7 @@ export interface components {
       status: string;
       task_revision?: number;
       updated_at?: string;
+      user_pushed?: boolean;
       verification?: {
         independent_tests_passed: boolean;
         reviewer_ids?: string[] | null;
@@ -4853,6 +4992,7 @@ export interface components {
               branch_name?: string;
               commit_error?: string;
               commit_sha?: string;
+              finished_at?: string;
               pending?: boolean;
               pr_merge_error?: string;
               pr_merged?: boolean;
@@ -4883,13 +5023,21 @@ export interface components {
                     worktree_clean?: boolean;
                   }[]
                 | null;
+              user_retried?: boolean;
               version?: string;
               worktree_clean?: boolean;
             } | null;
             candidate_refs: string[] | null;
             created_at: string;
+            decision_active_ms?: number;
             evaluation_generation: number;
             evidence_producer: string;
+            follow_up?: {
+              checked_at: string;
+              outcome: string;
+              reported?: boolean;
+              version: number;
+            } | null;
             id: string;
             input_snapshot_digest: string;
             judge_member_id: string;
@@ -4906,6 +5054,7 @@ export interface components {
             task_revision: number;
             unresolved: string[] | null;
             validity: string;
+            via_parent?: boolean;
           }[]
         | null;
       delivery_version?: string;
@@ -4980,13 +5129,16 @@ export interface components {
           }[]
         | null;
       task: {
+        auto_acceptance_scheduled?: boolean;
         automation?: {
           category: string;
           checks?: number;
           grant_digest?: string;
           next_check_at?: string;
+          order?: string[] | null;
           phase: string;
           reason?: string;
+          review_attempted?: boolean;
           run_id: string;
         } | null;
         budget_account_id: string;
@@ -5011,9 +5163,10 @@ export interface components {
         parent_id?: string;
         pr?: {
           assessment?: {
-            added_test?: string;
             base_tree_oid?: string;
             category?: string;
+            commits?: number;
+            files?: number;
             reason?: string;
             workflow_digest?: string;
           } | null;
@@ -5051,6 +5204,7 @@ export interface components {
           status: string;
           task_revision?: number;
           updated_at?: string;
+          user_pushed?: boolean;
           verification?: {
             independent_tests_passed: boolean;
             reviewer_ids?: string[] | null;
@@ -5213,6 +5367,7 @@ export interface components {
             blocking_scope: string;
             body: string;
             created_at: string;
+            decision_active_ms?: number;
             id: string;
             options: string[] | null;
             recommended?: string;
@@ -5345,7 +5500,18 @@ export interface components {
         started_at?: string;
         status: string;
         structured_delivery?: {
+          assessed_tree?: string;
           commit_subject: string;
+          risk?: {
+            boundary: string;
+            compatibility: string;
+            criteria: string[] | null;
+            impact: string;
+            level: string;
+            limit: string;
+            rollback: string;
+            verification: string;
+          } | null;
           risks?: string[] | null;
           step_id?: string;
           submitted_at?: string;
@@ -5408,6 +5574,13 @@ export interface components {
         sha256: string;
         source_locator?: string;
         start_line: number;
+        test_receipt?: {
+          baseline?: string;
+          failed: number;
+          passed: number;
+          protocol: string;
+          suite_digest: string;
+        } | null;
         thread_id: string;
         timed_out?: boolean;
         title: string;
@@ -5464,6 +5637,7 @@ export interface components {
       arguments_digest: string;
       attempt_id: string;
       created_at: string;
+      decision_active_ms?: number;
       id: string;
       member_id: string;
       member_name?: string;
@@ -6073,6 +6247,31 @@ export interface components {
         reported_cost_usd: number;
         total_tokens: number;
       }[];
+      task_outcomes?: {
+        attempts_estimated: number;
+        attempts_known: number;
+        attempts_total: number;
+        attempts_with_cost: number;
+        auto_acceptance_scheduled: number;
+        auto_accepted: number;
+        auto_merge_goals: number;
+        auto_merged: number;
+        autonomous: number;
+        checked: number;
+        decision_active_ms: number;
+        decision_samples: number;
+        decisions: number;
+        delivered: number;
+        duration_samples: number;
+        estimated_cost_usd: number;
+        intervened: number;
+        median_duration_ms: number;
+        missed: number;
+        reported_cost_usd: number;
+        reworked: number;
+        started: number;
+        total_tokens: number;
+      } | null;
       top_targets: {
         attempts: number;
         attempts_with_cost: number;
@@ -8490,6 +8689,43 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TaskDeliveries"];
+        };
+      };
+      /** @description Structured error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  checkDelivery: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DeliveryFeedbackInput"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CompletionRecord"];
         };
       };
       /** @description Structured error */

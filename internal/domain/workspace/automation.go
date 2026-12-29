@@ -55,12 +55,12 @@ func (r RepositoryGrant) validate() error {
 	if !r.EffectsConfirmed || !r.AutoAccept && !r.AutoPush || r.AutoMerge && (!r.AutoAccept || !r.AutoPush) {
 		return errors.New("请确认推送和合并的影响，自动合并还需允许推送和验收")
 	}
-	if len(r.Categories) == 0 || len(r.Categories) > 4 {
+	if len(r.Categories) == 0 || len(r.Categories) > 5 {
 		return errors.New("请选择允许自动交付的改动类型")
 	}
 	seen := map[string]bool{}
 	for _, kind := range r.Categories {
-		if seen[kind] || kind != task.ScopeDocumentation && kind != task.ScopeRegressionTest && kind != task.ScopePresentation && kind != task.ScopeLocalFix {
+		if kind == task.ScopeVerified && len(r.Categories) != 1 || seen[kind] || kind != task.ScopeVerified && kind != task.ScopeDocumentation && kind != task.ScopeRegressionTest && kind != task.ScopePresentation && kind != task.ScopeLocalFix {
 			return errors.New("无法识别或重复的自动交付类型")
 		}
 		seen[kind] = true

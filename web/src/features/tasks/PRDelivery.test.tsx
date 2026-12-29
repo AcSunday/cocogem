@@ -301,7 +301,7 @@ it("grants only the selected repository, branch, change and actions for future w
     pr_url: "https://github.com/team/dashboard/pull/85",
     repo_url: repository,
     base_branch: "main",
-    assessment: { category: "documentation", workflow_digest: digest },
+    assessment: { category: "verified_change", workflow_digest: digest },
   };
   render(
     <TaskPRPanel
@@ -341,7 +341,7 @@ it("grants only the selected repository, branch, change and actions for future w
           ...earlier,
           auto_accept: true,
           auto_merge: true,
-          categories: ["documentation"],
+          categories: ["verified_change"],
         },
       ],
     },
@@ -381,7 +381,10 @@ it("does not expose credentials or executable links in delivery actions", () => 
     repo_url: "https://name:token@example.com/team/app",
     head_commit_sha: "a".repeat(40),
     base_branch: "main",
-    assessment: { category: "documentation", workflow_digest: "f".repeat(64) },
+    assessment: {
+      category: "verified_change",
+      workflow_digest: "f".repeat(64),
+    },
   };
   render(
     <TaskPRPanel

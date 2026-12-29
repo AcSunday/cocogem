@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"errors"
+
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
@@ -50,7 +52,19 @@ func (e *Engine) cancelWithdrawnReview(tx *store.Tx, r domexec.Run) (bool, error
 	}
 	policy := settings.DeliveryAutomation
 	digest := ""
-	if a.Category == domtask.ScopeReport && policy.ReportsEnabled() {
+	if a.Category == domtask.ScopeCombination {
+		tree, err := tx.TaskTree(t.ID)
+		if err != nil {
+			return false, err
+		}
+		d, err := e.combinationParts(tx, t, r, tree)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return false, err
+		}
+		if err == nil && d.allowed() {
+			digest = d.digest
+		}
+	} else if a.Category == domtask.ScopeReport && policy.ReportsEnabled() {
 		digest = reportGrantDigest(settings)
 	} else if pr := t.PR; pr != nil && pr.RunID == r.ContinuedFromRun {
 		if grant, ok := policy.Grant(pr.RepoURL, pr.BaseBranch, pr.Assessment); ok {
@@ -98,6 +112,11 @@ func (e *Engine) cancelWithdrawnReview(tx *store.Tx, r domexec.Run) (bool, error
 	t.UpdatedAt = now
 	if err := tx.SaveTask(t, t.CurrentRevision); err != nil {
 		return false, err
+	}
+	if t.ParentID != "" {
+		if _, err := e.tasks().OnChildTaskSettledInTx(tx, t.ID, "review_withdrawn:"+r.ID); err != nil {
+			return false, err
+		}
 	}
 	if matchesPREvaluation(original, t) && t.Status == "ready" {
 		return true, e.tasks().RecordRunNotificationInTx(tx, original)

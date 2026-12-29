@@ -126,18 +126,6 @@ func (m *Manager) CheckLocalDelivery(ctx context.Context, id, taskID, digest str
 		return ApplyResult{}, fmt.Errorf("%w: 交付文件已变更，需重新检查", ErrApplyConflict)
 	}
 	if item.Kind == "git_worktree" {
-		// Ignored files can be the user's only copy. Only dependency directories
-		// that are identical to the source can be re-created safely.
-		ignored, err := m.gitBinary(ctx, item.Path, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
-		if err != nil {
-			return ApplyResult{}, err
-		}
-		for _, entry := range splitNUL(ignored) {
-			rel := filepath.Clean(entry)
-			if !filepath.IsLocal(rel) || filepath.Base(rel) != "node_modules" || !sameDependencyTree(ctx, filepath.Join(item.CanonicalRoot, rel), filepath.Join(item.Path, rel)) {
-				return ApplyResult{}, fmt.Errorf("%w: 工作树里还有未纳入交付的本地文件", ErrApplyConflict)
-			}
-		}
 		return m.applyWorktree(ctx, item, true)
 	}
 	return m.applyCopy(ctx, item, true)

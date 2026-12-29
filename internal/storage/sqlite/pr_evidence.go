@@ -1,6 +1,9 @@
 package sqlite
 
-import "github.com/AcSunday/cocogem/internal/domain/execution"
+import (
+	"github.com/AcSunday/cocogem/internal/domain/conversation"
+	"github.com/AcSunday/cocogem/internal/domain/execution"
+)
 
 // TaskEvaluationSteps includes failed runs and pending reviewers across
 // retries of the same inputs. A dependency update can leave the revision intact.
@@ -12,6 +15,7 @@ func (t *Tx) TaskEvaluationSteps(run execution.Run) ([]execution.Step, error) {
 }
 
 type PRTestFact struct {
+	Receipt       *conversation.TestReceipt
 	Command       string
 	Target        string
 	Outcome       execution.Outcome
@@ -24,6 +28,7 @@ type PRTestFact struct {
 func (t *Tx) PRTestFacts(run execution.Run) ([]PRTestFact, error) {
 	return list[PRTestFact](t, `SELECT json_object(
 			'Command',json_extract(s.body,'$.title'), 'Target',json_extract(s.body,'$.path'),
+			'Receipt',json_extract(s.body,'$.test_receipt'),
 			'Outcome',json(o.body), 'AttemptNumber',a.number, 'AttemptStatus',a.status)
 		FROM runs r JOIN sources s ON s.run_id=r.id
 		LEFT JOIN outcome_facts o ON o.run_id=r.id AND o.kind='test' AND o.source_id=s.id

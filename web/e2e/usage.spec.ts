@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import setup from "./setup";
 
 let baseURL = "";
@@ -13,10 +13,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => cleanup?.());
 
-test("token usage is reachable from navigation and opens a usage target", async ({
-  page,
-}) => {
-  test.setTimeout(120000);
+async function signIn(page: Page) {
   const status = await (
     await page.request.get(baseURL + "/auth/status")
   ).json();
@@ -26,7 +23,14 @@ test("token usage is reachable from navigation and opens a usage target", async 
       { data: { password: "usage-e2e-password" } },
     )
   ).json();
-  const headers = { "X-CSRF-Token": auth.csrf_token };
+  return { "X-CSRF-Token": auth.csrf_token };
+}
+
+test("token usage is reachable from navigation and opens a usage target", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const headers = await signIn(page);
 
   const workspace = await (
     await page.request.post(baseURL + "/api/v1/workspaces", {
@@ -199,4 +203,79 @@ test("token usage is reachable from navigation and opens a usage target", async 
   await expect(page).toHaveURL(
     new RegExp(`/w/${workspace.id}/t/${thread.id}$`),
   );
+});
+
+test("a reviewed goal counts once in Insights, including optional post-delivery feedback", async ({
+  page,
+}) => {
+  const headers = await signIn(page);
+  const ws = await (
+    await page.request.post(baseURL + "/api/v1/workspaces", {
+      headers,
+      data: { name: "交付后复查" },
+    })
+  ).json();
+  const { task } = await (
+    await page.request.post(`${baseURL}/api/v1/workspaces/${ws.id}/tasks`, {
+      headers,
+      data: {
+        request_id: crypto.randomUUID(),
+        title: "核对研究记录",
+        goal: "提交可供复核的研究记录。",
+      },
+    })
+  ).json();
+  const started = await page.request.post(
+    `${baseURL}/api/v1/tasks/${task.id}/start`,
+    { headers, data: { request_id: crypto.randomUUID() } },
+  );
+  expect(started.ok()).toBeTruthy();
+  await page.goto(`${baseURL}/w/${ws.id}/tasks/${task.id}`);
+  await page
+    .getByRole("button", { name: "去验收", exact: true })
+    .click({ timeout: 30000 });
+  const dialog = page.getByRole("dialog", { name: "人工验收" });
+  await dialog.getByRole("combobox", { name: /^判断/ }).first().click();
+  await dialog.getByRole("option", { name: "通过", exact: true }).click();
+  await dialog
+    .getByRole("checkbox", { name: /会话交付/ })
+    .first()
+    .check();
+  await dialog.getByRole("button", { name: "提交验收", exact: true }).click();
+  await page.getByText("交付后反馈（可选）").click();
+  await page.getByRole("button", { name: "发现遗漏" }).click();
+  await page
+    .getByRole("textbox", { name: /遗漏了什么/ })
+    .fill("附表缺了一条来源。");
+  await page.getByRole("button", { name: "记录遗漏" }).click();
+  await expect(page.getByText("交付后反馈 · 发现遗漏")).toBeVisible();
+  const usage = await (
+    await page.request.get(
+      `${baseURL}/api/v1/usage?range=7d&workspace_id=${ws.id}`,
+    )
+  ).json();
+  expect(usage.task_outcomes).toMatchObject({
+    started: 1,
+    delivered: 1,
+    intervened: 1,
+    autonomous: 0,
+    decisions: 1,
+    decision_samples: 1,
+    duration_samples: 1,
+    checked: 1,
+    missed: 1,
+  });
+  expect(usage.task_outcomes.decision_active_ms).toBeGreaterThan(0);
+  await page.goto(`${baseURL}/w/${ws.id}?view=usage`);
+  const panel = page.locator("details").filter({ hasText: "任务成效" });
+  await expect(panel.getByText("复查发现遗漏")).toBeHidden();
+  await panel.locator(":scope > summary").click();
+  await expect(panel.getByText("复查发现遗漏")).toBeVisible();
+  await expect(panel).toContainText("100% · 1/1");
+  for (const width of [1300, 390]) {
+    await page.setViewportSize({ width, height: 840 });
+    expect(
+      await panel.evaluate((node) => node.scrollWidth <= node.clientWidth),
+    ).toBeTruthy();
+  }
 });

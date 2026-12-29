@@ -1924,14 +1924,17 @@
       "ChangeAssessment": {
         "additionalProperties": false,
         "properties": {
-          "added_test": {
-            "type": "string"
-          },
           "base_tree_oid": {
             "type": "string"
           },
           "category": {
             "type": "string"
+          },
+          "commits": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
           },
           "reason": {
             "type": "string"
@@ -2010,6 +2013,9 @@
             "type": "string"
           },
           "commit_sha": {
+            "type": "string"
+          },
+          "finished_at": {
             "type": "string"
           },
           "pending": {
@@ -2109,6 +2115,9 @@
               "null"
             ]
           },
+          "user_retried": {
+            "type": "boolean"
+          },
           "version": {
             "type": "string"
           },
@@ -2146,6 +2155,9 @@
                     "type": "string"
                   },
                   "commit_sha": {
+                    "type": "string"
+                  },
+                  "finished_at": {
                     "type": "string"
                   },
                   "pending": {
@@ -2245,6 +2257,9 @@
                       "null"
                     ]
                   },
+                  "user_retried": {
+                    "type": "boolean"
+                  },
                   "version": {
                     "type": "string"
                   },
@@ -2272,11 +2287,44 @@
           "created_at": {
             "type": "string"
           },
+          "decision_active_ms": {
+            "type": "integer"
+          },
           "evaluation_generation": {
             "type": "integer"
           },
           "evidence_producer": {
             "type": "string"
+          },
+          "follow_up": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "checked_at": {
+                    "type": "string"
+                  },
+                  "outcome": {
+                    "type": "string"
+                  },
+                  "reported": {
+                    "type": "boolean"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "version",
+                  "outcome",
+                  "checked_at"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string"
@@ -2349,6 +2397,9 @@
           },
           "validity": {
             "type": "string"
+          },
+          "via_parent": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -2791,11 +2842,23 @@
           "next_check_at": {
             "type": "string"
           },
+          "order": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "phase": {
             "type": "string"
           },
           "reason": {
             "type": "string"
+          },
+          "review_attempted": {
+            "type": "boolean"
           },
           "run_id": {
             "type": "string"
@@ -2875,6 +2938,29 @@
         },
         "required": [
           "accept_reports"
+        ],
+        "type": "object"
+      },
+      "DeliveryFeedbackInput": {
+        "additionalProperties": false,
+        "properties": {
+          "completion_id": {
+            "type": "string"
+          },
+          "expected_version": {
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "completion_id",
+          "outcome",
+          "expected_version"
         ],
         "type": "object"
       },
@@ -5477,6 +5563,9 @@
                 "created_at": {
                   "type": "string"
                 },
+                "decision_active_ms": {
+                  "type": "integer"
+                },
                 "id": {
                   "type": "string"
                 },
@@ -5739,6 +5828,9 @@
           "decision": {
             "type": "string"
           },
+          "decision_active_ms": {
+            "type": "integer"
+          },
           "grant_scope": {
             "type": "string"
           },
@@ -5773,6 +5865,9 @@
                 },
                 "created_at": {
                   "type": "string"
+                },
+                "decision_active_ms": {
+                  "type": "integer"
                 },
                 "id": {
                   "type": "string"
@@ -5908,6 +6003,9 @@
           "created_at": {
             "type": "string"
           },
+          "decision_active_ms": {
+            "type": "integer"
+          },
           "id": {
             "type": "string"
           },
@@ -5956,6 +6054,9 @@
           },
           "answer_ref": {
             "type": "string"
+          },
+          "decision_active_ms": {
+            "type": "integer"
           }
         },
         "required": [
@@ -5985,6 +6086,9 @@
                 },
                 "created_at": {
                   "type": "string"
+                },
+                "decision_active_ms": {
+                  "type": "integer"
                 },
                 "id": {
                   "type": "string"
@@ -6103,6 +6207,9 @@
               "array",
               "null"
             ]
+          },
+          "decision_active_ms": {
+            "type": "integer"
           },
           "delivery_version": {
             "type": "string"
@@ -6984,8 +7091,64 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "assessed_tree": {
+                    "type": "string"
+                  },
                   "commit_subject": {
                     "type": "string"
+                  },
+                  "risk": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "boundary": {
+                            "type": "string"
+                          },
+                          "compatibility": {
+                            "type": "string"
+                          },
+                          "criteria": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": [
+                              "array",
+                              "null"
+                            ]
+                          },
+                          "impact": {
+                            "type": "string"
+                          },
+                          "level": {
+                            "type": "string"
+                          },
+                          "limit": {
+                            "type": "string"
+                          },
+                          "rollback": {
+                            "type": "string"
+                          },
+                          "verification": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "level",
+                          "boundary",
+                          "limit",
+                          "impact",
+                          "compatibility",
+                          "rollback",
+                          "verification",
+                          "criteria"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "risks": {
                     "items": {
@@ -8279,8 +8442,64 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "assessed_tree": {
+                        "type": "string"
+                      },
                       "commit_subject": {
                         "type": "string"
+                      },
+                      "risk": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "boundary": {
+                                "type": "string"
+                              },
+                              "compatibility": {
+                                "type": "string"
+                              },
+                              "criteria": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": [
+                                  "array",
+                                  "null"
+                                ]
+                              },
+                              "impact": {
+                                "type": "string"
+                              },
+                              "level": {
+                                "type": "string"
+                              },
+                              "limit": {
+                                "type": "string"
+                              },
+                              "rollback": {
+                                "type": "string"
+                              },
+                              "verification": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "level",
+                              "boundary",
+                              "limit",
+                              "impact",
+                              "compatibility",
+                              "rollback",
+                              "verification",
+                              "criteria"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "risks": {
                         "items": {
@@ -8732,11 +8951,110 @@
                             "null"
                           ]
                         },
+                        "combination": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "attempt_id": {
+                                  "type": "string"
+                                },
+                                "checks": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": [
+                                    "array",
+                                    "null"
+                                  ]
+                                },
+                                "order": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": [
+                                    "array",
+                                    "null"
+                                  ]
+                                },
+                                "snapshot": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "snapshot",
+                                "attempt_id",
+                                "order",
+                                "checks"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "execution_ref": {
+                          "type": "string"
+                        },
+                        "focus_digest": {
                           "type": "string"
                         },
                         "recorded_at": {
                           "type": "string"
+                        },
+                        "risk": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "boundary": {
+                                  "type": "string"
+                                },
+                                "compatibility": {
+                                  "type": "string"
+                                },
+                                "criteria": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": [
+                                    "array",
+                                    "null"
+                                  ]
+                                },
+                                "impact": {
+                                  "type": "string"
+                                },
+                                "level": {
+                                  "type": "string"
+                                },
+                                "limit": {
+                                  "type": "string"
+                                },
+                                "rollback": {
+                                  "type": "string"
+                                },
+                                "verification": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "level",
+                                "boundary",
+                                "limit",
+                                "impact",
+                                "compatibility",
+                                "rollback",
+                                "verification",
+                                "criteria"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "summary": {
                           "type": "string"
@@ -9819,6 +10137,40 @@
           "start_line": {
             "type": "integer"
           },
+          "test_receipt": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "baseline": {
+                    "type": "string"
+                  },
+                  "failed": {
+                    "type": "integer"
+                  },
+                  "passed": {
+                    "type": "integer"
+                  },
+                  "protocol": {
+                    "type": "string"
+                  },
+                  "suite_digest": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "protocol",
+                  "suite_digest",
+                  "passed",
+                  "failed"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "thread_id": {
             "type": "string"
           },
@@ -10208,11 +10560,110 @@
                       "null"
                     ]
                   },
+                  "combination": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "attempt_id": {
+                            "type": "string"
+                          },
+                          "checks": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": [
+                              "array",
+                              "null"
+                            ]
+                          },
+                          "order": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": [
+                              "array",
+                              "null"
+                            ]
+                          },
+                          "snapshot": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "snapshot",
+                          "attempt_id",
+                          "order",
+                          "checks"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "execution_ref": {
+                    "type": "string"
+                  },
+                  "focus_digest": {
                     "type": "string"
                   },
                   "recorded_at": {
                     "type": "string"
+                  },
+                  "risk": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "boundary": {
+                            "type": "string"
+                          },
+                          "compatibility": {
+                            "type": "string"
+                          },
+                          "criteria": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": [
+                              "array",
+                              "null"
+                            ]
+                          },
+                          "impact": {
+                            "type": "string"
+                          },
+                          "level": {
+                            "type": "string"
+                          },
+                          "limit": {
+                            "type": "string"
+                          },
+                          "rollback": {
+                            "type": "string"
+                          },
+                          "verification": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "level",
+                          "boundary",
+                          "limit",
+                          "impact",
+                          "compatibility",
+                          "rollback",
+                          "verification",
+                          "criteria"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "summary": {
                     "type": "string"
@@ -10275,8 +10726,64 @@
       "StructuredDelivery": {
         "additionalProperties": false,
         "properties": {
+          "assessed_tree": {
+            "type": "string"
+          },
           "commit_subject": {
             "type": "string"
+          },
+          "risk": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "boundary": {
+                    "type": "string"
+                  },
+                  "compatibility": {
+                    "type": "string"
+                  },
+                  "criteria": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "impact": {
+                    "type": "string"
+                  },
+                  "level": {
+                    "type": "string"
+                  },
+                  "limit": {
+                    "type": "string"
+                  },
+                  "rollback": {
+                    "type": "string"
+                  },
+                  "verification": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "level",
+                  "boundary",
+                  "limit",
+                  "impact",
+                  "compatibility",
+                  "rollback",
+                  "verification",
+                  "criteria"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "risks": {
             "items": {
@@ -10440,6 +10947,9 @@
               },
               "created_at": {
                 "type": "string"
+              },
+              "decision_active_ms": {
+                "type": "integer"
               },
               "id": {
                 "type": "string"
@@ -10710,6 +11220,9 @@
                     },
                     "created_at": {
                       "type": "string"
+                    },
+                    "decision_active_ms": {
+                      "type": "integer"
                     },
                     "id": {
                       "type": "string"
@@ -11120,6 +11633,9 @@
       "Task": {
         "additionalProperties": false,
         "properties": {
+          "auto_acceptance_scheduled": {
+            "type": "boolean"
+          },
           "automation": {
             "anyOf": [
               {
@@ -11137,11 +11653,23 @@
                   "next_check_at": {
                     "type": "string"
                   },
+                  "order": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "phase": {
                     "type": "string"
                   },
                   "reason": {
                     "type": "string"
+                  },
+                  "review_attempted": {
+                    "type": "boolean"
                   },
                   "run_id": {
                     "type": "string"
@@ -11241,14 +11769,17 @@
                       {
                         "additionalProperties": false,
                         "properties": {
-                          "added_test": {
-                            "type": "string"
-                          },
                           "base_tree_oid": {
                             "type": "string"
                           },
                           "category": {
                             "type": "string"
+                          },
+                          "commits": {
+                            "type": "integer"
+                          },
+                          "files": {
+                            "type": "integer"
                           },
                           "reason": {
                             "type": "string"
@@ -11402,6 +11933,9 @@
                   },
                   "updated_at": {
                     "type": "string"
+                  },
+                  "user_pushed": {
+                    "type": "boolean"
                   },
                   "verification": {
                     "anyOf": [
@@ -11674,6 +12208,9 @@
                 },
                 "created_at": {
                   "type": "string"
+                },
+                "decision_active_ms": {
+                  "type": "integer"
                 },
                 "id": {
                   "type": "string"
@@ -12675,8 +13212,64 @@
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "assessed_tree": {
+                          "type": "string"
+                        },
                         "commit_subject": {
                           "type": "string"
+                        },
+                        "risk": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "boundary": {
+                                  "type": "string"
+                                },
+                                "compatibility": {
+                                  "type": "string"
+                                },
+                                "criteria": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": [
+                                    "array",
+                                    "null"
+                                  ]
+                                },
+                                "impact": {
+                                  "type": "string"
+                                },
+                                "level": {
+                                  "type": "string"
+                                },
+                                "limit": {
+                                  "type": "string"
+                                },
+                                "rollback": {
+                                  "type": "string"
+                                },
+                                "verification": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "level",
+                                "boundary",
+                                "limit",
+                                "impact",
+                                "compatibility",
+                                "rollback",
+                                "verification",
+                                "criteria"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "risks": {
                           "items": {
@@ -13103,14 +13696,17 @@
               {
                 "additionalProperties": false,
                 "properties": {
-                  "added_test": {
-                    "type": "string"
-                  },
                   "base_tree_oid": {
                     "type": "string"
                   },
                   "category": {
                     "type": "string"
+                  },
+                  "commits": {
+                    "type": "integer"
+                  },
+                  "files": {
+                    "type": "integer"
                   },
                   "reason": {
                     "type": "string"
@@ -13264,6 +13860,9 @@
           },
           "updated_at": {
             "type": "string"
+          },
+          "user_pushed": {
+            "type": "boolean"
           },
           "verification": {
             "anyOf": [
@@ -13841,6 +14440,9 @@
                         "commit_sha": {
                           "type": "string"
                         },
+                        "finished_at": {
+                          "type": "string"
+                        },
                         "pending": {
                           "type": "boolean"
                         },
@@ -13938,6 +14540,9 @@
                             "null"
                           ]
                         },
+                        "user_retried": {
+                          "type": "boolean"
+                        },
                         "version": {
                           "type": "string"
                         },
@@ -13965,11 +14570,44 @@
                 "created_at": {
                   "type": "string"
                 },
+                "decision_active_ms": {
+                  "type": "integer"
+                },
                 "evaluation_generation": {
                   "type": "integer"
                 },
                 "evidence_producer": {
                   "type": "string"
+                },
+                "follow_up": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "checked_at": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "type": "string"
+                        },
+                        "reported": {
+                          "type": "boolean"
+                        },
+                        "version": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "outcome",
+                        "checked_at"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "id": {
                   "type": "string"
@@ -14042,6 +14680,9 @@
                 },
                 "validity": {
                   "type": "string"
+                },
+                "via_parent": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -14415,6 +15056,9 @@
           "task": {
             "additionalProperties": false,
             "properties": {
+              "auto_acceptance_scheduled": {
+                "type": "boolean"
+              },
               "automation": {
                 "anyOf": [
                   {
@@ -14432,11 +15076,23 @@
                       "next_check_at": {
                         "type": "string"
                       },
+                      "order": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
                       "phase": {
                         "type": "string"
                       },
                       "reason": {
                         "type": "string"
+                      },
+                      "review_attempted": {
+                        "type": "boolean"
                       },
                       "run_id": {
                         "type": "string"
@@ -14536,14 +15192,17 @@
                           {
                             "additionalProperties": false,
                             "properties": {
-                              "added_test": {
-                                "type": "string"
-                              },
                               "base_tree_oid": {
                                 "type": "string"
                               },
                               "category": {
                                 "type": "string"
+                              },
+                              "commits": {
+                                "type": "integer"
+                              },
+                              "files": {
+                                "type": "integer"
                               },
                               "reason": {
                                 "type": "string"
@@ -14697,6 +15356,9 @@
                       },
                       "updated_at": {
                         "type": "string"
+                      },
+                      "user_pushed": {
+                        "type": "boolean"
                       },
                       "verification": {
                         "anyOf": [
@@ -15366,6 +16028,9 @@
                 "created_at": {
                   "type": "string"
                 },
+                "decision_active_ms": {
+                  "type": "integer"
+                },
                 "id": {
                   "type": "string"
                 },
@@ -15931,8 +16596,64 @@
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "assessed_tree": {
+                          "type": "string"
+                        },
                         "commit_subject": {
                           "type": "string"
+                        },
+                        "risk": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "boundary": {
+                                  "type": "string"
+                                },
+                                "compatibility": {
+                                  "type": "string"
+                                },
+                                "criteria": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": [
+                                    "array",
+                                    "null"
+                                  ]
+                                },
+                                "impact": {
+                                  "type": "string"
+                                },
+                                "level": {
+                                  "type": "string"
+                                },
+                                "limit": {
+                                  "type": "string"
+                                },
+                                "rollback": {
+                                  "type": "string"
+                                },
+                                "verification": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "level",
+                                "boundary",
+                                "limit",
+                                "impact",
+                                "compatibility",
+                                "rollback",
+                                "verification",
+                                "criteria"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "risks": {
                           "items": {
@@ -16216,6 +16937,40 @@
                 "start_line": {
                   "type": "integer"
                 },
+                "test_receipt": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "baseline": {
+                          "type": "string"
+                        },
+                        "failed": {
+                          "type": "integer"
+                        },
+                        "passed": {
+                          "type": "integer"
+                        },
+                        "protocol": {
+                          "type": "string"
+                        },
+                        "suite_digest": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "protocol",
+                        "suite_digest",
+                        "passed",
+                        "failed"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "thread_id": {
                   "type": "string"
                 },
@@ -16440,6 +17195,9 @@
           },
           "created_at": {
             "type": "string"
+          },
+          "decision_active_ms": {
+            "type": "integer"
           },
           "id": {
             "type": "string"
@@ -18848,6 +19606,113 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "task_outcomes": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "attempts_estimated": {
+                    "type": "integer"
+                  },
+                  "attempts_known": {
+                    "type": "integer"
+                  },
+                  "attempts_total": {
+                    "type": "integer"
+                  },
+                  "attempts_with_cost": {
+                    "type": "integer"
+                  },
+                  "auto_acceptance_scheduled": {
+                    "type": "integer"
+                  },
+                  "auto_accepted": {
+                    "type": "integer"
+                  },
+                  "auto_merge_goals": {
+                    "type": "integer"
+                  },
+                  "auto_merged": {
+                    "type": "integer"
+                  },
+                  "autonomous": {
+                    "type": "integer"
+                  },
+                  "checked": {
+                    "type": "integer"
+                  },
+                  "decision_active_ms": {
+                    "type": "integer"
+                  },
+                  "decision_samples": {
+                    "type": "integer"
+                  },
+                  "decisions": {
+                    "type": "integer"
+                  },
+                  "delivered": {
+                    "type": "integer"
+                  },
+                  "duration_samples": {
+                    "type": "integer"
+                  },
+                  "estimated_cost_usd": {
+                    "type": "number"
+                  },
+                  "intervened": {
+                    "type": "integer"
+                  },
+                  "median_duration_ms": {
+                    "type": "integer"
+                  },
+                  "missed": {
+                    "type": "integer"
+                  },
+                  "reported_cost_usd": {
+                    "type": "number"
+                  },
+                  "reworked": {
+                    "type": "integer"
+                  },
+                  "started": {
+                    "type": "integer"
+                  },
+                  "total_tokens": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "started",
+                  "delivered",
+                  "intervened",
+                  "autonomous",
+                  "auto_acceptance_scheduled",
+                  "auto_accepted",
+                  "auto_merge_goals",
+                  "auto_merged",
+                  "reworked",
+                  "checked",
+                  "missed",
+                  "decisions",
+                  "decision_samples",
+                  "decision_active_ms",
+                  "duration_samples",
+                  "median_duration_ms",
+                  "attempts_total",
+                  "attempts_known",
+                  "total_tokens",
+                  "attempts_with_cost",
+                  "reported_cost_usd",
+                  "attempts_estimated",
+                  "estimated_cost_usd"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "top_targets": {
             "items": {
@@ -22665,6 +23530,61 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TaskDeliveries"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Structured error"
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/delivery-feedback": {
+      "post": {
+        "operationId": "checkDelivery",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryFeedbackInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletionRecord"
                 }
               }
             },

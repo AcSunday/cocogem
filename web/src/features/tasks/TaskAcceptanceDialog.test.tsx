@@ -64,6 +64,7 @@ it("submits an exact candidate and the outcome evidence", async () => {
 
   await waitFor(() =>
     expect(submit).toHaveBeenCalledWith({
+      decision_active_ms: expect.any(Number),
       candidate_refs: ["artifact:report@v2"],
       results: [
         {
@@ -353,6 +354,7 @@ it("quick-accepts all criteria in 1 click with the selected candidate and PR act
 
   await waitFor(() =>
     expect(submit).toHaveBeenCalledWith({
+      decision_active_ms: expect.any(Number),
       candidate_refs: ["message:reply"],
       results: [
         {

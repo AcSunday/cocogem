@@ -129,6 +129,7 @@ type UsageEntry struct {
 
 // UsageReport is the single-endpoint projection backing the Tokens usage view.
 type UsageReport struct {
+	TaskOutcomes   *task.GoalOutcomes  `json:"task_outcomes,omitempty"`
 	ResourceQuotas []task.QuotaSummary `json:"resource_quotas,omitempty"`
 
 	Range       string            `json:"range"`
@@ -205,8 +206,9 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 	}
 
 	var rows []store.UsageAttemptRow
+	var roots map[string]bool
 	if err := s.store.Read(ctx, func(tx *store.Tx) error {
-		catalog, err := tx.UsageMetadata()
+		catalog, err := tx.UsageMetadata(query.WorkspaceID)
 		if err != nil {
 			return err
 		}
@@ -218,6 +220,20 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 			return err
 		}
 		report.ResourceQuotas = summarizeQuotas(waits, query)
+		// A single member or executor filter would omit part of a collaborative goal.
+		if filter.AgentID == "" && filter.Executor == "" {
+			// Drafts, conversations and queued work without a first run have
+			// no outcomes. Avoid building a full history for these workspaces.
+			report.TaskOutcomes = &task.GoalOutcomes{}
+			if catalog.HasTaskRuns {
+				facts, e := tx.GoalFacts(filter.WorkspaceID, filter.Since)
+				if e != nil {
+					return e
+				}
+				report.TaskOutcomes, roots = summarizeGoals(facts, cutoff, now)
+			}
+		}
+
 		rows, err = tx.UsageAttempts(filter)
 		return err
 	}); err != nil {
@@ -345,6 +361,9 @@ func (s *Service) UsageReport(ctx context.Context, query UsageQuery) (UsageRepor
 			}
 		}
 
+		if roots[row.RootTaskID] {
+			addGoalUsage(report.TaskOutcomes, row, totalTokens, rowEstimate, rowEstimated)
+		}
 		if tsOK {
 			localTS := ts.In(loc)
 			var bKey, bLabel string

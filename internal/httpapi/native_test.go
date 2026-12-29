@@ -262,7 +262,7 @@ func TestHostToolBoundaryPreservesSourceCustody(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := server.Client()
-	client.Jar, client.Timeout = jar, 10*time.Second
+	client.Jar = jar
 	csrf := ""
 	call := func(method, path string, input any, headers map[string]string, status int, target any) {
 		t.Helper()
@@ -293,7 +293,11 @@ func TestHostToolBoundaryPreservesSourceCustody(t *testing.T) {
 		}
 	}
 	var session SessionReply
+	// Initial password setup is CPU-bound under the race detector. Keep
+	// the request timeout for the custody journey separate from setup.
+	client.Timeout = time.Minute
 	call("POST", "/auth/setup", PasswordInput{Password: "native-test-password"}, nil, 200, &session)
+	client.Timeout = 10 * time.Second
 	csrf = session.CSRFToken
 	var ws domws.Workspace
 	call("POST", "/api/v1/workspaces", WorkspaceInput{Name: "Public research fixture", Root: dir}, nil, 200, &ws)

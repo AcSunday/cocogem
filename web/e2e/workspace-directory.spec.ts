@@ -68,6 +68,9 @@ test("sets and edits a local directory path with server validation and persisten
   expect((await getWorkspace()).root).toBe(root);
   await page.reload();
   await openEditWorkspace(page);
+  // Editing can be opened from Home or from this project's conversation.
+  const editURL = page.url();
+  expect(new URL(editURL).pathname).toBe(new URL(workspaceURL).pathname);
   await expect(
     page.getByRole("combobox", { name: "本地资料目录", exact: true }),
   ).toHaveText(root);
@@ -150,6 +153,6 @@ test("sets and edits a local directory path with server validation and persisten
   await page.getByRole("option", { name: "暂不选择", exact: true }).click();
   await page.getByRole("button", { name: "保存工作空间" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page).toHaveURL(workspaceURL);
+  await expect(page).toHaveURL(editURL);
   expect((await getWorkspace()).root).toBe("");
 });

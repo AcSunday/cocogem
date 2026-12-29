@@ -4,9 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/AcSunday/cocogem/internal/app/tasksvc"
 	domconv "github.com/AcSunday/cocogem/internal/domain/conversation"
@@ -24,35 +22,40 @@ type deliveryDecision struct {
 	refs                     []string
 	review                   domconv.ArtifactRef
 	checkPR                  bool
+	batch                    []deliveryPart
+	order                    []string
+	jointReview              bool
 }
 
 func (d deliveryDecision) allowed() bool     { return d.category != "" && d.digest != "" && d.reason == "" }
-func (d deliveryDecision) needsReview() bool { return d.checkPR || d.review.ID != "" }
+func (d deliveryDecision) needsReview() bool { return d.jointReview || d.checkPR || d.review.ID != "" }
 func (d deliveryDecision) acceptance() bool {
 	return d.category == domtask.ScopeReport || d.grant.AutoAccept
 }
 func (d deliveryDecision) matches(t domtask.Task) bool {
-	return d.allowed() && t.Automation != nil && t.Automation.Category == d.category && t.Automation.GrantDigest == d.digest
-}
-
-var reservedResearch = regexp.MustCompile(`(?i)投稿|对外|公开发布|更改假设|修改假设|剔除样本|排除样本|删除样本|改变口径|变更口径|署名|外发|\b(publish|submit to|exclude samples|change (?:the )?hypothesis|authorship)\b`)
-
-func defaultObjective(rev domtask.TaskRevision) bool {
-	if len(rev.Acceptance) != 1 || len(rev.ConstraintRefs) != 0 || strings.TrimSpace(rev.Goal) == "" {
-		return false
-	}
-	c := rev.Acceptance[0]
-	return c.Required && c.Kind == "outcome" && c.CriterionID == "outcome" && c.Statement == strings.TrimSpace(rev.Goal) && c.ApplicableWhen == "" &&
-		c.EvaluationPolicy == "all_required" && slices.Equal(c.EvidenceRequirements, []string{"exact_candidate", "current_inputs"})
+	return d.allowed() && t.Automation != nil && t.Automation.Category == d.category && t.Automation.GrantDigest == d.digest && slices.Equal(t.Automation.Order, d.order)
 }
 
 // Read-only decision used at settlement, before each external operation and
 // again inside the acceptance transaction. Stale or incomplete inputs never
 // fall back to a workspace-wide push switch.
 func (e *Engine) decideDelivery(tx *store.Tx, t domtask.Task, run domexec.Run) (deliveryDecision, error) {
+	if t.ParentID == "" && t.PR == nil {
+		tree, err := tx.TaskTree(t.ID)
+		if err != nil {
+			return deliveryDecision{}, err
+		}
+		if len(tree) > 1 {
+			return e.combinationDecision(tx, t, run, tree)
+		}
+	}
+	return e.assessPart(tx, t, run, false)
+}
+
+func (e *Engine) assessPart(tx *store.Tx, t domtask.Task, run domexec.Run, confirmed bool) (deliveryDecision, error) {
 	var d deliveryDecision
 	manual := func(reason string) (deliveryDecision, error) { d.reason = reason; return d, nil }
-	if t.ParentID != "" || t.CurrentRunID != "" || t.EvaluationStatus == "needs_revalidation" || t.ResourceWait != nil ||
+	if t.CurrentRunID != "" || t.EvaluationStatus == "needs_revalidation" || t.ResourceWait != nil ||
 		!matchesPREvaluation(run, t) || run.ThreadID != t.ThreadID || run.WorkspaceID != t.WorkspaceID || run.Input.PlanOnly ||
 		run.Status != "succeeded" || run.Delivery == nil || run.Input.UserAudienceMeta().IsRestricted() || run.Input.Audience == "blind" {
 		return manual("scope")
@@ -68,25 +71,19 @@ func (e *Engine) decideDelivery(tx *store.Tx, t domtask.Task, run domexec.Run) (
 			return manual("scope")
 		}
 		d.category = pr.Assessment.Category
-		if d.category == "" || pr.Assessment.Reason != "" {
-			// An ordinary, scoped QA handoff is useful outside the low-risk
-			// lane too. This internal category can never match a grant.
-			if pr.Assessment.Reason != "scope" {
-				return manual("scope")
-			}
+		if d.category != domtask.ScopeVerified || pr.Assessment.Reason != "" {
 			d.category = "independent_review"
+			return manual("scope")
 		}
 		grant, ok := policy.Grant(pr.RepoURL, pr.BaseBranch, pr.Assessment)
 		if ok {
 			d.grant = grant
 			d.digest = grantDigest(grant, settings)
-		} else if !run.AutomaticContinuation && pr.Verification != nil && len(pr.Verification.ReviewerIDs) == 0 {
+		} else if run.InitialDelivery() && pr.Verification != nil && len(pr.Verification.ReviewerIDs) == 0 {
 			d.digest = internalQADigest(pr, settings)
 			if d.digest == "" {
 				return manual("permission")
 			}
-		} else if d.category == "independent_review" {
-			return manual("scope")
 		} else {
 			return manual("permission")
 		}
@@ -95,10 +92,6 @@ func (e *Engine) decideDelivery(tx *store.Tx, t domtask.Task, run domexec.Run) (
 		d.digest = reportGrantDigest(settings)
 	} else {
 		return d, nil
-	}
-	if t.Automation != nil && t.Automation.Phase == domtask.AutomationReview && t.Automation.RunID == run.ID &&
-		run.AutomaticContinuation && t.Automation.GrantDigest != d.digest {
-		return manual("permission")
 	}
 	if run.PermissionEpoch != settings.PermissionEpoch || settings.ExecutionMode != domperm.ExecutionWorkspaceAutonomous ||
 		run.EffectiveExecutionMode != domperm.ExecutionWorkspaceAutonomous {
@@ -114,7 +107,7 @@ func (e *Engine) decideDelivery(tx *store.Tx, t domtask.Task, run domexec.Run) (
 		(a.GrantDigest != d.digest || a.Category != d.category) {
 		return manual("permission")
 	}
-	if len(tree) != 1 {
+	if len(tree) != 1 && t.ParentID == "" {
 		return manual("scope")
 	}
 	questions, err := tx.Questions(t.ID)
@@ -145,7 +138,7 @@ func (e *Engine) decideDelivery(tx *store.Tx, t domtask.Task, run domexec.Run) (
 	if err != nil {
 		return d, err
 	}
-	if !defaultObjective(rev) {
+	if len(rev.Acceptance) == 0 {
 		return manual("criteria")
 	}
 	runs, err := tx.TaskRuns(t.ID)
@@ -155,41 +148,21 @@ func (e *Engine) decideDelivery(tx *store.Tx, t domtask.Task, run domexec.Run) (
 	if len(runs) == 0 || runs[len(runs)-1].ID != run.ID {
 		return manual("changed")
 	}
-	instructions := []string{rev.Goal}
+
 	for _, q := range questions {
 		if q.Status == "open" {
 			return manual("scope")
 		}
-		if q.TaskRevision == t.CurrentRevision && q.Answer != "" {
-			instructions = append(instructions, q.Answer)
-		}
 	}
-	for _, r := range runs {
-		if !matchesPREvaluation(r, t) {
-			continue
-		}
-		if r.Input.PlanOnly || r.Input.UserAudienceMeta().IsRestricted() || r.Input.Audience == "blind" {
-			return manual("reserved")
-		}
-		instructions = append(instructions, r.Input.Message)
+	steps, err := tx.TaskEvaluationSteps(run)
+	if err != nil {
+		return d, err
 	}
-	if len(rev.NonGoals) > 0 {
+	if !d.honorLimits(t, runs, steps) {
 		return manual("reserved")
 	}
-	for _, instruction := range instructions {
-		if d.category == domtask.ScopeReport && reservedResearch.MatchString(instruction) {
-			return manual("reserved")
-		}
-		switch instructionLimit(instruction) {
-		case reserveDelivery:
-			return manual("reserved")
-		case stopAtPR:
-			if !d.grant.AutoPush {
-				return manual("reserved")
-			}
-			d.grant.AutoAccept, d.grant.AutoMerge = false, false
-		}
-	}
+	focus := reviewFocusDigest(run, deliveryInstructions(run, runs, questions)...)
+	reviews := domexec.RequiredReviews(steps)
 	if d.category == domtask.ScopeReport {
 		if !slices.Contains(rev.AllowedActions, "publish_artifact") {
 			return manual("reserved")
@@ -204,6 +177,18 @@ func (e *Engine) decideDelivery(tx *store.Tx, t domtask.Task, run domexec.Run) (
 		d.refs = []string{fmt.Sprintf("artifact:%s@v%d", ref.ID, ref.Version)}
 		if !verified {
 			d.review = ref
+		} else {
+			if len(reviews) == 0 {
+				return manual("evidence")
+			}
+			for _, step := range reviews {
+				if !step.ReportedApproval() || step.ReviewEvidence.FocusDigest != focus {
+					return manual("evidence")
+				}
+				if reason := d.assessRisk(step.ReviewEvidence.Risk, rev, "internal_report"); reason != "" {
+					return manual(reason)
+				}
+			}
 		}
 		return d, nil
 	}
@@ -213,12 +198,12 @@ func (e *Engine) decideDelivery(tx *store.Tx, t domtask.Task, run domexec.Run) (
 		return manual("permission")
 	}
 	if !e.canSnapshotPR(run) || !reflect.DeepEqual(t.ChangeTarget, run.ChangeTarget) || t.ChangeTarget.RepoURL != pr.RepoURL || t.ChangeTarget.BaseBranch != pr.BaseBranch ||
-		pr.RunID != run.ID || pr.TaskRevision != t.CurrentRevision || pr.ExecutionID != run.ExecutionRef || pr.BaseSHA == "" || pr.HeadCommitSHA == "" || pr.CommitCount != 1 ||
-		pr.Status == domtask.PRStatusMerged || pr.Status == domtask.PRStatusClosed || pr.WorktreeCleaned {
+		pr.RunID != run.ID || pr.TaskRevision != t.CurrentRevision || pr.ExecutionID != run.ExecutionRef || pr.BaseSHA == "" || pr.HeadCommitSHA == "" || pr.CommitCount < 1 ||
+		pr.Status == domtask.PRStatusClosed || !confirmed && (pr.Status == domtask.PRStatusMerged || pr.WorktreeCleaned) {
 		return manual("changed")
 	}
 	if run.StructuredDelivery == nil || run.StructuredDelivery.SubmittedBy == "" || domexec.ValidateStructuredDelivery(*run.StructuredDelivery) != nil ||
-		len(run.StructuredDelivery.Risks) > 0 || pr.Draft == nil || len(pr.Draft.Risks) > 0 || len(pr.Draft.HygieneHints) > 0 || pr.Draft.FallbackUsed || pr.Draft.UserEdited {
+		pr.Draft == nil || len(pr.Draft.HygieneHints) > 0 || pr.Draft.FallbackUsed || pr.Draft.UserEdited {
 		return manual("scope")
 	}
 	d.refs = tasksvc.DeliveredRefs(run)
@@ -228,15 +213,49 @@ func (e *Engine) decideDelivery(tx *store.Tx, t domtask.Task, run domexec.Run) (
 	if pr.Verification == nil || pr.Verification.TreeOID == "" {
 		return manual("evidence")
 	}
+	author := run.StructuredDelivery
+	if reason := d.assessRisk(author.Risk, rev, "change", "defect"); reason != "" {
+		return manual(reason)
+	}
+	if !slices.Equal(author.Risks, pr.Draft.Risks) {
+		return manual("risk")
+	}
+	if author.AssessedTree != pr.Verification.TreeOID {
+		return manual("changed")
+	}
 	facts, err := collectRunPRFacts(tx, run, pr.Verification.TreeOID)
 	if err != nil {
 		return d, err
 	}
-	if pr.Verification.VerifiedHeadSHA != pr.HeadCommitSHA || !pr.Verification.IndependentTestsPassed || len(pr.Verification.ReviewerIDs) == 0 {
-		// A first eligible delivery with no independent check gets one QA
-		// handoff. A veto, stale verdict or exhausted check never loops.
-		if !run.AutomaticContinuation && !facts.Rejected && len(facts.ReviewerIDs) == 0 && len(pr.Verification.ReviewerIDs) == 0 &&
-			slices.Contains(rev.AllowedActions, "collaborate") && pr.PushedCommitSHA == "" && pr.Status == domtask.PRStatusDraftReady {
+	defect := author.Risk.Verification == "defect"
+	missing := !facts.Approved || pr.Verification.VerifiedHeadSHA != pr.HeadCommitSHA || !pr.Verification.IndependentTestsPassed || len(pr.Verification.ReviewerIDs) == 0
+	for _, step := range reviews {
+		if !step.ReportedApproval() {
+			missing = true
+			continue
+		}
+		if step.ReviewEvidence.FocusDigest != focus {
+			return manual("changed")
+		}
+		risk := step.ReviewEvidence.Risk
+		switch reason := d.assessRisk(risk, rev, "change", "defect"); reason {
+		case "evidence", "criteria":
+			missing = true
+		case "":
+			defect = defect || risk.Verification == "defect"
+		default:
+			return manual(reason)
+		}
+	}
+	if !missing {
+		ids, err := verifiedCheckSources(tx, run, pr, facts, defect)
+		if err != nil {
+			return d, err
+		}
+		missing = len(ids) == 0
+	}
+	if missing {
+		if run.InitialDelivery() && !facts.Rejected && slices.Contains(rev.AllowedActions, "collaborate") && pr.PushedCommitSHA == "" && pr.Status == domtask.PRStatusDraftReady {
 			budget, err := tx.BudgetAccount(t.BudgetAccountID)
 			if err != nil {
 				return d, err
@@ -252,11 +271,6 @@ func (e *Engine) decideDelivery(tx *store.Tx, t domtask.Task, run domexec.Run) (
 	if !d.grant.AutoPush && !d.grant.AutoAccept {
 		return manual("permission")
 	}
-	if ok, err := changeTestProof(tx, run, pr, facts); err != nil {
-		return d, err
-	} else if !ok {
-		return manual("evidence")
-	}
 	return d, nil
 }
 
@@ -271,7 +285,7 @@ func (e *Engine) scheduleDelivery(tx *store.Tx, run domexec.Run) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if t.Status != "ready" || t.ParentID != "" || t.CurrentRunID != "" || !matchesPREvaluation(run, t) {
+	if t.Status != "ready" || t.CurrentRunID != "" || !matchesPREvaluation(run, t) {
 		return false, nil
 	}
 	if run.Status != "succeeded" || run.Delivery == nil {
@@ -295,6 +309,10 @@ func (e *Engine) scheduleDelivery(tx *store.Tx, run domexec.Run) (bool, error) {
 		}
 		d.reason = "evidence"
 	}
+	// A child may obtain missing evidence, but cannot publish on its own.
+	if t.ParentID != "" && !d.checkPR {
+		d = deliveryDecision{}
+	}
 	if d.category == "" {
 		if t.Automation == nil {
 			return false, nil
@@ -305,9 +323,12 @@ func (e *Engine) scheduleDelivery(tx *store.Tx, run domexec.Run) (bool, error) {
 	a := &domtask.DeliveryAutomation{RunID: run.ID, Category: d.category, Phase: domtask.AutomationManual, Reason: d.reason}
 	if d.allowed() {
 		a.GrantDigest = d.digest
+		a.Order = d.order
 		a.Phase = domtask.AutomationInspect
 		if d.needsReview() {
 			a.Phase = domtask.AutomationReview
+		} else if d.acceptance() && t.ID == t.RootTaskID {
+			t.AutoAcceptanceScheduled = true
 		}
 	}
 	t.Automation = a

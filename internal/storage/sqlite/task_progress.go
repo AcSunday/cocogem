@@ -134,7 +134,7 @@ func (t *Tx) TaskBoardData(tasks []task.Task, history bool) (TaskBoardData, erro
 }
 
 const settlementFields = `json_object('status',t.status,'current_revision',t.current_revision,'evaluation_generation',t.evaluation_generation,
-	'running',coalesce(json_extract(t.body,'$.current_run_id'),'')<>'' OR EXISTS(
+	'running',coalesce(json_extract(t.body,'$.automation.phase'),'')='verifying' OR coalesce(json_extract(t.body,'$.current_run_id'),'')<>'' OR EXISTS(
 		SELECT 1 FROM runs a WHERE a.task_id=t.id AND a.status IN ('queued','running','canceling')),
 	'run_status',r.status,'run_revision',json_extract(r.body,'$.task_revision'),'run_generation',json_extract(r.body,'$.evaluation_generation'))`
 

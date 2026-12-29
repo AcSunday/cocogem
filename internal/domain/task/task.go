@@ -226,6 +226,7 @@ type PRVerification struct {
 // TaskPRState tracks the task's lazy branch, commit, push, and cross-platform PR
 // lifecycle directly on Task so TaskBoard and TaskDetail load it in one read.
 type TaskPRState struct {
+	UserPushed      bool              `json:"user_pushed,omitempty"`
 	Assessment      *ChangeAssessment `json:"assessment,omitempty"`
 	ExecutionID     string            `json:"execution_id,omitempty"`
 	RunID           string            `json:"run_id,omitempty"`
@@ -264,6 +265,9 @@ type ChangeTarget struct {
 // Task is a durable identity whose current revision and evaluation projection
 // may advance without rewriting historical work or completion records.
 type Task struct {
+	// Keep the denominator after a handoff clears the transient automation phase.
+	AutoAcceptanceScheduled bool `json:"auto_acceptance_scheduled,omitempty"`
+
 	Automation           *DeliveryAutomation `json:"automation,omitempty"`
 	ResourceWait         *ResourceWait       `json:"resource_wait,omitempty"`
 	ID                   string              `json:"id"`
@@ -336,6 +340,8 @@ type CriterionResult struct {
 // CompletionDelivery records automatic candidate apply, scoped Git commit, or
 // PR delivery outcomes triggered when a passing human acceptance completed the task.
 type CompletionDelivery struct {
+	FinishedAt    string           `json:"finished_at,omitempty"`
+	UserRetried   bool             `json:"user_retried,omitempty"`
 	Version       string           `json:"version,omitempty"`
 	Automatic     bool             `json:"automatic,omitempty"`
 	Targets       []DeliveryTarget `json:"targets,omitempty"`
@@ -356,6 +362,9 @@ type CompletionDelivery struct {
 
 // CompletionRecord is bound to exact inputs and an evaluation generation.
 type CompletionRecord struct {
+	ViaParent            bool                `json:"via_parent,omitempty"`
+	DecisionActiveMS     int64               `json:"decision_active_ms,omitempty"`
+	FollowUp             *DeliveryFollowUp   `json:"follow_up,omitempty"`
 	ID                   string              `json:"id"`
 	TaskID               string              `json:"task_id"`
 	TaskRevision         int                 `json:"task_revision"`
@@ -441,6 +450,8 @@ type InboxItem struct {
 
 // Question binds a blocking choice to one exact task revision.
 type Question struct {
+	DecisionActiveMS int64 `json:"decision_active_ms,omitempty"`
+
 	ID            string   `json:"id"`
 	TaskID        string   `json:"task_id"`
 	TaskRevision  int      `json:"task_revision"`

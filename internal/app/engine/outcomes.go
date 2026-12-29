@@ -1,9 +1,7 @@
 package engine
 
 import (
-	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/AcSunday/cocogem/internal/domain/conversation"
 	"github.com/AcSunday/cocogem/internal/domain/execution"
@@ -57,51 +55,9 @@ func (subject reviewSubject) observation(run execution.Run, step execution.Step,
 	return fact
 }
 
-var goPass = regexp.MustCompile(`^\s*--- PASS: ((Test|Example|Fuzz)\S*) \([0-9.]+s\)$`)
-var cargoPass = regexp.MustCompile(`(?m)^test result: ok\. [1-9][0-9]* passed; 0 failed;`)
-var pytestPass = regexp.MustCompile(`(?m)^=* *[1-9][0-9]* passed(, [0-9]+ \w+)* in [0-9.]+s *=*\s*$`)
-
-// go test -v prints PASS for a parent whose subtests were all filtered or
-// skipped. Require a passing leaf and its own package's nonempty result.
-func passingGoTest(output string) bool {
-	leaves := make(map[string]bool)
-	var passed, empty bool
-	for line := range strings.SplitSeq(output, "\n") {
-		if name, ok := strings.CutPrefix(line, "=== RUN   "); ok {
-			leaves[name] = true
-			for i, c := range name {
-				if c == '/' {
-					delete(leaves, name[:i])
-				}
-			}
-		} else if line == "testing: warning: no tests to run" {
-			empty = true
-		} else if strings.HasPrefix(line, "ok  \t") {
-			if passed && !empty && !strings.Contains(line, "[no tests to run]") {
-				return true
-			}
-			clear(leaves)
-			passed, empty = false, false
-		} else if match := goPass.FindStringSubmatch(line); match != nil && leaves[match[1]] {
-			passed = true
-		}
-	}
-	return false
-}
-
-func positiveTestReport(source conversation.Source) bool {
-	if source.Truncated {
-		return false
-	}
-	switch {
-	case strings.HasPrefix(source.Title, "go test "):
-		return passingGoTest(source.Content)
-	case strings.HasPrefix(source.Title, "cargo test"):
-		return cargoPass.MatchString(source.Content)
-	case strings.HasPrefix(source.Title, "pytest"):
-		return pytestPass.MatchString(source.Content)
-	}
-	return positiveJSReport(source)
+func verifiedTestSource(source conversation.Source) bool {
+	return source.Kind == "test" && !source.Truncated && !source.TimedOut &&
+		source.SHA256 != "" && source.ExitCode == 0 && source.TestReceipt.Successful()
 }
 
 func testObservation(source conversation.Source, attemptID, callID, agentID string) execution.Outcome {
@@ -114,7 +70,9 @@ func testObservation(source conversation.Source, attemptID, callID, agentID stri
 		fact.State = "failed"
 	case source.SHA256 == "":
 		fact.State = "unknown"
-	case !positiveTestReport(source):
+	case source.Truncated:
+		fact.State, fact.Reason = "unknown", "test_output_truncated"
+	case !verifiedTestSource(source):
 		fact.State, fact.Reason = "unknown", "test_count_unconfirmed"
 	}
 	if source.SHA256 == "" {

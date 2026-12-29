@@ -36,3 +36,13 @@ func TestPermissionNotificationTargetsOneRequestAndRetiresOnDecision(t *testing.
 		t.Fatal(err)
 	}
 }
+
+func TestPermissionDecisionDurationCannotBeRewrittenOnReplay(t *testing.T) {
+	_, svc, req := seedPendingPermissionFixture(t)
+	for _, ms := range []int64{1234, 5000} {
+		got, err := svc.DecidePermissionRequest(t.Context(), req.ID, req.Revision, DecisionInput{Decision: domperm.DecisionDeny, RequestID: "decision-sample-replay", DecisionActiveMS: ms})
+		if err != nil || got.DecisionActiveMS != 1234 || got.Status != domperm.PermissionDenied {
+			t.Fatalf("decision=%+v err=%v", got, err)
+		}
+	}
+}

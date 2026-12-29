@@ -75,7 +75,7 @@ type Engine struct {
 	Owner        proc.Identity
 	Errors       chan error
 
-	deliveryLocks     [64]sync.Mutex
+	deliveryLocks     sync.Map // task ID to completion channel, only while held
 	deliveryWake      chan struct{}
 	deliveryDone      chan struct{}
 	runtimeMu         sync.RWMutex
