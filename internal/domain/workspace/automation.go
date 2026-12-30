@@ -47,7 +47,7 @@ func (p *DeliveryAutomationPolicy) Grant(repo, base string, a *task.ChangeAssess
 
 func (r RepositoryGrant) validate() error {
 	if !SafeDeliveryRemote(r.RepoURL) || strings.HasPrefix(strings.ToLower(r.RepoURL), "http:") ||
-		r.BaseBranch == "" || strings.HasPrefix(r.BaseBranch, "/") || strings.HasSuffix(r.BaseBranch, "/") || strings.Contains(r.BaseBranch, "//") || ValidateWorkspacePRConfig(r.RepoURL, r.BaseBranch, "", "", nil) != nil ||
+		r.BaseBranch == "" || strings.TrimSpace(r.BaseBranch) != r.BaseBranch || strings.HasPrefix(r.BaseBranch, "/") || strings.HasSuffix(r.BaseBranch, "/") || strings.Contains(r.BaseBranch, "//") || ValidateWorkspacePRConfig(r.RepoURL, r.BaseBranch, "", "", nil) != nil ||
 		strings.ContainsAny(r.RepoURL, "*[]") || len(r.WorkflowDigest) != 64 ||
 		strings.Trim(r.WorkflowDigest, "0123456789abcdef") != "" {
 		return errors.New("需要准确的远端仓库、目标分支和交付流程版本")

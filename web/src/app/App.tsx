@@ -1388,14 +1388,27 @@ function WorkspaceApp({
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [ready, workspaces, loadAllThreads, loadNotifications, refreshTaskIndex]);
+  const threadRefreshFocus =
+    notificationFocus &&
+    (notificationFocus.anchor === "" ||
+      notificationFocus.anchor.startsWith("message-"))
+      ? notificationFocus
+      : undefined;
+  const threadRefreshFocusRef = useRef(threadRefreshFocus);
+  threadRefreshFocusRef.current = threadRefreshFocus;
+  const lastRefreshFocusRef = useRef(threadRefreshFocus);
   useEffect(() => {
     if (ready && threadID) {
+      lastRefreshFocusRef.current = threadRefreshFocusRef.current;
       setView(undefined);
       setCandidates([]);
       setCandidateNotice("");
       setEvents([]);
       void refreshThread(threadID).catch((error) => setError(errorText(error)));
-      const matched = threads.find((item) => item.id === threadID);
+      const matched =
+        (threadsByWorkspace[workspaceID] ?? threads).find(
+          (item) => item.id === threadID,
+        ) ?? threads.find((item) => item.id === threadID);
       if (matched?.unread) {
         void setThreadUnread(threadID, false)
           .then(() => {
@@ -1415,7 +1428,18 @@ function WorkspaceApp({
           .catch(() => {});
       }
     }
-  }, [ready, threadID, refreshThread, notificationFocus]);
+  }, [ready, threadID, refreshThread]);
+  useEffect(() => {
+    if (
+      ready &&
+      threadID &&
+      threadRefreshFocus &&
+      lastRefreshFocusRef.current !== threadRefreshFocus
+    ) {
+      lastRefreshFocusRef.current = threadRefreshFocus;
+      void refreshThread(threadID).catch((error) => setError(errorText(error)));
+    }
+  }, [ready, threadID, refreshThread, threadRefreshFocus]);
   useRunStream({
     inspectedRun,
     messages: view?.messages.items,

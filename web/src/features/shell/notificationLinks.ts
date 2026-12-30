@@ -8,7 +8,7 @@ export function readNotificationFocus(
 ): NotificationFocus | undefined {
   const anchor = hash.slice(1);
   if (
-    !/^(?:task-summary|task-pr|deliverables|(?:message|question|permission|artifact)-[\w-]+)$/.test(
+    !/^(?:task-summary|task-pr|deliverables|delivery-receipt|(?:message|question|permission|artifact)-[\w-]+)$/.test(
       anchor,
     )
   )
@@ -36,6 +36,11 @@ export function notificationDestination(item: Notification): {
     let anchor = "task-summary";
     if (!item.previous && target?.type === "question" && target.question_id) {
       anchor = "question-" + target.question_id;
+    } else if (
+      item.event_type === "task_merge_failed" ||
+      item.event_type === "task_apply_failed"
+    ) {
+      anchor = "delivery-receipt";
     } else if (
       !item.previous &&
       target?.type === "task" &&

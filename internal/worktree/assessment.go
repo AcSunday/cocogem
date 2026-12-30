@@ -13,7 +13,15 @@ import (
 
 // These are control surfaces, not a list of words assumed to predict business risk.
 // Bind the grant to exact control objects even when the patch does not touch them.
-var deliveryControls = []string{".github", ".gitlab", ".gitlab-ci.yml", "Jenkinsfile", ".circleci", "azure-pipelines.yml", "buildkite.yml", ".buildkite", "cloudbuild.yaml", "netlify.toml", "vercel.json", ".gitattributes", ".gitmodules", ".agents", ".cocogem", "AGENTS.md", "CODEOWNERS"}
+var deliveryControls = []string{
+	".github", ".gitlab", ".gitlab-ci.yml", "Jenkinsfile", ".circleci",
+	"azure-pipelines.yml", "buildkite.yml", ".buildkite", "cloudbuild.yaml", "cloudbuild.yml",
+	"bitbucket-pipelines.yml", "netlify.toml", "vercel.json", ".gitattributes", ".gitmodules",
+	".agents", ".cocogem", "AGENTS.md", "CLAUDE.md", "CODEOWNERS",
+	".husky", ".githooks", "Makefile", "GNUmakefile", "Dockerfile",
+	"package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
+	"go.mod", "go.sum", "Cargo.toml", "Cargo.lock", "pyproject.toml", "setup.py",
+}
 
 func protectedEntry(name string) bool {
 	if !utf8.ValidString(name) || !filepath.IsLocal(name) || pathscope.SensitivePath(name) || strings.ContainsAny(name, "\n\r\\") {
@@ -29,6 +37,28 @@ func protectedEntry(name string) bool {
 	return false
 }
 
+// WorkflowDigest hashes every base tree entry matching protectedEntry so
+// nested/case-variant controls (e.g. docs/CODEOWNERS, sub/AGENTS.md) cannot
+// drift undetected from AssessChange.
+func (m *Manager) WorkflowDigest(ctx context.Context, root, base string) (string, error) {
+	allEntries, err := m.gitBinary(ctx, root, "--no-replace-objects", "ls-tree", "-r", "-z", base)
+	if err != nil {
+		return "", err
+	}
+	var protectedBuf bytes.Buffer
+	for entry := range bytes.SplitSeq(allEntries, []byte{0}) {
+		if len(entry) == 0 {
+			continue
+		}
+		_, path, ok := strings.Cut(string(entry), "\t")
+		if ok && protectedEntry(path) {
+			protectedBuf.Write(entry)
+			protectedBuf.WriteByte(0)
+		}
+	}
+	return digest(protectedBuf.String()), nil
+}
+
 // AssessChange establishes eligibility for a semantic review. It never
 // certifies low risk. Inspect intermediate deltas too: a reverted secret or
 // workflow in the pushed history is still published.
@@ -37,11 +67,11 @@ func (m *Manager) AssessChange(ctx context.Context, root, base, head string) tas
 	if root == "" || base == head || !fullGitOID.MatchString(base) || !fullGitOID.MatchString(head) {
 		return a
 	}
-	workflow, err := m.gitBinary(ctx, root, append([]string{"--no-replace-objects", "ls-tree", "-r", "-z", base, "--"}, deliveryControls...)...)
+	wfDigest, err := m.WorkflowDigest(ctx, root, base)
 	if err != nil {
 		return a
 	}
-	a.WorkflowDigest = digest(string(workflow))
+	a.WorkflowDigest = wfDigest
 	tree, err := m.git(ctx, root, "--no-replace-objects", "rev-parse", "--verify", base+"^{tree}")
 	if err != nil || !fullGitOID.MatchString(tree) {
 		return a
@@ -83,9 +113,16 @@ func (m *Manager) AssessChange(ctx context.Context, root, base, head string) tas
 				return a
 			}
 			old, new := strings.TrimPrefix(fields[0], ":"), fields[1]
-			if !(old == "100644" && (new == "100644" || new == "000000") || old == "000000" && new == "100644" || old == "100755" && new == old) {
+			if !(old == "100644" && (new == "100644" || new == "000000") || old == "000000" && new == "100644") {
 				a.Reason = "file_type"
 				return a
+			}
+			if new == "100644" && fullGitOID.MatchString(fields[3]) {
+				blob, err := m.gitBinary(ctx, root, "--no-replace-objects", "cat-file", "blob", fields[3])
+				if err != nil || bytes.IndexByte(blob, 0) >= 0 || !utf8.Valid(blob) {
+					a.Reason = "file_type"
+					return a
+				}
 			}
 			seen[string(name)] = true
 		}

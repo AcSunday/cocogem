@@ -23,7 +23,7 @@ func projectReviews(p *task.TaskProgress, t task.Task, snapshot store.TaskSnapsh
 			}
 			if execution.IsIndependentReviewRole(s.Role) {
 				reviewAt[s.ID] = i + 1
-			} else if s.Status == "succeeded" && !s.ReadOnly && s.Kind != "continuation" {
+			} else if s.Status == "succeeded" && !s.ReadOnly && s.Kind != "continuation" && !(s.Kind == "relay" && s.Role == "coordinator") {
 				latestEdit = i + 1
 			}
 		}
@@ -66,7 +66,7 @@ func projectReviews(p *task.TaskProgress, t task.Task, snapshot store.TaskSnapsh
 	}
 	if t.PR != nil {
 		check := t.PR.Verification
-		if check == nil || !check.TestsPassed || !check.IndependentTestsPassed || len(check.ReviewerIDs) == 0 {
+		if check == nil || check.VerifiedHeadSHA == "" || check.VerifiedHeadSHA != t.PR.HeadCommitSHA || !check.TestsPassed || len(check.ReviewerIDs) == 0 {
 			return false
 		}
 		for _, reviewer := range check.ReviewerIDs {

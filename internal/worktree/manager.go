@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -464,13 +465,29 @@ func (m *Manager) cloneIgnoredDeps(ctx context.Context, srcRoot, dstRoot string)
 		if !copyableDependency(ctx, src) {
 			continue
 		}
+		stage := dst + ".cocogem-clone-tmp"
+		_ = os.RemoveAll(stage)
 		var cmd *exec.Cmd
 		if runtime.GOOS == "darwin" {
-			cmd = exec.CommandContext(ctx, "/bin/cp", "-cR", src, dst)
+			cmd = exec.CommandContext(ctx, "/bin/cp", "-cR", src, stage)
+			if err := cmd.Run(); err != nil {
+				_ = os.RemoveAll(stage)
+				cmd = exec.CommandContext(ctx, "/bin/cp", "-pR", src, stage)
+				if err := cmd.Run(); err != nil {
+					_ = os.RemoveAll(stage)
+					continue
+				}
+			}
 		} else {
-			cmd = exec.CommandContext(ctx, "cp", "-a", "--reflink=auto", src, dst)
+			cmd = exec.CommandContext(ctx, "cp", "-a", "--reflink=auto", src, stage)
+			if err := cmd.Run(); err != nil {
+				_ = os.RemoveAll(stage)
+				continue
+			}
 		}
-		_ = cmd.Run()
+		if err := os.Rename(stage, dst); err != nil {
+			_ = os.RemoveAll(stage)
+		}
 	}
 }
 
@@ -513,7 +530,7 @@ func (m *Manager) snapshotWorktreeTree(ctx context.Context, dir string) (string,
 	defer os.RemoveAll(tmpDir)
 	indexPath := filepath.Join(tmpDir, "index")
 	runWithIndex := func(args ...string) (string, error) {
-		full := append([]string{"-c", "core.hooksPath=/dev/null", "-c", "user.name=Cocogem", "-c", "user.email=cocogem@local.invalid"}, args...)
+		full := append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "user.name=Cocogem", "-c", "user.email=cocogem@local.invalid"}, args...)
 		cmd := exec.CommandContext(ctx, "git", full...)
 		cmd.Dir = dir
 		cmd.Env = append(gitEnvironment(), "GIT_INDEX_FILE="+indexPath)
@@ -744,6 +761,16 @@ func (m *Manager) Finish(ctx context.Context, id string) error {
 	if candidate.ID == "" {
 		return nil
 	}
+	if candidate.Kind == "git_worktree" {
+		if err := m.ValidateCandidate(ctx, candidate); err != nil {
+			candidate.Status = "uncertain"
+			candidate.UpdatedAt = m.now().UTC().Format(time.RFC3339Nano)
+			saveErr := m.store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
+				return tx.SaveExecutionEpoch(candidate, candidate.LeaseEpoch)
+			})
+			return errors.Join(fmt.Errorf("validate candidate worktree: %w", err), saveErr)
+		}
+	}
 	after, digestErr := m.digestTree(candidate.Path)
 	if errors.Is(digestErr, toolfs.ErrDigestTooLarge) && candidate.Kind == "git_worktree" {
 		if treeOID, treeErr := m.snapshotWorktreeTree(ctx, candidate.Path); treeErr == nil {
@@ -894,6 +921,9 @@ func (m *Manager) CandidateDiff(ctx context.Context, id string) (string, error) 
 		return "", nil
 	}
 	if candidate.Kind == "git_worktree" {
+		if err := m.ValidateCandidate(ctx, candidate); err != nil {
+			return "", fmt.Errorf("validate candidate diff: %w", err)
+		}
 		baseRef := candidateBaseRef(candidate)
 		currentOID, err := m.snapshotWorktreeCommit(ctx, candidate.Path, baseRef)
 		if err != nil {
@@ -1002,6 +1032,10 @@ func (m *Manager) applyWorktree(ctx context.Context, candidate domexec.Workspace
 		return ApplyResult{Execution: candidate}, err
 	}
 	settled, err := m.settle(ctx, candidate, "applied", true)
+	if errors.Is(err, domid.ErrExecutionBusy) {
+		slog.Warn("applied candidate files; deferred worktree removal because directory is busy", "execution_id", candidate.ID, "error", err)
+		settled, err = m.settle(ctx, candidate, "applied", false)
+	}
 	return ApplyResult{Execution: settled, AppliedPaths: applied}, err
 }
 
@@ -1011,8 +1045,20 @@ func (m *Manager) applyWorktree(ctx context.Context, candidate domexec.Workspace
 // never compared, while external edits AND external deletions of affected files
 // are accurately detected as conflicts.
 func (m *Manager) worktreeTargetUnchanged(ctx context.Context, candidate domexec.WorkspaceExecution, baseRef, name string) bool {
-	baseBytes, baseErr := m.gitBinary(ctx, candidate.Path, "show", baseRef+":"+filepath.ToSlash(name))
-	existedInBase := baseErr == nil
+	slashed := filepath.ToSlash(name)
+	lsOut, lsErr := m.gitBinary(ctx, candidate.Path, "--no-replace-objects", "ls-tree", "-z", baseRef, "--", slashed)
+	if lsErr != nil {
+		return false
+	}
+	existedInBase := len(lsOut) > 0
+	var baseBytes []byte
+	if existedInBase {
+		var baseErr error
+		baseBytes, baseErr = m.gitBinary(ctx, candidate.Path, "--no-replace-objects", "show", baseRef+":"+slashed)
+		if baseErr != nil {
+			return false
+		}
+	}
 
 	targetPath := filepath.Join(candidate.CanonicalRoot, name)
 	projectBytes, readErr := os.ReadFile(targetPath)
@@ -1103,19 +1149,93 @@ func (m *Manager) copyCandidateFilesAtomic(candidate domexec.WorkspaceExecution,
 		}
 		staged = append(staged, stagedFile{tmp: tmpName, target: item.target})
 	}
+	// Back up existing targets before renaming so a mid-loop failure rolls back
+	// cleanly without leaving the user's repository half-mutated.
+	type backupFile struct {
+		backup  string
+		target  string
+		existed bool
+	}
+	backups := make([]backupFile, 0, len(plan))
+	cleanupBackups := func() {
+		for _, b := range backups {
+			if b.backup != "" {
+				_ = os.Remove(b.backup)
+			}
+		}
+	}
+	rollback := func() {
+		for i := len(backups) - 1; i >= 0; i-- {
+			b := backups[i]
+			if b.existed && b.backup != "" {
+				_ = os.Rename(b.backup, b.target)
+			} else {
+				_ = os.Remove(b.target)
+			}
+		}
+	}
+	backupTarget := func(target string) error {
+		info, err := os.Lstat(target)
+		if os.IsNotExist(err) {
+			backups = append(backups, backupFile{target: target, existed: false})
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("target %s is not a regular file", target)
+		}
+		bak, err := os.CreateTemp(filepath.Dir(target), ".cocogem-bak-*")
+		if err != nil {
+			return err
+		}
+		bakName := bak.Name()
+		orig, err := os.Open(target)
+		if err != nil {
+			bak.Close()
+			_ = os.Remove(bakName)
+			return err
+		}
+		_, copyErr := io.Copy(bak, orig)
+		chmodErr := bak.Chmod(info.Mode().Perm() & 0777)
+		closeErr := errors.Join(orig.Close(), bak.Close())
+		if err := errors.Join(copyErr, chmodErr, closeErr); err != nil {
+			_ = os.Remove(bakName)
+			return err
+		}
+		backups = append(backups, backupFile{backup: bakName, target: target, existed: true})
+		return nil
+	}
 	for _, s := range staged {
+		if err := backupTarget(s.target); err != nil {
+			rollback()
+			cleanupBackups()
+			cleanupStaged()
+			return err
+		}
 		if err := os.Rename(s.tmp, s.target); err != nil {
+			rollback()
+			cleanupBackups()
 			cleanupStaged()
 			return err
 		}
 	}
 	for _, item := range plan {
 		if item.remove {
+			if err := backupTarget(item.target); err != nil {
+				rollback()
+				cleanupBackups()
+				return err
+			}
 			if err := os.Remove(item.target); err != nil && !os.IsNotExist(err) {
+				rollback()
+				cleanupBackups()
 				return err
 			}
 		}
 	}
+	cleanupBackups()
 	return nil
 }
 
@@ -1184,6 +1304,10 @@ func (m *Manager) applyCopy(ctx context.Context, candidate domexec.WorkspaceExec
 		return ApplyResult{Execution: candidate}, err
 	}
 	settled, err := m.settle(ctx, candidate, "applied", true)
+	if errors.Is(err, domid.ErrExecutionBusy) {
+		slog.Warn("applied candidate files; deferred worktree removal because directory is busy", "execution_id", candidate.ID, "error", err)
+		settled, err = m.settle(ctx, candidate, "applied", false)
+	}
 	return ApplyResult{Execution: settled, AppliedPaths: applied}, err
 }
 

@@ -158,6 +158,7 @@ SELECT json_object(
 	'revision',json(v.body),'settlement',` + settlementFields + `,
 	'run',json_object('id',r.id,'task_id',r.task_id,'thread_id',r.thread_id,'status',r.status,'created_at',r.created_at,
 		'task_revision',json_extract(r.body,'$.task_revision'),'evaluation_generation',json_extract(r.body,'$.evaluation_generation'),
+		'automatic_continuation',json(CASE WHEN coalesce(json_extract(r.body,'$.automatic_continuation'),0) THEN 'true' ELSE 'false' END),'input',json_object('artifact_refs',json_extract(r.body,'$.input.artifact_refs')),
 		'failure_kind',json_extract(r.body,'$.failure_kind'),'error',json_extract(r.body,'$.error'),
 		'started_at',json_extract(r.body,'$.started_at'),'finished_at',json_extract(r.body,'$.finished_at'),
 		'execution_ref',json_extract(r.body,'$.execution_ref'),'structured_delivery',json_extract(r.body,'$.structured_delivery')),

@@ -186,7 +186,13 @@ func liveDelivery(t *testing.T, scenario string) {
 	host := &stubPRProvider{autoReady: true}
 	e := &Engine{Store: db, Executions: worktree.New(db, filepath.Join(t.TempDir(), "executions"), "live"), PRProviderFactory: func(domws.Workspace) codehost.ChangeRequestProvider { return host }}
 	useLiveProvider(e, filepath.Dir(root), cli)
-	setAutomation(t, e, &domws.DeliveryAutomationPolicy{AcceptReports: scenario == "report", Repositories: []domws.RepositoryGrant{{RepoURL: remote, BaseBranch: "main", Categories: []string{domtask.ScopeVerified}, WorkflowDigest: contentDigest(""), EffectsConfirmed: true, AutoPush: true, AutoAccept: true, AutoMerge: true}}})
+	wfDigest := contentDigest("")
+	if scenario != "report" {
+		if d, err := e.Executions.WorkflowDigest(t.Context(), root, "main"); err == nil {
+			wfDigest = d
+		}
+	}
+	setAutomation(t, e, &domws.DeliveryAutomationPolicy{AcceptReports: scenario == "report", Repositories: []domws.RepositoryGrant{{RepoURL: remote, BaseBranch: "main", Categories: []string{domtask.ScopeVerified}, WorkflowDigest: wfDigest, EffectsConfirmed: true, AutoPush: true, AutoAccept: true, AutoMerge: true}}})
 	start := time.Now()
 	if err := e.Start(ctx); err != nil {
 		t.Fatal(err)

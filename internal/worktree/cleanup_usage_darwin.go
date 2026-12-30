@@ -10,12 +10,14 @@ import (
 )
 
 func externalUse(ctx context.Context, path string) bool {
-	if strings.ContainsAny(path, "\r\n\t") {
-		return true
+	for i := 0; i < len(path); i++ {
+		if path[i] < 0x20 || path[i] == 0x7f || path[i] == '\\' {
+			return true
+		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/sbin/lsof", "-nP", "-F0n", "-u", strconv.Itoa(os.Geteuid()))
+	cmd := exec.CommandContext(ctx, "/usr/sbin/lsof", "-b", "-nP", "-w", "-F0n", "-u", strconv.Itoa(os.Geteuid()))
 	cmd.Env = []string{"LC_ALL=en_US.UTF-8"}
 	output, err := cmd.Output()
 	if err != nil || len(output) == 0 {

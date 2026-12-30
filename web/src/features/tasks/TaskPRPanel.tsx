@@ -44,6 +44,7 @@ export function TaskPRPanel({
   revision,
   pr,
   locked = false,
+  lockReason,
   onChanged,
   onRefresh,
 }: {
@@ -51,6 +52,7 @@ export function TaskPRPanel({
   revision: number;
   pr: TaskPRState;
   locked?: boolean;
+  lockReason?: string;
   onChanged: (notice: string) => Promise<void> | void;
   onRefresh: () => Promise<void> | void;
 }) {
@@ -335,10 +337,11 @@ export function TaskPRPanel({
           </div>
           {locked && (
             <p className={cx("section-note")}>
-              {t(
-                "当前任务正在执行中，等待本轮完成后可推送或更新 PR。",
-                "Task is currently running; push/update becomes available once this run finishes.",
-              )}
+              {lockReason ||
+                t(
+                  "当前任务正在执行中，等待本轮完成后可推送或更新 PR。",
+                  "Task is currently running; push/update becomes available once this run finishes.",
+                )}
             </p>
           )}
         </div>

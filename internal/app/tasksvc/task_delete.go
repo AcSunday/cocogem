@@ -124,9 +124,9 @@ func (s *Service) PermanentDeleteTasks(ctx context.Context, ids []string) (TaskD
 				return err
 			}
 			for _, dependency := range dependencies {
-				_, producerSelected := deletion[dependency.ProducerTaskID]
+				producerTask, producerSelected := deletion[dependency.ProducerTaskID]
 				_, consumerSelected := deletion[dependency.ConsumerTaskID]
-				if dependency.Valid && producerSelected && !consumerSelected {
+				if dependency.Valid && producerSelected && !consumerSelected && producerTask.Status != "canceled" {
 					return errorf("conflict", "还有其他任务依赖所选任务，请先处理依赖关系")
 				}
 			}

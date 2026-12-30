@@ -75,3 +75,38 @@ func TestCompileDarwinSBPLStrictnessAndUnifiedSensitiveDenial(t *testing.T) {
 		t.Fatalf("osascript unexpectedly succeeded inside sandbox: %q", out)
 	}
 }
+
+func TestCompileDarwinSBPLProtectsSensitiveReadOnlyRoots(t *testing.T) {
+	area := t.TempDir()
+	work := filepath.Join(area, "work")
+	source := filepath.Join(area, "source")
+	if err := os.MkdirAll(work, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(source, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "README.md"), []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, ".env"), []byte("TOP_SECRET"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, ".git", "config"), []byte("[core]\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	profile := CompileDarwinSBPL(Policy{
+		ProjectRoots:           []string{work},
+		SensitiveReadOnlyRoots: []string{source},
+		ExecRoots:              []string{"/bin/cat", "/bin/sh"},
+	})
+	if !strings.Contains(profile, `(deny file-write* (literal `) {
+		t.Fatalf("missing write deny for SensitiveReadOnlyRoots:\n%s", profile)
+	}
+	if strings.Count(profile, "(deny file-read-data (regex #") < 2 {
+		t.Fatalf("expected SensitiveRegex read deny for both ProjectRoots and SensitiveReadOnlyRoots:\n%s", profile)
+	}
+	if strings.Count(profile, "(deny file-write* (regex #") < 2 {
+		t.Fatalf("expected SensitiveRegex write deny for both ProjectRoots and SensitiveReadOnlyRoots:\n%s", profile)
+	}
+}

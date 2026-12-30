@@ -56,3 +56,34 @@ func TestProcessVisibilityDuringWorktreeCleanup(t *testing.T) {
 		t.Fatal("canceled probe permitted cleanup")
 	}
 }
+
+func TestMapsPathAndStatusUninspectable(t *testing.T) {
+	for _, tc := range []struct {
+		line string
+		want string
+	}{
+		{"7f1000-7f2000 r-xp 00000000 08:01 123 /usr/lib/libfoo.so", "/usr/lib/libfoo.so"},
+		{"7f1000-7f2000 r-xp 00000000 08:01 123 /tmp/my project/app binary", "/tmp/my project/app binary"},
+		{"7f1000-7f2000 r-xp 00000000 08:01 123 /tmp/my project/app (deleted)", "/tmp/my project/app"},
+		{"55aa00-55bb00 rw-p 00000000 00:00 0 [heap]", "[heap]"},
+	} {
+		if got := mapsPath(tc.line); got != tc.want {
+			t.Errorf("mapsPath(%q) = %q, want %q", tc.line, got, tc.want)
+		}
+	}
+	self := procSelf{uid: 1001, gid: 1001, capPrm: "0000000000000000", capEff: "0000000000000000"}
+	for _, tc := range []struct {
+		name string
+		data string
+		want bool
+	}{
+		{"matching creds", "Uid:\t1001\t1001\t1001\t1001\nGid:\t1001\t1001\t1001\t1001\nCapPrm:\t0000000000000000\nCapEff:\t0000000000000000\n", false},
+		{"mismatched gid", "Uid:\t1001\t1001\t1001\t1001\nGid:\t1001\t118\t118\t118\nCapPrm:\t0000000000000000\nCapEff:\t0000000000000000\n", true},
+		{"mismatched saved uid", "Uid:\t1001\t1001\t0\t1001\nGid:\t1001\t1001\t1001\t1001\nCapPrm:\t0000000000000000\nCapEff:\t0000000000000000\n", true},
+		{"elevated cap eff", "Uid:\t1001\t1001\t1001\t1001\nGid:\t1001\t1001\t1001\t1001\nCapPrm:\t0000000000000000\nCapEff:\t0000000000001000\n", true},
+	} {
+		if got := statusUninspectable([]byte(tc.data), self); got != tc.want {
+			t.Errorf("%s: statusUninspectable = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

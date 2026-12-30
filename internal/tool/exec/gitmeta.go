@@ -59,7 +59,7 @@ func WorktreeMeta(root string) (worktreeGitDir, commonGitDir string) {
 // Paths are emitted unconditionally (even if packed-refs or config.worktree do
 // not exist yet) so a command cannot create them either.
 func GitMetadataDenies(root string) []string {
-	_, common := WorktreeMeta(root)
+	worktreeGit, common := WorktreeMeta(root)
 	if common == "" {
 		// Also protect a normal checkout's .git directory when running directly.
 		gitPath := filepath.Join(root, ".git")
@@ -71,14 +71,25 @@ func GitMetadataDenies(root string) []string {
 			}
 		}
 	}
-	if common == "" {
-		return nil
+	var denies []string
+	if common != "" {
+		denies = append(denies,
+			filepath.Join(common, "hooks"),
+			filepath.Join(common, "config"),
+			filepath.Join(common, "config.worktree"),
+			filepath.Join(common, "refs", "heads"),
+			filepath.Join(common, "packed-refs"),
+			filepath.Join(common, "objects", "info"),
+		)
 	}
-	return []string{
-		filepath.Join(common, "hooks"),
-		filepath.Join(common, "config"),
-		filepath.Join(common, "config.worktree"),
-		filepath.Join(common, "refs", "heads"),
-		filepath.Join(common, "packed-refs"),
+	if worktreeGit != "" && worktreeGit != common {
+		denies = append(denies,
+			filepath.Join(worktreeGit, "commondir"),
+			filepath.Join(worktreeGit, "gitdir"),
+			filepath.Join(worktreeGit, "config.worktree"),
+			filepath.Join(worktreeGit, "HEAD"),
+			filepath.Join(worktreeGit, "locked"),
+		)
 	}
+	return denies
 }

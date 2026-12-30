@@ -93,7 +93,7 @@ func (t *Tx) notifications(limit int, id string) ([]conversation.Notification, i
 		FROM notifications n
 		LEFT JOIN result_events e ON e.event_id=n.event_id
 		LEFT JOIN tasks t ON t.id=e.task_id
-		LEFT JOIN threads th ON th.id=e.thread_id
+		LEFT JOIN threads th ON th.id=COALESCE(NULLIF(e.thread_id,''), NULLIF(n.thread_id,''))
 		LEFT JOIN messages m ON e.type='conversation_replied' AND m.id=json_extract(e.body,'$.target.message_id') AND m.thread_id=e.thread_id
 		WHERE (?='' OR n.id=?) AND COALESCE(th.deleted_at,'')=''
 		AND CASE e.type
@@ -105,10 +105,10 @@ func (t *Tx) notifications(limit int, id string) ([]conversation.Notification, i
 			WHEN 'task_limit' THEN t.status='waiting' AND t.waiting_reason IN ('budget','fix_limit','no_progress')
 				AND t.current_revision=json_extract(e.body,'$.task_revision')
 			WHEN 'task_blocked' THEN t.status IN ('waiting','ready') AND t.current_revision=json_extract(e.body,'$.task_revision')
-				AND json_extract(e.body,'$.target.run_id')=(SELECT id FROM runs WHERE task_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1)
+				AND json_extract(e.body,'$.target.run_id')=(SELECT id FROM runs WHERE task_id=t.id AND NOT (status='canceled' AND COALESCE(json_extract(body,'$.reservation_release_reason'),'')='review_withdrawn') ORDER BY rtrim(created_at,'Z') DESC,id DESC LIMIT 1)
 			WHEN 'conversation_blocked' THEN EXISTS(
 				SELECT 1 FROM runs r WHERE r.id=json_extract(e.body,'$.target.run_id') AND r.status IN ('failed','interrupted')
-				AND NOT EXISTS(SELECT 1 FROM runs next WHERE next.thread_id=r.thread_id AND next.created_at>r.created_at))
+				AND NOT EXISTS(SELECT 1 FROM runs next WHERE next.thread_id=r.thread_id AND (rtrim(next.created_at,'Z')>rtrim(r.created_at,'Z') OR (rtrim(next.created_at,'Z')=rtrim(r.created_at,'Z') AND next.id>r.id))))
 			ELSE 1 END
 		ORDER BY n.created_at DESC,n.id DESC LIMIT ?`, id, id, limit)
 	if err != nil {

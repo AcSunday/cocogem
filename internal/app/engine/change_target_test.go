@@ -505,7 +505,11 @@ class Integration(unittest.TestCase):
 		var grants []domws.RepositoryGrant
 		for _, name := range names {
 			result.providers[name].autoReady = true
-			grants = append(grants, domws.RepositoryGrant{RepoURL: "git@github.invalid:org/" + name + ".git", BaseBranch: "main", WorkflowDigest: contentDigest(""), EffectsConfirmed: true, AutoPush: true, AutoMerge: true, AutoAccept: true, Categories: []string{domtask.ScopeVerified}})
+			wfDigest, err := e.Executions.WorkflowDigest(t.Context(), filepath.Join(root, name), "main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			grants = append(grants, domws.RepositoryGrant{RepoURL: "git@github.invalid:org/" + name + ".git", BaseBranch: "main", WorkflowDigest: wfDigest, EffectsConfirmed: true, AutoPush: true, AutoMerge: true, AutoAccept: true, Categories: []string{domtask.ScopeVerified}})
 		}
 		if scenario[0] == "partial" {
 			result.providers["orders"].mergeErr = errors.New("unavailable")

@@ -33,7 +33,7 @@ type deliveryToolInput struct {
 // the run targets a PR-mode repository and the current step is a writable code
 // task step (never in taskless chats, local-only projects, PlanOnly, or QA/review).
 func deliveryTools(run domexec.Run, step domexec.Step) []contract.Tool {
-	if !run.Workspace.PRModeConfigured() || run.TaskID == "" || !run.WriteBranch || step.ReadOnly || isIndependentReview(step) {
+	if !run.Workspace.PRModeConfigured() || run.TaskID == "" || !run.WriteBranch || step.ReadOnly || isIndependentReview(step) || (run.AutomaticContinuation && run.ContinuedFromRun != "" && run.StructuredDelivery != nil) {
 		return nil
 	}
 	return []contract.Tool{{
@@ -82,7 +82,7 @@ func deliveryTools(run domexec.Run, step domexec.Step) []contract.Tool {
 // the active Run. Invalid inputs return an explicit self-correctable error
 // with exact lengths/counts and are never silently truncated.
 func (e *Engine) submitDelivery(ctx context.Context, run domexec.Run, sender domexec.Step, raw json.RawMessage) (string, error) {
-	if !run.Workspace.PRModeConfigured() || run.TaskID == "" || !run.WriteBranch || sender.ReadOnly || isIndependentReview(sender) {
+	if !run.Workspace.PRModeConfigured() || run.TaskID == "" || !run.WriteBranch || sender.ReadOnly || isIndependentReview(sender) || (run.AutomaticContinuation && run.ContinuedFromRun != "" && run.StructuredDelivery != nil) {
 		return "", errors.New("submit_delivery is only available in writable PR-mode task steps")
 	}
 	var in deliveryToolInput
@@ -123,6 +123,9 @@ func (e *Engine) submitDelivery(ctx context.Context, run domexec.Run, sender dom
 		current, err := tx.Run(run.ID)
 		if err != nil {
 			return err
+		}
+		if current.AutomaticContinuation && current.ContinuedFromRun != "" && current.StructuredDelivery != nil {
+			return errors.New("verification continuation cannot replace submitted delivery")
 		}
 		if current.Status != "running" {
 			return errors.New("run is no longer active")
@@ -399,7 +402,13 @@ func (e *Engine) finalizePRDelivery(ctx context.Context, run domexec.Run) {
 	if priorActivePR && currentRun.AutomaticContinuation && task.Automation != nil && task.Automation.Phase == domtask.AutomationReview &&
 		task.Automation.RunID == currentRun.ID && task.PR.RunID == currentRun.ContinuedFromRun {
 		committedTree, err := e.Executions.CommitTreeOID(ctx, currentRun.ExecutionRef, task.PR.HeadCommitSHA)
-		if err != nil || committedTree != tree || !reflect.DeepEqual(currentRun.StructuredDelivery, run.StructuredDelivery) {
+		var previous domexec.Run
+		prevErr := e.Store.Read(ctx, func(tx *store.Tx) error {
+			var rErr error
+			previous, rErr = tx.Run(currentRun.ContinuedFromRun)
+			return rErr
+		})
+		if err != nil || prevErr != nil || committedTree != tree || !reflect.DeepEqual(currentRun.StructuredDelivery, previous.StructuredDelivery) {
 			e.refreshPRVerification(ctx, task, currentRun, nil)
 			return
 		}
@@ -766,6 +775,9 @@ func (e *Engine) pushPreflight(ctx context.Context, taskID, automaticRunID strin
 		var err error
 		if task, err = tx.Task(taskID); err != nil {
 			return err
+		}
+		if task.Status == "completed" || task.Status == "canceled" {
+			return fmt.Errorf("%w: task is already %s", domid.ErrConflict, task.Status)
 		}
 
 		ws, execRecord, err = e.loadPRTarget(tx, task)

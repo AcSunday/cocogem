@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type FocusEvent } from "react";
 
 // Only count short spans between interactions on the same decision. The
 // server receives one duration with the user's answer, never an event stream.
@@ -48,7 +48,12 @@ export function useDecisionClock() {
       onFocusCapture: active,
       onScrollCapture: active,
       onPointerLeave: stop,
-      onBlurCapture: stop,
+      onBlurCapture: (event: FocusEvent) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          return;
+        }
+        stop();
+      },
     };
   }
   function read(id: string) {

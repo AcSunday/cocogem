@@ -287,7 +287,11 @@ export function TaskDetail({
           run.thread_id === task.thread_id,
       );
   const latestRun = currentRuns.at(-1);
-  const latestRunStatus = latestRun?.status ?? view.last_run_status ?? "";
+  const latestRunStatus =
+    latestRun?.status ??
+    (view.progress?.phase === "not_started"
+      ? ""
+      : (view.last_run_status ?? ""));
   const latestRunID = latestRun?.id ?? view.last_run_id ?? "";
   const latestRunFailureKind =
     latestRun?.failure_kind ?? view.last_run_failure_kind ?? "";
@@ -309,8 +313,8 @@ export function TaskDetail({
     ),
   );
   // An independently verified report is delivered by its author before
-  // the following review run. Keep the exact accepted artifact in view.
-  if (task.status === "completed") {
+  // the following review run. Keep the exact accepted/reviewed artifact in view.
+  if (task.status === "completed" || task.status === "ready") {
     for (const result of view.progress?.results ?? []) {
       if (
         result.task_id === task.id &&
@@ -436,10 +440,20 @@ export function TaskDetail({
   });
   const openAcceptance = () => {
     // Reopening behind an active dialog must never replace the frozen basis.
-    if (acceptance) return;
+    if (
+      (acceptance && acceptance.candidates.length > 0) ||
+      candidateOptions.length === 0
+    )
+      return;
     setAcceptance(freezeAcceptance());
   };
-  const refreshAcceptance = () => setAcceptance(freezeAcceptance());
+  const refreshAcceptance = () => {
+    if (!acceptanceAvailable || candidateOptions.length === 0) {
+      setAcceptance(undefined);
+      return;
+    }
+    setAcceptance(freezeAcceptance());
+  };
   const closeAcceptance = (id: string) =>
     setAcceptance((current) => (current?.id === id ? undefined : current));
   const canRetry = ["failed", "canceled", "interrupted"].includes(
@@ -498,11 +512,7 @@ export function TaskDetail({
       t("任务已恢复。", "Task resumed."),
     );
 
-  const openExecution = () => {
-    if (task.thread_id && (taskRuns.length || view.last_run_status)) {
-      onOpenThread(task.thread_id);
-      return;
-    }
+  const startExecution = () =>
     void mutate(
       "start",
       async () => {
@@ -511,6 +521,13 @@ export function TaskDetail({
       },
       t("任务已开始执行。", "Task execution started."),
     );
+
+  const openExecution = () => {
+    if (task.thread_id && (taskRuns.length || view.last_run_status)) {
+      onOpenThread(task.thread_id);
+      return;
+    }
+    startExecution();
   };
 
   const continueExecution = async () => {
@@ -630,7 +647,7 @@ export function TaskDetail({
       case "running":
         return { label: focus.action.label, run: openExecution };
       case "not_started":
-        return { label: focus.action.label, run: openExecution };
+        return { label: focus.action.label, run: startExecution };
       case "paused":
         return { label: focus.action.label, run: resume };
       case "waiting_budget":
@@ -1054,6 +1071,19 @@ export function TaskDetail({
                 latestRunStatus === "queued" ||
                 latestRunStatus === "canceling"
               }
+              lockReason={
+                focus.phase === "delivery_issue"
+                  ? t(
+                      "交付结果待确认，请先在上方核对交付记录后再操作 PR。",
+                      "Delivery result needs confirmation; review the delivery receipt above before updating the PR.",
+                    )
+                  : focus.phase === "delivering"
+                    ? t(
+                        "当前任务正在自动交付中，请等待本轮完成后再操作 PR。",
+                        "Delivery is currently in progress; wait for it to finish before updating the PR.",
+                      )
+                    : undefined
+              }
               onChanged={async (msg) => {
                 setError("");
                 setNotice(msg);
@@ -1309,7 +1339,9 @@ export function TaskDetail({
           candidates={acceptance.candidates}
           codeCandidates={view.pr_mode ? [] : codeCandidates}
           candidateLocked={
-            latestRunStatus === "running" || latestRunStatus === "queued"
+            latestRunStatus === "running" ||
+            latestRunStatus === "queued" ||
+            latestRunStatus === "canceling"
           }
           autoApplyOnAccept={autoApplyOnAccept}
           autoCommitOnAccept={autoCommitOnAccept}

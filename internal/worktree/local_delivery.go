@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
 	domid "github.com/AcSunday/cocogem/internal/domain/id"
@@ -143,6 +144,7 @@ func (m *Manager) ApplyLocalDelivery(ctx context.Context, id, taskID, digest str
 	item.Status = "quarantined"
 	item.LeaseEpoch++
 	item.LeaseOwner = m.owner
+	item.LeaseExpiresAt = m.now().UTC().Add(leaseTTL).Format(time.RFC3339Nano)
 	item.Observation = "local application in progress"
 	if err := m.store.Write(ctx, func(tx *store.Tx) error {
 		busy, err := candidateInUse(tx, id)
@@ -156,8 +158,27 @@ func (m *Manager) ApplyLocalDelivery(ctx context.Context, id, taskID, digest str
 	}); err != nil {
 		return ApplyResult{}, err
 	}
+	// Re-verify target and exact tree digest after acquiring the quarantine lease
+	// to close the TOCTOU window between preview and write.
+	var recheckErr error
+	if recheckErr = m.validateLocalTarget(ctx, item); recheckErr == nil {
+		var current string
+		if strings.HasPrefix(digest, "git-tree:") && item.Kind == "git_worktree" {
+			var tree string
+			if tree, recheckErr = m.snapshotWorktreeTree(ctx, item.Path); recheckErr == nil {
+				current = "git-tree:" + tree
+			}
+		} else {
+			current, recheckErr = m.digestTree(item.Path)
+		}
+		if recheckErr == nil && current != digest {
+			recheckErr = fmt.Errorf("%w: 交付文件已变更，需重新检查", ErrApplyConflict)
+		}
+	}
 	var result ApplyResult
-	if item.Kind == "git_worktree" {
+	if recheckErr != nil {
+		err = recheckErr
+	} else if item.Kind == "git_worktree" {
 		result, err = m.applyWorktree(ctx, item, false)
 	} else {
 		result, err = m.applyCopy(ctx, item, false)

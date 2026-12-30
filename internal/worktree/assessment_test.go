@@ -66,4 +66,39 @@ func TestAssessFrozenGitChange(t *testing.T) {
 	if judge(bad, mode).Category != "" || judge("HEAD", mode).Category != "" || judge(mode, bad).Category != "" {
 		t.Fatal("mode or invalid ancestry allowed")
 	}
+
+	// Build/CI manifests, executable edits, and binary blobs must not enter ScopeVerified.
+	write("Makefile", "test:\n\t@echo ok\n")
+	mk := commit()
+	if a := judge(mode, mk); a.Category != "" || a.Reason != "protected" {
+		t.Fatalf("Makefile allowed into ScopeVerified: %+v", a)
+	}
+	write("package.json", "{}\n")
+	pj := commit()
+	if a := judge(mk, pj); a.Category != "" || a.Reason != "protected" {
+		t.Fatalf("package.json allowed into ScopeVerified: %+v", a)
+	}
+	write("bin.dat", "abc\x00def")
+	bin := commit()
+	if a := judge(pj, bin); a.Category != "" || a.Reason != "file_type" {
+		t.Fatalf("binary blob allowed into ScopeVerified: %+v", a)
+	}
+	write("script.sh", "#!/bin/sh\necho 1\n")
+	runGitCmd(t, root, "update-index", "--chmod=+x", "script.sh")
+	execBase := commit()
+	write("script.sh", "#!/bin/sh\necho 2\n")
+	execNext := commit()
+	if a := judge(execBase, execNext); a.Category != "" || a.Reason != "file_type" {
+		t.Fatalf("100755 edit allowed into ScopeVerified: %+v", a)
+	}
+	// WorkflowDigest must cover nested CODEOWNERS.
+	beforeDigest := judge(execBase, execNext).WorkflowDigest
+	write("docs/CODEOWNERS", "* @team\n")
+	ownersBase := commit()
+	write("docs/a.txt", "changed")
+	ownersHead := commit()
+	afterDigest := judge(ownersBase, ownersHead).WorkflowDigest
+	if beforeDigest == afterDigest {
+		t.Fatal("WorkflowDigest did not change after adding docs/CODEOWNERS")
+	}
 }

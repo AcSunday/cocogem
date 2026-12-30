@@ -93,5 +93,22 @@ describe("notification destinations", () => {
     expect(
       readNotificationFocus("#deliverables", "?cursor=cursor")?.cursor,
     ).toBeUndefined();
+    expect(
+      readNotificationFocus("#delivery-receipt", "")?.anchor,
+    ).toBe("delivery-receipt");
+    for (const event_type of ["task_merge_failed", "task_apply_failed"] as const) {
+      expect(
+        notificationDestination({
+          ...base,
+          task_id: "task-1",
+          event_type,
+          target: { type: "task", pr_number: 12 },
+        }),
+      ).toEqual({
+        task: "task-1",
+        thread: "",
+        focus: { anchor: "delivery-receipt" },
+      });
+    }
   });
 });

@@ -260,6 +260,16 @@ func TestChildCanWakeWithoutDeliveringOrPassingAcceptance(t *testing.T) {
 	if p.Phase == "review" || p.Children.Settled != 1 || p.Children.Canceled != 1 || p.Children.Delivered != 0 || p.Children.Accepted != 0 {
 		t.Fatalf("cancellation counted as delivery: %+v", p)
 	}
+	// When another child delivers cleanly, canceling the unneeded sibling must
+	// not permanently trap the parent in waiting_other/subtasks.
+	delivered := addProgressChild(t, db, s, root, "needed")
+	writeProgress(t, db, func(tx *store.Tx) error {
+		return saveReply(tx, progressRun(delivered, "needed"))
+	})
+	p = readProgress(t, s, root.Task.ID)
+	if p.Phase != "review" || p.Children.Canceled != 1 || p.Children.Delivered != 1 || p.Children.Total != 2 {
+		t.Fatalf("canceled sibling bricked parent review: %+v", p)
+	}
 }
 
 func TestProgressPreservesBlockersUntilCurrentPRRecheck(t *testing.T) {
@@ -559,5 +569,73 @@ func BenchmarkTaskBoardLongThread(b *testing.B) {
 			}
 			b.ReportMetric(float64(db.QueryCount()-before)/float64(b.N), "queries/op")
 		})
+	}
+}
+
+func TestProgressKeepsReviewedReportDeliveredAcrossContinuation(t *testing.T) {
+	db, service, thread := setup(t)
+	view := create(t, service, thread)
+	authorRun := progressRun(view, "author-run")
+	authorRun.CreatedAt = "2026-12-30T10:00:00Z"
+	authorRun.FinishedAt = "2026-12-30T10:01:00Z"
+	reportRef := conversation.ArtifactRef{ID: "report-1", Version: 1}
+	authorRun.Delivery.ArtifactRefs = []conversation.ArtifactRef{reportRef}
+
+	reviewRun := execution.Run{
+		ID: "review-run", WorkspaceID: view.Task.WorkspaceID, ThreadID: view.Task.ThreadID,
+		TaskID: view.Task.ID, TaskRevision: view.Task.CurrentRevision, EvaluationGeneration: view.Task.EvaluationGeneration,
+		CreatedAt: "2026-12-30T10:02:00Z", Status: "succeeded", FinishedAt: "2026-12-30T10:03:00Z",
+		AutomaticContinuation: true,
+		ContinuedFromRun:      authorRun.ID,
+		Input:                 execution.RunInput{ArtifactRefs: []conversation.ArtifactRef{reportRef}},
+		Delivery:              &conversation.Delivery{MessageIDs: []string{}, ArtifactRefs: []conversation.ArtifactRef{}},
+	}
+	writeProgress(t, db, func(tx *store.Tx) error {
+		if err := saveReply(tx, authorRun); err != nil {
+			return err
+		}
+		if err := tx.SaveSource(conversation.Source{
+			ID: "src-1", Kind: "pdf", WorkspaceID: authorRun.WorkspaceID, ThreadID: authorRun.ThreadID, RunID: authorRun.ID, Content: "verified evidence",
+		}); err != nil {
+			return err
+		}
+		if err := tx.SaveArtifact(conversation.Artifact{
+			ID: reportRef.ID, Version: reportRef.Version, Revision: 1, Type: "research_report",
+			RunID: authorRun.ID, ThreadID: thread.ID, Title: "Audit Report", Body: "full body",
+			Findings: []conversation.Finding{{Title: "Latency dropped 40%", Status: "supported", SourceIDs: []string{"src-1"}}},
+		}); err != nil {
+			return err
+		}
+		if err := tx.InsertRun(reviewRun, reviewRun.ID, reviewRun.ID); err != nil {
+			return err
+		}
+		return tx.SaveStep(execution.Step{
+			ID: "review-step", RunID: reviewRun.ID, AgentID: "reviewer", Role: "reviewer",
+			FromAgentID: "owner", FromStepID: "coord-step",
+			AttemptCount: 1, Status: "succeeded", ReadOnly: true, ReviewVerdict: "approved",
+			ReviewEvidence: &execution.ReviewEvidence{
+				AttemptID: "review-step", AttemptNumber: 1, Summary: "Report claims match verified evidence.",
+			},
+		})
+	})
+
+	p := readProgress(t, service, view.Task.ID)
+	if p.Phase != "review" {
+		t.Fatalf("phase = %q, want review (progress=%+v)", p.Phase, p)
+	}
+	if p.Outcome != "Latency dropped 40%" {
+		t.Fatalf("outcome = %q, want %q", p.Outcome, "Latency dropped 40%")
+	}
+	found := false
+	for _, res := range p.Results {
+		if res.ArtifactID == reportRef.ID && res.Version == reportRef.Version {
+			found = true
+			if res.Status != "delivered" {
+				t.Fatalf("reviewed report status = %q, want delivered", res.Status)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("reviewed report missing from results: %+v", p.Results)
 	}
 }

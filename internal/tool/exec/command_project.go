@@ -108,7 +108,7 @@ func executeProjectCommand(ctx context.Context, raw json.RawMessage, scope regis
 		if err != nil || !filepath.IsAbs(source) || pathscope.ScopeContains(source, absWork) {
 			return "", errors.New("analysis requires a separate exchange directory")
 		}
-		spec.ExtraReads = append(spec.ExtraReads, source)
+		spec.SensitiveReadOnly = append(spec.SensitiveReadOnly, source)
 		spec.DenyWrites = append(spec.DenyWrites, source)
 		spec.AllowTmp = false
 	}

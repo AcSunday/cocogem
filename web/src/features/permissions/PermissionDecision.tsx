@@ -821,6 +821,23 @@ export function usePermissionRequests(
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [threadID, activeRun?.status, request]);
+  const seenPendingRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!selection || loadedThread.current !== threadID) return;
+    const match = items.find((item) => item.id === selection.id);
+    if (!match) return;
+    if (match.status === "pending") {
+      seenPendingRef.current = selection.id;
+      return;
+    }
+    // Clear notification selection only after the linked request was seen
+    // pending and settled, so stale links stay deferred while later requests
+    // expand normally.
+    if (seenPendingRef.current === selection.id) {
+      seenPendingRef.current = undefined;
+      setSelection(undefined);
+    }
+  }, [items, selection, threadID]);
   const pending = useMemo(
     () =>
       loadedThread.current === threadID

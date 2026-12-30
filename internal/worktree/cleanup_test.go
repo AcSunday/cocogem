@@ -4,6 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	domexec "github.com/AcSunday/cocogem/internal/domain/execution"
+	store "github.com/AcSunday/cocogem/internal/storage/sqlite"
 )
 
 func deliveryFixture(t *testing.T) (*prGitFixture, DeliveredCandidate, string) {
@@ -144,5 +147,157 @@ func TestCleanupPreservesEditsHiddenByGitIndex(t *testing.T) {
 				t.Fatalf("lost private work: %q %v", data, err)
 			}
 		})
+	}
+}
+
+func TestExportVersionSkipsSensitiveAndSymlinks(t *testing.T) {
+	root := t.TempDir()
+	runGitCmd(t, root, "init", "--initial-branch=main")
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".env.example"), []byte("KEY=val\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("main.go", filepath.Join(root, "link.go")); err != nil {
+		t.Fatal(err)
+	}
+	runGitCmd(t, root, "add", "main.go", ".env.example", "link.go")
+	runGitCmd(t, root, "commit", "-m", "init")
+	oid := runGitCmd(t, root, "rev-parse", "HEAD")
+	dest := filepath.Join(t.TempDir(), "out")
+	m := &Manager{}
+	if err := m.ExportVersion(t.Context(), root, oid, dest); err != nil {
+		t.Fatalf("ExportVersion failed on repo with .env.example and symlink: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "main.go")); err != nil {
+		t.Fatalf("expected main.go exported: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dest, ".env.example")); !os.IsNotExist(err) {
+		t.Fatalf("expected .env.example skipped: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dest, "link.go")); !os.IsNotExist(err) {
+		t.Fatalf("expected symlink skipped: %v", err)
+	}
+}
+
+func TestArchivePreserveHandlesReadOnlyIgnoredDir(t *testing.T) {
+	fx, proof, dir := deliveryFixture(t)
+	var item domexec.WorkspaceExecution
+	if err := fx.db.Read(t.Context(), func(tx *store.Tx) error {
+		var err error
+		item, err = tx.Execution(proof.ExecutionID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(dir, "rocache", "sub")
+	if err := os.MkdirAll(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "item.txt"), []byte("cached"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(sub, 0555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(sub, 0700) })
+	extra := []string{"rocache"}
+	plan, err := fx.manager.proposeArchive(t.Context(), item, extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup, err := plan.preserve(t.Context(), item, extra)
+	if err != nil {
+		t.Fatalf("preserve failed on 0555 dir: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(backup, func(p string, d os.DirEntry, _ error) error {
+			if d != nil && d.IsDir() {
+				_ = os.Chmod(p, 0700)
+			}
+			return nil
+		})
+	})
+	if data, err := os.ReadFile(filepath.Join(backup, "rocache", "sub", "item.txt")); err != nil || string(data) != "cached" {
+		t.Fatalf("backup missing cached file: %q %v", data, err)
+	}
+}
+
+func TestTestPlanUnchangedAllowsVerifiedClonedNodeModules(t *testing.T) {
+	fx := newPRGitFixture(t)
+	if err := os.WriteFile(filepath.Join(fx.repoRoot, ".gitignore"), []byte("node_modules/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fx.repoRoot, "package.json"), []byte(`{"name":"demo"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runGitCmd(t, fx.repoRoot, "add", ".gitignore", "package.json")
+	runGitCmd(t, fx.repoRoot, "commit", "-m", "add package")
+	runGitCmd(t, fx.repoRoot, "push", "origin", "main")
+	depFile := filepath.Join(fx.repoRoot, "node_modules", "@playwright", "test", "LICENSE")
+	if err := os.MkdirAll(filepath.Dir(depFile), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(depFile, []byte("Apache-2.0"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := fx.seedTaskRun(t, "task-deps", "run-deps", nil)
+	item, err := fx.manager.Prepare(t.Context(), run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := item.BaseRevision
+	tree := runGitCmd(t, item.Path, "rev-parse", base+"^{tree}")
+	matchAnyTest := func(name string) bool {
+		return filepath.Base(name) == "LICENSE" || filepath.Base(filepath.Dir(name)) == "test"
+	}
+	if !fx.manager.TestPlanUnchanged(t.Context(), item.ID, base, tree, matchAnyTest) {
+		t.Fatal("verified cloned node_modules falsely broke TestPlanUnchanged")
+	}
+	tampered := filepath.Join(item.Path, "node_modules", "@playwright", "test", "LICENSE")
+	if err := os.WriteFile(tampered, []byte("tampered"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if fx.manager.TestPlanUnchanged(t.Context(), item.ID, base, tree, matchAnyTest) {
+		t.Fatal("tampered cloned node_modules passed TestPlanUnchanged")
+	}
+}
+
+func TestCopyCandidateFilesAtomicRollsBackOnBackupError(t *testing.T) {
+	srcDir := t.TempDir()
+	dstDir := t.TempDir()
+	src1 := filepath.Join(srcDir, "one.txt")
+	src2 := filepath.Join(srcDir, "two.txt")
+	if err := os.WriteFile(src1, []byte("new-one"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src2, []byte("new-two"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	target1 := filepath.Join(dstDir, "one.txt")
+	target2 := filepath.Join(dstDir, "two.txt")
+	if err := os.WriteFile(target1, []byte("orig-one"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Make target2 a directory so backupTarget fails after target1 was renamed.
+	if err := os.Mkdir(target2, 0700); err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{}
+	candidate := domexec.WorkspaceExecution{Path: srcDir, CanonicalRoot: dstDir}
+	if err := m.copyCandidateFilesAtomic(candidate, []string{"one.txt", "two.txt"}); err == nil {
+		t.Fatal("expected error when backing up directory target")
+	}
+	data, err := os.ReadFile(target1)
+	if err != nil || string(data) != "orig-one" {
+		t.Fatalf("target1 not rolled back: data=%q err=%v", data, err)
+	}
+	entries, err := os.ReadDir(dstDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("leftover temp/backup files in dstDir: %v", entries)
 	}
 }

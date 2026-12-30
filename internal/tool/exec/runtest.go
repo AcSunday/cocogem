@@ -154,39 +154,58 @@ func runTest(ctx context.Context, root string, in RunTestInput, grading bool, te
 	// Only an adapter that requested a fresh report from a concrete runner
 	// may consume one. An arbitrary script or make recipe can write XML too.
 	wantJUnit := false
+	reportDir := ""
 	if !grading && in.Kind == TestKindTest {
-		report := filepath.Join(temp, reportFile)
+		var repErr error
 		switch toolchain {
-		case ToolchainPytest:
-			command = append(command, "--junitxml="+report)
-			wantJUnit = true
-		case ToolchainUnitTest:
-			spec.Env = append(spec.Env, "COCOGEM_TEST_REPORT="+report)
-			wantJUnit = true
-		case ToolchainNPM, ToolchainPNPM, ToolchainYarn:
-			if extra := packageReporter(absTarget, temp); len(extra) > 0 {
-				// Runner options precede the positional selector, especially
-				// for Node where arguments after it are interpreted as files.
-				command = []string{"run", "test"}
-				if toolchain == ToolchainNPM {
-					command = append(command, "--")
-				}
-				command = append(command, extra...)
-				if in.Filter != "" {
-					command = append(command, in.Filter)
-				}
+		case ToolchainPytest, ToolchainUnitTest, ToolchainNPM, ToolchainPNPM, ToolchainYarn:
+			reportDir, repErr = os.MkdirTemp("", "cocogem-report-*")
+			if repErr != nil {
+				return TestResult{}, errors.New("could not create the private report directory")
+			}
+			defer os.RemoveAll(reportDir)
+			if resolved, err := filepath.EvalSymlinks(reportDir); err == nil {
+				reportDir = resolved
+			}
+		}
+		if reportDir != "" {
+			report := filepath.Join(reportDir, reportFile)
+			switch toolchain {
+			case ToolchainPytest:
+				command = append(command, "--junitxml="+report)
 				wantJUnit = true
+			case ToolchainUnitTest:
+				spec.Env = append(spec.Env, "COCOGEM_TEST_REPORT="+report)
+				wantJUnit = true
+			case ToolchainNPM, ToolchainPNPM, ToolchainYarn:
+				if extra := packageReporter(absTarget, reportDir); len(extra) > 0 {
+					// Runner options precede the positional selector, especially
+					// for Node where arguments after it are interpreted as files.
+					command = []string{"run", "test"}
+					if toolchain == ToolchainNPM {
+						command = append(command, "--")
+					}
+					command = append(command, extra...)
+					if in.Filter != "" {
+						command = append(command, in.Filter)
+					}
+					wantJUnit = true
+				}
 			}
 		}
 	}
 	spec.Command = append(spec.Command, command...)
 	spec.Display = strings.ReplaceAll(displayCommand(spec), temp, "$TEST_TEMP")
+	if reportDir != "" {
+		spec.Display = strings.ReplaceAll(spec.Display, reportDir, "$TEST_TEMP")
+	}
 	if toolchain == ToolchainUnitTest {
 		spec.Display = "python3 -I -B -S $TEST_TEMP/run_suite.py"
 	}
 	sbSpec := sandboxSpec{
 		Root:      resolvedRoot,
 		Temp:      temp,
+		ReportDir: reportDir,
 		AllowTmp:  !grading && !in.privateTemp,
 		ReadOnly:  grading || in.readOnly,
 		Toolchain: spec,
@@ -264,7 +283,7 @@ func runTest(ctx context.Context, root string, in RunTestInput, grading bool, te
 		if events != nil {
 			receipt = goEvents(events, output, in.Filter)
 		} else if wantJUnit {
-			receipt = captureReport(temp)
+			receipt = captureReport(reportDir)
 		}
 	}
 	result := TestResult{
@@ -272,7 +291,10 @@ func runTest(ctx context.Context, root string, in RunTestInput, grading bool, te
 		Toolchain: toolchain, Kind: in.Kind, Target: relTarget, Filter: in.Filter,
 		Command: spec.Display, ExitCode: exitCode,
 		Passed: waitErr == nil && exitCode == 0, TimedOut: timedOut,
-		Truncated: output.truncated, DurationMS: duration.Milliseconds(),
+		// Do not disqualify a complete structured receipt when only the 32 KiB
+		// console display buffer clipped verbose output.
+		Truncated:  (events != nil && events.truncated) || (!receipt.Valid() && output.truncated),
+		DurationMS: duration.Milliseconds(),
 	}
 	workspaceAfter, workspaceAfterErr := toolfs.WorkspaceDigest(resolvedRoot)
 	result.testWorkspaceEvidence(workspaceBefore, workspaceAfter, workspaceBeforeErr, workspaceAfterErr)
@@ -300,7 +322,11 @@ func runTest(ctx context.Context, root string, in RunTestInput, grading bool, te
 			header += result.EvidenceReason + "\n"
 		}
 	}
-	result.Output = header + strings.ReplaceAll(output.String(), temp, "$TEST_TEMP")
+	rendered := strings.ReplaceAll(output.String(), temp, "$TEST_TEMP")
+	if reportDir != "" {
+		rendered = strings.ReplaceAll(rendered, reportDir, "$TEST_TEMP")
+	}
+	result.Output = header + rendered
 	return result, nil
 }
 
@@ -592,6 +618,7 @@ func CleanupGroup(cmd *exec.Cmd) error { return cleanupTestGroup(cmd) }
 type sandboxSpec struct {
 	Root      string
 	Temp      string
+	ReportDir string
 	Toolchain toolchainSpec
 	// ReadOnly forbids writes to Root and external paths (plan-only / parallel lock).
 	ReadOnly bool
@@ -609,6 +636,9 @@ type sandboxSpec struct {
 	// ExtraReads are exact outside roots a command may read but never write,
 	// such as this scope's read-only attachment inputs.
 	ExtraReads []string
+	// SensitiveReadOnly are exact outside project roots a command may read
+	// (never write) while keeping sensitive files (.env, .git, keys) denied.
+	SensitiveReadOnly []string
 	// DenyWrites are exact paths that stay denied even when a parent subtree is
 	// writable, such as the source repository's hooks and branch refs.
 	DenyWrites []string
@@ -646,7 +676,10 @@ func buildSandboxPolicy(spec sandboxSpec) sandbox.Policy {
 	}
 	var alwaysWritable []string
 	if spec.Temp != "" {
-		alwaysWritable = []string{spec.Temp}
+		alwaysWritable = append(alwaysWritable, spec.Temp)
+	}
+	if spec.ReportDir != "" {
+		alwaysWritable = append(alwaysWritable, spec.ReportDir)
 	}
 	allowSensitiveRead := append([]string{}, spec.AllowSensitive...)
 	var allowSensitiveWrite []string
@@ -654,18 +687,19 @@ func buildSandboxPolicy(spec sandboxSpec) sandbox.Policy {
 		allowSensitiveWrite = append([]string{}, spec.AllowSensitive...)
 	}
 	return sandbox.Policy{
-		ProjectRoots:        projectRoots,
-		ReadRoots:           readRoots,
-		ReadLiterals:        readLiterals,
-		WriteRoots:          spec.ExtraWrites,
-		AlwaysWritableRoots: alwaysWritable,
-		ExecRoots:           execRoots,
-		DenyWrites:          spec.DenyWrites,
-		AllowSensitiveRead:  allowSensitiveRead,
-		AllowSensitiveWrite: allowSensitiveWrite,
-		ReadOnly:            spec.ReadOnly,
-		AllowTmp:            spec.AllowTmp,
-		AllowUserToolchains: spec.AllowUserToolchains,
-		AllowLoopback:       spec.AllowLoopback,
+		ProjectRoots:           projectRoots,
+		ReadRoots:              readRoots,
+		ReadLiterals:           readLiterals,
+		SensitiveReadOnlyRoots: spec.SensitiveReadOnly,
+		WriteRoots:             spec.ExtraWrites,
+		AlwaysWritableRoots:    alwaysWritable,
+		ExecRoots:              execRoots,
+		DenyWrites:             spec.DenyWrites,
+		AllowSensitiveRead:     allowSensitiveRead,
+		AllowSensitiveWrite:    allowSensitiveWrite,
+		ReadOnly:               spec.ReadOnly,
+		AllowTmp:               spec.AllowTmp,
+		AllowUserToolchains:    spec.AllowUserToolchains,
+		AllowLoopback:          spec.AllowLoopback,
 	}
 }

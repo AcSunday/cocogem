@@ -14,7 +14,7 @@ export function repositoryLabel(remote: string) {
       .replace(/\.git$/, "");
   try {
     const url = new URL(remote);
-    if (!["https:", "http:", "ssh:"].includes(url.protocol)) return "";
+    if (!["https:", "ssh:"].includes(url.protocol)) return "";
     if (
       url.password ||
       (url.username && !(url.protocol === "ssh:" && url.username === "git"))
