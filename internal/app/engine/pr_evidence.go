@@ -169,6 +169,7 @@ func (f *prReviewFacts) collectTests(version prCandidateVersion, tests []store.P
 	followup := make(map[string]bool)
 	expected := version.refs()
 	f.TestsPassed = len(expected) > 0 && len(tests) > 0
+	unattendedOK := f.TestsPassed
 	f.independentSources = make(map[string]bool)
 	for i := len(tests) - 1; i >= 0; i-- {
 		test := tests[i]
@@ -182,16 +183,22 @@ func (f *prReviewFacts) collectTests(version prCandidateVersion, tests []store.P
 			!slices.Equal(o.SubjectRefs, expected) || step.Status != "succeeded" || o.JudgeID != step.AgentID ||
 			test.AttemptStatus != "succeeded" || test.AttemptNumber != step.AttemptCount {
 			f.TestsPassed = false
+			unattendedOK = false
 			continue
 		}
 		// A successful command without case evidence can be supplemented
-		// by a later independent check of the same target. A failed, stale
-		// or truncated run still needs a clean rerun of that exact command.
-		if o.State == "unknown" && o.Reason == "test_count_unconfirmed" && test.Receipt == nil && followup[test.Target] {
+		// by a later independent check of the same target. For human acceptance
+		// it does not fail TestsPassed, while unattended IndependentTestsPassed
+		// still requires a subsequent verified run on that target.
+		if o.State == "unknown" && o.Reason == "test_count_unconfirmed" && test.Receipt == nil {
+			if !followup[test.Target] {
+				unattendedOK = false
+			}
 			continue
 		}
 		if o.State != "passed" || !test.Receipt.Successful() {
 			f.TestsPassed = false
+			unattendedOK = false
 			continue
 		}
 		// A locally passing edit to the runner can provide feedback but
@@ -210,7 +217,7 @@ func (f *prReviewFacts) collectTests(version prCandidateVersion, tests []store.P
 		}
 	}
 	slices.Sort(f.PassingTests)
-	f.IndependentTestsPassed = f.Approved && f.TestsPassed && len(f.independentSources) > 0
+	f.IndependentTestsPassed = f.Approved && unattendedOK && len(f.independentSources) > 0
 }
 
 func matchesPREvaluation(run domexec.Run, task domtask.Task) bool {

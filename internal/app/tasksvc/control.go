@@ -526,6 +526,7 @@ type continuationRequest struct {
 	wakeup                                *domtask.Wakeup
 	report                                *domconv.Artifact
 	verifyPR                              bool
+	jointReview                           bool
 }
 
 // QueueReportReview checks one already delivered version. The existing owner
@@ -584,11 +585,11 @@ func (s *Service) QueueReportReview(tx *store.Tx, task domtask.Task, previous do
 // QueueCombinationReview uses the same budget, roster and skill version as
 // the parent. No child author's self-review can approve the combination.
 func (s *Service) QueueCombinationReview(tx *store.Tx, t domtask.Task, previous domexec.Run) (domexec.Run, error) {
-	if t.ParentID != "" || t.Automation == nil || t.Automation.RunID != previous.ID || t.Automation.Phase != domtask.AutomationReview || t.Automation.Category != domtask.ScopeCombination || previous.ExecutionRef != "" || previous.Input.PlanOnly || previous.Status != "succeeded" || previous.TaskID != t.ID || t.Status != "ready" || t.CurrentRunID != "" {
+	if t.ParentID != "" || t.Automation == nil || t.Automation.RunID != previous.ID || t.Automation.Phase != domtask.AutomationReview || t.Automation.Category != domtask.ScopeCombination || previous.ExecutionRef != "" || previous.Input.PlanOnly || previous.Status != "succeeded" || previous.TaskID != t.ID || previous.TaskRevision != t.CurrentRevision || previous.EvaluationGeneration != t.EvaluationGeneration || t.Status != "ready" || t.CurrentRunID != "" {
 		return domexec.Run{}, domid.ErrConflict
 	}
 	return s.queueContinuation(tx, t, previous, continuationRequest{
-		key: "joint-review:" + previous.ID, digest: t.Automation.GrantDigest,
+		key: "joint-review:" + previous.ID, digest: t.Automation.GrantDigest, jointReview: true,
 		instruction: "Use handoff_task with mode=relay (omit child IDs from context_refs) to ask an independent non-author (reviewer, critic or qa) to examine all affected repositories and the original user limits. Have them call verify_combination in dependency order and submit_review_verdict with combination risk. Check compatibility, partial failure, rollback and all criteria. Never invent missing integration coverage or issue a push.",
 	})
 }
@@ -682,7 +683,7 @@ func (s *Service) queueContinuation(tx *store.Tx, task domtask.Task, previous do
 		continuation.Agents = []domws.Agent{member}
 	}
 	continuation.CoordinatorID = member.ID
-	if req.report != nil || req.verifyPR {
+	if req.report != nil || req.verifyPR || req.jointReview {
 		if member.Disabled {
 			return continuation, domid.ErrConflict
 		}
@@ -690,6 +691,9 @@ func (s *Service) queueContinuation(tx *store.Tx, task domtask.Task, previous do
 		continuation.TaskPromotionStepID, continuation.TaskPromotionDigest = "", ""
 		continuation.OutputBaseline = nil
 		continuation.TaskDirectory, continuation.ChangeStepID = "", ""
+	}
+	if req.jointReview {
+		continuation.Input = domexec.RunInput{Message: "独立验证多仓库组合兼容与交付顺序", Targets: []string{member.ID}}
 	}
 	if req.verifyPR {
 		continuation.Input = domexec.RunInput{Message: "独立复测本次交付", Targets: []string{member.ID}}

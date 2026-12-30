@@ -793,6 +793,7 @@ func (t *Tx) DeleteThread(threadID string) error {
 		"DELETE FROM artifacts WHERE thread_id=?",
 		"DELETE FROM runs WHERE thread_id=?",
 		"DELETE FROM bootstrap_receipts WHERE thread_id=?",
+		"DELETE FROM notifications WHERE thread_id=?",
 		"DELETE FROM threads WHERE id=?",
 	} {
 		args := []any{threadID}

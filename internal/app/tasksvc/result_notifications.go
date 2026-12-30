@@ -171,7 +171,7 @@ func (s *Service) RecordRunNotificationInTx(tx *store.Tx, run domexec.Run) error
 		if task.Status == "waiting" && task.ResourceWait == nil {
 			return nil
 		}
-		if run.Status == "failed" && run.AutomaticContinuation && task.Status != "waiting" {
+		if run.Status == "failed" && run.AutomaticContinuation && task.Status != "waiting" && task.CurrentRunID != "" {
 			return nil
 		}
 		event = taskResult(task)
@@ -355,7 +355,11 @@ func RecordCompletionNotificationInTx(tx *store.Tx, task domtask.Task, record do
 	if event.Action == "inspect" {
 		card.ActionLabel = "查看原因"
 	}
-	event.ID = Digest([]string{card.ID, event.Type})
+	seq := "0"
+	if record.AutoDelivery != nil {
+		seq = fmt.Sprintf("%d", record.AutoDelivery.Sequence)
+	}
+	event.ID = Digest([]string{card.ID, event.Type, record.ID, seq})
 	event.Summary = card.Title
 	_, err = tx.PublishResult(event, card, quiet)
 	return err

@@ -101,7 +101,11 @@ func (e *Engine) finishDelivery(ctx context.Context, rec domtask.CompletionRecor
 	if d == nil || !d.Pending {
 		return rec, nil
 	}
+	// Detach from HTTP request cancellation so a dropped browser connection
+	// cannot turn a confirmed merge into a failed record.
+	baseCtx := context.WithoutCancel(ctx)
 	blocked := false
+	uncertain := false
 	for i := range d.Targets {
 		target := &d.Targets[i]
 		if target.Status == domtask.DeliveryConfirmed {
@@ -115,10 +119,17 @@ func (e *Engine) finishDelivery(ctx context.Context, rec domtask.CompletionRecor
 			blocked = true
 			continue
 		}
-		actionCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+		actionCtx, cancel := context.WithTimeout(baseCtx, 90*time.Second)
 		err := e.performTarget(actionCtx, rec, *target, target, attempt)
 		cancel()
 		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				target.Error = err.Error()
+				target.Status = domtask.DeliveryPending
+				uncertain = true
+				blocked = true
+				continue
+			}
 			target.Error = err.Error()
 			target.Status = domtask.DeliveryFailed
 			blocked = true
@@ -126,17 +137,24 @@ func (e *Engine) finishDelivery(ctx context.Context, rec domtask.CompletionRecor
 			target.Status = domtask.DeliveryConfirmed
 		}
 		if i < len(d.Targets)-1 && !blocked {
-			if err := e.persistDelivery(ctx, &rec); err != nil {
+			if err := e.persistDelivery(baseCtx, &rec); err != nil {
 				return rec, err
 			}
 		}
 	}
-	d.Pending = false
+	d.Pending = uncertain
 	summarizeDelivery(d)
-	return rec, e.persistDelivery(ctx, &rec)
+	return rec, e.persistDelivery(baseCtx, &rec)
 }
 
 func (e *Engine) performTarget(ctx context.Context, rec domtask.CompletionRecord, frozen domtask.DeliveryTarget, out *domtask.DeliveryTarget, attempt deliveryAttempt) error {
+	if frozen.TaskID != "" && frozen.TaskID != rec.TaskID {
+		releaseChild, err := e.lockDelivery(ctx, frozen.TaskID)
+		if err != nil {
+			return err
+		}
+		defer releaseChild()
+	}
 	reconcile := attempt == reconcileDelivery
 	if e.Executions == nil {
 		return errDeliveryChanged

@@ -101,7 +101,7 @@ func TestGitHubMergeRequiresExactHeadAndEnforcedChecks(t *testing.T) {
 		{"admin bypass", `"isAdminEnforced":true`, `"isAdminEnforced":false`, MergePolicyUnavailable},
 		{"allowed bypass", `"totalCount":0`, `"totalCount":1`, MergePolicyUnavailable},
 		{"needs reviewer", `"reviewDecision":null`, `"reviewDecision":"REVIEW_REQUIRED"`, MergeReviewRequired},
-		{"review veto", `"reviewDecision":null`, `"reviewDecision":"CHANGES_REQUESTED"`, MergeReviewRequired},
+		{"review veto", `"reviewDecision":null`, `"reviewDecision":"CHANGES_REQUESTED"`, MergeChangesRequested},
 		{"approval required", `"requiresApprovingReviews":false`, `"requiresApprovingReviews":true`, MergeReviewRequired},
 		{"blocked", `"mergeStateStatus":"CLEAN"`, `"mergeStateStatus":"BLOCKED"`, MergePolicyUnavailable},
 		{"unmergeable", `"mergeable":"MERGEABLE"`, `"mergeable":"UNKNOWN"`, MergePolicyUnavailable},

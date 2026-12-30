@@ -18,6 +18,7 @@ const (
 	MergeCIPending         MergeReason = "ci_pending"
 	MergeCIFailed          MergeReason = "ci_failed"
 	MergeReviewRequired    MergeReason = "review_required"
+	MergeChangesRequested  MergeReason = "changes_requested"
 	MergePolicyUnavailable MergeReason = "policy_unavailable"
 )
 

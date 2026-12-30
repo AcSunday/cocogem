@@ -178,13 +178,19 @@ func (x *stepRuntime) checkPrefix(ctx context.Context, d deliveryDecision, prefi
 			if err := x.engine.Executions.ExportControl(ctx, t.ChangeTarget.Root, t.PR.BaseSHA, t.PR.HeadCommitSHA, path); err != nil {
 				return none, err
 			}
+			touchedCode, _ := x.engine.Executions.TouchedCodeModule(ctx, t.ChangeTarget.Root, t.PR.BaseSHA, t.PR.HeadCommitSHA)
 			control, err := toolexec.RunIsolatedTest(ctx, root, test)
 			if err != nil {
 				return none, err
 			}
-			if control.ExitCode <= 0 || control.TimedOut || control.Truncated || control.WorkspaceChanged ||
+			validAssertionFailure := control.Receipt.Valid() && control.Receipt.Failed > 0 && control.Receipt.SuiteDigest == r.Receipt.SuiteDigest
+			// Withholding a real Go/Python/TS source module triggers a compile or
+			// import error rather than a clean runner receipt; allow that only
+			// when the child actually touched a code module and output wasn't truncated.
+			validDependencyBreak := !control.Receipt.Valid() && touchedCode && !control.Truncated
+			if control.ExitCode <= 0 || control.TimedOut || control.WorkspaceChanged ||
 				control.WorkspaceSHA256 == "" || control.WorkspaceSHA256 == r.WorkspaceSHA256 ||
-				!control.Receipt.Valid() || control.Receipt.Failed == 0 || control.Receipt.SuiteDigest != r.Receipt.SuiteDigest {
+				(!validAssertionFailure && !validDependencyBreak) {
 				return none, fmt.Errorf("suite did not demonstrate dependency on child %s", t.ID)
 			}
 			if err := os.RemoveAll(path); err != nil {

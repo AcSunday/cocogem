@@ -228,6 +228,11 @@ func (e *Engine) assessPart(tx *store.Tx, t domtask.Task, run domexec.Run, confi
 		return d, err
 	}
 	defect := author.Risk.Verification == "defect"
+	for _, prevRun := range runs {
+		if matchesPREvaluation(prevRun, t) && prevRun.StructuredDelivery != nil && prevRun.StructuredDelivery.Risk != nil && prevRun.StructuredDelivery.Risk.Verification == "defect" {
+			defect = true
+		}
+	}
 	missing := !facts.Approved || pr.Verification.VerifiedHeadSHA != pr.HeadCommitSHA || !pr.Verification.IndependentTestsPassed || len(pr.Verification.ReviewerIDs) == 0
 	for _, step := range reviews {
 		if !step.ReportedApproval() {

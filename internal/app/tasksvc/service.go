@@ -521,6 +521,17 @@ func (s *Service) Task(ctx context.Context, id string) (TaskView, error) {
 		for _, child := range views[1:] {
 			if child.PRMode && child.Task.PR != nil && child.Task.Status != "completed" && child.Task.Status != "canceled" {
 				view.PRMode = true
+				if view.EffectivePRPolicy == nil && child.EffectivePRPolicy != nil {
+					copied := *child.EffectivePRPolicy
+					view.EffectivePRPolicy = &copied
+				}
+			}
+		}
+		if view.PRMode && view.EffectivePRPolicy == nil {
+			if settings, setErr := tx.Settings(); setErr == nil {
+				if resolved, resErr := domws.ResolvePRDeliveryPolicy(settings.EffectivePRDeliveryPolicy(), ws.PRDeliveryOverride); resErr == nil {
+					view.EffectivePRPolicy = &resolved
+				}
 			}
 		}
 		view.Revisions, err = tx.TaskRevisions(id)
@@ -867,8 +878,11 @@ func (s *Service) recordCompletion(ctx context.Context, taskID string, in Record
 		if err != nil {
 			return err
 		}
+		if view.Task.Status == "canceled" || view.Task.Status == "paused" || view.Task.Status == "active" || view.Task.CurrentRunID != "" || view.Task.Status == "completed" {
+			return domid.ErrConflict
+		}
 		if guard != nil {
-			if !validated.Accepted(view.Task, view.Revision) || view.Task.Status == "completed" || view.Task.Status == "canceled" || view.Task.CurrentRunID != "" {
+			if !validated.Accepted(view.Task, view.Revision) {
 				return domid.ErrConflict
 			}
 			if err := guard(tx, view); err != nil {

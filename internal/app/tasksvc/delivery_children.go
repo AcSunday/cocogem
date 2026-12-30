@@ -76,6 +76,9 @@ func (s *Service) prepareChildren(tx *store.Tx, tree []domtask.Task, judge, subj
 	}
 	for _, v := range views[1:] {
 		child := v.Task
+		if child.Status == "canceled" {
+			continue
+		}
 		if child.Status == "completed" && child.EvaluationStatus == "current" {
 			if count := len(v.Completions); count != 0 && v.Completions[count-1].AutoDelivery.Incomplete() {
 				return domid.ErrConflict

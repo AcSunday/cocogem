@@ -57,14 +57,22 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 	}
 	deliveredArtifacts := 0
 	seen := make(map[string]bool)
+	reviewingRefs := make(map[string]bool)
+	if current && run.AutomaticContinuation && len(run.Input.ArtifactRefs) > 0 && run.Delivery != nil && len(run.Delivery.ArtifactRefs) == 0 {
+		for _, ref := range run.Input.ArtifactRefs {
+			reviewingRefs[fmt.Sprintf("%s@v%d", ref.ID, ref.Version)] = true
+		}
+	}
 	for _, a := range artifacts {
 		if seen[a.ID] {
 			continue
 		}
 		seen[a.ID] = true
 		state := a.Status
-		chosen := t.Status == "completed" && receipt != nil && slices.Contains(receipt.CandidateRefs, fmt.Sprintf("artifact:%s@v%d", a.ID, a.Version))
-		if !chosen && (!current || a.RunID != run.ID) {
+		refKey := fmt.Sprintf("%s@v%d", a.ID, a.Version)
+		chosen := t.Status == "completed" && receipt != nil && slices.Contains(receipt.CandidateRefs, "artifact:"+refKey)
+		reviewedCurrent := t.Status == "ready" && a.Status == "delivered" && reviewingRefs[refKey]
+		if !chosen && !reviewedCurrent && (!current || a.RunID != run.ID) {
 			state = "previous"
 		}
 		if state == "delivered" {
@@ -263,7 +271,10 @@ func rollUpTaskProgress(views []TaskView, snapshots map[string]store.TaskSnapsho
 			}
 			p.Decisions += child.Decisions
 		}
-		if p.Decisions == 0 && (p.Phase == "review" || p.Phase == "not_started") && p.Children.Delivered != p.Children.Total {
+		activeChildren := p.Children.Total - p.Children.Canceled
+		if p.Decisions == 0 && (p.Phase == "review" || p.Phase == "not_started") &&
+			((activeChildren > 0 && p.Children.Delivered != activeChildren) ||
+				(activeChildren == 0 && p.Children.Total > 0 && t.CurrentRevision <= 1)) {
 			p.Phase, p.Action.Kind, p.Action.Since = "waiting_other", "wait", ""
 			p.WaitingReason = "subtasks"
 		}

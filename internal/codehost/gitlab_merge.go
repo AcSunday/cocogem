@@ -49,7 +49,9 @@ func (p *GitLabProvider) Inspect(ctx context.Context, req MergeRequest) (MergeIn
 		HeadBranch: mr.SourceBranch, BaseBranch: mr.TargetBranch,
 	}
 	if mr.State == "opened" && mr.MergeStatus != "mergeable" {
-		result.Reason = MergePolicyUnavailable
+		if !(req.CheckAcceptance && !req.Automatic && mr.MergeStatus == "draft_status") {
+			result.Reason = MergePolicyUnavailable
+		}
 	}
 	if req.CheckAcceptance && mr.State == "opened" {
 		switch {
@@ -57,9 +59,13 @@ func (p *GitLabProvider) Inspect(ctx context.Context, req MergeRequest) (MergeIn
 			result.Reason = MergePolicyUnavailable
 		case mr.Pipeline.Status == "failed" || mr.Pipeline.Status == "canceled":
 			result.Reason = MergeCIFailed
-		case mr.Pipeline.Status == "running" || mr.Pipeline.Status == "pending":
+		case mr.Pipeline.Status == "running" || mr.Pipeline.Status == "pending" || mr.Pipeline.Status == "created" || mr.Pipeline.Status == "waiting_for_resource" || mr.Pipeline.Status == "preparing" || mr.Pipeline.Status == "scheduled":
 			result.Reason = MergeCIPending
-		case mr.Pipeline.Status != "success":
+		case mr.Pipeline.Status == "success":
+			if !req.Automatic && mr.MergeStatus == "draft_status" {
+				result.Reason = ""
+			}
+		default:
 			result.Reason = MergePolicyUnavailable
 		}
 	}

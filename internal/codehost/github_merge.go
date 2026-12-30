@@ -122,8 +122,10 @@ func (p *GitHubProvider) Inspect(ctx context.Context, req MergeRequest) (MergeIn
 		result.Reason = pr.checkReason()
 		if result.Reason == "" {
 			switch string(pr.ReviewDecision) {
-			case `"REVIEW_REQUIRED"`, `"CHANGES_REQUESTED"`:
+			case `"REVIEW_REQUIRED"`:
 				result.Reason = MergeReviewRequired
+			case `"CHANGES_REQUESTED"`:
+				result.Reason = MergeChangesRequested
 			case "null", `"APPROVED"`:
 			default:
 				result.Reason = MergePolicyUnavailable
@@ -140,8 +142,10 @@ func (p *GitHubProvider) Inspect(ctx context.Context, req MergeRequest) (MergeIn
 
 func (pr ghPull) reason(automatic bool) MergeReason {
 	switch string(pr.ReviewDecision) {
-	case `"REVIEW_REQUIRED"`, `"CHANGES_REQUESTED"`:
+	case `"REVIEW_REQUIRED"`:
 		return MergeReviewRequired
+	case `"CHANGES_REQUESTED"`:
+		return MergeChangesRequested
 	case "null", `"APPROVED"`:
 	default:
 		return MergePolicyUnavailable

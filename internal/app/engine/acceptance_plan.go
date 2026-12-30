@@ -118,9 +118,9 @@ func (e *Engine) planAcceptance(tx *store.Tx, id, action string, automatic bool)
 	if err != nil {
 		return plan, err
 	}
-	// A completed child already has its own immutable acceptance decision.
+	// A completed or canceled child already has its own terminal state.
 	for _, t := range order {
-		if t.ID != id && t.Status == "completed" {
+		if t.ID != id && (t.Status == "completed" || t.Status == "canceled") {
 			continue
 		}
 		if t.CurrentRunID != "" || t.Status == "canceled" || t.Status == "paused" || t.Status == "waiting" || t.Status == "active" || t.Status == "completed" || t.EvaluationStatus == "needs_revalidation" {

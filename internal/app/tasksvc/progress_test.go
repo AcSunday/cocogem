@@ -260,6 +260,16 @@ func TestChildCanWakeWithoutDeliveringOrPassingAcceptance(t *testing.T) {
 	if p.Phase == "review" || p.Children.Settled != 1 || p.Children.Canceled != 1 || p.Children.Delivered != 0 || p.Children.Accepted != 0 {
 		t.Fatalf("cancellation counted as delivery: %+v", p)
 	}
+	// When another child delivers cleanly, canceling the unneeded sibling must
+	// not permanently trap the parent in waiting_other/subtasks.
+	delivered := addProgressChild(t, db, s, root, "needed")
+	writeProgress(t, db, func(tx *store.Tx) error {
+		return saveReply(tx, progressRun(delivered, "needed"))
+	})
+	p = readProgress(t, s, root.Task.ID)
+	if p.Phase != "review" || p.Children.Canceled != 1 || p.Children.Delivered != 1 || p.Children.Total != 2 {
+		t.Fatalf("canceled sibling bricked parent review: %+v", p)
+	}
 }
 
 func TestProgressPreservesBlockersUntilCurrentPRRecheck(t *testing.T) {
