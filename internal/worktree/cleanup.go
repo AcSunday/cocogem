@@ -59,7 +59,7 @@ func (m *Manager) cleanup(ctx context.Context, expected DeliveredCandidate, chec
 			if expected.Merged || expected.Head != current.BaseRevision || current.LastCommittedOID != "" {
 				return errCandidateOwnership
 			}
-		} else if current.BranchName != TaskBranchName(current.TaskID) || current.LastCommittedOID != expected.Head {
+		} else if current.LastCommittedOID != expected.Head || !isTaskBranchFor(tx, current.TaskID, current.BranchName) {
 			return errCandidateOwnership
 		}
 		if err := cleanupAvailable(tx, current); err != nil {
@@ -110,7 +110,9 @@ func (m *Manager) cleanup(ctx context.Context, expected DeliveredCandidate, chec
 			}
 		} else if before.Status == "active" {
 			item.Status, item.Observation = before.Status, before.Observation
-		} else if before.Observation == retainedObservation || check != nil && check.archive {
+		} else if before.Status == "quarantined" && check != nil && check.status == "canceled" {
+			item.Status, item.Observation = before.Status, before.Observation
+		} else if before.Observation == retainedObservation || (check != nil && check.archive && removeErr == nil) {
 			item.Observation = retainedObservation
 		}
 		item.UpdatedAt = domid.Now()
@@ -153,7 +155,7 @@ func (m *Manager) cleanup(ctx context.Context, expected DeliveredCandidate, chec
 		if ref != branch+" "+expected.Head {
 			return fmt.Errorf("%w: branch advanced after delivery", domid.ErrConflict)
 		}
-		if err := m.checkReflog(ctx, real, branch, expected.Head); err != nil {
+		if err := m.checkReflog(ctx, real, branch, expected.Head, item.SnapshotOIDs...); err != nil {
 			return err
 		}
 		if _, err := m.git(ctx, real, "update-ref", "--no-deref", "-d", branch, expected.Head); err != nil {
@@ -359,4 +361,25 @@ func digestCopy(ctx context.Context, path string, want os.FileInfo) ([]byte, err
 		return nil, errCandidateOwnership
 	}
 	return h.Sum(nil), nil
+}
+
+// isTaskBranchFor accepts both the default task branch and revision-suffixed
+// branches created when reopening a task whose prior PR was merged or closed.
+func isTaskBranchFor(tx *store.Tx, taskID, branch string) bool {
+	if branch == TaskBranchName(taskID) {
+		return true
+	}
+	t, err := tx.Task(taskID)
+	if err != nil {
+		return false
+	}
+	for rev := 2; rev <= t.CurrentRevision; rev++ {
+		if branch == TaskBranchName(fmt.Sprintf("%s-r%d", taskID, rev)) {
+			return true
+		}
+	}
+	if t.PR != nil && t.PR.TaskRevision > 1 && branch == TaskBranchName(fmt.Sprintf("%s-r%d", taskID, t.PR.TaskRevision)) {
+		return true
+	}
+	return false
 }

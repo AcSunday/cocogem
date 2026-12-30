@@ -3,12 +3,16 @@ package worktree
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
+
+var errNonDumpableFD = errors.New("non-dumpable process fd")
 
 func externalUse(ctx context.Context, root string) bool {
 	entries, err := os.ReadDir("/proc")
@@ -53,7 +57,10 @@ func processMayUse(ctx context.Context, inspect func() (bool, error)) bool {
 		if errors.Is(err, os.ErrNotExist) {
 			return false
 		}
-		if attempt >= 6 || !(errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.ESRCH)) {
+		if attempt >= 6 {
+			return !errors.Is(err, errNonDumpableFD)
+		}
+		if !(errors.Is(err, errNonDumpableFD) || errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.ESRCH)) {
 			return true
 		}
 		select {
@@ -72,13 +79,37 @@ func inspectProcess(dir string, uid uint32, root string) (bool, error) {
 	if info.Sys().(*syscall.Stat_t).Uid != uid {
 		return false, nil
 	}
-	files, err := os.ReadDir(filepath.Join(dir, "fd"))
-	if err != nil {
-		return false, err
+	links := []string{"cwd", "exe", "root"}
+	if tasks, err := os.ReadDir(filepath.Join(dir, "task")); err == nil {
+		for _, task := range tasks {
+			links = append(links, filepath.Join("task", task.Name(), "cwd"))
+		}
 	}
-	links := []string{"cwd", "exe"}
-	for _, f := range files {
-		links = append(links, "fd/"+f.Name())
+	if maps, err := os.ReadFile(filepath.Join(dir, "maps")); err == nil {
+		for _, line := range strings.Split(string(maps), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) >= 6 && strings.HasPrefix(fields[5], "/") && usingPath(root, fields[5]) {
+				return true, nil
+			}
+		}
+	}
+	fdDir := filepath.Join(dir, "fd")
+	files, err := os.ReadDir(fdDir)
+	nonDumpable := false
+	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			if fdInfo, statErr := os.Stat(fdDir); statErr == nil && fdInfo.Sys().(*syscall.Stat_t).Uid == 0 {
+				nonDumpable = true
+			} else {
+				return false, err
+			}
+		} else {
+			return false, err
+		}
+	} else {
+		for _, f := range files {
+			links = append(links, "fd/"+f.Name())
+		}
 	}
 	for _, link := range links {
 		target, err := os.Readlink(filepath.Join(dir, link))
@@ -86,11 +117,17 @@ func inspectProcess(dir string, uid uint32, root string) (bool, error) {
 			continue
 		}
 		if err != nil {
+			if nonDumpable && errors.Is(err, os.ErrPermission) {
+				continue
+			}
 			return false, err
 		}
 		if usingPath(root, target) {
 			return true, nil
 		}
+	}
+	if nonDumpable {
+		return false, fmt.Errorf("%w: %w", errNonDumpableFD, os.ErrPermission)
 	}
 	return false, nil
 }

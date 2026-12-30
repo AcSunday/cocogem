@@ -32,8 +32,8 @@ func detectProjectCheck(root, target, kind string) (string, error) {
 				continue
 			}
 			for line := range strings.SplitSeq(string(body), "\n") {
-				targets, _, ok := strings.Cut(line, ":")
-				if !ok || strings.HasPrefix(line, "\t") || strings.ContainsAny(targets, "#$=") {
+				targets, rest, ok := strings.Cut(line, ":")
+				if !ok || strings.HasPrefix(line, "\t") || strings.HasPrefix(rest, "=") || strings.ContainsAny(targets, "#$=?+!") {
 					continue
 				}
 				for _, item := range strings.Fields(targets) {
@@ -64,6 +64,7 @@ func hasUnitTests(dir string) bool {
 // The runner itself imports the standard library before adding the project
 // to sys.path. No dependency installation or user environment is needed.
 const unitRunner = `import os,sys,unittest,xml.etree.ElementTree as ET
+_report_path=os.environ.pop('COCOGEM_TEST_REPORT','')
 tests=ET.Element('testsuite',name='unittest')
 class Result(unittest.TextTestResult):
     def addSuccess(self,test):
@@ -72,11 +73,19 @@ class Result(unittest.TextTestResult):
     def addFailure(self,test,err):
         ET.SubElement(ET.SubElement(tests,'testcase',name=test.id()),'failure')
         super().addFailure(test,err)
+    def addError(self,test,err):
+        if hasattr(test,'id') and not test.__class__.__name__.startswith('_'):
+            ET.SubElement(ET.SubElement(tests,'testcase',name=test.id()),'failure')
+        super().addError(test,err)
+    def addSubTest(self,test,subtest,err):
+        if err is not None:
+            ET.SubElement(ET.SubElement(tests,'testcase',name=subtest.id()),'failure')
+        super().addSubTest(test,subtest,err)
 sys.path.insert(0,os.getcwd())
 suite=unittest.defaultTestLoader.discover('.')
 result=unittest.TextTestRunner(resultclass=Result,verbosity=2).run(suite)
-if not result.errors and not result.unexpectedSuccesses:
-    ET.ElementTree(tests).write(os.environ['COCOGEM_TEST_REPORT'],encoding='utf-8')
+if _report_path and not result.unexpectedSuccesses and not any(t.__class__.__name__.startswith('_') for t,_ in result.errors):
+    ET.ElementTree(tests).write(_report_path,encoding='utf-8')
 sys.exit(0 if result.wasSuccessful() else 1)
 `
 
@@ -111,6 +120,22 @@ func resolveCheckToolchain(tc, temp string) (toolchainSpec, error) {
 				if name == "python3" {
 					spec.ReadRoots = append(spec.ReadRoots, pythonRuntimeRoots(bin)...)
 					spec.ExecRoots = append(spec.ExecRoots, pythonFrameworkExecutable(bin)...)
+				} else if name == "go" {
+					if spec.GoRoot == "" {
+						spec.GoRoot = filepath.Dir(filepath.Dir(bin))
+					}
+					if spec.GoModCache == "" {
+						if mc := resolveHostGoModCache(context.Background(), bin); mc != "" {
+							spec.GoModCache = mc
+						}
+					}
+				} else if name == "node" {
+					if spec.NodePath == "" {
+						spec.NodePath = bin
+					}
+					if spec.NPMRoot == "" {
+						spec.NPMRoot = filepath.Dir(filepath.Dir(bin))
+					}
 				}
 			}
 		}
@@ -145,7 +170,7 @@ func checkDefinitions(tc, target string) []string {
 	case ToolchainGo:
 		names = []string{"go.mod", "go.sum", "go.work", "go.work.sum"}
 	case ToolchainNPM, ToolchainPNPM, ToolchainYarn:
-		names = []string{"package.json", "pnpm-lock.yaml", "yarn.lock", "package-lock.json", "vitest.config.ts", "vitest.config.js", "vite.config.ts", "vite.config.js"}
+		names = []string{"package.json", "pnpm-lock.yaml", "yarn.lock", "package-lock.json", "vitest.config.ts", "vitest.config.js", "vitest.config.mts", "vitest.config.mjs", "vitest.config.cts", "vitest.config.cjs", "vitest.workspace.ts", "vitest.workspace.js", "vitest.workspace.json", "vite.config.ts", "vite.config.js", "vite.config.mts", "vite.config.mjs"}
 	case ToolchainMake:
 		names = []string{"Makefile", "makefile", "GNUmakefile"}
 	case ToolchainCargo:
@@ -163,17 +188,20 @@ func checkDefinitions(tc, target string) []string {
 // An edited test can still be run for feedback, but cannot independently
 // certify its own change. Other projects' tests in a monorepo stay independent.
 func TestPlanMatcher(tc, target string) func(string) bool {
-	target = filepath.Clean(target)
+	target = strings.ToLower(filepath.ToSlash(filepath.Clean(target)))
 	definitions := checkDefinitions(tc, target)
 	// Parent runner configuration can affect discovery in a nested project.
 	if filepath.IsLocal(target) {
 		for parent := target; parent != "."; {
-			parent = filepath.Dir(parent)
+			parent = strings.ToLower(filepath.ToSlash(filepath.Dir(parent)))
 			definitions = append(definitions, checkDefinitions(tc, parent)...)
 		}
 	}
+	for i, file := range definitions {
+		definitions[i] = strings.ToLower(filepath.ToSlash(filepath.Clean(file)))
+	}
 	return func(path string) bool {
-		path = filepath.Clean(path)
+		path = strings.ToLower(filepath.ToSlash(filepath.Clean(path)))
 		for _, file := range definitions {
 			if path == file || strings.HasPrefix(file, path+"/") {
 				return true
@@ -194,13 +222,13 @@ func TestPlanMatcher(tc, target string) func(string) bool {
 				return true
 			}
 		case ToolchainNPM, ToolchainYarn, ToolchainPNPM:
-			if strings.HasPrefix(name, "test-") || strings.HasPrefix(name, "test.") || strings.Contains(name, "-test.") || strings.Contains(name, ".test.") || strings.Contains(name, ".spec.") || strings.HasPrefix(name, "vitest.config.") || strings.HasPrefix(name, "vite.config.") {
+			if strings.HasPrefix(name, "test-") || strings.HasPrefix(name, "test_") || strings.HasPrefix(name, "test.") || strings.Contains(name, "-test.") || strings.Contains(name, "_test.") || strings.Contains(name, ".test.") || strings.Contains(name, ".spec.") || strings.HasPrefix(name, "vitest.config.") || strings.HasPrefix(name, "vitest.workspace.") || strings.HasPrefix(name, "vite.config.") {
 				return true
 			}
 		}
 		for _, part := range strings.Split(path, "/") {
 			switch part {
-			case "tests", "test", "__tests__", "spec", "scripts":
+			case "tests", "test", "__tests__", "spec", "scripts", "testdata":
 				return true
 			}
 		}

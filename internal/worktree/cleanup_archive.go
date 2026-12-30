@@ -161,22 +161,41 @@ func (p *archivePlan) preserve(ctx context.Context, item domexec.WorkspaceExecut
 		return "", errCandidateOwnership
 	}
 	path := filepath.Join(dir, item.ID)
-	if err := os.Mkdir(path, 0700); err != nil && !os.IsExist(err) {
+	if st, err := os.Lstat(path); err == nil {
+		if !st.IsDir() || st.Mode().Perm()&0077 != 0 {
+			return "", errCandidateOwnership
+		}
+		if backups, err := archiveInventory(ctx, path, extra); err == nil && slices.Equal(backups, p.files) {
+			return path, nil
+		}
+		// Never overwrite an existing retained directory whose contents do not match.
+		return "", errCandidateOwnership
+	} else if !os.IsNotExist(err) {
 		return "", err
 	}
-	st, err = os.Lstat(path)
-	if err != nil || !st.IsDir() || st.Mode().Perm()&0077 != 0 {
-		return "", errCandidateOwnership
+	stage, err := os.MkdirTemp(dir, ".tmp-"+item.ID+"-*")
+	if err != nil {
+		return "", err
 	}
-	if backups, err := archiveInventory(ctx, path, extra); err == nil && slices.Equal(backups, p.files) {
-		return path, nil
+	var dirModes []archivedEntry
+	committed := false
+	defer func() {
+		if !committed {
+			for i := len(dirModes) - 1; i >= 0; i-- {
+				_ = os.Chmod(filepath.Join(stage, dirModes[i].path), 0700)
+			}
+			_ = os.RemoveAll(stage)
+		}
+	}()
+	if err := os.Chmod(stage, 0700); err != nil {
+		return "", err
 	}
 	src, err := os.OpenRoot(item.Path)
 	if err != nil {
 		return "", err
 	}
 	defer src.Close()
-	dst, err := os.OpenRoot(path)
+	dst, err := os.OpenRoot(stage)
 	if err != nil {
 		return "", err
 	}
@@ -192,16 +211,30 @@ func (p *archivePlan) preserve(ctx context.Context, item domexec.WorkspaceExecut
 			if err := dst.Mkdir(rec.path, 0700); err != nil {
 				return "", err
 			}
-		} else if err := preserveFile(src, dst, rec); err != nil {
+			dirModes = append(dirModes, rec)
+			continue
+		}
+		if err := preserveFile(src, dst, rec); err != nil {
 			return "", err
 		}
 		if err := dst.Chmod(rec.path, rec.mode.Perm()); err != nil {
 			return "", err
 		}
 	}
-	if backups, err := archiveInventory(ctx, path, extra); err != nil || !slices.Equal(backups, p.files) {
+	// Apply directory modes post-order so read-only ignored directories (e.g. 0555)
+	// stay writable until all children are copied.
+	for i := len(dirModes) - 1; i >= 0; i-- {
+		if err := dst.Chmod(dirModes[i].path, dirModes[i].mode.Perm()); err != nil {
+			return "", err
+		}
+	}
+	if backups, err := archiveInventory(ctx, stage, extra); err != nil || !slices.Equal(backups, p.files) {
 		return "", errCandidateOwnership
 	}
+	if err := os.Rename(stage, path); err != nil {
+		return "", err
+	}
+	committed = true
 	return path, nil
 }
 

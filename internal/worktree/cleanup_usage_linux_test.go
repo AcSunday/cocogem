@@ -18,6 +18,7 @@ func TestProcessVisibilityDuringWorktreeCleanup(t *testing.T) {
 		{"exited", syscall.ESRCH, os.ErrNotExist, false, false, 2},
 		{"busy after exec", syscall.EACCES, nil, true, true, 2},
 		{"private process", syscall.EACCES, syscall.EACCES, false, true, 7},
+		{"persistent non-dumpable", errNonDumpableFD, errNonDumpableFD, false, false, 7},
 		{"unexpected error", syscall.EIO, nil, false, true, 1},
 		{"definite user", nil, nil, true, true, 1},
 	} {

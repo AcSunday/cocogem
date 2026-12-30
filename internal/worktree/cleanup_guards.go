@@ -80,13 +80,18 @@ func (m *Manager) checkRegistration(ctx context.Context, item domexec.WorkspaceE
 
 // A reset may leave a commit reachable only from this worktree's HEAD log
 // or the branch log. Git removes those logs along with the checkout or ref.
-func (m *Manager) checkReflog(ctx context.Context, dir, ref, head string) error {
+func (m *Manager) checkReflog(ctx context.Context, dir, ref, head string, knownHostOIDs ...string) error {
 	data, err := m.git(ctx, dir, "--no-replace-objects", "reflog", "show", "--format=%H", ref)
 	if err != nil {
 		return err
 	}
 	args := []string{"--no-replace-objects", "rev-list", "--max-count=1", "^" + head}
 	seen := map[string]bool{head: true}
+	for _, oid := range knownHostOIDs {
+		if fullGitOID.MatchString(oid) {
+			seen[oid] = true
+		}
+	}
 	for _, oid := range strings.Fields(data) {
 		if seen[oid] {
 			continue
@@ -97,7 +102,7 @@ func (m *Manager) checkReflog(ctx context.Context, dir, ref, head string) error 
 		seen[oid] = true
 		args = append(args, oid)
 	}
-	if len(seen) == 1 {
+	if len(args) == 4 {
 		return nil
 	}
 	old, err := m.git(ctx, dir, args...)

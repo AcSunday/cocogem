@@ -217,17 +217,34 @@ func goEvents(stream, display *boundedBuffer, filter string) *domconv.TestReceip
 	}
 	var c cases
 	failed := map[string]bool{}
+	childFailed := map[key]bool{}
+	for k, status := range tests {
+		if status == "fail" {
+			for p := k.name; strings.Contains(p, "/"); {
+				p = p[:strings.LastIndexByte(p, '/')]
+				childFailed[key{k.pkg, p}] = true
+			}
+		}
+	}
+	runFilter := filter
+	if runFilter != "" && !strings.HasPrefix(runFilter, "Test") && !strings.HasPrefix(runFilter, "Example") && !strings.HasPrefix(runFilter, "Fuzz") && !strings.HasPrefix(runFilter, "Benchmark") {
+		if strings.Contains(runFilter, "/") && !strings.ContainsAny(runFilter, "^$*[]()|+?") && filepath.IsLocal(strings.TrimPrefix(runFilter, "./")) {
+			runFilter = ""
+		}
+	}
 	for k, status := range tests {
 		if status == "run" {
 			return nil
 		}
-		if status == "skip" || parents[k] {
+		if status == "skip" {
 			continue
 		}
-		if strings.HasPrefix(filter, "Test") || strings.HasPrefix(filter, "Example") || strings.HasPrefix(filter, "Fuzz") || strings.HasPrefix(filter, "Benchmark") {
-			if strings.Count(k.name, "/") < strings.Count(filter, "/") {
-				continue
-			}
+		// Count parent failures when no child test failed (e.g. failure after t.Run or in t.Cleanup).
+		if parents[k] && !(status == "fail" && !childFailed[k]) {
+			continue
+		}
+		if runFilter != "" && strings.Contains(runFilter, "/") && strings.Count(k.name, "/") < strings.Count(runFilter, "/") {
+			continue
 		}
 		if packages[k.pkg] != "pass" && packages[k.pkg] != "fail" {
 			return nil

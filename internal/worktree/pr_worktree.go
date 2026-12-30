@@ -236,6 +236,9 @@ func (m *Manager) RecordPRSnapshot(ctx context.Context, authorID string) (*PRSna
 	if author.Path == "" || author.Kind != "git_worktree" || !author.PRMode {
 		return nil, nil
 	}
+	if err := m.ValidateCandidate(ctx, author); err != nil {
+		return nil, fmt.Errorf("validate candidate for QA: %w", err)
+	}
 	treeOID, err := m.snapshotWorktreeTree(ctx, author.Path)
 	if err != nil {
 		return nil, fmt.Errorf("snapshot candidate for QA: %w", err)
@@ -469,6 +472,9 @@ func (m *Manager) CommitPRCandidate(ctx context.Context, executionID, taskID, co
 			return err
 		}
 		latest.BranchName = branchName
+		if latest.LastCommittedOID != "" && latest.LastCommittedOID != commitOID && !slices.Contains(latest.SnapshotOIDs, latest.LastCommittedOID) {
+			latest.SnapshotOIDs = append(latest.SnapshotOIDs, latest.LastCommittedOID)
+		}
 		latest.LastCommittedOID = commitOID
 		latest.UpdatedAt = m.now().UTC().Format(time.RFC3339Nano)
 		return tx.SaveExecution(latest)

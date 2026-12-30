@@ -221,3 +221,50 @@ func TestNestedRunnerDefinitions(t *testing.T) {
 		}
 	}
 }
+
+func TestHardeningFilterParentMatcherAndMakeParse(t *testing.T) {
+	// Leading slash, empty segments, and trailing slash must be rejected.
+	for _, bad := range []string{"/nonexistent", "TestA//Sub", "TestA/"} {
+		if _, err := normalizeTestInput(RunTestInput{Toolchain: ToolchainGo, Kind: TestKindTest, Filter: bad}); err == nil {
+			t.Errorf("expected filter %q to be rejected", bad)
+		}
+	}
+	// Go parent test failure after passing subtest must produce a failed receipt.
+	events := &boundedBuffer{limit: maxReportBytes}
+	lines := []string{
+		`{"Package":"example.test/p","Action":"start"}`,
+		`{"Package":"example.test/p","Test":"TestParent","Action":"run"}`,
+		`{"Package":"example.test/p","Test":"TestParent/Sub","Action":"run"}`,
+		`{"Package":"example.test/p","Test":"TestParent/Sub","Action":"pass"}`,
+		`{"Package":"example.test/p","Test":"TestParent","Action":"fail"}`,
+		`{"Package":"example.test/p","Action":"fail"}`,
+	}
+	_, _ = events.Write([]byte(strings.Join(lines, "\n") + "\n"))
+	got := goEvents(events, &boundedBuffer{limit: 64}, "")
+	if got == nil || got.Failed != 1 || got.Passed != 1 {
+		t.Fatalf("expected parent failure receipt (passed=1 failed=1), got %+v", got)
+	}
+	// TestPlanMatcher must be case-insensitive and catch Node *_test.* and testdata.
+	for _, tc := range []struct{ runner, file string }{
+		{ToolchainNPM, "fake_test.js"},
+		{ToolchainNPM, "test_helper.mjs"},
+		{ToolchainNPM, "VITEST.CONFIG.TS"},
+		{ToolchainPytest, "PYTEST.INI"},
+		{ToolchainPytest, "CONFTEST.PY"},
+		{ToolchainGo, "testdata/golden.json"},
+	} {
+		if !TestPlanMatcher(tc.runner, ".")(tc.file) {
+			t.Errorf("TestPlanMatcher(%s) missed %s", tc.runner, tc.file)
+		}
+	}
+	// detectProjectCheck must ignore Makefile variable assignments like `build := foo`.
+	root := t.TempDir()
+	writeCheckFile(t, root, "go.mod", "module example.test/m\n")
+	writeCheckFile(t, root, "Makefile", "build := foo\nlint ?= bar\n")
+	if got, err := detectProjectCheck(root, ".", TestKindBuild); err != nil || got != ToolchainGo {
+		t.Fatalf("build := foo misdetected as make target: %s, %v", got, err)
+	}
+	if got, err := detectProjectCheck(root, ".", TestKindLint); err != nil || got != ToolchainGo {
+		t.Fatalf("lint ?= bar misdetected as make target: %s, %v", got, err)
+	}
+}

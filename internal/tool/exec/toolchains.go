@@ -37,8 +37,8 @@ const (
 )
 
 // testFilterPattern keeps the filter to a single test selector, forbidding
-// leading `-` flag injection and `..` path traversal.
-var testFilterPattern = regexp.MustCompile(`^[A-Za-z0-9_./:][A-Za-z0-9_./:-]{0,239}$`)
+// leading `-` or `/` flag/empty-segment injection and `..` path traversal.
+var testFilterPattern = regexp.MustCompile(`^[A-Za-z0-9_.:][A-Za-z0-9_./:-]{0,239}$`)
 
 // normalizeTestInput validates the enum and derives the exact argv. It never
 // accepts an arbitrary command.
@@ -65,8 +65,8 @@ func normalizeTestInput(in RunTestInput) (RunTestInput, error) {
 	if filter != "" && kind != TestKindTest {
 		return in, errors.New("only tests accept a filter")
 	}
-	if filter != "" && (!testFilterPattern.MatchString(filter) || strings.Contains(filter, "..")) {
-		return in, errors.New("test filter must match ^[A-Za-z0-9_./:][A-Za-z0-9_./:-]{0,239}$ without .. traversal")
+	if filter != "" && (!testFilterPattern.MatchString(filter) || strings.Contains(filter, "..") || strings.Contains(filter, "//") || strings.HasSuffix(filter, "/")) {
+		return in, errors.New("test filter must match ^[A-Za-z0-9_.:][A-Za-z0-9_./:-]{0,239}$ without .. traversal or empty / segments")
 	}
 	if in.TimeoutSeconds != 0 && (in.TimeoutSeconds < 1 || in.TimeoutSeconds > 600) {
 		return in, errors.New("timeout_seconds must be between 1 and 600")
@@ -129,7 +129,7 @@ func toolchainCommand(kind, toolchain, filter string) ([]string, error) {
 	if toolchain == ToolchainGo {
 		switch kind {
 		case TestKindTest:
-			args := []string{"test", "-count=1", "-v", "-json"}
+			args := []string{"test", "-count=1", "-json"}
 			if filter != "" {
 				// Standard Go subtest filters (TestFoo/SubTest, BenchmarkFoo/Sub)
 				// must go to `-run`, while an explicit relative package path
