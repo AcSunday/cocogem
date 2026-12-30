@@ -263,3 +263,41 @@ func TestTestPlanUnchangedAllowsVerifiedClonedNodeModules(t *testing.T) {
 		t.Fatal("tampered cloned node_modules passed TestPlanUnchanged")
 	}
 }
+
+func TestCopyCandidateFilesAtomicRollsBackOnBackupError(t *testing.T) {
+	srcDir := t.TempDir()
+	dstDir := t.TempDir()
+	src1 := filepath.Join(srcDir, "one.txt")
+	src2 := filepath.Join(srcDir, "two.txt")
+	if err := os.WriteFile(src1, []byte("new-one"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src2, []byte("new-two"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	target1 := filepath.Join(dstDir, "one.txt")
+	target2 := filepath.Join(dstDir, "two.txt")
+	if err := os.WriteFile(target1, []byte("orig-one"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Make target2 a directory so backupTarget fails after target1 was renamed.
+	if err := os.Mkdir(target2, 0700); err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{}
+	candidate := domexec.WorkspaceExecution{Path: srcDir, CanonicalRoot: dstDir}
+	if err := m.copyCandidateFilesAtomic(candidate, []string{"one.txt", "two.txt"}); err == nil {
+		t.Fatal("expected error when backing up directory target")
+	}
+	data, err := os.ReadFile(target1)
+	if err != nil || string(data) != "orig-one" {
+		t.Fatalf("target1 not rolled back: data=%q err=%v", data, err)
+	}
+	entries, err := os.ReadDir(dstDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("leftover temp/backup files in dstDir: %v", entries)
+	}
+}

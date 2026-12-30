@@ -1394,8 +1394,12 @@ function WorkspaceApp({
       notificationFocus.anchor.startsWith("message-"))
       ? notificationFocus
       : undefined;
+  const threadRefreshFocusRef = useRef(threadRefreshFocus);
+  threadRefreshFocusRef.current = threadRefreshFocus;
+  const lastRefreshFocusRef = useRef(threadRefreshFocus);
   useEffect(() => {
     if (ready && threadID) {
+      lastRefreshFocusRef.current = threadRefreshFocusRef.current;
       setView(undefined);
       setCandidates([]);
       setCandidateNotice("");
@@ -1423,6 +1427,17 @@ function WorkspaceApp({
           })
           .catch(() => {});
       }
+    }
+  }, [ready, threadID, refreshThread]);
+  useEffect(() => {
+    if (
+      ready &&
+      threadID &&
+      threadRefreshFocus &&
+      lastRefreshFocusRef.current !== threadRefreshFocus
+    ) {
+      lastRefreshFocusRef.current = threadRefreshFocus;
+      void refreshThread(threadID).catch((error) => setError(errorText(error)));
     }
   }, [ready, threadID, refreshThread, threadRefreshFocus]);
   useRunStream({

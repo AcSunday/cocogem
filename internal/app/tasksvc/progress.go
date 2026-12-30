@@ -56,9 +56,10 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 		p.Results = append(p.Results, task.TaskResult{TaskID: t.ID, Kind: "local_git", Status: "local_only", Title: progressText(name), PendingAcceptance: pending})
 	}
 	deliveredArtifacts := 0
+	reviewedArtifacts := 0
 	seen := make(map[string]bool)
 	reviewingRefs := make(map[string]bool)
-	if current && run.AutomaticContinuation && len(run.Input.ArtifactRefs) > 0 && run.Delivery != nil && len(run.Delivery.ArtifactRefs) == 0 {
+	if current && run.AutomaticContinuation && len(run.Input.ArtifactRefs) > 0 && snapshot.ExpectedArtifacts == 0 {
 		for _, ref := range run.Input.ArtifactRefs {
 			reviewingRefs[fmt.Sprintf("%s@v%d", ref.ID, ref.Version)] = true
 		}
@@ -76,7 +77,11 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 			state = "previous"
 		}
 		if state == "delivered" {
-			deliveredArtifacts++
+			if a.RunID == run.ID {
+				deliveredArtifacts++
+			} else if reviewedCurrent {
+				reviewedArtifacts++
+			}
 			if p.Outcome == "" {
 				p.Outcome = progressText(a.Finding)
 				if detail && p.Outcome != "" {
@@ -86,7 +91,7 @@ func projectTaskProgress(view TaskView, snapshot store.TaskSnapshot, questions [
 		}
 		p.Results = append(p.Results, task.TaskResult{TaskID: t.ID, Kind: a.Type, Status: state, Title: progressText(a.Title), ArtifactID: a.ID, Version: a.Version})
 	}
-	hasDelivery := current && run.Status == "succeeded" && deliveredArtifacts+snapshot.Replies > 0 &&
+	hasDelivery := current && run.Status == "succeeded" && deliveredArtifacts+reviewedArtifacts+snapshot.Replies > 0 &&
 		snapshot.ExpectedArtifacts == deliveredArtifacts && snapshot.ExpectedReplies == snapshot.Replies
 	if hasDelivery && p.Outcome == "" && run.StructuredDelivery != nil && len(run.StructuredDelivery.SummaryBullets) > 0 {
 		p.Outcome = progressText(run.StructuredDelivery.SummaryBullets[0])

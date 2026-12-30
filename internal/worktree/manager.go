@@ -1209,6 +1209,7 @@ func (m *Manager) copyCandidateFilesAtomic(candidate domexec.WorkspaceExecution,
 	}
 	for _, s := range staged {
 		if err := backupTarget(s.target); err != nil {
+			rollback()
 			cleanupBackups()
 			cleanupStaged()
 			return err

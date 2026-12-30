@@ -93,7 +93,7 @@ func (t *Tx) notifications(limit int, id string) ([]conversation.Notification, i
 		FROM notifications n
 		LEFT JOIN result_events e ON e.event_id=n.event_id
 		LEFT JOIN tasks t ON t.id=e.task_id
-		LEFT JOIN threads th ON th.id=COALESCE(e.thread_id, NULLIF(n.thread_id,''))
+		LEFT JOIN threads th ON th.id=COALESCE(NULLIF(e.thread_id,''), NULLIF(n.thread_id,''))
 		LEFT JOIN messages m ON e.type='conversation_replied' AND m.id=json_extract(e.body,'$.target.message_id') AND m.thread_id=e.thread_id
 		WHERE (?='' OR n.id=?) AND COALESCE(th.deleted_at,'')=''
 		AND CASE e.type
