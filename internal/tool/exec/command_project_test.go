@@ -236,3 +236,98 @@ func TestManagedCommandCannotTouchSiblingInSharedTemporaryDirectory(t *testing.T
 		t.Fatal("a source outside the candidate was modified")
 	}
 }
+
+func TestReadOnlySourceDeniesSecretsAndWorktreeGitMetadataDenies(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("uses macOS sandbox-exec")
+	}
+	if _, err := exec.LookPath("sandbox-exec"); err != nil {
+		t.Skip("macOS sandbox-exec is unavailable")
+	}
+	source, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(source, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "notes.txt"), []byte("public"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, ".env"), []byte("SECRET_ENV"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, ".git", "config"), []byte("[core]\n\tsecret=1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	scope := registry.Scope{Root: source, ReadOnlySource: source, WorkDir: work, ExecutionMode: domperm.ExecutionWorkspaceAutonomous}
+	readPublic, _ := json.Marshal(map[string]any{"argv": []string{"/bin/sh", "-c", `IFS= read -r v <"$1" || test -n "$v"; printf %s "$v" > ok.txt`, "ro", filepath.Join(source, "notes.txt")}})
+	if _, err := ExecuteCommand(t.Context(), readPublic, scope); err != nil {
+		t.Fatalf("expected readable non-sensitive file: %v", err)
+	}
+	for _, secret := range []string{filepath.Join(source, ".env"), filepath.Join(source, ".git", "config")} {
+		raw, _ := json.Marshal(map[string]any{"argv": []string{"/bin/sh", "-c", `cat "$1"`, "ro", secret}})
+		if out, err := ExecuteCommand(t.Context(), raw, scope); err == nil || strings.Contains(out, "SECRET_ENV") || strings.Contains(out, "secret=1") {
+			t.Fatalf("ReadOnlySource leaked sensitive file %s: err=%v out=%q", secret, err, out)
+		}
+	}
+
+	// Verify linked worktree metadata denies include commondir/gitdir/config.worktree/HEAD/locked and objects/info.
+	repo := t.TempDir()
+	wt := filepath.Join(t.TempDir(), "wt")
+	for _, args := range [][]string{
+		{"init", "-b", "main"},
+		{"config", "user.name", "Test"},
+		{"config", "user.email", "test@local.invalid"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("a"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"add", "a.txt"},
+		{"commit", "-m", "init"},
+		{"worktree", "add", "-b", "wt", wt},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	worktreeGit, commonGit := WorktreeMeta(wt)
+	if worktreeGit == "" || commonGit == "" {
+		t.Fatalf("expected WorktreeMeta for linked worktree: wt=%q common=%q", worktreeGit, commonGit)
+	}
+	denies := GitMetadataDenies(wt)
+	denySet := map[string]bool{}
+	for _, d := range denies {
+		denySet[d] = true
+	}
+	for _, must := range []string{
+		filepath.Join(commonGit, "objects", "info"),
+		filepath.Join(worktreeGit, "commondir"),
+		filepath.Join(worktreeGit, "gitdir"),
+		filepath.Join(worktreeGit, "config.worktree"),
+		filepath.Join(worktreeGit, "HEAD"),
+		filepath.Join(worktreeGit, "locked"),
+	} {
+		if !denySet[must] {
+			t.Fatalf("GitMetadataDenies missing %q; got %v", must, denies)
+		}
+	}
+	resolvedWT, err := filepath.EvalSymlinks(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"argv": []string{"/bin/sh", "-c", `printf evil > "$1"`, "wt", filepath.Join(worktreeGit, "commondir")}})
+	if _, err := ExecuteCommand(t.Context(), raw, registry.Scope{Root: resolvedWT, WorkDir: resolvedWT, ExecutionMode: domperm.ExecutionWorkspaceAutonomous}); err == nil {
+		t.Fatal("sandbox allowed overwriting worktreeGit/commondir")
+	}
+}

@@ -337,13 +337,14 @@ func startPreviewCommand(ctx context.Context, root string, in PreviewInput) (str
 		spec := toolexec.SandboxSpec{
 			Root:                resolvedRoot,
 			Temp:                tempDir,
+			ReadOnly:            true,
 			AllowLoopback:       true,
 			AllowTmp:            !in.privateTemp,
 			AllowUserToolchains: true,
 			Toolchain:           toolchain,
 		}
 		if worktreeGit, commonGit := toolexec.WorktreeMeta(resolvedRoot); worktreeGit != "" {
-			spec.ExtraWrites = append(spec.ExtraWrites, worktreeGit)
+			spec.ExtraReads = append(spec.ExtraReads, worktreeGit)
 			if commonGit != "" {
 				spec.ExtraReads = append(spec.ExtraReads, commonGit)
 			}

@@ -59,6 +59,7 @@ func CompileDarwinSBPL(policy Policy) string {
 	readPaths = append(readPaths, policy.ProjectRoots...)
 	readPaths = append(readPaths, policy.ReadRoots...)
 	readPaths = append(readPaths, policy.ReadOnlyRoots...)
+	readPaths = append(readPaths, policy.SensitiveReadOnlyRoots...)
 	readPaths = append(readPaths, policy.WriteRoots...)
 	readPaths = append(readPaths, policy.AlwaysWritableRoots...)
 	if policy.AllowUserToolchains {
@@ -157,7 +158,7 @@ func CompileDarwinSBPL(policy Policy) string {
 	if policy.DenyAllWrites {
 		out.WriteString("(deny file-write* (subpath \"/\"))\n")
 	}
-	for _, path := range expandPhysical(dedupePaths(policy.ReadOnlyRoots)) {
+	for _, path := range expandPhysical(dedupePaths(append(append([]string{}, policy.ReadOnlyRoots...), policy.SensitiveReadOnlyRoots...))) {
 		fmt.Fprintf(&out, "(deny file-write* (literal %s) (subpath %s))\n", sbplString(path), sbplString(path))
 	}
 	for _, path := range expandPhysical(dedupePaths(policy.DenyWrites)) {
@@ -209,7 +210,8 @@ func CompileDarwinSBPL(policy Policy) string {
 		}
 	}
 
-	for _, root := range expandPhysical(dedupePaths(policy.ProjectRoots)) {
+	sensitiveRoots := append(append([]string{}, policy.ProjectRoots...), policy.SensitiveReadOnlyRoots...)
+	for _, root := range expandPhysical(dedupePaths(sensitiveRoots)) {
 		sensitive := pathscope.SensitiveRegex(root)
 		out.WriteString("(deny file-read-data (regex #\"" + sensitive + "\"))\n")
 		out.WriteString("(deny file-write* (regex #\"" + sensitive + "\"))\n")

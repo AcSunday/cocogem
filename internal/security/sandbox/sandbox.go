@@ -35,6 +35,9 @@ type Policy struct {
 	// ReadOnlyRoots are subtrees readable and explicitly write-denied (overrides
 	// WriteRoots, e.g. attachment inputs or shared git metadata).
 	ReadOnlyRoots []string
+	// SensitiveReadOnlyRoots are subtrees readable, explicitly write-denied, and
+	// guarded by SensitiveRegex like ProjectRoots (e.g. a discovery source tree).
+	SensitiveReadOnlyRoots []string
 	// ExecRoots are subtrees/binaries allowed for process-exec.
 	ExecRoots []string
 	// ProjectRoots are workspace/worktree roots guarded by SensitiveRegex so
