@@ -189,7 +189,9 @@ export function TaskBoardPage({
       }
       return (
         (!filters.workspace || item.task.workspace_id === filters.workspace) &&
-        (!filters.owner || item.task.owner_member_id === filters.owner) &&
+        (!filters.owner ||
+          item.task.owner_member_id === filters.owner ||
+          item.progress?.actor_id === filters.owner) &&
         (!query ||
           taskTitle(item).toLowerCase().includes(query) ||
           item.revision.goal.toLowerCase().includes(query))
@@ -224,14 +226,22 @@ export function TaskBoardPage({
   // actually shown, even after a background refresh.
   const { shown, visibleIDs } = useMemo(() => {
     const counts = new Map<string, number>();
+    let seenCompleted = 0;
     const shown = visible.filter(({ meta }) => {
-      const key = filters.view === "list" ? "list" : meta.column;
+      const isHistory =
+        filters.view === "list" &&
+        !filters.query.trim() &&
+        !filters.status &&
+        (meta.focus === "canceled" ||
+          (meta.focus === "completed" && ++seenCompleted > 2));
+      const key =
+        filters.view === "list" ? (isHistory ? "history" : "list") : meta.column;
       const count = (counts.get(key) ?? 0) + 1;
       counts.set(key, count);
       return count <= (limits[key] ?? batch);
     });
     return { shown, visibleIDs: shown.map(({ item }) => item.task.id) };
-  }, [batch, limits, visible, filters.view]);
+  }, [batch, limits, visible, filters.view, filters.status, filters.query]);
   const moreTasks = (key: string, count: number) => {
     const limit = limits[key] ?? batch;
     if (limit >= count) return null;

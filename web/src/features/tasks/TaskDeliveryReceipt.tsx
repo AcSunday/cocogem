@@ -6,6 +6,7 @@ import {
 } from "../../api/client";
 import { t, useLanguage } from "../../lib/i18n";
 import { externalPRLink } from "../../lib/pr";
+import { errorText } from "../../lib/presentation";
 import ui from "../../styles/delivery.module.css";
 
 export function TaskDeliveryReceipt({
@@ -19,11 +20,21 @@ export function TaskDeliveryReceipt({
 }) {
   useLanguage();
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState("");
   const delivery = record.auto_delivery;
   const targets = delivery?.targets ?? [];
-  if (!delivery || !targets.length) return null;
+  if (
+    !delivery ||
+    (!targets.length &&
+      !delivery.pr_merge_error &&
+      !delivery.commit_error &&
+      !delivery.pending)
+  )
+    return null;
   const outstanding = targets.filter((row) => row.status !== "confirmed");
+  const hasTopLevelError = Boolean(
+    delivery.pr_merge_error || delivery.commit_error,
+  );
   const merged = targets.filter((row) => row.pr_merged).length;
   const prCount = targets.filter((row) => row.action === "merge_pr").length;
   const retryable =
@@ -42,7 +53,7 @@ export function TaskDeliveryReceipt({
   const afterAcceptance =
     delivery.pending || busy
       ? t("已验收，正在交付", "Accepted, finishing delivery")
-      : outstanding.length
+      : outstanding.length || hasTopLevelError
         ? t("已验收，交付未完成", "Accepted, delivery incomplete")
         : t("交付已完成", "Delivered");
 
@@ -50,15 +61,15 @@ export function TaskDeliveryReceipt({
     if (!retryable || busy || !delivery?.sequence || !item.delivery_version)
       return;
     setBusy(true);
-    setFailed(false);
+    setFailed("");
     try {
       await retryTaskDelivery(item.task.id, {
         completion_id: record.id,
         delivery_version: item.delivery_version,
         sequence: delivery.sequence,
       });
-    } catch {
-      setFailed(true);
+    } catch (err) {
+      setFailed(errorText(err));
     } finally {
       setBusy(false);
       await refresh();
@@ -126,6 +137,19 @@ export function TaskDeliveryReceipt({
           </div>
         );
       })}
+      {!targets.length && (delivery.pr_merge_error || delivery.commit_error) && (
+        <p role="alert" className={ui.problem}>
+          {delivery.commit_error
+            ? t(
+                "本地文件应用或提交未能确认，请核对本地更改和提交记录。",
+                "Local file apply or commit could not be confirmed. Review local changes and commit history.",
+              )
+            : t(
+                "远端合并未能确认，请核对 PR 状态与分支保护规则。",
+                "Remote merge could not be confirmed. Check the PR status and branch protection rules.",
+              )}
+        </p>
+      )}
       {retryable && (
         <>
           <p>
@@ -157,10 +181,11 @@ export function TaskDeliveryReceipt({
         )}
       {failed && (
         <p role="alert">
-          {t(
-            "未能确认结果，请查看最新交付状态。",
-            "The result could not be confirmed. Review the latest delivery state.",
-          )}
+          {failed ||
+            t(
+              "未能确认结果，请查看最新交付状态。",
+              "The result could not be confirmed. Review the latest delivery state.",
+            )}
         </p>
       )}
     </section>

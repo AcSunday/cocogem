@@ -1388,6 +1388,12 @@ function WorkspaceApp({
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [ready, workspaces, loadAllThreads, loadNotifications, refreshTaskIndex]);
+  const threadRefreshFocus =
+    notificationFocus &&
+    (notificationFocus.anchor === "" ||
+      notificationFocus.anchor.startsWith("message-"))
+      ? notificationFocus
+      : undefined;
   useEffect(() => {
     if (ready && threadID) {
       setView(undefined);
@@ -1395,7 +1401,10 @@ function WorkspaceApp({
       setCandidateNotice("");
       setEvents([]);
       void refreshThread(threadID).catch((error) => setError(errorText(error)));
-      const matched = threads.find((item) => item.id === threadID);
+      const matched =
+        (threadsByWorkspace[workspaceID] ?? threads).find(
+          (item) => item.id === threadID,
+        ) ?? threads.find((item) => item.id === threadID);
       if (matched?.unread) {
         void setThreadUnread(threadID, false)
           .then(() => {
@@ -1415,7 +1424,7 @@ function WorkspaceApp({
           .catch(() => {});
       }
     }
-  }, [ready, threadID, refreshThread, notificationFocus]);
+  }, [ready, threadID, refreshThread, threadRefreshFocus]);
   useRunStream({
     inspectedRun,
     messages: view?.messages.items,
